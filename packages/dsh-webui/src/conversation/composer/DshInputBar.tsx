@@ -289,8 +289,8 @@ export function DshInputBar({
     });
   };
 
-  const primaryLabel = running && empty ? '停止回答' : running ? '加入队列' : '发送';
-  const primaryStops = running && empty;
+  const primaryStops = running && (empty || disabled);
+  const primaryLabel = primaryStops ? '停止回答' : running ? '加入队列' : '发送';
   const builtInAddMenuGroups: readonly DshComposerAddMenuGroup[] = [
     {
       id: 'add',

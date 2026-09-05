@@ -1497,6 +1497,49 @@ describe('App', () => {
     },
   );
 
+  it('shows both running sessions and stops only the selected session with a pending draft', async () => {
+    const runtime = fakeBridge();
+    render(<App bridge={runtime.bridge} />);
+    const input = screen.getByRole('textbox', { name: '描述你想创作的内容' });
+    await waitFor(() => expect(input).not.toHaveProperty('disabled', true));
+    fireEvent.change(input, { target: { value: '任务A' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledOnce());
+    const sessionA = runtime.bridge.dsh.sendMessage.mock.calls[0]![0].sessionId;
+    fireEvent.click(screen.getByRole('button', { name: '新建对话' }));
+    await waitFor(() =>
+      expect(runtime.bridge.dsh.startSession.mock.calls.at(-1)?.[0]?.sessionId).not.toBe(sessionA),
+    );
+    const sessionB = runtime.bridge.dsh.startSession.mock.calls.at(-1)![0]!.sessionId!;
+    expect(input).toHaveProperty('disabled', true);
+    expect(screen.getByText(/另一个对话正在运行/u)).toBeTruthy();
+    // A restored draft must not hide the stop action when the selected session starts running.
+    fireEvent.change(input, { target: { value: '待发送的草稿' } });
+    act(() => runtime.emit({ type: 'session.status', sessionId: sessionB, status: 'running' }));
+    expect(
+      screen
+        .getByRole('button', { name: '打开对话：任务A' })
+        .querySelector('[data-state="ongoing"]'),
+    ).not.toBeNull();
+    expect(
+      screen
+        .getByRole('button', { name: '打开对话：新对话' })
+        .querySelector('[data-state="ongoing"]'),
+    ).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '停止回答' }));
+    expect(runtime.bridge.dsh.cancel).toHaveBeenLastCalledWith({ sessionId: sessionB });
+    act(() => runtime.emit({ type: 'session.status', sessionId: sessionB, status: 'idle' }));
+    expect(screen.queryByRole('button', { name: '停止回答' })).toBeNull();
+    expect(
+      screen
+        .getByRole('button', { name: '打开对话：任务A' })
+        .querySelector('[data-state="ongoing"]'),
+    ).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '打开对话：任务A' }));
+    fireEvent.click(screen.getByRole('button', { name: '停止回答' }));
+    expect(runtime.bridge.dsh.cancel).toHaveBeenLastCalledWith({ sessionId: sessionA });
+  });
+
   it('switches models and renders reasoning, tools, subagents, and workflows in the chat flow', async () => {
     const runtime = fakeBridge();
     render(<App bridge={runtime.bridge} />);

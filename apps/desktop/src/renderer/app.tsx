@@ -238,7 +238,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const [modelCatalog, setModelCatalog] = useState<RuntimeModelCatalog | null>(null);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [runningSessions, setRunningSessions] = useState<Readonly<Record<string, boolean>>>({});
-  const runningSessionId = Object.keys(runningSessions).find((id) => runningSessions[id]) ?? null;
+  const hasRunningSession = Object.values(runningSessions).some(Boolean);
   const [credentialConfigured, setCredentialConfigured] = useState<boolean | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [projectSpaceFocusRequest, setProjectSpaceFocusRequest] =
@@ -295,6 +295,8 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
 
   const selectedSession =
     sessions.find((session) => session.id === selectedSessionId) ?? sessions[0];
+  const selectedSessionRunning =
+    selectedSession !== undefined && runningSessions[selectedSession.id] === true;
   const projects = projectList.status === 'ready' ? projectList.items : [];
   const selectedProject = projects.find((project) => project.projectId === selectedProjectId);
 
@@ -693,7 +695,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       text === '' ||
       selectedSession === undefined ||
       !selectedSession.hydrated ||
-      runningSessionId !== null
+      hasRunningSession
     ) {
       return;
     }
@@ -792,18 +794,18 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     bridge,
     credentialConfigured,
     draft,
-    runningSessionId,
+    hasRunningSession,
     runtimeStatus,
     selectedProjectId,
     selectedSession,
   ]);
 
   const stop = useCallback(() => {
-    if (runningSessionId === null) return;
-    void bridge.dsh.cancel({ sessionId: runningSessionId }).catch((error: unknown) => {
+    if (!selectedSessionRunning || selectedSession === undefined) return;
+    void bridge.dsh.cancel({ sessionId: selectedSession.id }).catch((error: unknown) => {
       setRuntimeError(errorMessage(error));
     });
-  }, [bridge, runningSessionId]);
+  }, [bridge, selectedSession, selectedSessionRunning]);
 
   const selectedSessionLoading = selectedSession?.hydrated === false;
 
@@ -840,10 +842,16 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
             ariaLabel="描述你想创作的内容"
             disabled={
               runtimeStatus?.availability !== 'ready' ||
+              hasRunningSession ||
               selectedSessionLoading ||
               selectedSession?.projectId !== selectedProjectId
             }
-            footer={<ComposerFooter error={runtimeError} />}
+            footer={
+              <ComposerFooter
+                error={runtimeError}
+                waitingForOtherSession={hasRunningSession && !selectedSessionRunning}
+              />
+            }
             onChange={setDraft}
             onStop={stop}
             onSubmit={submit}
@@ -852,14 +860,14 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
               modelCatalog === null ? null : (
                 <DshModelSelect
                   ariaLabel="选择模型和思考强度"
-                  disabled={runningSessionId !== null}
+                  disabled={hasRunningSession}
                   models={modelCatalog.models}
                   onChange={selectModel}
                   selection={modelCatalog.selection}
                 />
               )
             }
-            running={runningSessionId === selectedSession?.id}
+            running={selectedSessionRunning}
             sessionId={selectedSession?.id ?? null}
             submitShortcut={submitShortcut}
             value={draft}
@@ -873,11 +881,12 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       modelCatalog,
       runtimeError,
       runtimeStatus,
-      runningSessionId,
+      hasRunningSession,
       selectModel,
       selectedProjectId,
       selectedSession,
       selectedSessionLoading,
+      selectedSessionRunning,
       stop,
       submit,
       submitShortcut,
@@ -965,7 +974,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
                       name: project.name,
                       projectId: project.projectId,
                     }))}
-                    runningSessionId={runningSessionId}
+                    runningSessions={runningSessions}
                     selectedProjectId={selectedProjectId}
                     selectedSessionId={selectedSession?.id ?? null}
                     wide={ownerProps.wide === true}
@@ -1118,8 +1127,19 @@ function AssistantMessage({ message }: { readonly message: ConversationMessage }
   );
 }
 
-function ComposerFooter({ error }: { readonly error: string | null }) {
-  if (error === null) return null;
+function ComposerFooter({
+  error,
+  waitingForOtherSession,
+}: {
+  readonly error: string | null;
+  readonly waitingForOtherSession: boolean;
+}) {
+  if (error === null)
+    return waitingForOtherSession ? (
+      <div className="composer-footer">
+        另一个对话正在运行。请等待完成，或切换到该对话停止回答。
+      </div>
+    ) : null;
   return <div className="composer-footer composer-footer-error">{error}</div>;
 }
 

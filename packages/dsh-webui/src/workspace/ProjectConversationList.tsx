@@ -33,7 +33,7 @@ export interface ProjectConversationListProps {
   readonly projectError: string | null;
   readonly projectStatus: SidebarProjectListStatus;
   readonly projects: readonly SidebarProjectNode[];
-  readonly runningSessionId: string | null;
+  readonly runningSessions: Readonly<Record<string, boolean>>;
   readonly selectedProjectId: string | null;
   readonly selectedSessionId: string | null;
   readonly wide: boolean;
@@ -50,7 +50,7 @@ export function ProjectConversationList({
   projectError,
   projectStatus,
   projects,
-  runningSessionId,
+  runningSessions,
   selectedProjectId,
   selectedSessionId,
   wide,
@@ -251,7 +251,7 @@ export function ProjectConversationList({
                       renderConversationRow(
                         conversation,
                         project.projectId,
-                        runningSessionId,
+                        runningSessions,
                         selectedSessionId,
                         onOpenSession,
                       ),
@@ -293,7 +293,7 @@ export function ProjectConversationList({
                   renderConversationRow(
                     conversation,
                     null,
-                    runningSessionId,
+                    runningSessions,
                     selectedSessionId,
                     onOpenSession,
                   ),
@@ -313,11 +313,11 @@ export function ProjectConversationList({
 function renderConversationRow(
   conversation: SidebarConversationNode,
   projectId: string | null,
-  runningSessionId: string | null,
+  runningSessions: Readonly<Record<string, boolean>>,
   selectedSessionId: string | null,
   onOpenSession: (sessionId: string, projectId: string | null) => void,
 ): ReactNode {
-  const running = conversation.sessionId === runningSessionId;
+  const running = runningSessions[conversation.sessionId] === true;
   const selected = conversation.sessionId === selectedSessionId;
   const title = conversation.blank ? '新对话' : conversation.title;
   return (
