@@ -13,9 +13,7 @@
             "type": "temp"
           }
         ],
-        "animated": [
-          false
-        ]
+        "animated": [false]
       },
       "12": {
         "images": [

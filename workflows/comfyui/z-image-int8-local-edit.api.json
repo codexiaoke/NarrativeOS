@@ -42,10 +42,7 @@
     "class_type": "CLIPTextEncode",
     "inputs": {
       "text": "A bright crimson red canvas duffel bag with brown leather handles, vivid red fabric, a red travel bag resting on a stone dock in the lower-left foreground. Photorealistic red cotton canvas texture, warm sunlight and realistic contact shadows. A woman in a floral dress stands beside the red bag at a ferry dock.",
-      "clip": [
-        "2",
-        0
-      ]
+      "clip": ["2", 0]
     },
     "_meta": {
       "title": "06 · 描述希望生成的画面"
@@ -54,10 +51,7 @@
   "7": {
     "class_type": "ConditioningZeroOut",
     "inputs": {
-      "conditioning": [
-        "6",
-        0
-      ]
+      "conditioning": ["6", 0]
     },
     "_meta": {
       "title": "07 · Turbo 零化负向条件"
@@ -66,14 +60,8 @@
   "8": {
     "class_type": "VAEEncode",
     "inputs": {
-      "pixels": [
-        "4",
-        0
-      ],
-      "vae": [
-        "3",
-        0
-      ]
+      "pixels": ["4", 0],
+      "vae": ["3", 0]
     },
     "_meta": {
       "title": "08 · 编码参考图"
@@ -83,10 +71,7 @@
     "class_type": "ModelSamplingAuraFlow",
     "inputs": {
       "shift": 3.0,
-      "model": [
-        "1",
-        0
-      ]
+      "model": ["1", 0]
     },
     "_meta": {
       "title": "09 · 采样配置"
@@ -101,22 +86,10 @@
       "sampler_name": "res_multistep",
       "scheduler": "simple",
       "denoise": 0.9,
-      "model": [
-        "9",
-        0
-      ],
-      "positive": [
-        "6",
-        0
-      ],
-      "negative": [
-        "7",
-        0
-      ],
-      "latent_image": [
-        "16",
-        0
-      ]
+      "model": ["9", 0],
+      "positive": ["6", 0],
+      "negative": ["7", 0],
+      "latent_image": ["16", 0]
     },
     "_meta": {
       "title": "局部修改采样 / denoise 0.90"
@@ -125,14 +98,8 @@
   "11": {
     "class_type": "VAEDecode",
     "inputs": {
-      "samples": [
-        "10",
-        0
-      ],
-      "vae": [
-        "3",
-        0
-      ]
+      "samples": ["10", 0],
+      "vae": ["3", 0]
     },
     "_meta": {
       "title": "11 · 解码结果"
@@ -141,10 +108,7 @@
   "12": {
     "class_type": "SaveImage",
     "inputs": {
-      "images": [
-        "17",
-        0
-      ],
+      "images": ["17", 0],
       "filename_prefix": "NarrativeOS/inpaint_bag"
     },
     "_meta": {
@@ -154,14 +118,8 @@
   "13": {
     "class_type": "ImageStitch",
     "inputs": {
-      "image1": [
-        "4",
-        0
-      ],
-      "image2": [
-        "17",
-        0
-      ],
+      "image1": ["4", 0],
+      "image2": ["17", 0],
       "direction": "right",
       "match_image_size": true,
       "spacing_width": 16,
@@ -174,10 +132,7 @@
   "14": {
     "class_type": "SaveImage",
     "inputs": {
-      "images": [
-        "13",
-        0
-      ],
+      "images": ["13", 0],
       "filename_prefix": "NarrativeOS/inpaint_bag_comparison"
     },
     "_meta": {
@@ -197,14 +152,8 @@
   "16": {
     "class_type": "SetLatentNoiseMask",
     "inputs": {
-      "samples": [
-        "8",
-        0
-      ],
-      "mask": [
-        "15",
-        0
-      ]
+      "samples": ["8", 0],
+      "mask": ["15", 0]
     },
     "_meta": {
       "title": "只对遮罩内潜变量加噪"
@@ -213,21 +162,12 @@
   "17": {
     "class_type": "ImageCompositeMasked",
     "inputs": {
-      "destination": [
-        "4",
-        0
-      ],
-      "source": [
-        "11",
-        0
-      ],
+      "destination": ["4", 0],
+      "source": ["11", 0],
       "x": 0,
       "y": 0,
       "resize_source": false,
-      "mask": [
-        "15",
-        0
-      ]
+      "mask": ["15", 0]
     },
     "_meta": {
       "title": "合回原图：遮罩外像素保持不变"
@@ -236,10 +176,7 @@
   "18": {
     "class_type": "MaskPreview",
     "inputs": {
-      "mask": [
-        "15",
-        0
-      ]
+      "mask": ["15", 0]
     },
     "_meta": {
       "title": "遮罩预览"

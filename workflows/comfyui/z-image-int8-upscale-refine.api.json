@@ -41,10 +41,7 @@
   "5": {
     "class_type": "ImageScaleToTotalPixels",
     "inputs": {
-      "image": [
-        "4",
-        0
-      ],
+      "image": ["4", 0],
       "upscale_method": "lanczos",
       "megapixels": 1.0,
       "resolution_steps": 16
@@ -57,10 +54,7 @@
     "class_type": "CLIPTextEncode",
     "inputs": {
       "text": "Photorealistic 35mm film still of a young Chinese woman in a floral cotton dress standing at an old ferry dock with vintage travel bags and a white ferry. Preserve her appearance, pose, clothing, luggage positions, lighting and composition. Natural skin texture, detailed cotton fabric, weathered leather, realistic fine detail, subtle film grain.",
-      "clip": [
-        "2",
-        0
-      ]
+      "clip": ["2", 0]
     },
     "_meta": {
       "title": "06 · 描述希望生成的画面"
@@ -69,10 +63,7 @@
   "7": {
     "class_type": "ConditioningZeroOut",
     "inputs": {
-      "conditioning": [
-        "6",
-        0
-      ]
+      "conditioning": ["6", 0]
     },
     "_meta": {
       "title": "07 · Turbo 零化负向条件"
@@ -81,14 +72,8 @@
   "8": {
     "class_type": "VAEEncode",
     "inputs": {
-      "pixels": [
-        "15",
-        0
-      ],
-      "vae": [
-        "3",
-        0
-      ]
+      "pixels": ["15", 0],
+      "vae": ["3", 0]
     },
     "_meta": {
       "title": "08 · 编码参考图"
@@ -98,10 +83,7 @@
     "class_type": "ModelSamplingAuraFlow",
     "inputs": {
       "shift": 3.0,
-      "model": [
-        "1",
-        0
-      ]
+      "model": ["1", 0]
     },
     "_meta": {
       "title": "09 · 采样配置"
@@ -116,22 +98,10 @@
       "sampler_name": "res_multistep",
       "scheduler": "simple",
       "denoise": 0.2,
-      "model": [
-        "9",
-        0
-      ],
-      "positive": [
-        "6",
-        0
-      ],
-      "negative": [
-        "7",
-        0
-      ],
-      "latent_image": [
-        "8",
-        0
-      ]
+      "model": ["9", 0],
+      "positive": ["6", 0],
+      "negative": ["7", 0],
+      "latent_image": ["8", 0]
     },
     "_meta": {
       "title": "轻度细化 / denoise 0.20"
@@ -140,14 +110,8 @@
   "11": {
     "class_type": "VAEDecodeTiled",
     "inputs": {
-      "samples": [
-        "10",
-        0
-      ],
-      "vae": [
-        "3",
-        0
-      ],
+      "samples": ["10", 0],
+      "vae": ["3", 0],
       "tile_size": 512,
       "overlap": 64,
       "temporal_size": 64,
@@ -160,10 +124,7 @@
   "12": {
     "class_type": "SaveImage",
     "inputs": {
-      "images": [
-        "11",
-        0
-      ],
+      "images": ["11", 0],
       "filename_prefix": "NarrativeOS/upscale_1536"
     },
     "_meta": {
@@ -173,14 +134,8 @@
   "13": {
     "class_type": "ImageStitch",
     "inputs": {
-      "image1": [
-        "5",
-        0
-      ],
-      "image2": [
-        "11",
-        0
-      ],
+      "image1": ["5", 0],
+      "image2": ["11", 0],
       "direction": "right",
       "match_image_size": true,
       "spacing_width": 16,
@@ -193,10 +148,7 @@
   "14": {
     "class_type": "SaveImage",
     "inputs": {
-      "images": [
-        "13",
-        0
-      ],
+      "images": ["13", 0],
       "filename_prefix": "NarrativeOS/upscale_1536_comparison"
     },
     "_meta": {
@@ -206,10 +158,7 @@
   "15": {
     "class_type": "ImageScaleBy",
     "inputs": {
-      "image": [
-        "5",
-        0
-      ],
+      "image": ["5", 0],
       "upscale_method": "lanczos",
       "scale_by": 1.5
     },

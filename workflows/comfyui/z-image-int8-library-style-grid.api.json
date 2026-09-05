@@ -41,10 +41,7 @@
   "5": {
     "class_type": "ImageScaleToTotalPixels",
     "inputs": {
-      "image": [
-        "4",
-        0
-      ],
+      "image": ["4", 0],
       "upscale_method": "lanczos",
       "megapixels": 1.0,
       "resolution_steps": 16
@@ -56,14 +53,8 @@
   "8": {
     "class_type": "VAEEncode",
     "inputs": {
-      "pixels": [
-        "5",
-        0
-      ],
-      "vae": [
-        "3",
-        0
-      ]
+      "pixels": ["5", 0],
+      "vae": ["3", 0]
     },
     "_meta": {
       "title": "08 · 编码参考图"
@@ -73,10 +64,7 @@
     "class_type": "ModelSamplingAuraFlow",
     "inputs": {
       "shift": 3.0,
-      "model": [
-        "1",
-        0
-      ]
+      "model": ["1", 0]
     },
     "_meta": {
       "title": "09 · 采样配置"
@@ -86,10 +74,7 @@
     "class_type": "CLIPTextEncode",
     "inputs": {
       "text": "A single full-body keyframe of a 20-year-old Chinese woman with straight black bangs and a black ponytail, a slender oval face and a quiet, thoughtful expression. She wears a calf-length ivory cotton dress with small orange and blue flowers, short sleeves, white canvas sneakers, and an ivory canvas backpack over her shoulder. She stands still with her arms lowered at an old coastal ferry dock in Fujian, China, in summer 2003. A green canvas travel bag sits to her left, an upright brown leather suitcase is in front of her, and worn suitcases sit to her right. A white passenger ferry with a navy-blue hull fills the background beyond the harbor water. Eye-level camera, full body and shoes visible. Keep the reference framing, subject position, pose, clothing design, ferry placement and luggage arrangement. Documentary photography. Natural daylight and practical light sources illuminate the scene. Preserve subtle skin pores, weathered stone and woven cotton textures. Low-saturation neutral colors, believable exposure, clear spatial relationships between the woman, luggage and ferry, candid everyday realism.",
-      "clip": [
-        "2",
-        0
-      ]
+      "clip": ["2", 0]
     },
     "_meta": {
       "title": "纪实摄影 / English prompt"
@@ -98,10 +83,7 @@
   "21": {
     "class_type": "ConditioningZeroOut",
     "inputs": {
-      "conditioning": [
-        "20",
-        0
-      ]
+      "conditioning": ["20", 0]
     },
     "_meta": {
       "title": "Turbo零化负向"
@@ -116,22 +98,10 @@
       "sampler_name": "res_multistep",
       "scheduler": "simple",
       "denoise": 0.6,
-      "model": [
-        "9",
-        0
-      ],
-      "positive": [
-        "20",
-        0
-      ],
-      "negative": [
-        "21",
-        0
-      ],
-      "latent_image": [
-        "8",
-        0
-      ]
+      "model": ["9", 0],
+      "positive": ["20", 0],
+      "negative": ["21", 0],
+      "latent_image": ["8", 0]
     },
     "_meta": {
       "title": "纪实摄影 / 同种子 / denoise 0.60"
@@ -140,14 +110,8 @@
   "23": {
     "class_type": "VAEDecode",
     "inputs": {
-      "samples": [
-        "22",
-        0
-      ],
-      "vae": [
-        "3",
-        0
-      ]
+      "samples": ["22", 0],
+      "vae": ["3", 0]
     },
     "_meta": {
       "title": "纪实摄影解码"
@@ -156,10 +120,7 @@
   "24": {
     "class_type": "SaveImage",
     "inputs": {
-      "images": [
-        "23",
-        0
-      ],
+      "images": ["23", 0],
       "filename_prefix": "NarrativeOS/templates_documentary"
     },
     "_meta": {
@@ -170,10 +131,7 @@
     "class_type": "CLIPTextEncode",
     "inputs": {
       "text": "A single full-body keyframe of a 20-year-old Chinese woman with straight black bangs and a black ponytail, a slender oval face and a quiet, thoughtful expression. She wears a calf-length ivory cotton dress with small orange and blue flowers, short sleeves, white canvas sneakers, and an ivory canvas backpack over her shoulder. She stands still with her arms lowered at an old coastal ferry dock in Fujian, China, in summer 2003. A green canvas travel bag sits to her left, an upright brown leather suitcase is in front of her, and worn suitcases sit to her right. A white passenger ferry with a navy-blue hull fills the background beyond the harbor water. Eye-level camera, full body and shoes visible. Keep the reference framing, subject position, pose, clothing design, ferry placement and luggage arrangement. A nostalgic 35mm color film photograph. Warm highlights, soft highlight roll-off, visible fine film grain and gently lifted shadows. A restrained palette of cream, brown and dark green. Natural skin tones and a quiet early-2000s atmosphere, soft golden afternoon light, convincing worn period luggage.",
-      "clip": [
-        "2",
-        0
-      ]
+      "clip": ["2", 0]
     },
     "_meta": {
       "title": "复古胶片 / English prompt"
@@ -182,10 +140,7 @@
   "31": {
     "class_type": "ConditioningZeroOut",
     "inputs": {
-      "conditioning": [
-        "30",
-        0
-      ]
+      "conditioning": ["30", 0]
     },
     "_meta": {
       "title": "Turbo零化负向"
@@ -200,22 +155,10 @@
       "sampler_name": "res_multistep",
       "scheduler": "simple",
       "denoise": 0.6,
-      "model": [
-        "9",
-        0
-      ],
-      "positive": [
-        "30",
-        0
-      ],
-      "negative": [
-        "31",
-        0
-      ],
-      "latent_image": [
-        "8",
-        0
-      ]
+      "model": ["9", 0],
+      "positive": ["30", 0],
+      "negative": ["31", 0],
+      "latent_image": ["8", 0]
     },
     "_meta": {
       "title": "复古胶片 / 同种子 / denoise 0.60"
@@ -224,14 +167,8 @@
   "33": {
     "class_type": "VAEDecode",
     "inputs": {
-      "samples": [
-        "32",
-        0
-      ],
-      "vae": [
-        "3",
-        0
-      ]
+      "samples": ["32", 0],
+      "vae": ["3", 0]
     },
     "_meta": {
       "title": "复古胶片解码"
@@ -240,10 +177,7 @@
   "34": {
     "class_type": "SaveImage",
     "inputs": {
-      "images": [
-        "33",
-        0
-      ],
+      "images": ["33", 0],
       "filename_prefix": "NarrativeOS/templates_retro-film"
     },
     "_meta": {
@@ -254,10 +188,7 @@
     "class_type": "CLIPTextEncode",
     "inputs": {
       "text": "A single full-body keyframe of a 20-year-old Chinese woman with straight black bangs and a black ponytail, a slender oval face and a quiet, thoughtful expression. She wears a calf-length ivory cotton dress with small orange and blue flowers, short sleeves, white canvas sneakers, and an ivory canvas backpack over her shoulder. She stands still with her arms lowered at an old coastal ferry dock in Fujian, China, in summer 2003. A green canvas travel bag sits to her left, an upright brown leather suitcase is in front of her, and worn suitcases sit to her right. A white passenger ferry with a navy-blue hull fills the background beyond the harbor water. Eye-level camera, full body and shoes visible. Keep the reference framing, subject position, pose, clothing design, ferry placement and luggage arrangement. A black-and-white film noir still. Strict monochrome grayscale throughout. Directional side light concentrates the brightest values on her face and the suitcase handles. Deep shadows retain visible structure. Angular shadows from the ferry railings divide the background. Rich blacks, luminous skin highlights, subtle monochrome film grain, a restrained suspenseful mood.",
-      "clip": [
-        "2",
-        0
-      ]
+      "clip": ["2", 0]
     },
     "_meta": {
       "title": "黑白黑色电影 / English prompt"
@@ -266,10 +197,7 @@
   "41": {
     "class_type": "ConditioningZeroOut",
     "inputs": {
-      "conditioning": [
-        "40",
-        0
-      ]
+      "conditioning": ["40", 0]
     },
     "_meta": {
       "title": "Turbo零化负向"
@@ -284,22 +212,10 @@
       "sampler_name": "res_multistep",
       "scheduler": "simple",
       "denoise": 0.6,
-      "model": [
-        "9",
-        0
-      ],
-      "positive": [
-        "40",
-        0
-      ],
-      "negative": [
-        "41",
-        0
-      ],
-      "latent_image": [
-        "8",
-        0
-      ]
+      "model": ["9", 0],
+      "positive": ["40", 0],
+      "negative": ["41", 0],
+      "latent_image": ["8", 0]
     },
     "_meta": {
       "title": "黑白黑色电影 / 同种子 / denoise 0.60"
@@ -308,14 +224,8 @@
   "43": {
     "class_type": "VAEDecode",
     "inputs": {
-      "samples": [
-        "42",
-        0
-      ],
-      "vae": [
-        "3",
-        0
-      ]
+      "samples": ["42", 0],
+      "vae": ["3", 0]
     },
     "_meta": {
       "title": "黑白黑色电影解码"
@@ -324,10 +234,7 @@
   "44": {
     "class_type": "SaveImage",
     "inputs": {
-      "images": [
-        "43",
-        0
-      ],
+      "images": ["43", 0],
       "filename_prefix": "NarrativeOS/templates_noir"
     },
     "_meta": {
@@ -338,10 +245,7 @@
     "class_type": "CLIPTextEncode",
     "inputs": {
       "text": "A single full-body keyframe of a 20-year-old Chinese woman with straight black bangs and a black ponytail, a slender oval face and a quiet, thoughtful expression. She wears a calf-length ivory cotton dress with small orange and blue flowers, short sleeves, white canvas sneakers, and an ivory canvas backpack over her shoulder. She stands still with her arms lowered at an old coastal ferry dock in Fujian, China, in summer 2003. A green canvas travel bag sits to her left, an upright brown leather suitcase is in front of her, and worn suitcases sit to her right. A white passenger ferry with a navy-blue hull fills the background beyond the harbor water. Eye-level camera, full body and shoes visible. Keep the reference framing, subject position, pose, clothing design, ferry placement and luggage arrangement. A hand-drawn 2D cel-animation keyframe. Clean confident ink outlines, a limited color palette, flat color fills and two-tone cel-shaded shadows. Simplify the woman, floral dress, luggage and ferry into clearly readable illustrated shapes. Hand-painted background color layers, crisp character silhouette, expressive drawn facial features, a coherent animated-film visual style throughout.",
-      "clip": [
-        "2",
-        0
-      ]
+      "clip": ["2", 0]
     },
     "_meta": {
       "title": "赛璐璐动画 / English prompt"
@@ -350,10 +254,7 @@
   "51": {
     "class_type": "ConditioningZeroOut",
     "inputs": {
-      "conditioning": [
-        "50",
-        0
-      ]
+      "conditioning": ["50", 0]
     },
     "_meta": {
       "title": "Turbo零化负向"
@@ -368,22 +269,10 @@
       "sampler_name": "res_multistep",
       "scheduler": "simple",
       "denoise": 0.6,
-      "model": [
-        "9",
-        0
-      ],
-      "positive": [
-        "50",
-        0
-      ],
-      "negative": [
-        "51",
-        0
-      ],
-      "latent_image": [
-        "8",
-        0
-      ]
+      "model": ["9", 0],
+      "positive": ["50", 0],
+      "negative": ["51", 0],
+      "latent_image": ["8", 0]
     },
     "_meta": {
       "title": "赛璐璐动画 / 同种子 / denoise 0.60"
@@ -392,14 +281,8 @@
   "53": {
     "class_type": "VAEDecode",
     "inputs": {
-      "samples": [
-        "52",
-        0
-      ],
-      "vae": [
-        "3",
-        0
-      ]
+      "samples": ["52", 0],
+      "vae": ["3", 0]
     },
     "_meta": {
       "title": "赛璐璐动画解码"
@@ -408,10 +291,7 @@
   "54": {
     "class_type": "SaveImage",
     "inputs": {
-      "images": [
-        "53",
-        0
-      ],
+      "images": ["53", 0],
       "filename_prefix": "NarrativeOS/templates_cel"
     },
     "_meta": {
@@ -424,14 +304,8 @@
       "match_image_size": true,
       "spacing_width": 16,
       "spacing_color": "white",
-      "image1": [
-        "23",
-        0
-      ],
-      "image2": [
-        "33",
-        0
-      ],
+      "image1": ["23", 0],
+      "image2": ["33", 0],
       "direction": "right"
     },
     "_meta": {
@@ -444,14 +318,8 @@
       "match_image_size": true,
       "spacing_width": 16,
       "spacing_color": "white",
-      "image1": [
-        "43",
-        0
-      ],
-      "image2": [
-        "53",
-        0
-      ],
+      "image1": ["43", 0],
+      "image2": ["53", 0],
       "direction": "right"
     },
     "_meta": {
@@ -464,14 +332,8 @@
       "match_image_size": true,
       "spacing_width": 16,
       "spacing_color": "white",
-      "image1": [
-        "60",
-        0
-      ],
-      "image2": [
-        "61",
-        0
-      ],
+      "image1": ["60", 0],
+      "image2": ["61", 0],
       "direction": "down"
     },
     "_meta": {
@@ -481,10 +343,7 @@
   "63": {
     "class_type": "SaveImage",
     "inputs": {
-      "images": [
-        "62",
-        0
-      ],
+      "images": ["62", 0],
       "filename_prefix": "NarrativeOS/templates_style_grid"
     },
     "_meta": {

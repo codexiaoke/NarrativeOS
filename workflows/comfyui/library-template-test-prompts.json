@@ -9,10 +9,7 @@
     {
       "style": "documentary",
       "label": "纪实摄影",
-      "libraryKeys": [
-        "shot.keyframe",
-        "style.documentary"
-      ],
+      "libraryKeys": ["shot.keyframe", "style.documentary"],
       "sourceBodies": [
         "单幅关键帧。人物：{{canon.character}}；造型：{{look.costume}}；场景：{{canon.scene}}。画面定格在{{shot.instant}}，景别{{shot.scale}}，机位{{shot.viewpoint}}。光照与材质方向：{{look.style}}。此图只表现这一可读瞬间。",
         "自然天光与现场灯具共同照明，保留皮肤、墙面和织物的细微纹理；低饱和中性色，构图让环境关系清晰可辨，运动具有日常重量感。"
@@ -23,10 +20,7 @@
     {
       "style": "retro-film",
       "label": "复古胶片",
-      "libraryKeys": [
-        "shot.keyframe",
-        "style.retro-film"
-      ],
+      "libraryKeys": ["shot.keyframe", "style.retro-film"],
       "sourceBodies": [
         "单幅关键帧。人物：{{canon.character}}；造型：{{look.costume}}；场景：{{canon.scene}}。画面定格在{{shot.instant}}，景别{{shot.scale}}，机位{{shot.viewpoint}}。光照与材质方向：{{look.style}}。此图只表现这一可读瞬间。",
         "偏暖的高光、柔和的亮部过渡与可见细颗粒，暗部微微抬起；米黄、褐色和暗绿构成主色，人物动作自然，时代道具由场景设定提供。"
@@ -37,10 +31,7 @@
     {
       "style": "noir",
       "label": "黑白黑色电影",
-      "libraryKeys": [
-        "shot.keyframe",
-        "style.noir"
-      ],
+      "libraryKeys": ["shot.keyframe", "style.noir"],
       "sourceBodies": [
         "单幅关键帧。人物：{{canon.character}}；造型：{{look.costume}}；场景：{{canon.scene}}。画面定格在{{shot.instant}}，景别{{shot.scale}}，机位{{shot.viewpoint}}。光照与材质方向：{{look.style}}。此图只表现这一可读瞬间。",
         "黑白影像，亮部集中在脸部和关键线索，大片暗部保留结构层次；门框与窗影分割画面，人物停顿比快速动作更突出。"
@@ -51,10 +42,7 @@
     {
       "style": "cel",
       "label": "赛璐璐动画",
-      "libraryKeys": [
-        "shot.keyframe",
-        "style.cel"
-      ],
+      "libraryKeys": ["shot.keyframe", "style.cel"],
       "sourceBodies": [
         "单幅关键帧。人物：{{canon.character}}；造型：{{look.costume}}；场景：{{canon.scene}}。画面定格在{{shot.instant}}，景别{{shot.scale}}，机位{{shot.viewpoint}}。光照与材质方向：{{look.style}}。此图只表现这一可读瞬间。",
         "清晰描线、有限色阶与平涂阴影，角色轮廓在背景前容易辨认；动作关键姿势明确，停顿与短促动作交替，背景采用手绘色块层次。"

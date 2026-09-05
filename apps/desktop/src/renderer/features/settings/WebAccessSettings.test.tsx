@@ -14,12 +14,10 @@ test('saves the chosen proxy and reports search and fetch outcomes independently
   const bridge = {
     getStatus: vi.fn().mockResolvedValue(status),
     setSettings: vi.fn().mockResolvedValue(status),
-    testConnection: vi
-      .fn()
-      .mockResolvedValue({
-        search: { ok: true, message: '找到 3 条结果。' },
-        fetch: { ok: false, message: '连接超时' },
-      }),
+    testConnection: vi.fn().mockResolvedValue({
+      search: { ok: true, message: '找到 3 条结果。' },
+      fetch: { ok: false, message: '连接超时' },
+    }),
     openSources: vi.fn().mockResolvedValue(undefined),
   };
   render(<WebAccessSettings bridge={bridge} />);

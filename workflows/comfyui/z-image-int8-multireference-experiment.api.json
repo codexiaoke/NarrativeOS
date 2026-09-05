@@ -41,10 +41,7 @@
   "5": {
     "class_type": "ImageScale",
     "inputs": {
-      "image": [
-        "4",
-        0
-      ],
+      "image": ["4", 0],
       "upscale_method": "lanczos",
       "width": 512,
       "height": 512,
@@ -57,24 +54,12 @@
   "6": {
     "class_type": "TextEncodeZImageOmni",
     "inputs": {
-      "clip": [
-        "2",
-        0
-      ],
+      "clip": ["2", 0],
       "prompt": "A cinematic photograph of a woman in a floral dress standing at a ferry dock with vintage luggage. Use the appearance and scene in the reference images. Natural warm sunlight, realistic textures.",
       "auto_resize_images": false,
-      "vae": [
-        "3",
-        0
-      ],
-      "image1": [
-        "5",
-        0
-      ],
-      "image2": [
-        "16",
-        0
-      ]
+      "vae": ["3", 0],
+      "image1": ["5", 0],
+      "image2": ["16", 0]
     },
     "_meta": {
       "title": "实验A：两张参考图 / VAE路径"
@@ -83,10 +68,7 @@
   "7": {
     "class_type": "ConditioningZeroOut",
     "inputs": {
-      "conditioning": [
-        "6",
-        0
-      ]
+      "conditioning": ["6", 0]
     },
     "_meta": {
       "title": "07 · Turbo 零化负向条件"
@@ -107,10 +89,7 @@
     "class_type": "ModelSamplingAuraFlow",
     "inputs": {
       "shift": 3.0,
-      "model": [
-        "1",
-        0
-      ]
+      "model": ["1", 0]
     },
     "_meta": {
       "title": "09 · 采样配置"
@@ -125,22 +104,10 @@
       "sampler_name": "res_multistep",
       "scheduler": "simple",
       "denoise": 1.0,
-      "model": [
-        "9",
-        0
-      ],
-      "positive": [
-        "6",
-        0
-      ],
-      "negative": [
-        "7",
-        0
-      ],
-      "latent_image": [
-        "8",
-        0
-      ]
+      "model": ["9", 0],
+      "positive": ["6", 0],
+      "negative": ["7", 0],
+      "latent_image": ["8", 0]
     },
     "_meta": {
       "title": "实验A / 固定种子 / 8步"
@@ -149,14 +116,8 @@
   "11": {
     "class_type": "VAEDecode",
     "inputs": {
-      "samples": [
-        "10",
-        0
-      ],
-      "vae": [
-        "3",
-        0
-      ]
+      "samples": ["10", 0],
+      "vae": ["3", 0]
     },
     "_meta": {
       "title": "11 · 解码结果"
@@ -165,10 +126,7 @@
   "12": {
     "class_type": "SaveImage",
     "inputs": {
-      "images": [
-        "11",
-        0
-      ],
+      "images": ["11", 0],
       "filename_prefix": "NarrativeOS/multireference_A"
     },
     "_meta": {
@@ -178,14 +136,8 @@
   "13": {
     "class_type": "ImageStitch",
     "inputs": {
-      "image1": [
-        "11",
-        0
-      ],
-      "image2": [
-        "20",
-        0
-      ],
+      "image1": ["11", 0],
+      "image2": ["20", 0],
       "direction": "right",
       "match_image_size": true,
       "spacing_width": 16,
@@ -198,10 +150,7 @@
   "14": {
     "class_type": "SaveImage",
     "inputs": {
-      "images": [
-        "13",
-        0
-      ],
+      "images": ["13", 0],
       "filename_prefix": "NarrativeOS/multireference_AB"
     },
     "_meta": {
@@ -220,10 +169,7 @@
   "16": {
     "class_type": "ImageScale",
     "inputs": {
-      "image": [
-        "15",
-        0
-      ],
+      "image": ["15", 0],
       "upscale_method": "lanczos",
       "width": 512,
       "height": 512,
@@ -236,10 +182,7 @@
   "17": {
     "class_type": "ImageInvert",
     "inputs": {
-      "image": [
-        "16",
-        0
-      ]
+      "image": ["16", 0]
     },
     "_meta": {
       "title": "仅用于敏感性实验：参考图2反色"
@@ -248,24 +191,12 @@
   "18": {
     "class_type": "TextEncodeZImageOmni",
     "inputs": {
-      "clip": [
-        "2",
-        0
-      ],
+      "clip": ["2", 0],
       "prompt": "A cinematic photograph of a woman in a floral dress standing at a ferry dock with vintage luggage. Use the appearance and scene in the reference images. Natural warm sunlight, realistic textures.",
       "auto_resize_images": false,
-      "vae": [
-        "3",
-        0
-      ],
-      "image1": [
-        "5",
-        0
-      ],
-      "image2": [
-        "17",
-        0
-      ]
+      "vae": ["3", 0],
+      "image1": ["5", 0],
+      "image2": ["17", 0]
     },
     "_meta": {
       "title": "实验B：仅参考图2反色，其余不变"
@@ -280,22 +211,10 @@
       "sampler_name": "res_multistep",
       "scheduler": "simple",
       "denoise": 1.0,
-      "model": [
-        "9",
-        0
-      ],
-      "positive": [
-        "18",
-        0
-      ],
-      "negative": [
-        "7",
-        0
-      ],
-      "latent_image": [
-        "8",
-        0
-      ]
+      "model": ["9", 0],
+      "positive": ["18", 0],
+      "negative": ["7", 0],
+      "latent_image": ["8", 0]
     },
     "_meta": {
       "title": "实验B / 相同种子 / 8步"
@@ -304,14 +223,8 @@
   "20": {
     "class_type": "VAEDecode",
     "inputs": {
-      "samples": [
-        "19",
-        0
-      ],
-      "vae": [
-        "3",
-        0
-      ]
+      "samples": ["19", 0],
+      "vae": ["3", 0]
     },
     "_meta": {
       "title": "解码实验B"
@@ -320,10 +233,7 @@
   "21": {
     "class_type": "SaveImage",
     "inputs": {
-      "images": [
-        "20",
-        0
-      ],
+      "images": ["20", 0],
       "filename_prefix": "NarrativeOS/multireference_B"
     },
     "_meta": {

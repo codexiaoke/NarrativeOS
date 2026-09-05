@@ -41,10 +41,7 @@
   "5": {
     "class_type": "ImageScale",
     "inputs": {
-      "image": [
-        "4",
-        0
-      ],
+      "image": ["4", 0],
       "upscale_method": "lanczos",
       "width": 768,
       "height": 768,
@@ -58,10 +55,7 @@
     "class_type": "CLIPTextEncode",
     "inputs": {
       "text": "A wide cinematic photograph of an old ferry dock in a coastal Chinese town, summer 2003. A young woman and vintage travel bags in the center, a white ferry across the background. Continue the stone quay, harbor water and ferry naturally toward both sides of the frame. Consistent afternoon sunlight, matching perspective, realistic weathered stone, gentle water reflections. Single continuous photograph, seamless environment.",
-      "clip": [
-        "2",
-        0
-      ]
+      "clip": ["2", 0]
     },
     "_meta": {
       "title": "06 · 描述希望生成的画面"
@@ -70,10 +64,7 @@
   "7": {
     "class_type": "ConditioningZeroOut",
     "inputs": {
-      "conditioning": [
-        "6",
-        0
-      ]
+      "conditioning": ["6", 0]
     },
     "_meta": {
       "title": "07 · Turbo 零化负向条件"
@@ -83,10 +74,7 @@
     "class_type": "ModelSamplingAuraFlow",
     "inputs": {
       "shift": 3.0,
-      "model": [
-        "1",
-        0
-      ]
+      "model": ["1", 0]
     },
     "_meta": {
       "title": "09 · 采样配置"
@@ -101,22 +89,10 @@
       "sampler_name": "res_multistep",
       "scheduler": "simple",
       "denoise": 1.0,
-      "model": [
-        "9",
-        0
-      ],
-      "positive": [
-        "6",
-        0
-      ],
-      "negative": [
-        "7",
-        0
-      ],
-      "latent_image": [
-        "16",
-        0
-      ]
+      "model": ["9", 0],
+      "positive": ["6", 0],
+      "negative": ["7", 0],
+      "latent_image": ["16", 0]
     },
     "_meta": {
       "title": "扩图采样 / denoise 1.0"
@@ -125,14 +101,8 @@
   "11": {
     "class_type": "VAEDecode",
     "inputs": {
-      "samples": [
-        "10",
-        0
-      ],
-      "vae": [
-        "3",
-        0
-      ]
+      "samples": ["10", 0],
+      "vae": ["3", 0]
     },
     "_meta": {
       "title": "11 · 解码结果"
@@ -141,10 +111,7 @@
   "12": {
     "class_type": "SaveImage",
     "inputs": {
-      "images": [
-        "17",
-        0
-      ],
+      "images": ["17", 0],
       "filename_prefix": "NarrativeOS/outpaint_horizontal"
     },
     "_meta": {
@@ -154,14 +121,8 @@
   "13": {
     "class_type": "ImageStitch",
     "inputs": {
-      "image1": [
-        "15",
-        0
-      ],
-      "image2": [
-        "17",
-        0
-      ],
+      "image1": ["15", 0],
+      "image2": ["17", 0],
       "direction": "right",
       "match_image_size": true,
       "spacing_width": 16,
@@ -174,10 +135,7 @@
   "14": {
     "class_type": "SaveImage",
     "inputs": {
-      "images": [
-        "13",
-        0
-      ],
+      "images": ["13", 0],
       "filename_prefix": "NarrativeOS/outpaint_horizontal_comparison"
     },
     "_meta": {
@@ -187,10 +145,7 @@
   "15": {
     "class_type": "ImagePadForOutpaint",
     "inputs": {
-      "image": [
-        "5",
-        0
-      ],
+      "image": ["5", 0],
       "left": 192,
       "top": 0,
       "right": 192,
@@ -204,18 +159,9 @@
   "16": {
     "class_type": "VAEEncodeForInpaint",
     "inputs": {
-      "pixels": [
-        "15",
-        0
-      ],
-      "vae": [
-        "3",
-        0
-      ],
-      "mask": [
-        "15",
-        1
-      ],
+      "pixels": ["15", 0],
+      "vae": ["3", 0],
+      "mask": ["15", 1],
       "grow_mask_by": 0
     },
     "_meta": {
@@ -225,21 +171,12 @@
   "17": {
     "class_type": "ImageCompositeMasked",
     "inputs": {
-      "destination": [
-        "15",
-        0
-      ],
-      "source": [
-        "11",
-        0
-      ],
+      "destination": ["15", 0],
+      "source": ["11", 0],
       "x": 0,
       "y": 0,
       "resize_source": false,
-      "mask": [
-        "15",
-        1
-      ]
+      "mask": ["15", 1]
     },
     "_meta": {
       "title": "合成扩图：中心保留，边缘羽化"
@@ -248,10 +185,7 @@
   "18": {
     "class_type": "PreviewImage",
     "inputs": {
-      "images": [
-        "15",
-        0
-      ]
+      "images": ["15", 0]
     },
     "_meta": {
       "title": "扩展画布预览"

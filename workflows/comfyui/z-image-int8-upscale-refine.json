@@ -7,14 +7,8 @@
     {
       "id": 1,
       "type": "UNETLoader",
-      "pos": [
-        0,
-        0
-      ],
-      "size": [
-        360,
-        190
-      ],
+      "pos": [0, 0],
+      "size": [360, 190],
       "flags": {},
       "order": 0,
       "mode": 0,
@@ -23,32 +17,21 @@
         {
           "name": "MODEL",
           "type": "MODEL",
-          "links": [
-            6
-          ]
+          "links": [6]
         }
       ],
       "properties": {
         "Node name for S&R": "UNETLoader",
         "cnr_id": "comfy-core"
       },
-      "widgets_values": [
-        "z_image_turbo_int8_convrot.safetensors",
-        "default"
-      ],
+      "widgets_values": ["z_image_turbo_int8_convrot.safetensors", "default"],
       "title": "01 · Z-Image Turbo INT8"
     },
     {
       "id": 2,
       "type": "CLIPLoader",
-      "pos": [
-        0,
-        230
-      ],
-      "size": [
-        360,
-        190
-      ],
+      "pos": [0, 230],
+      "size": [360, 190],
       "flags": {},
       "order": 1,
       "mode": 0,
@@ -57,33 +40,21 @@
         {
           "name": "CLIP",
           "type": "CLIP",
-          "links": [
-            2
-          ]
+          "links": [2]
         }
       ],
       "properties": {
         "Node name for S&R": "CLIPLoader",
         "cnr_id": "comfy-core"
       },
-      "widgets_values": [
-        "qwen_3_4b_fp8_mixed.safetensors",
-        "lumina2",
-        "default"
-      ],
+      "widgets_values": ["qwen_3_4b_fp8_mixed.safetensors", "lumina2", "default"],
       "title": "02 · 文本编码器"
     },
     {
       "id": 3,
       "type": "VAELoader",
-      "pos": [
-        0,
-        460
-      ],
-      "size": [
-        360,
-        190
-      ],
+      "pos": [0, 460],
+      "size": [360, 190],
       "flags": {},
       "order": 2,
       "mode": 0,
@@ -92,32 +63,21 @@
         {
           "name": "VAE",
           "type": "VAE",
-          "links": [
-            5,
-            12
-          ]
+          "links": [5, 12]
         }
       ],
       "properties": {
         "Node name for S&R": "VAELoader",
         "cnr_id": "comfy-core"
       },
-      "widgets_values": [
-        "ae.safetensors"
-      ],
+      "widgets_values": ["ae.safetensors"],
       "title": "03 · VAE"
     },
     {
       "id": 4,
       "type": "LoadImage",
-      "pos": [
-        410,
-        0
-      ],
-      "size": [
-        380,
-        490
-      ],
+      "pos": [410, 0],
+      "size": [380, 490],
       "flags": {},
       "order": 3,
       "mode": 0,
@@ -126,9 +86,7 @@
         {
           "name": "IMAGE",
           "type": "IMAGE",
-          "links": [
-            1
-          ]
+          "links": [1]
         },
         {
           "name": "MASK",
@@ -140,23 +98,14 @@
         "Node name for S&R": "LoadImage",
         "cnr_id": "comfy-core"
       },
-      "widgets_values": [
-        "narrativeos_reference_dock.png",
-        "image"
-      ],
+      "widgets_values": ["narrativeos_reference_dock.png", "image"],
       "title": "04 · 参考图（在这里换图片）"
     },
     {
       "id": 5,
       "type": "ImageScaleToTotalPixels",
-      "pos": [
-        410,
-        540
-      ],
-      "size": [
-        360,
-        190
-      ],
+      "pos": [410, 540],
+      "size": [360, 190],
       "flags": {},
       "order": 4,
       "mode": 0,
@@ -171,34 +120,21 @@
         {
           "name": "IMAGE",
           "type": "IMAGE",
-          "links": [
-            14,
-            17
-          ]
+          "links": [14, 17]
         }
       ],
       "properties": {
         "Node name for S&R": "ImageScaleToTotalPixels",
         "cnr_id": "comfy-core"
       },
-      "widgets_values": [
-        "lanczos",
-        1.0,
-        16
-      ],
+      "widgets_values": ["lanczos", 1.0, 16],
       "title": "05 · 保持比例，约一百万像素"
     },
     {
       "id": 6,
       "type": "CLIPTextEncode",
-      "pos": [
-        820,
-        0
-      ],
-      "size": [
-        360,
-        420
-      ],
+      "pos": [820, 0],
+      "size": [360, 420],
       "flags": {},
       "order": 5,
       "mode": 0,
@@ -213,10 +149,7 @@
         {
           "name": "CONDITIONING",
           "type": "CONDITIONING",
-          "links": [
-            3,
-            8
-          ]
+          "links": [3, 8]
         }
       ],
       "properties": {
@@ -231,14 +164,8 @@
     {
       "id": 7,
       "type": "ConditioningZeroOut",
-      "pos": [
-        820,
-        470
-      ],
-      "size": [
-        360,
-        190
-      ],
+      "pos": [820, 470],
+      "size": [360, 190],
       "flags": {},
       "order": 6,
       "mode": 0,
@@ -253,9 +180,7 @@
         {
           "name": "CONDITIONING",
           "type": "CONDITIONING",
-          "links": [
-            9
-          ]
+          "links": [9]
         }
       ],
       "properties": {
@@ -268,14 +193,8 @@
     {
       "id": 8,
       "type": "VAEEncode",
-      "pos": [
-        820,
-        700
-      ],
-      "size": [
-        360,
-        190
-      ],
+      "pos": [820, 700],
+      "size": [360, 190],
       "flags": {},
       "order": 7,
       "mode": 0,
@@ -295,9 +214,7 @@
         {
           "name": "LATENT",
           "type": "LATENT",
-          "links": [
-            10
-          ]
+          "links": [10]
         }
       ],
       "properties": {
@@ -310,14 +227,8 @@
     {
       "id": 9,
       "type": "ModelSamplingAuraFlow",
-      "pos": [
-        1230,
-        0
-      ],
-      "size": [
-        360,
-        190
-      ],
+      "pos": [1230, 0],
+      "size": [360, 190],
       "flags": {},
       "order": 8,
       "mode": 0,
@@ -332,31 +243,21 @@
         {
           "name": "MODEL",
           "type": "MODEL",
-          "links": [
-            7
-          ]
+          "links": [7]
         }
       ],
       "properties": {
         "Node name for S&R": "ModelSamplingAuraFlow",
         "cnr_id": "comfy-core"
       },
-      "widgets_values": [
-        3.0
-      ],
+      "widgets_values": [3.0],
       "title": "09 · 采样配置"
     },
     {
       "id": 10,
       "type": "KSampler",
-      "pos": [
-        1230,
-        260
-      ],
-      "size": [
-        360,
-        420
-      ],
+      "pos": [1230, 260],
+      "size": [360, 420],
       "flags": {},
       "order": 9,
       "mode": 0,
@@ -386,37 +287,21 @@
         {
           "name": "LATENT",
           "type": "LATENT",
-          "links": [
-            11
-          ]
+          "links": [11]
         }
       ],
       "properties": {
         "Node name for S&R": "KSampler",
         "cnr_id": "comfy-core"
       },
-      "widgets_values": [
-        20260905,
-        "fixed",
-        12,
-        1.0,
-        "res_multistep",
-        "simple",
-        0.2
-      ],
+      "widgets_values": [20260905, "fixed", 12, 1.0, "res_multistep", "simple", 0.2],
       "title": "轻度细化 / denoise 0.20"
     },
     {
       "id": 11,
       "type": "VAEDecodeTiled",
-      "pos": [
-        1640,
-        0
-      ],
-      "size": [
-        360,
-        190
-      ],
+      "pos": [1640, 0],
+      "size": [360, 190],
       "flags": {},
       "order": 10,
       "mode": 0,
@@ -436,35 +321,21 @@
         {
           "name": "IMAGE",
           "type": "IMAGE",
-          "links": [
-            13,
-            15
-          ]
+          "links": [13, 15]
         }
       ],
       "properties": {
         "Node name for S&R": "VAEDecodeTiled",
         "cnr_id": "comfy-core"
       },
-      "widgets_values": [
-        512,
-        64,
-        64,
-        8
-      ],
+      "widgets_values": [512, 64, 64, 8],
       "title": "11 · 解码结果"
     },
     {
       "id": 12,
       "type": "SaveImage",
-      "pos": [
-        1640,
-        240
-      ],
-      "size": [
-        380,
-        490
-      ],
+      "pos": [1640, 240],
+      "size": [380, 490],
       "flags": {},
       "order": 11,
       "mode": 0,
@@ -486,22 +357,14 @@
         "Node name for S&R": "SaveImage",
         "cnr_id": "comfy-core"
       },
-      "widgets_values": [
-        "NarrativeOS/upscale_1536"
-      ],
+      "widgets_values": ["NarrativeOS/upscale_1536"],
       "title": "12 · 生成结果"
     },
     {
       "id": 13,
       "type": "ImageStitch",
-      "pos": [
-        2050,
-        0
-      ],
-      "size": [
-        360,
-        190
-      ],
+      "pos": [2050, 0],
+      "size": [360, 190],
       "flags": {},
       "order": 12,
       "mode": 0,
@@ -521,34 +384,21 @@
         {
           "name": "IMAGE",
           "type": "IMAGE",
-          "links": [
-            16
-          ]
+          "links": [16]
         }
       ],
       "properties": {
         "Node name for S&R": "ImageStitch",
         "cnr_id": "comfy-core"
       },
-      "widgets_values": [
-        "right",
-        true,
-        16,
-        "white"
-      ],
+      "widgets_values": ["right", true, 16, "white"],
       "title": "13 · 左原图 / 右生成图"
     },
     {
       "id": 14,
       "type": "SaveImage",
-      "pos": [
-        2050,
-        240
-      ],
-      "size": [
-        380,
-        490
-      ],
+      "pos": [2050, 240],
+      "size": [380, 490],
       "flags": {},
       "order": 13,
       "mode": 0,
@@ -570,22 +420,14 @@
         "Node name for S&R": "SaveImage",
         "cnr_id": "comfy-core"
       },
-      "widgets_values": [
-        "NarrativeOS/upscale_1536_comparison"
-      ],
+      "widgets_values": ["NarrativeOS/upscale_1536_comparison"],
       "title": "14 · 对照预览（左原图 / 右结果）"
     },
     {
       "id": 15,
       "type": "ImageScaleBy",
-      "pos": [
-        410,
-        790
-      ],
-      "size": [
-        360,
-        190
-      ],
+      "pos": [410, 790],
+      "size": [360, 190],
       "flags": {},
       "order": 14,
       "mode": 0,
@@ -600,32 +442,21 @@
         {
           "name": "IMAGE",
           "type": "IMAGE",
-          "links": [
-            4
-          ]
+          "links": [4]
         }
       ],
       "properties": {
         "Node name for S&R": "ImageScaleBy",
         "cnr_id": "comfy-core"
       },
-      "widgets_values": [
-        "lanczos",
-        1.5
-      ],
+      "widgets_values": ["lanczos", 1.5],
       "title": "先用Lanczos放大1.5倍"
     },
     {
       "id": 16,
       "type": "MarkdownNote",
-      "pos": [
-        0,
-        -410
-      ],
-      "size": [
-        780,
-        340
-      ],
+      "pos": [0, -410],
+      "size": [780, 340],
       "flags": {},
       "order": 15,
       "mode": 0,
@@ -641,152 +472,30 @@
     }
   ],
   "links": [
-    [
-      1,
-      4,
-      0,
-      5,
-      0,
-      "IMAGE"
-    ],
-    [
-      2,
-      2,
-      0,
-      6,
-      0,
-      "CLIP"
-    ],
-    [
-      3,
-      6,
-      0,
-      7,
-      0,
-      "CONDITIONING"
-    ],
-    [
-      4,
-      15,
-      0,
-      8,
-      0,
-      "IMAGE"
-    ],
-    [
-      5,
-      3,
-      0,
-      8,
-      1,
-      "VAE"
-    ],
-    [
-      6,
-      1,
-      0,
-      9,
-      0,
-      "MODEL"
-    ],
-    [
-      7,
-      9,
-      0,
-      10,
-      0,
-      "MODEL"
-    ],
-    [
-      8,
-      6,
-      0,
-      10,
-      1,
-      "CONDITIONING"
-    ],
-    [
-      9,
-      7,
-      0,
-      10,
-      2,
-      "CONDITIONING"
-    ],
-    [
-      10,
-      8,
-      0,
-      10,
-      3,
-      "LATENT"
-    ],
-    [
-      11,
-      10,
-      0,
-      11,
-      0,
-      "LATENT"
-    ],
-    [
-      12,
-      3,
-      0,
-      11,
-      1,
-      "VAE"
-    ],
-    [
-      13,
-      11,
-      0,
-      12,
-      0,
-      "IMAGE"
-    ],
-    [
-      14,
-      5,
-      0,
-      13,
-      0,
-      "IMAGE"
-    ],
-    [
-      15,
-      11,
-      0,
-      13,
-      1,
-      "IMAGE"
-    ],
-    [
-      16,
-      13,
-      0,
-      14,
-      0,
-      "IMAGE"
-    ],
-    [
-      17,
-      5,
-      0,
-      15,
-      0,
-      "IMAGE"
-    ]
+    [1, 4, 0, 5, 0, "IMAGE"],
+    [2, 2, 0, 6, 0, "CLIP"],
+    [3, 6, 0, 7, 0, "CONDITIONING"],
+    [4, 15, 0, 8, 0, "IMAGE"],
+    [5, 3, 0, 8, 1, "VAE"],
+    [6, 1, 0, 9, 0, "MODEL"],
+    [7, 9, 0, 10, 0, "MODEL"],
+    [8, 6, 0, 10, 1, "CONDITIONING"],
+    [9, 7, 0, 10, 2, "CONDITIONING"],
+    [10, 8, 0, 10, 3, "LATENT"],
+    [11, 10, 0, 11, 0, "LATENT"],
+    [12, 3, 0, 11, 1, "VAE"],
+    [13, 11, 0, 12, 0, "IMAGE"],
+    [14, 5, 0, 13, 0, "IMAGE"],
+    [15, 11, 0, 13, 1, "IMAGE"],
+    [16, 13, 0, 14, 0, "IMAGE"],
+    [17, 5, 0, 15, 0, "IMAGE"]
   ],
   "groups": [],
   "config": {},
   "extra": {
     "ds": {
       "scale": 0.5,
-      "offset": [
-        30,
-        460
-      ]
+      "offset": [30, 460]
     }
   },
   "version": 0.4
