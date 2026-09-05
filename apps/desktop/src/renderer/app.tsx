@@ -1861,6 +1861,7 @@ function toolLabel(name: string): string {
     return '填写创作草稿';
   }
   if (name === 'skill.activate' || name.includes('skill_activate')) return '准备创作工具';
+  if (name === 'tool.load' || name.includes('tool_load')) return '准备创作工具';
   if (name === 'tool.describe' || name.includes('tool_describe')) return '查看操作参数';
   if (name === 'project.get_settings' || name.includes('project_get_settings'))
     return '读取项目资料';
