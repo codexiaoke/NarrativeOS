@@ -735,7 +735,16 @@ function normalizeEpisodeContent(
       eventOrders.some((order, index) => index > 0 && order < eventOrders[index - 1]!) ||
       eventOrders[0]! < latestEventOrder
     ) {
-      throw new CreativeDocumentError('VALIDATION_ERROR', '剧本场景必须保持正式故事线的因果顺序。');
+      const previous = draft.scenes[sceneIndex - 1];
+      throw new CreativeDocumentError(
+        'VALIDATION_ERROR',
+        `第 ${sceneIndex + 1} 场“${sceneKey}”的事件映射 [${eventKeys.join(', ')}] 倒退或逆序。` +
+          (previous
+            ? `前一场“${previous.sceneKey ?? String(sceneIndex)}”已推进到事件 ${events[latestEventOrder]!.eventKey}。`
+            : '') +
+          `正式事件顺序：${events.map((event) => event.eventKey).join(' → ')}。` +
+          '请按本场实际发生的内容修正 storylineEventKeys 或场景顺序；过渡场景可延续当前事件，不要因为回顾前情就映射回已经结束的事件。',
+      );
     }
     latestEventOrder = eventOrders.at(-1)!;
     if (!scene.elements.some((element) => element.kind === 'action')) {

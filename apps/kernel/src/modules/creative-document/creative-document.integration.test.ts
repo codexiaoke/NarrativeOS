@@ -1084,6 +1084,19 @@ describe('formal episode screenplay documents', () => {
       skillName: 'screenplay-writing' as const,
       skillVersion: '1',
     };
+    await expect(
+      screenplays.commit({
+        ...firstInput,
+        idempotencyKey: randomUUID(),
+        content: {
+          ...draft,
+          scenes: [
+            ...draft.scenes,
+            { ...draft.scenes[0]!, sceneKey: 'reflection', storylineEventKeys: ['clock_stops'] },
+          ],
+        },
+      }),
+    ).rejects.toThrow(/第 2 场“reflection”.*前一场“clock_reveal”.*clock_stops → open_clock/u);
     const first = await screenplays.commit(firstInput);
     await expect(screenplays.commit(firstInput)).resolves.toMatchObject({
       commit: { replayed: true },
