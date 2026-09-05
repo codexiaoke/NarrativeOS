@@ -4,14 +4,13 @@ import {
   agentRuntimeExecuteResponseSchema,
 } from '@narrativeos/contracts/internal';
 import type { TextModelSettings } from '@narrativeos/contracts';
-import {
-  runtimeTaskIntentJsonSchema,
-  type RuntimeTaskDomain,
-} from '@narrativeos/runtime-contracts';
+import { type RuntimeTaskDomain } from '@narrativeos/runtime-contracts';
 import {
   type DshRuntimeAdapter,
   TASK_PLANNING_PROMPT,
   createTaskRecord,
+  taskPlanningParameters,
+  resolveTaskIntent,
 } from '@narrativeos/runtime-dsh';
 
 const projectId = '11111111-1111-4111-8111-111111111111';
@@ -110,7 +109,7 @@ export async function evaluateIntentMatrix(
                 name: 'submit_task_intent',
                 label: '解释测试任务',
                 description: '解释当前用户的真实任务和最小修改范围。',
-                parameters: runtimeTaskIntentJsonSchema,
+                parameters: taskPlanningParameters(input),
               },
             },
           }),
@@ -119,7 +118,7 @@ export async function evaluateIntentMatrix(
       if (!response.ok) throw new Error(response.error.code);
       const task = createTaskRecord(
         input,
-        response.result.output,
+        resolveTaskIntent(input, response.result.output),
         'eval-intent-matrix',
         randomUUID(),
       );

@@ -4,7 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { runtimeTaskIntentSchema, type RuntimeTaskIntent } from '@narrativeos/runtime-contracts';
-import { createTaskRecord, RuntimeTaskStore } from '../src/task-control';
+import {
+  createTaskRecord,
+  RuntimeTaskStore,
+  resolveTaskIntent,
+  taskPlanningParameters,
+} from '../src/task-control';
 
 const projectId = '11111111-1111-4111-8111-111111111111';
 const edit: RuntimeTaskIntent = {
@@ -18,6 +23,35 @@ const edit: RuntimeTaskIntent = {
 };
 const request = { text: '给故事加一个叫陈姨的配角，保留现有人物。', projectId };
 const record = () => createTaskRecord(request, edit, 'task-test', randomUUID());
+
+test('copies authorization in the host instead of asking the model to reconstruct quotations', () => {
+  const { authorizationQuote: _quote, ...output } = edit;
+  void _quote;
+  const intent = resolveTaskIntent(request, { ...output, authorizationSource: 'current_message' });
+  expect(intent.authorizationQuote).toBe(request.text);
+  const input = { text: '继续', projectId, previous: record() };
+  expect(
+    resolveTaskIntent(input, {
+      ...output,
+      continuesPrevious: true,
+      authorizationSource: 'previous_task',
+    }).authorizationQuote,
+  ).toBe(request.text);
+  expect(() =>
+    resolveTaskIntent(
+      { ...input, projectId: randomUUID() },
+      { ...output, continuesPrevious: true, authorizationSource: 'previous_task' },
+    ),
+  ).toThrow();
+  expect(() =>
+    resolveTaskIntent(request, {
+      ...output,
+      authorizationQuote: '拼接文字',
+      authorizationSource: 'current_message',
+    }),
+  ).toThrow();
+  expect(JSON.stringify(taskPlanningParameters(request))).not.toContain('authorizationQuote');
+});
 
 test('an answer cannot acquire write access and every write requires user evidence', () => {
   expect(runtimeTaskIntentSchema.safeParse({ ...edit, mode: 'answer' }).success).toBe(false);

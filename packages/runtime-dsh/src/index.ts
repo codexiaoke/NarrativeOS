@@ -34,15 +34,13 @@ import type {
   RuntimeStatus,
   RuntimeTaskRecord,
 } from '@narrativeos/runtime-contracts';
-import {
-  runtimeTaskIntentJsonSchema,
-  runtimeTaskIntentSchema,
-  runtimeToolDomain,
-} from '@narrativeos/runtime-contracts';
+import { runtimeToolDomain } from '@narrativeos/runtime-contracts';
 import {
   createTaskRecord,
   RuntimeTaskStore,
   TASK_PLANNING_PROMPT,
+  taskPlanningParameters,
+  resolveTaskIntent,
   type RuntimeTaskPlanner,
   type TaskPlanningInput,
 } from './task-control.ts';
@@ -108,7 +106,12 @@ export {
   narrativeSkillToolNames,
   type NarrativeSkillName,
 } from './skill-tool-groups.ts';
-export { TASK_PLANNING_PROMPT, createTaskRecord } from './task-control.ts';
+export {
+  TASK_PLANNING_PROMPT,
+  createTaskRecord,
+  taskPlanningParameters,
+  resolveTaskIntent,
+} from './task-control.ts';
 
 export interface RuntimeCredentialResolver {
   resolve(credentialRef: string): Promise<string>;
@@ -619,14 +622,14 @@ export class DshRuntimeAdapter {
               name: 'submit_task_intent',
               description: '解释当前真实用户任务及其授权范围，不执行任务。',
               label: '理解当前任务',
-              parameters: runtimeTaskIntentJsonSchema,
+              parameters: taskPlanningParameters(input),
             },
           },
         }),
       );
       if (!response.ok || response.result.stopReason !== 'completed')
         throw new Error('无法确定当前任务，请重新发送本次要求。');
-      return runtimeTaskIntentSchema.parse(response.result.output);
+      return resolveTaskIntent(input, response.result.output);
     } finally {
       active.planningRunId = undefined;
     }
