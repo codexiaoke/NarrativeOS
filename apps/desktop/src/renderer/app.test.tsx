@@ -1367,6 +1367,55 @@ describe('App', () => {
     ).toBeNull();
   });
 
+  it.each(['idle', 'failed', 'cancelled'] as const)(
+    'keeps session A running when session B becomes %s',
+    async (status) => {
+      const runtime = fakeBridge();
+      render(<App bridge={runtime.bridge} />);
+      const input = screen.getByRole('textbox', { name: '描述你想创作的内容' });
+      await waitFor(() => expect(input).not.toHaveProperty('disabled', true));
+      fireEvent.change(input, { target: { value: '任务A' } });
+      fireEvent.click(screen.getByRole('button', { name: '发送' }));
+      await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledOnce());
+      const sessionA = runtime.bridge.dsh.sendMessage.mock.calls[0]![0].sessionId;
+      fireEvent.click(screen.getByRole('button', { name: '新建对话' }));
+      await waitFor(() =>
+        expect(runtime.bridge.dsh.startSession.mock.calls.at(-1)?.[0]?.sessionId).not.toBe(sessionA),
+      );
+      const sessionB = runtime.bridge.dsh.startSession.mock.calls.at(-1)![0]!.sessionId!;
+      act(() => {
+        runtime.emit({ type: 'session.status', sessionId: sessionB, status: 'running' });
+        if (status === 'idle')
+          runtime.emit({ type: 'session.status', sessionId: sessionB, status: 'idle' });
+        else if (status === 'failed')
+          runtime.emit({
+            type: 'run.failed',
+            sessionId: sessionB,
+            runId: crypto.randomUUID(),
+            message: 'B 已失败',
+          });
+        else
+          runtime.emit({ type: 'run.cancelled', sessionId: sessionB, runId: crypto.randomUUID() });
+      });
+      fireEvent.click(screen.getByRole('button', { name: '打开对话：任务A' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: '停止回答' })).toBeTruthy());
+      expect(screen.getByRole('button', { name: '选择模型和思考强度' })).toHaveProperty(
+        'disabled',
+        true,
+      );
+      fireEvent.click(screen.getByRole('button', { name: '停止回答' }));
+      expect(runtime.bridge.dsh.cancel).toHaveBeenCalledWith({ sessionId: sessionA });
+      act(() =>
+        runtime.emit({
+          type: 'run.cancelled',
+          sessionId: sessionA,
+          runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
+        }),
+      );
+      await waitFor(() => expect(screen.queryByRole('button', { name: '停止回答' })).toBeNull());
+    },
+  );
+
   it('switches models and renders reasoning, tools, subagents, and workflows in the chat flow', async () => {
     const runtime = fakeBridge();
     render(<App bridge={runtime.bridge} />);

@@ -237,7 +237,8 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null);
   const [modelCatalog, setModelCatalog] = useState<RuntimeModelCatalog | null>(null);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
-  const [runningSessionId, setRunningSessionId] = useState<string | null>(null);
+  const [runningSessions, setRunningSessions] = useState<Readonly<Record<string, boolean>>>({});
+  const runningSessionId = Object.keys(runningSessions).find((id) => runningSessions[id]) ?? null;
   const [credentialConfigured, setCredentialConfigured] = useState<boolean | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [projectSpaceFocusRequest, setProjectSpaceFocusRequest] =
@@ -452,7 +453,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           completedProjectFocusByRun.current.clear();
           projectIdByRun.current.clear();
         }
-        handleRuntimeEvent(event, setSessions, setRunningSessionId, setRuntimeError);
+        handleRuntimeEvent(event, setSessions, setRunningSessions, setRuntimeError);
       }),
     [bridge],
   );
@@ -690,7 +691,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     };
     setDraft('');
     setRuntimeError(null);
-    setRunningSessionId(sessionId);
+    setRunningSessions((current) => ({ ...current, [sessionId]: true }));
     setSessions((current) =>
       updateSession(current, sessionId, (session) => ({
         ...session,
@@ -715,7 +716,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     void action
       .then((result) => {
         if (result.kind === 'command') {
-          setRunningSessionId(null);
+          setRunningSessions((current) => ({ ...current, [sessionId]: false }));
           setSessions((current) =>
             updatePendingAssistant(current, sessionId, (message) => ({
               ...message,
@@ -741,7 +742,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       .catch((error: unknown) => {
         const message = errorMessage(error);
         setRuntimeError(message);
-        setRunningSessionId(null);
+        setRunningSessions((current) => ({ ...current, [sessionId]: false }));
         setSessions((current) =>
           updatePendingAssistant(current, sessionId, (assistant) => ({
             ...assistant,
@@ -1240,16 +1241,19 @@ function appendAssistantItemOnce(
 function handleRuntimeEvent(
   event: RuntimeEvent,
   setSessions: React.Dispatch<React.SetStateAction<readonly CreativeSession[]>>,
-  setRunningSessionId: React.Dispatch<React.SetStateAction<string | null>>,
+  setRunningSessions: React.Dispatch<React.SetStateAction<Readonly<Record<string, boolean>>>>,
   setRuntimeError: React.Dispatch<React.SetStateAction<string | null>>,
 ): void {
   if (event.type === 'runtime.closed') {
     setRuntimeError(event.message);
-    setRunningSessionId(null);
+    setRunningSessions({});
     return;
   }
   if (event.type === 'session.status') {
-    setRunningSessionId(event.status === 'running' ? event.sessionId : null);
+    setRunningSessions((current) => ({
+      ...current,
+      [event.sessionId]: event.status === 'running',
+    }));
     return;
   }
   if (event.type === 'reasoning.delta' || event.type === 'message.delta') {
@@ -1411,7 +1415,7 @@ function handleRuntimeEvent(
   }
   if (event.type === 'run.failed') {
     setRuntimeError(event.message);
-    setRunningSessionId(null);
+    setRunningSessions((current) => ({ ...current, [event.sessionId]: false }));
     setSessions((current) =>
       updatePendingAssistant(current, event.sessionId, (message) => ({
         ...message,
@@ -1424,7 +1428,7 @@ function handleRuntimeEvent(
     );
     return;
   }
-  setRunningSessionId(null);
+  setRunningSessions((current) => ({ ...current, [event.sessionId]: false }));
   setSessions((current) =>
     updatePendingAssistant(current, event.sessionId, (message) => ({
       ...message,
