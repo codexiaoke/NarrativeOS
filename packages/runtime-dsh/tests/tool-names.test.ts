@@ -23,5 +23,5 @@ test('matches actual DSH names observed in the installed runtime', () => {
 test('the main prompt no longer instructs the model to assemble legacy character objects', () => {
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toMatch(/addedCharacters|addedRelationships/u);
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(narrativeCallableToolName('tool.describe'));
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('characters.add_character');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('具名字段接口');
 });

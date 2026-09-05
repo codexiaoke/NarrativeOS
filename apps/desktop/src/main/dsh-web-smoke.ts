@@ -140,6 +140,19 @@ export async function smokeShippedDshWeb(
     updatedAt: '2026-09-05T00:00:00.000Z',
   };
   const runtime = new DshRuntimeAdapter({
+    // This smoke tests shipped transport, schemas and search rendering. Real
+    // language interpretation is exercised separately by the MiMo intent suite.
+    taskPlanner: {
+      plan: async ({ text }) => ({
+        objective: text,
+        mode: 'answer',
+        deliverable: 'answer',
+        writeDomains: [],
+        authorizationQuote: '',
+        continuesPrevious: false,
+        constraints: [],
+      }),
+    },
     credentialResolver: { resolve: async () => 'local-test-only' },
     dataRoot: join(root, 'data'),
     workspaceRoot: root,
