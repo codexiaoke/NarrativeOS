@@ -4,6 +4,7 @@ import {
   MEDIA_GENERATION_CANCEL_JOB_OPERATION,
   MEDIA_GENERATION_CREATE_JOB_OPERATION,
   MEDIA_GENERATION_GET_WORKSPACE_OPERATION,
+  MEDIA_GENERATION_RETRY_JOB_OPERATION,
   PROTOCOL_VERSION,
   type MediaGenerationJob,
   type MediaGenerationWorkspace,
@@ -104,11 +105,8 @@ describe('ProjectMediaGenerationToolService', () => {
 
   it('retries the same failed job without creating a duplicate job', async () => {
     const request = vi.fn(async (message: { readonly operation: string }) => {
-      if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION) {
-        return success(
-          MEDIA_GENERATION_GET_WORKSPACE_OPERATION,
-          workspace(generationJob('failed')),
-        );
+      if (message.operation === MEDIA_GENERATION_RETRY_JOB_OPERATION) {
+        return success(MEDIA_GENERATION_RETRY_JOB_OPERATION, generationJob('failed'));
       }
       throw new Error(`unexpected operation ${message.operation}`);
     });
@@ -119,6 +117,26 @@ describe('ProjectMediaGenerationToolService', () => {
 
     expect(request).toHaveBeenCalledOnce();
     expect(executor.execute).toHaveBeenCalledWith(JOB_ID, PROJECT_ID);
+  });
+
+  it('does not execute or report a retry when the Kernel rejects workflow compatibility', async () => {
+    const request = vi.fn(async () => ({
+      ok: false,
+      operation: MEDIA_GENERATION_RETRY_JOB_OPERATION,
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: PROJECT_ID,
+      error: {
+        code: 'DEPENDENCY_ERROR',
+        message: '工作流已撤销。',
+        retryable: false,
+        traceId: PROJECT_ID,
+      },
+    }));
+    const executor = generationExecutor();
+    await expect(
+      createService(request, executor).retryJob({ jobId: JOB_ID }),
+    ).rejects.toMatchObject({ code: 'DEPENDENCY_ERROR' });
+    expect(executor.execute).not.toHaveBeenCalled();
   });
 
   it('cancels both the durable job and its active external execution', async () => {

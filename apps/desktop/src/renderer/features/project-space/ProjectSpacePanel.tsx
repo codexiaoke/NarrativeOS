@@ -7650,7 +7650,12 @@ function MediaGenerationWorkbench({
       setError('正在读取工作流能力，请稍后再试。');
       return;
     }
-    const compatibilityIssue = comfyUiWorkflowInputIssue(selectedWorkflow.manifest);
+    const workflowValues = {
+      effectiveNegativePrompt: supportsNegativePrompt ? negativePrompt : '',
+      effectivePositivePrompt: positivePrompt,
+      parametersSnapshot: { ...selectedPreset.current.defaultParameters, candidateCount },
+    };
+    const compatibilityIssue = comfyUiWorkflowInputIssue(selectedWorkflow.manifest, workflowValues);
     if (compatibilityIssue !== null) {
       setError(compatibilityIssue);
       return;
@@ -7682,13 +7687,8 @@ function MediaGenerationWorkbench({
                 scriptSceneId: sourceHandoff.scriptSceneRef.scriptSceneId,
               }),
         },
-        effectiveNegativePrompt: supportsNegativePrompt ? negativePrompt : '',
-        effectivePositivePrompt: positivePrompt,
+        ...workflowValues,
         idempotencyKey: crypto.randomUUID(),
-        parametersSnapshot: {
-          ...selectedPreset.current.defaultParameters,
-          candidateCount,
-        },
         presetVersionId: selectedPreset.current.versionId,
         projectId,
         role: selectedRole.value,

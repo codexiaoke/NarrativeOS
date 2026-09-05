@@ -6,11 +6,13 @@ import {
   createMediaGenerationCancelJobRequest,
   createMediaGenerationCreateJobRequest,
   createMediaGenerationGetWorkspaceRequest,
+  createMediaGenerationRetryJobRequest,
   executionGetWorkflowCatalogResponseSchema,
   mediaGenerationAdoptCandidateResponseSchema,
   mediaGenerationCancelJobResponseSchema,
   mediaGenerationCreateJobResponseSchema,
   mediaGenerationGetWorkspaceResponseSchema,
+  mediaGenerationRetryJobResponseSchema,
   mediaGenerationTargetTypeSchema,
   type WorkflowCatalog,
 } from '@narrativeos/contracts';
@@ -179,17 +181,18 @@ export class ProjectMediaGenerationToolService {
     if (this.executor === undefined) {
       throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '桌面生成执行器尚未就绪。');
     }
-    const workspace = await this.loadWorkspace();
-    const job = workspace.jobs.find((candidate) => candidate.id === input.jobId);
-    if (job === undefined) throw new ProjectAgentToolError('NOT_FOUND', '生成任务不存在。');
-    if (!['failed', 'reconnect_required', 'unknown'].includes(job.status)) {
-      throw new ProjectAgentToolError('CONFLICT', '当前任务状态不允许重试。');
-    }
+    const response = mediaGenerationRetryJobResponseSchema.parse(
+      await this.kernel.request(
+        createMediaGenerationRetryJobRequest(randomUUID(), { projectId, jobId: input.jobId }),
+      ),
+    );
+    if (!response.ok) throw new ProjectAgentToolError(response.error.code, response.error.message);
+    const job = response.result;
     this.executor.execute(job.id, projectId);
     return {
       contractVersion: 1,
       job,
-      message: '已经重新提交这个生成任务，新尝试会保留在原任务下。',
+      message: '已通过重试检查并请求执行，新尝试会保留在原任务下。',
     };
   }
 

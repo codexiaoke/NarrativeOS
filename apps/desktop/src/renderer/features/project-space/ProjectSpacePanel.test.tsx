@@ -1025,9 +1025,9 @@ describe('ProjectSpacePanel', () => {
     expect(getMediaGenerationWorkspace).toHaveBeenCalledTimes(3);
   });
 
-  it.each([false, true])(
-    'validates a ComfyUI job before submission (requires reference: %s)',
-    async (requiresReference) => {
+  it.each(['compatible', 'character_reference', 'seed'] as const)(
+    'validates a ComfyUI job before submission (%s)',
+    async (requiredInput) => {
       const promptVersionId = '424c8ca0-4161-4c39-b4e6-17ddd5da725f';
       const presetVersionId = '524c8ca0-4161-4c39-b4e6-17ddd5da725f';
       const workflowVersionId = '624c8ca0-4161-4c39-b4e6-17ddd5da725f';
@@ -1120,10 +1120,10 @@ describe('ProjectSpacePanel', () => {
                     ...profile.manifest,
                     inputSlots: [
                       ...profile.manifest.inputSlots,
-                      ...(requiresReference
+                      ...(requiredInput !== 'compatible'
                         ? [
                             {
-                              slotId: 'character_reference' as const,
+                              slotId: requiredInput,
                               required: true,
                               inputName: 'image',
                               nodeId: '3',
@@ -1172,8 +1172,14 @@ describe('ProjectSpacePanel', () => {
       });
       fireEvent.click(screen.getByRole('button', { name: '生成 1 个候选' }));
 
-      if (requiresReference) {
-        expect(await screen.findByText(/尚不支持此工作流必需的输入：人物参考图/u)).toBeTruthy();
+      if (requiredInput !== 'compatible') {
+        expect(
+          await screen.findByText(
+            requiredInput === 'seed'
+              ? /请补齐工作流必需的参数：随机种子/u
+              : /尚不支持此工作流必需的输入：人物参考图/u,
+          ),
+        ).toBeTruthy();
         expect(createMediaGenerationJob).not.toHaveBeenCalled();
         return;
       }
