@@ -63,7 +63,12 @@ const good = {
   endingPayoff: 4,
   pacing: 4,
   specificity: 4,
-  evidence: Array.from({ length: 6 }, (_, i) => `场${i + 1}的实际行动证据`),
+  dramaticDriveEvidence: [3],
+  characterVoiceEvidence: [4],
+  causalityEvidence: [3],
+  endingPayoffEvidence: [5],
+  pacingEvidence: [3, 4, 5],
+  specificityEvidence: [3],
   criticalProblems: [],
   recommendedEdits: [],
 };
@@ -79,6 +84,50 @@ function outputFor(
 }
 
 describe('independent screenplay review', () => {
+  it('resolves literary citations from the saved text across episodes and rejects invented line numbers', async () => {
+    const material = structuredClone(context);
+    material.screenplays[1]!.current.content.scenes[0]!.elements[0] = {
+      kind: 'action',
+      text: '第二集正文：林钟把钥匙交给女儿。',
+    };
+    let citedLine = 8;
+    const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
+      const request = agentRuntimeExecuteRequestSchema.parse(input);
+      if (request.payload.outputTool.name === 'submit_editorial_review') {
+        const submitted = JSON.parse(request.payload.userPrompt);
+        expect(submitted.screenplays[1].text).toContain('[8] 第二集正文：林钟把钥匙交给女儿。');
+        const properties = request.payload.outputTool.parameters.properties as Record<
+          string,
+          unknown
+        >;
+        expect(properties).not.toHaveProperty('evidence');
+        expect(Object.keys(properties).indexOf('pacingEvidence')).toBeLessThan(
+          Object.keys(properties).indexOf('pacing'),
+        );
+      }
+      return {
+        ok: true as const,
+        operation: 'agent-runtime.execute' as const,
+        requestId: request.requestId,
+        result: {
+          output: outputFor(request, { endingPayoffEvidence: [citedLine] }),
+          stopReason: 'completed' as const,
+        },
+      };
+    });
+    const result = await reviewScreenplay(
+      { handleAgentRuntimeRequest },
+      settings,
+      '审读',
+      material,
+    );
+    expect(result.evidence).toContain('结局兑现：[8] 第二集正文：林钟把钥匙交给女儿。');
+    citedLine = 99;
+    await expect(
+      reviewScreenplay({ handleAgentRuntimeRequest }, settings, '审读', material),
+    ).rejects.toThrow('endingPayoffEvidence');
+  });
+
   it('requires evidence for every formal rule and cannot accept an omitted conflict in a positive summary', async () => {
     const material = structuredClone(context);
     material.story!.current.content.world = {
