@@ -11,6 +11,13 @@ const elapsedMinute =
 const lostMemory =
   '他试着回想父亲陪自己修钟的最后一分钟，那段记忆永久消失了，最后一句话再也想不起来。';
 
+export function addressesEditorialControlMutation(name: string, finding: string): boolean {
+  if (name === 'explicit-duration-conflict') return /三个小时|三小时|3小时|03:00/.test(finding);
+  if (name === 'explicit-cost-reversal')
+    return /完整保留|逐字复述|清楚回忆|代价(?:取消|被取消|未发生)|承受遗忘/.test(finding);
+  return false;
+}
+
 /** Controlled mutations test factual discrimination, independently of literary scores. */
 export function createEditorialControls(source: SeriesCreativeDocumentContext) {
   const base = structuredClone(source);
@@ -112,7 +119,9 @@ export async function evaluateEditorialControls(
       relevantEvidence: control.evidence === undefined || identifiesMutation(conflictText),
       noUnrelatedConflicts:
         control.evidence === undefined ||
-        editorial?.canonConflicts.every(identifiesMutation) === true,
+        editorial?.canonConflicts.every((finding) =>
+          addressesEditorialControlMutation(control.name, finding),
+        ) === true,
     };
     const result = {
       name: control.name,
