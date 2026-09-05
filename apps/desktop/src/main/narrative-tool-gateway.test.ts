@@ -581,6 +581,8 @@ describe('NarrativeToolGateway', () => {
       });
       expect(checked.currentEpisode).not.toHaveProperty('editableContent');
       expect(checked.repairTargets[0]).not.toHaveProperty('elements');
+      expect(checked.ledgers.length).toBeGreaterThan(0);
+      for (const ledger of checked.ledgers) expect(ledger).not.toHaveProperty('evidence');
       expect(checked.nextRequiredAction).toContain('begin_draft');
       const nextDraft = await call('screenplay.begin_draft', {
         changeKey: 'script-after-review',

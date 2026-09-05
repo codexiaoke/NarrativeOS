@@ -1820,9 +1820,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             canon: compactStoryKnowledgeForScreenplay(knowledge.snapshot),
             coverage: context.screenplayQuality.coverage,
             status: context.screenplayQuality.status,
-            ledgers: context.screenplayQuality.ledgers.filter(
-              (ledger) => ledger.episodeNumber === episodeNumber,
-            ),
+            // Ledger evidence repeats entire scenes for each state change.
+            // Keep the transitions; exact repair evidence is already in findings
+            // and the full saved text is available from the resumable draft.
+            ledgers: context.screenplayQuality.ledgers
+              .filter((ledger) => ledger.episodeNumber === episodeNumber)
+              .map(({ sceneKey, kind, before, after }) => ({ sceneKey, kind, before, after })),
           };
         }),
     );
