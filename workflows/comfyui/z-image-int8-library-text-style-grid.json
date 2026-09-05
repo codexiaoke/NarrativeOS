@@ -1,0 +1,1632 @@
+{
+  "id": "6a49c261-ffc2-4276-b695-61169ac08855",
+  "revision": 0,
+  "last_node_id": 64,
+  "last_link_id": 44,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "UNETLoader",
+      "pos": [
+        0,
+        0
+      ],
+      "size": [
+        360,
+        190
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "UNETLoader",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "z_image_turbo_int8_convrot.safetensors",
+        "default"
+      ],
+      "title": "01 · Z-Image Turbo INT8"
+    },
+    {
+      "id": 2,
+      "type": "CLIPLoader",
+      "pos": [
+        0,
+        240
+      ],
+      "size": [
+        360,
+        190
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            2,
+            11,
+            20,
+            29
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPLoader",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "qwen_3_4b_fp8_mixed.safetensors",
+        "lumina2",
+        "default"
+      ],
+      "title": "02 · 文本编码器"
+    },
+    {
+      "id": 3,
+      "type": "VAELoader",
+      "pos": [
+        0,
+        480
+      ],
+      "size": [
+        360,
+        190
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            9,
+            18,
+            27,
+            36
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAELoader",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "ae.safetensors"
+      ],
+      "title": "03 · VAE"
+    },
+    {
+      "id": 8,
+      "type": "EmptySD3LatentImage",
+      "pos": [
+        420,
+        790
+      ],
+      "size": [
+        360,
+        190
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            7,
+            16,
+            25,
+            34
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "EmptySD3LatentImage",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        1024,
+        1024,
+        1
+      ],
+      "title": "文生图空白潜变量：不输入参考图"
+    },
+    {
+      "id": 9,
+      "type": "ModelSamplingAuraFlow",
+      "pos": [
+        0,
+        720
+      ],
+      "size": [
+        360,
+        190
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            4,
+            13,
+            22,
+            31
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ModelSamplingAuraFlow",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        3.0
+      ],
+      "title": "09 · 采样配置"
+    },
+    {
+      "id": 20,
+      "type": "CLIPTextEncode",
+      "pos": [
+        850,
+        0
+      ],
+      "size": [
+        360,
+        420
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            3,
+            5
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "Documentary photography. Natural daylight and practical light sources illuminate the scene. Preserve subtle skin pores, weathered stone and woven cotton textures. Low-saturation neutral colors, believable exposure, clear spatial relationships between the woman, luggage and ferry, candid everyday realism. A single full-body keyframe of a 20-year-old Chinese woman with straight black bangs and a black ponytail, a slender oval face and a quiet, thoughtful expression. She wears a calf-length ivory cotton dress with small orange and blue flowers, short sleeves, white canvas sneakers, and an ivory canvas backpack over her shoulder. She stands still with her arms lowered at an old coastal ferry dock in Fujian, China, in summer 2003. A green canvas travel bag sits to her left, an upright brown leather suitcase is in front of her, and worn suitcases sit to her right. A white passenger ferry with a navy-blue hull fills the background beyond the harbor water. Eye-level camera, full body and shoes visible. "
+      ],
+      "title": "纪实摄影 / English prompt"
+    },
+    {
+      "id": 21,
+      "type": "ConditioningZeroOut",
+      "pos": [
+        1230,
+        340
+      ],
+      "size": [
+        360,
+        190
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            6
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ConditioningZeroOut",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [],
+      "title": "Turbo零化负向"
+    },
+    {
+      "id": 22,
+      "type": "KSampler",
+      "pos": [
+        1620,
+        0
+      ],
+      "size": [
+        360,
+        420
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 4
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 5
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 6
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            8
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KSampler",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        20260905,
+        "fixed",
+        12,
+        1.0,
+        "res_multistep",
+        "simple",
+        1.0
+      ],
+      "title": "纪实摄影 / 同种子 / denoise 1.00"
+    },
+    {
+      "id": 23,
+      "type": "VAEDecode",
+      "pos": [
+        2020,
+        0
+      ],
+      "size": [
+        360,
+        190
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 8
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 9
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            10,
+            38
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecode",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [],
+      "title": "纪实摄影解码"
+    },
+    {
+      "id": 24,
+      "type": "SaveImage",
+      "pos": [
+        2420,
+        0
+      ],
+      "size": [
+        380,
+        490
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 10
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SaveImage",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "NarrativeOS/templates_text_documentary"
+      ],
+      "title": "纪实摄影结果"
+    },
+    {
+      "id": 30,
+      "type": "CLIPTextEncode",
+      "pos": [
+        850,
+        570
+      ],
+      "size": [
+        360,
+        420
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 11
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            12,
+            14
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "A nostalgic 35mm color film photograph. Warm highlights, soft highlight roll-off, visible fine film grain and gently lifted shadows. A restrained palette of cream, brown and dark green. Natural skin tones and a quiet early-2000s atmosphere, soft golden afternoon light, convincing worn period luggage. A single full-body keyframe of a 20-year-old Chinese woman with straight black bangs and a black ponytail, a slender oval face and a quiet, thoughtful expression. She wears a calf-length ivory cotton dress with small orange and blue flowers, short sleeves, white canvas sneakers, and an ivory canvas backpack over her shoulder. She stands still with her arms lowered at an old coastal ferry dock in Fujian, China, in summer 2003. A green canvas travel bag sits to her left, an upright brown leather suitcase is in front of her, and worn suitcases sit to her right. A white passenger ferry with a navy-blue hull fills the background beyond the harbor water. Eye-level camera, full body and shoes visible. "
+      ],
+      "title": "复古胶片 / English prompt"
+    },
+    {
+      "id": 31,
+      "type": "ConditioningZeroOut",
+      "pos": [
+        1230,
+        910
+      ],
+      "size": [
+        360,
+        190
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 12
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            15
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ConditioningZeroOut",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [],
+      "title": "Turbo零化负向"
+    },
+    {
+      "id": 32,
+      "type": "KSampler",
+      "pos": [
+        1620,
+        570
+      ],
+      "size": [
+        360,
+        420
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 13
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 14
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 15
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 16
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            17
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KSampler",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        20260905,
+        "fixed",
+        12,
+        1.0,
+        "res_multistep",
+        "simple",
+        1.0
+      ],
+      "title": "复古胶片 / 同种子 / denoise 1.00"
+    },
+    {
+      "id": 33,
+      "type": "VAEDecode",
+      "pos": [
+        2020,
+        570
+      ],
+      "size": [
+        360,
+        190
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 17
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 18
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            19,
+            39
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecode",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [],
+      "title": "复古胶片解码"
+    },
+    {
+      "id": 34,
+      "type": "SaveImage",
+      "pos": [
+        2420,
+        570
+      ],
+      "size": [
+        380,
+        490
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 19
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SaveImage",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "NarrativeOS/templates_text_retro-film"
+      ],
+      "title": "复古胶片结果"
+    },
+    {
+      "id": 40,
+      "type": "CLIPTextEncode",
+      "pos": [
+        850,
+        1140
+      ],
+      "size": [
+        360,
+        420
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 20
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            21,
+            23
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "A black-and-white film noir still. Strict monochrome grayscale throughout. Directional side light concentrates the brightest values on her face and the suitcase handles. Deep shadows retain visible structure. Angular shadows from the ferry railings divide the background. Rich blacks, luminous skin highlights, subtle monochrome film grain, a restrained suspenseful mood. A single full-body keyframe of a 20-year-old Chinese woman with straight black bangs and a black ponytail, a slender oval face and a quiet, thoughtful expression. She wears a calf-length ivory cotton dress with small orange and blue flowers, short sleeves, white canvas sneakers, and an ivory canvas backpack over her shoulder. She stands still with her arms lowered at an old coastal ferry dock in Fujian, China, in summer 2003. A green canvas travel bag sits to her left, an upright brown leather suitcase is in front of her, and worn suitcases sit to her right. A white passenger ferry with a navy-blue hull fills the background beyond the harbor water. Eye-level camera, full body and shoes visible. "
+      ],
+      "title": "黑白黑色电影 / English prompt"
+    },
+    {
+      "id": 41,
+      "type": "ConditioningZeroOut",
+      "pos": [
+        1230,
+        1480
+      ],
+      "size": [
+        360,
+        190
+      ],
+      "flags": {},
+      "order": 16,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 21
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            24
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ConditioningZeroOut",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [],
+      "title": "Turbo零化负向"
+    },
+    {
+      "id": 42,
+      "type": "KSampler",
+      "pos": [
+        1620,
+        1140
+      ],
+      "size": [
+        360,
+        420
+      ],
+      "flags": {},
+      "order": 17,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 22
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 23
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 24
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 25
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            26
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KSampler",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        20260905,
+        "fixed",
+        12,
+        1.0,
+        "res_multistep",
+        "simple",
+        1.0
+      ],
+      "title": "黑白黑色电影 / 同种子 / denoise 1.00"
+    },
+    {
+      "id": 43,
+      "type": "VAEDecode",
+      "pos": [
+        2020,
+        1140
+      ],
+      "size": [
+        360,
+        190
+      ],
+      "flags": {},
+      "order": 18,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 26
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 27
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            28,
+            40
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecode",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [],
+      "title": "黑白黑色电影解码"
+    },
+    {
+      "id": 44,
+      "type": "SaveImage",
+      "pos": [
+        2420,
+        1140
+      ],
+      "size": [
+        380,
+        490
+      ],
+      "flags": {},
+      "order": 19,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 28
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SaveImage",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "NarrativeOS/templates_text_noir"
+      ],
+      "title": "黑白黑色电影结果"
+    },
+    {
+      "id": 50,
+      "type": "CLIPTextEncode",
+      "pos": [
+        850,
+        1710
+      ],
+      "size": [
+        360,
+        420
+      ],
+      "flags": {},
+      "order": 20,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 29
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            30,
+            32
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "A hand-drawn 2D cel-animation keyframe. Clean confident ink outlines, a limited color palette, flat color fills and two-tone cel-shaded shadows. Simplify the woman, floral dress, luggage and ferry into clearly readable illustrated shapes. Hand-painted background color layers, crisp character silhouette, expressive drawn facial features, a coherent animated-film visual style throughout. A single full-body keyframe of a 20-year-old Chinese woman with straight black bangs and a black ponytail, a slender oval face and a quiet, thoughtful expression. She wears a calf-length ivory cotton dress with small orange and blue flowers, short sleeves, white canvas sneakers, and an ivory canvas backpack over her shoulder. She stands still with her arms lowered at an old coastal ferry dock in Fujian, China, in summer 2003. A green canvas travel bag sits to her left, an upright brown leather suitcase is in front of her, and worn suitcases sit to her right. A white passenger ferry with a navy-blue hull fills the background beyond the harbor water. Eye-level camera, full body and shoes visible. "
+      ],
+      "title": "赛璐璐动画 / English prompt"
+    },
+    {
+      "id": 51,
+      "type": "ConditioningZeroOut",
+      "pos": [
+        1230,
+        2050
+      ],
+      "size": [
+        360,
+        190
+      ],
+      "flags": {},
+      "order": 21,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 30
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            33
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ConditioningZeroOut",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [],
+      "title": "Turbo零化负向"
+    },
+    {
+      "id": 52,
+      "type": "KSampler",
+      "pos": [
+        1620,
+        1710
+      ],
+      "size": [
+        360,
+        420
+      ],
+      "flags": {},
+      "order": 22,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 31
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 32
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 33
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 34
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            35
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KSampler",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        20260905,
+        "fixed",
+        12,
+        1.0,
+        "res_multistep",
+        "simple",
+        1.0
+      ],
+      "title": "赛璐璐动画 / 同种子 / denoise 1.00"
+    },
+    {
+      "id": 53,
+      "type": "VAEDecode",
+      "pos": [
+        2020,
+        1710
+      ],
+      "size": [
+        360,
+        190
+      ],
+      "flags": {},
+      "order": 23,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 35
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 36
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            37,
+            41
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecode",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [],
+      "title": "赛璐璐动画解码"
+    },
+    {
+      "id": 54,
+      "type": "SaveImage",
+      "pos": [
+        2420,
+        1710
+      ],
+      "size": [
+        380,
+        490
+      ],
+      "flags": {},
+      "order": 24,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 37
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SaveImage",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "NarrativeOS/templates_text_cel"
+      ],
+      "title": "赛璐璐动画结果"
+    },
+    {
+      "id": 60,
+      "type": "ImageStitch",
+      "pos": [
+        2850,
+        0
+      ],
+      "size": [
+        360,
+        190
+      ],
+      "flags": {},
+      "order": 25,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image1",
+          "type": "IMAGE",
+          "link": 38
+        },
+        {
+          "name": "image2",
+          "type": "IMAGE",
+          "link": 39
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            42
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ImageStitch",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "right",
+        true,
+        16,
+        "white"
+      ],
+      "title": "上排：纪实 / 复古"
+    },
+    {
+      "id": 61,
+      "type": "ImageStitch",
+      "pos": [
+        2850,
+        570
+      ],
+      "size": [
+        360,
+        190
+      ],
+      "flags": {},
+      "order": 26,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image1",
+          "type": "IMAGE",
+          "link": 40
+        },
+        {
+          "name": "image2",
+          "type": "IMAGE",
+          "link": 41
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            43
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ImageStitch",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "right",
+        true,
+        16,
+        "white"
+      ],
+      "title": "下排：黑白 / 动画"
+    },
+    {
+      "id": 62,
+      "type": "ImageStitch",
+      "pos": [
+        2850,
+        1140
+      ],
+      "size": [
+        360,
+        190
+      ],
+      "flags": {},
+      "order": 27,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image1",
+          "type": "IMAGE",
+          "link": 42
+        },
+        {
+          "name": "image2",
+          "type": "IMAGE",
+          "link": 43
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            44
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ImageStitch",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "down",
+        true,
+        16,
+        "white"
+      ],
+      "title": "四种模板风格对照"
+    },
+    {
+      "id": 63,
+      "type": "SaveImage",
+      "pos": [
+        2850,
+        1450
+      ],
+      "size": [
+        380,
+        490
+      ],
+      "flags": {},
+      "order": 28,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 44
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SaveImage",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "NarrativeOS/templates_text_style_grid"
+      ],
+      "title": "保存四宫格"
+    },
+    {
+      "id": 64,
+      "type": "MarkdownNote",
+      "pos": [
+        0,
+        -410
+      ],
+      "size": [
+        780,
+        340
+      ],
+      "flags": {},
+      "order": 29,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {},
+      "widgets_values": [
+        "英文模板文生图测试：同一个Z-Image Turbo INT8、固定种子20260905、12步、1024方图。\n左上纪实，右上复古，左下黑白，右下赛璐璐。未输入参考图，因此不保证与参考人物身份或构图一致。\n来源：shot.keyframe + 四个style片段。风格段前置，移除参考图保留指令。\n与0.60重绘实验同时改变输入模式和提示词顺序，不能作为严格单变量消融实验。"
+      ],
+      "title": "使用说明 / Test status",
+      "color": "#234",
+      "bgcolor": "#345"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      9,
+      0,
+      "MODEL"
+    ],
+    [
+      2,
+      2,
+      0,
+      20,
+      0,
+      "CLIP"
+    ],
+    [
+      3,
+      20,
+      0,
+      21,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      4,
+      9,
+      0,
+      22,
+      0,
+      "MODEL"
+    ],
+    [
+      5,
+      20,
+      0,
+      22,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      6,
+      21,
+      0,
+      22,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      7,
+      8,
+      0,
+      22,
+      3,
+      "LATENT"
+    ],
+    [
+      8,
+      22,
+      0,
+      23,
+      0,
+      "LATENT"
+    ],
+    [
+      9,
+      3,
+      0,
+      23,
+      1,
+      "VAE"
+    ],
+    [
+      10,
+      23,
+      0,
+      24,
+      0,
+      "IMAGE"
+    ],
+    [
+      11,
+      2,
+      0,
+      30,
+      0,
+      "CLIP"
+    ],
+    [
+      12,
+      30,
+      0,
+      31,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      13,
+      9,
+      0,
+      32,
+      0,
+      "MODEL"
+    ],
+    [
+      14,
+      30,
+      0,
+      32,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      15,
+      31,
+      0,
+      32,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      16,
+      8,
+      0,
+      32,
+      3,
+      "LATENT"
+    ],
+    [
+      17,
+      32,
+      0,
+      33,
+      0,
+      "LATENT"
+    ],
+    [
+      18,
+      3,
+      0,
+      33,
+      1,
+      "VAE"
+    ],
+    [
+      19,
+      33,
+      0,
+      34,
+      0,
+      "IMAGE"
+    ],
+    [
+      20,
+      2,
+      0,
+      40,
+      0,
+      "CLIP"
+    ],
+    [
+      21,
+      40,
+      0,
+      41,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      22,
+      9,
+      0,
+      42,
+      0,
+      "MODEL"
+    ],
+    [
+      23,
+      40,
+      0,
+      42,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      24,
+      41,
+      0,
+      42,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      25,
+      8,
+      0,
+      42,
+      3,
+      "LATENT"
+    ],
+    [
+      26,
+      42,
+      0,
+      43,
+      0,
+      "LATENT"
+    ],
+    [
+      27,
+      3,
+      0,
+      43,
+      1,
+      "VAE"
+    ],
+    [
+      28,
+      43,
+      0,
+      44,
+      0,
+      "IMAGE"
+    ],
+    [
+      29,
+      2,
+      0,
+      50,
+      0,
+      "CLIP"
+    ],
+    [
+      30,
+      50,
+      0,
+      51,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      31,
+      9,
+      0,
+      52,
+      0,
+      "MODEL"
+    ],
+    [
+      32,
+      50,
+      0,
+      52,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      33,
+      51,
+      0,
+      52,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      34,
+      8,
+      0,
+      52,
+      3,
+      "LATENT"
+    ],
+    [
+      35,
+      52,
+      0,
+      53,
+      0,
+      "LATENT"
+    ],
+    [
+      36,
+      3,
+      0,
+      53,
+      1,
+      "VAE"
+    ],
+    [
+      37,
+      53,
+      0,
+      54,
+      0,
+      "IMAGE"
+    ],
+    [
+      38,
+      23,
+      0,
+      60,
+      0,
+      "IMAGE"
+    ],
+    [
+      39,
+      33,
+      0,
+      60,
+      1,
+      "IMAGE"
+    ],
+    [
+      40,
+      43,
+      0,
+      61,
+      0,
+      "IMAGE"
+    ],
+    [
+      41,
+      53,
+      0,
+      61,
+      1,
+      "IMAGE"
+    ],
+    [
+      42,
+      60,
+      0,
+      62,
+      0,
+      "IMAGE"
+    ],
+    [
+      43,
+      61,
+      0,
+      62,
+      1,
+      "IMAGE"
+    ],
+    [
+      44,
+      62,
+      0,
+      63,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.5,
+      "offset": [
+        30,
+        460
+      ]
+    }
+  },
+  "version": 0.4
+}
