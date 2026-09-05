@@ -89,7 +89,9 @@
         url: !!js process.env.NARRATIVEOS_KERNEL_TOOL_URL
         headers:
           Authorization: !!js process.env.NARRATIVEOS_KERNEL_TOOL_AUTHORIZATION
-        toolCallTimeoutMs: 15000
+        # A saved-screenplay review runs an isolated model; cancellation remains
+        # immediate through the task capability rather than an HTTP timeout.
+        toolCallTimeoutMs: 240000
         failOnStartupError: true
         reconnect:
           enabled: true

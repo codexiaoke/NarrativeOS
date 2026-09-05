@@ -29,6 +29,7 @@ import {
 } from '@narrativeos/runtime-contracts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import type { ScreenplayEditorialReview } from './screenplay-editorial-review';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 import { McpServer, type RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -199,6 +200,8 @@ const narrativeSkillActivationArgumentsSchema = z.object({
 });
 
 interface ProjectCapability {
+  readonly abort: AbortController;
+  readonly editorialReviews: Map<string, ScreenplayEditorialReview>;
   revoked: boolean;
   readonly inFlight: Set<Promise<unknown>>;
   task: RuntimeTaskRecord | undefined;
@@ -302,6 +305,13 @@ export interface ProjectModelConfigurationProvider {
 export interface NarrativeToolGatewayDependencies {
   readonly mediaGenerationExecutor?: MediaGenerationJobExecutor;
   readonly draftRoot?: string;
+  readonly reviewScreenplay?: (input: {
+    readonly context: SeriesCreativeDocumentContext;
+    readonly request: string;
+    readonly episodeNumber: number;
+    readonly selection: RuntimeModelSelection;
+    readonly signal: AbortSignal;
+  }) => Promise<ScreenplayEditorialReview>;
 }
 
 /**
@@ -310,6 +320,7 @@ export interface NarrativeToolGatewayDependencies {
  * creation; model arguments cannot choose a project ID.
  */
 export class NarrativeToolGateway implements ProjectToolBindingProvider {
+  readonly #reviewScreenplay: NarrativeToolGatewayDependencies['reviewScreenplay'];
   readonly #draftStores = new Map<string, DocumentDraftStore>();
   readonly #capabilities = new Map<string, ToolCapability>();
   readonly #kernel: KernelClient;
@@ -330,6 +341,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     this.#logger = logger;
     this.#mediaGenerationExecutor = dependencies.mediaGenerationExecutor;
     this.#draftRoot = dependencies.draftRoot;
+    this.#reviewScreenplay = dependencies.reviewScreenplay;
     this.#modelConfigurationProvider = modelConfigurationProvider;
   }
 
@@ -382,6 +394,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       new DocumentDraftStore(this.#draftFile(draftSessionId, projectId));
     this.#draftStores.set(draftOwner, drafts);
     const capability: ProjectCapability = {
+      abort: new AbortController(),
+      editorialReviews: new Map(),
       revoked: false,
       inFlight: new Set(),
       task: undefined,
@@ -493,12 +507,16 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       release: () => {
         if (released) return;
         released = true;
-        if (capability.kind === 'project') capability.revoked = true;
+        if (capability.kind === 'project') {
+          capability.revoked = true;
+          capability.abort.abort();
+        }
         this.#capabilities.delete(token);
       },
       cancel: async () => {
         if (capability.kind !== 'project') return;
         capability.revoked = true;
+        capability.abort.abort();
         this.#capabilities.delete(token);
         await Promise.allSettled([...capability.inFlight]);
       },
@@ -1681,15 +1699,37 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           );
           const repairRequired = episodeFindings.length > 0 || episodeReport?.status !== 'ready';
           capability.screenplayQualityCheckRequired = false;
+          let editorial: ScreenplayEditorialReview | undefined;
+          if (!repairRequired && this.#reviewScreenplay) {
+            // Review the actual saved version in a fresh model context. Re-reading
+            // the same version reuses its review; every edit requires a new one.
+            const reviewKey = current.current.versionId;
+            editorial = capability.editorialReviews.get(reviewKey);
+            if (!editorial) {
+              editorial = await this.#reviewScreenplay({
+                context,
+                request:
+                  capability.task?.userMessage ?? '审读当前正式剧本，保持上游设定与作品形态。',
+                episodeNumber,
+                selection: capability.modelSelection,
+                signal: capability.abort.signal,
+              });
+              capability.editorialReviews.set(reviewKey, editorial);
+            }
+          }
           return {
+            ...(editorial ? { editorial } : {}),
             // Keep exact edit targets before diagnostics and canon. DSH's generic
             // tool-result pruner retains the JSON head and tail, so this ordering
             // prevents a long findings list from removing the next write target.
             repairTargets: editable.revisionTargets,
             currentEpisode: editable,
             episodeNumber,
-            episodeAccepted: !repairRequired,
-            repairRequired,
+            episodeAccepted:
+              !repairRequired &&
+              (this.#reviewScreenplay === undefined || editorial?.accepted === true),
+            repairRequired: repairRequired || editorial?.accepted === false,
+            structuralAccepted: !repairRequired,
             episodeFindings,
             remainingRepairAttempts: Math.max(
               0,

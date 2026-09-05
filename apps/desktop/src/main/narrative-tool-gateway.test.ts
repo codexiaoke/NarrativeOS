@@ -182,7 +182,7 @@ describe('NarrativeToolGateway', () => {
       name: 'submit_task_intent',
       label: '解释任务',
       description: '解释用户任务',
-      parameters: runtimeTaskIntentJsonSchema,
+      parameters: z.record(z.string(), z.json()).parse(runtimeTaskIntentJsonSchema),
     });
     const client = await connect(binding);
     const input = {

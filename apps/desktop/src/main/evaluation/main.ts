@@ -26,7 +26,7 @@ import { startKernel } from '../kernel-runtime';
 import { LocalWebService } from '../local-web-service';
 import { NarrativeToolGateway } from '../narrative-tool-gateway';
 import { storyContent, characterContent, storylineContent } from './fixtures';
-import { reviewScreenplay } from './editorial-review';
+import { reviewScreenplay } from '../screenplay-editorial-review';
 import { evaluateIntentMatrix } from './intent-matrix';
 
 const configSchema = z.object({
@@ -127,6 +127,23 @@ async function run() {
     await web.start();
     gateway = new NarrativeToolGateway(kernel.client, logger, modelProvider, {
       draftRoot: path.join(root, 'drafts'),
+      reviewScreenplay: async ({ context, request, episodeNumber, selection, signal }) => {
+        if (!runtime) throw new Error('Evaluation runtime not ready.');
+        return reviewScreenplay(
+          runtime,
+          {
+            ...settings,
+            selection: {
+              providerId: selection.provider,
+              modelId: selection.modelId,
+              reasoningEffort: selection.reasoningEffort,
+            },
+          },
+          request,
+          context,
+          { episodeNumber, signal },
+        );
+      },
     });
     await gateway.start();
     runtime = new DshRuntimeAdapter({

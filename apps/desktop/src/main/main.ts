@@ -1,5 +1,6 @@
 import { smokeShippedDshWeb } from './dsh-web-smoke';
 import { LocalWebService } from './local-web-service';
+import { reviewScreenplay } from './screenplay-editorial-review';
 import { registerWebAccessIpc } from './web-access-ipc';
 import { app, BrowserWindow, session } from 'electron';
 import { existsSync } from 'node:fs';
@@ -227,7 +228,28 @@ if (!hasSingleInstanceLock) {
         kernelRuntime.client,
         logger,
         modelConfigurationProvider,
-        { mediaGenerationExecutor, draftRoot: path.join(app.getPath('userData'), 'agent-drafts') },
+        {
+          mediaGenerationExecutor,
+          draftRoot: path.join(app.getPath('userData'), 'agent-drafts'),
+          reviewScreenplay: async ({ context, request, episodeNumber, selection, signal }) => {
+            if (!dshRuntime) throw new Error('剧本审读服务尚未就绪。');
+            const settings = await modelConfigurationProvider.get();
+            return reviewScreenplay(
+              dshRuntime,
+              {
+                ...settings,
+                selection: {
+                  providerId: selection.provider,
+                  modelId: selection.modelId,
+                  reasoningEffort: selection.reasoningEffort,
+                },
+              },
+              request,
+              context,
+              { episodeNumber, signal },
+            );
+          },
+        },
       );
       await narrativeToolGateway.start();
       dshRuntime = new DshRuntimeAdapter({
