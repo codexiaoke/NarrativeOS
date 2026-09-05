@@ -3178,6 +3178,42 @@ describe('NarrativeToolGateway', () => {
     expect(drained).toBe(true);
   });
 
+  it('checks the current privacy policy before reading a previously created draft', async () => {
+    const request = kernelRequest(
+      'cloud-allowed',
+      narrativeOverview,
+      { panels: [], release: [], shots: [] },
+      existingStoryDocument(),
+    );
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+    const begun = await client.callTool({
+      name: 'story.begin_draft',
+      arguments: { changeKey: 'private-draft', instruction: '编辑私有草稿' },
+    });
+    const draftId = JSON.parse(toolText(begun)).draftId;
+    await client.callTool({
+      name: 'story.set_fields',
+      arguments: { draftId, title: '不应外发的故事标题' },
+    });
+    const original = request.getMockImplementation()!;
+    request.mockImplementation(async (input) =>
+      input.operation === PROJECT_OPEN_OPERATION
+        ? {
+            ok: true,
+            operation: input.operation,
+            protocolVersion: PROTOCOL_VERSION,
+            requestId: input.requestId,
+            result: projectDetails('local-only'),
+          }
+        : original(input),
+    );
+    const result = await client.callTool({ name: 'story.read_draft', arguments: { draftId } });
+    expect(result.isError).toBe(true);
+    expect(toolText(result)).toContain('PROJECT_DATA_CLOUD_RESTRICTED');
+    expect(toolText(result)).not.toContain('不应外发的故事标题');
+  });
+
   it('returns the stable Kernel error without querying later narrative operations', async () => {
     const request = missingProjectRequest();
     const gateway = await startGateway(request);

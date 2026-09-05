@@ -7,6 +7,8 @@ import {
   projectGetSettingsResponseSchema,
   projectUpdateSettingsResponseSchema,
   createProjectGetSettingsRequest,
+  createProjectOpenRequest,
+  projectOpenResponseSchema,
   createProjectUpdateSettingsRequest,
   type ProjectSettings,
   type ProjectUpdateSettingsRequest,
@@ -672,7 +674,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         }));
       },
     );
-    captureProjectToolRegistrations(server, registeredTools, capability);
+    captureProjectToolRegistrations(server, registeredTools, capability, async (name) => {
+      // Old query tools enforce this themselves. Task tools and persisted drafts
+      // must check the current project policy even when no formal read is needed.
+      if (capability.task || FLAT_DOCUMENT_TOOLS.some((tool) => tool.name === name))
+        await this.#assertProjectAccess(capability);
+    });
     server.registerTool(
       'project.create',
       {
@@ -2266,6 +2273,24 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     };
   }
 
+  async #assertProjectAccess(capability: ProjectCapability): Promise<void> {
+    if (!capability.projectId) return;
+    const response = projectOpenResponseSchema.parse(
+      await this.#kernel.request(createProjectOpenRequest(randomUUID(), capability.projectId)),
+    );
+    if (!response.ok) throw new ProjectAgentToolError(response.error.code, response.error.message);
+    if (response.result.deliveryClassification.privacy !== 'local-only') return;
+    const settings = await this.#modelConfigurationProvider?.get();
+    const profile = settings?.profiles.find(
+      (item) => item.id === capability.modelSelection.provider,
+    );
+    if (profile && isLoopbackProvider(profile.baseUrl)) return;
+    throw new ProjectAgentToolError(
+      'PROJECT_DATA_CLOUD_RESTRICTED',
+      '当前项目是仅本地模式，不能把项目内容或工作草稿发送给云端模型。',
+    );
+  }
+
   async #resolveStoryAgentProvider(capability: ProjectCapability): Promise<StoryAgentProvider> {
     const settings = await this.#modelConfigurationProvider?.get();
     const profile = settings?.profiles.find(
@@ -3244,6 +3269,7 @@ function captureProjectToolRegistrations(
   server: McpServer,
   registeredTools: Map<string, RegisteredTool>,
   capability: ProjectCapability,
+  before: (name: string) => Promise<void>,
 ): void {
   const originalRegisterTool = server.registerTool.bind(server);
   server.registerTool = ((...arguments_: unknown[]) => {
@@ -3267,7 +3293,8 @@ function captureProjectToolRegistrations(
             );
           });
         const operation = Promise.resolve()
-          .then(() => {
+          .then(async () => {
+            await before(name);
             assertCapabilityActive(capability);
             return Reflect.apply(handler, undefined, handlerArguments);
           })
