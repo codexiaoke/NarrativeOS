@@ -703,7 +703,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'project.create',
       {
         description:
-          '用户明确要求新建项目时调用。无需先选择项目或激活创作技能。创建项目包、保存创作简报并将当前对话绑定到新项目；不生成故事正文。所有未提供的规格采用界面默认值。重复调用同一回合只会返回同一个项目；不要自行生成幂等键或项目 ID。',
+          '用户明确要求新建项目时调用。无需先选择项目或激活创作技能。创建项目包、保存创作简报并将当前对话绑定到新项目；不生成故事正文。请将用户提到的题材、风格、创作要求和禁用情节分别填写到 genre、tone、requirements、exclusions，不能遗漏。所有未提供的规格采用界面默认值。重复调用同一回合只会返回同一个项目；不要自行生成幂等键或项目 ID。',
         inputSchema: flatProjectArgumentsSchema,
       },
       async (arguments_) =>
@@ -782,7 +782,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'project.update_settings',
       {
         description:
-          '按用户明确要求修改当前项目的基础信息；先调用 project.get_settings。只填写用户要改变的字段；简报字符串传空串可清空，省略字段会保留。所有参数都是顶层字段；单部10分钟填写 structureKind=single、targetDurationSeconds=600。切换系列时填写 structureKind=series、targetEpisodeCount 和 targetEpisodeDurationSeconds。不要传 deliveryClassification、creativeBrief 或 structure 对象。不改写已有故事或剧本。',
+          '按用户明确要求修改当前项目的基础信息。需要了解现状时用 project.get_settings；程序自动读取当前版本并校验冲突。只填写用户要改变的字段；简报字符串传空串可清空，省略字段会保留。所有参数都是顶层字段；单部10分钟填写 structureKind=single、targetDurationSeconds=600。切换系列时填写 structureKind=series、targetEpisodeCount 和 targetEpisodeDurationSeconds。不要传 deliveryClassification、creativeBrief 或 structure 对象。不改写已有故事或剧本。',
         inputSchema: flatProjectArgumentsSchema,
       },
       async (patch) =>
@@ -792,9 +792,20 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               'PROJECT_UPDATE_NOT_AUTHORIZED',
               '本轮没有修改项目资料的明确要求。',
             );
-          const current = capability.settingsContext;
-          if (current === undefined || current.project.projectId !== capability.projectId)
-            throw new ProjectAgentToolError('CONTEXT_REQUIRED', '请先读取当前项目资料。');
+          if (capability.projectId === null)
+            throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先选择要修改的项目。');
+          let current = capability.settingsContext;
+          if (current === undefined || current.project.projectId !== capability.projectId) {
+            const response = projectGetSettingsResponseSchema.parse(
+              await this.#kernel.request(
+                createProjectGetSettingsRequest(randomUUID(), capability.projectId),
+              ),
+            );
+            if (!response.ok)
+              throw new ProjectAgentToolError(response.error.code, response.error.message);
+            current = response.result;
+            capability.settingsContext = current;
+          }
           const parsed = assembleFlatProjectUpdate(patch);
           const fingerprint = JSON.stringify({
             patch: parsed,
@@ -3486,7 +3497,10 @@ function toToolFailure(error: unknown): {
     return {
       code: error.code,
       message: error.message,
-      retryable: error.code === 'VALIDATION_ERROR' || error.code === 'VALIDATION_FAILED',
+      retryable:
+        error.code === 'VALIDATION_ERROR' ||
+        error.code === 'VALIDATION_FAILED' ||
+        error.code.endsWith('CONTEXT_REQUIRED'),
     };
   }
   return {

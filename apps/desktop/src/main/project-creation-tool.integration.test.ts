@@ -151,7 +151,7 @@ test('keeps creation inaccessible without explicit turn authorization and reject
   expect(request).not.toHaveBeenCalled();
 });
 
-test('project settings tools require intent and a fresh read, patch only supplied fields, and retry safely', async () => {
+test('project settings tools load the version automatically, patch supplied fields, and retry safely', async () => {
   const { client, binding, kernel } = await fixture();
   const created = await client.callTool({
     name: 'project.create',
@@ -164,11 +164,15 @@ test('project settings tools require intent and a fresh read, patch only supplie
     'project.update_settings',
   );
   binding.beginTurn?.({ allowWrites: true, allowProjectUpdate: true });
-  const missing = await client.callTool({
+  const automatic = await client.callTool({
     name: 'project.update_settings',
     arguments: { name: '新名' },
   });
-  expect(missing.isError).toBe(true);
+  expect(automatic.isError).not.toBe(true);
+  expect(automatic.structuredContent).toMatchObject({
+    revision: 1,
+    project: { name: '新名', creativeBrief: { content: { genre: '悬疑', tone: '冷峻' } } },
+  });
   expect((await client.callTool({ name: 'project.get_settings', arguments: {} })).isError).not.toBe(
     true,
   );
@@ -192,13 +196,13 @@ test('project settings tools require intent and a fresh read, patch only supplie
         structure: { targetEpisodeCount: 6, targetEpisodeDurationSeconds: 90 },
       },
     },
-    revision: 1,
+    revision: 2,
   });
   expect(
     (await client.callTool({ name: 'project.update_settings', arguments: args })).structuredContent,
   ).toEqual(updated.structuredContent);
   const stored = await kernel.handle(createProjectGetSettingsRequest(randomUUID(), projectId));
-  expect(stored).toMatchObject({ ok: true, result: { revision: 1, project: { name: '新名' } } });
+  expect(stored).toMatchObject({ ok: true, result: { revision: 2, project: { name: '新名' } } });
   await client.callTool({ name: 'project.get_settings', arguments: {} });
   const invalid = await client.callTool({
     name: 'project.update_settings',

@@ -13,6 +13,12 @@ const fields = {
   name: z.string().trim().min(1).max(80).optional(),
   ...delivery.shape,
   ...brief.shape,
+  genre: brief.shape.genre.describe(
+    '故事题材，例如家庭、悬疑、爱情、职场；与作品形式不同，用户提到时必须保留。',
+  ),
+  tone: brief.shape.tone.describe('创作风格和情绪，例如克制、贴近日常生活。'),
+  requirements: brief.shape.requirements.describe('用户要求创作时满足的具体条件。'),
+  exclusions: brief.shape.exclusions.describe('用户明确不要的情节或套路，例如不要失忆反转。'),
   structureKind: z
     .enum(['single', 'series'])
     .optional()
