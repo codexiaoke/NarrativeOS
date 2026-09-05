@@ -167,6 +167,7 @@ describe('Workspace text model settings', () => {
     const database = new Database(databasePath);
     try {
       database.exec(`
+        ALTER TABLE project_creation_intents DROP COLUMN creative_brief_json;
         DROP TABLE media_generation_connections;
         DROP TABLE creative_asset_versions;
         DROP TABLE creative_assets;
@@ -182,7 +183,8 @@ describe('Workspace text model settings', () => {
             '0006_workspace_ai_model_profiles',
             '0007_workspace_prompt_assets',
             '0008_workspace_media_generation',
-            '0009_workspace_media_generation_connection_proxy'
+            '0009_workspace_media_generation_connection_proxy',
+            '0010_workspace_project_creative_brief'
           );
       `);
     } finally {
