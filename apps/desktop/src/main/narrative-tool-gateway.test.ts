@@ -3422,6 +3422,76 @@ describe('NarrativeToolGateway', () => {
     },
   );
 
+  it.each(['reconnect', 'cancel'])(
+    'preserves disconnected review work until %s explicitly resolves it',
+    async (mode) => {
+      let finish!: (result: ScreenplayEditorialReview) => void;
+      let observedSignal: AbortSignal | undefined;
+      let entered!: () => void;
+      const started = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      let stopped!: () => void;
+      const cancelled = new Promise<void>((resolve) => {
+        stopped = resolve;
+      });
+      const review = vi
+        .fn<NonNullable<NarrativeToolGatewayDependencies['reviewScreenplay']>>()
+        .mockImplementationOnce(
+          async ({ signal }) =>
+            new Promise((resolve, reject) => {
+              finish = resolve;
+              observedSignal = signal;
+              signal.addEventListener('abort', () => {
+                stopped();
+                reject(new Error('Explicitly cancelled'));
+              });
+              entered();
+            }),
+        )
+        .mockResolvedValue({ accepted: true } as ScreenplayEditorialReview);
+      const { client, binding } = await prepareQualityTransport(review);
+      const headers = {
+        Authorization: binding.authorization,
+        Accept: 'application/json, text/event-stream',
+        'Content-Type': 'application/json',
+      };
+      const response = await fetch(binding.url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 'disconnected-review',
+          method: 'tools/call',
+          params: { name: 'screenplay.check_quality', arguments: {} },
+        }),
+      });
+      expect(response.headers.get('content-type')).toContain('text/event-stream');
+      await started;
+      await response.body!.cancel();
+      expect(observedSignal?.aborted).toBe(false);
+      if (mode === 'cancel') {
+        const cancellation = await fetch(binding.url, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            method: 'notifications/cancelled',
+            params: { requestId: 'disconnected-review' },
+          }),
+        });
+        expect(cancellation.status).toBe(202);
+        await cancelled;
+        await vi.waitFor(() => expect(observedSignal?.aborted).toBe(true));
+      } else {
+        finish({ accepted: true } as ScreenplayEditorialReview);
+      }
+      const fresh = await client.callTool({ name: 'screenplay.check_quality', arguments: {} });
+      expect(fresh.isError, toolText(fresh)).not.toBe(true);
+      expect(review).toHaveBeenCalledTimes(mode === 'cancel' ? 2 : 1);
+    },
+  );
+
   it('checks the current privacy policy before reading a previously created draft', async () => {
     const request = kernelRequest(
       'cloud-allowed',
@@ -3517,14 +3587,15 @@ async function prepareQualityTransport(
     return original(input);
   });
   const gateway = await startGateway(request, undefined, { reviewScreenplay });
-  const client = await connect(gateway.issue(PROJECT_ID));
+  const binding = gateway.issue(PROJECT_ID);
+  const client = await connect(binding);
   await client.callTool({ name: 'skill.activate', arguments: { name: 'screenplay-writing' } });
   const loaded = await client.callTool({
     name: 'screenplay.get_context',
     arguments: { episodeNumber: 1 },
   });
   expect(loaded.isError, toolText(loaded)).not.toBe(true);
-  return { client, context, knowledge };
+  return { client, context, knowledge, binding };
 }
 
 async function connect(binding: ProjectToolBinding): Promise<Client> {

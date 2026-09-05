@@ -32,6 +32,7 @@ import {
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { ScreenplayEditorialReview } from './screenplay-editorial-review';
+import { keepMcpToolStreamAlive } from './mcp-stream-keepalive';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 import { McpServer, type RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -251,6 +252,7 @@ const MAX_SCREENPLAY_REVISION_FAILURES = 3;
 
 interface ProjectMcpServerSession {
   disposeToolScope(): void;
+  readonly pendingOperations: Set<Promise<unknown>>;
   readonly server: McpServer;
 }
 
@@ -628,14 +630,21 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         ? this.#createProjectMcpServer(capability, requestAbort.signal)
         : {
             disposeToolScope: () => undefined,
+            pendingOperations: new Set<Promise<unknown>>(),
             server: this.#createAgentOutputMcpServer(capability),
           };
     const mcp = mcpSession.server;
-    const transport = new StreamableHTTPServerTransport({});
+    const transport = new StreamableHTTPServerTransport({ enableJsonResponse: false });
+    const stopKeepalive =
+      message?.method === 'tools/call' ? keepMcpToolStreamAlive(response) : () => undefined;
     response.on('close', () => {
-      if (!response.writableEnded) requestAbort.abort();
+      stopKeepalive();
+      // A lost SSE connection is not an MCP cancellation. Keep the request id
+      // routable until its work settles; a reconnect can reuse the pending review.
       if (capability.kind === 'project' && requestId !== undefined)
-        capability.requestControllers.delete(requestId);
+        void Promise.allSettled([...mcpSession.pendingOperations]).then(() => {
+          capability.requestControllers.delete(requestId);
+        });
       mcpSession.disposeToolScope();
       void transport.close();
       void mcp.close();
@@ -665,6 +674,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       { capabilities: { tools: { listChanged: true } } },
     );
     const registeredTools = new Map<string, RegisteredTool>();
+    const pendingOperations = new Set<Promise<unknown>>();
     if (capability.task)
       server.registerTool(
         'tool.load',
@@ -795,12 +805,18 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         }));
       },
     );
-    captureProjectToolRegistrations(server, registeredTools, capability, async (name) => {
-      // Old query tools enforce this themselves. Task tools and persisted drafts
-      // must check the current project policy even when no formal read is needed.
-      if (capability.task || FLAT_DOCUMENT_TOOLS.some((tool) => tool.name === name))
-        await this.#assertProjectAccess(capability);
-    });
+    captureProjectToolRegistrations(
+      server,
+      registeredTools,
+      capability,
+      pendingOperations,
+      async (name) => {
+        // Old query tools enforce this themselves. Task tools and persisted drafts
+        // must check the current project policy even when no formal read is needed.
+        if (capability.task || FLAT_DOCUMENT_TOOLS.some((tool) => tool.name === name))
+          await this.#assertProjectAccess(capability);
+      },
+    );
     server.registerTool(
       'project.create',
       {
@@ -1764,9 +1780,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           '审查刚刚保存的正式剧本版本，而不是保存前草稿。返回当前集的时长、问题证据、独立审读和 repairTargets 场景索引。需要返修时 begin_draft 会复制这份正式正文并返回准确原文；read_draft 可按需读取全文，质检不重复回传整篇剧本。当前集 P0/P1 必须修复并重检；P2 字面线索交由独立审稿核实，确认实质问题才返修。episodeReport.status=ready 或界面显示“质量就绪”只代表结构就绪，仍需独立审稿接受。全剧未写完是全局覆盖问题，不阻止单集验收。只有 episodeAccepted=true 才能向用户声称本集完成。',
         inputSchema: {},
       },
-      async (_input, extra) =>
+      async () =>
         runTool(async () => {
-          const signal = AbortSignal.any([capability.abort.signal, requestSignal, extra.signal]);
+          // SDK extra.signal also aborts on transport close. Only an explicit
+          // cancellation or stopping the user task should cancel shared work.
+          const signal = AbortSignal.any([capability.abort.signal, requestSignal]);
           signal.throwIfAborted();
           const episodeNumber = capability.screenplayContext?.episodeNumber;
           if (episodeNumber === undefined) {
@@ -2470,6 +2488,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     refreshToolScope();
     return {
       disposeToolScope: () => capability.toolScopeRefreshers.delete(refreshToolScope),
+      pendingOperations,
       server,
     };
   }
@@ -3479,6 +3498,7 @@ function captureProjectToolRegistrations(
   server: McpServer,
   registeredTools: Map<string, RegisteredTool>,
   capability: ProjectCapability,
+  pendingOperations: Set<Promise<unknown>>,
   before: (name: string) => Promise<void>,
 ): void {
   const originalRegisterTool = server.registerTool.bind(server);
@@ -3514,10 +3534,12 @@ function captureProjectToolRegistrations(
             }),
           );
         capability.inFlight.add(operation);
+        pendingOperations.add(operation);
         try {
           return await operation;
         } finally {
           capability.inFlight.delete(operation);
+          pendingOperations.delete(operation);
         }
       };
     const registeredTool = Reflect.apply(
