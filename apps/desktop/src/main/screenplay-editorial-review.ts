@@ -21,8 +21,16 @@ const reviewSchema = z
       .min(6)
       .max(12)
       .describe('每项评分给一条场号及具体正文证据；不能把场景摘要当作已演出的证据'),
-    criticalProblems: z.array(z.string().min(1).max(1000)).max(5),
-    recommendedEdits: z.array(z.string().min(1).max(1000)).max(5),
+    criticalProblems: z
+      .array(z.string().min(1).max(1000))
+      .max(5)
+      .describe(
+        '仅列导致作品当前不可用的实质问题，如主冲突没有发生、核心选择/结局缺失、决定性因果矛盾、人物完全失去行为动机。每项必须引用正文证据。正常可用的稿件填 []；局部可润色点、审美偏好、替代写法放到 recommendedEdits。',
+      ),
+    recommendedEdits: z
+      .array(z.string().min(1).max(1000))
+      .max(5)
+      .describe('改进作品的具体建议，可以包括局部润色；不要求每条建议都先执行才算可用。'),
   })
   .strict();
 
