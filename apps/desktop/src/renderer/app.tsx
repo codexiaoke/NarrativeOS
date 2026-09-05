@@ -1832,6 +1832,8 @@ function activitySummary(
 }
 
 function toolLabel(name: string): string {
+  if (name === 'skill.activate' || name.includes('skill_activate')) return '准备创作工具';
+  if (name === 'tool.describe' || name.includes('tool_describe')) return '查看操作参数';
   if (name === 'project.get_settings' || name.includes('project_get_settings'))
     return '读取项目资料';
   if (name === 'project.update_settings' || name.includes('project_update_settings'))

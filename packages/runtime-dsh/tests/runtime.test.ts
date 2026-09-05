@@ -920,6 +920,52 @@ test('blocks a false saved reply and automatically continues until a formal revi
   }
 });
 
+test('recovers from unknown historical tool names without spending the content retry budget', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-tool-recovery-'));
+  const source = structuredRuntimeSource(`
+    notify('session.status', { sessionId, status: 'running' });
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'skill-character', name: 'skill', arguments: '{"name":"character-refinement"}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'skill-character' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'loaded' }] }] } } } });
+    for (const [i, name] of ['mcp__narrativeos__characters_revise_design_old', 'mcp__narrativeos__characters_add_character_wrong', 'mcp__narrativeos__characters_add_character_wrong'].entries()) {
+      notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'old-' + i, name, arguments: '{}' } } });
+      notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'old-' + i }, content: [{ type: 'tool-result', isError: true, content: [{ type: 'text', text: 'Error: unknown tool "' + name + '"' }] }] } } } });
+    }
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'saved', name: 'mcp__narrativeos__characters_add_character_72a85f741faf', arguments: '{}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'saved' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"characterCount":5}' }] }] } } } });
+    notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
+    notify('session.status', { sessionId, status: 'idle' });
+  `);
+  const { executable, resources } = await installFakeDshRuntime(root, 'cordis.yml', source);
+  const runtime = new DshRuntimeAdapter({
+    credentialResolver: { resolve: async () => 'sk-test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: toolBindingProvider(),
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('tool-recovery', PROJECT_ID);
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+    const accepted = await runtime.sendMessage(sessionId, '请添加一位功能性配角');
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({ runId: accepted.runId, type: 'run.completed' }),
+      ),
+    );
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'run.failed' }));
+    expect(
+      events.filter((event) => event.type === 'tool.started' && event.callId === 'saved'),
+    ).toHaveLength(1);
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
 test('does not turn a non-retryable flat character failure into a correction prompt', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-nonretryable-'));
   const source = structuredRuntimeSource(`

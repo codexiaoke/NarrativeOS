@@ -1,3 +1,5 @@
+import { smokeShippedDshToolCatalog } from './dsh-tool-catalog-smoke';
+import { narrativeCallableToolName, NARRATIVE_SKILL_NAMES } from '@narrativeos/runtime-dsh';
 import { FLAT_CHARACTER_TOOLS } from './flat-character-tools';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -835,6 +837,7 @@ describe('NarrativeToolGateway', () => {
         'screenplay.save_episode',
         'series.read_context',
         'skill.activate',
+        'tool.describe',
         'project.get_settings',
         'story.patch',
         'story.write',
@@ -856,7 +859,7 @@ describe('NarrativeToolGateway', () => {
         'storyboard.start_scene_shots',
       ].toSorted(),
     );
-    expect(catalog.tools).toHaveLength(62);
+    expect(catalog.tools).toHaveLength(63);
     expect(catalog.tools.map((tool) => tool.name).join('\n')).not.toMatch(
       /^(?:script\.(?:start_|review_episode_candidate)|workflow\.)/mu,
     );
@@ -1203,6 +1206,7 @@ describe('NarrativeToolGateway', () => {
     binding.beginTurn?.();
     expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
       'skill.activate',
+      'tool.describe',
       'project.get_settings',
     ]);
 
@@ -1218,14 +1222,19 @@ describe('NarrativeToolGateway', () => {
       name: 'skill.activate',
     });
     expect(activated.isError).not.toBe(true);
-    expect(activated.structuredContent).toEqual({
+    expect(activated.structuredContent).toMatchObject({
       activated: 'original-series-development',
       nextRequiredAction: 'read_context',
       status: '必须读取本轮最新正式数据；每个新用户回合都需要重新读取一次。',
       tools: originalSeriesTools,
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      [...originalSeriesTools, 'skill.activate', 'project.get_settings'].toSorted(),
+      [
+        ...originalSeriesTools,
+        'skill.activate',
+        'tool.describe',
+        'project.get_settings',
+      ].toSorted(),
     );
     const outOfOrderContinuity = await client.callTool({
       arguments: {},
@@ -1249,7 +1258,12 @@ describe('NarrativeToolGateway', () => {
       story: null,
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      [...originalSeriesTools, 'skill.activate', 'project.get_settings'].toSorted(),
+      [
+        ...originalSeriesTools,
+        'skill.activate',
+        'tool.describe',
+        'project.get_settings',
+      ].toSorted(),
     );
     const repeatedActivation = await client.callTool({
       arguments: { name: 'original-series-development' },
@@ -1269,7 +1283,12 @@ describe('NarrativeToolGateway', () => {
       tools: originalSeriesTools,
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      [...originalSeriesTools, 'skill.activate', 'project.get_settings'].toSorted(),
+      [
+        ...originalSeriesTools,
+        'skill.activate',
+        'tool.describe',
+        'project.get_settings',
+      ].toSorted(),
     );
     const story = storySaveArguments();
     const write = await client.callTool({
@@ -1295,7 +1314,12 @@ describe('NarrativeToolGateway', () => {
     expect(write.isError, toolText(write)).not.toBe(true);
     expect(write.structuredContent).toMatchObject({ nextRequiredAction: 'save_cast' });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      [...originalSeriesTools, 'skill.activate', 'project.get_settings'].toSorted(),
+      [
+        ...originalSeriesTools,
+        'skill.activate',
+        'tool.describe',
+        'project.get_settings',
+      ].toSorted(),
     );
     const writeRequest = request.mock.calls
       .map(([input]) => input)
@@ -1326,7 +1350,12 @@ describe('NarrativeToolGateway', () => {
       nextRequiredAction: 'audit_continuity',
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      [...originalSeriesTools, 'skill.activate', 'project.get_settings'].toSorted(),
+      [
+        ...originalSeriesTools,
+        'skill.activate',
+        'tool.describe',
+        'project.get_settings',
+      ].toSorted(),
     );
     const characterWriteRequest = request.mock.calls
       .map(([input]) => input)
@@ -1350,7 +1379,12 @@ describe('NarrativeToolGateway', () => {
       valid: false,
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      [...originalSeriesTools, 'skill.activate', 'project.get_settings'].toSorted(),
+      [
+        ...originalSeriesTools,
+        'skill.activate',
+        'tool.describe',
+        'project.get_settings',
+      ].toSorted(),
     );
 
     const blockedByStorySkill = await client.callTool({
@@ -1368,6 +1402,7 @@ describe('NarrativeToolGateway', () => {
         'continuity.check',
         'series.read_context',
         'skill.activate',
+        'tool.describe',
         'project.get_settings',
       ].toSorted(),
     );
@@ -1375,6 +1410,7 @@ describe('NarrativeToolGateway', () => {
     binding.beginTurn?.();
     expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
       'skill.activate',
+      'tool.describe',
       'project.get_settings',
     ]);
 
@@ -1386,6 +1422,7 @@ describe('NarrativeToolGateway', () => {
         'character_visual.revise_prompt',
         'character_visual.save_design',
         'skill.activate',
+        'tool.describe',
         'project.get_settings',
       ].toSorted(),
     );
@@ -1400,6 +1437,7 @@ describe('NarrativeToolGateway', () => {
         'media_generation.get_workspace',
         'media_generation.retry_job',
         'skill.activate',
+        'tool.describe',
         'project.get_settings',
       ].toSorted(),
     );
@@ -1416,7 +1454,12 @@ describe('NarrativeToolGateway', () => {
       tools: ['media_generation.get_workspace'],
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      ['media_generation.get_workspace', 'skill.activate', 'project.get_settings'].toSorted(),
+      [
+        'media_generation.get_workspace',
+        'skill.activate',
+        'tool.describe',
+        'project.get_settings',
+      ].toSorted(),
     );
     const blockedReadOnlyGeneration = await client.callTool({
       arguments: {
@@ -1437,7 +1480,12 @@ describe('NarrativeToolGateway', () => {
 
     binding.activateSkill?.('character-visual-development');
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      ['media_generation.get_workspace', 'skill.activate', 'project.get_settings'].toSorted(),
+      [
+        'media_generation.get_workspace',
+        'skill.activate',
+        'tool.describe',
+        'project.get_settings',
+      ].toSorted(),
     );
   });
 
@@ -1463,6 +1511,7 @@ describe('NarrativeToolGateway', () => {
       'characters.write',
       'continuity.check',
       'skill.activate',
+      'tool.describe',
     ];
 
     binding.beginTurn?.();
@@ -1583,6 +1632,7 @@ describe('NarrativeToolGateway', () => {
       'characters.write',
       'continuity.check',
       'skill.activate',
+      'tool.describe',
     ];
 
     binding.beginTurn?.();
@@ -1605,7 +1655,9 @@ describe('NarrativeToolGateway', () => {
     });
     expect(repeatedActivation.structuredContent).toMatchObject({
       nextRequiredAction: 'save_cast',
-      tools: originalSeriesTools.filter((tool) => tool !== 'skill.activate'),
+      tools: originalSeriesTools.filter(
+        (tool) => !['skill.activate', 'tool.describe'].includes(tool),
+      ),
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
       [...originalSeriesTools, 'project.get_settings'].toSorted(),
@@ -1927,6 +1979,71 @@ describe('NarrativeToolGateway', () => {
       const result = await client.callTool({ name, arguments: storySaveArguments() });
       expect(result.isError).toBe(true);
       expect(request).not.toHaveBeenCalled();
+    },
+  );
+
+  it.skipIf(process.env.NARRATIVEOS_TEST_SHIPPED_DSH !== '1')(
+    'refreshes actual DSH callable names and flat schemas across user turns',
+    async () => {
+      const request = kernelRequest('cloud-allowed');
+      const gateway = await startGateway(request);
+      expect(await smokeShippedDshToolCatalog(gateway, PROJECT_ID)).toEqual({
+        modelRequests: 8,
+        completedTurns: 2,
+      });
+      expect(
+        request.mock.calls.filter(
+          ([input]) => input.operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION,
+        ),
+      ).toHaveLength(2);
+    },
+    60_000,
+  );
+
+  it.each(NARRATIVE_SKILL_NAMES)(
+    'returns callable names and the live parameter contract for %s',
+    async (skill) => {
+      const request = kernelRequest('cloud-allowed');
+      const gateway = await startGateway(request);
+      const binding = gateway.issue(PROJECT_ID);
+      binding.beginTurn?.();
+      const client = await connect(binding);
+      const activation = await client.callTool({
+        name: 'skill.activate',
+        arguments: { name: skill },
+      });
+      const result = JSON.parse(toolText(activation));
+      const tools = (await client.listTools()).tools;
+      expect(result.callableTools.length).toBeGreaterThan(0);
+      for (const { name, callableName } of result.callableTools) {
+        expect(callableName).toBe(narrativeCallableToolName(name));
+        const listed = tools.find((tool) => tool.name === name);
+        expect(listed).toBeDefined();
+        const description = await client.callTool({
+          name: 'tool.describe',
+          arguments: { toolName: name },
+        });
+        expect(description.structuredContent).toMatchObject({
+          available: true,
+          name,
+          callableName,
+          inputSchema: listed!.inputSchema,
+        });
+        expect(JSON.parse(toolText(description)).inputSchema).toEqual(listed!.inputSchema);
+      }
+      expect(request).not.toHaveBeenCalled();
+      binding.beginTurn?.({ allowWrites: false });
+      const unavailable = await client.callTool({
+        name: 'tool.describe',
+        arguments: { toolName: 'characters.add_character' },
+      });
+      expect(unavailable.structuredContent).toMatchObject({ available: false, activeSkill: null });
+      expect(unavailable.structuredContent).not.toHaveProperty('inputSchema');
+      expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual([
+        'project.get_settings',
+        'skill.activate',
+        'tool.describe',
+      ]);
     },
   );
 

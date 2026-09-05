@@ -25,6 +25,9 @@
   disabled: true
 
 - insert:
+    - id: narrativeos-tool-catalog-sync
+      name: './plugins/tool-catalog-sync.mjs'
+
     - id: token-meter
       name: '@deepseek-ai/dsh-token-meter'
 

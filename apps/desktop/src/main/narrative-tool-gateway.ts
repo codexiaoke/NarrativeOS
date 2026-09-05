@@ -20,6 +20,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 import { McpServer, type RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { normalizeObjectSchema } from '@modelcontextprotocol/sdk/server/zod-compat.js';
+import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
 import { Server as McpProtocolServer } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -50,6 +52,7 @@ import {
   NARRATIVE_SKILL_NAMES,
   NARRATIVE_WRITE_TOOL_NAMES,
   narrativeSkillToolNames,
+  narrativeCallableToolName,
   type NarrativeSkillName,
 } from '@narrativeos/runtime-dsh';
 import { type ErrorObject, type ValidateFunction } from 'ajv';
@@ -494,6 +497,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       { name: 'narrativeos-kernel-tools', version: '2.0.0' },
       { capabilities: { tools: {} } },
     );
+    const registeredTools = new Map<string, RegisteredTool>();
     server.registerTool(
       'skill.activate',
       {
@@ -509,6 +513,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         const nextRequiredAction = originalSeriesNextRequiredAction(capability);
         const result = {
           activated: activatedSkill,
+          callableTools: activatedTools.map((name) => ({
+            name,
+            callableName: narrativeCallableToolName(name),
+          })),
+          parameterLookup: {
+            callableName: narrativeCallableToolName('tool.describe'),
+            instruction:
+              'toolName 填上述 name，查询准确 inputSchema；不要沿用历史参数或猜测调用后缀。',
+          },
           ...(!capability.allowWrites
             ? {
                 accessMode: 'read_only',
@@ -535,7 +548,47 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         };
       },
     );
-    const registeredTools = new Map<string, RegisteredTool>();
+    // Discovery is always available, but only describes the current authorized scope.
+    // Use the SDK's own schema conversion so this cannot drift from tools/list.
+    server.registerTool(
+      'tool.describe',
+      {
+        description:
+          '查询当前已开放工具的准确调用名、用途和参数。只传领域名称 toolName，例如 characters.add_character；不读取作品、不激活技能、不修改数据。未开放时返回当前目录，不能绕过权限。',
+        inputSchema: z.object({ toolName: z.string().trim().min(1).max(160) }).strict(),
+        annotations: { readOnlyHint: true },
+      },
+      async ({ toolName }) => {
+        const entry = [...registeredTools].find(
+          ([name, tool]) =>
+            tool.enabled && (name === toolName || narrativeCallableToolName(name) === toolName),
+        );
+        if (entry === undefined) {
+          return runTool(async () => ({
+            available: false,
+            activeSkill: capability.activeSkill ?? null,
+            message:
+              '该工具不在当前目录中。新回合先加载并激活技能；已激活时只使用当前开放工具，不切换技能或猜测别名。',
+            activationCallableName: narrativeCallableToolName('skill.activate'),
+            callableTools: [...registeredTools]
+              .filter(([, tool]) => tool.enabled)
+              .map(([name]) => ({ name, callableName: narrativeCallableToolName(name) })),
+          }));
+        }
+        const [name, tool] = entry;
+        const schema = normalizeObjectSchema(tool.inputSchema);
+        return runTool(async () => ({
+          available: true,
+          name,
+          callableName: narrativeCallableToolName(name),
+          description: tool.description ?? '',
+          inputSchema:
+            schema === undefined
+              ? { type: 'object', properties: {} }
+              : toJsonSchemaCompat(schema, { strictUnions: true, pipeStrategy: 'input' }),
+        }));
+      },
+    );
     captureProjectToolRegistrations(server, registeredTools);
     server.registerTool(
       'project.create',
