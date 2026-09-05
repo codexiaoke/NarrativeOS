@@ -75,8 +75,6 @@ const DEFAULT_AGENT_RUN_TIMEOUT_MILLISECONDS = 600_000;
 const STORY_DESIGN_AGENT_RUN_TIMEOUT_MILLISECONDS = 240_000;
 const DEFAULT_AGENT_OUTPUT_GRACE_MILLISECONDS = 250;
 const VISIBLE_CHAT_IDLE_GRACE_MILLISECONDS = 250;
-const MAX_AGENT_OUTPUT_CORRECTION_PROMPTS = 4;
-const MAX_VISIBLE_CHAT_WRITE_CORRECTION_PROMPTS = 3;
 const PROVIDER_API_KEY_ENV = 'NARRATIVEOS_DSH_PROVIDER_API_KEY';
 
 export const MAIN_AGENT_SYSTEM_PROMPT =
@@ -204,6 +202,7 @@ interface VisibleChatExecution {
   failed: boolean;
   failedWriteAttemptCount: number;
   failedWriteToolName: string | undefined;
+  failedWriteFingerprint: string | undefined;
   unavailableToolName: string | undefined;
   formalWriteConstraintsSatisfied: boolean;
   inventedDateFacts: readonly string[];
@@ -245,6 +244,8 @@ interface LaunchOverrides {
   readonly configName?: string;
   readonly sessionRoot?: string;
   readonly systemPrompt?: string;
+  readonly task?: RuntimeTaskRecord;
+  readonly outputTool?: string;
 }
 
 interface ResolvedRuntimeModel {
@@ -386,6 +387,7 @@ export class DshRuntimeAdapter {
       failed: false,
       failedWriteAttemptCount: 0,
       failedWriteToolName: undefined,
+      failedWriteFingerprint: undefined,
       unavailableToolName: undefined,
       formalWriteConstraintsSatisfied: true,
       inventedDateFacts: [],
@@ -694,6 +696,7 @@ export class DshRuntimeAdapter {
       phase = 'launch-spec';
       const launch = await this.#resolveLaunchSpec(configured.profile, selection, apiKey, binding, {
         configName: 'agent-runtime.yml',
+        outputTool: request.payload.outputTool.name,
         sessionRoot: join(this.#options.dataRoot, '..', 'agent-runs'),
         systemPrompt: structuredAgentSystemPrompt(
           request.payload.systemPrompt,
@@ -840,26 +843,6 @@ export class DshRuntimeAdapter {
     slot.idleTimer = setTimeout(() => {
       slot.idleTimer = undefined;
       const output = slot.toolBinding?.readAgentOutput();
-      if (
-        output === undefined &&
-        slot.correctionPromptCount < MAX_AGENT_OUTPUT_CORRECTION_PROMPTS &&
-        slot.client !== undefined
-      ) {
-        slot.correctionPromptCount += 1;
-        slot.idleObserved = false;
-        const recoveryPrompt = slot.outputRejected
-          ? `上一轮结构化候选被校验拒绝，并且尚未提交修正。现在依据刚收到的校验错误修正全部问题，重新调用 ${slot.expectedToolName} 提交一份精炼、完整的快照。不要解释计划，也不要停在“我会重试”；本轮必须以工具成功接收候选结束。`
-          : `上一轮没有通过 ${slot.expectedToolName} 成功提交结构化候选。不要重新分析、复述方案或输出裸 JSON；立即依据现有上下文构造一份精炼但字段完整的快照并调用 ${slot.expectedToolName}。严格遵循工具 Schema 与上下文索引约束，空引用列表必须保持为空。本轮必须以工具成功接收候选结束。`;
-        void slot.client.prompt(slot.sessionId, recoveryPrompt).catch((error: unknown) => {
-          if (slot.settled) return;
-          this.#reportAgentRuntimeFailure(slot.runId, 'agent-output-correction', error);
-          settleAgentExecution(
-            slot,
-            agentRuntimeError(slot.requestId, agentRuntimeErrorCode(error)),
-          );
-        });
-        return;
-      }
       settleAgentExecution(
         slot,
         output === undefined
@@ -944,6 +927,7 @@ export class DshRuntimeAdapter {
         apiKey,
         toolBinding,
         {
+          ...(slot.active?.task ? { task: slot.active.task } : {}),
           systemPrompt: slot.active?.task
             ? `${MAIN_AGENT_SYSTEM_PROMPT}\n\n<current_task>\n以下是宿主从真实用户消息解释的当前任务。原始消息是目标依据，禁止用历史自动提醒替代它。只完成此目标；发现范围外问题先提出建议。\n${JSON.stringify(slot.active.task)}\n</current_task>`
             : MAIN_AGENT_SYSTEM_PROMPT,
@@ -1154,15 +1138,20 @@ export class DshRuntimeAdapter {
       const unavailable =
         result.failed && /^(?:Error:\s*)?unknown tool\s+["']/iu.test(result.output.trim());
       if (unavailable) active.unavailableToolName = toolCall?.name;
-      if (
-        result.failed &&
-        !unavailable &&
-        writeToolName !== undefined &&
-        active.skillName !== undefined
-      ) {
+      if (result.failed && !unavailable && writeToolName !== undefined) {
+        const fingerprint = JSON.stringify({
+          name: writeToolName,
+          input: Object.fromEntries(
+            Object.entries(toolCall?.input ?? {})
+              .filter(([key]) => key !== 'changeKey' && key !== 'instruction')
+              .sort(([a], [b]) => a.localeCompare(b)),
+          ),
+          error: result.output,
+        });
         active.failedWriteAttemptCount =
-          active.failedWriteToolName === writeToolName ? active.failedWriteAttemptCount + 1 : 1;
+          active.failedWriteFingerprint === fingerprint ? active.failedWriteAttemptCount + 1 : 1;
         active.failedWriteToolName = writeToolName;
+        active.failedWriteFingerprint = fingerprint;
       }
       if (!result.failed && toolCall !== undefined) {
         const toolName = toolCall.name;
@@ -1176,6 +1165,7 @@ export class DshRuntimeAdapter {
           if (active.failedWriteToolName === writeToolName) {
             active.failedWriteAttemptCount = 0;
             active.failedWriteToolName = undefined;
+            active.failedWriteFingerprint = undefined;
           }
           if (toolNameMatches(toolName, 'storyline.revise_design')) {
             applyStorylineRevision(active, toolCall.input);
@@ -1382,41 +1372,15 @@ export class DshRuntimeAdapter {
   }
 
   #requestMissingFormalWriteCorrection(slot: SessionSlot, active: VisibleChatExecution): void {
-    if (active.correctionInFlight || slot.client === undefined) return;
-    if (active.correctionPromptCount >= MAX_VISIBLE_CHAT_WRITE_CORRECTION_PROMPTS) {
-      active.failed = true;
-      if (active.failedWriteToolName !== undefined) {
-        slot.pendingFormalWriteContinuation = true;
-      }
-      slot.active = undefined;
-      this.#emit({
-        message: '本轮没有完成真实保存与验收，已阻止错误的完成提示。请重试本次修改。',
-        runId: active.runId,
-        sessionId: slot.sessionId,
-        type: 'run.failed',
-      });
-      return;
-    }
-    active.correctionPromptCount += 1;
-    active.correctionInFlight = true;
-    const prompt =
-      active.unavailableToolName !== undefined
-        ? '刚才调用的工具不在当前目录中，业务保存尚未执行。这不是内容校验失败，不要继续试旧名称或猜测后缀。尚未加载技能时先加载并激活；已激活时使用 callableTools 的准确调用名，必要时用 tool.describe 查询当前参数，然后完成用户要求的保存。'
-        : active.failedWriteToolName !== undefined
-          ? '本条是当前回合的自动纠错提示，不适用于之后的新用户回合。刚才的正式保存被确定性校验拒绝。立即一次性修正返回的全部问题，然后重试同一个保存操作；本次纠错不要重新激活技能，不要重复读取上下文，也不要改用其他工具名。'
-          : active.inventedDateFacts.length > 0
-            ? `刚才的修订凭空加入了正式上下文和用户要求中都不存在的精确日期${active.inventedDateFacts.join('、')}，不能把猜测写成事实。立即改用相邻事件或正式设定已经存在的日期，并再次保存核对。`
-            : !active.formalWriteConstraintsSatisfied
-              ? `刚才的保存没有完整落实用户要求：正式事件的参与者、行动、结果或人物新知里仍残留用户明确排除的${active.excludedCharacterNames.join('、')}。立即把这些残留从本集全部相关字段中清除并再次保存，然后基于新版本核对；不能只修改标题或结尾。`
-              : active.skillName === 'screenplay-writing' && active.successfulWrite
-                ? '刚才保存后的正式剧本尚未通过最终质量验收，不能结束。立即检查实际保存版本，完整修复全部问题并再次验收；只有当前集真正通过后再回答。'
-                : '刚才没有把用户要求的修改真正写入正式版本，不能结束。立即按已加载的创作技能完成实际保存，并基于保存后的版本核对结果；不要复述计划，也不要再次口头声称已经保存。';
-    void slot.client.prompt(slot.sessionId, prompt).catch((error: unknown) => {
-      if (slot.active?.runId !== active.runId) return;
-      active.failed = true;
-      slot.active = undefined;
-      const message = presentRuntimeError(error);
-      this.#emit({ message, runId: active.runId, sessionId: slot.sessionId, type: 'run.failed' });
+    // The product plugin owns sourced in-turn recovery. A turn that still ends
+    // without evidence is incomplete; never fabricate a new user message here.
+    active.failed = true;
+    slot.active = undefined;
+    this.#emit({
+      message: '当前任务尚未完成实际保存与验收，草稿和此前成功版本已保留。',
+      runId: active.runId,
+      sessionId: slot.sessionId,
+      type: 'run.failed',
     });
   }
 
@@ -1635,6 +1599,22 @@ function runtimeEnvironment(
     compilePiAiProviders(profile, selection),
   );
   environment.DSH_SYSTEM_PROMPT = overrides.systemPrompt ?? MAIN_AGENT_SYSTEM_PROMPT;
+  const task = overrides.task;
+  if (task || overrides.outputTool)
+    environment.NARRATIVEOS_TASK_CONTROL_JSON = JSON.stringify({
+      objective: task?.intent.objective ?? '提交当前结构化任务的完整结果',
+      completionTools: overrides.outputTool
+        ? [narrativeCallableToolName(overrides.outputTool)]
+        : task?.intent.mode === 'answer'
+          ? []
+          : NARRATIVE_WRITE_TOOL_NAMES.filter(
+              (name) => runtimeToolDomain(name) === task?.intent.deliverable,
+            ).map(narrativeCallableToolName),
+      ...(task?.intent.deliverable === 'screenplay'
+        ? { qualityTool: narrativeCallableToolName('screenplay.check_quality') }
+        : {}),
+      maxRecoveries: overrides.outputTool ? 4 : 3,
+    });
   if (options.webAccess !== undefined && overrides.systemPrompt === undefined) {
     environment.NARRATIVEOS_WEB_URL = options.webAccess.url;
     environment.NARRATIVEOS_WEB_AUTHORIZATION = options.webAccess.authorization;

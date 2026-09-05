@@ -894,7 +894,7 @@ test('keeps a visible chat active across a transient idle during dynamic skill a
   }
 });
 
-test('blocks a false saved reply and automatically continues until a formal revision succeeds', async () => {
+test('reports an incomplete turn when the child stops without a real save', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-write-gate-'));
   const { executable, resources } = await installFakeDshRuntime(
     root,
@@ -923,17 +923,17 @@ test('blocks a false saved reply and automatically continues until a formal revi
     const accepted = await runtime.sendMessage(sessionId, '请修正第7集故事线并保存。');
     await vi.waitFor(() => {
       expect(events).toContainEqual(
-        expect.objectContaining({ runId: accepted.runId, type: 'run.completed' }),
+        expect.objectContaining({ runId: accepted.runId, type: 'run.failed' }),
       );
     });
 
     expect(events).not.toContainEqual(
       expect.objectContaining({ text: '已经保存，但其实没有写入。', type: 'message.completed' }),
     );
-    expect(events).toContainEqual(
+    expect(events).not.toContainEqual(
       expect.objectContaining({ text: '第7集已真正保存。', type: 'message.completed' }),
     );
-    expect(events).toContainEqual(
+    expect(events).not.toContainEqual(
       expect.objectContaining({
         callId: 'storyline-revise',
         failed: false,
@@ -1089,7 +1089,7 @@ test('stops repeated failed writes and lets a short continuation inherit write a
 });
 
 test.each(['legacy', 'draft'])(
-  'continues a %s storyline revision until excluded characters and invented dates are repaired',
+  'rejects a %s storyline revision that leaves exclusions or invented dates unresolved',
   async (mode) => {
     const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-storyline-constraint-gate-'));
     const { executable, resources } = await installFakeDshRuntime(
@@ -1124,20 +1124,20 @@ test.each(['legacy', 'draft'])(
       );
       await vi.waitFor(() => {
         expect(events).toContainEqual(
-          expect.objectContaining({ runId: accepted.runId, type: 'run.completed' }),
+          expect.objectContaining({ runId: accepted.runId, type: 'run.failed' }),
         );
       });
 
       expect(events).not.toContainEqual(
         expect.objectContaining({ text: '只改了钩子，也声称全改完。', type: 'message.completed' }),
       );
-      expect(events).toContainEqual(
+      expect(events).not.toContainEqual(
         expect.objectContaining({
           text: '第7集的排除人物已全部清理并保存。',
           type: 'message.completed',
         }),
       );
-      expect(events).toContainEqual(
+      expect(events).not.toContainEqual(
         expect.objectContaining({ callId: 'storyline-full-revise', type: 'tool.completed' }),
       );
     } finally {
@@ -1147,7 +1147,7 @@ test.each(['legacy', 'draft'])(
   },
 );
 
-test('keeps screenplay completion blocked until the saved episode passes its quality gate', async () => {
+test('reports an incomplete task when its saved screenplay has not passed quality review', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-screenplay-gate-'));
   const { executable, resources } = await installFakeDshRuntime(
     root,
@@ -1176,17 +1176,17 @@ test('keeps screenplay completion blocked until the saved episode passes its qua
     const accepted = await runtime.sendMessage(sessionId, '请重写第7集剧本，保存并严格质检。');
     await vi.waitFor(() => {
       expect(events).toContainEqual(
-        expect.objectContaining({ runId: accepted.runId, type: 'run.completed' }),
+        expect.objectContaining({ runId: accepted.runId, type: 'run.failed' }),
       );
     });
 
     expect(events).not.toContainEqual(
       expect.objectContaining({ text: '剧本已经通过。', type: 'message.completed' }),
     );
-    expect(events).toContainEqual(
+    expect(events).not.toContainEqual(
       expect.objectContaining({ text: '第7集剧本已保存并通过质检。', type: 'message.completed' }),
     );
-    expect(events).toContainEqual(
+    expect(events).not.toContainEqual(
       expect.objectContaining({ callId: 'quality-pass', failed: false, type: 'tool.completed' }),
     );
   } finally {
@@ -1706,7 +1706,7 @@ test('reports missing output after idle when the MCP capability captured nothing
   }
 });
 
-test('prompts the structured Agent to submit when its first turn makes no output call', async () => {
+test('does not fabricate a user prompt after missing structured output', async () => {
   let outputReads = 0;
   const fixture = await createStructuredAgentFixture(
     missingCallThenRecoveryRuntimeSource,
@@ -1725,15 +1725,15 @@ test('prompts the structured Agent to submit when its first turn makes no output
     );
 
     expect(response).toMatchObject({
-      ok: true,
-      result: { output: { title: '补交后的结构化候选' }, stopReason: 'completed' },
+      ok: false,
+      error: { code: 'AGENT_OUTPUT_MISSING' },
     });
   } finally {
     await fixture.close();
   }
 });
 
-test('allows several bounded recovery turns for a large structured candidate', async () => {
+test('does not accept a candidate that exists only after a fabricated prompt', async () => {
   let outputReads = 0;
   const fixture = await createStructuredAgentFixture(
     severalMissingCallsThenRecoveryRuntimeSource,
@@ -1752,8 +1752,8 @@ test('allows several bounded recovery turns for a large structured candidate', a
     );
 
     expect(response).toMatchObject({
-      ok: true,
-      result: { output: { title: '多轮补全后的结构化候选' }, stopReason: 'completed' },
+      ok: false,
+      error: { code: 'AGENT_OUTPUT_MISSING' },
     });
   } finally {
     await fixture.close();
@@ -1888,7 +1888,7 @@ test('allows the structured Agent to correct a rejected output tool call', async
   }
 });
 
-test('prompts the structured Agent to resubmit when it stops after a rejected output', async () => {
+test('reports a rejected structured output after in-turn recovery ends', async () => {
   let outputReads = 0;
   const fixture = await createStructuredAgentFixture(
     correctionPromptRuntimeSource,
@@ -1907,15 +1907,15 @@ test('prompts the structured Agent to resubmit when it stops after a rejected ou
     );
 
     expect(response).toMatchObject({
-      ok: true,
-      result: { output: { title: '自动追问后的规范输出' }, stopReason: 'completed' },
+      ok: false,
+      error: { code: 'AGENT_OUTPUT_REJECTED' },
     });
   } finally {
     await fixture.close();
   }
 });
 
-test('prompts for correction after turn end even without a second idle status', async () => {
+test('reports rejected output at turn end without waiting for another idle', async () => {
   let outputReads = 0;
   const fixture = await createStructuredAgentFixture(
     correctionPromptWithoutIdleRuntimeSource,
@@ -1934,8 +1934,8 @@ test('prompts for correction after turn end even without a second idle status', 
     );
 
     expect(response).toMatchObject({
-      ok: true,
-      result: { output: { title: '回合结束后的规范输出' }, stopReason: 'completed' },
+      ok: false,
+      error: { code: 'AGENT_OUTPUT_REJECTED' },
     });
   } finally {
     await fixture.close();

@@ -2282,12 +2282,12 @@ describe('NarrativeToolGateway', () => {
   );
 
   it.skipIf(process.env.NARRATIVEOS_TEST_SHIPPED_DSH !== '1')(
-    'refreshes actual DSH callable names and flat schemas across user turns',
+    'loads actual tool schemas and recovers in-turn without inventing user messages',
     async () => {
       const request = kernelRequest('cloud-allowed');
       const gateway = await startGateway(request);
       expect(await smokeShippedDshToolCatalog(gateway, PROJECT_ID)).toEqual({
-        modelRequests: 8,
+        modelRequests: 10,
         completedTurns: 2,
       });
       expect(

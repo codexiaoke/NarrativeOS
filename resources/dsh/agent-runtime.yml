@@ -25,6 +25,9 @@
   disabled: true
 
 - insert:
+    - id: narrativeos-task-control
+      name: './plugins/task-control.mjs'
+
     - id: token-meter
       name: '@deepseek-ai/dsh-token-meter'
 

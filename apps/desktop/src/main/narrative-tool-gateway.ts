@@ -3285,6 +3285,9 @@ async function withCharacterSaveBudget<T>(
   target: string,
   operation: () => Promise<T>,
 ): Promise<T> {
+  // Modern tasks detect repeated identical failures in the runtime. Different
+  // corrected fields must not spend a global two-attempt character quota.
+  if (capability.task) return operation();
   if ((capability.characterSaveFailures.get(target) ?? 0) >= 2)
     throw new ProjectAgentToolError(
       'CHARACTER_SAVE_RETRY_LIMIT_REACHED',

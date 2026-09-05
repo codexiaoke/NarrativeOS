@@ -26,9 +26,11 @@ export async function smokeShippedDshToolCatalog(gateway: NarrativeToolGateway, 
         const names: string[] = body.tools.map(
           (tool: { function: { name: string } }) => tool.function.name,
         );
-        const step = requests++ % 4;
+        const step = (requests++ % 5) - 1;
         let call: { name: string; arguments: Record<string, unknown> } | undefined;
-        if (step === 0) {
+        if (step === -1) {
+          // The fake model falsely stops before doing the requested work.
+        } else if (step === 0) {
           // All task tools and their schemas must be available before any skill activation.
           assert(names.includes(narrativeCallableToolName('characters.update_character')));
           assert(names.includes(narrativeCallableToolName('tool.describe')));
@@ -70,7 +72,7 @@ export async function smokeShippedDshToolCatalog(gateway: NarrativeToolGateway, 
               speechStyle: '说话简短直接',
             },
           };
-        } else {
+        } else if (step === 3) {
           const saved = body.messages.findLast(
             (message: { role: string }) => message.role === 'tool',
           ).content;
@@ -99,7 +101,13 @@ export async function smokeShippedDshToolCatalog(gateway: NarrativeToolGateway, 
           );
           send({}, 'tool_calls');
         } else {
-          send({ role: 'assistant', content: '说话风格已保存。' }, null);
+          send(
+            {
+              role: 'assistant',
+              content: step === -1 ? '并未保存却提前声称完成。' : '说话风格已保存。',
+            },
+            null,
+          );
           send({}, 'stop');
         }
         response.end('data: [DONE]\n\n');
@@ -197,7 +205,18 @@ export async function smokeShippedDshToolCatalog(gateway: NarrativeToolGateway, 
       );
       assert(!failed, JSON.stringify(failed));
     }
-    assert.equal(requests, 8, 'unexpected correction or retry prompts');
+    await runtime.close();
+    assert.equal(requests, 10, 'each task should recover once inside its original turn');
+    assert.equal(
+      (await runtime.loadStoredSession(session)).turns.length,
+      2,
+      'plugin recovery must not become an extra user turn',
+    );
+    assert(
+      !events.some(
+        (event) => event.type === 'message.completed' && event.text === '并未保存却提前声称完成。',
+      ),
+    );
     assert(!events.some((event) => event.type === 'tool.completed' && event.failed));
     return { modelRequests: requests, completedTurns: 2 };
   } finally {

@@ -25,6 +25,9 @@
   disabled: true
 
 - insert:
+    - id: narrativeos-task-control
+      name: './plugins/task-control.mjs'
+
     - id: web
       name: '@deepseek-ai/dsh-web'
       config:
