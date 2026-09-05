@@ -9,9 +9,94 @@ import {
   characterSaveDesignArgumentsSchema,
   characterReviseDesignArgumentsSchema,
   mergeCharacterDesignContent,
+  normalizeCharacterDesignContent,
 } from './project-main-agent-character-tool-service';
 
 describe('mergeCharacterDesignContent', () => {
+  it('只提交新增人物和关系，原档案、关系与总纲保持不变', () => {
+    const current = characterDesign();
+    const added = {
+      ...current.characters[1]!,
+      characterKey: 'clerk',
+      name: '售票阿姨',
+      role: 'supporting',
+    };
+    const relationship = {
+      ...current.relationships[0]!,
+      relationshipKey: 'daughter-clerk',
+      toCharacterKey: 'clerk',
+    };
+    const revision = characterReviseDesignArgumentsSchema.parse({
+      changeKey: 'add-clerk',
+      instruction: '加一位售票阿姨。',
+      addedCharacters: [added],
+      addedRelationships: [relationship],
+    });
+    const merged = mergeCharacterDesignContent(current, revision);
+    expect(merged.characters.slice(0, 2)).toEqual(current.characters);
+    expect(merged.relationships.slice(0, 1)).toEqual(current.relationships);
+    expect(merged.characters[2]).toEqual(added);
+    expect(merged.relationships[1]).toEqual(relationship);
+    expect(merged.summary).toBe(current.summary);
+    expect(current.characters).toHaveLength(2);
+    expect(() => mergeCharacterDesignContent(merged, revision)).toThrow('已存在');
+  });
+
+  it('拒绝新增的重复键、重复姓名和不完整功能性人物', () => {
+    const current = characterDesign();
+    const input = {
+      changeKey: 'add-clerk',
+      instruction: '加一位人物。',
+      addedCharacters: [current.characters[1]],
+    };
+    expect(() =>
+      mergeCharacterDesignContent(current, characterReviseDesignArgumentsSchema.parse(input)),
+    ).toThrow('已存在');
+    expect(() =>
+      mergeCharacterDesignContent(
+        current,
+        characterReviseDesignArgumentsSchema.parse({
+          ...input,
+          addedCharacters: [{ ...current.characters[1], characterKey: 'other' }],
+        }),
+      ),
+    ).toThrow('已存在');
+    expect(() =>
+      characterReviseDesignArgumentsSchema.parse({
+        ...input,
+        addedCharacters: [current.characters[1], current.characters[1]],
+      }),
+    ).toThrow();
+    expect(() =>
+      characterReviseDesignArgumentsSchema.parse({
+        ...input,
+        addedCharacters: [{ ...current.characters[1], centralConflict: '' }],
+      }),
+    ).toThrow();
+    expect(() =>
+      mergeCharacterDesignContent(
+        current,
+        characterReviseDesignArgumentsSchema.parse({
+          changeKey: 'add-edge',
+          instruction: '加关系。',
+          addedRelationships: current.relationships,
+        }),
+      ),
+    ).toThrow('已存在');
+  });
+
+  it('完整保存保留长篇稀疏状态的真实集号', () => {
+    const current = characterDesign();
+    current.characters[0]!.episodeStates = [
+      current.characters[0]!.episodeStates[0]!,
+      current.characters[0]!.episodeStates[2]!,
+    ];
+    expect(
+      normalizeCharacterDesignContent(current).characters[0]?.episodeStates.map(
+        (state) => state.episodeNumber,
+      ),
+    ).toEqual([1, 3]);
+  });
   it('允许长篇项目一次保存超过十二位人物', () => {
     const seed = characterDesign();
     const supportingTemplate = seed.characters[1]!;

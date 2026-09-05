@@ -8,6 +8,17 @@ describe('characterDesignQualityError', () => {
     expect(characterDesignQualityError(characterDesign(), 3)).toBeNull();
   });
 
+  it('reports every isolated functional character in one rejection', () => {
+    const design = characterDesign();
+    design.characters.push(
+      { ...design.characters[1]!, characterKey: 'clerk', name: '售票阿姨', role: 'supporting' },
+      { ...design.characters[1]!, characterKey: 'passenger', name: '老乘客', role: 'supporting' },
+    );
+    const error = characterDesignQualityError(design, 3);
+    expect(error).toContain('售票阿姨、老乘客');
+    expect(error).toContain('一次补齐');
+  });
+
   it('accepts sparse state changes and rejects unordered states or unchanged relationships', () => {
     const design = characterDesign();
     expect(

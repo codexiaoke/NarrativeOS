@@ -91,6 +91,20 @@ const relationshipRevisionSchema = z
 
 export const characterReviseDesignArgumentsSchema = z
   .object({
+    addedCharacters: z
+      .array(mainAgentCharacterDesignContentSchema.shape.characters.element)
+      .max(MAX_CHARACTER_DESIGN_COUNT)
+      .default([])
+      .describe(
+        '仅提交新增人物的完整档案，不能重复现有人物。功能性人物用 supporting；必填字符串不得为空，按其实际职责填写简短内容。',
+      ),
+    addedRelationships: z
+      .array(mainAgentCharacterDesignContentSchema.shape.relationships.element)
+      .max(MAX_CHARACTER_RELATIONSHIP_COUNT)
+      .default([])
+      .describe(
+        '仅提交新增关系。每个新增人物（包括功能性 NPC）都必须出现在关系端点中，不得孤立；端点可为现有人物或本次新增人物。不能重复已有关系键；同龄朋友不是 sibling，除非确实为兄弟姐妹。',
+      ),
     changeKey: characterChangeKeySchema,
     characters: z
       .array(characterRevisionSchema)
@@ -114,6 +128,8 @@ export const characterReviseDesignArgumentsSchema = z
   .strict()
   .refine(
     (value) =>
+      value.addedCharacters.length > 0 ||
+      value.addedRelationships.length > 0 ||
       value.characters.length > 0 ||
       value.episodeStates.length > 0 ||
       value.relationships.length > 0 ||
@@ -121,6 +137,16 @@ export const characterReviseDesignArgumentsSchema = z
     '请至少修改一项人物或关系内容。',
   )
   .superRefine((value, context) => {
+    addDuplicateKeyIssues(
+      value.addedCharacters.map((character) => character.characterKey),
+      'addedCharacters',
+      context,
+    );
+    addDuplicateKeyIssues(
+      value.addedRelationships.map((relationship) => relationship.relationshipKey),
+      'addedRelationships',
+      context,
+    );
     addDuplicateKeyIssues(
       value.characters.map((character) => character.characterKey),
       'characters',
@@ -205,6 +231,28 @@ export function mergeCharacterDesignContent(
   current: MainAgentCharacterDesignContent,
   input: z.infer<typeof characterReviseDesignArgumentsSchema>,
 ): MainAgentCharacterDesignContent {
+  for (const character of input.addedCharacters) {
+    if (
+      current.characters.some(
+        (item) => item.characterKey === character.characterKey || item.name === character.name,
+      )
+    ) {
+      throw new ProjectAgentToolError(
+        'CHARACTER_ALREADY_EXISTS',
+        `人物 ${character.name} 已存在，请修改而不是重复添加。`,
+      );
+    }
+  }
+  for (const relationship of input.addedRelationships) {
+    if (
+      current.relationships.some((item) => item.relationshipKey === relationship.relationshipKey)
+    ) {
+      throw new ProjectAgentToolError(
+        'RELATIONSHIP_ALREADY_EXISTS',
+        `关系 ${relationship.relationshipKey} 已存在，请修改而不是重复添加。`,
+      );
+    }
+  }
   const characterRevisions = new Map(input.characters.map((item) => [item.characterKey, item]));
   const episodeStateRevisions = new Map<
     string,
@@ -233,42 +281,48 @@ export function mergeCharacterDesignContent(
   }
 
   return mainAgentCharacterDesignContentSchema.parse({
-    characters: current.characters.map((character) => {
-      const revision = characterRevisions.get(character.characterKey);
-      const states = episodeStateRevisions.get(character.characterKey) ?? new Map();
-      if (revision === undefined && states.size === 0) return character;
-      for (const episodeNumber of states.keys()) {
-        if (!character.episodeStates.some((state) => state.episodeNumber === episodeNumber)) {
-          throw new ProjectAgentToolError(
-            'CHARACTER_EPISODE_NOT_FOUND',
-            `人物 ${character.characterKey} 没有第 ${String(episodeNumber)} 集状态。`,
-          );
+    characters: [
+      ...current.characters.map((character) => {
+        const revision = characterRevisions.get(character.characterKey);
+        const states = episodeStateRevisions.get(character.characterKey) ?? new Map();
+        if (revision === undefined && states.size === 0) return character;
+        for (const episodeNumber of states.keys()) {
+          if (!character.episodeStates.some((state) => state.episodeNumber === episodeNumber)) {
+            throw new ProjectAgentToolError(
+              'CHARACTER_EPISODE_NOT_FOUND',
+              `人物 ${character.characterKey} 没有第 ${String(episodeNumber)} 集状态。`,
+            );
+          }
         }
-      }
-      return {
-        ...character,
-        ...(revision?.updates ?? {}),
-        episodeStates: character.episodeStates.map((state) => ({
-          ...state,
-          ...(states.get(state.episodeNumber)?.updates ?? {}),
-        })),
-      };
-    }),
-    relationships: current.relationships.map((relationship) => {
-      const revision = relationshipRevisions.get(relationship.relationshipKey);
-      if (revision === undefined) return relationship;
-      const changeRevisions = new Map(
-        (revision.changes ?? []).map((change) => [change.episodeNumber, change]),
-      );
-      return {
-        ...relationship,
-        ...revision.updates,
-        changes: [
-          ...relationship.changes.filter((change) => !changeRevisions.has(change.episodeNumber)),
-          ...changeRevisions.values(),
-        ].sort((left, right) => left.episodeNumber - right.episodeNumber),
-      };
-    }),
+        return {
+          ...character,
+          ...(revision?.updates ?? {}),
+          episodeStates: character.episodeStates.map((state) => ({
+            ...state,
+            ...(states.get(state.episodeNumber)?.updates ?? {}),
+          })),
+        };
+      }),
+      ...input.addedCharacters,
+    ],
+    relationships: [
+      ...current.relationships.map((relationship) => {
+        const revision = relationshipRevisions.get(relationship.relationshipKey);
+        if (revision === undefined) return relationship;
+        const changeRevisions = new Map(
+          (revision.changes ?? []).map((change) => [change.episodeNumber, change]),
+        );
+        return {
+          ...relationship,
+          ...revision.updates,
+          changes: [
+            ...relationship.changes.filter((change) => !changeRevisions.has(change.episodeNumber)),
+            ...changeRevisions.values(),
+          ].sort((left, right) => left.episodeNumber - right.episodeNumber),
+        };
+      }),
+      ...input.addedRelationships,
+    ],
     summary: input.summary ?? current.summary,
   });
 }
@@ -282,7 +336,7 @@ export function normalizeCharacterDesignContent(
       ...character,
       episodeStates: character.episodeStates.map((state, index) => ({
         ...state,
-        episodeNumber: index + 1,
+        episodeNumber: state.episodeNumber ?? index + 1,
       })),
     })),
   });

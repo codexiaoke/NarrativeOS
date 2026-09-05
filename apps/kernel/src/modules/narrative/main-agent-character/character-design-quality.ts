@@ -77,10 +77,11 @@ export function characterDesignQualityError(
     }
   }
   if (!protagonistPressureConnected) return '主角必须与对手或压力角色建立核心关系。';
-  const isolated = content.characters.find(
+  const isolated = content.characters.filter(
     (character) => !connectedCharacters.has(character.characterKey),
   );
-  if (isolated !== undefined) return `人物“${isolated.name}”尚未接入关系图谱。`;
+  if (isolated.length > 0)
+    return `人物“${isolated.map((character) => character.name).join('、')}”尚未接入关系图谱。请一次补齐所有列出人物（包括功能性人物）的关系后重试。`;
   return null;
 }
 

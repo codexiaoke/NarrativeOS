@@ -462,6 +462,13 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         const nextRequiredAction = originalSeriesNextRequiredAction(capability);
         const result = {
           activated: activatedSkill,
+          ...(!capability.allowWrites
+            ? {
+                accessMode: 'read_only',
+                writeUnavailableReason:
+                  '本轮未识别到明确写入授权，仅允许读取和检查。重复激活不会改变权限；不要生成保存参数、猜测工具名或尝试其他写入路径。只汇报读取结果和未完成的修改。',
+              }
+            : {}),
           ...(nextRequiredAction === undefined
             ? {}
             : {
@@ -770,7 +777,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'characters.save_design',
       {
         description:
-          '仅在当前可见主 Agent 已加载 character-refinement 技能，并读取正式故事和现有人物后调用。增删人物、增删关系或整体重做时使用本工具；它与右侧“人物”面板读写同一套正式版本文档。把全部核心人物、完整人物档案、逐集认知与行动状态、人物关系图谱及关系变化一次原子保存。首次调用前必须检查每个人物都有 storyFunction，且所有关系端点都存在于 characters；debt 的 from 是被欠债的 creditor，to 是欠债的 debtor。每个人物的 episodeStates 按数组顺序自动补齐集号。一轮对话最多调用两次，第二次仍失败必须停止；不得启动子 Agent、后台工作流或待确认候选。这里只完成人物设计，不创建场景对白剧本、导演、镜头或分镜。',
+          '仅在当前可见主 Agent 已加载 character-refinement 技能，并读取正式故事和现有人物后调用。首次创建、删除人物或关系、整体重做时使用本工具；新增人物或关系必须用 characters.revise_design 的 addedCharacters 和 addedRelationships，不要重写旧人物。它与右侧“人物”面板读写同一套正式版本文档。把完整人物档案、逐集认知与行动状态和关系图谱一次原子保存。首次调用前检查每个人物都有 storyFunction，所有关系端点存在；debt 的 from 是被欠债的 creditor，to 是欠债的 debtor。episodeStates 保留显式集号，缺失时按数组位置补齐。一轮最多两次保存，第二次失败必须停止；不启动子 Agent、后台工作流或待确认候选。这里只完成人物设计，不创建场景对白剧本、导演、镜头或分镜。',
         inputSchema: characterSaveDesignArgumentsSchema.shape,
       },
       async (arguments_) =>
@@ -802,7 +809,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'characters.revise_design',
       {
         description:
-          '仅用于修改右侧“人物”面板中已存在的正式人物设计。只提交用户要改的人物字段、某集状态或关系字段；修改某集状态时只提交 episodeStates，不要在 characters 里放空 updates 占位；关系 changes 只提交要新增或修改的集，服务端会按 episodeNumber 更新或插入并保留其他集。用户没有明确要求修改人物总纲时，绝不能提交 summary。服务端会与当前正式版本合并、重新校验完整人物包并原子保存新版本。不要复述没有变化的整份人物包。增删人物、增删关系或整体重做时使用 characters.save_design。本工具与完整保存共用本轮最多两次的调用上限。',
+          '增量修改或扩展右侧“人物”面板的正式设计。新增人物只传 addedCharacters（新人物完整档案），新增关系只传 addedRelationships；保留现有人物，无需复制旧人物包。功能性人物 role 用 supporting，师傅可用 mentor；所有必填文本应简短、具体且非空，不要为 NPC 编造主角式支线。局部修改只提交人物字段、某集状态或关系字段；修改某集状态只提交 episodeStates，不要放空 updates。关系 changes 按 episodeNumber 更新或插入并保留其他集。没有明确要求修改人物总纲时不得提交 summary。服务端合并当前正式版本、重新校验完整人物包并原子保存。删除或整体重做用 characters.save_design。本工具与完整保存共用本轮最多两次调用上限。',
         inputSchema: characterReviseDesignArgumentsSchema.shape,
       },
       async (arguments_) =>

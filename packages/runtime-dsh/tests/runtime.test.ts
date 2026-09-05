@@ -193,6 +193,26 @@ test('distinguishes read-only generation questions from explicit write requests'
   ).toBe(true);
 });
 
+test.each([
+  ['人物会不会太少了，我们扩展一些', true],
+  [
+    '阿亮是海生的发小，不是亲兄弟；售票阿姨和海生也不是上下级。把这两处人物关系改准确，其他人物和故事都别动。',
+    true,
+  ],
+  ['把人物年龄改正确，其他不用改', true],
+  ['这两处改好，关系写清楚', true],
+  ['先不要改准确，只看看有哪些问题', false],
+  ['是的，帮我加一下人物', true],
+  ['npc也加一些，功能性的', true],
+  ['给海生添加一个师傅，补齐人物关系', true],
+  ['先不要扩展人物，只看看当前的人物关系', false],
+  ['别加一些无关人物，只检查一下', false],
+  ['不要添加人物，也不要保存', false],
+  ['不用增加人物，帮我改一下海生的年龄', true],
+])('recognizes colloquial creator write permission: %s', (prompt, allowWrites) => {
+  expect(requestsFormalWrite(prompt)).toBe(allowWrites);
+});
+
 test('only inherits write permission for an explicit continuation of an unfinished write', () => {
   expect(requestsFormalWriteForTurn('继续', false)).toBe(false);
   expect(requestsFormalWriteForTurn('继续', true)).toBe(true);
@@ -815,7 +835,8 @@ test('stops repeated failed writes and lets a short continuation inherit write a
     const events: RuntimeEvent[] = [];
     runtime.onEvent((event) => events.push(event));
 
-    const first = await runtime.sendMessage(sessionId, '请保存人物与关系。');
+    const first = await runtime.sendMessage(sessionId, 'npc也加一些，功能性的');
+    expect(projectTools.beginTurn).toHaveBeenLastCalledWith({ allowWrites: true });
     await vi.waitFor(() => {
       expect(events).toContainEqual(
         expect.objectContaining({ runId: first.runId, type: 'run.failed' }),
@@ -2079,7 +2100,7 @@ const failedCharacterWriteTwiceRuntimeSource = structuredRuntimeSource(`
     notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId, name: 'mcp__narrativeos__characters_write_fixture', arguments: '{}' } } });
     notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId }, content: [{ type: 'tool-result', isError: true, content: [{ type: 'text', text: 'episode states must be strictly increasing' }] }] } } } });
   }
-  notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
+  // No turn/end: the host must cancel immediately after the second rejected save.
 `);
 
 const incompleteStorylineRevisionRuntimeSource = structuredRuntimeSource(`

@@ -928,7 +928,9 @@ describe('NarrativeToolGateway', () => {
     const characterRevisionDescription = catalog.tools.find(
       (tool) => tool.name === 'characters.revise_design',
     )?.description;
-    expect(characterRevisionDescription).toContain('只提交用户要改的');
+    expect(characterRevisionDescription).toContain('局部修改只提交');
+    expect(characterRevisionDescription).toContain('addedCharacters');
+    expect(characterRevisionDescription).toContain('addedRelationships');
     expect(characterRevisionDescription).toContain('characters.save_design');
     const storylineDescription = catalog.tools.find(
       (tool) => tool.name === 'storyline.save_design',
@@ -1404,6 +1406,8 @@ describe('NarrativeToolGateway', () => {
       name: 'skill.activate',
     });
     expect(JSON.parse(toolText(readOnlyActivation))).toMatchObject({
+      accessMode: 'read_only',
+      writeUnavailableReason: expect.stringContaining('重复激活不会改变权限'),
       activated: 'media-generation',
       tools: ['media_generation.get_workspace'],
     });
@@ -2266,6 +2270,56 @@ describe('NarrativeToolGateway', () => {
           },
           expect.objectContaining({ characterKey: 'father' }),
         ],
+      },
+      expectedCharacterVersionId: CHARACTER_DOCUMENT_VERSION_ID,
+      expectedRelationshipVersionId: RELATIONSHIP_DOCUMENT_VERSION_ID,
+      skillName: 'character-refinement',
+    });
+  });
+
+  it('通过人物增量工具合并新增人物和关系且保留旧正式内容', async () => {
+    const current = existingCreativeCharacterDocuments();
+    const request = kernelRequest(
+      'cloud-allowed',
+      narrativeOverview,
+      { panels: [], release: [], shots: [] },
+      existingStoryDocument(),
+      current.characters,
+      current.relationships,
+    );
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+    await client.callTool({ name: 'skill.activate', arguments: { name: 'character-refinement' } });
+    await client.callTool({ name: 'series.read_context', arguments: {} });
+    const added = {
+      ...current.characters.current.content.characters[1]!,
+      characterKey: 'clerk',
+      name: '售票阿姨',
+      role: 'supporting',
+    };
+    const edge = {
+      ...current.relationships.current.content.relationships[0]!,
+      relationshipKey: 'daughter-clerk',
+      toCharacterKey: 'clerk',
+    };
+    const result = await client.callTool({
+      name: 'characters.revise_design',
+      arguments: {
+        changeKey: 'append-clerk',
+        instruction: '加一位售票阿姨。',
+        addedCharacters: [added],
+        addedRelationships: [edge],
+      },
+    });
+    expect(result.isError, toolText(result)).not.toBe(true);
+    const commit = request.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION);
+    expect(commit?.payload).toMatchObject({
+      content: {
+        characters: [...current.characters.current.content.characters, added],
+        relationships: [...current.relationships.current.content.relationships, edge],
+        summary: current.characters.current.content.summary,
       },
       expectedCharacterVersionId: CHARACTER_DOCUMENT_VERSION_ID,
       expectedRelationshipVersionId: RELATIONSHIP_DOCUMENT_VERSION_ID,
