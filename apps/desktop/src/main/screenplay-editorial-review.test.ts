@@ -80,23 +80,39 @@ describe('independent screenplay review', () => {
       worldPremise: '渡船最后一天营业',
       governingRules: ['18:00出发，18:20返回。', '票价一元。', '只有许宁一位乘客。'],
     };
+    material.screenplays[0]!.current.content.scenes[0]!.elements.push({
+      kind: 'action',
+      text: '几个乘客下船。',
+    });
+    let omitEvidence = false;
     const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
       const request = agentRuntimeExecuteRequestSchema.parse(input);
       const schema = request.payload.outputTool.parameters as {
         required: string[];
         properties: Record<string, { type: string }>;
       };
-      if (request.payload.outputTool.name === 'submit_screenplay_fact_review') {
-        expect(schema.required).toContain('constraint_3_status');
-        expect(schema.required).toContain('constraint_3_evidence');
-        expect(schema.properties.constraint_3_status!.type).toBe('string');
-        expect(schema.properties.constraint_3_evidence!.type).toBe('string');
+      if (request.payload.outputTool.name === 'submit_focused_fact_check') {
+        expect(schema.required).toContain('status');
+        expect(schema.required).toContain('evidenceLineNumbers');
+        expect(schema.properties.status!.type).toBe('string');
+        expect(schema.properties.evidenceLineNumbers!.type).toBe('array');
         expect(schema.properties).not.toHaveProperty('dramaticDrive');
-        expect(JSON.parse(request.payload.userPrompt).requiredConstraints[2]).toMatchObject({
-          source: 'story.world.governingRules[2]',
-          text: '只有许宁一位乘客。',
-        });
-      } else {
+        expect(request.payload.userPrompt).not.toContain('作者声称人物已经成长');
+        const conflict = request.payload.userPrompt.startsWith('正式规则（完整原文）：\n只有许宁');
+        return {
+          ok: true as const,
+          operation: 'agent-runtime.execute' as const,
+          requestId: request.requestId,
+          result: {
+            stopReason: 'completed' as const,
+            output: {
+              status: conflict ? 'contradicted' : 'consistent',
+              explanation: conflict ? '出现了额外乘客。' : '已核对。',
+              ...(omitEvidence ? {} : { evidenceLineNumbers: [6] }),
+            },
+          },
+        };
+      } else if (request.payload.outputTool.name === 'submit_editorial_review') {
         expect(schema.properties).toHaveProperty('dramaticDrive');
         expect(schema.properties).not.toHaveProperty('constraint_3_status');
       }
@@ -105,14 +121,7 @@ describe('independent screenplay review', () => {
         operation: 'agent-runtime.execute' as const,
         requestId: request.requestId,
         result: {
-          output: outputFor(request, {
-            constraint_1_status: 'consistent',
-            constraint_1_evidence: '第1场18:00出发。',
-            constraint_2_status: 'consistent',
-            constraint_2_evidence: '第1场递出一元硬币。',
-            constraint_3_status: 'contradicted',
-            constraint_3_evidence: '第3场「几个乘客下船」，与唯一乘客的限制冲突。',
-          }),
+          output: outputFor(request),
           stopReason: 'completed' as const,
         },
       };
@@ -129,26 +138,18 @@ describe('independent screenplay review', () => {
     expect(result.canonConflicts).toHaveLength(1);
     expect(result.canonConflicts[0]).toContain('几个乘客下船');
     expect(result.constraintResults).toHaveLength(3);
-    expect(handleAgentRuntimeRequest).toHaveBeenCalledTimes(2);
+    expect(handleAgentRuntimeRequest).toHaveBeenCalledTimes(5);
     const calls = handleAgentRuntimeRequest.mock.calls.map(([value]) =>
       agentRuntimeExecuteRequestSchema.parse(value),
     );
-    expect(calls[0]!.payload.runId).not.toBe(calls[1]!.payload.runId);
+    expect(new Set(calls.map((call) => call.payload.runId)).size).toBe(5);
 
-    handleAgentRuntimeRequest.mockImplementationOnce(async (input: unknown) => {
-      const request = agentRuntimeExecuteRequestSchema.parse(input);
-      return {
-        ok: true as const,
-        operation: 'agent-runtime.execute' as const,
-        requestId: request.requestId,
-        result: { output: outputFor(request), stopReason: 'completed' as const },
-      } as Awaited<ReturnType<typeof handleAgentRuntimeRequest>>;
-    });
+    omitEvidence = true;
     await expect(
       reviewScreenplay({ handleAgentRuntimeRequest }, settings, '写完整剧本', material, {
         episodeNumber: 1,
       }),
-    ).rejects.toThrow('constraint_3_status');
+    ).rejects.toThrow('evidenceLineNumbers');
   });
   it('reviews only the requested saved episode and refuses high scores with unresolved critical problems', async () => {
     const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
