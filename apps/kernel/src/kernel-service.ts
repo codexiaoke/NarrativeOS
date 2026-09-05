@@ -395,6 +395,7 @@ import {
   createCharacterDocumentService,
   createCharacterVisualDocumentService,
   createCreativeDocumentService,
+  type CreativeDocumentCommittedEvent,
   createScreenplayDocumentService,
   createStoryDocumentService,
   createStorylineDocumentService,
@@ -459,6 +460,8 @@ export interface KernelService {
 }
 
 export async function createKernelService(options: {
+  readonly onCreativeDocumentsCommitted?:
+    ((events: readonly CreativeDocumentCommittedEvent[]) => void) | undefined;
   readonly agentRuntime?: AgentRuntimePort;
   readonly imageGenerationRuntime?: ImageGenerationRuntimePort;
   readonly logger: Logger;
@@ -473,7 +476,16 @@ export async function createKernelService(options: {
     logger: options.logger,
     workspaceRoot: options.workspaceRoot,
   });
-  const creativeDocuments = createCreativeDocumentService({ projectScopes: workspaceProjects });
+  const creativeDocuments = createCreativeDocumentService({
+    projectScopes: workspaceProjects,
+    onCommitted: (events) => {
+      try {
+        options.onCreativeDocumentsCommitted?.(events);
+      } catch {
+        options.logger.warn('creative-document.notification-failed');
+      }
+    },
+  });
   const storyDocuments = createStoryDocumentService({
     documents: creativeDocuments,
     projects: workspaceProjects,

@@ -15,6 +15,7 @@ import {
   ARTIFACT_TRASH_CHANNEL,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
   CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL,
+  CREATIVE_DOCUMENT_CHANGES_CHANNEL,
   EXECUTION_ANALYZE_COMFY_UI_WORKFLOW_CHANNEL,
   EXECUTION_GET_WORKFLOW_CATALOG_CHANNEL,
   CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
@@ -505,6 +506,24 @@ beforeEach(async () => {
 });
 
 describe('NarrativeOS preload project bridge', () => {
+  it('validates document notifications and removes its subscription', () => {
+    const listener = vi.fn();
+    const remove = bridge.creativeDocuments.onChanged(listener);
+    const handler = electron.on.mock.calls.at(-1)?.[1] as (
+      event: unknown,
+      payload: unknown,
+    ) => void;
+    handler({}, { type: 'creative-documents.committed', events: [] });
+    handler({}, { type: 'creative-documents.resync', unexpected: true });
+    expect(listener).not.toHaveBeenCalled();
+    handler({}, { type: 'creative-documents.resync' });
+    expect(listener).toHaveBeenCalledWith({ type: 'creative-documents.resync' });
+    remove();
+    expect(electron.removeListener).toHaveBeenCalledWith(
+      CREATIVE_DOCUMENT_CHANGES_CHANNEL,
+      handler,
+    );
+  });
   it('exposes only typed autonomous scene production controls', async () => {
     const scriptSceneId = '892c18d4-6055-48c9-8b9c-30b8dad10852';
     const runId = '7e759418-c208-4910-9544-46dbedda1498';

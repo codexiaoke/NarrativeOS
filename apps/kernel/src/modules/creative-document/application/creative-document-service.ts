@@ -10,6 +10,7 @@ import {
   type CreativeDocument,
   type CreativeDocumentAuthorType,
   type CreativeDocumentCommit,
+  type CreativeDocumentCommittedEvent,
   type CreativeDocumentDependency,
   type CreativeDocumentType,
   type CreativeDocumentVersion,
@@ -52,6 +53,8 @@ export class CreativeDocumentService {
       readonly idGenerator: IdGenerator;
       readonly projectScopes: ProjectScopeResolver;
       readonly repositories: CreativeDocumentRepositoryFactory;
+      readonly onCommitted?:
+        ((events: readonly CreativeDocumentCommittedEvent[]) => void) | undefined;
     },
   ) {}
 
@@ -95,7 +98,7 @@ export class CreativeDocumentService {
     const scope = await this.options.projectScopes.resolveProjectScope(normalized.projectId);
     const repository = await this.options.repositories.open(scope);
     try {
-      return await repository.commit({
+      const result = await repository.commit({
         ...normalized,
         createdAt: this.options.clock.now(),
         documentId: this.options.idGenerator.generate(),
@@ -104,6 +107,8 @@ export class CreativeDocumentService {
         requestedDocumentId: normalized.documentId ?? null,
         versionId: this.options.idGenerator.generate(),
       });
+      this.notifyCommitted([result]);
+      return result;
     } finally {
       await repository.close();
     }
@@ -137,7 +142,7 @@ export class CreativeDocumentService {
     const repository = await this.options.repositories.open(scope);
     const createdAt = this.options.clock.now();
     try {
-      return await repository.commitBatch(
+      const result = await repository.commitBatch(
         normalized.map((input) => ({
           ...input,
           createdAt,
@@ -149,9 +154,16 @@ export class CreativeDocumentService {
         })),
         command,
       );
+      this.notifyCommitted(result);
+      return result;
     } finally {
       await repository.close();
     }
+  }
+
+  private notifyCommitted(commits: readonly CreativeDocumentCommit[]): void {
+    const events = commits.filter((commit) => !commit.replayed).map((commit) => commit.event);
+    if (events.length > 0) this.options.onCommitted?.(events);
   }
 
   public async getCurrentById(projectId: string, documentId: string): Promise<CreativeDocument> {

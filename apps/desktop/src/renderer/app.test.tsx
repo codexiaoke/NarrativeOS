@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
   AiProviderCatalog,
+  CreativeDocumentNotification,
+  SeriesCreativeDocumentContext,
   AiProviderProfile,
   AutonomousProjectCreationRun,
   ProjectCreateRequest,
@@ -697,6 +699,83 @@ describe('App', () => {
     expect(runtime.bridge.projects.list).toHaveBeenCalledTimes(2);
   });
 
+  it.each(['failed', 'cancelled'] as const)(
+    'refreshes committed documents before an AI run is %s, without moving a pinned view',
+    async (terminal) => {
+      const runtime = fakeBridge();
+      let notify: ((event: CreativeDocumentNotification) => void) | undefined;
+      const getSeriesContext = vi.fn(
+        async (projectId: string): Promise<SeriesCreativeDocumentContext> => ({
+          project: { ...createdProject.deliveryClassification, projectId, name: '雾灯' },
+          story: null,
+          characters: null,
+          characterRelationships: null,
+          storylines: [],
+          screenplays: [],
+          screenplayVersions: [],
+          screenplayQuality: {
+            coverage: { completedEpisodes: 0, targetEpisodes: 3 },
+            episodeReports: [],
+            findingCounts: { P0: 0, P1: 0, P2: 0 },
+            findings: [],
+            ledgers: [],
+            status: 'empty',
+          },
+        }),
+      );
+      const bridge = {
+        ...runtime.bridge,
+        creativeDocuments: {
+          getSeriesContext,
+          onChanged: (listener: (event: CreativeDocumentNotification) => void) => {
+            notify = listener;
+            return () => {
+              notify = undefined;
+            };
+          },
+        },
+      };
+      render(<App bridge={bridge} />);
+      await waitFor(() => expect(getSeriesContext).toHaveBeenCalled());
+      fireEvent.click(screen.getByRole('button', { name: '固定当前视图' }));
+      const initialReads = getSeriesContext.mock.calls.length;
+      const event = {
+        documentId: crypto.randomUUID(),
+        documentKey: 'main',
+        documentType: 'character_design' as const,
+        eventId: crypto.randomUUID(),
+        eventType: 'creative-document.committed' as const,
+        occurredAt: new Date().toISOString(),
+        projectId: projects[0]!.projectId,
+        versionId: crypto.randomUUID(),
+        versionNumber: 1,
+      };
+      act(() => notify?.({ type: 'creative-documents.committed', events: [event] }));
+      await waitFor(() => expect(getSeriesContext).toHaveBeenCalledTimes(initialReads + 1));
+      expect(screen.getByText('已固定')).toBeTruthy();
+      const sessionId = await boundSessionId(runtime, event.projectId);
+      act(() => {
+        if (terminal === 'failed')
+          runtime.emit({
+            type: 'run.failed',
+            sessionId,
+            runId: crypto.randomUUID(),
+            message: '保存后的步骤失败',
+          });
+        else runtime.emit({ type: 'run.cancelled', sessionId, runId: crypto.randomUUID() });
+        notify?.({ type: 'creative-documents.committed', events: [event] });
+        notify?.({
+          type: 'creative-documents.committed',
+          events: [{ ...event, projectId: crypto.randomUUID() }],
+        });
+      });
+      await act(async () => Promise.resolve());
+      expect(getSeriesContext).toHaveBeenCalledTimes(initialReads + 1);
+      act(() => notify?.({ type: 'creative-documents.resync' }));
+      await waitFor(() => expect(getSeriesContext).toHaveBeenCalledTimes(initialReads + 2));
+    },
+  );
+
   it('opens a project-bound space and navigates it without sending an AI message', async () => {
     const runtime = fakeBridge();
     render(<App bridge={runtime.bridge} />);
@@ -1380,7 +1459,9 @@ describe('App', () => {
       const sessionA = runtime.bridge.dsh.sendMessage.mock.calls[0]![0].sessionId;
       fireEvent.click(screen.getByRole('button', { name: '新建对话' }));
       await waitFor(() =>
-        expect(runtime.bridge.dsh.startSession.mock.calls.at(-1)?.[0]?.sessionId).not.toBe(sessionA),
+        expect(runtime.bridge.dsh.startSession.mock.calls.at(-1)?.[0]?.sessionId).not.toBe(
+          sessionA,
+        ),
       );
       const sessionB = runtime.bridge.dsh.startSession.mock.calls.at(-1)![0]!.sessionId!;
       act(() => {

@@ -1,4 +1,8 @@
-import { utilityProcess, type UtilityProcess } from 'electron';
+import { BrowserWindow, utilityProcess, type UtilityProcess } from 'electron';
+import {
+  CREATIVE_DOCUMENT_CHANGES_CHANNEL,
+  creativeDocumentNotificationSchema,
+} from '@narrativeos/contracts';
 import path from 'node:path';
 
 import type { Logger } from '@narrativeos/diagnostics';
@@ -37,6 +41,15 @@ export function startKernel(logger: Logger, workspaceRoot: string): KernelRuntim
   let stopped = false;
 
   const handleInternalMessage = (message: unknown): void => {
+    if (stopped) return;
+    const notification = creativeDocumentNotificationSchema.safeParse(message);
+    if (notification.success) {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed())
+          window.webContents.send(CREATIVE_DOCUMENT_CHANGES_CHANNEL, notification.data);
+      }
+      return;
+    }
     void Promise.all([
       agentRuntimeRouter.handle(message),
       imageGenerationRuntimeRouter.handle(message),

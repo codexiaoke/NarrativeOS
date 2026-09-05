@@ -17,6 +17,9 @@ import {
   ARTIFACT_TRASH_CHANNEL,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
   CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL,
+  CREATIVE_DOCUMENT_CHANGES_CHANNEL,
+  creativeDocumentNotificationSchema,
+  type CreativeDocumentNotification,
   EXECUTION_ANALYZE_COMFY_UI_WORKFLOW_CHANNEL,
   EXECUTION_GET_WORKFLOW_CATALOG_CHANNEL,
   EXECUTION_IMPORT_WORKFLOW_CANDIDATE_CHANNEL,
@@ -833,6 +836,7 @@ export interface NarrativeOSBridge {
   };
   readonly creativeDocuments: {
     getSeriesContext(projectId: string): Promise<SeriesCreativeDocumentContext>;
+    onChanged(listener: (event: CreativeDocumentNotification) => void): () => void;
   };
   readonly dsh: DshRuntimeBridge;
   readonly directingKnowledge: {
@@ -1641,6 +1645,16 @@ const bridge: NarrativeOSBridge = Object.freeze({
     },
   }),
   creativeDocuments: Object.freeze({
+    onChanged: (listener: (event: CreativeDocumentNotification) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, input: unknown): void => {
+        const event = creativeDocumentNotificationSchema.safeParse(input);
+        if (event.success) listener(event.data);
+      };
+      ipcRenderer.on(CREATIVE_DOCUMENT_CHANGES_CHANNEL, handler);
+      return () => {
+        ipcRenderer.removeListener(CREATIVE_DOCUMENT_CHANGES_CHANNEL, handler);
+      };
+    },
     getSeriesContext: async (projectId: string): Promise<SeriesCreativeDocumentContext> => {
       const payload = creativeDocumentGetSeriesContextRequestSchema.shape.payload.parse({
         projectId,

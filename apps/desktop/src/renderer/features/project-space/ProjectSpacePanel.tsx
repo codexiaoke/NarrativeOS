@@ -291,11 +291,9 @@ export function ProjectSpacePanel({
 
   useEffect(() => {
     const contentChanged = contentRevision !== lastFollowRevision.current;
-    const followedUpdate = interactionMode === 'follow' && contentChanged;
-    const pendingCandidateUpdate =
-      moduleId === 'production' && tabId === 'pending' && contentChanged;
     lastFollowRevision.current = contentRevision;
-    if (followedUpdate || pendingCandidateUpdate) cache.current.delete(viewKey);
+    // Pinning controls navigation, not whether committed content remains current.
+    if (contentChanged) cache.current.clear();
     const sequence = ++loadSequence.current;
     const cached = cache.current.get(viewKey);
     if (cached !== undefined) {

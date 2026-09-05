@@ -41,6 +41,8 @@ async function start(port: UtilityParentPort): Promise<void> {
       agentRuntime,
       imageGenerationRuntime,
       logger,
+      onCreativeDocumentsCommitted: (events) =>
+        port.postMessage({ type: 'creative-documents.committed', events }),
       researchRuntime,
       workspaceRoot,
     });
@@ -65,6 +67,7 @@ async function start(port: UtilityParentPort): Promise<void> {
     });
   });
   logger.info('kernel.ready', { protocolVersion: PROTOCOL_VERSION });
+  port.postMessage({ type: 'creative-documents.resync' });
 }
 
 async function handleMessage(

@@ -1638,7 +1638,7 @@ describe('ProjectSpacePanel', () => {
     expect(getOverview).toHaveBeenCalledTimes(2);
   });
 
-  it('refreshes after AI completion only while follow mode is active', async () => {
+  it('refreshes committed content even when the current view is pinned', async () => {
     const getOverview = vi.fn(async () => null);
     const runtime = projectSpaceBridge({ getOverview });
     const { rerender } = render(
@@ -1661,14 +1661,14 @@ describe('ProjectSpacePanel', () => {
       />,
     );
     await act(async () => Promise.resolve());
-    expect(getOverview).toHaveBeenCalledTimes(1);
+    expect(getOverview).toHaveBeenCalledTimes(2);
 
     expect((screen.getByRole('button', { name: '跟随 AI' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
     fireEvent.click(screen.getByRole('button', { name: '取消固定' }));
     fireEvent.click(screen.getByRole('button', { name: '跟随 AI' }));
-    await waitFor(() => expect(getOverview).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(getOverview).toHaveBeenCalledTimes(3));
     rerender(
       <ProjectSpacePanel
         bridge={runtime}
@@ -1677,7 +1677,7 @@ describe('ProjectSpacePanel', () => {
         project={project}
       />,
     );
-    await waitFor(() => expect(getOverview).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(getOverview).toHaveBeenCalledTimes(4));
   });
 
   it('reloads Pending when returning after a background candidate completed', async () => {

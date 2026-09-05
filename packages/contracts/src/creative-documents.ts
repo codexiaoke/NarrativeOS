@@ -407,6 +407,32 @@ export const creativeDocumentCommittedEventSchema = z
     versionNumber: z.number().int().min(1),
   })
   .strict();
+export const CREATIVE_DOCUMENT_CHANGES_CHANNEL = 'narrativeos:creative-document:changes';
+export const creativeDocumentChangeSchema = creativeDocumentCommittedEventSchema.extend({
+  documentKey: z.string().regex(/^(?:main|episode:[0-9]{4})$/u),
+  documentType: z.enum([
+    'project_brief',
+    'story_design',
+    'character_design',
+    'character_relationships',
+    'episode_storyline',
+    'episode_screenplay',
+    'character_visual',
+    'directing_plan',
+    'storyboard_plan',
+    'production_prompt',
+  ]),
+});
+export const creativeDocumentNotificationSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('creative-documents.committed'),
+      events: z.array(creativeDocumentChangeSchema).min(1).max(1_000),
+    })
+    .strict(),
+  z.object({ type: z.literal('creative-documents.resync') }).strict(),
+]);
+export type CreativeDocumentNotification = z.infer<typeof creativeDocumentNotificationSchema>;
 export const storyDocumentCommitResultSchema = z
   .object({
     document: storyCreativeDocumentSchema,

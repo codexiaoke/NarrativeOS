@@ -22,6 +22,7 @@ import {
   createStoryDocumentService,
   createStorylineDocumentService,
   episodeDocumentKey,
+  type CreativeDocumentCommittedEvent,
 } from '.';
 
 const cleanupPaths: string[] = [];
@@ -485,6 +486,7 @@ describe('formal character documents', () => {
           ].map((name) => database.prepare(`SELECT count(*) AS count FROM ${name}`).get()),
         });
         const before = snapshot();
+        const notificationsBefore = fixture.notifications.length;
         const condition =
           table === 'creative_document_command_receipts'
             ? "NEW.operation = 'characters.write'"
@@ -496,6 +498,7 @@ describe('formal character documents', () => {
           code: 'INTERNAL_ERROR',
         });
         expect(snapshot()).toEqual(before);
+        expect(fixture.notifications).toHaveLength(notificationsBefore);
         database.exec('DROP TRIGGER fail_character_command');
         await expect(fixture.characters.write(input)).resolves.toMatchObject({
           characters: { document: { current: { versionNumber: existing ? 2 : 1 } } },
@@ -1103,6 +1106,7 @@ async function createCharacterCommandFixture() {
 }
 
 async function createFixture(): Promise<{
+  readonly notifications: (readonly CreativeDocumentCommittedEvent[])[];
   readonly databasePath: string;
   readonly projectId: string;
   readonly resolveProjectScope: (projectId: string) => Promise<{
@@ -1121,16 +1125,19 @@ async function createFixture(): Promise<{
     database.close();
   }
   const projectId = randomUUID();
+  const notifications: (readonly CreativeDocumentCommittedEvent[])[] = [];
   const resolveProjectScope = async (requestedProjectId: string) => {
     if (requestedProjectId !== projectId) throw new Error('Project was not found.');
     return { projectId, projectRoot };
   };
   return {
     databasePath,
+    notifications,
     projectId,
     resolveProjectScope,
     service: createCreativeDocumentService({
       projectScopes: { resolveProjectScope },
+      onCommitted: (events) => notifications.push(events),
     }),
   };
 }

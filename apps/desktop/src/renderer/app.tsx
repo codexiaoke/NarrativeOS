@@ -244,6 +244,10 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const [projectSpaceFocusRequest, setProjectSpaceFocusRequest] =
     useState<ProjectSpaceFocusRequest | null>(null);
   const [projectSpaceOpen, setProjectSpaceOpen] = useState(true);
+  const [documentRevisions, setDocumentRevisions] = useState<{
+    readonly epoch: number;
+    readonly projects: Readonly<Record<string, number>>;
+  }>({ epoch: 0, projects: {} });
   const [projectSpaceExpanded, setProjectSpaceExpanded] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('general');
   const [submitShortcut, setSubmitShortcut] = useState(() =>
@@ -256,6 +260,38 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const projectIdByRun = useRef(new Map<string, string | null>());
   const sessionsRef = useRef(sessions);
   const selectedProjectIdRef = useRef(selectedProjectId);
+
+  useEffect(() => {
+    const versions = new Map<string, number>();
+    const resync = () =>
+      setDocumentRevisions((current) => ({ ...current, epoch: current.epoch + 1 }));
+    const remove = bridge.creativeDocuments?.onChanged?.((notification) => {
+      if (notification.type === 'creative-documents.resync') {
+        resync();
+        return;
+      }
+      const changedProjects = new Set<string>();
+      for (const event of notification.events) {
+        const key = `${event.projectId}:${event.documentId}`;
+        if ((versions.get(key) ?? 0) >= event.versionNumber) continue;
+        versions.set(key, event.versionNumber);
+        changedProjects.add(event.projectId);
+      }
+      if (changedProjects.size > 0)
+        setDocumentRevisions((current) => {
+          const projects = { ...current.projects };
+          for (const projectId of changedProjects)
+            projects[projectId] = (projects[projectId] ?? 0) + 1;
+          return { ...current, projects };
+        });
+    });
+    // Re-read authoritative heads after suspension or missed process notifications.
+    window.addEventListener('focus', resync);
+    return () => {
+      remove?.();
+      window.removeEventListener('focus', resync);
+    };
+  }, [bridge]);
 
   const selectedSession =
     sessions.find((session) => session.id === selectedSessionId) ?? sessions[0];
@@ -865,6 +901,10 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           selectedProject === undefined ? null : (
             <ProjectSpacePanel
               bridge={bridge}
+              contentRevision={
+                documentRevisions.epoch +
+                (documentRevisions.projects[selectedProject.projectId] ?? 0)
+              }
               focusRequest={projectSpaceFocusRequest}
               {...(modelCatalog === null
                 ? {}

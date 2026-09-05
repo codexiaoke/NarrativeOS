@@ -1,4 +1,5 @@
 import type {
+  CreativeDocumentNotification,
   ArtifactListState,
   ArtifactImagePreview,
   ArtifactMediaPreview,
@@ -252,6 +253,7 @@ export interface ProjectSpaceBridge {
   };
   readonly creativeDocuments?: {
     getSeriesContext(projectId: string): Promise<SeriesCreativeDocumentContext>;
+    onChanged?(listener: (event: CreativeDocumentNotification) => void): () => void;
   };
   readonly mediaGeneration: {
     adoptCandidate(

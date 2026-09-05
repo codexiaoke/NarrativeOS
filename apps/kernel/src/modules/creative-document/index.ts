@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { ProjectDetails } from '@narrativeos/contracts';
 
 import { CreativeDocumentService } from './application/creative-document-service';
+import type { CreativeDocumentCommittedEvent } from './domain/creative-document';
 import type { ProjectScopeResolver } from './application/ports';
 import { CharacterDocumentService } from './application/character-document-service';
 import { CharacterVisualDocumentService } from './application/character-visual-document-service';
@@ -41,12 +42,14 @@ export {
 
 export function createCreativeDocumentService(options: {
   readonly projectScopes: ProjectScopeResolver;
+  readonly onCommitted?: ((events: readonly CreativeDocumentCommittedEvent[]) => void) | undefined;
 }): CreativeDocumentService {
   return new CreativeDocumentService({
     clock: { now: () => new Date().toISOString() },
     idGenerator: { generate: randomUUID },
     projectScopes: options.projectScopes,
     repositories: new SqliteCreativeDocumentRepositoryFactory(),
+    onCommitted: options.onCommitted,
   });
 }
 
