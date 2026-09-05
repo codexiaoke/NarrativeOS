@@ -44,3 +44,10 @@ logs/
 # Platform-specific DSH executables are built locally and copied into desktop packages.
 /resources/dsh/bin/*
 !/resources/dsh/bin/.gitkeep
+
+# Relocatable Python, SearXNG and pinned dependencies bundled by the packaging build.
+/resources/search/runtime/
+
+# Generated Python bytecode from search integration checks.
+/resources/search/__pycache__/
+/scripts/search/__pycache__/

@@ -6,3 +6,6 @@ pnpm-lock.yaml
 docs
 NarrativeOS_完整RPD.md
 packages/ui/src/vendor/deepseek
+
+resources/search/runtime
+.cache

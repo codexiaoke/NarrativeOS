@@ -1,4 +1,12 @@
 import {
+  WEB_ACCESS_CHANNELS,
+  webAccessSettingsSchema,
+  webAccessStatusSchema,
+  webAccessTestSchema,
+  type WebAccessBridge,
+  type WebAccessSettings,
+} from '@narrativeos/contracts';
+import {
   PROJECT_GET_SETTINGS_CHANNEL,
   PROJECT_UPDATE_SETTINGS_CHANNEL,
   projectGetSettingsRequestSchema,
@@ -780,6 +788,7 @@ import {
 } from '@narrativeos/runtime-contracts';
 
 export interface NarrativeOSBridge {
+  readonly webAccess: WebAccessBridge;
   readonly aiProviders: {
     deleteCredential(profileId: string): Promise<AiProviderCredentialStatus>;
     discoverModels(
@@ -1244,6 +1253,22 @@ export interface NarrativeOSBridge {
 }
 
 const bridge: NarrativeOSBridge = Object.freeze({
+  webAccess: Object.freeze({
+    getStatus: async () =>
+      webAccessStatusSchema.parse(await ipcRenderer.invoke(WEB_ACCESS_CHANNELS.status)),
+    setSettings: async (input: WebAccessSettings) =>
+      webAccessStatusSchema.parse(
+        await ipcRenderer.invoke(
+          WEB_ACCESS_CHANNELS.settings,
+          webAccessSettingsSchema.parse(input),
+        ),
+      ),
+    testConnection: async () =>
+      webAccessTestSchema.parse(await ipcRenderer.invoke(WEB_ACCESS_CHANNELS.test)),
+    openSources: async () => {
+      await ipcRenderer.invoke(WEB_ACCESS_CHANNELS.sources);
+    },
+  }),
   aiProviders: Object.freeze({
     deleteCredential: async (profileId: string): Promise<AiProviderCredentialStatus> => {
       const payload = aiProviderDeleteCredentialRequestSchema.shape.payload.parse({ profileId });

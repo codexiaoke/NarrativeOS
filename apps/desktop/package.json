@@ -6,9 +6,9 @@
   "description": "NarrativeOS secure Electron desktop shell",
   "main": ".vite/build/main.js",
   "scripts": {
-    "package": "pnpm --workspace-root dsh:ensure && electron-forge package",
+    "package": "pnpm --workspace-root dsh:ensure && pnpm --workspace-root search:ensure && electron-forge package",
     "smoke": "node scripts/smoke.mjs",
-    "start": "electron-forge start",
+    "start": "pnpm --workspace-root search:ensure && electron-forge start",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

@@ -6,7 +6,14 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['**/.vite/**', '**/coverage/**', '**/node_modules/**', '**/out/**'],
+    ignores: [
+      '**/.vite/**',
+      '**/coverage/**',
+      '**/node_modules/**',
+      '**/out/**',
+      'resources/search/runtime/**',
+      '.cache/**',
+    ],
   },
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
@@ -44,6 +51,7 @@ export default tseslint.config(
       'apps/desktop/forge.config.ts',
       'apps/desktop/scripts/**/*.mjs',
       'scripts/**/*.mjs',
+      'resources/dsh/plugins/**/*.mjs',
       'apps/desktop/vite.*.config.ts',
       'apps/desktop/vite.*.config.mts',
       'apps/desktop/src/main/**/*.ts',

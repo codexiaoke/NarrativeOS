@@ -1,4 +1,7 @@
-import { app, BrowserWindow } from 'electron';
+import { smokeShippedDshWeb } from './dsh-web-smoke';
+import { LocalWebService } from './local-web-service';
+import { registerWebAccessIpc } from './web-access-ipc';
+import { app, BrowserWindow, session } from 'electron';
 import { existsSync } from 'node:fs';
 import { stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -150,6 +153,8 @@ let disposeIpc: (() => void) | undefined;
 let disposeDshIpc: (() => void) | undefined;
 let kernelRuntime: KernelRuntime | undefined;
 let dshRuntime: DshRuntimeAdapter | undefined;
+let localWebService: LocalWebService | undefined;
+let disposeWebIpc: (() => void) | undefined;
 let narrativeToolGateway: NarrativeToolGateway | undefined;
 let imageGenerationRuntime: ImageGenerationRuntimeService | undefined;
 let comfyApiProxyManager: ComfyApiProxyManager | undefined;
@@ -169,6 +174,14 @@ if (!hasSingleInstanceLock) {
         createElectronSecretEncryption(),
       );
       const dshResourceRoot = resolveDshResourceRoot();
+      localWebService = new LocalWebService({
+        resourceRoot: path.join(dshResourceRoot, '..', 'search'),
+        stateRoot: path.join(app.getPath('userData'), 'web-access'),
+        logger,
+        resolveSystemProxy: (url) => session.defaultSession.resolveProxy(url),
+      });
+      await localWebService.start();
+      disposeWebIpc = registerWebAccessIpc(localWebService, resolveRendererEntryUrl());
       const aiProviderService = new AiProviderService(
         credentialBroker,
         await loadAiProviderPresets(path.join(dshResourceRoot, 'model-catalog.json')),
@@ -218,6 +231,7 @@ if (!hasSingleInstanceLock) {
       );
       await narrativeToolGateway.start();
       dshRuntime = new DshRuntimeAdapter({
+        webAccess: localWebService.binding,
         credentialResolver: credentialBroker,
         dataRoot: path.join(app.getPath('userData'), 'dsh', 'sessions'),
         modelConfigurationProvider,
@@ -256,7 +270,9 @@ if (!hasSingleInstanceLock) {
         }
       });
     })
-    .catch(() => {
+    .catch((error: unknown) => {
+      if (process.env.NARRATIVEOS_SMOKE_TEST === '1')
+        console.error('Packaged smoke failed:', error);
       logger.error('desktop.startup-failed');
       shutdown();
       app.exit(1);
@@ -332,6 +348,23 @@ function resolveRendererEntryUrl(): string {
 }
 
 async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
+  if (!localWebService) throw new Error('Packaged search service missing.');
+  await localWebService.ensureReady();
+  if (!(await localWebService.getStatus()).sourceAvailable)
+    throw new Error('Packaged SearXNG corresponding source missing.');
+  if (process.env.NARRATIVEOS_SMOKE_LIVE_WEB === '1') {
+    const connectivity = await localWebService.testConnection();
+    if (!connectivity.search.ok || !connectivity.fetch.ok)
+      throw new Error(JSON.stringify(connectivity));
+    logger.info('smoke.web-ready', {
+      search: connectivity.search.ok,
+      fetch: connectivity.fetch.ok,
+    });
+    logger.info(
+      'smoke.web-tools-ready',
+      await smokeShippedDshWeb(resolveDshResourceRoot(), localWebService.binding),
+    );
+  }
   const response = systemHealthResponseSchema.parse(
     await runtime.client.request(createSystemHealthRequest(randomUUID())),
   );
@@ -2372,6 +2405,10 @@ function readSmokeWorkspaceRoot(): string {
 }
 
 function shutdown(): void {
+  disposeWebIpc?.();
+  disposeWebIpc = undefined;
+  localWebService?.close();
+  localWebService = undefined;
   disposeDshIpc?.();
   disposeDshIpc = undefined;
   kernelRuntime?.setAgentRuntimeHandler(undefined);

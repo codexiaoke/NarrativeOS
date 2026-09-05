@@ -239,6 +239,31 @@ export const runtimeCreatedProjectSchema = z
   .strict();
 export type RuntimeCreatedProject = z.infer<typeof runtimeCreatedProjectSchema>;
 
+export const runtimeWebResultSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('search'),
+    sources: z
+      .array(
+        z.object({
+          url: z.string().max(8192),
+          title: z.string().max(1000).optional(),
+          snippet: z.string().max(10000).optional(),
+          publishedAt: z.string().max(200).optional(),
+        }),
+      )
+      .max(30),
+    answer: z.string().max(20000).optional(),
+    truncated: z.boolean(),
+  }),
+  z.object({
+    kind: z.literal('fetch'),
+    url: z.string().max(8192),
+    statusCode: z.number().int().min(100).max(599),
+    truncated: z.boolean(),
+  }),
+]);
+export type RuntimeWebResult = z.infer<typeof runtimeWebResultSchema>;
+
 export type RuntimeEvent =
   | {
       readonly type: 'project.created' | 'project.updated';
@@ -273,6 +298,7 @@ export type RuntimeEvent =
     }
   | {
       readonly type: 'tool.completed';
+      readonly web?: RuntimeWebResult | undefined;
       readonly sessionId: string;
       readonly runId: string;
       readonly callId: string;
@@ -372,6 +398,7 @@ const runtimeToolStartedEventSchema = z
 
 const runtimeToolCompletedEventSchema = z
   .object({
+    web: runtimeWebResultSchema.optional(),
     callId: z.string().min(1).max(200),
     failed: z.boolean(),
     output: z.string().max(1_000_000).optional(),

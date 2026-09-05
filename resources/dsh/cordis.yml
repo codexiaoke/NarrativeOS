@@ -25,6 +25,26 @@
   disabled: true
 
 - insert:
+    - id: web
+      name: '@deepseek-ai/dsh-web'
+      config:
+        searchProvider: searxng-local
+        fetchProvider: narrativeos-http
+
+    - id: narrativeos-local-web
+      name: './plugins/local-web-provider.mjs'
+
+    - id: tool-web
+      name: '@deepseek-ai/dsh-tool-web'
+      config:
+        search: true
+        fetch: true
+        searchMaxResults: 10
+        searchMaxQueries: 3
+        searchTimeoutMs: 45000
+        fetchTimeoutMs: 45000
+        fetchMaxOutputChars: 80000
+
     - id: narrativeos-tool-catalog-sync
       name: './plugins/tool-catalog-sync.mjs'
 

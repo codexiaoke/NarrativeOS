@@ -1,3 +1,5 @@
+import type { WebAccessBridge } from '@narrativeos/contracts';
+import { WebAccessSettings } from './WebAccessSettings';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import { DshSettingsCenter } from '@narrativeos/dsh-webui/settings/DshSettingsCenter';
@@ -32,9 +34,10 @@ import type { ComposerSubmitShortcut } from './preferences';
 import css from './NarrativeSettingsCenter.module.css';
 
 export type SettingsSectionId =
-  'about' | 'agent-tools' | 'general' | 'generation-services' | 'models';
+  'about' | 'agent-tools' | 'general' | 'generation-services' | 'models' | 'web-access';
 
 export interface SettingsBridge {
+  readonly webAccess?: WebAccessBridge;
   readonly aiProviders: {
     deleteCredential(profileId: string): Promise<AiProviderCredentialStatus>;
     discoverModels(
@@ -209,6 +212,12 @@ export function NarrativeSettingsCenter({
       icon: <IconDataOutline16 size={16} />,
       id: 'models',
       label: '模型',
+    },
+    {
+      id: 'web-access',
+      label: '联网搜索',
+      icon: <IconDataOutline16 size={16} />,
+      content: <WebAccessSettings bridge={bridge.webAccess} />,
     },
     {
       content: (
@@ -1700,6 +1709,7 @@ function reasoningEffortValue(value: string): AiReasoningEffort {
 
 function isSettingsSectionId(value: string): value is SettingsSectionId {
   return (
+    value === 'web-access' ||
     value === 'general' ||
     value === 'models' ||
     value === 'generation-services' ||

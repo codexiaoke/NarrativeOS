@@ -1,3 +1,4 @@
+import { projectWebResult } from './web-result.ts';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { readdir } from 'node:fs/promises';
@@ -216,9 +217,20 @@ export class DshSessionCatalogReader {
           if (data === undefined) continue;
           const result = toolResult(data);
           if (result === undefined) continue;
+          const call = turn.events.findLast(
+            (event) => event.type === 'tool.started' && event.callId === result.callId,
+          );
           pushEvent(turn, {
             callId: result.callId,
             failed: result.failed,
+            ...(result.failed
+              ? {}
+              : {
+                  web: projectWebResult(
+                    call?.type === 'tool.started' ? call.toolName : undefined,
+                    data.meta,
+                  ),
+                }),
             ...(result.output === '' ? {} : { output: result.output }),
             runId: turn.runId,
             sessionId: session.sessionId,

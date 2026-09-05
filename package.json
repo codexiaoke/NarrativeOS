@@ -21,7 +21,9 @@
     "smoke": "pnpm --filter @narrativeos/desktop smoke",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "pnpm -r --if-present typecheck"
+    "typecheck": "pnpm -r --if-present typecheck",
+    "search:ensure": "node scripts/search/ensure-runtime.mjs",
+    "search:test": "resources/search/runtime/$(node -p \"process.platform + '-' + process.arch\")/python/bin/python3 -I resources/search/test_web_fetch.py"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

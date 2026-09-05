@@ -223,3 +223,14 @@ export {
 } from './project';
 
 export * from './project-settings';
+
+export {
+  webAccessSettingsSchema,
+  webAccessStatusSchema,
+  webAccessTestSchema,
+  WEB_ACCESS_CHANNELS,
+  type WebAccessSettings,
+  type WebAccessStatus,
+  type WebAccessTest,
+  type WebAccessBridge,
+} from './web-access';

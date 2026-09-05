@@ -26,7 +26,7 @@ const config: ForgeConfig = {
     appBundleId: 'com.narrativeos.desktop',
     appCategoryType: 'public.app-category.productivity',
     asar: true,
-    extraResource: ['../../resources/dsh'],
+    extraResource: ['../../resources/dsh', '../../resources/search'],
     executableName: 'NarrativeOS',
     name: 'NarrativeOS',
     ...macOsSigning,

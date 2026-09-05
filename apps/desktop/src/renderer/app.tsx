@@ -1,3 +1,6 @@
+import type { WebAccessBridge } from '@narrativeos/contracts';
+import type { RuntimeWebResult } from '@narrativeos/runtime-contracts';
+import { WebBlock } from '@narrativeos/dsh-webui/primitives';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { AssistantMarkdown } from '@narrativeos/dsh-webui/conversation/AssistantMarkdown';
@@ -73,6 +76,7 @@ import {
 } from './features/sidebar/session-project-bindings';
 
 interface AppBridge extends ProjectSpaceBridge {
+  readonly webAccess?: WebAccessBridge;
   readonly aiProviders: {
     deleteCredential(profileId: string): Promise<AiProviderCredentialStatus>;
     discoverModels(
@@ -137,6 +141,7 @@ interface AssistantContentItem {
 }
 
 interface AssistantToolItem {
+  readonly web?: RuntimeWebResult | undefined;
   readonly id: string;
   readonly kind: 'tool';
   readonly callId: string;
@@ -1152,6 +1157,8 @@ function AssistantMessage({ message }: { readonly message: ConversationMessage }
           );
         }
         if (item.kind === 'tool') {
+          if (item.web && item.status === 'complete')
+            return <WebBlock key={item.id} {...item.web} />;
           return (
             <DshActivityCard
               details={toolDetails(item)}
@@ -1498,6 +1505,7 @@ function handleRuntimeEvent(
             ? {
                 ...item,
                 ...(event.output === undefined ? {} : { output: event.output }),
+                ...(event.type === 'tool.completed' && event.web ? { web: event.web } : {}),
                 status: event.failed ? 'error' : 'complete',
               }
             : item,
@@ -1598,6 +1606,7 @@ function handleRuntimeEvent(
             ? {
                 ...item,
                 ...(event.output === undefined ? {} : { output: event.output }),
+
                 status: event.failed ? 'error' : 'complete',
                 stopReason: event.stopReason,
               }
@@ -1691,6 +1700,7 @@ function projectAssistantEvent(
           ? {
               ...item,
               ...(event.output === undefined ? {} : { output: event.output }),
+              ...(event.type === 'tool.completed' && event.web ? { web: event.web } : {}),
               status: event.failed ? 'error' : 'complete',
             }
           : item,
@@ -1776,6 +1786,7 @@ function projectAssistantEvent(
           ? {
               ...item,
               ...(event.output === undefined ? {} : { output: event.output }),
+
               status: event.failed ? 'error' : 'complete',
               stopReason: event.stopReason,
             }
@@ -1832,6 +1843,8 @@ function activitySummary(
 }
 
 function toolLabel(name: string): string {
+  if (name === 'web_search') return '联网搜索';
+  if (name === 'web_fetch') return '读取网页';
   if (
     /(?:story|cast|storyline|screenplay)[._](?:begin|read|discard|commit)_draft|(?:story|cast|storyline|screenplay)[._](?:set|remove|move)_/u.test(
       name,

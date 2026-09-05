@@ -1005,6 +1005,27 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: '打开项目空间' })).toBeNull();
   });
 
+  it('opens the network settings from the settings navigation', async () => {
+    const runtime = fakeBridge();
+    const status = {
+      settings: { enabled: true, proxyMode: 'system' as const, proxyUrl: '' },
+      state: 'ready' as const,
+      message: '本机联网服务已就绪',
+      sourceAvailable: true,
+    };
+    const webAccess = {
+      getStatus: vi.fn().mockResolvedValue(status),
+      setSettings: vi.fn().mockResolvedValue(status),
+      testConnection: vi.fn(),
+      openSources: vi.fn(),
+    };
+    render(<App bridge={{ ...runtime.bridge, webAccess }} />);
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    fireEvent.click(screen.getByRole('button', { name: '联网搜索' }));
+    expect(await screen.findByText('本机联网服务已就绪')).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: '允许搜索和读取网页' })).toBeTruthy();
+  });
+
   it('provides real settings for models, Agent tools, and system health without a privacy page', async () => {
     const runtime = fakeBridge();
     render(<App bridge={runtime.bridge} />);

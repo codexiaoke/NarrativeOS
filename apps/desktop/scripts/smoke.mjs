@@ -14,6 +14,13 @@ try {
     [path.join(projectRoot, 'scripts', 'dsh', 'ensure-runtime.mjs')],
     projectRoot,
   );
+  if (exitCode === 0) {
+    exitCode = await run(
+      process.execPath,
+      [path.join(projectRoot, 'scripts/search/ensure-runtime.mjs')],
+      projectRoot,
+    );
+  }
   const forgeCli = createRequire(import.meta.url).resolve(
     '@electron-forge/cli/dist/electron-forge.js',
   );
