@@ -1,0 +1,260 @@
+{
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "z_image_turbo_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "_meta": {
+      "title": "01 · Z-Image Turbo INT8"
+    }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen_3_4b_fp8_mixed.safetensors",
+      "type": "lumina2",
+      "device": "default"
+    },
+    "_meta": {
+      "title": "02 · 文本编码器"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "ae.safetensors"
+    },
+    "_meta": {
+      "title": "03 · VAE"
+    }
+  },
+  "4": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "narrativeos_reference_dock.png"
+    },
+    "_meta": {
+      "title": "04 · 参考图（在这里换图片）"
+    }
+  },
+  "5": {
+    "class_type": "ImageScale",
+    "inputs": {
+      "image": [
+        "4",
+        0
+      ],
+      "upscale_method": "lanczos",
+      "width": 768,
+      "height": 768,
+      "crop": "disabled"
+    },
+    "_meta": {
+      "title": "工作画幅768×768：非方图请调整宽高"
+    }
+  },
+  "6": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "A wide cinematic photograph of an old ferry dock in a coastal Chinese town, summer 2003. A young woman and vintage travel bags in the center, a white ferry across the background. Continue the stone quay, harbor water and ferry naturally toward both sides of the frame. Consistent afternoon sunlight, matching perspective, realistic weathered stone, gentle water reflections. Single continuous photograph, seamless environment.",
+      "clip": [
+        "2",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "06 · 描述希望生成的画面"
+    }
+  },
+  "7": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": [
+        "6",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "07 · Turbo 零化负向条件"
+    }
+  },
+  "9": {
+    "class_type": "ModelSamplingAuraFlow",
+    "inputs": {
+      "shift": 3.0,
+      "model": [
+        "1",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "09 · 采样配置"
+    }
+  },
+  "10": {
+    "class_type": "KSampler",
+    "inputs": {
+      "seed": 20260905,
+      "steps": 12,
+      "cfg": 1.0,
+      "sampler_name": "res_multistep",
+      "scheduler": "simple",
+      "denoise": 1.0,
+      "model": [
+        "9",
+        0
+      ],
+      "positive": [
+        "6",
+        0
+      ],
+      "negative": [
+        "7",
+        0
+      ],
+      "latent_image": [
+        "16",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "扩图采样 / denoise 1.0"
+    }
+  },
+  "11": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "10",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "11 · 解码结果"
+    }
+  },
+  "12": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "17",
+        0
+      ],
+      "filename_prefix": "NarrativeOS/outpaint_horizontal"
+    },
+    "_meta": {
+      "title": "12 · 生成结果"
+    }
+  },
+  "13": {
+    "class_type": "ImageStitch",
+    "inputs": {
+      "image1": [
+        "15",
+        0
+      ],
+      "image2": [
+        "17",
+        0
+      ],
+      "direction": "right",
+      "match_image_size": true,
+      "spacing_width": 16,
+      "spacing_color": "white"
+    },
+    "_meta": {
+      "title": "13 · 左原图 / 右生成图"
+    }
+  },
+  "14": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "13",
+        0
+      ],
+      "filename_prefix": "NarrativeOS/outpaint_horizontal_comparison"
+    },
+    "_meta": {
+      "title": "14 · 对照预览（左原图 / 右结果）"
+    }
+  },
+  "15": {
+    "class_type": "ImagePadForOutpaint",
+    "inputs": {
+      "image": [
+        "5",
+        0
+      ],
+      "left": 192,
+      "top": 0,
+      "right": 192,
+      "bottom": 0,
+      "feathering": 96
+    },
+    "_meta": {
+      "title": "扩图边距：左右各192像素"
+    }
+  },
+  "16": {
+    "class_type": "VAEEncodeForInpaint",
+    "inputs": {
+      "pixels": [
+        "15",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ],
+      "mask": [
+        "15",
+        1
+      ],
+      "grow_mask_by": 0
+    },
+    "_meta": {
+      "title": "编码扩展区域及蒙版"
+    }
+  },
+  "17": {
+    "class_type": "ImageCompositeMasked",
+    "inputs": {
+      "destination": [
+        "15",
+        0
+      ],
+      "source": [
+        "11",
+        0
+      ],
+      "x": 0,
+      "y": 0,
+      "resize_source": false,
+      "mask": [
+        "15",
+        1
+      ]
+    },
+    "_meta": {
+      "title": "合成扩图：中心保留，边缘羽化"
+    }
+  },
+  "18": {
+    "class_type": "PreviewImage",
+    "inputs": {
+      "images": [
+        "15",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "扩展画布预览"
+    }
+  }
+}

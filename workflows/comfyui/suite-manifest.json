@@ -1,0 +1,50 @@
+[
+  {
+    "stem": "z-image-int8-local-edit",
+    "name": "NarrativeOS-局部修改-EN",
+    "required_models": [],
+    "status": "experimental"
+  },
+  {
+    "stem": "z-image-int8-outpaint",
+    "name": "NarrativeOS-扩图-EN",
+    "required_models": [],
+    "status": "experimental"
+  },
+  {
+    "stem": "z-image-int8-strength-grid",
+    "name": "NarrativeOS-批量强度对照-EN",
+    "required_models": [],
+    "status": "tested"
+  },
+  {
+    "stem": "z-image-int8-upscale-refine",
+    "name": "NarrativeOS-放大细化-EN",
+    "required_models": [],
+    "status": "tested"
+  },
+  {
+    "stem": "z-image-int8-pose-control",
+    "name": "NarrativeOS-姿态控制-待权重-EN",
+    "required_models": [
+      "Z-Image-Turbo-Fun-Controlnet-Union-2.1-lite-2602-8steps.safetensors",
+      "sdpose_wholebody_fp16.safetensors"
+    ],
+    "status": "missing_models"
+  },
+  {
+    "stem": "z-image-int8-depth-control",
+    "name": "NarrativeOS-深度控制-待权重-EN",
+    "required_models": [
+      "Z-Image-Turbo-Fun-Controlnet-Union-2.1-lite-2602-8steps.safetensors",
+      "moge_1_vitl_fp16.safetensors"
+    ],
+    "status": "missing_models"
+  },
+  {
+    "stem": "z-image-int8-multireference-experiment",
+    "name": "NarrativeOS-多参考敏感性实验-EN",
+    "required_models": [],
+    "status": "experimental"
+  }
+]

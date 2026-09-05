@@ -1,0 +1,304 @@
+{
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "z_image_turbo_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "_meta": {
+      "title": "01 · Z-Image Turbo INT8"
+    }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen_3_4b_fp8_mixed.safetensors",
+      "type": "lumina2",
+      "device": "default"
+    },
+    "_meta": {
+      "title": "02 · 文本编码器"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "ae.safetensors"
+    },
+    "_meta": {
+      "title": "03 · VAE"
+    }
+  },
+  "4": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "narrativeos_reference_dock.png"
+    },
+    "_meta": {
+      "title": "04 · 参考图（在这里换图片）"
+    }
+  },
+  "5": {
+    "class_type": "ImageScaleToTotalPixels",
+    "inputs": {
+      "image": [
+        "4",
+        0
+      ],
+      "upscale_method": "lanczos",
+      "megapixels": 1.0,
+      "resolution_steps": 16
+    },
+    "_meta": {
+      "title": "05 · 保持比例，约一百万像素"
+    }
+  },
+  "6": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "A photorealistic cinematic still at an old ferry dock in Fujian, China, in summer 2003. A young Chinese woman with a black ponytail and straight bangs wears a blue floral cotton dress and a white canvas backpack. Vintage travel suitcases, a white ferry behind her, warm golden-hour backlighting, soft water reflections, nostalgic 35mm film colors, natural skin texture. Preserve the reference composition, subject position, pose and luggage arrangement.",
+      "clip": [
+        "2",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "06 · 描述希望生成的画面"
+    }
+  },
+  "7": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": [
+        "6",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "07 · Turbo 零化负向条件"
+    }
+  },
+  "9": {
+    "class_type": "ModelSamplingAuraFlow",
+    "inputs": {
+      "shift": 3.0,
+      "model": [
+        "16",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "09 · 采样配置"
+    }
+  },
+  "10": {
+    "class_type": "KSampler",
+    "inputs": {
+      "seed": 20260905,
+      "steps": 8,
+      "cfg": 1.0,
+      "sampler_name": "res_multistep",
+      "scheduler": "simple",
+      "denoise": 1.0,
+      "model": [
+        "9",
+        0
+      ],
+      "positive": [
+        "6",
+        0
+      ],
+      "negative": [
+        "7",
+        0
+      ],
+      "latent_image": [
+        "21",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "结构控制采样 / 8步 / denoise 1.0"
+    }
+  },
+  "11": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "10",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "11 · 解码结果"
+    }
+  },
+  "12": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "11",
+        0
+      ],
+      "filename_prefix": "NarrativeOS/depth_control"
+    },
+    "_meta": {
+      "title": "12 · 生成结果"
+    }
+  },
+  "13": {
+    "class_type": "ImageStitch",
+    "inputs": {
+      "image1": [
+        "5",
+        0
+      ],
+      "image2": [
+        "11",
+        0
+      ],
+      "direction": "right",
+      "match_image_size": true,
+      "spacing_width": 16,
+      "spacing_color": "white"
+    },
+    "_meta": {
+      "title": "13 · 左原图 / 右生成图"
+    }
+  },
+  "14": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "13",
+        0
+      ],
+      "filename_prefix": "NarrativeOS/depth_control_comparison"
+    },
+    "_meta": {
+      "title": "14 · 对照预览（左原图 / 右结果）"
+    }
+  },
+  "15": {
+    "class_type": "ModelPatchLoader",
+    "inputs": {
+      "name": "Z-Image-Turbo-Fun-Controlnet-Union-2.1-lite-2602-8steps.safetensors"
+    },
+    "_meta": {
+      "title": "待安装：Union Lite 控制权重"
+    }
+  },
+  "16": {
+    "class_type": "QwenImageDiffsynthControlnet",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "model_patch": [
+        "15",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ],
+      "image": [
+        "20",
+        0
+      ],
+      "strength": 0.8
+    },
+    "_meta": {
+      "title": "结构控制强度 0.80"
+    }
+  },
+  "17": {
+    "class_type": "GetImageSize",
+    "inputs": {
+      "image": [
+        "5",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "输出尺寸跟随参考图"
+    }
+  },
+  "21": {
+    "class_type": "EmptySD3LatentImage",
+    "inputs": {
+      "width": [
+        "17",
+        0
+      ],
+      "height": [
+        "17",
+        1
+      ],
+      "batch_size": 1
+    },
+    "_meta": {
+      "title": "全噪声起步：测试结构控制"
+    }
+  },
+  "22": {
+    "class_type": "PreviewImage",
+    "inputs": {
+      "images": [
+        "20",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "控制图预览"
+    }
+  },
+  "18": {
+    "class_type": "LoadMoGeModel",
+    "inputs": {
+      "model_name": "moge_1_vitl_fp16.safetensors"
+    },
+    "_meta": {
+      "title": "待安装：MoGe 深度提取模型"
+    }
+  },
+  "19": {
+    "class_type": "MoGeInference",
+    "inputs": {
+      "moge_model": [
+        "18",
+        0
+      ],
+      "image": [
+        "5",
+        0
+      ],
+      "resolution_level": 5,
+      "fov_x_degrees": 0.0,
+      "batch_size": 1,
+      "force_projection": true,
+      "apply_mask": true
+    },
+    "_meta": {
+      "title": "从参考图估计场景深度"
+    }
+  },
+  "20": {
+    "class_type": "MoGeRender",
+    "inputs": {
+      "moge_geometry": [
+        "19",
+        0
+      ],
+      "output": "depth"
+    },
+    "_meta": {
+      "title": "灰度深度图：不要使用 depth_colored"
+    }
+  }
+}
