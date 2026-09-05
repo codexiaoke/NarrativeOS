@@ -1,13 +1,19 @@
 import { clearTimeout, setTimeout } from 'node:timers';
 
-// Product-owned DSH extension: a skill must not finish activation until its
-// advertised tools are present in the caller's actual runtime registry.
+// Do not finish discovery until the advertised native definitions are present
+// in the caller's actual runtime registry, including stateless MCP refreshes.
 export const name = 'narrativeos-tool-catalog-sync';
 export const inject = ['tools'];
 
 export async function apply(ctx) {
   ctx.on('tools/post-execute', async (exec, result, next) => {
-    if (result.isError || !exec.name.startsWith('mcp__narrativeos__skill_activate_')) return next();
+    if (
+      result.isError ||
+      !['mcp__narrativeos__skill_activate_', 'mcp__narrativeos__tool_load_'].some((prefix) =>
+        exec.name.startsWith(prefix),
+      )
+    )
+      return next();
     const catalog = result.value?.structuredContent;
     if (!Array.isArray(catalog?.callableTools)) return next();
     const names = catalog.callableTools.map((tool) => tool.callableName);

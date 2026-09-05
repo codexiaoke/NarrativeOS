@@ -31,12 +31,13 @@ export async function smokeShippedDshToolCatalog(gateway: NarrativeToolGateway, 
         if (step === -1) {
           // The fake model falsely stops before doing the requested work.
         } else if (step === 0) {
-          // All task tools and their schemas must be available before any skill activation.
+          // Deliverable tools are ready, while another authorized domain stays deferred.
           assert(names.includes(narrativeCallableToolName('characters.update_character')));
           assert(names.includes(narrativeCallableToolName('tool.describe')));
+          assert(!names.includes(narrativeCallableToolName('story.set_fields')));
           call = {
-            name: narrativeCallableToolName('skill.activate'),
-            arguments: { name: 'character-refinement' },
+            name: narrativeCallableToolName('tool.load'),
+            arguments: { domains: ['story'] },
           };
         } else if (step === 1) {
           const activation = JSON.parse(
@@ -44,11 +45,12 @@ export async function smokeShippedDshToolCatalog(gateway: NarrativeToolGateway, 
           );
           for (const tool of activation.callableTools)
             assert(names.includes(tool.callableName), `catalog has not refreshed: ${tool.name}`);
+          assert(names.includes(narrativeCallableToolName('story.set_fields')));
           callableName = activation.callableTools.find(
             (tool: { name: string }) => tool.name === 'characters.update_character',
           ).callableName;
           call = {
-            name: activation.parameterLookup.callableName,
+            name: narrativeCallableToolName('tool.describe'),
             arguments: { toolName: 'characters.update_character' },
           };
         } else if (step === 2) {
@@ -159,7 +161,7 @@ export async function smokeShippedDshToolCatalog(gateway: NarrativeToolGateway, 
           objective: text,
           mode: 'edit',
           deliverable: 'characters',
-          writeDomains: ['characters'],
+          writeDomains: ['characters', 'story'],
           authorizationQuote: text,
           continuesPrevious: false,
           constraints: [],

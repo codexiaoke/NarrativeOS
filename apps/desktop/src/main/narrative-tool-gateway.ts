@@ -22,9 +22,11 @@ import {
 } from '@narrativeos/contracts';
 import {
   runtimeTaskRecordSchema,
+  runtimeTaskDomainSchema,
   runtimeTaskPlanningSchema,
   runtimeToolDomain,
   type RuntimeTaskRecord,
+  type RuntimeTaskDomain,
   type RuntimeCreatedProject,
 } from '@narrativeos/runtime-contracts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -206,6 +208,7 @@ interface ProjectCapability {
   revoked: boolean;
   readonly inFlight: Set<Promise<unknown>>;
   task: RuntimeTaskRecord | undefined;
+  readonly loadedToolDomains: Set<RuntimeTaskDomain>;
   readonly drafts: DocumentDraftStore;
   readonly draftSessionId: string;
   activeSkill: NarrativeSkillName | null | undefined;
@@ -401,6 +404,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       revoked: false,
       inFlight: new Set(),
       task: undefined,
+      loadedToolDomains: new Set(),
       drafts,
       draftSessionId,
       activeSkill: undefined,
@@ -444,6 +448,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         )
           throw new Error('Task scope does not belong to this project session.');
         capability.task = validated;
+        capability.loadedToolDomains.clear();
+        if (validated.intent.deliverable !== 'answer')
+          capability.loadedToolDomains.add(validated.intent.deliverable);
         capability.allowWrites = validated.intent.mode !== 'answer';
         capability.allowProjectCreation = validated.intent.mode === 'create_project';
         capability.allowProjectUpdate =
@@ -452,6 +459,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       },
       beginTurn: (access) => {
         capability.task = undefined;
+        capability.loadedToolDomains.clear();
         capability.activeSkill = null;
         capability.allowWrites = access?.allowWrites ?? true;
         capability.allowProjectCreation = access?.allowProjectCreation ?? false;
@@ -603,9 +611,35 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
   #createProjectMcpServer(capability: ProjectCapability): ProjectMcpServerSession {
     const server = new McpServer(
       { name: 'narrativeos-kernel-tools', version: '2.0.0' },
-      { capabilities: { tools: {} } },
+      { capabilities: { tools: { listChanged: true } } },
     );
     const registeredTools = new Map<string, RegisteredTool>();
+    if (capability.task)
+      server.registerTool(
+        'tool.load',
+        {
+          description:
+            '按需加载完成当前委托所需领域的真实 MCP 工具定义。当前交付领域已加载；需要补齐上游故事、人物或故事线时，先传 domains 加载对应能力，再从返回且已进入调用列表的准确工具选择。只改变工具可见性，不修改作品、不扩大用户授权，已加载工具保持可用。',
+          inputSchema: z
+            .object({ domains: z.array(runtimeTaskDomainSchema).min(1).max(7) })
+            .strict(),
+          annotations: { readOnlyHint: true },
+        },
+        async ({ domains }) =>
+          runTool(async () => {
+            assertCapabilityActive(capability);
+            for (const domain of domains) capability.loadedToolDomains.add(domain);
+            for (const refresh of capability.toolScopeRefreshers) refresh();
+            return {
+              loadedDomains: [...capability.loadedToolDomains],
+              authorizedWriteDomains: capability.task?.intent.writeDomains ?? [],
+              callableTools: [...registeredTools]
+                .filter(([, tool]) => tool.enabled)
+                .map(([name]) => ({ name, callableName: narrativeCallableToolName(name) })),
+              message: '从实际工具定义选择下一操作；加载领域不会授予本任务以外的修改权限。',
+            };
+          }),
+      );
     server.registerTool(
       'skill.activate',
       {
@@ -672,12 +706,25 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             tool.enabled && (name === toolName || narrativeCallableToolName(name) === toolName),
         );
         if (entry === undefined) {
+          const deferred = [...registeredTools].find(
+            ([name]) =>
+              (name === toolName || narrativeCallableToolName(name) === toolName) &&
+              capability.task &&
+              taskAllowsTool(capability.task, name),
+          );
           return runTool(async () => ({
             available: false,
             activeSkill: capability.activeSkill ?? null,
-            message:
-              '该工具不在当前任务目录中。请使用返回目录中的完整定义，不沿用旧名、猜测别名或扩大当前任务。',
-            activationCallableName: narrativeCallableToolName('skill.activate'),
+            message: deferred
+              ? '该领域尚未加载。先调用 tool.load 加载对应领域，再从模型调用列表使用完整定义。'
+              : '该工具不在当前任务目录中。请使用准确目录，不沿用旧名、猜测别名或扩大当前任务。',
+            ...(capability.task
+              ? {
+                  loadCallableName: narrativeCallableToolName('tool.load'),
+                  loadableWriteDomains: capability.task.intent.writeDomains,
+                  ...(deferred ? { loadDomain: runtimeToolDomain(deferred[0]) } : {}),
+                }
+              : { activationCallableName: narrativeCallableToolName('skill.activate') }),
             callableTools: [...registeredTools]
               .filter(([, tool]) => tool.enabled)
               .map(([name]) => ({ name, callableName: narrativeCallableToolName(name) })),
@@ -3288,10 +3335,22 @@ function originalSeriesNextRequiredStatus(action: OriginalSeriesNextRequiredActi
 
 function scopedProjectToolNames(capability: ProjectCapability): Set<string> | undefined {
   if (capability.task) {
-    // The complete schema set is fixed before the MCP client connects. Loading a
-    // writing method cannot hide, rename, or grant tools during a model turn.
+    // Skills never change authority. Start with the deliverable's complete
+    // definitions, then explicitly load other authorized domains when needed.
     const modern = NARRATIVE_SKILL_NAMES.flatMap((name) => [...narrativeSkillToolNames(name)]);
-    return new Set(modern.filter((name) => taskAllowsTool(capability.task!, name)));
+    const writes = new Set<string>([
+      ...NARRATIVE_WRITE_TOOL_NAMES,
+      ...NARRATIVE_DRAFT_MUTATION_TOOL_NAMES,
+    ]);
+    return new Set(
+      modern.filter((name) => {
+        if (!taskAllowsTool(capability.task!, name)) return false;
+        const domain = runtimeToolDomain(name);
+        return (
+          !writes.has(name) || (domain !== undefined && capability.loadedToolDomains.has(domain))
+        );
+      }),
+    );
   }
   if (capability.activeSkill === undefined) return undefined;
   if (capability.activeSkill === null)

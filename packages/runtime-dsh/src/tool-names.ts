@@ -10,5 +10,5 @@ export function narrativeCallableToolName(rawName: string): string {
 }
 
 export const NARRATIVE_TOOL_DISCOVERY_PROMPT =
-  `当前任务的可用 MCP 工具已由宿主加载：每个工具都有准确调用名、用途和完整参数 schema。直接从实际工具定义选择，不需要先激活技能。技能里的点号名称只是业务说明；需要定位参数时可调用 ${narrativeCallableToolName('tool.describe')}，toolName 填业务名称。` +
+  `当前交付领域的 MCP 工具已由宿主加载，每个工具都有准确调用名、用途和完整参数 schema。需要补齐其他领域时，先调用 ${narrativeCallableToolName('tool.load')}，domains 选择 story、characters、storyline、screenplay、project、character_visual 或 media_generation，再从实际新加载的定义调用；加载不扩大当前任务授权。不要为了写剧本预先加载所有领域。技能里的点号名称只是业务说明；需要定位参数时可调用 ${narrativeCallableToolName('tool.describe')}，toolName 填业务名称。` +
   '历史工具名称、猜测的别名和旧参数不能覆盖当前定义。禁止手写、拼接或猜测 MCP 后缀。unknown tool 表示操作尚未执行，应查询当前目录，不能换后缀重试。技能加载只提供工作方法，不改变当前目录或任务范围。';

@@ -252,6 +252,11 @@ describe('NarrativeToolGateway', () => {
     expect(await client.listTools()).toEqual(initialCatalog);
     await client.callTool({ name: 'skill.activate', arguments: { name: 'screenplay-writing' } });
     expect(await client.listTools()).toEqual(initialCatalog);
+    await client.callTool({
+      name: 'tool.load',
+      arguments: { domains: ['story', 'character_visual'] },
+    });
+    expect(await client.listTools()).toEqual(initialCatalog);
     const names = (await client.listTools()).tools.map((tool) => tool.name);
     expect(names).toContain('cast.begin_draft');
     expect(names).not.toContain('story.commit_draft');
@@ -260,6 +265,59 @@ describe('NarrativeToolGateway', () => {
       true,
     );
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it('loads another authorized domain without unloading the current deliverable tools', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'load-test');
+    binding.beginTurn?.({ allowWrites: true });
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'load-test',
+      projectId: PROJECT_ID,
+      userMessage: '补齐人物并写剧本',
+      authorizationSource: '补齐人物并写剧本',
+      intent: {
+        objective: '补齐必要人物并完成剧本',
+        mode: 'edit',
+        deliverable: 'screenplay',
+        writeDomains: ['characters', 'screenplay'],
+        authorizationQuote: '补齐人物并写剧本',
+        continuesPrevious: false,
+        constraints: [],
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const client = await connect(binding);
+    const initial = (await client.listTools()).tools;
+    expect(initial.some((tool) => tool.name === 'screenplay.write_scene')).toBe(true);
+    expect(initial.some((tool) => tool.name === 'characters.add_character')).toBe(false);
+    const deferred = await client.callTool({
+      name: 'tool.describe',
+      arguments: { toolName: 'characters.add_character' },
+    });
+    expect(deferred.structuredContent).toMatchObject({
+      available: false,
+      loadDomain: 'characters',
+      loadCallableName: narrativeCallableToolName('tool.load'),
+    });
+    expect(deferred.structuredContent).not.toHaveProperty('activationCallableName');
+    const loaded = await client.callTool({
+      name: 'tool.load',
+      arguments: { domains: ['characters'] },
+    });
+    expect(loaded.isError).not.toBe(true);
+    const next = (await client.listTools()).tools;
+    expect(
+      next.find((tool) => tool.name === 'characters.add_character')?.inputSchema.properties?.name,
+    ).toBeDefined();
+    expect(next.find((tool) => tool.name === 'screenplay.write_scene')).toEqual(
+      initial.find((tool) => tool.name === 'screenplay.write_scene'),
+    );
+    expect(next.some((tool) => tool.name === 'story.commit_draft')).toBe(false);
   });
 
   it('persists every creative domain through flat MCP calls against the real kernel, resumes drafts, and rejects stale commits', async () => {
