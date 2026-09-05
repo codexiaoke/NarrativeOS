@@ -149,7 +149,7 @@ function validateExpectedVersions(
     expectedByEpisode.size !== episodeNumbers.length ||
     episodeNumbers.some((episodeNumber) => !expectedByEpisode.has(episodeNumber))
   ) {
-    throw new CreativeDocumentError('VALIDATION_ERROR', '故事线预期版本必须覆盖项目的每一集。');
+    throw new CreativeDocumentError('VALIDATION_ERROR', '故事线预期版本必须覆盖本次修改的每一集。');
   }
   return expectedByEpisode;
 }
@@ -213,13 +213,10 @@ function validateEpisodeTargets(
           episodeStorylineDocumentContentSchema.parse(document.current.content).episodeNumber,
       ),
     );
-    if (
-      currentEpisodes.size !== episodeCount ||
-      episodeNumbers.some((episodeNumber) => !currentEpisodes.has(episodeNumber))
-    ) {
+    if (episodeNumbers.some((episodeNumber) => !currentEpisodes.has(episodeNumber))) {
       throw new CreativeDocumentError(
         'DEPENDENCY_ERROR',
-        '请先建立完整正式故事线，再进行局部修改。',
+        '只能修改已经建立的分集故事线，请先展开目标集。',
       );
     }
   }

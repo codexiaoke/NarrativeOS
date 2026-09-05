@@ -569,6 +569,138 @@ describe('formal character documents', () => {
 });
 
 describe('formal episode storyline documents', () => {
+  it('revises existing episodes before a long series is complete without changing other heads', async () => {
+    const fixture = await createFixture();
+    const projects = {
+      resolveProjectScope: fixture.resolveProjectScope,
+      openProject: async (projectId: string): Promise<ProjectDetails> => {
+        const project = projectDetails(projectId);
+        return {
+          ...project,
+          deliveryClassification: {
+            ...project.deliveryClassification,
+            structure: {
+              kind: 'series',
+              targetEpisodeCount: 80,
+              targetEpisodeDurationSeconds: 180,
+            },
+          },
+        };
+      },
+    };
+    const stories = createStoryDocumentService({ documents: fixture.service, projects });
+    const characters = createCharacterDocumentService({ documents: fixture.service, projects });
+    const storylines = createStorylineDocumentService({ documents: fixture.service, projects });
+    const metadata = {
+      changeSummary: '长剧回归测试。',
+      modelId: 'test-model',
+      projectId: fixture.projectId,
+      providerId: 'test-provider',
+      skillName: 'original-series-development' as const,
+      skillVersion: '1',
+    };
+    const story = storyContent();
+    await stories.write({
+      ...metadata,
+      expectedCurrentVersionId: null,
+      idempotencyKey: randomUUID(),
+      content: {
+        ...story,
+        completeStory: {
+          ...story.completeStory,
+          episodes: Array.from({ length: 80 }, (_, index) => ({
+            ...story.completeStory.episodes[0]!,
+            episodeNumber: index + 1,
+          })),
+          seasons: [{ ...story.completeStory.seasons![0]!, endEpisodeNumber: 80 }],
+        },
+      },
+    });
+    await characters.write({
+      ...metadata,
+      content: characterContent(),
+      expectedCharacterVersionId: null,
+      expectedRelationshipVersionId: null,
+      idempotencyKey: randomUUID(),
+    });
+    const content = {
+      summary: '前五集的连续事件。',
+      events: Array.from({ length: 5 }, (_, index) => {
+        const episodeNumber = index + 1;
+        return storylineContent().events.map((event, eventIndex) => ({
+          ...event,
+          episodeNumber,
+          eventKey: `${event.eventKey}_${String(episodeNumber)}`,
+          predecessorEventKeys:
+            eventIndex === 0
+              ? index === 0
+                ? []
+                : [`open_clock_${String(index)}`]
+              : [`clock_stops_${String(episodeNumber)}`],
+        }));
+      }).flat(),
+    };
+    const first = await storylines.write({
+      ...metadata,
+      skillName: 'episode-storyline',
+      content,
+      episodeNumbers: [1, 2, 3, 4, 5],
+      expectedEpisodes: [1, 2, 3, 4, 5].map((episodeNumber) => ({
+        episodeNumber,
+        versionId: null,
+      })),
+      idempotencyKey: randomUUID(),
+      mode: 'append',
+    });
+    const revision = {
+      ...metadata,
+      skillName: 'episode-storyline' as const,
+      content: {
+        ...content,
+        events: content.events.map((event) =>
+          event.eventKey === 'open_clock_2'
+            ? { ...event, outcome: '他决定先公开证据，再拆除发条。' }
+            : event,
+        ),
+      },
+      episodeNumbers: [2],
+      expectedEpisodes: [{ episodeNumber: 2, versionId: first[1]!.document.current.versionId }],
+      idempotencyKey: randomUUID(),
+      mode: 'revise' as const,
+    };
+    await expect(storylines.write(revision)).resolves.toMatchObject([
+      { document: { documentKey: 'episode:0002', current: { versionNumber: 2 } } },
+    ]);
+    const current = await storylines.read(fixture.projectId);
+    expect(current).toHaveLength(5);
+    for (const index of [0, 2, 3, 4]) expect(current[index]).toEqual(first[index]!.document);
+    await expect(
+      storylines.write({ ...revision, idempotencyKey: randomUUID() }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(
+      storylines.write({
+        ...revision,
+        episodeNumbers: [6],
+        expectedEpisodes: [{ episodeNumber: 6, versionId: null }],
+        idempotencyKey: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ code: 'DEPENDENCY_ERROR' });
+    await expect(
+      storylines.write({
+        ...revision,
+        content: {
+          ...content,
+          events: content.events.map((event) =>
+            event.eventKey === 'open_clock_2'
+              ? { ...event, predecessorEventKeys: ['missing_event'] }
+              : event,
+          ),
+        },
+        idempotencyKey: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
   it('atomically versions every episode against the formal story and character package', async () => {
     const fixture = await createFixture();
     const projects = {

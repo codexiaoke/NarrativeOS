@@ -232,7 +232,7 @@ export class ProjectMainAgentStorylineToolService {
     if (current === null) {
       throw new ProjectAgentToolError(
         'STORYLINE_DESIGN_REQUIRED',
-        '当前项目还没有正式故事线，请先创建完整故事线。',
+        '当前项目还没有正式故事线，请先展开至少一集。',
       );
     }
     const episodeNumbers = [
