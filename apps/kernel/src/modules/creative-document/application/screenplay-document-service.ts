@@ -1,4 +1,5 @@
 import {
+  estimateScreenplayDuration,
   characterDocumentContentSchema,
   characterRelationshipDocumentContentSchema,
   episodeScreenplayCreativeDocumentSchema,
@@ -1172,21 +1173,7 @@ function textBigrams(value: string): ReadonlySet<string> {
   return result;
 }
 
-function estimateDuration(content: EpisodeScreenplayDocumentContent): number {
-  let milliseconds = 0;
-  for (const element of content.scenes.flatMap((scene) => scene.elements)) {
-    if (element.kind === 'dialogue') {
-      milliseconds +=
-        element.targetDurationMilliseconds ?? Math.max(800, element.text.length * 250);
-    } else if (element.kind === 'action') {
-      milliseconds += Math.max(1_500, element.text.length * 120);
-    } else {
-      milliseconds +=
-        element.duration === 'long' ? 4_000 : element.duration === 'medium' ? 2_000 : 800;
-    }
-  }
-  return Math.round(milliseconds / 1_000);
-}
+const estimateDuration = estimateScreenplayDuration;
 
 function countFindings(findings: readonly ScreenplayQualityReport['findings'][number][]) {
   return findings.reduce(

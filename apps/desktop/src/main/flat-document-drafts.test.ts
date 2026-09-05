@@ -46,6 +46,65 @@ function screenplay() {
 }
 
 describe('flat document drafts', () => {
+  it('writes a whole playable scene in order and rejects unknown speakers without losing the previous draft', () => {
+    const store = new DocumentDraftStore();
+    const draft = store.begin(
+      'screenplay',
+      { episodeNumber: 1, scenes: [] },
+      {
+        characters: [
+          { characterKey: 'lin', name: '林钟' },
+          { characterKey: 'zhou', name: '周岚' },
+        ],
+        targetDurationSeconds: 600,
+      },
+      { changeKey: 'whole-scene', instruction: '写完整场景' },
+    );
+    const tool = FLAT_DOCUMENT_TOOLS.find((item) => item.name === 'screenplay.write_scene')!;
+    const input = tool.schema.parse({
+      draftId: draft.id,
+      sceneKey: 'clock',
+      heading: '内景 钟表铺 夜',
+      interiorExterior: 'interior',
+      location: '钟表铺',
+      timeOfDay: '夜',
+      summary: '林钟阻止周岚拿走发条。',
+      entryText: '周岚伸向发条。',
+      exitText: '周岚停下手。',
+      storylineEventKeys: ['clock_stops'],
+      body: '周岚伸手去拿发条。林钟把它按在柜台上。\n\n对白 林钟（压住颤抖）：先把手拿开。\n\n表演：周岚停顿，松开了手。\n\n对白 周岚：那你把时间还给我。',
+    });
+    const receipt = editDocumentDraft(store, tool, input);
+    expect(receipt.estimatedDurationSeconds).toBeGreaterThan(5);
+    expect(receipt.targetDurationSeconds).toBe(600);
+    expect(validateDocumentDraft(draft)).toMatchObject({
+      scenes: [
+        {
+          sceneKey: 'clock',
+          elements: [
+            { kind: 'action' },
+            { kind: 'dialogue', characterKey: 'lin', deliveryIntent: '压住颤抖' },
+            { kind: 'performance', characterKeys: ['zhou'] },
+            { kind: 'dialogue', characterKey: 'zhou' },
+          ],
+        },
+      ],
+    });
+    const before = structuredClone(draft.content);
+    expect(() =>
+      editDocumentDraft(store, tool, { ...input, body: '对白 陌生人：交出来。' }),
+    ).toThrow(/正式人物/u);
+    expect(draft.content).toEqual(before);
+    editDocumentDraft(store, tool, { ...input, sceneKey: 'street', heading: '外景 街道 夜' });
+    editDocumentDraft(store, tool, { ...input, body: '林钟收起发条。' });
+    expect((draft.content.scenes as { sceneKey: string }[]).map((scene) => scene.sceneKey)).toEqual(
+      ['clock', 'street'],
+    );
+    expect((draft.content.scenes as unknown[])[1]).toMatchObject({
+      elements: (before.scenes as { elements: unknown[] }[])[0]!.elements,
+    });
+  });
+
   it('exposes only explicit scalar fields and primitive lists across all four domains', () => {
     expect(FLAT_DOCUMENT_TOOLS.map((tool) => tool.name).toSorted()).toEqual(
       Object.values(NARRATIVE_DRAFT_TOOL_GROUPS).flat().toSorted(),

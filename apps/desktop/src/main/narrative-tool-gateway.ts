@@ -1983,10 +1983,22 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                       'CONTEXT_REQUIRED',
                       '请先读取目标集的剧本上下文。',
                     );
+                  const source = await creativeDocuments.readSeriesContext();
+                  const structure = source.project.structure;
                   const draft = store.begin(
                     tool.domain,
                     context.editableContent ?? { episodeNumber: input.episodeNumber, scenes: [] },
-                    { expectedCurrentVersionId: context.expectedCurrentVersionId },
+                    {
+                      expectedCurrentVersionId: context.expectedCurrentVersionId,
+                      characters:
+                        source.characters?.current.content.characters.map(
+                          ({ characterKey, name }) => ({ characterKey, name }),
+                        ) ?? [],
+                      targetDurationSeconds:
+                        structure.kind === 'single'
+                          ? structure.targetDurationSeconds
+                          : structure.targetEpisodeDurationSeconds,
+                    },
                     input,
                   );
                   return { ...draftReceipt(draft), ...draftPositions(draft) };

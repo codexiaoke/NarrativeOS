@@ -170,6 +170,25 @@ export type MainAgentScreenplayEpisodeContent = z.infer<
   typeof mainAgentScreenplayEpisodeContentSchema
 >;
 export type MainAgentScreenplayEpisodeDraft = z.infer<typeof mainAgentScreenplayEpisodeDraftSchema>;
+
+/** Shared rough reading-time estimate; never a guarantee of performed duration. */
+export function estimateScreenplayDuration(content: {
+  readonly scenes: readonly {
+    readonly elements: readonly z.infer<typeof mainAgentScreenplayElementSchema>[];
+  }[];
+}): number {
+  let milliseconds = 0;
+  for (const element of content.scenes.flatMap((scene) => scene.elements)) {
+    if (element.kind === 'dialogue')
+      milliseconds +=
+        element.targetDurationMilliseconds ?? Math.max(800, element.text.length * 250);
+    else if (element.kind === 'action') milliseconds += Math.max(1500, element.text.length * 120);
+    else
+      milliseconds +=
+        element.duration === 'long' ? 4000 : element.duration === 'medium' ? 2000 : 800;
+  }
+  return Math.round(milliseconds / 1000);
+}
 export type MainAgentScreenplayCommitResult = z.infer<typeof mainAgentScreenplayCommitResultSchema>;
 export type NarrativeCommitMainAgentScreenplayEpisodeRequest = z.infer<
   typeof narrativeCommitMainAgentScreenplayEpisodeRequestSchema

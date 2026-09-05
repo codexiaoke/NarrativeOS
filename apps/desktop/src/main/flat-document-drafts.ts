@@ -8,7 +8,9 @@ import {
   mainAgentStorylineDesignContentSchema,
   mainAgentScreenplayEpisodeDraftSchema,
   mainAgentScreenplayElementSchema,
+  estimateScreenplayDuration,
 } from '@narrativeos/contracts';
+import { parseSceneText } from './screenplay-scene-text';
 import { ProjectAgentToolError } from './project-agent-query-service';
 
 type Data = Record<string, unknown>;
@@ -429,7 +431,7 @@ export interface DraftTool {
   schema: z.ZodObject;
   domain: DraftDomain;
   action: 'begin' | 'read' | 'discard' | 'edit' | 'commit';
-  edit?: (content: Data, input: Data) => void;
+  edit?: (content: Data, input: Data, draft: DocumentDraft) => void;
 }
 const commonBegin = {
   changeKey: key.describe('本次修改的稳定英文短键；失败重试沿用，同一键不会重复创建草稿。'),
@@ -467,6 +469,58 @@ export const FLAT_DOCUMENT_TOOLS: DraftTool[] = Object.entries(sections).flatMap
         '查看本会话该领域草稿。省略 draftId 列出草稿；工作草稿会保存到本机并可在重启后继续，返回内容仅作参考，不能把整份对象传回工具。提交时仍核对原正式版本，版本冲突不可覆盖。',
       ),
       lifecycle('discard', { draftId }, '丢弃一个工作草稿，不修改正式版本。'),
+      ...(domain === 'screenplay'
+        ? [
+            {
+              name: 'screenplay.write_scene',
+              domain,
+              action: 'edit' as const,
+              description:
+                '一次写入或替换一场完整文学剧本。首次写作、扩写整场优先使用，逐句工具只用于局部精修。body 是按空行分段的可读剧本文字：动作直接写；对白使用「对白 人物名（表演提示）：台词」；反应或停顿使用「表演：人物的具体反应」。人物名必须来自正式人物。保留动作与对白顺序，写出目标、阻力、行动、反作用和转折，不能只写摘要。不会修改其他场景。内部对象由程序解析，禁止 JSON。',
+              schema: z
+                .object({
+                  draftId,
+                  sceneKey: key,
+                  heading: z
+                    .string()
+                    .min(1)
+                    .max(200)
+                    .describe('完整场景标题，例如：内景 钟表铺 夜'),
+                  interiorExterior: z.enum(['exterior', 'interior', 'mixed']),
+                  location: z.string().min(1).max(160),
+                  timeOfDay: z.string().min(1).max(80),
+                  summary: z.string().min(1).max(2000).describe('本场实际发生的核心变化'),
+                  entryText: z.string().max(4000),
+                  exitText: z.string().max(4000),
+                  storylineEventKeys: z.array(key).min(1).max(12),
+                  body: z
+                    .string()
+                    .trim()
+                    .min(1)
+                    .max(24000)
+                    .describe(
+                      '完整可表演正文，段落之间空一行。对白、动作和表演交替推进；一场最多60段。不要用场景概述代替剧本。',
+                    ),
+                })
+                .strict(),
+              edit: (content: Data, input: Data, draft: DocumentDraft) => {
+                const base = draft.base as {
+                  characters?: { characterKey: string; name: string }[];
+                };
+                const { body, ...fields } = input;
+                delete fields.draftId;
+                const parsed = scene.parse({
+                  ...fields,
+                  elements: parseSceneText(String(body), base.characters ?? []),
+                });
+                const scenes = content.scenes as Data[];
+                const index = scenes.findIndex((item) => item.sceneKey === input.sceneKey);
+                if (index < 0) scenes.push(parsed);
+                else scenes[index] = { ...scenes[index], ...parsed };
+              },
+            },
+          ]
+        : []),
       ...domainSections.flatMap((part): DraftTool[] => {
         const fields = flatFields(part.schema);
         const selectors: Shape = {};
@@ -585,7 +639,7 @@ export const FLAT_DOCUMENT_TOOLS: DraftTool[] = Object.entries(sections).flatMap
 export function editDocumentDraft(store: DocumentDraftStore, tool: DraftTool, input: Data) {
   const draft = store.get(input.draftId, tool.domain, true);
   const next = structuredClone(draft.content);
-  tool.edit!(next, input);
+  tool.edit!(next, input, draft);
   draft.content = next;
   draft.revision++;
   return draftReceipt(draft);
@@ -598,6 +652,20 @@ export function draftReceipt(draft: DocumentDraft) {
     draftRevision: draft.revision,
     status: draft.result ? 'committed' : 'draft',
     formalSaved: Boolean(draft.result),
+    ...(draft.domain === 'screenplay'
+      ? {
+          estimatedDurationSeconds: estimateScreenplayDuration({
+            scenes: ((draft.content.scenes ?? []) as Data[]).map((scene) => ({
+              elements: ((scene.elements ?? []) as Data[]).flatMap((element) => {
+                const parsed = mainAgentScreenplayElementSchema.safeParse(element);
+                return parsed.success ? [parsed.data] : [];
+              }),
+            })),
+          }),
+          targetDurationSeconds: (draft.base as { targetDurationSeconds?: number })
+            .targetDurationSeconds,
+        }
+      : {}),
     ...(draft.result
       ? {}
       : {

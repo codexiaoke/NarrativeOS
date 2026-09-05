@@ -24,6 +24,7 @@ export const NARRATIVE_DRAFT_TOOL_GROUPS = {
     'screenplay',
     ['scene'],
     [
+      'write_scene',
       'set_action',
       'set_dialogue',
       'set_performance',
