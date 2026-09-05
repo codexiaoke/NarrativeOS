@@ -272,7 +272,7 @@ async function run() {
           for (const message of messages) {
             runId = (await runtime.sendMessage(sessionId, message)).runId;
             runIds.push(runId);
-            const deadline = Date.now() + 20 * 60_000;
+            const deadline = Date.now() + (name === 'writing' ? 45 : 10) * 60_000;
             while (
               !events.some(
                 (e) =>

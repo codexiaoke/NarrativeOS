@@ -20,9 +20,9 @@ export async function smokeShippedDshToolCatalog(gateway: NarrativeToolGateway, 
   const server = createServer((request, response) => {
     void (async () => {
       try {
-        let raw = '';
-        for await (const chunk of request) raw += String(chunk);
-        const body = JSON.parse(raw);
+        const chunks: Buffer[] = [];
+        for await (const chunk of request) chunks.push(Buffer.from(chunk));
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         const names: string[] = body.tools.map(
           (tool: { function: { name: string } }) => tool.function.name,
         );
