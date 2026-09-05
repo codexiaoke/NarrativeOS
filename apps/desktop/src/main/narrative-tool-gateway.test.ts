@@ -438,7 +438,14 @@ describe('NarrativeToolGateway', () => {
       expect(await call('storyline.commit_draft', { draftId: line.draftId })).toEqual(savedLine);
       rebound.beginTurn?.({ allowWrites: true });
       await call('skill.activate', { name: 'screenplay-writing' });
-      await call('screenplay.get_context', { episodeNumber: 1 });
+      const writingContext = await call('screenplay.get_context', { episodeNumber: 1 });
+      expect(Object.keys(writingContext)[0]).toBe('continuityReference');
+      expect(writingContext.continuityReference.world).toEqual(story.world);
+      expect(writingContext.continuityReference.ending).toBeNull();
+      expect(writingContext.informationBoundary.allowedSources).toContain('story.world');
+      expect(writingContext.episodeGate.hardRequirements).toContain(
+        '不得提前使用后续集才首次揭示的事实、证据、道具、地点、能力或关系变化；本集仍须完成当前事件和具体后果。',
+      );
       const script = await call('screenplay.begin_draft', {
         changeKey: 'script-first',
         instruction: '创建第一集文学剧本',
@@ -1426,6 +1433,14 @@ describe('NarrativeToolGateway', () => {
     expect(JSON.stringify(context)).not.toContain('secrets');
     expect(JSON.stringify(context)).not.toContain('withheldTruth');
     expect(context.characters.every((character) => character.episodeState !== null)).toBe(true);
+    expect(context.characters[0]).toMatchObject({
+      desire: design.characters[0]!.desire,
+      fear: design.characters[0]!.fear,
+      internalNeed: design.characters[0]!.internalNeed,
+      limitations: design.characters[0]!.limitations,
+      appearance: design.characters[0]!.appearance,
+      speechStyle: design.characters[0]!.speechStyle,
+    });
   });
 
   it('selects recent and entity-relevant canon instead of the first stored records', () => {

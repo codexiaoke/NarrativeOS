@@ -1431,8 +1431,19 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             worldOrdinal: episodeWorldOrdinal,
           });
           const result = {
-            // DSH may prune very large tool results from the tail. Keep the complete
-            // save-ready draft first so a focused revision never loses its edit target.
+            // Keep governing facts ahead of long existing scripts, so pruning
+            // cannot silently remove the constraints needed for a revision.
+            continuityReference: {
+              world: context.story.current.content.world,
+              storyTruth: context.story.current.content.completeStory.causalSpine.storyTruth,
+              ending:
+                context.project.structure.kind === 'single' ||
+                episodeNumber === context.project.structure.targetEpisodeCount
+                  ? context.story.current.content.completeStory.ending
+                  : null,
+              policy:
+                '保留正式规则的适用对象、频率、持续时间、条件与代价，不能用临时新能力、新关系或新规则解决冲突。对白中的谎言可被后文揭穿；事实是否改变以实际动作和结果为准。普通生活细节与场内行动可自由创作。',
+            },
             currentEpisode,
             contractVersion: 1,
             episodeGate: {
@@ -1446,7 +1457,10 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                 '整集 elements 至少有一个 kind 明确为 dialogue 的可表演对白；旁白说明、动作或 performance 不计为对白。',
                 '提交前实际统计 dialogue 元素；若为 0，先补写自然、符合人物信息权限的对白再保存。',
                 'sceneKey 在本集内保持唯一稳定；storylineEventKeys 使用正式事件键数组。',
-                '全剧真相与结局只用于避免矛盾，不能成为当前集正文素材；不得提前使用后续集才首次出现的事实、证据、道具、地点、能力或关系变化。',
+                context.project.structure.kind === 'single' ||
+                episodeNumber === context.project.structure.targetEpisodeCount
+                  ? '本集是单部作品或系列终集，必须在正文中实现正式结局、最终选择及代价，不能留待下一集。'
+                  : '不得提前使用后续集才首次揭示的事实、证据、道具、地点、能力或关系变化；本集仍须完成当前事件和具体后果。',
                 '逐项检查动作、对白、表演和制作提示中的信息来源；只能写当前集大纲、当前集故事线事件、上一集结尾、当前人物集状态或现有本集剧本已经明确的信息。',
                 '文学剧本只写可见动作、对白、表演和声音，不写景别、运镜、分镜或生成提示词。',
                 '只写当前集，不创建下一集、导演、镜头或分镜。',
@@ -1467,11 +1481,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                 'canon.activeFacts',
                 'canon.events',
                 'canon.relationships',
+                'story.world',
                 'currentEpisode',
               ],
               continuityReferenceOnly: ['story.storyTruth', 'story.ending'],
               policy:
-                '只写本集已经成立或本集事件正在揭示的信息。全剧真相、结局和人物长期设定只能用于避免矛盾，不能把后续集的首次揭示、证据、道具或关系变化提前写进正文。',
+                '正式世界规则与本集已成立的事实可以用于创作。只揭示本集已经成立或本集事件正在揭示的信息，不提前泄露后续集；单部作品和系列终集应实际兑现正式结局。长期设定用于保持人物一致，不能自行增加或改写核心事实。',
             },
             characterDesign: compactCharacterContext(characterDesign, episodeNumber),
             project: context.project,
@@ -1490,7 +1505,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               durationRatio: { maximum: 1.15, minimum: 0.85 },
               episodeQuestions: [
                 '谁要什么，失败的即时后果是什么？',
-                '前 8 秒是否出现可见异常、冲突、欲望或选择？',
+                '开场是否尽快建立符合本作品形态的可见异常、冲突、欲望或选择？',
                 '本集实际完成了什么状态变化？',
                 '新证据为什么在今天、此刻出现？',
                 '谁知道、谁不知道、谁误解？',
@@ -1498,7 +1513,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                 '道具从哪里来，集末到哪里去？',
                 '多人场面的主声、次声和夺权点是什么？',
                 '是否只是复述大纲、重复动作或作者讲道理？',
-                '下一集继承什么动作、伤势、情绪、债与承诺？',
+                '系列中间集留下什么具体后果，或单部/终集是否通过实际选择和代价完成结局？',
               ],
               ledgers: [
                 'time_transport',
@@ -3316,6 +3331,11 @@ export function compactCharacterContext(
       bottomLine: character.bottomLine,
       centralConflict: character.centralConflict,
       characterKey: character.characterKey,
+      desire: character.desire,
+      fear: character.fear,
+      internalNeed: character.internalNeed,
+      limitations: character.limitations,
+      appearance: character.appearance,
       episodeState:
         character.episodeStates.find((state) => state.episodeNumber === episodeNumber) ?? null,
       externalGoal: character.externalGoal,
