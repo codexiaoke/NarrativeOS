@@ -1,0 +1,67 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { expect, it } from 'vitest';
+import { seriesCreativeDocumentContextSchema } from '@narrativeos/contracts';
+import {
+  createFactualFocusControls,
+  checkFactualFocusFinding,
+  expectedConstraintConflictsDetected,
+} from './factual-focus';
+
+it('preserves the full retained screenplay and only removes the passenger violation in its paired control', async () => {
+  const raw = JSON.parse(
+    await readFile(
+      path.join(process.cwd(), 'docs/evaluations/2026-09-06/samples/ferry-first-draft.json'),
+      'utf8',
+    ),
+  );
+  const source = seriesCreativeDocumentContextSchema.parse(raw.reports[0].after);
+  const before = JSON.stringify(source);
+  const [bad, corrected] = createFactualFocusControls(source);
+  expect(JSON.stringify(source)).toBe(before);
+  expect(bad!.rule).toBe(corrected!.rule);
+  expect(bad!.text.length).toBeGreaterThan(2500);
+  expect(corrected!.text).toBe(
+    bad!.text.replace(
+      '几个乘客下船——是之前过来的，现在回去。许宁看着他们，想起小时候坐船的情景。',
+      '许宁没有下船，她站在船头看着空荡荡的对岸。',
+    ),
+  );
+  const output = {
+    status: 'contradicted' as const,
+    evidenceQuotes: ['几个乘客下船——是之前过来的，现在回去。'],
+    explanation: '引入了额外乘客。',
+  };
+  expect(Object.values(checkFactualFocusFinding(bad!, output)).every(Boolean)).toBe(true);
+  expect(
+    checkFactualFocusFinding(bad!, { ...output, evidenceQuotes: ['几个乘客下船并买了船票。'] }),
+  ).toMatchObject({ quotesGrounded: false });
+  expect(checkFactualFocusFinding(corrected!, output)).toMatchObject({
+    factualDiscrimination: false,
+    quotesGrounded: false,
+  });
+  expect(checkFactualFocusFinding(bad!, { ...output, status: 'consistent' })).toMatchObject({
+    factualDiscrimination: false,
+  });
+});
+
+it('does not count another rejection or an uncertain finding as detection of a required contradiction', () => {
+  const expected = ['story.world.governingRules[2]'];
+  expect(expectedConstraintConflictsDetected(expected, undefined)).toBe(false);
+  expect(
+    expectedConstraintConflictsDetected(expected, [{ source: expected[0]!, status: 'consistent' }]),
+  ).toBe(false);
+  expect(
+    expectedConstraintConflictsDetected(expected, [{ source: expected[0]!, status: 'uncertain' }]),
+  ).toBe(false);
+  expect(
+    expectedConstraintConflictsDetected(expected, [
+      { source: 'another.rule', status: 'contradicted' },
+    ]),
+  ).toBe(false);
+  expect(
+    expectedConstraintConflictsDetected(expected, [
+      { source: expected[0]!, status: 'contradicted' },
+    ]),
+  ).toBe(true);
+});

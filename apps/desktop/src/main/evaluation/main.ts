@@ -31,6 +31,7 @@ import { evaluateIntentMatrix } from './intent-matrix';
 import { evaluateProjectCreation } from './project-creation';
 import { evaluateProseControl } from './prose-control';
 import { evaluateEditorialControls } from './editorial-controls';
+import { evaluateFactualFocus, expectedConstraintConflictsDetected } from './factual-focus';
 import {
   realisticStoryContent,
   realisticCharacterContent,
@@ -57,11 +58,13 @@ const configSchema = z.object({
       'editorial',
       'prose-control',
       'editorial-controls',
+      'factual-focus',
     ]),
   ),
   repetitions: z.number().int().min(1).max(20),
   reviewReport: z.string().refine(path.isAbsolute).optional(),
   expectedReview: z.enum(['accept', 'reject']).default('accept'),
+  expectedConstraintConflicts: z.array(z.string().min(1)).default([]),
 });
 const configFile = process.env.NARRATIVEOS_AGENT_EVAL_CONFIG;
 if (!configFile || !path.isAbsolute(configFile))
@@ -192,6 +195,26 @@ async function run() {
       for (const name of config.cases) {
         const started = Date.now();
         console.log(`[case] ${name} ${repeat + 1}`);
+        if (name === 'factual-focus') {
+          const source = JSON.parse(
+            await readFile(
+              path.join(
+                config.projectRoot,
+                'docs/evaluations/2026-09-06/samples/ferry-first-draft.json',
+              ),
+              'utf8',
+            ),
+          );
+          const result = await evaluateFactualFocus(
+            runtime,
+            settings,
+            seriesCreativeDocumentContextSchema.parse(source.reports[0].after),
+          );
+          reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...result });
+          await save();
+          console.log(`[result] ${name}: ${result.passed ? 'PASS' : 'FAIL'}`);
+          continue;
+        }
         if (name === 'editorial-controls') {
           const source = JSON.parse(
             await readFile(
@@ -276,6 +299,10 @@ async function run() {
           const checks = {
             completed: editorial !== undefined && failure === undefined,
             matchesExpectation: editorial?.accepted === (config.expectedReview === 'accept'),
+            expectedFactsDetected: expectedConstraintConflictsDetected(
+              config.expectedConstraintConflicts,
+              editorial?.constraintResults,
+            ),
           };
           const passed = Object.values(checks).every(Boolean);
           reports.push({
@@ -284,6 +311,7 @@ async function run() {
             elapsedMs: Date.now() - started,
             sourceReport: config.reviewReport,
             expectedReview: config.expectedReview,
+            expectedConstraintConflicts: config.expectedConstraintConflicts,
             versions,
             editorial,
             failure,

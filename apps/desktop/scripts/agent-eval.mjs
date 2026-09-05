@@ -63,6 +63,10 @@ await writeFile(
     repetitions: Number(process.env.NARRATIVEOS_EVAL_REPETITIONS ?? '1'),
     reviewReport: process.env.NARRATIVEOS_EVAL_REVIEW_REPORT,
     expectedReview: process.env.NARRATIVEOS_EVAL_EXPECT_REVIEW ?? 'accept',
+    expectedConstraintConflicts: (process.env.NARRATIVEOS_EVAL_EXPECT_CONSTRAINT_CONFLICTS ?? '')
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean),
     projectRoot,
     resourceRoot,
   }),
