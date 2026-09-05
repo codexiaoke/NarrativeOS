@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 
 const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-smoke-'));
 
@@ -13,13 +14,8 @@ try {
     [path.join(projectRoot, 'scripts', 'dsh', 'ensure-runtime.mjs')],
     projectRoot,
   );
-  const forgeCli = path.join(
-    desktopRoot,
-    'node_modules',
-    '@electron-forge',
-    'cli',
-    'dist',
-    'electron-forge.js',
+  const forgeCli = createRequire(import.meta.url).resolve(
+    '@electron-forge/cli/dist/electron-forge.js',
   );
   if (exitCode === 0) {
     exitCode = await run(process.execPath, [forgeCli, 'package'], desktopRoot);
