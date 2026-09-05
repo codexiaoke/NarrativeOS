@@ -128,6 +128,37 @@ describe('independent screenplay review', () => {
     ).rejects.toThrow('endingPayoffEvidence');
   });
 
+  it('keeps citations bounded when a valid action paragraph is longer than the review receipt', async () => {
+    const material = structuredClone(context);
+    const original = '林钟走到门口，看着手里的钥匙。'.repeat(180);
+    material.screenplays[0]!.current.content.scenes[0]!.elements[0] = {
+      kind: 'action',
+      text: original,
+    };
+    const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
+      const request = agentRuntimeExecuteRequestSchema.parse(input);
+      expect(request.payload.userPrompt).toContain(original);
+      return {
+        ok: true as const,
+        operation: 'agent-runtime.execute' as const,
+        requestId: request.requestId,
+        result: { output: outputFor(request), stopReason: 'completed' as const },
+      };
+    });
+    const result = await reviewScreenplay(
+      { handleAgentRuntimeRequest },
+      settings,
+      '审读',
+      material,
+      {
+        episodeNumber: 1,
+      },
+    );
+    expect(result.accepted).toBe(true);
+    expect(result.evidence[0]).toBe(`戏剧推进：[3] ${original.slice(0, 80)}…（节选）`);
+    expect(result.evidence.every((evidence) => evidence.length <= 800)).toBe(true);
+  });
+
   it('requires evidence for every formal rule and cannot accept an omitted conflict in a positive summary', async () => {
     const material = structuredClone(context);
     material.story!.current.content.world = {

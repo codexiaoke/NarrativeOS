@@ -256,7 +256,15 @@ export async function reviewScreenplay(
     ...literaryAssessment,
     evidence: citedDimensions.map(
       ([dimension, lineNumbers]) =>
-        `${dimension}：${[...new Set(lineNumbers)].map((line) => `[${line}] ${evidenceLines[line - 1]}`).join('；')}`,
+        `${dimension}：${[...new Set(lineNumbers)]
+          .map((line) => {
+            const original = evidenceLines[line - 1]!;
+            const characters = [...original];
+            const excerpt =
+              characters.length > 80 ? `${characters.slice(0, 80).join('')}…（节选）` : original;
+            return `[${line}] ${excerpt}`;
+          })
+          .join('；')}`,
     ),
     canonChecks: output.canonChecks,
     canonConflicts: [],
