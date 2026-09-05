@@ -584,6 +584,46 @@ describe('App', () => {
     });
   });
 
+  it('binds an Agent-created project to the current conversation without losing its messages', async () => {
+    const runtime = fakeBridge();
+    runtime.bridge.projects.list.mockResolvedValue([]);
+    render(<App bridge={runtime.bridge} />);
+    await screen.findByText('暂无项目');
+    fireEvent.change(screen.getByRole('textbox', { name: '描述你想创作的内容' }), {
+      target: { value: '创建一个雾城项目，6集，每集120秒' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledOnce());
+    const sessionId = runtime.bridge.dsh.sendMessage.mock.calls[0]?.[0].sessionId;
+    if (sessionId === undefined) throw new Error('Missing current session');
+    const project = {
+      createdAt: createdProject.createdAt,
+      formatVersion: 1 as const,
+      name: '雾城新项目',
+      projectId: createdProject.projectId,
+      status: 'active' as const,
+    };
+    const runId = '870dc547-1cd8-42ae-87d2-08a6ed3c4257';
+    act(() => {
+      runtime.emit({ type: 'project.created', sessionId, runId, project });
+      runtime.emit({ type: 'project.created', sessionId, runId, project });
+      runtime.emit({ type: 'message.completed', sessionId, runId, text: '已创建雾城新项目。' });
+      runtime.emit({ type: 'run.completed', sessionId, runId });
+    });
+    expect(await screen.findByRole('button', { name: '打开项目：雾城新项目' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: '打开项目：雾城新项目' })).toHaveLength(1);
+    expect(screen.getAllByText('创建一个雾城项目，6集，每集120秒')).toHaveLength(2);
+    expect(screen.getByText('已创建雾城新项目。')).toBeTruthy();
+    expect(readSessionProjectBinding(window.localStorage, sessionId)).toBe(project.projectId);
+    expect(runtime.bridge.projects.create).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('textbox', { name: '描述你想创作的内容' }), {
+      target: { value: '继续看看项目要求' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledTimes(2));
+    expect(runtime.bridge.dsh.sendMessage.mock.calls[1]?.[0].sessionId).toBe(sessionId);
+  });
+
   it('creates a usable project from the sidebar and starts a fresh bound conversation', async () => {
     const runtime = fakeBridge();
     render(<App bridge={runtime.bridge} />);

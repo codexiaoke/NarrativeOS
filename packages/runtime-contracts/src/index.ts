@@ -228,7 +228,24 @@ export const runtimeMessageAcceptedSchema = z
   })
   .strict();
 
+export const runtimeCreatedProjectSchema = z
+  .object({
+    createdAt: z.iso.datetime(),
+    formatVersion: z.literal(1),
+    name: z.string().min(1).max(80),
+    projectId: z.uuid(),
+    status: z.literal('active'),
+  })
+  .strict();
+export type RuntimeCreatedProject = z.infer<typeof runtimeCreatedProjectSchema>;
+
 export type RuntimeEvent =
+  | {
+      readonly type: 'project.created';
+      readonly sessionId: string;
+      readonly runId: string;
+      readonly project: RuntimeCreatedProject;
+    }
   | {
       readonly type: 'session.status';
       readonly sessionId: string;
@@ -454,6 +471,14 @@ const runtimeClosedEventSchema = z
   .strict();
 
 export const runtimeEventSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('project.created'),
+      sessionId: runtimeSessionIdSchema,
+      runId: z.uuid(),
+      project: runtimeCreatedProjectSchema,
+    })
+    .strict(),
   runtimeSessionStatusEventSchema,
   runtimeTextEventSchema,
   runtimeToolStartedEventSchema,

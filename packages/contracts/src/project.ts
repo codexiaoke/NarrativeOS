@@ -352,3 +352,31 @@ export function createProjectSetCreativeBriefRequest(
     requestId,
   });
 }
+
+/** Shared defaults for the wizard and conversational project creation. */
+export const DEFAULT_PROJECT_DELIVERY_CLASSIFICATION: DeliveryClassificationSelection = {
+  aspectRatio: '9:16',
+  contentFormTermId: 'nos.delivery.form.dynamic_comic',
+  language: 'zh-CN',
+  primaryPlatform: 'douyin',
+  privacy: 'cloud-allowed',
+  quality: 'standard',
+  rights: 'original',
+  structure: { kind: 'series', targetEpisodeCount: 24, targetEpisodeDurationSeconds: 90 },
+};
+export const agentProjectCreateArgumentsSchema = z
+  .object({
+    name: projectNameSchema
+      .default('未命名项目')
+      .describe('用户指定的名称；未指定时可根据明确的创作主题命名，否则使用未命名项目。'),
+    creativeBrief: projectCreativeBriefSchema
+      .optional()
+      .describe('仅填写用户给出的简介、目标、题材、基调、受众、来源与创作要求。'),
+    deliveryClassification: deliveryClassificationSelectionSchema
+      .partial()
+      .default({})
+      .describe(
+        '仅传用户指定的规格，其余沿用新建项目界面的默认值；成功后向用户说明采用的默认规格。',
+      ),
+  })
+  .strict();

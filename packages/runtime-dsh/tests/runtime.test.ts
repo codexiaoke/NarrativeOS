@@ -4,7 +4,11 @@ import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 
 import type { AiProviderProfile, TextModelSettings } from '@narrativeos/contracts';
-import type { RuntimeEvent } from '@narrativeos/runtime-contracts';
+import type {
+  RuntimeEvent,
+  RuntimeCreatedProject,
+  RuntimeModelSelection,
+} from '@narrativeos/runtime-contracts';
 import type { AgentRuntimeExecuteRequest } from '@narrativeos/contracts/internal';
 
 import {
@@ -13,6 +17,7 @@ import {
   MAIN_AGENT_SYSTEM_PROMPT,
   NARRATIVE_SKILL_NAMES,
   NARRATIVE_SKILL_TOOL_GROUPS,
+  requestsProjectCreation,
   requestsFormalWrite,
   requestsFormalWriteForTurn,
 } from '../src/index.ts';
@@ -211,6 +216,30 @@ test.each([
   ['不用增加人物，帮我改一下海生的年龄', true],
 ])('recognizes colloquial creator write permission: %s', (prompt, allowWrites) => {
   expect(requestsFormalWrite(prompt)).toBe(allowWrites);
+});
+
+test.each([
+  ['帮我创建一个项目可以吗？', true],
+  ['新建一个名为雾城来信的项目，6集，每集120秒', true],
+  ['我想创建一个项目', true],
+  ['给我开个项目', true],
+  ['Create a new project called Mist City', true],
+  ['目前支持自然语言创建项目吗？', false],
+  ['查看刚创建的项目', false],
+  ['请检查已经创建的项目', false],
+  ['新建项目的入口在哪里？', false],
+  ['Agent可以创建项目吗？', false],
+  ['请告诉我如何创建项目', false],
+  ['不要创建项目，只检查一下', false],
+  ["Don't create a new project", false],
+  ['帮我创建故事人物', false],
+  ['如果创建一个项目会怎么样？', false],
+])('recognizes project creation authorization: %s', (text, allowed) =>
+  expect(requestsProjectCreation(text)).toBe(allowed),
+);
+test('does not force a formal write for project capability questions', () => {
+  expect(requestsFormalWrite('目前支持自然语言创建项目吗？')).toBe(false);
+  expect(requestsFormalWrite('请告诉我如何创建项目')).toBe(false);
 });
 
 test('only inherits write permission for an explicit continuation of an unfinished write', () => {
@@ -513,6 +542,82 @@ test('reports a redacted phase diagnostic when a structured Agent cannot start',
     phase: 'model-settings',
     runId: '50000000-0000-4000-8000-000000000020',
   });
+});
+
+test('accepts a project creation write without a story skill and binds the following turn', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nos-runtime-project-create-'));
+  const source = structuredRuntimeSource(`
+    notify('session.status', { sessionId, status: 'running' });
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'create', name: 'mcp__narrativeos__project_create_fixture', arguments: '{}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'create' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '项目已创建' }] }] } } } });
+    notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '已创建雾城来信项目。' }] } } } });
+    notify('session.status', { sessionId, status: 'idle' });
+  `);
+  const { executable, resources } = await installFakeDshRuntime(root, 'cordis.yml', source);
+  const base = toolBindingProvider();
+  const issue = vi.fn(
+    (
+      projectId: string | null,
+      selection?: RuntimeModelSelection,
+      creation?: {
+        idempotencyKey: string;
+        onProjectCreated: (project: RuntimeCreatedProject) => void;
+      },
+    ) => {
+      void projectId;
+      void selection;
+      void creation;
+      return base.issue();
+    },
+  );
+  const runtime = new DshRuntimeAdapter({
+    credentialResolver: { resolve: async () => 'test-key' },
+    dataRoot: join(root, 'sessions'),
+    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: { ...base, issue },
+    workspaceRoot: root,
+  });
+  try {
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+    const sessionId = runtime.startSession('story-project-create', null);
+    const first = await runtime.sendMessage(sessionId, '帮我创建一个项目');
+    const creation = issue.mock.calls[0]?.[2];
+    expect(creation?.idempotencyKey).toBe(first.runId);
+    creation?.onProjectCreated({
+      createdAt: '2026-09-05T00:00:00.000Z',
+      formatVersion: 1,
+      name: '雾城来信',
+      projectId: PROJECT_ID,
+      status: 'active',
+    });
+    expect(base.beginTurn).toHaveBeenLastCalledWith({
+      allowWrites: true,
+      allowProjectCreation: true,
+    });
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({ type: 'run.completed', runId: first.runId }),
+      ),
+    );
+    expect(events.filter((event) => event.type === 'tool.started')).toHaveLength(1);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'project.created',
+        sessionId,
+        project: expect.objectContaining({ projectId: PROJECT_ID }),
+      }),
+    );
+    await runtime.sendMessage(sessionId, '查看项目');
+    expect(issue.mock.calls[1]?.[0]).toBe(PROJECT_ID);
+    expect(base.beginTurn).toHaveBeenLastCalledWith({ allowWrites: false });
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
 });
 
 test('switches to a non-DeepSeek Provider and projects DSH reasoning, tool, subagent, and workflow events', async () => {

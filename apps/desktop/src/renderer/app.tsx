@@ -260,6 +260,10 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const projectIdByRun = useRef(new Map<string, string | null>());
   const sessionsRef = useRef(sessions);
   const selectedProjectIdRef = useRef(selectedProjectId);
+  const selectedSessionIdRef = useRef(selectedSessionId);
+  useEffect(() => {
+    selectedSessionIdRef.current = selectedSessionId;
+  }, [selectedSessionId]);
 
   useEffect(() => {
     const versions = new Map<string, number>();
@@ -453,6 +457,33 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
               projectIdForSession(sessionsRef.current, event.sessionId),
             );
           }
+        }
+        if (event.type === 'project.created') {
+          writeSessionProjectBinding(window.localStorage, event.sessionId, event.project.projectId);
+          projectLoadSequence.current += 1;
+          setProjectList((current) => ({
+            status: 'ready',
+            items: [
+              event.project,
+              ...(current.status === 'ready'
+                ? current.items.filter((project) => project.projectId !== event.project.projectId)
+                : []),
+            ],
+          }));
+          setSessions((current) =>
+            current.map((session) =>
+              session.id === event.sessionId
+                ? { ...session, projectId: event.project.projectId }
+                : session,
+            ),
+          );
+          projectIdByRun.current.set(projectSpaceRunKey(event), event.project.projectId);
+          if (selectedSessionIdRef.current === event.sessionId) {
+            setSelectedProjectId(event.project.projectId);
+            selectedProjectIdRef.current = event.project.projectId;
+            setProjectSpaceOpen(true);
+          }
+          return;
         }
         if (event.type === 'tool.started') {
           const projectId = projectIdByRun.current.get(projectSpaceRunKey(event)) ?? null;
@@ -1697,6 +1728,7 @@ function activitySummary(
 }
 
 function toolLabel(name: string): string {
+  if (name === 'project.create' || name.includes('project_create')) return '创建项目';
   if (name === 'skill') return '加载创作技能';
   if (name === 'subagent') return '子 Agent 工具';
   if (name === 'workflow') return '工作流工具';

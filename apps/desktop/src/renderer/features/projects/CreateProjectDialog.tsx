@@ -1,4 +1,8 @@
-import { normalizeProjectCreativeBrief, projectCreativeBriefSchema } from '@narrativeos/contracts';
+import {
+  DEFAULT_PROJECT_DELIVERY_CLASSIFICATION,
+  normalizeProjectCreativeBrief,
+  projectCreativeBriefSchema,
+} from '@narrativeos/contracts';
 import {
   ProjectCreativeBriefFields,
   ProjectCreativeBriefSummary,
@@ -28,21 +32,6 @@ interface CreateProjectDialogProps {
 
 const steps = ['项目目标', '内容规格', '创作简报', '生产与隐私'] as const;
 
-const defaultDeliveryClassification: DeliveryClassificationSelection = {
-  aspectRatio: '9:16',
-  contentFormTermId: 'nos.delivery.form.dynamic_comic',
-  language: 'zh-CN',
-  primaryPlatform: 'douyin',
-  privacy: 'cloud-allowed',
-  quality: 'standard',
-  rights: 'original',
-  structure: {
-    kind: 'series',
-    targetEpisodeCount: 24,
-    targetEpisodeDurationSeconds: 90,
-  },
-};
-
 export function CreateProjectDialog({
   creating,
   error,
@@ -57,7 +46,7 @@ export function CreateProjectDialog({
   const [name, setName] = useState('');
   const [creativeBrief, setCreativeBrief] = useState(() => projectCreativeBriefSchema.parse({}));
   const [deliveryClassification, setDeliveryClassification] =
-    useState<DeliveryClassificationSelection>(defaultDeliveryClassification);
+    useState<DeliveryClassificationSelection>(DEFAULT_PROJECT_DELIVERY_CLASSIFICATION);
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent): void => {

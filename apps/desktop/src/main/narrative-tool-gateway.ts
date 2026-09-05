@@ -1,4 +1,13 @@
-import { randomBytes } from 'node:crypto';
+import {
+  deliveryClassificationSelectionSchema,
+  agentProjectCreateArgumentsSchema,
+  DEFAULT_PROJECT_DELIVERY_CLASSIFICATION,
+  createProjectCreateRequest,
+  projectCreateResponseSchema,
+  projectSummarySchema,
+} from '@narrativeos/contracts';
+import type { RuntimeCreatedProject } from '@narrativeos/runtime-contracts';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 import { McpServer, type RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -153,11 +162,15 @@ const narrativeSkillActivationArgumentsSchema = z.object({
 interface ProjectCapability {
   activeSkill: NarrativeSkillName | null | undefined;
   allowWrites: boolean;
+  allowProjectCreation: boolean;
+  readonly creationKey: string;
+  readonly onProjectCreated: ((project: RuntimeCreatedProject) => void) | undefined;
+  notifiedProjectId: string | undefined;
   characterSaveAttempts: number;
   readonly expiresAt: number;
   readonly kind: 'project';
   readonly modelSelection: RuntimeModelSelection;
-  readonly projectId: string | null;
+  projectId: string | null;
   screenplayContext: {
     readonly editableContent: MainAgentScreenplayEpisodeDraft | null;
     readonly episodeNumber: number;
@@ -204,7 +217,10 @@ export interface ProjectToolBinding {
   readonly expiresAt: number;
   readonly url: string;
   activateSkill?(name: NarrativeSkillName): void;
-  beginTurn?(access?: { readonly allowWrites: boolean }): void;
+  beginTurn?(access?: {
+    readonly allowWrites: boolean;
+    readonly allowProjectCreation?: boolean;
+  }): void;
   release(): void;
 }
 
@@ -213,7 +229,14 @@ export interface ProjectAgentToolBinding extends ProjectToolBinding {
 }
 
 export interface ProjectToolBindingProvider {
-  issue(projectId: string | null, selection?: RuntimeModelSelection): ProjectToolBinding;
+  issue(
+    projectId: string | null,
+    selection?: RuntimeModelSelection,
+    creation?: {
+      readonly idempotencyKey: string;
+      readonly onProjectCreated: (project: RuntimeCreatedProject) => void;
+    },
+  ): ProjectToolBinding;
   issueAgent(
     outputTool: AgentRuntimeExecuteRequest['payload']['outputTool'],
   ): ProjectAgentToolBinding;
@@ -229,7 +252,8 @@ export interface NarrativeToolGatewayDependencies {
 
 /**
  * Routes project-scoped DSH Query Tools to the Production Kernel.
- * The server is loopback-only and a capability fixes project scope before model arguments exist.
+ * The server is loopback-only. Project scope comes from the session or a successful Kernel
+ * creation; model arguments cannot choose a project ID.
  */
 export class NarrativeToolGateway implements ProjectToolBindingProvider {
   readonly #capabilities = new Map<string, ToolCapability>();
@@ -287,9 +311,17 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       provider: 'deepseek-official',
       reasoningEffort: 'high',
     },
+    creation?: {
+      readonly idempotencyKey: string;
+      readonly onProjectCreated: (project: RuntimeCreatedProject) => void;
+    },
   ): ProjectToolBinding {
     const capability: ProjectCapability = {
       activeSkill: undefined,
+      allowProjectCreation: false,
+      creationKey: creation?.idempotencyKey ?? randomUUID(),
+      onProjectCreated: creation?.onProjectCreated,
+      notifiedProjectId: undefined,
       allowWrites: true,
       characterSaveAttempts: 0,
       expiresAt: Date.now() + CAPABILITY_LIFETIME_MILLISECONDS,
@@ -316,6 +348,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       beginTurn: (access) => {
         capability.activeSkill = null;
         capability.allowWrites = access?.allowWrites ?? true;
+        capability.allowProjectCreation = access?.allowProjectCreation ?? false;
         capability.characterSaveAttempts = 0;
         capability.screenplayContext = null;
         capability.screenplayQualityCheckRequired = false;
@@ -480,6 +513,55 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     );
     const registeredTools = new Map<string, RegisteredTool>();
     captureProjectToolRegistrations(server, registeredTools);
+    server.registerTool(
+      'project.create',
+      {
+        description:
+          '用户明确要求新建项目时调用。无需先选择项目或激活创作技能。创建项目包、保存创作简报并将当前对话绑定到新项目；不生成故事正文。所有未提供的规格采用界面默认值。重复调用同一回合只会返回同一个项目；不要自行生成幂等键或项目 ID。',
+        inputSchema: agentProjectCreateArgumentsSchema,
+      },
+      async (arguments_) =>
+        runTool(async () => {
+          if (!capability.allowProjectCreation)
+            throw new ProjectAgentToolError(
+              'PROJECT_CREATION_NOT_AUTHORIZED',
+              '本轮没有新建项目的明确要求。',
+            );
+          const input = agentProjectCreateArgumentsSchema.parse(arguments_);
+          const response = projectCreateResponseSchema.parse(
+            await this.#kernel.request(
+              createProjectCreateRequest(randomUUID(), {
+                name: input.name,
+                creationSource: 'blank',
+                creativeBrief: input.creativeBrief,
+                deliveryClassification: deliveryClassificationSelectionSchema.parse({
+                  ...DEFAULT_PROJECT_DELIVERY_CLASSIFICATION,
+                  ...input.deliveryClassification,
+                }),
+                idempotencyKey: capability.creationKey,
+              }),
+            ),
+          );
+          if (!response.ok)
+            throw new ProjectAgentToolError(response.error.code, response.error.message);
+          capability.projectId = response.result.projectId;
+          if (capability.notifiedProjectId !== response.result.projectId) {
+            const { createdAt, formatVersion, name, projectId, status } = response.result;
+            capability.onProjectCreated?.(
+              projectSummarySchema.parse({ createdAt, formatVersion, name, projectId, status }),
+            );
+            capability.notifiedProjectId = response.result.projectId;
+          }
+          return {
+            project: response.result,
+            defaultsApplied: Object.keys(DEFAULT_PROJECT_DELIVERY_CLASSIFICATION).filter(
+              (key) => !Object.hasOwn(input.deliveryClassification, key),
+            ),
+            nextAction:
+              '项目已创建并绑定当前对话。告知项目名称和实际规格；只有用户还要求创作正文时才加载相应创作技能并继续。',
+          };
+        }),
+    );
     const queries = new ProjectAgentQueryService(this.#kernel, capability.projectId);
     const directing = new ProjectDirectingToolService(this.#kernel, capability.projectId);
     const mediaGeneration = new ProjectMediaGenerationToolService(
@@ -2524,11 +2606,13 @@ function originalSeriesNextRequiredStatus(action: OriginalSeriesNextRequiredActi
 
 function scopedProjectToolNames(capability: ProjectCapability): Set<string> | undefined {
   if (capability.activeSkill === undefined) return undefined;
-  if (capability.activeSkill === null) return new Set<string>();
+  if (capability.activeSkill === null)
+    return new Set<string>(capability.allowProjectCreation ? ['project.create'] : []);
   const allowedTools = new Set<string>(narrativeSkillToolNames(capability.activeSkill));
   if (!capability.allowWrites) {
     for (const toolName of NARRATIVE_WRITE_TOOL_NAMES) allowedTools.delete(toolName);
   }
+  if (capability.allowProjectCreation) allowedTools.add('project.create');
   return allowedTools;
 }
 
@@ -2621,7 +2705,10 @@ function applyProjectToolScope(
 ): void {
   const allowedTools = scopedProjectToolNames(capability);
   for (const [toolName, registeredTool] of registeredTools) {
-    const shouldEnable = allowedTools === undefined || allowedTools.has(toolName);
+    const shouldEnable =
+      toolName === 'project.create'
+        ? capability.allowProjectCreation
+        : allowedTools === undefined || allowedTools.has(toolName);
     if (registeredTool.enabled === shouldEnable) continue;
     if (shouldEnable) registeredTool.enable();
     else registeredTool.disable();
