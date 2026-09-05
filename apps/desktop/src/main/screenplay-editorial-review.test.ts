@@ -171,6 +171,9 @@ describe('independent screenplay review', () => {
       if (request.payload.outputTool.name === 'submit_screenplay_fact_review') {
         expect(material).not.toHaveProperty('storylines');
         expect(material).not.toHaveProperty('story');
+        expect(material).not.toHaveProperty('governingRules');
+        expect(material).not.toHaveProperty('requiredConstraints');
+        expect(material).not.toHaveProperty('authorizedStateChanges');
         expect(material.characterIdentities).toEqual([{ characterKey: 'lin', name: '林钟' }]);
         expect(request.payload.userPrompt).not.toContain('第1集正式触发');
       } else {
