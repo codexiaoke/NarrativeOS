@@ -92,14 +92,14 @@ describe('independent screenplay review', () => {
         expect(schema.properties.constraint_3_status!.type).toBe('string');
         expect(schema.properties.constraint_3_evidence!.type).toBe('string');
         expect(schema.properties).not.toHaveProperty('dramaticDrive');
+        expect(JSON.parse(request.payload.userPrompt).requiredConstraints[2]).toMatchObject({
+          source: 'story.world.governingRules[2]',
+          text: '只有许宁一位乘客。',
+        });
       } else {
         expect(schema.properties).toHaveProperty('dramaticDrive');
         expect(schema.properties).not.toHaveProperty('constraint_3_status');
       }
-      expect(JSON.parse(request.payload.userPrompt).requiredConstraints[2]).toMatchObject({
-        source: 'story.world.governingRules[2]',
-        text: '只有许宁一位乘客。',
-      });
       return {
         ok: true as const,
         operation: 'agent-runtime.execute' as const,
@@ -156,9 +156,16 @@ describe('independent screenplay review', () => {
       const material = JSON.parse(request.payload.userPrompt);
       expect(material.screenplays).toHaveLength(1);
       expect(material.screenplays[0].episodeNumber).toBe(1);
-      expect(material.storylines).toEqual([
-        { episodeNumber: 1, events: [{ trigger: '第1集正式触发' }] },
-      ]);
+      if (request.payload.outputTool.name === 'submit_screenplay_fact_review') {
+        expect(material).not.toHaveProperty('storylines');
+        expect(material).not.toHaveProperty('story');
+        expect(material.characterIdentities).toEqual([{ characterKey: 'lin', name: '林钟' }]);
+        expect(request.payload.userPrompt).not.toContain('第1集正式触发');
+      } else {
+        expect(material.storylines).toEqual([
+          { episodeNumber: 1, events: [{ trigger: '第1集正式触发' }] },
+        ]);
+      }
       expect(material.screenplays[0].text).toContain('第1场 内景 钟表铺 夜');
       expect(material.screenplays[0].text).toContain('已经保存的正文：林钟放下钥匙。');
       expect(material.screenplays[0].text).toContain('对白 林钟（画外音）：钟还在走。');
