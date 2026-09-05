@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import clsx from 'clsx';
 
@@ -223,83 +223,34 @@ export function ProjectConversationList({
               const projectRowSelected =
                 projectSelected && selectedConversationProjectId !== project.projectId;
               return (
-                <section
-                  aria-label={`项目：${project.name}`}
-                  className={adapterCss.group}
+                <ConversationGroup
                   key={project.projectId}
-                >
-                  <button
-                    aria-current={projectRowSelected ? 'page' : undefined}
-                    aria-label={`打开项目：${project.name}`}
-                    className={clsx(
-                      rowCss.projectRow,
-                      adapterCss.rowButton,
-                      projectRowSelected && rowCss.selected,
-                    )}
-                    onClick={() => {
-                      onOpenProject(project.projectId);
-                    }}
-                    type="button"
-                  >
-                    <span className={clsx(rowCss.slot, projectSelected && rowCss.folderActive)}>
-                      <IconFolderOpen16 size={16} />
-                    </span>
-                    <span className={rowCss.title}>{project.name}</span>
-                  </button>
-                  <div aria-label={`${project.name}的对话`} className={adapterCss.children}>
-                    {projectConversations.map((conversation) =>
-                      renderConversationRow(
-                        conversation,
-                        project.projectId,
-                        runningSessions,
-                        selectedSessionId,
-                        onOpenSession,
-                      ),
-                    )}
-                  </div>
-                </section>
+                  name={project.name}
+                  projectId={project.projectId}
+                  conversations={projectConversations}
+                  projectSelected={projectSelected}
+                  rowSelected={projectRowSelected}
+                  selectedSessionId={selectedSessionId}
+                  runningSessions={runningSessions}
+                  query={query}
+                  onOpenProject={onOpenProject}
+                  onOpenSession={onOpenSession}
+                />
               );
             })}
           {groupedContent.otherVisible && (
-            <section aria-label="其他" className={adapterCss.group}>
-              <button
-                aria-current={
-                  selectedProjectId === null && selectedConversationProjectId !== null
-                    ? 'page'
-                    : undefined
-                }
-                aria-label="打开分组：其他"
-                className={clsx(
-                  rowCss.projectRow,
-                  adapterCss.rowButton,
-                  selectedProjectId === null &&
-                    selectedConversationProjectId !== null &&
-                    rowCss.selected,
-                )}
-                onClick={() => {
-                  onOpenProject(null);
-                }}
-                type="button"
-              >
-                <span
-                  className={clsx(rowCss.slot, selectedProjectId === null && rowCss.folderActive)}
-                >
-                  <IconFolderOpen16 size={16} />
-                </span>
-                <span className={rowCss.title}>其他</span>
-              </button>
-              <div aria-label="其他对话" className={adapterCss.children}>
-                {groupedContent.ungrouped.map((conversation) =>
-                  renderConversationRow(
-                    conversation,
-                    null,
-                    runningSessions,
-                    selectedSessionId,
-                    onOpenSession,
-                  ),
-                )}
-              </div>
-            </section>
+            <ConversationGroup
+              name="其他"
+              projectId={null}
+              conversations={groupedContent.ungrouped}
+              projectSelected={selectedProjectId === null}
+              rowSelected={selectedProjectId === null && selectedConversationProjectId !== null}
+              selectedSessionId={selectedSessionId}
+              runningSessions={runningSessions}
+              query={query}
+              onOpenProject={onOpenProject}
+              onOpenSession={onOpenSession}
+            />
           )}
           {query.trim() !== '' &&
             groupedContent.groups.length === 0 &&
@@ -307,6 +258,144 @@ export function ProjectConversationList({
         </div>
       </ListViewport>
     </nav>
+  );
+}
+
+const CONVERSATION_PAGE_SIZE = 5;
+
+function ConversationGroup({
+  name,
+  projectId,
+  conversations,
+  projectSelected,
+  rowSelected,
+  selectedSessionId,
+  runningSessions,
+  query,
+  onOpenProject,
+  onOpenSession,
+}: {
+  name: string;
+  projectId: string | null;
+  conversations: readonly SidebarConversationNode[];
+  projectSelected: boolean;
+  rowSelected: boolean;
+  selectedSessionId: string | null;
+  runningSessions: Readonly<Record<string, boolean>>;
+  query: string;
+  onOpenProject: ProjectConversationListProps['onOpenProject'];
+  onOpenSession: ProjectConversationListProps['onOpenSession'];
+}) {
+  const listId = useId();
+  const sorted = useMemo(
+    () => [...conversations].sort((a, b) => b.updatedAt - a.updatedAt),
+    [conversations],
+  );
+  const selectedIndex = sorted.findIndex((item) => item.sessionId === selectedSessionId);
+  const initialCount = Math.max(
+    CONVERSATION_PAGE_SIZE,
+    Math.ceil((selectedIndex + 1) / CONVERSATION_PAGE_SIZE) * CONVERSATION_PAGE_SIZE,
+  );
+  const search = query.trim().toLocaleLowerCase();
+  const activeSession = selectedIndex >= 0 ? selectedSessionId : null;
+  const [view, setView] = useState({
+    selection: activeSession,
+    search,
+    expanded: selectedIndex >= 0,
+    count: initialCount,
+  });
+  // Reveal an externally selected/new conversation, but let the user collapse its group afterwards.
+  if (view.selection !== activeSession || view.search !== search) {
+    setView({
+      selection: activeSession,
+      search,
+      expanded: selectedIndex >= 0 || view.expanded,
+      count: view.search !== search ? CONVERSATION_PAGE_SIZE : Math.max(view.count, initialCount),
+    });
+  }
+  const expanded = search !== '' || view.expanded;
+  const visibleCount = Math.max(view.count, initialCount);
+  const remaining = Math.max(0, sorted.length - visibleCount);
+  const label = projectId === null ? '打开分组：其他' : `打开项目：${name}`;
+  return (
+    <section aria-label={projectId === null ? name : `项目：${name}`} className={adapterCss.group}>
+      <button
+        aria-current={rowSelected ? 'page' : undefined}
+        aria-label={label}
+        aria-expanded={expanded}
+        aria-controls={listId}
+        className={clsx(rowCss.projectRow, adapterCss.rowButton, rowSelected && rowCss.selected)}
+        onClick={() => {
+          if (search) {
+            onOpenProject(projectId);
+            return;
+          }
+          setView((current) => ({ ...current, expanded: !projectSelected || !expanded }));
+          if (!projectSelected || !expanded) onOpenProject(projectId);
+        }}
+        type="button"
+      >
+        <span className={clsx(rowCss.slot, projectSelected && rowCss.folderActive)}>
+          <IconFolderOpen16 size={16} />
+        </span>
+        <span className={rowCss.title}>{name}</span>
+        <span className={adapterCss.count}>{sorted.length}</span>
+        <svg
+          className={adapterCss.chevron}
+          data-expanded={expanded}
+          viewBox="0 0 16 16"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d="m6 4 4 4-4 4"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </button>
+      {expanded && (
+        <div
+          id={listId}
+          aria-label={projectId === null ? '其他对话' : `${name}的对话`}
+          className={adapterCss.children}
+        >
+          {sorted
+            .slice(0, view.count)
+            .map((conversation) =>
+              renderConversationRow(
+                conversation,
+                projectId,
+                runningSessions,
+                selectedSessionId,
+                onOpenSession,
+              ),
+            )}
+          {sorted.length === 0 && <ListStatus>暂无会话</ListStatus>}
+          {remaining > 0 && (
+            <button
+              className={adapterCss.loadMore}
+              type="button"
+              aria-label={`显示${name}的更多会话，还剩 ${remaining} 条`}
+              onClick={() =>
+                setView((current) => ({
+                  ...current,
+                  count: visibleCount + CONVERSATION_PAGE_SIZE,
+                }))
+              }
+            >
+              <span className={adapterCss.ellipsis} aria-hidden="true">
+                …
+              </span>
+              <span>更多会话</span>
+              <span className={adapterCss.remaining}>{remaining}</span>
+            </button>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 

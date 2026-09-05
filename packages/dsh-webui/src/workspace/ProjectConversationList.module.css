@@ -98,3 +98,52 @@
   outline: none;
   box-shadow: var(--nos-shadow-focus);
 }
+
+.count {
+  margin-left: auto;
+  color: var(--nos-sys-color-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.chevron {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  color: var(--nos-sys-color-text-muted);
+}
+.chevron[data-expanded='true'] {
+  transform: rotate(90deg);
+}
+.loadMore {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--nos-sys-color-text-muted);
+  font: var(--nos-font-ui-caption);
+  text-align: left;
+  cursor: pointer;
+}
+.loadMore:hover {
+  background: var(--nos-sys-color-surface-hover);
+  color: var(--nos-sys-color-text-primary);
+}
+.loadMore:focus-visible {
+  outline: none;
+  box-shadow: var(--nos-shadow-focus);
+}
+.ellipsis {
+  font-size: 18px;
+  line-height: 1;
+  padding-bottom: 6px;
+}
+.remaining {
+  margin-left: auto;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
