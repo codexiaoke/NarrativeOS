@@ -27,6 +27,52 @@ describe('scene Shot model output', () => {
     ]);
   });
 
+  it('reports missing action coverage and an unrelated coverage claim before candidate adoption', () => {
+    const references = createReferences();
+    const missingAction = createOutput();
+    missingAction.shots[0]!.scriptElementIndices = [1];
+    expect(() => compileSceneShotModelOutput(missingAction, references)).toThrow(
+      'coverageUnit index 0 leaves screenplay element indices [0] unprotected',
+    );
+
+    const actionId = randomUUID();
+    const beatId = randomUUID();
+    references.scriptElements.push({ elementId: actionId, kind: 'action', scriptBeatId: beatId });
+    references.coverageUnits.push({
+      coverageUnitId: randomUUID(),
+      required: true,
+      scriptBeatIds: [beatId],
+      actionBlockIds: [actionId],
+      dialogueLineIds: [],
+    });
+    const unrelatedClaim = createTwoShotOutput();
+    unrelatedClaim.shots[1]!.coverageUnitIndices = [1];
+    expect(() => compileSceneShotModelOutput(unrelatedClaim, references)).toThrow(
+      'Shot index 1 claims coverageUnit index 1 without any of its screenplay evidence',
+    );
+    unrelatedClaim.shots[1]!.scriptElementIndices = [2];
+    expect(compileSceneShotModelOutput(unrelatedClaim, references).shots).toHaveLength(2);
+  });
+
+  it('reports the exact revised shot and dialogue index before the draft schema hides the anchor error', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(createTwoShotOutput(), references);
+    makeCurrent(references, initial.shots);
+    expect(() =>
+      compileSceneShotModelOutput(
+        {
+          ...createOutput(),
+          proposalKind: 'revision',
+          shots: [],
+          sceneStartStates: [],
+          sceneEndStates: [],
+          shotChanges: [{ shotIndex: 0, scriptElementIndices: [0] }],
+        },
+        references,
+      ),
+    ).toThrow('Shot index 0 speaks dialogue element indices [1] without anchoring them');
+  });
+
   it('rejects a duplicated line and permits an explicitly timed adjacent audio continuation', () => {
     const output = createTwoShotOutput();
     output.shots[1]!.sound.dialogueElementIndices = [1];

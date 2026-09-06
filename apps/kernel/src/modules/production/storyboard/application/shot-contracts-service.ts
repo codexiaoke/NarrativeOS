@@ -52,6 +52,7 @@ import {
   type ShotPersistenceIds,
 } from '../infrastructure/sqlite-shot-contracts-repository';
 import type { DirectingPlansReader } from './ports';
+import { assertShotScreenplayCoverage } from '../domain/shot-screenplay-coverage';
 
 export interface SceneShotAgentContextSource {
   readonly currentShotWorkspace: ShotWorkspace;
@@ -997,28 +998,16 @@ export class ShotContractsService {
   }
 
   #assertCoverageElements(plans: readonly ShotPlanVersion[], upstream: ResolvedShotUpstream): void {
-    // Coverage belongs to the sequence, not every individual angle.
-    for (const unit of upstream.scene.coveragePlan?.coverageUnits.filter((unit) => unit.required) ??
-      []) {
-      const protectors = plans.filter((plan) =>
-        plan.anchors.coverageUnitIds.includes(unit.coverageUnitId),
-      );
-      assertSubset(
-        unit.coveredScriptBeatIds,
-        protectors.flatMap((plan) => plan.anchors.scriptBeatIds),
-        'Shot Sequence leaves required coverage Beats unprotected.',
-      );
-      assertSubset(
-        unit.coveredActionBlockIds,
-        protectors.flatMap((plan) => plan.anchors.scriptActionBlockIds),
-        'Shot Sequence leaves required coverage Actions unprotected.',
-      );
-      assertSubset(
-        unit.coveredDialogueLineIds,
-        protectors.flatMap((plan) => plan.anchors.scriptDialogueLineIds),
-        'Shot Sequence leaves required coverage Dialogue unprotected.',
-      );
-    }
+    assertShotScreenplayCoverage(
+      plans,
+      upstream.scene.coveragePlan?.coverageUnits.map((unit) => ({
+        coverageUnitId: unit.coverageUnitId,
+        required: unit.required,
+        scriptBeatIds: unit.coveredScriptBeatIds,
+        actionBlockIds: unit.coveredActionBlockIds,
+        dialogueLineIds: unit.coveredDialogueLineIds,
+      })) ?? [],
+    );
   }
 
   #plansForDraft(

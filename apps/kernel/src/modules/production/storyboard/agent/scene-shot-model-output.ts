@@ -11,6 +11,10 @@ import {
 import { z } from 'zod';
 
 import { draftFromPlan, ProductionShotError } from '../domain/shot-contracts';
+import {
+  assertShotScreenplayCoverage,
+  type ShotCoverageReference,
+} from '../domain/shot-screenplay-coverage';
 
 const text = (maximum: number) => z.string().trim().min(1).max(maximum);
 const index = z
@@ -113,7 +117,9 @@ const sceneBoundaryStatesSchema = z
 
 const shotRevisionSchema = z
   .object({
-    shotIndex: index,
+    shotIndex: index.describe(
+      '精确使用 currentShots[].index。它从 0 开始，与 productionCode/shotNumber 对照；例如 SH006（第 6 镜）的 index 是 5。',
+    ),
     targetDurationFrames: z.number().int().min(1).max(1_000_000).optional(),
     coverageUnitIndices: uniqueIndices(100).min(1).optional(),
     scriptElementIndices: uniqueIndices(500).min(1).optional(),
@@ -264,13 +270,7 @@ export const sceneShotModelOutputSchema = z
 
 export type SceneShotModelOutput = z.infer<typeof sceneShotModelOutputSchema>;
 
-export interface SceneShotCoverageReference {
-  readonly actionBlockIds: readonly string[];
-  readonly coverageUnitId: string;
-  readonly dialogueLineIds: readonly string[];
-  readonly required: boolean;
-  readonly scriptBeatIds: readonly string[];
-}
+export type SceneShotCoverageReference = ShotCoverageReference;
 
 export interface SceneShotSubjectReference {
   readonly lookBindingVersionId: string | null;
@@ -319,6 +319,8 @@ export function compileSceneShotModelOutput(
   const shots = output.shots.map((shot, shotIndex) =>
     compileShot(shot, references, at(continuityByShot, shotIndex, '镜头连续性')),
   );
+  assertAudibleDialogueOrder(shots, references);
+  assertShotScreenplayCoverage(shots, references.coverageUnits, references.scriptElements);
   const proposal = sceneShotAgentProposalSchema.parse({
     openQuestions: output.openQuestions,
     sequence: shots.map((shot) => ({
@@ -332,7 +334,6 @@ export function compileSceneShotModelOutput(
   });
   assertRequestedTotalDuration(proposal.sequence, references.requestedTotalDurationFrames);
   assertRequestedContinuity(proposal.shots, references.requiredContinuityDimensions);
-  assertAudibleDialogueOrder(proposal.shots, references);
   assertContinuityChainReady(proposal.shots);
   return proposal;
 }
@@ -535,6 +536,26 @@ function compileRevision(
         change?.scriptElementIndices === undefined
           ? null
           : compileScriptElements(change.scriptElementIndices, references);
+      const anchors = {
+        ...current.plan.anchors,
+        ...(selected ?? {}),
+        ...(change?.coverageUnitIndices === undefined
+          ? {}
+          : {
+              coverageUnitIds: change.coverageUnitIndices.map(
+                (index) => at(references.coverageUnits, index, '覆盖单元').coverageUnitId,
+              ),
+            }),
+      };
+      const sound = {
+        ...current.plan.sound,
+        ...(change?.dialogueElementIndices === undefined
+          ? {}
+          : {
+              dialogueLineIds: compileDialogueElements(change.dialogueElementIndices, references),
+            }),
+      };
+      assertShotSoundAnchors({ anchors, sound }, shotIndex, references);
       return draftFromPlan(current.plan, {
         baseSequenceVersionId: references.baseShotSequenceVersionId,
         continuityIntents: [...at(continuityByShot, shotIndex, '镜头连续性').values()],
@@ -542,25 +563,8 @@ function compileRevision(
         ...(change?.performanceActions === undefined
           ? {}
           : { performanceActions: change.performanceActions }),
-        anchors: {
-          ...current.plan.anchors,
-          ...(selected ?? {}),
-          ...(change?.coverageUnitIndices === undefined
-            ? {}
-            : {
-                coverageUnitIds: change.coverageUnitIndices.map(
-                  (index) => at(references.coverageUnits, index, '覆盖单元').coverageUnitId,
-                ),
-              }),
-        },
-        sound: {
-          ...current.plan.sound,
-          ...(change?.dialogueElementIndices === undefined
-            ? {}
-            : {
-                dialogueLineIds: compileDialogueElements(change.dialogueElementIndices, references),
-              }),
-        },
+        anchors,
+        sound,
         timing: {
           ...current.plan.timing,
           maximumDurationFrames: Math.max(
@@ -594,6 +598,7 @@ function compileRevision(
   );
   assertRequestedContinuity(finalShots, references.requiredContinuityDimensions);
   assertAudibleDialogueOrder(finalShots, references);
+  assertShotScreenplayCoverage(finalShots, references.coverageUnits, references.scriptElements);
   assertContinuityChainReady(finalShots);
   return proposal;
 }
@@ -799,6 +804,26 @@ function compileDialogueElements(
   });
 }
 
+function assertShotSoundAnchors(
+  shot: Pick<ShotPlanDraft, 'sound' | 'anchors'>,
+  shotIndex: number,
+  references: SceneShotReferenceContext,
+): void {
+  if (shot.sound.silenceRequired && shot.sound.dialogueLineIds.length > 0)
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      `Shot index ${shotIndex} requires silence but also assigns spoken dialogue.`,
+    );
+  const missing = shot.sound.dialogueLineIds.filter(
+    (id) => !shot.anchors.scriptDialogueLineIds.includes(id),
+  );
+  if (missing.length > 0)
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      `Shot index ${shotIndex} speaks dialogue element indices [${missing.map((id) => references.scriptElements.findIndex((element) => element.elementId === id)).join(', ')}] without anchoring them. Include each spoken line in scriptElementIndices as well as dialogueElementIndices.`,
+    );
+}
+
 function assertAudibleDialogueOrder(
   shots: readonly Pick<ShotPlanDraft, 'sound' | 'anchors'>[],
   references: SceneShotReferenceContext,
@@ -809,17 +834,8 @@ function assertAudibleDialogueOrder(
   const spoken = new Map<string, number>();
   let latestPosition = -1;
   for (const [shotIndex, shot] of shots.entries()) {
-    if (shot.sound.silenceRequired && shot.sound.dialogueLineIds.length > 0)
-      throw new ProductionShotError(
-        'VALIDATION_ERROR',
-        `Shot ${shotIndex} requires silence but also assigns spoken dialogue.`,
-      );
+    assertShotSoundAnchors(shot, shotIndex, references);
     for (const id of shot.sound.dialogueLineIds) {
-      if (!shot.anchors.scriptDialogueLineIds.includes(id))
-        throw new ProductionShotError(
-          'VALIDATION_ERROR',
-          `Shot ${shotIndex} dialogue must also be anchored to its formal screenplay element.`,
-        );
       const position = positions.get(id);
       if (position === undefined)
         throw new ProductionShotError(

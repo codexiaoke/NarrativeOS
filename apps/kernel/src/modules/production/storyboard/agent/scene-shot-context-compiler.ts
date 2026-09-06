@@ -212,6 +212,8 @@ export function compileSceneShotContext(input: {
             return {
               durationFrames: item.targetDurationFrames,
               index: position,
+              productionCode: item.productionCode,
+              shotNumber: position + 1,
               purpose: plan === undefined ? '现有镜头' : limit(plan.purpose, 800),
               performanceActions: plan?.performanceActions ?? [],
               coverageUnitIndices:
@@ -398,7 +400,7 @@ export function compileSceneShotContext(input: {
 
 切点示例：3 镜只有 afterShotIndex=0 和 1 两个切点。若第二镜内部把道具从手里放到柜上，则切点 0 两侧都是“手持道具”，切点 1 两侧都是“道具在柜上”，两切点均 maintain；第二镜由这两个切点得到不同的进入／离开状态。不要把镜头内发生的动作误写成下一切点两侧凭空换状态。每个切点必须显式给全声明的维度；漏写不代表稳定，系统不会代填。越界 index、遗漏切点、缺少状态必须修正，系统不会替你选择覆盖单元或摄影景别。
 
-正文与声音：scene.scriptElements 是动作、表演和对白按原文排序的统一编号表。每镜 scriptElementIndices 精确选择本镜呈现的正文，coverageUnitIndices 只说明它为哪些叙事目标服务，不代表每镜都重演整个覆盖单元。sound.dialogueElementIndices 只填写本镜实际发声的 dialogue 正文 index；无声反应填 []。不要重复原文台词或颠倒发声顺序。相邻 J/L-cut 如需延续同一句，须明确 preLapFrames/postLapFrames；它是同一段对白延续。修改现有镜头时，shotChanges 可只修改 coverageUnitIndices、scriptElementIndices、dialogueElementIndices、performanceActions、purpose 或 targetDurationFrames；未指定字段保留。
+正文与声音：scene.scriptElements 是动作、表演和对白按原文排序的统一编号表。每镜 scriptElementIndices 精确选择本镜呈现的正文，coverageUnitIndices 只说明它为哪些叙事目标服务，不代表每镜都重演整个覆盖单元。sound.dialogueElementIndices 只填写本镜实际发声的 dialogue 正文 index；这些发声正文也必须在同一镜的 scriptElementIndices 中。无声反应填 []。不要重复原文台词或颠倒发声顺序。相邻 J/L-cut 如需延续同一句，须明确 preLapFrames/postLapFrames；它是同一段对白延续。修改现有镜头时，shotChanges 可只修改 coverageUnitIndices、scriptElementIndices、dialogueElementIndices、performanceActions、purpose 或 targetDurationFrames；未指定字段保留。先用 currentShots 的 productionCode/shotNumber 定位用户说的镜头，再填写它实际的 index，禁止把第6镜填成 index 6（应为5）。改变正文选择时须同时核对 coverageUnitIndices，不能保留与正文无关的旧覆盖单元。
 
 输出模式：${
     hasCurrentShots
