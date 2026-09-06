@@ -19,6 +19,7 @@ import {
   MAIN_AGENT_SYSTEM_PROMPT,
   NARRATIVE_SKILL_NAMES,
   NARRATIVE_SKILL_TOOL_GROUPS,
+  narrativeCallableToolName,
   requestsProjectCreation,
   requestsFormalWrite,
   requestsFormalWriteForTurn,
@@ -971,6 +972,68 @@ test('reports an incomplete turn when the child stops without a real save', asyn
         callId: 'storyline-revise',
         failed: false,
         type: 'tool.completed',
+      }),
+    );
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test('recognizes a successful production task started through a truncated hashed tool name', async () => {
+  const toolName = narrativeCallableToolName('storyboard.autonomously_remake_scene');
+  expect(toolName).toBe('mcp__narrativeos__storyboard_autonomously_remake_sc_76434df9eb8b');
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-production-completion-'));
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'cordis.yml',
+    structuredRuntimeSource(`
+      notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'production', name: '${toolName}', arguments: '{}' } } });
+      notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'production' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"status":"running","currentStage":"directing"}' }] }] } } } });
+      notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '文字制作任务已启动，正在设计导演方案。' }] } } } });
+      notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
+      notify('session.status', { sessionId, status: 'idle' });
+    `),
+  );
+  const runtime = new DshRuntimeAdapter({
+    taskPlanner: {
+      async plan({ text }) {
+        return {
+          objective: text,
+          mode: 'edit',
+          deliverable: 'production',
+          writeDomains: ['production'],
+          authorizationQuote: text,
+          continuesPrevious: false,
+          constraints: [],
+        };
+      },
+    },
+    credentialResolver: { resolve: async () => 'test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: toolBindingProvider(),
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('production-completion', PROJECT_ID);
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+    const accepted = await runtime.sendMessage(sessionId, '请自动完成第1集第6场的文字分镜');
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({ type: 'run.completed', runId: accepted.runId }),
+      ),
+    );
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'run.failed' }));
+    expect(events.filter((event) => event.type === 'tool.started')).toHaveLength(1);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'message.completed',
+        text: '文字制作任务已启动，正在设计导演方案。',
       }),
     );
   } finally {

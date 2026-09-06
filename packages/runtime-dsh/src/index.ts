@@ -1927,6 +1927,7 @@ function toolNameMatches(actual: string, expected: string): boolean {
   const namespaced = `mcp__narrativeos__${expected}`;
   const transportName = `mcp__narrativeos__${expected.replaceAll('.', '_')}`;
   return (
+    actual === narrativeCallableToolName(expected) ||
     actual === expected ||
     actual === namespaced ||
     actual.startsWith(`${namespaced}_`) ||
