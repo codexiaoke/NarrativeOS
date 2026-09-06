@@ -29,7 +29,9 @@ const metadata = {
     .int()
     .min(1)
     .nullable()
-    .describe('get_context 返回的当前制作设计版本号；尚无文档填 null，避免覆盖并发修改。'),
+    .describe(
+      '最近一次 get_context 或保存结果 document.current.versionNumber；每次保存后版本会增加，下一次保存使用新版本。只有尚无文档时填 null。冲突时先重新读取上下文再修正参数重试。',
+    ),
   instruction: z.string().trim().min(1).max(1_000).describe('本次修改的简明说明。'),
 };
 export const productionLocationArgumentsSchema = productionLocationFieldsSchema.extend(metadata);
@@ -78,7 +80,12 @@ export class ProjectProductionDesignToolService {
       ),
     );
     if (!response.ok) throw new ProjectAgentToolError(response.error.code, response.error.message);
-    return { ...response.result, message: '制作设计已保存为正式文字版本；没有生成参考图或视频。' };
+    return {
+      ...response.result,
+      nextExpectedVersionNumber: response.result.document.current.versionNumber,
+      message:
+        '制作设计已保存为正式文字版本；下一次修改使用 nextExpectedVersionNumber。没有生成参考图或视频。',
+    };
   }
 
   public async restore(input: z.infer<typeof productionDesignRestoreArgumentsSchema>) {

@@ -3505,6 +3505,8 @@ function toToolFailure(error: unknown): {
       retryable:
         error.code === 'VALIDATION_ERROR' ||
         error.code === 'VALIDATION_FAILED' ||
+        error.code === 'CONFLICT' ||
+        error.code === 'VERSION_CONFLICT' ||
         error.code.endsWith('CONTEXT_REQUIRED'),
     };
   }

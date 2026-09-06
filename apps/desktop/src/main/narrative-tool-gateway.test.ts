@@ -758,6 +758,7 @@ describe('NarrativeToolGateway', () => {
       };
       const propSaved = await call('production_design.save_prop', propInput);
       expect(propSaved.document.current.versionNumber).toBe(1);
+      expect(propSaved.nextExpectedVersionNumber).toBe(1);
       expect(await call('production_design.save_prop', propInput)).toMatchObject({
         replayed: true,
       });
@@ -778,18 +779,29 @@ describe('NarrativeToolGateway', () => {
         },
       });
       expect(staleProp.isError).toBe(true);
+      expect(JSON.parse(toolText(staleProp))).toMatchObject({ code: 'CONFLICT', retryable: true });
+      const latestDesign = await call('production_design.get_context');
+      expect(latestDesign.document.current.versionNumber).toBe(2);
+      const recovered = await call('production_design.save_prop', {
+        ...propInput,
+        changeKey: 'stale-film',
+        expectedVersionNumber: latestDesign.document.current.versionNumber,
+        defaultCondition: '全新',
+      });
+      expect(recovered.document.current.versionNumber).toBe(3);
+      expect(recovered.document.current.content.props[0].defaultCondition).toBe('全新');
       const restored = await call('production_design.restore_version', {
         changeKey: 'restore-film',
-        expectedVersionNumber: 2,
+        expectedVersionNumber: 3,
         sourceVersionNumber: 1,
         instruction: '恢复底片原设计',
       });
       expect(restored.document.current).toMatchObject({
-        versionNumber: 3,
+        versionNumber: 4,
         content: propSaved.document.current.content,
       });
       const designContext = await call('production_design.get_context');
-      expect(designContext.versions).toHaveLength(3);
+      expect(designContext.versions).toHaveLength(4);
       expect(designContext.document.current.versionId).toBe(restored.document.current.versionId);
     } finally {
       await Promise.all(clients.map((client) => client.close()));
