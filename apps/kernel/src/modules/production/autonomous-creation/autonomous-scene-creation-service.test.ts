@@ -45,6 +45,7 @@ describe('AutonomousSceneCreationService', () => {
     const shots = new FakeStageAgent(fixture.projectId);
     const panels = new FakeStageAgent(fixture.projectId);
     const releases = new FakeReleaseWorkflow(() => panels.adoptCount > 0);
+    releases.hasStaleReference = true;
     const service = createService(fixture, { directing, panels, shots }, releases);
     const sceneId = randomUUID();
     const started = await service.start({
@@ -384,6 +385,7 @@ class FakeStageAgent {
 
 class FakeReleaseWorkflow {
   public animaticCount = 0;
+  public hasStaleReference = false;
   public evaluateCount = 0;
   public publishCount = 0;
 
@@ -397,6 +399,10 @@ class FakeReleaseWorkflow {
   #sceneId: string = randomUUID();
 
   public constructor(private readonly isFormal: () => boolean) {}
+
+  public hasCurrentFormalStoryboard(): Promise<boolean> {
+    return Promise.resolve(this.isFormal());
+  }
 
   public getWorkspace(input: { readonly scriptSceneId: string }): Promise<unknown> {
     this.#sceneId = input.scriptSceneId;
@@ -417,8 +423,15 @@ class FakeReleaseWorkflow {
       issues,
       projectId: randomUUID(),
       releases: [],
-      scriptSceneRef: formal ? { scriptSceneId: this.#sceneId, version: 1 } : null,
-      state: !formal ? 'empty' : this.#releaseId === null ? 'blocked' : 'released',
+      scriptSceneRef:
+        formal || this.hasStaleReference ? { scriptSceneId: this.#sceneId, version: 1 } : null,
+      state: !formal
+        ? this.hasStaleReference
+          ? 'stale'
+          : 'empty'
+        : this.#releaseId === null
+          ? 'blocked'
+          : 'released',
     });
   }
 
@@ -486,7 +499,7 @@ function createService(
     projectScopes: fixture.projects,
     releases: releases as unknown as Pick<
       StoryboardReleaseService,
-      'createAnimatic' | 'evaluate' | 'getWorkspace' | 'publish'
+      'createAnimatic' | 'evaluate' | 'getWorkspace' | 'hasCurrentFormalStoryboard' | 'publish'
     >,
     shots: agents.shots as unknown as Pick<
       SceneShotAgentService,

@@ -302,6 +302,20 @@ export class StoryboardReleaseService {
     }) as Promise<StoryboardRelease>;
   }
 
+  public async hasCurrentFormalStoryboard(
+    projectId: string,
+    scriptSceneId: string,
+  ): Promise<boolean> {
+    try {
+      await this.#resolveFormal(projectId, scriptSceneId);
+      return true;
+    } catch (error) {
+      if (error instanceof ProductionStoryboardError && error.code === 'DEPENDENCY_ERROR')
+        return false;
+      throw error;
+    }
+  }
+
   public async getWorkspace(
     input: ProductionGetStoryboardReleaseWorkspaceRequest['payload'],
   ): Promise<StoryboardReleaseWorkspace> {
@@ -346,6 +360,8 @@ export class StoryboardReleaseService {
       const timing = panels.currentTimingPlan;
       const issues: string[] = [];
       if (timing === null) issues.push('请先提交正式 Storyboard Panel/Timing。');
+      if (panels.state === 'stale' || panels.state === 'blocked')
+        issues.push('正式分镜尚未与当前镜头和创作来源同步，请先更新受影响分镜与时间规划。');
       if (panels.currentDraft !== null) issues.push('存在开放分镜草稿，发布前必须显式提交。');
       if (timing !== null && currentReport?.timingPlanVersionId !== timing.timingPlanVersionId) {
         issues.push('连续性报告缺失或已过期。');
@@ -357,7 +373,10 @@ export class StoryboardReleaseService {
         issues.push(`连续性报告当前为 ${currentReport.overallResult}，不能发布。`);
       }
       const releaseFresh =
+        panels.state === 'ready' &&
+        panels.currentDraft === null &&
         currentRelease !== null &&
+        currentRelease.lifecycle === 'released' &&
         timing !== null &&
         currentRelease.timingPlanVersionId === timing.timingPlanVersionId &&
         currentRelease.continuityReportVersionId === currentReport?.continuityReportVersionId &&

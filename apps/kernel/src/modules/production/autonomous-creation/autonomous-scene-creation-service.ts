@@ -53,7 +53,7 @@ export class AutonomousSceneCreationService {
       readonly projectScopes: ProjectScopeResolver;
       readonly releases: Pick<
         StoryboardReleaseService,
-        'createAnimatic' | 'evaluate' | 'getWorkspace' | 'publish'
+        'createAnimatic' | 'evaluate' | 'getWorkspace' | 'hasCurrentFormalStoryboard' | 'publish'
       >;
       readonly shots: Pick<
         SceneShotAgentService,
@@ -491,12 +491,10 @@ export class AutonomousSceneCreationService {
   }
 
   async #hasFormalStoryboard(execution: AutonomousSceneCreationExecution): Promise<boolean> {
-    const workspace = await this.options.releases.getWorkspace({
-      projectId: execution.run.projectId,
-      scriptSceneId: execution.run.scriptSceneId,
-      storyboardReleaseId: null,
-    });
-    return workspace.scriptSceneRef !== null;
+    return this.options.releases.hasCurrentFormalStoryboard(
+      execution.run.projectId,
+      execution.run.scriptSceneId,
+    );
   }
 
   async #finalizeStoryboardRelease(execution: AutonomousSceneCreationExecution): Promise<void> {

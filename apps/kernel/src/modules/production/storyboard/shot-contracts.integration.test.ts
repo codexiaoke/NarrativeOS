@@ -1888,6 +1888,38 @@ describe('Production Storyboard Continuity, Animatic and Release', () => {
     expect(
       workspace.animaticTimelineVersions.map((item) => item.animaticTimelineVersionId),
     ).toContain(animatic.animaticTimelineVersionId);
+    expect(
+      await releaseService.hasCurrentFormalStoryboard(fixture.projectId, fixture.ids.scene),
+    ).toBe(true);
+    await shots.createSequence({
+      draft: {
+        expectedCurrentVersionId: sequence.shotSequenceVersionId,
+        items: sequence.items.map((item) => ({
+          existingSequenceItemId: item.sequenceItemId,
+          shotPlanVersionId: item.shotPlanVersionId,
+          targetDurationFrames: 73,
+          transitionIn: item.transitionIn,
+          transitionOut: item.transitionOut,
+        })),
+        scriptSceneRef: sequence.scriptSceneRef,
+        shotSequenceId: sequence.shotSequenceId,
+      },
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '调整镜头节奏，使旧分镜和发布物过期。',
+    });
+    expect(
+      await releaseService.hasCurrentFormalStoryboard(fixture.projectId, fixture.ids.scene),
+    ).toBe(false);
+    const staleWorkspace = await releaseService.getWorkspace({
+      projectId: fixture.projectId,
+      scriptSceneId: fixture.ids.scene,
+      storyboardReleaseId: null,
+    });
+    expect(staleWorkspace.state).toBe('stale');
+    expect(staleWorkspace.issues).toContain(
+      '正式分镜尚未与当前镜头和创作来源同步，请先更新受影响分镜与时间规划。',
+    );
     const revoked = await releaseService.revoke({
       idempotencyKey: randomUUID(),
       projectId: fixture.projectId,
