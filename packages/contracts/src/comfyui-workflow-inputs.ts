@@ -2,6 +2,7 @@ import type { WorkflowManifest } from './workflow-catalog';
 
 const parameterBySlot = {
   duration_frames: 'durationFrames',
+  frame_rate: 'frameRate',
   height: 'height',
   seed: 'seed',
   width: 'width',
@@ -28,9 +29,11 @@ const inputLabels: Readonly<Record<string, string>> = {
   end_frame: '结束帧',
   layout: '布局图',
   location_reference: '场景参考图',
+  object_reference: '道具参考图',
   pose: '姿势图',
   start_frame: '起始帧',
   duration_frames: '时长帧数',
+  frame_rate: '帧率',
   height: '高度',
   width: '宽度',
   seed: '随机种子',

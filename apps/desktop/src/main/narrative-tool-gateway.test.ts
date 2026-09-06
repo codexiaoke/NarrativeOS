@@ -3172,6 +3172,14 @@ describe('NarrativeToolGateway', () => {
             shotNumber: 2,
             textSpecification: videos[1]!.textSpecification,
             durationFrames: videos[1]!.durationFrames,
+            inputPlan: {
+              compilerVersion: 'nos.production-input-plan:v1',
+              status: 'incomplete',
+              mediaGenerated: false,
+              issues: expect.arrayContaining([
+                { code: 'WORKFLOW_UNSELECTED', slotId: null, message: expect.any(String) },
+              ]),
+            },
           },
         ],
       });

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  compileProductionInputPlan,
   createProductionStartAutonomousSceneCreationRequest,
   createProductionGetAutonomousSceneCreationRequest,
   createProductionCancelAutonomousSceneCreationRequest,
@@ -561,6 +562,10 @@ export class ProjectDirectingToolService {
         frameRate: unit.frameRate,
         intent: unit.intent,
         textSpecification: unit.textSpecification ?? null,
+        inputPlan: compileProductionInputPlan({
+          unit,
+          sourceCurrent: workspace.state === 'ready',
+        }),
       })),
       evidence: '正式保存的文字规格；时长为计划，缺少素材不代表已生成。',
     };

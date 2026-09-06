@@ -218,6 +218,7 @@ export * from './workflow-catalog';
 
 export * from './character-revision';
 export * from './comfyui-workflow-inputs';
+export * from './production-input-plan';
 
 export * from './project-creative-brief';
 export {
