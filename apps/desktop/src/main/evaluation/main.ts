@@ -35,6 +35,7 @@ import { evaluateEditorialControls } from './editorial-controls';
 import { evaluateFactualFocus, expectedConstraintConflictsDetected } from './factual-focus';
 import { withFactReasoning } from './fact-reasoning-runtime';
 import { EvaluationProviderAvailability } from './provider-availability';
+import { savedEpisodeQualityAccepted } from './saved-quality';
 import {
   realisticStoryContent,
   realisticCharacterContent,
@@ -573,15 +574,10 @@ async function run() {
             quality.estimatedDurationSeconds >= 510 &&
             quality.estimatedDurationSeconds <= 690;
           checks.continuityPassed = quality?.status === 'ready';
-          const qualityResult = caseEvents.findLast(
-            (event) =>
-              event.type === 'tool.completed' &&
-              !event.failed &&
-              event.output?.includes('"episodeAccepted"'),
+          checks.savedQualityAccepted = savedEpisodeQualityAccepted(
+            caseEvents,
+            after.screenplays.find((script) => script.current.content.episodeNumber === 1)?.current,
           );
-          checks.savedQualityAccepted =
-            qualityResult?.type === 'tool.completed' &&
-            JSON.parse(qualityResult.output ?? '{}').episodeAccepted === true;
           if (checks.scriptSaved && !providerAvailability.failure) {
             console.log('[editorial] reading the saved screenplay in an independent context');
             try {
