@@ -7,8 +7,18 @@ export function isAiCreditExhaustedRuntimeError(error: unknown): boolean {
   );
 }
 
+export function isAiModelNotActivatedRuntimeError(error: unknown): boolean {
+  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  return /\bAI_MODEL_NOT_ACTIVATED\b|\b(?:product|model) is not activated\b|当前模型尚未开通/iu.test(
+    raw,
+  );
+}
+
 export function presentRuntimeError(error: unknown): string {
   const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  if (isAiModelNotActivatedRuntimeError(raw)) {
+    return '当前模型尚未开通，请在模型服务控制台开通该模型，或切换已开通的模型。';
+  }
   if (/credential_not_configured|no api key|missing.credential/iu.test(raw)) {
     return '请先配置当前模型服务的 API Key。';
   }

@@ -52,8 +52,15 @@ import {
   type DshNotification,
 } from './json-rpc-client.ts';
 import { presentCreatorText } from './creator-text-presentation.ts';
-import { isAiCreditExhaustedRuntimeError, presentRuntimeError } from './presentable-error.ts';
-export { isAiCreditExhaustedRuntimeError } from './presentable-error.ts';
+import {
+  isAiCreditExhaustedRuntimeError,
+  isAiModelNotActivatedRuntimeError,
+  presentRuntimeError,
+} from './presentable-error.ts';
+export {
+  isAiCreditExhaustedRuntimeError,
+  isAiModelNotActivatedRuntimeError,
+} from './presentable-error.ts';
 import { DshSessionCatalogReader } from './session-catalog.ts';
 import { DshSessionModelSelectionStore } from './session-model-selection-store.ts';
 import { NARRATIVE_TOOL_DISCOVERY_PROMPT } from './tool-names.ts';
@@ -629,7 +636,10 @@ export class DshRuntimeAdapter {
           },
         }),
       );
-      if (!response.ok && response.error.code === 'AI_CREDIT_EXHAUSTED')
+      if (
+        !response.ok &&
+        ['AI_CREDIT_EXHAUSTED', 'AI_MODEL_NOT_ACTIVATED'].includes(response.error.code)
+      )
         throw new Error(presentRuntimeError(response.error.code));
       if (!response.ok || response.result.stopReason !== 'completed')
         throw new Error('无法确定当前任务，请重新发送本次要求。');
@@ -1836,10 +1846,9 @@ function agentRuntimeError(requestId: string, code: string): AgentRuntimeExecute
   return agentRuntimeExecuteResponseSchema.parse({
     error: {
       code,
-      message:
-        code === 'AI_CREDIT_EXHAUSTED'
-          ? presentRuntimeError(code)
-          : '结构化创作子 Agent 未能完成本次任务。',
+      message: ['AI_CREDIT_EXHAUSTED', 'AI_MODEL_NOT_ACTIVATED'].includes(code)
+        ? presentRuntimeError(code)
+        : '结构化创作子 Agent 未能完成本次任务。',
     },
     ok: false,
     operation: AGENT_RUNTIME_EXECUTE_OPERATION,
@@ -1848,7 +1857,9 @@ function agentRuntimeError(requestId: string, code: string): AgentRuntimeExecute
 }
 
 function agentRuntimeErrorCode(error: unknown): string {
-  return isAiCreditExhaustedRuntimeError(error) ? 'AI_CREDIT_EXHAUSTED' : 'AGENT_RUNTIME_FAILED';
+  if (isAiCreditExhaustedRuntimeError(error)) return 'AI_CREDIT_EXHAUSTED';
+  if (isAiModelNotActivatedRuntimeError(error)) return 'AI_MODEL_NOT_ACTIVATED';
+  return 'AGENT_RUNTIME_FAILED';
 }
 
 function sanitizeAgentRuntimeDiagnostic(message: string): string {

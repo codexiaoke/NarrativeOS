@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { isAiCreditExhaustedRuntimeError, presentRuntimeError } from '../src/presentable-error.ts';
+import {
+  isAiCreditExhaustedRuntimeError,
+  isAiModelNotActivatedRuntimeError,
+  presentRuntimeError,
+} from '../src/presentable-error.ts';
 
 describe('presentRuntimeError', () => {
   it('turns runtime startup diagnostics into a concise user-facing message', () => {
@@ -43,5 +47,19 @@ describe('presentRuntimeError', () => {
     expect(presentRuntimeError(new Error('unexpected adapter state'))).toBe(
       'AI 执行失败，请重试。',
     );
+  });
+
+  it('identifies explicit model activation failures without treating every HTTP 400 as one', () => {
+    const message = '当前模型尚未开通，请在模型服务控制台开通该模型，或切换已开通的模型。';
+    for (const source of [
+      '400: {"message":"The product is not activated, please confirm that you have activated products and try again after activation."}',
+      'AI_MODEL_NOT_ACTIVATED',
+      message,
+    ]) {
+      expect(isAiModelNotActivatedRuntimeError(new Error(source))).toBe(true);
+      expect(presentRuntimeError(source)).toBe(message);
+    }
+    expect(isAiModelNotActivatedRuntimeError('400: invalid max_tokens')).toBe(false);
+    expect(isAiModelNotActivatedRuntimeError('invalid API key')).toBe(false);
   });
 });

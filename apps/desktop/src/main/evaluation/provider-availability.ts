@@ -1,21 +1,40 @@
 import { agentRuntimeRequestSchema } from '@narrativeos/contracts/internal';
-import { isAiCreditExhaustedRuntimeError, type DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
+import {
+  isAiCreditExhaustedRuntimeError,
+  isAiModelNotActivatedRuntimeError,
+  type DshRuntimeAdapter,
+} from '@narrativeos/runtime-dsh';
 
 type EvaluationRuntime = Pick<
   DshRuntimeAdapter,
   'handleAgentRuntimeRequest' | 'sendMessage' | 'startSession' | 'cancel'
 >;
 
-/** One evaluation process stops issuing paid requests after a confirmed credit failure. */
+/** Stop requests when provider access requires an account change, retaining completed work. */
 export class EvaluationProviderAvailability {
   failure:
-    { code: 'AI_CREDIT_EXHAUSTED'; message: string; runId?: string; phase?: string } | undefined;
+    | {
+        code: 'AI_CREDIT_EXHAUSTED' | 'AI_MODEL_NOT_ACTIVATED';
+        message: string;
+        runId?: string;
+        phase?: string;
+      }
+    | undefined;
 
   observe(error: unknown, origin: { runId?: string; phase?: string } = {}) {
-    if (this.failure || !isAiCreditExhaustedRuntimeError(error)) return;
+    if (this.failure) return;
+    const code = isAiCreditExhaustedRuntimeError(error)
+      ? 'AI_CREDIT_EXHAUSTED'
+      : isAiModelNotActivatedRuntimeError(error)
+        ? 'AI_MODEL_NOT_ACTIVATED'
+        : undefined;
+    if (!code) return;
     this.failure = {
-      code: 'AI_CREDIT_EXHAUSTED',
-      message: '当前模型服务余额不足，后续模型评测未执行；已完成的结果和正式稿保留。',
+      code,
+      message:
+        code === 'AI_CREDIT_EXHAUSTED'
+          ? '当前模型服务余额不足，后续模型评测未执行；已完成的结果和正式稿保留。'
+          : '当前模型尚未开通，后续模型评测未执行；已完成的结果和正式稿保留。',
       ...origin,
     };
   }
@@ -27,7 +46,7 @@ export class EvaluationProviderAvailability {
   wrap(runtime: EvaluationRuntime): EvaluationRuntime {
     return {
       startSession: (...args) => runtime.startSession(...args),
-      // Cancellation and local snapshots must remain available after a credit failure.
+      // Cancellation and local snapshots remain available after a provider failure.
       cancel: (...args) => runtime.cancel(...args),
       sendMessage: async (...args) => {
         this.assertAvailable();
@@ -45,7 +64,7 @@ export class EvaluationProviderAvailability {
         this.assertAvailable();
         try {
           const response = await runtime.handleAgentRuntimeRequest(input);
-          if (!response.ok && response.error.code === 'AI_CREDIT_EXHAUSTED')
+          if (!response.ok)
             this.observe(response.error.code, {
               runId: request.payload.runId,
               phase: 'structured-response',

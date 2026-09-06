@@ -2034,6 +2034,45 @@ test('keeps provider credit failures actionable when the initial task planner ca
   }
 });
 
+test('retains the model activation error code from the structured Agent', async () => {
+  const fixture = await createStructuredAgentFixture(modelNotActivatedRuntimeSource, {}, null);
+  try {
+    const response = await fixture.runtime.handleAgentRuntimeRequest(
+      structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000036',
+        '50000000-0000-4000-8000-000000000037',
+      ),
+    );
+    expect(response).toMatchObject({ error: { code: 'AI_MODEL_NOT_ACTIVATED' }, ok: false });
+    expect(JSON.stringify(response)).not.toContain('The product is not activated');
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('shows the required account action when task planning meets an inactive model', async () => {
+  const fixture = await createStructuredAgentFixture(
+    modelNotActivatedRuntimeSource,
+    { planFromModel: true },
+    null,
+  );
+  try {
+    const events: RuntimeEvent[] = [];
+    fixture.runtime.onEvent((event) => events.push(event));
+    const sessionId = fixture.runtime.startSession('activation-planning', null);
+    const message = '当前模型尚未开通，请在模型服务控制台开通该模型，或切换已开通的模型。';
+    await expect(fixture.runtime.sendMessage(sessionId, '帮我创建一个项目')).rejects.toThrow(
+      message,
+    );
+    expect(events).toContainEqual(expect.objectContaining({ type: 'run.failed', message }));
+    expect(JSON.stringify(events)).not.toContain('无法确定当前任务');
+    expect(JSON.stringify(events)).not.toContain('The product is not activated');
+    expect(fixture.projectTools.issueAgent).toHaveBeenCalledTimes(1);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('rejects a structured output tool failure without accepting its arguments', async () => {
   const fixture = await createStructuredAgentFixture(
     rejectedOutputRuntimeSource,
@@ -2356,6 +2395,11 @@ const structuredOutputContractRuntimeSource = structuredRuntimeSource(`
 const insufficientBalanceRuntimeSource = structuredRuntimeSource(`
   notify('session.status', { sessionId, status: 'running' });
   notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'error', error: { message: '402: {"message":"Insufficient Balance"}' } } } } });
+`);
+
+const modelNotActivatedRuntimeSource = structuredRuntimeSource(`
+  notify('session.status', { sessionId, status: 'running' });
+  notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'error', error: { message: '400: {"message":"The product is not activated, please confirm that you have activated products and try again after activation."}' } } } } });
 `);
 
 const presentedInsufficientBalanceRuntimeSource = structuredRuntimeSource(`

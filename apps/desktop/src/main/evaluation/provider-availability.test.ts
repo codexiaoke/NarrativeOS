@@ -63,37 +63,36 @@ function runtime() {
 }
 
 describe('evaluation provider availability', () => {
-  it('stops later paid requests after a structured credit failure but still forwards both forms of cancellation', async () => {
-    const source = runtime();
-    const gate = new EvaluationProviderAvailability();
-    const wrapped = gate.wrap(source);
-    const first = execution();
-    source.handleAgentRuntimeRequest.mockResolvedValueOnce({
-      ok: false,
-      operation: 'agent-runtime.execute',
-      requestId: first.requestId,
-      error: { code: 'AI_CREDIT_EXHAUSTED', message: 'Insufficient account balance' },
-    });
-    expect(await wrapped.handleAgentRuntimeRequest(first)).toMatchObject({ ok: false });
-    expect(gate.failure).toMatchObject({ code: 'AI_CREDIT_EXHAUSTED', runId: first.payload.runId });
-    await expect(wrapped.handleAgentRuntimeRequest(execution())).rejects.toThrow(
-      'AI_CREDIT_EXHAUSTED',
-    );
-    await expect(wrapped.sendMessage('test-session', '继续下一轮')).rejects.toThrow(
-      'AI_CREDIT_EXHAUSTED',
-    );
-    expect(source.sendMessage).not.toHaveBeenCalled();
-    expect(source.handleAgentRuntimeRequest).toHaveBeenCalledTimes(1);
-    const cancellation = {
-      operation: 'agent-runtime.cancel',
-      requestId: randomUUID(),
-      payload: { runId: first.payload.runId },
-    };
-    await wrapped.handleAgentRuntimeRequest(cancellation);
-    await wrapped.cancel('test-session');
-    expect(source.handleAgentRuntimeRequest.mock.calls.at(-1)![0]).toBe(cancellation);
-    expect(source.cancel).toHaveBeenCalledWith('test-session');
-  });
+  it.each(['AI_CREDIT_EXHAUSTED', 'AI_MODEL_NOT_ACTIVATED'] as const)(
+    'stops later requests after %s but still forwards both forms of cancellation',
+    async (code) => {
+      const source = runtime();
+      const gate = new EvaluationProviderAvailability();
+      const wrapped = gate.wrap(source);
+      const first = execution();
+      source.handleAgentRuntimeRequest.mockResolvedValueOnce({
+        ok: false,
+        operation: 'agent-runtime.execute',
+        requestId: first.requestId,
+        error: { code, message: 'Provider access unavailable' },
+      });
+      expect(await wrapped.handleAgentRuntimeRequest(first)).toMatchObject({ ok: false });
+      expect(gate.failure).toMatchObject({ code, runId: first.payload.runId });
+      await expect(wrapped.handleAgentRuntimeRequest(execution())).rejects.toThrow(code);
+      await expect(wrapped.sendMessage('test-session', '继续下一轮')).rejects.toThrow(code);
+      expect(source.sendMessage).not.toHaveBeenCalled();
+      expect(source.handleAgentRuntimeRequest).toHaveBeenCalledTimes(1);
+      const cancellation = {
+        operation: 'agent-runtime.cancel',
+        requestId: randomUUID(),
+        payload: { runId: first.payload.runId },
+      };
+      await wrapped.handleAgentRuntimeRequest(cancellation);
+      await wrapped.cancel('test-session');
+      expect(source.handleAgentRuntimeRequest.mock.calls.at(-1)![0]).toBe(cancellation);
+      expect(source.cancel).toHaveBeenCalledWith('test-session');
+    },
+  );
 
   it('records the first visible credit failure without storing provider payloads and leaves unrelated failures retryable', async () => {
     const source = runtime();
