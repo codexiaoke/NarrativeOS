@@ -236,6 +236,9 @@ export async function evaluateTextProduction(options: {
     shotsSaved: (production?.shots.currentSequence?.items.length ?? 0) > 0,
     textPanelsSaved:
       panelIds.size > 0 &&
+      production?.board.state === 'ready' &&
+      production.board.currentTimingPlan?.shotSequenceVersionId ===
+        production.shots.currentSequence?.shotSequenceVersionId &&
       production?.board.panelVersions.filter((panel) => panelIds.has(panel.panelVersionId))
         .length === panelIds.size,
     textOnly:
@@ -243,7 +246,15 @@ export async function evaluateTextProduction(options: {
       production?.board.panelVersions
         .filter((panel) => panelIds.has(panel.panelVersionId))
         .every((panel) => panel.artifact === null) === true,
-    textTimelineSaved: production?.release.currentAnimaticTimelineVersionId != null,
+    textTimelineSaved:
+      production?.release.state === 'released' &&
+      production.release.currentAnimaticTimelineVersionId != null &&
+      production.release.animaticTimelineVersions.some(
+        (timeline) =>
+          timeline.animaticTimelineVersionId ===
+            production?.release.currentAnimaticTimelineVersionId &&
+          timeline.timingPlanVersionId === production.board.currentTimingPlan?.timingPlanVersionId,
+      ),
     textSpecificationCompiled:
       readback?.handoff.currentHandoff?.compilerVersion === 'nos.scene-media-handoff.compiler:v2' &&
       readback.handoff.currentHandoff.units.length > 0 &&
