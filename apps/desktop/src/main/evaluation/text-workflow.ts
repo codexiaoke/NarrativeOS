@@ -19,7 +19,7 @@ import {
   sceneMediaGenerationWorkspaceSchema,
 } from '@narrativeos/contracts';
 import type { KernelClient } from '@narrativeos/kernel-client';
-import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
+import { narrativeCallableToolName, type DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
 import type { RuntimeEvent } from '@narrativeos/runtime-contracts';
 
 const phases = [
@@ -286,7 +286,7 @@ export async function evaluateTextWorkflow(options: {
         turn.tools.some(
           (event) =>
             event.type === 'tool.started' &&
-            event.toolName.includes('generation_read_scene_specifications'),
+            event.toolName === narrativeCallableToolName('generation.read_scene_specifications'),
         ),
     ),
     allNaturalLanguagePhasesCompleted: completed.length === phases.length,
