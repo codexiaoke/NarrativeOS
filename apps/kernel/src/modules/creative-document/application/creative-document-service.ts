@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { textModelIdSchema } from '@narrativeos/contracts';
 
 import {
   CreativeDocumentError,
@@ -286,7 +287,7 @@ function normalizeWriteInput(input: WriteCreativeDocumentInput): {
   const skillName = optionalIdentifier(input.skillName, 'Skill name');
   const skillVersion = optionalIdentifier(input.skillVersion, 'Skill version');
   const providerId = optionalIdentifier(input.providerId, 'Provider ID');
-  const modelId = optionalIdentifier(input.modelId, 'Model ID');
+  const modelId = optionalModelId(input.modelId);
   if (authorType === 'agent' && (skillName === null || skillVersion === null)) {
     throw new CreativeDocumentError(
       'VALIDATION_ERROR',
@@ -334,6 +335,15 @@ function optionalIdentifier(value: string | undefined, label: string): string | 
   if (value === undefined) return null;
   assertIdentifier(value, label);
   return value;
+}
+
+function optionalModelId(value: string | undefined): string | null {
+  if (value === undefined) return null;
+  // Provider model names are provenance metadata, not internal document IDs.
+  // Match the public model contract, including vendor/model names and its length limit.
+  const parsed = textModelIdSchema.safeParse(value);
+  if (!parsed.success) throw new CreativeDocumentError('VALIDATION_ERROR', 'Model ID is invalid.');
+  return parsed.data;
 }
 
 function hashWriteInput(input: ReturnType<typeof normalizeWriteInput>): string {

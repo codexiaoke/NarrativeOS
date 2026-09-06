@@ -37,6 +37,64 @@ afterEach(async () => {
 });
 
 describe('creative documents', () => {
+  it.each(['MiniMax/MiniMax-M3', 'ZHIPU/GLM-5.3-Flash', 'm'.repeat(240)])(
+    'persists and replays a document with the public model identity %s',
+    async (modelId) => {
+      const fixture = await createFixture();
+      const input = {
+        authorType: 'agent' as const,
+        changeSet: { operation: 'replace' },
+        changeSummary: '记录实际创作模型。',
+        content: { title: '渡口来信' },
+        documentKey: 'main',
+        documentType: 'story_design' as const,
+        expectedCurrentVersionId: null,
+        idempotencyKey: 'model-identity-write',
+        modelId,
+        projectId: fixture.projectId,
+        providerId: 'bailian',
+        skillName: 'original-series-development',
+        skillVersion: '1',
+      };
+      const first = await fixture.service.write(input);
+      expect(first.current.modelId).toBe(modelId);
+      expect(await fixture.service.write(input)).toEqual(first);
+      expect(
+        await fixture.service.getCurrentByKey(fixture.projectId, 'story_design', 'main'),
+      ).toEqual(first);
+      expect(await fixture.service.listVersions(fixture.projectId, first.documentId)).toHaveLength(
+        1,
+      );
+      await expect(
+        fixture.service.write({ ...input, projectId: 'invalid/project' }),
+      ).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: 'Project ID is invalid.' });
+    },
+  );
+
+  it.each(['', '   ', 'm'.repeat(241)])(
+    'rejects invalid model metadata without writing a document',
+    async (modelId) => {
+      const fixture = await createFixture();
+      await expect(
+        fixture.service.write({
+          authorType: 'user',
+          changeSet: {},
+          changeSummary: '记录模型。',
+          content: { title: '渡口来信' },
+          documentKey: 'main',
+          documentType: 'story_design',
+          expectedCurrentVersionId: null,
+          idempotencyKey: 'invalid-model-write',
+          modelId,
+          projectId: fixture.projectId,
+        }),
+      ).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: 'Model ID is invalid.' });
+      expect(
+        await fixture.service.getCurrentByKey(fixture.projectId, 'story_design', 'main'),
+      ).toBeUndefined();
+    },
+  );
+
   it('keeps stable document identity, immutable versions, dependencies, audit, and outbox', async () => {
     const fixture = await createFixture();
     const story = await fixture.service.write({
