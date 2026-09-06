@@ -52,6 +52,23 @@ if (factReasoningEffort && !model.reasoningEfforts.includes(factReasoningEffort)
 const root = await mkdtemp(path.join(tmpdir(), 'narrativeos-agent-eval-'));
 let textProductionProjectId;
 const replayRoot = process.env.NARRATIVEOS_EVAL_TEXT_REPLAY_ROOT;
+const textWorkflowResumeRoot = process.env.NARRATIVEOS_EVAL_WORKFLOW_REPLAY_ROOT;
+if (textWorkflowResumeRoot !== undefined) {
+  if (
+    replayRoot !== undefined ||
+    !path.isAbsolute(textWorkflowResumeRoot) ||
+    !path.basename(textWorkflowResumeRoot).startsWith('narrativeos-agent-eval-')
+  )
+    throw new Error('Workflow replay requires its own isolated evaluation root.');
+  const checkpoint = JSON.parse(
+    await readFile(path.join(textWorkflowResumeRoot, 'text-workflow-checkpoint.json'), 'utf8'),
+  );
+  if (typeof checkpoint.projectId !== 'string')
+    throw new Error('Workflow has no saved project to resume.');
+  await cp(path.join(textWorkflowResumeRoot, 'workspace'), path.join(root, 'workspace'), {
+    recursive: true,
+  });
+}
 if (replayRoot !== undefined) {
   if (
     !path.isAbsolute(replayRoot) ||
@@ -106,6 +123,7 @@ await writeFile(
     resourceRoot,
     textProductionProjectId,
     textProductionMessage,
+    textWorkflowResumeRoot,
   }),
   { mode: 0o600 },
 );

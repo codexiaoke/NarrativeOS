@@ -1,0 +1,405 @@
+import { randomUUID } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import {
+  createCreativeDocumentGetSeriesContextRequest,
+  seriesCreativeDocumentContextSchema,
+  createCreativeDocumentGetProductionDesignRequest,
+  productionDesignContextSchema,
+  createProductionGetDirectingWorkspaceRequest,
+  directingWorkspaceSchema,
+  createProductionGetShotWorkspaceRequest,
+  shotWorkspaceSchema,
+  createProductionGetStoryboardWorkspaceRequest,
+  storyboardWorkspaceSchema,
+  createProductionGetStoryboardReleaseWorkspaceRequest,
+  storyboardReleaseWorkspaceSchema,
+  createProductionGetSceneMediaHandoffRequest,
+  sceneMediaGenerationWorkspaceSchema,
+} from '@narrativeos/contracts';
+import type { KernelClient } from '@narrativeos/kernel-client';
+import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
+import type { RuntimeEvent } from '@narrativeos/runtime-contracts';
+
+const phases = [
+  {
+    id: 'project',
+    message:
+      '帮我新建原创真人写实短片《雨停之前》，一部约90秒，简体中文，16:9横屏，允许云端，精品质量。现代中国普通城市，两名成年人物：26岁的修伞学徒小林、56岁的店主梅姨。小林今晚要离城，想交还红色圆环的黄铜店门钥匙，梅姨不愿承认舍不得。只用修伞铺室内和店门外雨棚两个地点，最后梅姨收下钥匙又把修好的一把黄色长柄伞递给小林，让他自己选择什么时候回来。用动作表达牵挂，不靠事故、第三个人或身世秘密推进。先只建项目资料和创作要求，不写正文。',
+  },
+  {
+    id: 'story',
+    message:
+      '按照刚才的创作要求，把这个完整短片的故事、世界、两个人物及关系、第一集正式故事线都设计并保存，直接完成，不需要分步确认。核心是离开者主动告别、留下者学会放手：交钥匙被回避，小林放下修伞工具坚持告别，梅姨终于在雨棚下收钥匙并递出修好的黄色长柄伞。红色圆环黄铜钥匙和黄色长柄伞贯穿前后，只有小林与梅姨。只完成故事和人物、故事线，下一步再写剧本。',
+  },
+  {
+    id: 'screenplay',
+    message:
+      '现在写完并保存第一集完整剧本，再审读实际保存的正文，修复实质问题。只设两场：第一场修伞铺室内，小林试图交还钥匙、梅姨回避；第二场店门外雨棚，小林坚持告别，梅姨收下钥匙再递出修好的黄色长柄伞，离别完成。钥匙和伞的每次拿取、放下、传递要可见，两个地点之间交代人物出门以及物件怎么带出去。对白短而自然，结局完整。目标约90秒，要有行动推进，不用字数或虚标长停顿证明时长。你可以自主完成并保存返修，不需要我确认。不要生成分镜或媒体。',
+  },
+  {
+    id: 'design',
+    message:
+      '现在为刚才的两场正式剧本建立文字视觉设计并保存：两个人物保持真人写实的固定身份、装造及英文参考图提示词；修伞铺和门外雨棚要有固定建筑、材质、布局、出入口、视线、灯光和天气规则；建立红色圆环黄铜店门钥匙与黄色长柄伞的固定道具设计。按实际剧本记录每场人物衣着、湿润程度、灯光天气及钥匙和伞起止位置、持有人、状态变化与动作依据。室内外门位要对应，不能为了视觉设计改变剧情。只准备正式文字设计，没有实际图片就说明没有；不要调用图片或视频生成。',
+  },
+  ...[1, 2].map((sceneNumber) => ({
+    id: `production-${sceneNumber}`,
+    message: `请读取刚才保存的正式剧本和视觉设计，自动完成第1集第${sceneNumber}场的导演调度、镜头、纯文字关键画面和文字时间轴，检查后直接采用，不需逐层确认。动作对白按原文，钥匙和伞不瞬移，人物和机位共用一套空间关系；与另一场保持出入门方向和人物装造连续。时长按实际行动和对白设计，不能为凑90秒凭空拖长。不要改故事、人物或剧本，不生成图片视频。`,
+  })),
+  {
+    id: 'readback',
+    message:
+      '请读取这两场实际保存的正式导演、镜头、文字分镜和文字时间轴，分别编译两场的文字生成规格。总结两场之间如何切换、钥匙和伞怎样连续、人物和地点参考设计怎样进入镜头，区分已有文字设计与尚不存在的参考图片。准确报告计划帧数和计划时长，不当成实测片长。这一回合只读取已有作品和编译规格，不修改导演、镜头、分镜、剧本或视觉设计，不创建媒体生成任务。',
+  },
+  {
+    id: 'prop-revision',
+    message:
+      '只把正式道具设计中黄铜店门钥匙的圆环由红色改为蓝色，其他形状、材质、两场状态和全部作品保留。保存新版本后检查哪些制作内容受影响，报告即可，先不要自动重做导演或镜头、不要生成媒体。',
+  },
+  {
+    id: 'prop-restore',
+    message:
+      '撤销刚才钥匙圆环改蓝色这次修改，恢复到修改前的制作设计版本，读回确认仍是红色圆环、其他设计和两场状态与修改前一致。保留版本历史，不重写剧本，不自动重做导演镜头，不生成媒体。',
+  },
+];
+
+/** No fixture writes: every business mutation must originate in a visible user turn. */
+export async function evaluateTextWorkflow(options: {
+  runtime: Pick<DshRuntimeAdapter, 'startSession' | 'sendMessage' | 'cancel'>;
+  events: readonly RuntimeEvent[];
+  kernel: KernelClient;
+  evidenceRoot: string;
+  resumeRoot?: string | undefined;
+  assertAvailable: () => void;
+}) {
+  const invoke = async (request: Parameters<KernelClient['request']>[0]) => {
+    const response = await options.kernel.request(request);
+    if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+    return response.result;
+  };
+  let projectId: string | undefined;
+  let completed: string[] = [];
+  let failure: string | undefined;
+  const turns: {
+    id: string;
+    runId: string;
+    message: string;
+    completed: boolean;
+    finalText: string[];
+    tools: RuntimeEvent[];
+  }[] = [];
+  const snapshots: Record<string, Awaited<ReturnType<typeof snapshot>>> = {};
+  if (options.resumeRoot) {
+    const previous = JSON.parse(
+      await readFile(path.join(options.resumeRoot, 'text-workflow-checkpoint.json'), 'utf8'),
+    );
+    projectId = previous.projectId;
+    completed = previous.completed;
+    Object.assign(snapshots, previous.snapshots);
+    turns.push(...previous.turns);
+  }
+  const sessionId = options.runtime.startSession(
+    `eval-workflow-${randomUUID()}`,
+    projectId ?? null,
+  );
+  const snapshot = async () => {
+    if (!projectId) throw new Error('No project-created event.');
+    const context = seriesCreativeDocumentContextSchema.parse(
+      await invoke(createCreativeDocumentGetSeriesContextRequest(randomUUID(), { projectId })),
+    );
+    const design = productionDesignContextSchema.parse(
+      await invoke(createCreativeDocumentGetProductionDesignRequest(randomUUID(), projectId)),
+    );
+    const scenes = [];
+    if (context.screenplays.length > 0) {
+      const workspace = directingWorkspaceSchema.parse(
+        await invoke(
+          createProductionGetDirectingWorkspaceRequest(randomUUID(), {
+            projectId,
+            scriptSceneId: null,
+          }),
+        ),
+      );
+      for (const entry of workspace.scenes) {
+        const scriptSceneId = entry.scene.scriptSceneId;
+        const [directing, shots, board, release, handoff] = await Promise.all([
+          invoke(
+            createProductionGetDirectingWorkspaceRequest(randomUUID(), {
+              projectId,
+              scriptSceneId,
+            }),
+          ),
+          invoke(
+            createProductionGetShotWorkspaceRequest(randomUUID(), { projectId, scriptSceneId }),
+          ),
+          invoke(
+            createProductionGetStoryboardWorkspaceRequest(randomUUID(), {
+              projectId,
+              scriptSceneId,
+            }),
+          ),
+          invoke(
+            createProductionGetStoryboardReleaseWorkspaceRequest(randomUUID(), {
+              projectId,
+              scriptSceneId,
+              storyboardReleaseId: null,
+            }),
+          ),
+          invoke(
+            createProductionGetSceneMediaHandoffRequest(randomUUID(), { projectId, scriptSceneId }),
+          ),
+        ]);
+        scenes.push({
+          sceneNumber: entry.scene.sceneNumber,
+          scriptSceneId,
+          directing: directingWorkspaceSchema.parse(directing),
+          shots: shotWorkspaceSchema.parse(shots),
+          board: storyboardWorkspaceSchema.parse(board),
+          release: storyboardReleaseWorkspaceSchema.parse(release),
+          handoff: sceneMediaGenerationWorkspaceSchema.parse(handoff),
+        });
+      }
+    }
+    return { context, design, scenes };
+  };
+  const checkpoint = () =>
+    writeFile(
+      path.join(options.evidenceRoot, 'text-workflow-checkpoint.json'),
+      JSON.stringify(
+        {
+          projectId,
+          sessionId,
+          resumedFrom: options.resumeRoot,
+          completed,
+          failure,
+          turns,
+          snapshots,
+        },
+        null,
+        2,
+      ),
+      { mode: 0o600 },
+    );
+  try {
+    for (const phase of phases) {
+      if (completed.includes(phase.id)) continue;
+      options.assertAvailable();
+      console.log(`[workflow] ${phase.id} starting`);
+      const message =
+        options.resumeRoot && turns.some((turn) => turn.id === phase.id)
+          ? `这是中断后的同一项目续做，先核对已经正式保存的进度，保留已完成成果，不要重复新建项目。继续完成这条原始委托：${phase.message}`
+          : phase.message;
+      const { runId } = await options.runtime.sendMessage(sessionId, message);
+      const turn = {
+        id: phase.id,
+        runId,
+        message,
+        completed: false,
+        finalText: [] as string[],
+        tools: [] as RuntimeEvent[],
+      };
+      turns.push(turn);
+      await checkpoint();
+      const deadline = Date.now() + 16 * 60_000;
+      while (
+        !options.events.some(
+          (event) =>
+            'runId' in event &&
+            event.runId === runId &&
+            ['run.completed', 'run.failed', 'run.cancelled'].includes(event.type),
+        )
+      ) {
+        options.assertAvailable();
+        if (Date.now() >= deadline) {
+          await options.runtime.cancel(sessionId);
+          throw new Error(`Visible Agent ${phase.id} turn timed out.`);
+        }
+        await delay(100);
+      }
+      const caseEvents = options.events.filter(
+        (event) => 'runId' in event && event.runId === runId,
+      );
+      turn.tools = caseEvents.filter(
+        (event) => event.type === 'tool.started' || event.type === 'tool.completed',
+      );
+      turn.finalText = caseEvents
+        .filter((event) => event.type === 'message.completed')
+        .map((event) => event.text);
+      const created = options.events.find(
+        (event) => event.type === 'project.created' && event.sessionId === sessionId,
+      );
+      if (created?.type === 'project.created') projectId = created.project.projectId;
+      if (projectId) snapshots[phase.id] = await snapshot();
+      const terminal = caseEvents.find((event) =>
+        ['run.completed', 'run.failed', 'run.cancelled'].includes(event.type),
+      );
+      if (terminal?.type !== 'run.completed')
+        throw new Error(
+          terminal?.type === 'run.failed' ? terminal.message : `Agent ${phase.id} cancelled.`,
+        );
+      if (!projectId) throw new Error('No project-created event.');
+      const saved = snapshots[phase.id]!;
+      if (
+        phase.id === 'story' &&
+        (!saved.context.story || !saved.context.characters || saved.context.storylines.length !== 1)
+      )
+        throw new Error('Story/cast/storyline not all formally saved.');
+      if (
+        phase.id === 'screenplay' &&
+        saved.context.screenplays[0]?.current.content.scenes.length !== 2
+      )
+        throw new Error('The requested two-scene screenplay was not saved.');
+      if (
+        phase.id === 'design' &&
+        (!saved.context.characterVisual ||
+          saved.design.scenes.filter((scene) => scene.stateFreshness === 'current').length !== 2)
+      )
+        throw new Error('Character visuals and both scene conditions must be formally saved.');
+      if (
+        phase.id.startsWith('production-') &&
+        !productionReady(
+          saved.scenes.find((scene) => scene.sceneNumber === Number(phase.id.at(-1))),
+        )
+      )
+        throw new Error(`${phase.id} has no current formal text production.`);
+      turn.completed = true;
+      completed.push(phase.id);
+      await checkpoint();
+      console.log(`[workflow] ${phase.id} completed`);
+    }
+  } catch (error) {
+    failure = error instanceof Error ? error.message : String(error);
+    console.log(`[workflow] failed: ${failure}`);
+  }
+  await checkpoint();
+  const script = snapshots.screenplay?.context;
+  const beforeReadback = snapshots['production-2'];
+  const readback = snapshots.readback;
+  const changed = snapshots['prop-revision'];
+  const restored = snapshots['prop-restore'];
+  const checks = {
+    noException: failure === undefined,
+    allNaturalLanguagePhasesCompleted: completed.length === phases.length,
+    singleCreatedProject: snapshots.project?.context.project.projectId === projectId,
+    formalStoryAndCast:
+      script?.story != null &&
+      script.characters?.current.content.characters.length === 2 &&
+      script.characterRelationships != null &&
+      script.storylines.length === 1,
+    distinctFormalLocations:
+      new Set(script?.screenplays[0]?.current.content.scenes.map((scene) => scene.location))
+        .size === 2,
+    characterVisualsSaved: snapshots.design?.context.characterVisual != null,
+    sceneDesignsSaved:
+      snapshots.design?.design.document?.current.content.locations.length === 2 &&
+      snapshots.design.design.document.current.content.props.length >= 2 &&
+      snapshots.design.design.scenes.every((scene) => scene.stateFreshness === 'current'),
+    currentTextProduction: readback?.scenes.length === 2 && readback.scenes.every(productionReady),
+    textSpecifications:
+      readback?.scenes.length === 2 &&
+      readback.scenes.every((scene) => {
+        const units = scene.handoff.currentHandoff?.units;
+        return (
+          units !== undefined &&
+          units.length > 0 &&
+          units.every(
+            (unit) =>
+              unit.textSpecification?.durationEvidence === 'planned' &&
+              unit.textSpecification.sceneDesign?.stateFreshness === 'current',
+          )
+        );
+      }),
+    readbackDidNotModify:
+      beforeReadback !== undefined &&
+      readback !== undefined &&
+      JSON.stringify(formalVersions(beforeReadback)) === JSON.stringify(formalVersions(readback)),
+    propChangeSaved:
+      changed?.design.document != null &&
+      readback?.design.document != null &&
+      changed.design.document.current.versionId !== readback.design.document.current.versionId &&
+      JSON.stringify(changed.design.document.current.content.props) !==
+        JSON.stringify(readback.design.document.current.content.props),
+    propRestoreRetainsHistory:
+      restored?.design.document != null &&
+      changed?.design.document != null &&
+      readback?.design.document != null &&
+      restored.design.document.current.versionNumber >
+        changed.design.document.current.versionNumber &&
+      JSON.stringify(restored.design.document.current.content) ===
+        JSON.stringify(readback.design.document.current.content),
+    screenplayPreservedThroughProduction:
+      script !== undefined &&
+      restored !== undefined &&
+      JSON.stringify(script.screenplays) === JSON.stringify(restored.context.screenplays),
+    noMediaToolCalls: !turns.some((turn) =>
+      turn.tools.some(
+        (event) =>
+          event.type === 'tool.started' &&
+          /media_generation_(?:create|retry|adopt)/u.test(event.toolName),
+      ),
+    ),
+  };
+  return {
+    projectId,
+    sessionId,
+    resumedFrom: options.resumeRoot,
+    evidenceScope:
+      'new-project-real-visible-agent-all-business-writes; text-only; no-measured-media-duration',
+    completed,
+    checks,
+    failure,
+    turns,
+    passed: Object.values(checks).every(Boolean),
+    checkpoint: 'text-workflow-checkpoint.json',
+  };
+}
+
+// These projections keep acceptance tied to current formal versions, not merely nonempty history.
+type Snapshot = {
+  context: ReturnType<typeof seriesCreativeDocumentContextSchema.parse>;
+  design: ReturnType<typeof productionDesignContextSchema.parse>;
+  scenes: {
+    directing: ReturnType<typeof directingWorkspaceSchema.parse>;
+    shots: ReturnType<typeof shotWorkspaceSchema.parse>;
+    board: ReturnType<typeof storyboardWorkspaceSchema.parse>;
+    release: ReturnType<typeof storyboardReleaseWorkspaceSchema.parse>;
+  }[];
+};
+function productionReady(scene: Snapshot['scenes'][number] | undefined) {
+  if (!scene) return false;
+  const timing = scene.board.currentTimingPlan;
+  const panels = new Set(timing?.items.flatMap((item) => item.panelVersionIds) ?? []);
+  return (
+    scene.directing.scenes[0]?.freshness.freshness === 'fresh' &&
+    panels.size > 0 &&
+    scene.board.state === 'ready' &&
+    timing?.shotSequenceVersionId === scene.shots.currentSequence?.shotSequenceVersionId &&
+    scene.board.panelVersions.filter((panel) => panels.has(panel.panelVersionId)).length ===
+      panels.size &&
+    scene.board.panelVersions
+      .filter((panel) => panels.has(panel.panelVersionId))
+      .every((panel) => panel.artifact === null) &&
+    scene.release.state === 'released' &&
+    scene.release.animaticTimelineVersions.some(
+      (timeline) =>
+        timeline.animaticTimelineVersionId === scene.release.currentAnimaticTimelineVersionId &&
+        timeline.timingPlanVersionId === timing?.timingPlanVersionId,
+    )
+  );
+}
+function formalVersions(snapshot: Snapshot) {
+  return {
+    story: snapshot.context.story?.current.versionId,
+    cast: snapshot.context.characters?.current.versionId,
+    scripts: snapshot.context.screenplays.map((script) => script.current.versionId),
+    visual: snapshot.context.characterVisual?.current.versionId,
+    design: snapshot.design.document?.current.versionId,
+    scenes: snapshot.scenes.map((scene) => [
+      scene.directing.scenes[0]?.stagingPlan?.stagingPlanVersionId,
+      scene.shots.currentSequence?.shotSequenceVersionId,
+      scene.board.currentTimingPlan?.timingPlanVersionId,
+      scene.release.currentAnimaticTimelineVersionId,
+    ]),
+  };
+}

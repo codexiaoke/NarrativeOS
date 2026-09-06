@@ -37,6 +37,7 @@ import { withFactReasoning } from './fact-reasoning-runtime';
 import { EvaluationProviderAvailability } from './provider-availability';
 import { EvaluationBudget } from './budget';
 import { evaluateTextProduction } from './text-production';
+import { evaluateTextWorkflow } from './text-workflow';
 import { evaluationBudgetSchema } from './budget-limits';
 import { savedEpisodeQualityAccepted } from './saved-quality';
 import { parseScreenplayEvaluationContext } from './replay-context';
@@ -54,6 +55,7 @@ const configSchema = z.object({
   label: z.string(),
   textProductionProjectId: z.uuid().optional(),
   textProductionMessage: z.string().min(1).max(8_000).optional(),
+  textWorkflowResumeRoot: z.string().refine(path.isAbsolute).optional(),
   budget: evaluationBudgetSchema.prefault({}),
   factReasoningEffort: aiReasoningEffortSchema.optional(),
   fixture: z.enum(['clock', 'realistic', 'tide']).default('clock'),
@@ -72,6 +74,7 @@ const configSchema = z.object({
       'editorial-controls',
       'factual-focus',
       'text-production',
+      'text-workflow',
     ]),
   ),
   repetitions: z.number().int().min(1).max(20),
@@ -249,6 +252,23 @@ async function run() {
         }
         currentCase = { name, repeat: repeat + 1 };
         console.log(`[case] ${name} ${repeat + 1}`);
+        if (name === 'text-workflow') {
+          const result = await evaluateTextWorkflow({
+            runtime: activeRuntime,
+            events,
+            kernel: kernel.client,
+            evidenceRoot: root,
+            resumeRoot: config.textWorkflowResumeRoot,
+            assertAvailable: () => budget.assertAvailable(),
+          });
+          reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...result });
+          await eventWrites;
+          await save();
+          console.log(
+            `[result] ${name}: ${result.passed ? 'PASS' : 'FAIL'} ${JSON.stringify(result.checks)}`,
+          );
+          continue;
+        }
         if (name === 'text-production') {
           const result = await evaluateTextProduction({
             replayProjectId: config.textProductionProjectId,

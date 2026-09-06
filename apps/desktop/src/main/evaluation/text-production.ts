@@ -139,7 +139,7 @@ export async function evaluateTextProduction(options: {
     const { runId } = await options.runtime.sendMessage(sessionId, message);
     runIds.push(runId);
     await checkpoint();
-    const deadline = Date.now() + 10 * 60_000;
+    const deadline = Date.now() + 16 * 60_000;
     while (
       !options.events.some(
         (event) =>
