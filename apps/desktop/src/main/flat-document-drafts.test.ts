@@ -51,6 +51,40 @@ function screenplay() {
 }
 
 describe('flat document drafts', () => {
+  it('initializes empty-allowed knowledge lists on creation and preserves existing lists on patch', () => {
+    const store = new DocumentDraftStore();
+    const draft = store.begin(
+      'storyline',
+      { events: [{ eventKey: 'departure', knowledgeChange: { characterUpdates: [] } }] },
+      {},
+      { changeKey: 'knowledge', instruction: '记录告别后的认知变化' },
+    );
+    const tool = FLAT_DOCUMENT_TOOLS.find((tool) => tool.name === 'storyline.set_knowledge')!;
+    const edit = (input: Record<string, unknown>) =>
+      editDocumentDraft(
+        store,
+        tool,
+        tool.schema.parse({
+          draftId: draft.id,
+          eventKey: 'departure',
+          characterKey: 'apprentice',
+          ...input,
+        }),
+      );
+    edit({ learns: ['店主已经同意他离开。'] });
+    expect(draft.content.events[0].knowledgeChange.characterUpdates[0]).toEqual({
+      characterKey: 'apprentice',
+      learns: ['店主已经同意他离开。'],
+      discardsBeliefs: [],
+    });
+    edit({ discardsBeliefs: ['店主会一直阻拦他。'] });
+    edit({ learns: ['店主用送伞表达支持。'] });
+    expect(draft.content.events[0].knowledgeChange.characterUpdates[0].discardsBeliefs).toEqual([
+      '店主会一直阻拦他。',
+    ]);
+    edit({ discardsBeliefs: [] });
+    expect(draft.content.events[0].knowledgeChange.characterUpdates[0].discardsBeliefs).toEqual([]);
+  });
   it('preserves independent scene design when rewriting text and rejects invalid patches atomically', () => {
     const { draft, edit } = screenplay();
     const design = {

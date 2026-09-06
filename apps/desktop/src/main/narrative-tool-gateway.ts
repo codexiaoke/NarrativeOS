@@ -1,3 +1,4 @@
+import { formatToolValidationIssues } from './tool-validation-errors';
 import {
   ProjectProductionDesignToolService,
   productionLocationArgumentsSchema,
@@ -3472,7 +3473,7 @@ function toToolFailure(error: unknown): {
   if (error instanceof z.ZodError) {
     return {
       code: 'INVALID_TOOL_ARGUMENTS',
-      message: error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('；'),
+      message: formatToolValidationIssues(error.issues),
       retryable: true,
     };
   }

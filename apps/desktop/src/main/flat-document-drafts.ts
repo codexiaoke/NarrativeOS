@@ -220,7 +220,8 @@ function initializeCollections(data: Data, schema: z.ZodObject) {
     if (
       child instanceof z.ZodArray &&
       (unwrap(child.element as z.ZodType) instanceof z.ZodObject ||
-        unwrap(child.element as z.ZodType) instanceof z.ZodDiscriminatedUnion)
+        unwrap(child.element as z.ZodType) instanceof z.ZodDiscriminatedUnion ||
+        child.safeParse([]).success)
     )
       data[name] ??= [];
     if (child instanceof z.ZodObject) {
@@ -575,7 +576,7 @@ export const FLAT_DOCUMENT_TOOLS: DraftTool[] = Object.entries(sections).flatMap
           action: 'edit',
           schema: z.object(shape).strict(),
           description:
-            `在草稿中填写${part.label}。只传声明的顶层字段及基本类型列表；省略字段保留原值，允许的空列表明确清空。尚未保存正式版本，完成所有条目后调用 ${domain}.commit_draft。` +
+            `在草稿中填写${part.label}。只传声明的顶层字段及基本类型列表；省略字段保留原值，允许的空列表明确清空。新条目中允许为空的列表默认为空，不代填必需内容。尚未保存正式版本，完成所有条目后调用 ${domain}.commit_draft。` +
             (part.fixed
               ? `每场最多 ${MAX_SCREENPLAY_SCENE_ELEMENTS} 段；达到上限后只能修改已有段落或拆场。`
               : '') +
