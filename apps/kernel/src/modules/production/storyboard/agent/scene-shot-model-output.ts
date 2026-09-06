@@ -126,6 +126,18 @@ const shotRevisionSchema = z
     dialogueElementIndices: uniqueIndices(500).optional(),
     performanceActions: z.array(text(500)).max(20).optional(),
     purpose: text(1_000).optional(),
+    continuityStates: z
+      .array(continuitySchema)
+      .min(1)
+      .max(10)
+      .refine(
+        (items) => new Set(items.map((item) => item.dimension)).size === items.length,
+        'Each shot continuity dimension may be changed once.',
+      )
+      .optional()
+      .describe(
+        '修改本镜内部的进入/离开状态。entryState 是镜头开始，exitState 是镜头结束；transition 仍表示切到下一镜的连续关系。只传需改的维度，邻镜不会自动重写。',
+      ),
   })
   .strict()
   .refine(
@@ -460,6 +472,9 @@ function compileRevision(
   for (const change of output.shotChanges) {
     if (Object.keys(change).some((key) => key !== 'shotIndex' && key !== 'targetDurationFrames'))
       changedShotIndices.add(change.shotIndex);
+    const continuity = at(continuityByShot, change.shotIndex, '镜头连续性');
+    for (const state of change.continuityStates ?? [])
+      continuity.set(state.dimension, { ...state });
   }
   for (const boundary of output.boundaries) {
     const rightIndex = boundary.afterShotIndex + 1;
@@ -469,6 +484,13 @@ function compileRevision(
     const rightContinuity = at(continuityByShot, rightIndex, '切点后连续性');
     for (const change of boundary.dimensions) {
       const states = compileBoundaryStates(change, boundary.afterShotIndex);
+      assertExplicitStateAgreement(
+        boundary.afterShotIndex,
+        change.dimension,
+        'exitState',
+        states.beforeState,
+      );
+      assertExplicitStateAgreement(rightIndex, change.dimension, 'entryState', states.afterState);
       const leftCurrent = leftContinuity.get(change.dimension);
       leftContinuity.set(change.dimension, {
         dimension: change.dimension,
@@ -499,6 +521,8 @@ function compileRevision(
     }
   }
   if (output.sceneStartStates.length > 0) {
+    for (const change of output.sceneStartStates)
+      assertExplicitStateAgreement(0, change.dimension, 'entryState', change.state);
     applySceneBoundaryStates({
       boundary: 'entry',
       changes: output.sceneStartStates,
@@ -507,6 +531,8 @@ function compileRevision(
   }
   const lastShotIndex = currentShots.length - 1;
   if (output.sceneEndStates.length > 0) {
+    for (const change of output.sceneEndStates)
+      assertExplicitStateAgreement(lastShotIndex, change.dimension, 'exitState', change.state);
     applySceneBoundaryStates({
       boundary: 'exit',
       changes: output.sceneEndStates,
@@ -601,6 +627,25 @@ function compileRevision(
   assertShotScreenplayCoverage(finalShots, references.coverageUnits, references.scriptElements);
   assertContinuityChainReady(finalShots);
   return proposal;
+
+  function assertExplicitStateAgreement(
+    shotIndex: number,
+    dimension: ShotPlanDraft['continuityIntents'][number]['dimension'],
+    side: 'entryState' | 'exitState',
+    boundaryState: string,
+  ): void {
+    const explicit = contentChanges
+      .get(shotIndex)
+      ?.continuityStates?.find((state) => state.dimension === dimension);
+    if (
+      explicit !== undefined &&
+      normalizeContinuityState(explicit[side]) !== normalizeContinuityState(boundaryState)
+    )
+      throw new ProductionShotError(
+        'VALIDATION_ERROR',
+        `Shot index ${shotIndex} ${dimension} ${side} conflicts with the submitted boundary state. Submit one consistent state; neither value will be silently overwritten.`,
+      );
+  }
 }
 
 function applySceneBoundaryStates(input: {

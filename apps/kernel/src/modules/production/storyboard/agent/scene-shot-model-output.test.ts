@@ -429,6 +429,72 @@ describe('scene Shot model output', () => {
     });
   });
 
+  it('revises a shot internal state without silently changing its neighbour', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse(createTwoShotOutput()),
+      references,
+    );
+    makeCurrent(references, initial.shots);
+    const first = references.currentShots?.[0]?.plan;
+    const second = references.currentShots?.[1]?.plan;
+    const state = first?.continuityIntents.find((item) => item.dimension === 'spatial');
+    if (state === undefined) throw new Error('Missing fixture continuity.');
+    const revision = {
+      boundaries: [],
+      openQuestions: [],
+      proposalKind: 'revision',
+      sceneEndStates: [],
+      sceneStartStates: [],
+      shots: [],
+      shotChanges: [
+        {
+          shotIndex: 0,
+          continuityStates: [
+            {
+              ...state,
+              entryState: '顾鸣立在门槛旁。',
+              note: '人物先在门槛确认房内情况，再进入过道。',
+            },
+          ],
+        },
+      ],
+      summary: '调整首镜的入场位置。',
+    };
+    const result = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse(revision),
+      references,
+    );
+    expect(result.shots).toHaveLength(1);
+    expect(result.shots[0]).toMatchObject({ shotId: first?.shotId, camera: first?.camera });
+    expect(result.shots[0]?.continuityIntents).toContainEqual({
+      ...state,
+      entryState: '顾鸣立在门槛旁。',
+      note: '人物先在门槛确认房内情况，再进入过道。',
+    });
+    expect(references.currentShots?.[1]?.plan).toEqual(second);
+    expect(() =>
+      compileSceneShotModelOutput(
+        sceneShotModelOutputSchema.parse({
+          ...revision,
+          sceneStartStates: [{ dimension: 'spatial', state: '顾鸣已在柜前。' }],
+        }),
+        references,
+      ),
+    ).toThrow('conflicts with the submitted boundary state');
+    expect(() =>
+      compileSceneShotModelOutput(
+        sceneShotModelOutputSchema.parse({
+          ...revision,
+          shotChanges: [
+            { shotIndex: 0, continuityStates: [{ ...state, exitState: '顾鸣已离开档案室。' }] },
+          ],
+        }),
+        references,
+      ),
+    ).toThrow();
+  });
+
   it('rejects a no-op boundary and endpoint revision', () => {
     const references = createReferences();
     const initial = compileSceneShotModelOutput(
