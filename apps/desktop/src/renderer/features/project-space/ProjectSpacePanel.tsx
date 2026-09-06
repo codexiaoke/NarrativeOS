@@ -2,6 +2,7 @@ import { ProjectSettingsCard } from '../projects/ProjectSettingsCard';
 import { ProjectCreativeBriefCard } from '../projects/ProjectCreativeBriefCard';
 import { ScreenplayTextEditor } from './ScreenplayTextEditor';
 import { ScreenplayVersions } from './ScreenplayVersions';
+import { ScreenplayQualityWorkspace } from './ScreenplayQualityWorkspace';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { comfyUiWorkflowInputIssue } from '@narrativeos/contracts';
@@ -3546,7 +3547,19 @@ function ScriptDocumentWorkspace({
   readonly focusTargetKey?: string | undefined;
   readonly view: 'episodes' | 'quality' | 'scenes' | 'versions';
 }) {
-  if (view === 'quality') return <ScriptQualityContent context={context} />;
+  if (view === 'quality')
+    return bridge.screenplay ? (
+      <ScreenplayQualityWorkspace
+        key={context.project.projectId}
+        bridge={bridge.screenplay}
+        context={context}
+        onSaved={onSaved}
+      >
+        <ScriptQualityContent context={context} />
+      </ScreenplayQualityWorkspace>
+    ) : (
+      <ScriptQualityContent context={context} />
+    );
   if (view === 'scenes') {
     return (
       <FormalScreenplayScenes

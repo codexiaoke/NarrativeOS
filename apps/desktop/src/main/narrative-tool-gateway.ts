@@ -1659,6 +1659,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             // Review the actual saved version in a fresh model context. Re-reading
             // the same version reuses its review; every edit requires a new one.
             const reviewKey = JSON.stringify([
+              context.project,
               current.current.versionId,
               context.story?.current.versionId,
               context.characters?.current.versionId,

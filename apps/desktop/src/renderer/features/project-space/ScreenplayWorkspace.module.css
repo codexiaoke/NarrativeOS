@@ -186,3 +186,79 @@
 .error {
   color: #f59e9e;
 }
+.quality {
+  display: grid;
+  gap: 22px;
+  color: #dce3ea;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.quality h3,
+.quality h4 {
+  margin: 0;
+}
+.quality p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.quality button {
+  padding: 6px 10px;
+  color: #d5e7b7;
+  border: 1px solid #43523c;
+  border-radius: 6px;
+  background: #1b252c;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+.quality button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.reviewCard {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  margin-block: 12px;
+  border: 1px solid #34414e;
+  border-radius: 8px;
+  background: #121b25;
+}
+.reviewCard > p {
+  margin: 4px 0;
+}
+.reviewCard small {
+  color: #c5d5a9;
+}
+.reviewIssue {
+  padding-block: 12px;
+  border-block-start: 1px solid #34414e;
+}
+.scores {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-block: 10px;
+}
+.scores span {
+  display: grid;
+  padding: 8px;
+  border-radius: 6px;
+  background: #1b2632;
+  font-size: 11px;
+  color: #aeb9c8;
+}
+.scores strong {
+  font-size: 15px;
+  color: #dce9c9;
+}
+.repairPanel {
+  border: 1px solid #7c9655;
+  border-radius: 10px;
+  padding: 14px;
+  background: #151e27;
+}
+.quality details > summary {
+  cursor: pointer;
+  color: #aeb9c8;
+}

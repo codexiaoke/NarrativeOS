@@ -18,6 +18,7 @@ export const SCREENPLAY_WORKSPACE_CHANNELS = {
   cancelRewrite: 'narrativeos:screenplay:cancel-rewrite',
   readVersion: 'narrativeos:screenplay:read-version',
   restoreVersion: 'narrativeos:screenplay:restore-version',
+  getReviews: 'narrativeos:screenplay:get-reviews',
 } as const;
 
 // Offsets address UTF-16 code units, like textarea selections and DOM Ranges.
@@ -168,7 +169,50 @@ export type ScreenplayWorkspaceSaveResult = z.infer<typeof screenplayWorkspaceSa
 export type ScreenplayVersion = z.infer<typeof screenplayVersionSchema>;
 export type ScreenplayReadVersionInput = z.infer<typeof screenplayReadVersionPayloadSchema>;
 export type ScreenplayRestoreVersionInput = z.infer<typeof screenplayRestoreVersionPayloadSchema>;
+export const screenplayReviewLocationSchema = z
+  .object({
+    sceneKey: z.string().min(1).max(64),
+    elementIndex: z.number().int().min(0).max(119),
+    quote: z.string().min(1).max(8_000),
+  })
+  .strict();
+export const screenplayReviewIssueSchema = z
+  .object({
+    severity: z.enum(['blocking', 'suggestion', 'uncertainty']),
+    message: z.string().min(1).max(60_000),
+    locations: z.array(screenplayReviewLocationSchema).max(24_000),
+  })
+  .strict();
+export const screenplaySavedReviewSchema = z
+  .object({
+    reviewId: z.string().regex(/^[a-f0-9]{64}$/),
+    projectId: projectIdSchema,
+    episodeNumber: z.number().int().min(1).max(1_000),
+    screenplayVersionId: z.uuid(),
+    createdAt: z.iso.datetime(),
+    providerId: z.string(),
+    modelId: z.string(),
+    accepted: z.boolean(),
+    averageScore: z.number().min(1).max(5),
+    scores: z
+      .object({
+        dramaticDrive: z.number(),
+        characterVoice: z.number(),
+        causality: z.number(),
+        endingPayoff: z.number(),
+        pacing: z.number(),
+        specificity: z.number(),
+      })
+      .strict(),
+    issues: z.array(screenplayReviewIssueSchema).max(10_000),
+  })
+  .strict();
+export const screenplayGetReviewsInputSchema = z.object({ projectId: projectIdSchema }).strict();
+export const screenplayGetReviewsResultSchema = z.array(screenplaySavedReviewSchema).max(1_000);
+export type ScreenplaySavedReview = z.infer<typeof screenplaySavedReviewSchema>;
+export type ScreenplayReviewIssue = z.infer<typeof screenplayReviewIssueSchema>;
 export interface ScreenplayWorkspaceBridge {
+  getReviews(projectId: string): Promise<ScreenplaySavedReview[]>;
   readVersion(input: ScreenplayReadVersionInput): Promise<ScreenplayVersion>;
   restoreVersion(input: ScreenplayRestoreVersionInput): Promise<ScreenplayWorkspaceSaveResult>;
   editText(input: ScreenplayEditTextInput): Promise<ScreenplayWorkspaceSaveResult>;

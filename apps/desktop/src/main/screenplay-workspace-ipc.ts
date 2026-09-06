@@ -15,21 +15,32 @@ import {
   screenplayRestoreVersionResponseSchema,
   createScreenplayReadVersionRequest,
   createScreenplayRestoreVersionRequest,
+  screenplayGetReviewsInputSchema,
   type TextModelSettings,
 } from '@narrativeos/contracts';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
 import { isTrustedRendererNavigation } from './renderer-navigation-policy';
 import { previewScreenplayRewrite } from './screenplay-rewrite';
+import type { ScreenplayReviewStore } from './screenplay-review-store';
 
 export function registerScreenplayWorkspaceIpc(
   kernel: KernelClient,
   runtime: Pick<DshRuntimeAdapter, 'handleAgentRuntimeRequest'>,
   getSettings: () => Promise<TextModelSettings>,
   rendererEntry: string,
+  reviews?: ScreenplayReviewStore,
 ) {
   const pending = new Map<string, AbortController>();
   const actions = {
+    [SCREENPLAY_WORKSPACE_CHANNELS.getReviews]: async (input: unknown) => {
+      const payload = screenplayGetReviewsInputSchema.parse(input);
+      const context = creativeDocumentGetSeriesContextResponseSchema.parse(
+        await kernel.request(createCreativeDocumentGetSeriesContextRequest(randomUUID(), payload)),
+      );
+      if (!context.ok) throw new Error(context.error.message);
+      return reviews ? reviews.current(context.result) : [];
+    },
     [SCREENPLAY_WORKSPACE_CHANNELS.readVersion]: async (input: unknown) => {
       const payload = screenplayReadVersionPayloadSchema.parse(input);
       const response = screenplayReadVersionResponseSchema.parse(

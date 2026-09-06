@@ -3,6 +3,7 @@ import { LocalWebService } from './local-web-service';
 import { reviewScreenplay } from './screenplay-editorial-review';
 import { registerWebAccessIpc } from './web-access-ipc';
 import { registerScreenplayWorkspaceIpc } from './screenplay-workspace-ipc';
+import { ScreenplayReviewStore } from './screenplay-review-store';
 import { app, BrowserWindow, session } from 'electron';
 import { existsSync } from 'node:fs';
 import { stat, writeFile } from 'node:fs/promises';
@@ -226,6 +227,13 @@ if (!hasSingleInstanceLock) {
         jobExecutor: mediaGenerationExecutor,
         proxyManager: comfyApiProxyManager,
       });
+      const screenplayReviews = new ScreenplayReviewStore(
+        path.join(app.getPath('userData'), 'screenplay-reviews'),
+        (error) =>
+          logger.warn('screenplay.review-cache-unavailable', {
+            errorKind: error instanceof Error ? error.name : 'UnknownError',
+          }),
+      );
       narrativeToolGateway = new NarrativeToolGateway(
         kernelRuntime.client,
         logger,
@@ -236,19 +244,25 @@ if (!hasSingleInstanceLock) {
           reviewScreenplay: async ({ context, request, episodeNumber, selection, signal }) => {
             if (!dshRuntime) throw new Error('剧本审读服务尚未就绪。');
             const settings = await modelConfigurationProvider.get();
-            return reviewScreenplay(
-              dshRuntime,
-              {
-                ...settings,
-                selection: {
-                  providerId: selection.provider,
-                  modelId: selection.modelId,
-                  reasoningEffort: selection.reasoningEffort,
-                },
+            const reviewSettings = {
+              ...settings,
+              selection: {
+                providerId: selection.provider,
+                modelId: selection.modelId,
+                reasoningEffort: selection.reasoningEffort,
               },
-              request,
+            };
+            return screenplayReviews.getOrReview(
               context,
-              { episodeNumber, signal },
+              episodeNumber,
+              request,
+              reviewSettings,
+              () =>
+                reviewScreenplay(dshRuntime!, reviewSettings, request, context, {
+                  episodeNumber,
+                  signal,
+                }),
+              signal,
             );
           },
         },
@@ -284,6 +298,7 @@ if (!hasSingleInstanceLock) {
         dshRuntime,
         () => modelConfigurationProvider.get(),
         resolveRendererEntryUrl(),
+        screenplayReviews,
       );
 
       if (process.env.NARRATIVEOS_SMOKE_TEST === '1') {

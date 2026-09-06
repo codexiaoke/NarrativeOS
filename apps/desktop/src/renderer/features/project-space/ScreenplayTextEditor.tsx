@@ -9,23 +9,34 @@ export function ScreenplayTextEditor({
   target,
   onSaved,
   maximum = 8_000,
+  initialInstruction = '',
+  initialSelection,
 }: {
   readonly bridge: ScreenplayWorkspaceBridge;
   readonly target: Target;
   readonly onSaved: () => void;
   readonly maximum?: number;
+  readonly initialInstruction?: string;
+  readonly initialSelection?:
+    { readonly startOffset: number; readonly endOffset: number } | undefined;
 }) {
   const paragraph = useRef<HTMLParagraphElement>(null);
   const run = useRef<string | null>(null);
   const idempotency = useRef({ intent: '', key: '' });
   const [selection, setSelection] = useState<{ start: number; end: number } | null>(null);
-  const [editing, setEditing] = useState<ScreenplayTextTarget | null>(null);
-  const [text, setText] = useState('');
-  const [instruction, setInstruction] = useState('');
+  const [editing, setEditing] = useState<ScreenplayTextTarget | null>(
+    initialSelection ? { ...target, ...initialSelection } : null,
+  );
+  const [text, setText] = useState(
+    initialSelection
+      ? target.expectedText.slice(initialSelection.startOffset, initialSelection.endOffset)
+      : '',
+  );
+  const [instruction, setInstruction] = useState(initialInstruction);
   const [candidate, setCandidate] = useState<string | null>(null);
   const [busy, setBusy] = useState<'rewrite' | 'save' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [mode, setMode] = useState<'manual' | 'ai'>('manual');
+  const [mode, setMode] = useState<'manual' | 'ai'>(initialInstruction ? 'ai' : 'manual');
 
   useEffect(
     () => () => {

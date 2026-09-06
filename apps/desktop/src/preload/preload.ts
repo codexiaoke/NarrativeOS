@@ -8,6 +8,8 @@ import {
   screenplayReadVersionPayloadSchema,
   screenplayRestoreVersionPayloadSchema,
   screenplayVersionSchema,
+  screenplayGetReviewsInputSchema,
+  screenplayGetReviewsResultSchema,
   type ScreenplayWorkspaceBridge,
   WEB_ACCESS_CHANNELS,
   webAccessSettingsSchema,
@@ -1706,6 +1708,13 @@ const bridge: NarrativeOSBridge = Object.freeze({
     },
   }),
   screenplay: Object.freeze({
+    getReviews: async (projectId) =>
+      screenplayGetReviewsResultSchema.parse(
+        await ipcRenderer.invoke(
+          SCREENPLAY_WORKSPACE_CHANNELS.getReviews,
+          screenplayGetReviewsInputSchema.parse({ projectId }),
+        ),
+      ),
     readVersion: async (input) =>
       screenplayVersionSchema.parse(
         await ipcRenderer.invoke(

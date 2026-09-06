@@ -61,6 +61,32 @@ const reviewSchema = z
   .strict();
 
 /** A fresh model context reads the saved screenplay, without the author's claims. */
+const savedFactFindingSchema = z
+  .object({
+    status: z.enum(['consistent', 'contradicted', 'uncertain', 'not_applicable']),
+    explanation: z.string(),
+    evidenceLineNumbers: z.array(z.number().int().min(1)),
+    evidenceQuotes: z.array(z.string()),
+  })
+  .strict();
+export const screenplayEditorialReviewResultSchema = reviewSchema.extend({
+  canonChecks: z.array(z.string()),
+  canonConflicts: z.array(z.string()),
+  uncertainties: z.array(z.string()),
+  averageScore: z.number().min(1).max(5),
+  accepted: z.boolean(),
+  conflictVerifications: z.array(savedFactFindingSchema.extend({ proposedConflict: z.string() })),
+  constraintResults: z.array(
+    z
+      .object({
+        source: z.string(),
+        status: savedFactFindingSchema.shape.status,
+        initialFinding: savedFactFindingSchema.optional(),
+      })
+      .strict(),
+  ),
+});
+
 export async function reviewScreenplay(
   runtime: Pick<DshRuntimeAdapter, 'handleAgentRuntimeRequest'>,
   settings: TextModelSettings,
@@ -338,4 +364,4 @@ export async function reviewScreenplay(
       review.criticalProblems.length === 0,
   };
 }
-export type ScreenplayEditorialReview = Awaited<ReturnType<typeof reviewScreenplay>>;
+export type ScreenplayEditorialReview = z.infer<typeof screenplayEditorialReviewResultSchema>;
