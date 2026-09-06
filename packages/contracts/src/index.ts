@@ -87,6 +87,7 @@ export {
 } from './artifact';
 export * from './classification-vocabulary';
 export * from './character-visuals';
+export * from './production-design';
 export * from './screenplay-workspace';
 export * from './ai-provider';
 export * from './autonomous-production-creation';

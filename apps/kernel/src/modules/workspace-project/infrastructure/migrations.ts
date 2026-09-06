@@ -65,6 +65,7 @@ import { COMPLETE_STORY_DESIGN_MIGRATION_SQL } from './complete-story-design-mig
 import { MAIN_AGENT_CHARACTER_MIGRATION_SQL } from './main-agent-character-migration';
 import { MAIN_AGENT_STORYLINE_MIGRATION_SQL } from './main-agent-storyline-migration';
 import { CREATIVE_DOCUMENT_MIGRATION_SQL } from '../../creative-document/infrastructure/creative-document-migration';
+import { PRODUCTION_DESIGN_MIGRATION_SQL } from '../../creative-document/infrastructure/production-design-migration';
 import {
   PROJECT_PROMPT_ASSET_MIGRATION_SQL,
   WORKSPACE_PROMPT_ASSET_MIGRATION_SQL,
@@ -1529,6 +1530,11 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
   },
   { id: '0070_project_creative_brief', sql: PROJECT_CREATIVE_BRIEF_MIGRATION_SQL },
   { id: '0071_project_settings', sql: PROJECT_SETTINGS_MIGRATION_SQL },
+  {
+    id: '0072_project_production_design',
+    disableForeignKeys: true,
+    sql: PRODUCTION_DESIGN_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';

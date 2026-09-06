@@ -435,6 +435,7 @@ export const creativeDocumentChangeSchema = creativeDocumentCommittedEventSchema
     'directing_plan',
     'storyboard_plan',
     'production_prompt',
+    'production_design',
   ]),
 });
 export const creativeDocumentNotificationSchema = z.discriminatedUnion('type', [

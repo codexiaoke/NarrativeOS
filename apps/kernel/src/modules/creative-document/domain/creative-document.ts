@@ -9,6 +9,7 @@ export const CREATIVE_DOCUMENT_TYPES = [
   'directing_plan',
   'storyboard_plan',
   'production_prompt',
+  'production_design',
 ] as const;
 
 export type CreativeDocumentType = (typeof CREATIVE_DOCUMENT_TYPES)[number];

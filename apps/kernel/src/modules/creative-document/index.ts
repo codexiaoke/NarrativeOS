@@ -7,6 +7,7 @@ import type { CreativeDocumentCommittedEvent } from './domain/creative-document'
 import type { ProjectScopeResolver } from './application/ports';
 import { CharacterDocumentService } from './application/character-document-service';
 import { CharacterVisualDocumentService } from './application/character-visual-document-service';
+import { ProductionDesignDocumentService } from './application/production-design-document-service';
 import type { PromptAssetService } from '../prompt-asset';
 import type { StoryKnowledgeService } from '../story-knowledge';
 import { StoryDocumentService } from './application/story-document-service';
@@ -21,6 +22,7 @@ export {
 export { StoryDocumentService } from './application/story-document-service';
 export { CharacterDocumentService } from './application/character-document-service';
 export { CharacterVisualDocumentService } from './application/character-visual-document-service';
+export { ProductionDesignDocumentService } from './application/production-design-document-service';
 export { StorylineDocumentService } from './application/storyline-document-service';
 export { ScreenplayDocumentService } from './application/screenplay-document-service';
 export {
@@ -76,6 +78,12 @@ export function createCharacterVisualDocumentService(options: {
   readonly prompts: PromptAssetService;
 }): CharacterVisualDocumentService {
   return new CharacterVisualDocumentService(options.documents, options.prompts);
+}
+
+export function createProductionDesignDocumentService(options: {
+  readonly documents: CreativeDocumentService;
+}): ProductionDesignDocumentService {
+  return new ProductionDesignDocumentService(options.documents);
 }
 
 export function createStorylineDocumentService(options: {
