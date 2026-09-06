@@ -72,7 +72,7 @@ const cases: {
 ];
 
 export async function evaluateIntentMatrix(
-  runtime: DshRuntimeAdapter,
+  runtime: Pick<DshRuntimeAdapter, 'handleAgentRuntimeRequest'>,
   settings: TextModelSettings,
 ) {
   const profile = settings.profiles.find((item) => item.id === settings.selection.providerId)!;

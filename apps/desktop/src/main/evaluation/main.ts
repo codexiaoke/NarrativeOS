@@ -34,6 +34,7 @@ import { evaluateProseControl } from './prose-control';
 import { evaluateEditorialControls } from './editorial-controls';
 import { evaluateFactualFocus, expectedConstraintConflictsDetected } from './factual-focus';
 import { withFactReasoning } from './fact-reasoning-runtime';
+import { EvaluationProviderAvailability } from './provider-availability';
 import {
   realisticStoryContent,
   realisticCharacterContent,
@@ -115,6 +116,7 @@ async function run() {
   let gateway: NarrativeToolGateway | undefined;
   let web: LocalWebService | undefined;
   const reports: Record<string, unknown>[] = [];
+  const providerAvailability = new EvaluationProviderAvailability();
   const reportPath = path.join(root, 'report.json');
   let eventWrites = Promise.resolve();
   const save = () =>
@@ -126,6 +128,7 @@ async function run() {
           fixture: config.fixture,
           model: config.configuration.selection,
           factReasoningEffort: config.factReasoningEffort,
+          providerUnavailable: providerAvailability.failure,
           reports,
         },
         null,
@@ -173,8 +176,13 @@ async function run() {
     });
     await gateway.start();
     runtime = new DshRuntimeAdapter({
-      onAgentRuntimeFailure: (failure) =>
-        console.error('[runtime]', failure.phase, failure.message),
+      onAgentRuntimeFailure: (failure) => {
+        providerAvailability.observe(failure.message, {
+          runId: failure.runId,
+          phase: failure.phase,
+        });
+        console.error('[runtime]', failure.phase, failure.message);
+      },
       credentialResolver: broker,
       dataRoot: path.join(root, 'dsh/sessions'),
       modelConfigurationProvider: modelProvider,
@@ -184,12 +192,14 @@ async function run() {
       workspaceRoot: path.join(root, 'workspace'),
       webAccess: web.binding,
     });
-    const activeRuntime = runtime;
-    reviewRuntime = withFactReasoning(runtime, config.factReasoningEffort);
+    const activeRuntime = providerAvailability.wrap(runtime);
+    reviewRuntime = withFactReasoning(activeRuntime, config.factReasoningEffort);
     kernel.setAgentRuntimeHandler((request) => activeRuntime.handleAgentRuntimeRequest(request));
     const events: RuntimeEvent[] = [];
     runtime.onEvent((event) => {
       events.push(event);
+      if (event.type === 'run.failed')
+        providerAvailability.observe(event.message, { runId: event.runId, phase: 'visible-run' });
       if (event.type === 'reasoning.delta' || event.type === 'message.delta') return;
       eventWrites = eventWrites.then(() =>
         appendFile(path.join(root, 'events.jsonl'), `${JSON.stringify(event)}\n`, { mode: 0o600 }),
@@ -200,6 +210,17 @@ async function run() {
     for (let repeat = 0; repeat < config.repetitions; repeat++) {
       for (const name of config.cases) {
         const started = Date.now();
+        if (providerAvailability.failure) {
+          reports.push({
+            name,
+            repeat: repeat + 1,
+            passed: false,
+            skipped: 'provider_credit_unavailable',
+            started: false,
+          });
+          await save();
+          continue;
+        }
         console.log(`[case] ${name} ${repeat + 1}`);
         if (name === 'factual-focus') {
           const source = JSON.parse(
@@ -244,7 +265,7 @@ async function run() {
           let result: Awaited<ReturnType<typeof evaluateProseControl>> | undefined;
           let failure: string | undefined;
           try {
-            result = await evaluateProseControl(runtime, settings);
+            result = await evaluateProseControl(activeRuntime, settings);
           } catch (error) {
             failure = error instanceof Error ? error.message : 'Prose control failed.';
           }
@@ -329,14 +350,14 @@ async function run() {
           continue;
         }
         if (name === 'intent-matrix') {
-          const matrix = await evaluateIntentMatrix(runtime, settings);
+          const matrix = await evaluateIntentMatrix(activeRuntime, settings);
           reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...matrix });
           await save();
           console.log(`[result] ${name}: ${matrix.passed ? 'PASS' : 'FAIL'}`);
           continue;
         }
         if (name === 'project-creation') {
-          const creation = await evaluateProjectCreation(runtime, events, (projectId) =>
+          const creation = await evaluateProjectCreation(activeRuntime, events, (projectId) =>
             invoke(createProjectGetSettingsRequest(randomUUID(), projectId)),
           );
           reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...creation });
@@ -410,7 +431,7 @@ async function run() {
             ),
           );
         const before = await snapshot();
-        const sessionId = runtime.startSession(`eval-${randomUUID()}`, projectId);
+        const sessionId = activeRuntime.startSession(`eval-${randomUUID()}`, projectId);
         const prompt = {
           inspect: '请阅读当前故事，简要告诉我讲了什么、有哪些人物、最终结局是什么。',
           advice: '网络调研一下我们故事的世界观和设计是否合理，如果不合理怎么修改呢？',
@@ -437,7 +458,7 @@ async function run() {
             : [prompt];
         try {
           for (const message of messages) {
-            runId = (await runtime.sendMessage(sessionId, message)).runId;
+            runId = (await activeRuntime.sendMessage(sessionId, message)).runId;
             runIds.push(runId);
             const deadline = Date.now() + (name === 'writing' ? 45 : 10) * 60_000;
             while (
@@ -449,12 +470,18 @@ async function run() {
               )
             ) {
               if (Date.now() > deadline) {
-                await runtime.cancel(sessionId);
+                await activeRuntime.cancel(sessionId);
                 throw new Error('Evaluation task timeout');
               }
               await delay(100);
             }
             turnSnapshots.push(await snapshot());
+            const failed = events.find(
+              (event) => event.type === 'run.failed' && event.runId === runId,
+            );
+            if (failed?.type === 'run.failed') throw new Error(failed.message);
+            if (events.some((event) => event.type === 'run.cancelled' && event.runId === runId))
+              throw new Error('Evaluation task cancelled');
           }
         } catch (error) {
           failure = error instanceof Error ? error.message : String(error);
@@ -555,12 +582,12 @@ async function run() {
           checks.savedQualityAccepted =
             qualityResult?.type === 'tool.completed' &&
             JSON.parse(qualityResult.output ?? '{}').episodeAccepted === true;
-          if (checks.scriptSaved) {
+          if (checks.scriptSaved && !providerAvailability.failure) {
             console.log('[editorial] reading the saved screenplay in an independent context');
             try {
               editorial = await reviewScreenplay(reviewRuntime, settings, prompt, after);
             } catch (error) {
-              failure = error instanceof Error ? error.message : String(error);
+              failure ??= error instanceof Error ? error.message : String(error);
             }
           }
           checks.editorialAccepted = editorial?.accepted === true;
@@ -580,6 +607,9 @@ async function run() {
           passed: failure === undefined && Object.values(checks).every(Boolean),
           finalText,
           editorial,
+          ...(name === 'writing' && checks.scriptSaved && providerAvailability.failure
+            ? { editorialIncomplete: 'provider_credit_unavailable' }
+            : {}),
           before,
           after,
           projectSettings,
@@ -601,5 +631,7 @@ async function run() {
     await eventWrites;
     await save();
   }
-  app.exit(reports.length > 0 && reports.every((r) => r.passed) ? 0 : 1);
+  app.exit(
+    !providerAvailability.failure && reports.length > 0 && reports.every((r) => r.passed) ? 0 : 1,
+  );
 }

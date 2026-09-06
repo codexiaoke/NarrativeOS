@@ -7,7 +7,7 @@ import { storyContent, characterContent, storylineContent } from './fixtures';
 
 /** An ablation: the same model and canon, without the authoring tool catalogue. */
 export async function evaluateProseControl(
-  runtime: DshRuntimeAdapter,
+  runtime: Pick<DshRuntimeAdapter, 'handleAgentRuntimeRequest'>,
   settings: TextModelSettings,
 ) {
   const profile = settings.profiles.find((item) => item.id === settings.selection.providerId)!;

@@ -53,6 +53,7 @@ import {
 } from './json-rpc-client.ts';
 import { presentCreatorText } from './creator-text-presentation.ts';
 import { isAiCreditExhaustedRuntimeError, presentRuntimeError } from './presentable-error.ts';
+export { isAiCreditExhaustedRuntimeError } from './presentable-error.ts';
 import { DshSessionCatalogReader } from './session-catalog.ts';
 import { DshSessionModelSelectionStore } from './session-model-selection-store.ts';
 import { NARRATIVE_TOOL_DISCOVERY_PROMPT } from './tool-names.ts';

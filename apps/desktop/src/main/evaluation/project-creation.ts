@@ -6,7 +6,7 @@ import type { RuntimeEvent } from '@narrativeos/runtime-contracts';
 
 /** Exercise the unbound conversation and the real project-created callback. */
 export async function evaluateProjectCreation(
-  runtime: DshRuntimeAdapter,
+  runtime: Pick<DshRuntimeAdapter, 'startSession' | 'sendMessage' | 'cancel'>,
   events: readonly RuntimeEvent[],
   readSettings: (projectId: string) => Promise<unknown>,
 ) {
@@ -38,6 +38,8 @@ export async function evaluateProjectCreation(
         }
         await delay(100);
       }
+      const failed = events.find((event) => event.type === 'run.failed' && event.runId === runId);
+      if (failed?.type === 'run.failed') throw new Error(failed.message);
       if (!events.some((event) => event.type === 'run.completed' && event.runId === runId))
         throw new Error('Project creation or follow-up edit did not complete');
       const created = events.find(
