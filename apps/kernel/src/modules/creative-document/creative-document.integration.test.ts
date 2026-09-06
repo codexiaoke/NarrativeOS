@@ -1466,6 +1466,18 @@ describe('formal episode screenplay documents', () => {
     });
     expect(second.result.version).toBe(2);
     expect(second.result.changed).toBe(true);
+    const firstContent = episodeScreenplayDocumentContentSchema.parse(
+      first.commit.document.current.content,
+    );
+    const secondContent = episodeScreenplayDocumentContentSchema.parse(
+      second.commit.document.current.content,
+    );
+    expect(
+      firstContent.scenes[0]!.elements.every((element) => element.elementId !== undefined),
+    ).toBe(true);
+    expect(secondContent.scenes[0]!.elements.map((element) => element.elementId)).toEqual(
+      firstContent.scenes[0]!.elements.map((element) => element.elementId),
+    );
     await expect(screenplays.commit(unchangedInput)).resolves.toEqual({
       ...unchanged,
       commit: { ...unchanged.commit, replayed: true },
@@ -1507,6 +1519,7 @@ describe('formal episode screenplay documents', () => {
     });
     const reopened = createScreenplayDocumentService({ documents: fixture.service, projects });
     const [persisted] = await reopened.read(fixture.projectId);
+    expect(persisted!.current.content.scenes.map((scene) => scene.sceneRevision)).toEqual([1, 1]);
     expect(persisted?.current.content.scenes).toMatchObject([
       splitScene,
       {
@@ -1516,6 +1529,27 @@ describe('formal episode screenplay documents', () => {
         outcome: draft.scenes[0]!.outcome,
       },
     ]);
+    const revised = await reopened.editText({
+      projectId: fixture.projectId,
+      episodeNumber: 1,
+      sceneKey: 'clock_entry',
+      elementIndex: 0,
+      expectedCurrentVersionId: persisted!.current.versionId,
+      expectedText: splitScene.elements[0]!.text,
+      startOffset: 0,
+      endOffset: splitScene.elements[0]!.text.length,
+      replacement: '林钟以肩抵门。铜钥匙发烫，门缝渐渐扩大。',
+      idempotencyKey: randomUUID(),
+    });
+    expect(revised.document.current.content.scenes.map((scene) => scene.sceneRevision)).toEqual([
+      2, 1,
+    ]);
+    expect(revised.document.current.content.scenes[1]).toEqual(
+      persisted!.current.content.scenes[1],
+    );
+    expect(revised.document.current.content.scenes[0]!.elements[0]!.elementId).toBe(
+      persisted!.current.content.scenes[0]!.elements[0]!.elementId,
+    );
   });
 });
 

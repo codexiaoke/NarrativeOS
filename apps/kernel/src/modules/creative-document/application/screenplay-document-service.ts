@@ -36,6 +36,7 @@ import type {
   CreativeDocumentService,
   WriteCreativeDocumentInput,
 } from './creative-document-service';
+import { identifyScreenplayElements } from '../domain/screenplay-element-identity';
 
 interface ProjectReader {
   openProject(projectId: string): Promise<ProjectDetails>;
@@ -92,9 +93,8 @@ export class ScreenplayDocumentService {
         const content = episodeScreenplayDocumentContentSchema.parse(current.current.content);
         if (content.status === 'frozen')
           throw new CreativeDocumentError('CONFLICT', '这集剧本已锁定。');
-        const element = content.scenes.find((scene) => scene.sceneKey === input.sceneKey)?.elements[
-          input.elementIndex
-        ];
+        const scene = content.scenes.find((scene) => scene.sceneKey === input.sceneKey);
+        const element = scene?.elements[input.elementIndex];
         const text = element?.kind === 'performance' ? element.note : element?.text;
         if (
           !element ||
@@ -109,6 +109,7 @@ export class ScreenplayDocumentService {
           text.slice(0, input.startOffset) + input.replacement + text.slice(input.endOffset);
         if (element.kind === 'performance') element.note = replacement;
         else element.text = replacement;
+        if (scene?.sceneRevision !== undefined && replacement !== text) scene.sceneRevision += 1;
         // Human edits keep the original dependencies and knowledge revision. Editing
         // a line cannot silently certify that upstream changes were reconciled.
         const parsed = episodeScreenplayDocumentContentSchema.parse(content);
@@ -327,6 +328,7 @@ export class ScreenplayDocumentService {
       current === undefined
         ? undefined
         : episodeScreenplayDocumentContentSchema.parse(current.current.content),
+      current?.current.versionNumber ?? 0,
     );
     assertNoPrematureReveals(storyContent.completeStory, content);
     assertNoHardScreenplayDefects(content);
@@ -876,6 +878,7 @@ function normalizeEpisodeContent(
   characterKeys: ReadonlySet<string>,
   knowledgeRevisionId: string | null,
   current?: EpisodeScreenplayDocumentContent,
+  currentVersion = 0,
 ): EpisodeScreenplayDocumentContent {
   const events = storyline.current.content.events.toSorted(
     (left, right) => left.sequenceInEpisode - right.sequenceInEpisode,
@@ -955,8 +958,8 @@ function normalizeEpisodeContent(
     const concludesMappedEvents = eventKeys.every(
       (eventKey) => lastSceneIndexByEvent.get(eventKey) === sceneIndex,
     );
-    return {
-      elements: scene.elements,
+    const result: EpisodeScreenplayDocumentContent['scenes'][number] = {
+      elements: identifyScreenplayElements(scene.elements, previousScene?.elements),
       entryText: scene.entryText || firstElementText,
       exitText: scene.exitText || lastElementText,
       heading: scene.heading,
@@ -983,6 +986,16 @@ function normalizeEpisodeContent(
           ? mappedEvents.map((event) => event.turn).join('；')
           : scene.summary),
     };
+    const unchanged =
+      previousScene !== undefined &&
+      (Object.keys(result) as (keyof typeof result)[]).every(
+        (field) => JSON.stringify(result[field]) === JSON.stringify(previousScene[field]),
+      );
+    result.sceneRevision =
+      previousScene === undefined
+        ? 1
+        : (previousScene.sceneRevision ?? currentVersion) + (unchanged ? 0 : 1);
+    return result;
   });
   const missingEvents = events
     .filter((event) => !coveredEvents.has(event.eventKey))

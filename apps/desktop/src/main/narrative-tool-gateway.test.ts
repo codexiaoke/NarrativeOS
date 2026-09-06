@@ -1467,7 +1467,8 @@ describe('NarrativeToolGateway', () => {
     expect(screenplayDescription).toContain('screenplay-writing');
     expect(screenplayDescription).toContain('自然可表演对白');
     expect(screenplayDescription).toContain('严禁提前写入后续集首次揭示');
-    expect(screenplayDescription).toContain('标题、目标、进入/退出状态和转折由正式上游内容锁定');
+    expect(screenplayDescription).toContain('保留正式上游锁定的故事事实与结局');
+    expect(screenplayDescription).toContain('逐场填写独立的 objective、obstacle、turn、outcome');
     expect(screenplayDescription).toContain('不得混入景别、运镜、分镜或生成提示词');
     expect(screenplayDescription).toContain('不创建后台任务');
     expect(screenplayDescription).toContain('不创建下一集');

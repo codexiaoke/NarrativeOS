@@ -60,7 +60,10 @@ it('copies authored scene design into the editable draft without changing the sa
       },
     },
   });
+  const persistedElementId = randomUUID();
+  document.current.content.scenes[0]!.elements[0]!.elementId = persistedElementId;
   const editable = createEditableCreativeScreenplayEpisode(document);
+  expect(editable.revisionTargets[0]!.elements[0]!.elementId).toBe(persistedElementId);
   expect(editable.editableContent.scenes).toEqual([scene]);
   editable.editableContent.scenes[0]!.objective = '问父亲是否后悔。';
   expect(document.current.content.scenes[0]!.objective).toBe(scene.objective);

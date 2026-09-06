@@ -21,7 +21,10 @@ import {
   mainAgentStorylineDesignContentSchema,
   mainAgentStorylineEventSchema,
 } from './main-agent-storyline';
-import { mainAgentScreenplaySceneElementsSchema } from './main-agent-screenplay';
+import {
+  MAX_SCREENPLAY_SCENE_ELEMENTS,
+  mainAgentScreenplayElementSchema,
+} from './main-agent-screenplay';
 import { screenplayDurationAssessmentSchema } from './screenplay-duration';
 import { creativeSettingDocumentSchema } from './creative-brief-agent';
 import {
@@ -125,9 +128,17 @@ export const episodeStorylineDocumentContentSchema = z
     });
   });
 
+// Stable IDs belong to formal storage. Agent draft tools accept only authoring fields.
+// Optional IDs allow reading existing versions without rewriting their history.
+const screenplayElementIdentity = { elementId: z.uuid().optional() };
+export const episodeScreenplayElementSchema = z.discriminatedUnion('kind', [
+  mainAgentScreenplayElementSchema.options[0].extend(screenplayElementIdentity),
+  mainAgentScreenplayElementSchema.options[1].extend(screenplayElementIdentity),
+  mainAgentScreenplayElementSchema.options[2].extend(screenplayElementIdentity),
+]);
 export const episodeScreenplaySceneContentSchema = z
   .object({
-    elements: mainAgentScreenplaySceneElementsSchema,
+    elements: z.array(episodeScreenplayElementSchema).min(1).max(MAX_SCREENPLAY_SCENE_ELEMENTS),
     entryText: z.string().trim().max(4_000),
     exitText: z.string().trim().max(4_000),
     heading: z.string().trim().min(1).max(200),
@@ -137,6 +148,7 @@ export const episodeScreenplaySceneContentSchema = z
     obstacle: z.string().trim().min(1).max(500),
     outcome: z.string().trim().min(1).max(500),
     productionNotes: z.string().trim().max(4_000),
+    sceneRevision: z.number().int().min(1).optional(),
     sceneKey: z
       .string()
       .trim()

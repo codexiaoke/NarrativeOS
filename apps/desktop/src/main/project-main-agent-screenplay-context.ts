@@ -157,9 +157,9 @@ export function createEditableCreativeScreenplayEpisode(
   const revisionTargets = content.scenes.map((scene) => ({
     elements: scene.elements.map((element, index) => ({
       currentText: element.kind === 'performance' ? element.note : element.text,
-      elementId: stableUuid(
-        `${document.current.versionId}:${scene.sceneKey}:element:${String(index)}`,
-      ),
+      elementId:
+        element.elementId ??
+        stableUuid(`${document.current.versionId}:${scene.sceneKey}:element:${String(index)}`),
       kind: element.kind,
     })),
     sceneKey: scene.sceneKey,
@@ -172,7 +172,11 @@ export function createEditableCreativeScreenplayEpisode(
     editableContent: mainAgentScreenplayEpisodeDraftSchema.parse({
       episodeNumber: content.episodeNumber,
       scenes: content.scenes.map((scene) => ({
-        elements: scene.elements,
+        elements: scene.elements.map((element) => {
+          const fields = { ...element };
+          delete fields.elementId;
+          return fields;
+        }),
         entryText: scene.entryText,
         exitText: scene.exitText,
         heading: scene.heading,
