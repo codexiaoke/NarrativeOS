@@ -429,6 +429,72 @@ describe('scene Shot model output', () => {
     });
   });
 
+  it('changes only requested camera fields and preserves shot identity, sound and adjacent plans', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse(createTwoShotOutput()),
+      references,
+    );
+    makeCurrent(references, initial.shots);
+    const before = structuredClone(references.currentShots!);
+    const revision = {
+      boundaries: [],
+      openQuestions: [],
+      proposalKind: 'revision',
+      sceneEndStates: [],
+      sceneStartStates: [],
+      shotChanges: [
+        {
+          shotIndex: 0,
+          camera: {
+            cameraHeight: 'low',
+            angleTechniqueIndex: null,
+            movementTechniqueIndices: [],
+            lensIntent: '保持空间纵深的低位固定观察。',
+          },
+        },
+      ],
+      shots: [],
+      summary: '只调整第一镜为低机位固定镜头。',
+    };
+    const proposal = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse(revision),
+      references,
+    );
+    expect(proposal.shots).toHaveLength(1);
+    expect(proposal.shots[0]).toMatchObject({
+      shotId: before[0]!.plan.shotId,
+      sound: before[0]!.plan.sound,
+      anchors: before[0]!.plan.anchors,
+      camera: {
+        ...before[0]!.plan.camera,
+        cameraHeight: 'low',
+        angleConceptId: null,
+        movementConceptIds: [],
+        lensIntent: '保持空间纵深的低位固定观察。',
+      },
+    });
+    expect(references.currentShots).toEqual(before);
+    expect(proposal.sequence.map((item) => item.shotId)).toEqual(
+      before.map((item) => item.plan.shotId),
+    );
+    expect(() =>
+      compileSceneShotModelOutput(
+        sceneShotModelOutputSchema.parse({
+          ...revision,
+          shotChanges: [{ shotIndex: 0, camera: { scaleIndex: 9999 } }],
+        }),
+        references,
+      ),
+    ).toThrow('景别');
+    expect(() =>
+      sceneShotModelOutputSchema.parse({
+        ...revision,
+        shotChanges: [{ shotIndex: 0, camera: {} }],
+      }),
+    ).toThrow('explicit fields');
+  });
+
   it('revises a shot internal state without silently changing its neighbour', () => {
     const references = createReferences();
     const initial = compileSceneShotModelOutput(

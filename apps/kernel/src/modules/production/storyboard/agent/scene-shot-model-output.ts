@@ -115,11 +115,33 @@ const sceneBoundaryStatesSchema = z
     'Scene boundary continuity dimensions must be unique.',
   );
 
+const cameraSchema = z
+  .object({
+    angleTechniqueIndex: index.nullable(),
+    axisStrategy: z.enum(['cross_with_deviation', 'neutral', 'preserve']),
+    cameraHeight: z.enum(['aerial', 'eye_level', 'high', 'low', 'overhead', 'unknown']),
+    compositionTechniqueIndices: uniqueIndices(10),
+    depthOfFieldIntent: text(500),
+    focusTarget: attentionTargetSchema,
+    lensIntent: text(500),
+    movementTechniqueIndices: uniqueIndices(10),
+    scaleIndex: index,
+    screenDirection: z.enum(['left_to_right', 'neutral', 'right_to_left', 'unknown']),
+  })
+  .strict();
+
 const shotRevisionSchema = z
   .object({
     shotIndex: index.describe(
       '精确使用 currentShots[].index。它从 0 开始，与 productionCode/shotNumber 对照；例如 SH006（第 6 镜）的 index 是 5。',
     ),
+    camera: cameraSchema
+      .partial()
+      .refine((value) => Object.keys(value).length > 0, 'A camera change requires explicit fields.')
+      .optional()
+      .describe(
+        '只修改指定的机位、景别、运动、构图或对焦字段，其余摄影设定保留。引用使用当前词表下标。',
+      ),
     targetDurationFrames: z.number().int().min(1).max(1_000_000).optional(),
     coverageUnitIndices: uniqueIndices(100).min(1).optional(),
     scriptElementIndices: uniqueIndices(500).min(1).optional(),
@@ -149,20 +171,7 @@ const shotSchema = z
   .object({
     alternativeCoverageBoundary: text(1_000),
     attentionTargets: z.array(attentionTargetSchema).min(1).max(20),
-    camera: z
-      .object({
-        angleTechniqueIndex: index.nullable(),
-        axisStrategy: z.enum(['cross_with_deviation', 'neutral', 'preserve']),
-        cameraHeight: z.enum(['aerial', 'eye_level', 'high', 'low', 'overhead', 'unknown']),
-        compositionTechniqueIndices: uniqueIndices(10),
-        depthOfFieldIntent: text(500),
-        focusTarget: attentionTargetSchema,
-        lensIntent: text(500),
-        movementTechniqueIndices: uniqueIndices(10),
-        scaleIndex: index,
-        screenDirection: z.enum(['left_to_right', 'neutral', 'right_to_left', 'unknown']),
-      })
-      .strict(),
+    camera: cameraSchema,
     controlCapabilities: z
       .array(
         z.enum([
@@ -591,6 +600,9 @@ function compileRevision(
           : { performanceActions: change.performanceActions }),
         anchors,
         sound,
+        ...(change?.camera === undefined
+          ? {}
+          : { camera: reviseCamera(current.plan.camera, change.camera, references) }),
         timing: {
           ...current.plan.timing,
           maximumDurationFrames: Math.max(
@@ -646,6 +658,53 @@ function compileRevision(
         `Shot index ${shotIndex} ${dimension} ${side} conflicts with the submitted boundary state. Submit one consistent state; neither value will be silently overwritten.`,
       );
   }
+}
+
+function reviseCamera(
+  current: ShotPlanDraft['camera'],
+  change: Partial<z.infer<typeof cameraSchema>>,
+  references: SceneShotReferenceContext,
+): ShotPlanDraft['camera'] {
+  const {
+    angleTechniqueIndex,
+    compositionTechniqueIndices,
+    focusTarget,
+    movementTechniqueIndices,
+    scaleIndex,
+    ...direct
+  } = change;
+  return {
+    ...current,
+    ...direct,
+    ...(angleTechniqueIndex === undefined
+      ? {}
+      : {
+          angleConceptId:
+            angleTechniqueIndex === null
+              ? null
+              : at(references.cinematicConceptIds, angleTechniqueIndex, '机位技法'),
+        }),
+    ...(compositionTechniqueIndices === undefined
+      ? {}
+      : {
+          compositionConceptIds: compositionTechniqueIndices.map((selected) =>
+            at(references.cinematicConceptIds, selected, '构图技法'),
+          ),
+        }),
+    ...(movementTechniqueIndices === undefined
+      ? {}
+      : {
+          movementConceptIds: movementTechniqueIndices.map((selected) =>
+            at(references.cinematicConceptIds, selected, '运动技法'),
+          ),
+        }),
+    ...(focusTarget === undefined
+      ? {}
+      : { focusTarget: compileAttentionTarget(focusTarget, references) }),
+    ...(scaleIndex === undefined
+      ? {}
+      : { scaleConceptId: at(references.scaleConceptIds, scaleIndex, '景别') }),
+  };
 }
 
 function applySceneBoundaryStates(input: {

@@ -215,6 +215,7 @@ export function compileSceneShotContext(input: {
               productionCode: item.productionCode,
               shotNumber: position + 1,
               purpose: plan === undefined ? '现有镜头' : limit(plan.purpose, 800),
+              camera: plan?.camera ?? null,
               performanceActions: plan?.performanceActions ?? [],
               coverageUnitIndices:
                 plan?.anchors.coverageUnitIds.map((id) =>
@@ -401,11 +402,11 @@ export function compileSceneShotContext(input: {
 
 切点示例：3 镜只有 afterShotIndex=0 和 1 两个切点。若第二镜内部把道具从手里放到柜上，则切点 0 两侧都是“手持道具”，切点 1 两侧都是“道具在柜上”，两切点均 maintain；第二镜由这两个切点得到不同的进入／离开状态。不要把镜头内发生的动作误写成下一切点两侧凭空换状态。每个切点必须显式给全声明的维度；漏写不代表稳定，系统不会代填。越界 index、遗漏切点、缺少状态必须修正，系统不会替你选择覆盖单元或摄影景别。
 
-正文与声音：scene.scriptElements 是动作、表演和对白按原文排序的统一编号表。每镜 scriptElementIndices 精确选择本镜呈现的正文，coverageUnitIndices 只说明它为哪些叙事目标服务，不代表每镜都重演整个覆盖单元。sound.dialogueElementIndices 只填写本镜实际发声的 dialogue 正文 index；这些发声正文也必须在同一镜的 scriptElementIndices 中。无声反应填 []。不要重复原文台词或颠倒发声顺序。相邻 J/L-cut 如需延续同一句，须明确 preLapFrames/postLapFrames；它是同一段对白延续。修改现有镜头时，shotChanges 可只修改 coverageUnitIndices、scriptElementIndices、dialogueElementIndices、performanceActions、purpose、continuityStates 或 targetDurationFrames；未指定字段保留。先用 currentShots 的 productionCode/shotNumber 定位用户说的镜头，再填写它实际的 index，禁止把第6镜填成 index 6（应为5）。改变正文选择时须同时核对 coverageUnitIndices，不能保留与正文无关的旧覆盖单元。
+正文与声音：scene.scriptElements 是动作、表演和对白按原文排序的统一编号表。每镜 scriptElementIndices 精确选择本镜呈现的正文，coverageUnitIndices 只说明它为哪些叙事目标服务，不代表每镜都重演整个覆盖单元。sound.dialogueElementIndices 只填写本镜实际发声的 dialogue 正文 index；这些发声正文也必须在同一镜的 scriptElementIndices 中。无声反应填 []。不要重复原文台词或颠倒发声顺序。相邻 J/L-cut 如需延续同一句，须明确 preLapFrames/postLapFrames；它是同一段对白延续。修改现有镜头时，shotChanges 可只修改 coverageUnitIndices、scriptElementIndices、dialogueElementIndices、performanceActions、purpose、continuityStates、camera 的具名字段或 targetDurationFrames；未指定字段保留。先用 currentShots 的 productionCode/shotNumber 定位用户说的镜头，再填写它实际的 index，禁止把第6镜填成 index 6（应为5）。改变正文选择时须同时核对 coverageUnitIndices，不能保留与正文无关的旧覆盖单元。
 
 输出模式：${
     hasCurrentShots
-      ? '当前已有镜头。必须使用 proposalKind="revision"，shots 必须为空。单镜内部状态的修正优先使用 shotChanges[].continuityStates，明确 entryState/exitState/note/transition；例如一个镜头内放下道具，进入为手持、离开为桌面、出口与下一镜桌面保持 maintain。之后相关镜头也须显式保留桌面状态，不能依赖程序推断。时长变更写入 shotChanges；剪切两侧的连续性变更写入 boundaries，每个 afterShotIndex 表示该镜头切到下一镜头；只修改场景首镜入口或末镜出口时分别写 sceneStartStates 或 sceneEndStates。maintain 只提交一次 state，must_change 提交 beforeState 与 afterState，禁止把同一切点拆回前后两镜重复填写。只提交实际需要修改的切点与维度；内核会把修改合并到现有正式镜头，并对最终完整链统一验收。不得重复输出摄影机、表演、声音、覆盖单元等未修改内容。若要求全场时长，确保所有 currentShots 与 shotChanges 合计精确满足目标。'
+      ? '当前已有镜头。必须使用 proposalKind="revision"，shots 必须为空。单镜内部状态的修正优先使用 shotChanges[].continuityStates，明确 entryState/exitState/note/transition；例如一个镜头内放下道具，进入为手持、离开为桌面、出口与下一镜桌面保持 maintain。之后相关镜头也须显式保留桌面状态，不能依赖程序推断。摄影修改写入 shotChanges[].camera，只传需改的字段；上下文 currentShots.camera 是原始正式摄影设定，新增景别、技法和对焦引用按词表及 scene 的下标传入。时长变更写入 shotChanges；剪切两侧的连续性变更写入 boundaries，每个 afterShotIndex 表示该镜头切到下一镜头；只修改场景首镜入口或末镜出口时分别写 sceneStartStates 或 sceneEndStates。maintain 只提交一次 state，must_change 提交 beforeState 与 afterState，禁止把同一切点拆回前后两镜重复填写。只提交实际需要修改的切点与维度；内核会把修改合并到现有正式镜头，并对最终完整链统一验收。不得重复输出摄影机、表演、声音、覆盖单元等未修改内容。若要求全场时长，确保所有 currentShots 与 shotChanges 合计精确满足目标。'
       : '当前没有镜头。必须使用 proposalKind="full"，shotChanges 必须为空，shots 不填写逐镜 continuity。sceneStartStates 与 sceneEndStates 必须声明相同的完整连续性维度；boundaries 必须逐一覆盖所有相邻镜头及同一组维度。maintain 只提交一次 state，must_change 提交 beforeState 与 afterState；内核会确定性展开为每镜进入/离开状态。'
   }`;
   const userPrompt = `<scene_context>${contextJson}</scene_context>
