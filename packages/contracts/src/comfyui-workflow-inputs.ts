@@ -45,14 +45,14 @@ export function comfyUiWorkflowInputIssue(
 ): string | null {
   const unsupported = manifest.inputSlots.filter(
     (slot) =>
-      slot.required &&
       slot.slotId !== 'positive_prompt' &&
       slot.slotId !== 'negative_prompt' &&
       !(slot.slotId in parameterBySlot),
   );
   if (unsupported.length > 0) {
     const labels = [...new Set(unsupported.map((slot) => inputLabels[slot.slotId] ?? slot.slotId))];
-    return `当前执行器尚不支持此工作流必需的输入：${labels.join('、')}。请选择兼容的工作流。`;
+    const qualifier = unsupported.every((slot) => slot.required) ? '必需的' : '声明的';
+    return `当前执行器尚不支持此工作流${qualifier}输入：${labels.join('、')}。请选择兼容的工作流，不能沿用模板中的旧素材。`;
   }
   if (input !== undefined) {
     const missing = manifest.inputSlots.filter(

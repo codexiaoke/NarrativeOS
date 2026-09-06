@@ -37,6 +37,57 @@ afterEach(async () => {
 });
 
 describe('ComfyUiMediaGenerationExecutor', () => {
+  it.each(['new', 'recovery'] as const)(
+    'rejects an unbound optional reference during %s submission instead of submitting a template image',
+    async (mode) => {
+      const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), 'nos-media-executor-'));
+      temporaryRoots.push(temporaryRoot);
+      const requests: Array<{ operation: string; payload: Record<string, unknown> }> = [];
+      const template = workflowGraph();
+      template['reference'] = {
+        class_type: 'LoadImage',
+        inputs: { image: 'previous-project.png' },
+      };
+      const templateManifest = manifest();
+      templateManifest.inputSlots.push({
+        slotId: 'character_reference',
+        inputName: 'image',
+        nodeId: 'reference',
+        required: false,
+        valueType: 'artifact',
+      });
+      const persisted =
+        mode === 'recovery'
+          ? workspace({
+              ...job(),
+              status: 'submitted',
+              attempts: [{ ...attempt('submitted'), externalJobId: null }],
+            })
+          : undefined;
+      const kernelClient = createKernelClient(requests, true, persisted, {
+        manifest: templateManifest,
+        graph: template,
+      });
+      const connector = { createClient: vi.fn() };
+      const executor = createExecutor({ connector, kernelClient, temporaryRoot });
+
+      if (mode === 'recovery') await executor.recover();
+      else executor.execute(jobId, projectId);
+
+      await vi.waitFor(() =>
+        expect(
+          requests.find(
+            (request) =>
+              request.operation === 'internal.mediaGeneration.updateAttempt' &&
+              request.payload.status === 'failed',
+          )?.payload,
+        ).toMatchObject({ errorCode: 'WORKFLOW_INPUT_UNSUPPORTED' }),
+      );
+      expect(connector.createClient).not.toHaveBeenCalled();
+      expect(template['reference']).toMatchObject({ inputs: { image: 'previous-project.png' } });
+    },
+  );
+
   it('submits a published workflow, maps prompts and imports eligible outputs', async () => {
     const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), 'nos-media-executor-'));
     temporaryRoots.push(temporaryRoot);
@@ -242,11 +293,12 @@ function createKernelClient(
   requests: Array<{ operation: string; payload: Record<string, unknown> }>,
   published = true,
   workspaceOverride?: ReturnType<typeof workspace>,
+  workflowOverride?: { manifest: WorkflowManifest; graph: Record<string, unknown> },
 ): KernelClient {
   const request = vi.fn(
     async (message: { operation: string; payload: Record<string, unknown>; requestId: string }) => {
       requests.push({ operation: message.operation, payload: message.payload });
-      return responseFor(message, published, workspaceOverride);
+      return responseFor(message, published, workspaceOverride, workflowOverride);
     },
   );
   return { close: vi.fn(), request } as unknown as KernelClient;
@@ -256,6 +308,7 @@ function responseFor(
   message: { operation: string; payload: Record<string, unknown>; requestId: string },
   published: boolean,
   workspaceOverride?: ReturnType<typeof workspace>,
+  workflowOverride?: { manifest: WorkflowManifest; graph: Record<string, unknown> },
 ): unknown {
   const success = (result: unknown) => ({
     ok: true as const,
@@ -288,13 +341,15 @@ function responseFor(
       candidates: [],
       dependencyReviews: [],
       isTruncated: false,
-      profiles: published ? [profile()] : [],
+      profiles: published
+        ? [{ ...profile(), ...(workflowOverride ? { manifest: workflowOverride.manifest } : {}) }]
+        : [],
       projectId,
       validationReports: [],
     });
   }
   if (message.operation === 'internal.artifact.readWorkflow') {
-    return success({ artifactId: id(8), json: workflowGraph(), sha256 });
+    return success({ artifactId: id(8), json: workflowOverride?.graph ?? workflowGraph(), sha256 });
   }
   if (message.operation === 'internal.mediaGeneration.updateAttempt') {
     return success(attempt(message.payload.status as MediaGenerationJobStatus));

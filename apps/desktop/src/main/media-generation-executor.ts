@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { Job } from '@comfyorg/sdk';
 import {
   artifactImportResponseSchema,
+  comfyUiWorkflowInputIssue,
   comfyUiWorkflowInputValue,
   createExecutionGetWorkflowCatalogRequest,
   createMediaGenerationGetWorkspaceRequest,
@@ -130,14 +131,12 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
         await this.#cancelBeforeSubmission(attemptId, projectId);
         return;
       }
+      const graph = prepareGraph(prepared.graph, prepared.manifest, prepared.job);
       await this.options.proxyManager.ensureLocalProxy(prepared.connection);
       const token = prepared.connection.credentialConfigured
         ? await this.options.credentialBroker.resolve(credentialRefFor(prepared.connection.id))
         : undefined;
       const client = this.options.connector.createClient(prepared.connection.proxyUrl, token);
-      const graph = structuredClone(prepared.graph);
-      applyWorkflowInputs(graph, prepared.manifest, prepared.job);
-      applyCandidateCount(graph, prepared.job.parametersSnapshot);
       const externalJob = await client.submit(client.workflows.fromJson(graph), {
         idempotencyKey: prepared.job.id,
       });
@@ -200,6 +199,10 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
     let phase: 'collect' | 'connect' | 'external' = 'connect';
     try {
       const prepared = await this.#prepare(job.id, job.projectId);
+      const graph =
+        latestAttempt.externalJobId === null
+          ? prepareGraph(prepared.graph, prepared.manifest, job)
+          : undefined;
       await this.options.proxyManager.ensureLocalProxy(prepared.connection);
       const token = prepared.connection.credentialConfigured
         ? await this.options.credentialBroker.resolve(credentialRefFor(prepared.connection.id))
@@ -207,10 +210,7 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
       const client = this.options.connector.createClient(prepared.connection.proxyUrl, token);
       const externalJob =
         latestAttempt.externalJobId === null
-          ? await client.submit(
-              client.workflows.fromJson(prepareGraph(prepared.graph, prepared.manifest, job)),
-              { idempotencyKey: job.id },
-            )
+          ? await client.submit(client.workflows.fromJson(graph!), { idempotencyKey: job.id })
           : await client.jobs.get(latestAttempt.externalJobId);
       const active = {
         attemptId: latestAttempt.id,
@@ -275,7 +275,7 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
       )
         ? 'reconnect_required'
         : 'unknown';
-      if (phase === 'connect') {
+      if (phase === 'connect' && executionErrorCode(error) !== 'WORKFLOW_INPUT_UNSUPPORTED') {
         await this.#updateAttemptStateSafely(
           latestAttempt.id,
           job.projectId,
@@ -551,6 +551,9 @@ function prepareGraph(
   manifest: WorkflowManifest,
   job: MediaGenerationJob,
 ): Record<string, unknown> {
+  if (comfyUiWorkflowInputIssue(manifest, job) !== null) {
+    throw new Error('WORKFLOW_INPUT_UNSUPPORTED');
+  }
   const graph = structuredClone(source);
   applyWorkflowInputs(graph, manifest, job);
   applyCandidateCount(graph, job.parametersSnapshot);
@@ -608,6 +611,8 @@ function executionErrorMessage(error: unknown): string {
   if (code === 'CONNECTION_NOT_FOUND') return '没有找到可用的 ComfyUI 连接。';
   if (code === 'NO_ELIGIBLE_OUTPUT') return 'ComfyUI 已完成，但工作流没有返回可采用的输出。';
   if (code === 'REQUIRED_INPUT_MISSING') return '工作流仍有必填输入没有映射。';
+  if (code === 'WORKFLOW_INPUT_UNSUPPORTED')
+    return '工作流含有当前无法绑定的输入，已停止提交，避免沿用模板中的旧参考素材。请先补齐输入适配或选择兼容工作流。';
   return 'ComfyUI 生成失败，请在任务详情中检查工作流、模型和节点。';
 }
 
