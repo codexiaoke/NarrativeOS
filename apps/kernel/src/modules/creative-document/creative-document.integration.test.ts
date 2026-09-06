@@ -6,6 +6,8 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import {
   characterRevisionIntentSchema,
+  sameCreativeScene,
+  productionSceneStateFieldsSchema,
   characterDocumentContentSchema,
   episodeScreenplayDocumentContentSchema,
 } from '@narrativeos/contracts';
@@ -28,6 +30,7 @@ import { createDirectingKnowledgeLibraryService } from '../library';
 import { createWorkspaceProjectService } from '../workspace-project';
 import {
   createCharacterDocumentService,
+  createProductionDesignDocumentService,
   createCreativeDocumentService,
   createScreenplayDocumentService,
   createStoryDocumentService,
@@ -1650,7 +1653,102 @@ async function verifyCanonicalDirecting(
     worldState: { getWorldState: rejectLegacy },
   });
   try {
+    const productionDesigns = createProductionDesignDocumentService({ documents: fixture.service });
+    const [formalScreenplay] = await screenplays.read(fixture.projectId);
+    const firstScene = formalScreenplay!.current.content.scenes[0]!;
+    const designMetadata = (expectedCurrentVersionId: string | null) => ({
+      projectId: fixture.projectId,
+      expectedCurrentVersionId,
+      idempotencyKey: randomUUID(),
+      changeSummary: '保存场景制作设计',
+      providerId: 'test-provider',
+      modelId: 'test-model',
+      skillName: 'scene-production' as const,
+      skillVersion: '2',
+    });
+    const locationFields = {
+      locationName: firstScene.location,
+      description: '砖砌钟室，铁门与维修通道相接。',
+      architecture: '钟塔底部的拱顶砖房',
+      materials: ['青砖', '生锈铁件'],
+      palette: ['灰青', '暗铜'],
+      spatialLayout: '铁门在南侧，钟体在北侧，东侧留出维修通道。',
+      entrances: ['南侧铁门'],
+      sightlines: ['从门口可见主齿轮'],
+      lightingRules: '北侧高窗为主要日光入口',
+      environmentRules: '地面保持干燥，机械持续低鸣',
+      immutableConstraints: ['南门北钟的固定关系'],
+      unresolvedFacts: ['尺寸未测量'],
+    };
+    const locationSaved = await productionDesigns.write({
+      ...designMetadata(null),
+      ...locationFields,
+      kind: 'location',
+    });
+    const propFields = {
+      propName: '铜钥匙',
+      description: '原文开门时发烫的铜钥匙。',
+      form: '细长匙杆与圆形匙柄',
+      materials: ['铜'],
+      palette: ['暗铜'],
+      markings: ['圆形匙柄'],
+      scaleReference: '可以握在一只手中',
+      function: '开启钟室铁门',
+      defaultCondition: '表面磨旧',
+      immutableConstraints: ['保留匙柄圆孔'],
+      unresolvedFacts: [],
+    };
+    const propSaved = await productionDesigns.write({
+      ...designMetadata(locationSaved.document.current.versionId),
+      ...propFields,
+      kind: 'prop',
+    });
+    const sceneSaved = await productionDesigns.write({
+      ...designMetadata(propSaved.document.current.versionId),
+      kind: 'scene_state',
+      episodeNumber: 1,
+      sceneKey: firstScene.sceneKey,
+      lighting: '高窗光线照亮门缝',
+      weather: '无雨',
+      setDressingChanges: [],
+      characterStates: [],
+      unresolvedFacts: [],
+      propStates: [
+        {
+          propName: '铜钥匙',
+          entryPosition: '林钟手中',
+          entryHolderCharacterKey: null,
+          entryCondition: '温度正常',
+          exitPosition: '林钟手中',
+          exitHolderCharacterKey: null,
+          exitCondition: '发烫',
+          changeEvidence: '正文写明铜钥匙发烫、门缝扩大。',
+        },
+      ],
+    });
     const source = (await productionSource.read(fixture.projectId))!;
+    expect(source.script.scenes[0]?.productionDesign).toMatchObject({
+      stateFreshness: 'current',
+      sceneState: { lighting: '高窗光线照亮门缝' },
+      props: [{ propName: '铜钥匙' }],
+    });
+    expect(
+      source.world.entities.some(
+        (entity) => entity.entityTypeId === 'nos.core.prop' && entity.displayName === '铜钥匙',
+      ),
+    ).toBe(true);
+    const unusedProp = await productionDesigns.write({
+      ...designMetadata(sceneSaved.document.current.versionId),
+      ...propFields,
+      propName: '备用螺丝',
+      kind: 'prop',
+    });
+    const afterUnused = (await productionSource.read(fixture.projectId))!;
+    for (const scene of source.script.scenes)
+      expect(sameCreativeScene(source.source, afterUnused.source, scene.scriptSceneId)).toBe(true);
+    expect(afterUnused.world.entities.some((entity) => entity.displayName === '备用螺丝')).toBe(
+      false,
+    );
     const initial = await service.getWorkspace({
       projectId: fixture.projectId,
       scriptSceneId: null,
@@ -1658,7 +1756,7 @@ async function verifyCanonicalDirecting(
     expect(initial.upstream).toMatchObject({
       scriptReleaseId: null,
       visualBibleReleaseId: null,
-      creativeSource: { fingerprint: source.source.fingerprint },
+      creativeSource: { fingerprint: afterUnused.source.fingerprint },
     });
     expect(initial.scenes.map((scene) => scene.scene)).toMatchObject([
       { episodeNumber: 1, sceneNumber: 1, sceneKey: 'clock_entry' },
@@ -1727,7 +1825,7 @@ async function verifyCanonicalDirecting(
             })),
         },
       });
-      expect(analysis.creativeSource?.fingerprint).toBe(source.source.fingerprint);
+      expect(analysis.creativeSource?.fingerprint).toBe(afterUnused.source.fingerprint);
       const anchor = randomUUID();
       const staging = await service.createStaging({
         projectId: fixture.projectId,
@@ -1876,6 +1974,51 @@ async function verifyCanonicalDirecting(
         shotContext.directing.scene.scene.actionBlockIds.includes(block.scriptActionBlockId),
       ),
     );
+    const staleStateSource = (await productionSource.read(fixture.projectId))!;
+    expect(staleStateSource.script.scenes[0]?.productionDesign).toMatchObject({
+      stateFreshness: 'stale',
+      sceneState: null,
+    });
+    const propChanged = await productionDesigns.write({
+      ...designMetadata(unusedProp.document.current.versionId),
+      ...propFields,
+      markings: ['匙柄双重圆孔'],
+      kind: 'prop',
+    });
+    // Rebind the stale state to this explicit new screenplay version, then change only that prop.
+    const restoredState = await productionDesigns.write({
+      ...productionSceneStateFieldsSchema
+        .strip()
+        .parse(sceneSaved.document.current.content.sceneStates[0]),
+      ...designMetadata(propChanged.document.current.versionId),
+      kind: 'scene_state',
+    });
+    const beforePropEdit = (await productionSource.read(fixture.projectId))!;
+    await productionDesigns.write({
+      ...designMetadata(restoredState.document.current.versionId),
+      ...propFields,
+      defaultCondition: '局部铜绿',
+      kind: 'prop',
+    });
+    const afterPropEdit = (await productionSource.read(fixture.projectId))!;
+    expect(
+      sameCreativeScene(
+        beforePropEdit.source,
+        afterPropEdit.source,
+        initial.scenes[0]!.scene.scriptSceneId,
+      ),
+    ).toBe(false);
+    expect(
+      sameCreativeScene(
+        beforePropEdit.source,
+        afterPropEdit.source,
+        initial.scenes[1]!.scene.scriptSceneId,
+      ),
+    ).toBe(true);
+    expect(
+      (await service.getWorkspace({ projectId: fixture.projectId, scriptSceneId: null })).scenes[1]
+        ?.freshness.freshness,
+    ).toBe('fresh');
   } finally {
     await library.close();
     await workspace.close();

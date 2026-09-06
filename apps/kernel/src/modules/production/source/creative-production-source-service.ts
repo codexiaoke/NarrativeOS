@@ -5,6 +5,8 @@ import {
   episodeScreenplayCreativeDocumentSchema,
   episodeStorylineDocumentContentSchema,
   productionCreativeSourceSchema,
+  productionDesignDocumentSchema,
+  productionSceneDesignSchema,
   type ProjectDetails,
 } from '@narrativeos/contracts';
 import type { CreativeDocumentService } from '../../creative-document/application/creative-document-service';
@@ -39,6 +41,7 @@ export class CreativeProductionSourceService implements CreativeProductionReader
       storylines,
       relationships,
       deliveries,
+      productionDocuments,
     ] = await Promise.all([
       this.options.projects.openProject(projectId),
       this.options.documents.listCurrentByType(projectId, 'episode_screenplay'),
@@ -48,6 +51,7 @@ export class CreativeProductionSourceService implements CreativeProductionReader
       this.options.documents.listCurrentByType(projectId, 'episode_storyline'),
       this.options.documents.listCurrentByType(projectId, 'character_relationships'),
       this.options.deliveries?.get({ projectId, deliveryBriefReleaseId: null }),
+      this.options.documents.listCurrentByType(projectId, 'production_design'),
     ]);
     if (screenplays.length === 0) return null;
     const design = designs.find((document) => document.documentKey === 'main');
@@ -64,6 +68,7 @@ export class CreativeProductionSourceService implements CreativeProductionReader
       ...storylines,
       ...relationships,
       ...visualDocuments,
+      ...productionDocuments,
     ];
     const heads = new Map(
       allDocuments.map((document) => [document.documentId, document.current.versionId]),
@@ -84,6 +89,11 @@ export class CreativeProductionSourceService implements CreativeProductionReader
       visualDocument === undefined
         ? undefined
         : characterVisualDocumentContentSchema.parse(visualDocument.current.content);
+    const productionDocument = productionDocuments.find((item) => item.documentKey === 'main');
+    const productionDesign =
+      productionDocument === undefined
+        ? undefined
+        : productionDesignDocumentSchema.parse(productionDocument);
     const episodes = screenplays
       .map((document) => episodeScreenplayCreativeDocumentSchema.parse(document))
       .sort(
@@ -181,26 +191,105 @@ export class CreativeProductionSourceService implements CreativeProductionReader
             );
           return id;
         });
+        const locationDesign = productionDesign?.current.content.locations.find(
+          (item) => item.locationName === scene.location,
+        );
+        const savedState = productionDesign?.current.content.sceneStates.find(
+          (item) =>
+            item.episodeNumber === episode.episodeNumber && item.sceneKey === scene.sceneKey,
+        );
+        const stateFreshness =
+          savedState === undefined
+            ? 'missing'
+            : savedState.sourceDocumentId === document.documentId &&
+                savedState.sourceSceneFingerprint === sourceHash(scene)
+              ? 'current'
+              : 'stale';
+        const sceneState = stateFreshness === 'current' ? savedState : undefined;
+        const propDesigns = (productionDesign?.current.content.props ?? []).filter((prop) =>
+          sceneState?.propStates.some((state) => state.propName === prop.propName),
+        );
+        const sceneDesign =
+          productionDesign === undefined
+            ? undefined
+            : productionSceneDesignSchema.parse({
+                sourceDocumentId: productionDesign.documentId,
+                sourceVersionId: productionDesign.current.versionId,
+                location: locationDesign ?? null,
+                props: propDesigns,
+                sceneState: sceneState ?? null,
+                stateFreshness,
+                unresolvedFacts: [
+                  ...(locationDesign === undefined
+                    ? ['该地点尚未建立独立制作设计。']
+                    : locationDesign.unresolvedFacts),
+                  ...(stateFreshness === 'stale'
+                    ? ['本场临时状态的剧本来源已变，旧状态未用于制作，请重新核对保存。']
+                    : stateFreshness === 'missing'
+                      ? ['该场尚无独立灯光、天气、装造及道具状态设计。']
+                      : []),
+                  ...(sceneState?.unresolvedFacts ?? []),
+                  ...propDesigns.flatMap((prop) => prop.unresolvedFacts),
+                ],
+              });
         const locationId = sourceUuid(`${projectId}:location:${scene.location}`);
         if (!world.entities.some((entity) => entity.storyEntityId === locationId)) {
           world.entities.push({
             storyEntityId: locationId,
             displayName: scene.location,
-            description: `${scene.interiorExterior}；${scene.location}。具体布局由场面调度设计，不能当作已确认场景参考。`,
+            description:
+              locationDesign?.description ??
+              `${scene.interiorExterior}；${scene.location}。具体布局由场面调度设计，不能当作已确认场景参考。`,
             entityTypeId: 'nos.core.location',
             narrativeProfile: null,
           });
           visuals.looks.push({
             storyEntityId: locationId,
-            visualLookVersionId: sourceUuid(`${locationId}:text-location:v1`),
+            visualLookVersionId: sourceUuid(
+              locationDesign === undefined
+                ? `${locationId}:text-location:v1`
+                : `${locationId}:${sourceHash(locationDesign)}`,
+            ),
             kind: 'location',
             label: scene.location,
-            designIntent: scene.location,
-            negativeConstraints: [],
-            silhouette: '尚未建立独立地点视觉设计。',
+            designIntent:
+              locationDesign === undefined
+                ? scene.location
+                : `${locationDesign.architecture}；材质：${locationDesign.materials.join('、')}；色彩：${locationDesign.palette.join('、')}`.slice(
+                    0,
+                    8_000,
+                  ),
+            negativeConstraints: locationDesign?.immutableConstraints ?? [],
+            silhouette: locationDesign?.spatialLayout ?? '尚未建立独立地点视觉设计。',
           });
         }
         subjectIds.push(locationId);
+        for (const prop of propDesigns) {
+          const propId = sourceUuid(`${projectId}:prop:${prop.propKey}`);
+          subjectIds.push(propId);
+          if (!world.entities.some((entity) => entity.storyEntityId === propId)) {
+            world.entities.push({
+              storyEntityId: propId,
+              displayName: prop.propName,
+              description: prop.description,
+              entityTypeId: 'nos.core.prop',
+              narrativeProfile: null,
+            });
+            visuals.looks.push({
+              storyEntityId: propId,
+              visualLookVersionId: sourceUuid(`${propId}:${sourceHash(prop)}`),
+              kind: 'prop',
+              label: prop.propName,
+              designIntent:
+                `${prop.form}；材质：${prop.materials.join('、')}；色彩：${prop.palette.join('、')}；特征：${prop.markings.join('、')}；尺度参照：${prop.scaleReference}`.slice(
+                  0,
+                  8_000,
+                ),
+              silhouette: prop.form,
+              negativeConstraints: prop.immutableConstraints,
+            });
+          }
+        }
         // Historical scenes have no independent revision. Their content fingerprint,
         // rather than an unrelated edit elsewhere in the episode, owns legacy anchors.
         const revision = scene.sceneRevision ?? 1;
@@ -219,6 +308,7 @@ export class CreativeProductionSourceService implements CreativeProductionReader
           turn: scene.turn,
           outcome: scene.outcome,
           storyEntityIds: subjectIds,
+          ...(sceneDesign === undefined ? {} : { productionDesign: sceneDesign }),
         });
         let beatId: string | undefined;
         for (const [index, element] of scene.elements.entries()) {
@@ -266,7 +356,32 @@ export class CreativeProductionSourceService implements CreativeProductionReader
           }
         }
         for (const subjectId of subjectIds) {
-          const look = visuals.looks.find((look) => look.storyEntityId === subjectId)!;
+          let look = visuals.looks.find((look) => look.storyEntityId === subjectId)!;
+          const characterState = sceneState?.characterStates.find(
+            (state) => characterIds.get(state.characterKey) === subjectId,
+          );
+          if (characterState !== undefined) {
+            // Costume/condition variants are scene-bound; they never change the shared identity.
+            const variant = {
+              ...look,
+              visualLookVersionId: sourceUuid(
+                `${look.visualLookVersionId}:${sourceHash({ costume: characterState.costumeNotes, condition: characterState.condition })}`,
+              ),
+              label: `${look.label} · ${scene.heading}`.slice(0, 500),
+              designIntent:
+                `${look.designIntent}；本场装造：${characterState.costumeNotes}；身体与服装状态：${characterState.condition}`.slice(
+                  0,
+                  8_000,
+                ),
+            };
+            if (
+              !visuals.looks.some(
+                (item) => item.visualLookVersionId === variant.visualLookVersionId,
+              )
+            )
+              visuals.looks.push(variant);
+            look = variant;
+          }
           visuals.lookBindings.push({
             storyEntityId: subjectId,
             sceneRef: { scriptSceneId, version: revision },
@@ -285,7 +400,18 @@ export class CreativeProductionSourceService implements CreativeProductionReader
           sceneKey: scene.sceneKey,
           scriptSceneId,
           revision,
-          contentHash: sceneContentHash,
+          contentHash:
+            locationDesign === undefined && savedState === undefined
+              ? sceneContentHash
+              : sourceHash({
+                  scene,
+                  location: locationDesign ?? null,
+                  props: propDesigns,
+                  // Document heads are provenance. Only this scene's effective design changes freshness.
+                  state:
+                    sceneState === undefined ? null : { ...sceneState, sourceVersionId: undefined },
+                  stateFreshness,
+                }),
         });
       }
     }

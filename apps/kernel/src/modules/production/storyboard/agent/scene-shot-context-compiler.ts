@@ -281,6 +281,7 @@ export function compileSceneShotContext(input: {
           requireIndex(beatIndex, id, '覆盖节拍'),
         ),
       })),
+      productionDesign: scriptScene.productionDesign ?? null,
       objective: scriptScene.objective ?? null,
       obstacle: scriptScene.obstacle ?? null,
       turn: scriptScene.turn ?? null,

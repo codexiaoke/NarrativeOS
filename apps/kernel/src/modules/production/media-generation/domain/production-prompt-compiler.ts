@@ -23,13 +23,15 @@ export interface ProductionPromptSource {
       'stagingPlanVersionId' | 'movements' | 'participants' | 'spatialAnchors' | 'spatialAxis'
     > | null;
   };
-  readonly script: Pick<ProductionScript, 'dialogueLines'>;
+  readonly script: Pick<ProductionScript, 'dialogueLines'> &
+    Partial<Pick<ProductionScript, 'scenes'>>;
   readonly upstream: { readonly creativeSource?: ProductionCreativeSource | undefined };
   readonly visualBible: ProductionVisuals;
   readonly world: ProductionWorld;
 }
 
 export function compileProductionPrompt(input: {
+  readonly scriptSceneId: string;
   readonly source: ProductionPromptSource;
   readonly unit: SceneMediaGenerationUnit;
   readonly plan: Pick<ShotPlanVersion, 'subjectBindings' | 'sound' | 'spatialAnchorIds'> &
@@ -38,6 +40,9 @@ export function compileProductionPrompt(input: {
     Partial<Pick<StoryboardPanelVersion, 'artifact'>>)[];
 }): ProductionPromptSpecification {
   const { source, unit, plan } = input;
+  const sceneDesign = source.script.scenes?.find(
+    (scene) => scene.scriptSceneId === input.scriptSceneId,
+  )?.productionDesign;
   const staging = source.scene.stagingPlan;
   if (staging === null)
     throw new Error('A source-backed prompt requires the adopted staging plan.');
@@ -140,6 +145,27 @@ export function compileProductionPrompt(input: {
     .filter(Boolean)
     .join('；');
   const layoutText = `空间轴线：${staging.spatialAxis}\n本镜空间锚点：${visibleAnchors.map((anchor) => anchor.label).join('；')}`;
+  const location = sceneDesign?.location;
+  const sceneState = sceneDesign?.sceneState;
+  const sceneDesignText = [
+    location === null || location === undefined
+      ? ''
+      : [
+          `固定地点：${location.locationName}。${location.description}。${location.architecture}`,
+          `材质与色彩：${location.materials.join('；')}；${location.palette.join('；')}`,
+          `固定布局：${location.spatialLayout}；入口：${location.entrances.join('；')}；视线：${location.sightlines.join('；')}`,
+          `光线与环境规则：${location.lightingRules}；${location.environmentRules}`,
+          `地点不可变化约束：${location.immutableConstraints.join('；')}`,
+        ].join('\n'),
+    sceneState === null || sceneState === undefined
+      ? ''
+      : [
+          `本场灯光：${sceneState.lighting}；天气：${sceneState.weather}`,
+          `本场布景变化：${sceneState.setDressingChanges.join('；')}`,
+        ].join('\n'),
+  ]
+    .filter(Boolean)
+    .join('\n');
   const continuityText = continuity
     .map(
       (item) =>
@@ -152,6 +178,7 @@ export function compileProductionPrompt(input: {
       `人物与地点正式设计：\n${identityText}`,
       styleText ? `视觉风格：${styleText}` : '',
       layoutText,
+      sceneDesignText,
       `画面状态：${unit.intent.actionState}`,
       `构图与摄影：${unit.intent.cameraIntent}`,
       `画面说明：${unit.intent.caption}`,
@@ -167,6 +194,7 @@ export function compileProductionPrompt(input: {
       `表演：${unit.intent.performanceActions.join('；')}`,
       `摄影机与焦点：${unit.intent.cameraIntent}`,
       layoutText,
+      sceneDesignText,
       `连续状态：\n${continuityText}`,
       `人物外观约束：\n${identityText}`,
       style?.motionStyle ? `运动风格：${style.motionStyle}` : '',
@@ -182,7 +210,7 @@ export function compileProductionPrompt(input: {
       ].join('\n') || '无独立声音要求。',
   };
   return productionPromptSpecificationSchema.parse({
-    compilerVersion: 'nos.production-prompt:v1',
+    compilerVersion: 'nos.production-prompt:v2',
     source: {
       creativeDocumentVersionIds:
         source.upstream.creativeSource?.documents.map((document) => document.versionId) ?? [],
@@ -191,6 +219,7 @@ export function compileProductionPrompt(input: {
     },
     subjects,
     visualStyle: style,
+    ...(sceneDesign === undefined ? {} : { sceneDesign }),
     spatialLayout: {
       movements: staging.movements,
       participants: staging.participants,
@@ -207,6 +236,7 @@ export function compileProductionPrompt(input: {
       : 'ready',
     durationEvidence: 'planned',
     unresolvedFacts: [
+      ...(sceneDesign?.unresolvedFacts ?? []),
       '空间锚点和走位是已采用的文字调度；尚不能当作量测后的几何布局、深度或姿态控制图。',
       ...(subjects.some(
         (subject) =>

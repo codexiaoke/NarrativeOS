@@ -396,3 +396,83 @@ function promptSource(): ProductionPromptSource {
     },
   };
 }
+
+it('carries reusable location design and current scene conditions into source-backed prompts', () => {
+  const source = promptSource();
+  const sceneDesign = {
+    sourceDocumentId: id(91),
+    sourceVersionId: id(92),
+    stateFreshness: 'current' as const,
+    unresolvedFacts: ['实际场地尺寸尚未量测'],
+    props: [],
+    location: {
+      locationKey: 'old-classroom',
+      locationName: '旧教室',
+      description: '沿海废弃小学的旧教室',
+      architecture: '砖墙与木屋架',
+      materials: ['灰白剥落抹灰', '磨旧木板'],
+      palette: ['灰蓝', '旧木褐'],
+      spatialLayout: '北侧黑板、南侧入口、西侧窗台',
+      entrances: ['南侧木门'],
+      sightlines: ['门口可见西窗'],
+      lightingRules: '西侧窗为主光入口',
+      environmentRules: '盐风侵蚀窗框',
+      immutableConstraints: ['入口和黑板保持南北对应'],
+      unresolvedFacts: [],
+    },
+    sceneState: {
+      sourceDocumentId: id(93),
+      sourceVersionId: id(94),
+      sourceSceneFingerprint: 'a'.repeat(64),
+      episodeNumber: 1,
+      sceneKey: 'classroom',
+      locationKey: 'old-classroom',
+      lighting: '傍晚逆光掠过课桌',
+      weather: '雨后海风',
+      setDressingChanges: ['门旁课桌移开半张桌宽'],
+      characterStates: [],
+      propStates: [],
+      unresolvedFacts: [],
+    },
+  };
+  const handoff = compileSceneMediaGenerationHandoff({
+    ...compilerInput(),
+    creativeContext: {
+      ...source,
+      script: {
+        ...source.script,
+        scenes: [
+          {
+            scriptSceneId: id(5),
+            version: 1,
+            order: 0,
+            heading: '内景旧教室傍晚',
+            entryText: '从门口进入',
+            exitText: '仍留在教室',
+            summary: '停下来把话说完',
+            productionNotes: '',
+            productionDesign: sceneDesign,
+          },
+        ],
+      },
+    },
+  });
+  for (const unit of handoff.units) {
+    expect(unit.textSpecification?.sceneDesign).toEqual(sceneDesign);
+    expect(unit.textSpecification?.compilerVersion).toBe('nos.production-prompt:v2');
+    for (const prompt of [
+      unit.textSpecification!.prompts.image,
+      unit.textSpecification!.prompts.video,
+    ]) {
+      expect(prompt).toContain('北侧黑板、南侧入口、西侧窗台');
+      expect(prompt).toContain('灰白剥落抹灰');
+      expect(prompt).toContain('雨后海风');
+      expect(prompt).toContain('傍晚逆光掠过课桌');
+      expect(prompt).toContain('门旁课桌移开半张桌宽');
+    }
+    expect(unit.textSpecification?.unresolvedFacts).toContain('实际场地尺寸尚未量测');
+    expect(unit.textSpecification?.referenceSlots.every((slot) => slot.artifact === null)).toBe(
+      true,
+    );
+  }
+});

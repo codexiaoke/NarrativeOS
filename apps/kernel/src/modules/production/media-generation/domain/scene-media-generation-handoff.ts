@@ -241,6 +241,7 @@ export function compileSceneMediaGenerationHandoff(
     for (const unit of units) {
       const plan = planById.get(unit.shotPlanVersionId)!;
       unit.textSpecification = compileProductionPrompt({
+        scriptSceneId: sequence!.scriptSceneRef.scriptSceneId,
         source: input.creativeContext,
         unit,
         plan,

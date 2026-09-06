@@ -4,6 +4,7 @@ import { projectVisualProfileSchema } from './character-visuals';
 import { stagingPlanContentSchema } from './directing-plans';
 import { shotContinuityIntentSchema } from './shot-contracts';
 import { storyboardPanelArtifactBindingSchema } from './storyboard-panels';
+import { productionSceneDesignSchema } from './production-design';
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const texts = (count: number, max: number) => z.array(text(max)).max(count);
@@ -41,7 +42,7 @@ export const productionPromptSubjectSchema = z
 
 export const productionPromptSpecificationSchema = z
   .object({
-    compilerVersion: z.literal('nos.production-prompt:v1'),
+    compilerVersion: z.enum(['nos.production-prompt:v1', 'nos.production-prompt:v2']),
     source: z
       .object({
         creativeDocumentVersionIds: z.array(z.uuid()).max(10_000),
@@ -51,6 +52,7 @@ export const productionPromptSpecificationSchema = z
       .strict(),
     subjects: z.array(productionPromptSubjectSchema).max(100),
     visualStyle: projectVisualProfileSchema.nullable(),
+    sceneDesign: productionSceneDesignSchema.optional(),
     spatialLayout: stagingPlanContentSchema,
     spatialRepresentation: z.literal('topological_text'),
     continuity: z.array(shotContinuityIntentSchema).max(50),

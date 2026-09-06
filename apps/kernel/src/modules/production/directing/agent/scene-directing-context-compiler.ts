@@ -156,8 +156,15 @@ export function compileSceneDirectingContext(input: {
           : '已有正式导演档案；仅在确需变更全片导演策略时提交 profile，否则为 null。',
     },
     entities: entities.map((entity, position) => {
-      const look = visualBible.looks.find(
-        (candidate) => candidate.storyEntityId === entity.storyEntityId,
+      const binding = visualBible.lookBindings.find(
+        (item) =>
+          item.storyEntityId === entity.storyEntityId &&
+          item.sceneRef.scriptSceneId === scriptScene.scriptSceneId,
+      );
+      const look = visualBible.looks.find((candidate) =>
+        binding === undefined
+          ? candidate.storyEntityId === entity.storyEntityId
+          : candidate.visualLookVersionId === binding.visualLookVersionId,
       );
       return {
         description: limit(entity.description, 1_200),
@@ -206,6 +213,7 @@ export function compileSceneDirectingContext(input: {
         order: line.order,
         text: limit(line.text, 2_000),
       })),
+      productionDesign: scriptScene.productionDesign ?? null,
       objective: scriptScene.objective ?? null,
       obstacle: scriptScene.obstacle ?? null,
       turn: scriptScene.turn ?? null,

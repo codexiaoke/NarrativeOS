@@ -1091,7 +1091,11 @@ function sceneFreshness(input: {
       input.analysis.sceneDramaticAnalysisVersionId ||
       input.staging.visualBibleReleaseId !== input.upstream.visualBibleReleaseId ||
       (input.upstream.creativeSource !== undefined &&
-        !sameCreativeDesign(input.staging.creativeSource, input.upstream.creativeSource)))
+        !sameCreativeScene(
+          input.staging.creativeSource,
+          input.upstream.creativeSource,
+          input.analysis.sceneRef.scriptSceneId,
+        )))
   )
     reasons.push('场面调度的 Analysis 或 Visual Bible 已过期。');
   if (

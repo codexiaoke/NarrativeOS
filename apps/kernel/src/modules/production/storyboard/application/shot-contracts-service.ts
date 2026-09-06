@@ -1,4 +1,4 @@
-import { sameProductionUpstream } from '@narrativeos/contracts';
+import { sameCreativeScene, sameProductionUpstream } from '@narrativeos/contracts';
 import type {
   CreativeProductionReader,
   ProductionDelivery,
@@ -677,7 +677,7 @@ export class ShotContractsService {
       const creative = await this.options.creativeSource?.read(projectId);
       if (
         creative == null ||
-        creative.source.fingerprint !== directing.upstream.creativeSource.fingerprint
+        !sameCreativeScene(creative.source, directing.upstream.creativeSource, scriptSceneId)
       ) {
         throw new ProductionShotError(
           'CONFLICT',

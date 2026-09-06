@@ -5,6 +5,7 @@ import type {
   VisualBibleVersion,
   WorldStateSnapshot,
   ProjectVisualProfile,
+  ProductionSceneDesign,
 } from '@narrativeos/contracts';
 
 type Script = StructuredScriptVersion;
@@ -28,6 +29,7 @@ export interface ProductionScript {
     readonly turn?: string;
     readonly outcome?: string;
     readonly storyEntityIds?: readonly string[];
+    readonly productionDesign?: ProductionSceneDesign;
   })[];
   readonly scriptBeats: Pick<
     Script['scriptBeats'][number],
