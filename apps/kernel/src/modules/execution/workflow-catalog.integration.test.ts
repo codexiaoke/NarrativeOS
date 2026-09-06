@@ -228,6 +228,8 @@ describe('Execution Workflow Catalog', () => {
       JSON.stringify({
         1: { class_type: 'CLIPTextEncode', inputs: { text: '' } },
         2: { class_type: 'SaveImage', inputs: { images: ['1', 0] } },
+        3: { class_type: 'LoadImage', inputs: { image: 'character.png' } },
+        4: { class_type: 'LoadImage', inputs: { image: 'layout.png' } },
       }),
       'utf8',
     );
@@ -248,7 +250,9 @@ describe('Execution Workflow Catalog', () => {
         executable: true,
         format: 'api',
         suggestedManifest: {
-          inputSlots: [{ slotId: 'positive_prompt' }],
+          inputSlots: expect.arrayContaining([
+            expect.objectContaining({ slotId: 'positive_prompt' }),
+          ]),
           outputSlots: [{ slotId: 'primary_image' }],
         },
       },
@@ -289,7 +293,7 @@ describe('Execution Workflow Catalog', () => {
         projectId: created.result.projectId,
         runtimeSnapshot: {
           availableModels: [],
-          availableNodeTypes: ['CLIPTextEncode', 'SaveImage'],
+          availableNodeTypes: ['CLIPTextEncode', 'SaveImage', 'LoadImage'],
           checkedAt: new Date().toISOString(),
           dryRunPassed: false,
           runtimeVersion: '0.33.1',
@@ -430,6 +434,8 @@ async function createFixture(runtimeInspector?: WorkflowRuntimeInspector) {
     JSON.stringify({
       1: { class_type: 'CLIPTextEncode', inputs: { text: '' } },
       2: { class_type: 'SaveImage', inputs: { images: ['1', 0] } },
+      3: { class_type: 'LoadImage', inputs: { image: 'character.png' } },
+      4: { class_type: 'LoadImage', inputs: { image: 'layout.png' } },
     }),
     'utf8',
   );
@@ -536,7 +542,7 @@ function createManifest(
         dependencyId: randomUUID(),
         kind: 'core_node',
         license: 'GPL-3.0-or-later',
-        nodeTypes: ['CLIPTextEncode', 'SaveImage'],
+        nodeTypes: ['CLIPTextEncode', 'SaveImage', 'LoadImage'],
         packageName: 'comfy-core',
         registryId: null,
         sha256: 'c'.repeat(64),
@@ -552,6 +558,14 @@ function createManifest(
         slotId: 'positive_prompt',
         valueType: 'text',
       },
+      {
+        slotId: 'character_reference',
+        nodeId: '3',
+        inputName: 'image',
+        required: true,
+        valueType: 'artifact',
+      },
+      { slotId: 'layout', nodeId: '4', inputName: 'image', required: true, valueType: 'artifact' },
     ],
     knownLimitations: [],
     outputSlots: [

@@ -11,6 +11,20 @@ import {
 } from './workflow-catalog';
 
 describe('Workflow Catalog domain', () => {
+  it('rejects a control declaration with no compatible input binding', () => {
+    const manifest = createManifest();
+    manifest.capability.controlCapabilities = ['layout'];
+    const graphs = parseWorkflowGraphs({
+      apiText: JSON.stringify({ 1: { class_type: 'SafeNode', inputs: { value: '' } } }),
+      authorText: '{}',
+    });
+    expect(validateWorkflowManifest(manifest, graphs)).toEqual([
+      expect.objectContaining({
+        code: 'INPUT_SLOT_INVALID',
+        message: expect.stringContaining('layout'),
+      }),
+    ]);
+  });
   it('识别 API 工作流并自动生成中文业务输入映射', () => {
     const graph = {
       1: { class_type: 'CLIPTextEncode', inputs: { text: '正向词' } },
@@ -164,7 +178,7 @@ function createManifest(): WorkflowManifest {
     authorWorkflowArtifact: { artifactId: randomUUID(), expectedSha256: 'a'.repeat(64) },
     capability: {
       cancellation: 'none',
-      controlCapabilities: ['layout'],
+      controlCapabilities: [],
       maximumHeightPixels: 1_024,
       maximumReferenceCount: 2,
       maximumWidthPixels: 1_024,

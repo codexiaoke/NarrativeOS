@@ -38,6 +38,20 @@ const inputLabels: Readonly<Record<string, string>> = {
   negative_prompt: '负向提示词',
 };
 
+/** A declaration alone does not establish a physical input binding in the API graph. */
+export function workflowControlHasInput(
+  manifest: Pick<WorkflowManifest, 'inputSlots'>,
+  control: WorkflowManifest['capability']['controlCapabilities'][number],
+): boolean {
+  return manifest.inputSlots.some(
+    (slot) =>
+      slot.slotId === control &&
+      (slot.valueType === 'artifact' ||
+        slot.valueType === 'artifact_list' ||
+        (control === 'camera_path' && slot.valueType === 'text')),
+  );
+}
+
 /** Shares the current executor's input limits with submission validation and the UI. */
 export function comfyUiWorkflowInputIssue(
   manifest: Pick<WorkflowManifest, 'inputSlots'>,

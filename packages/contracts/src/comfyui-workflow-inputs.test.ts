@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { comfyUiWorkflowInputIssue } from './comfyui-workflow-inputs';
+import { comfyUiWorkflowInputIssue, workflowControlHasInput } from './comfyui-workflow-inputs';
 import type { WorkflowManifest } from './workflow-catalog';
 
 describe('ComfyUI execution input compatibility', () => {
+  it('requires compatible physical inputs for control declarations', () => {
+    const inputSlots: WorkflowManifest['inputSlots'] = [
+      { slotId: 'layout', nodeId: '1', inputName: 'layout', required: true, valueType: 'text' },
+    ];
+    expect(workflowControlHasInput({ inputSlots }, 'layout')).toBe(false);
+    inputSlots[0]!.valueType = 'artifact';
+    expect(workflowControlHasInput({ inputSlots }, 'layout')).toBe(true);
+    expect(workflowControlHasInput({ inputSlots }, 'pose')).toBe(false);
+  });
   it.each([
     'character_reference',
     'location_reference',

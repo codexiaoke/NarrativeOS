@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import {
   comfyUiWorkflowAnalysisSchema,
+  workflowControlHasInput,
   workflowImportCandidateSchema,
   workflowProfileVersionSchema,
   workflowSelectionPlanSchema,
@@ -297,6 +298,18 @@ export function validateWorkflowManifest(
       );
     }
   }
+  for (const control of manifest.capability.controlCapabilities) {
+    if (!workflowControlHasInput(manifest, control)) {
+      findings.push(
+        finding(
+          'INPUT_SLOT_INVALID',
+          `Control capability ${control} has no compatible declared input slot.`,
+          null,
+          null,
+        ),
+      );
+    }
+  }
   return findings;
 }
 
@@ -454,7 +467,9 @@ export function matchWorkflowProfiles(input: {
     }
     if (
       input.requirement.controlCapabilities.some(
-        (control) => !capability.controlCapabilities.includes(control),
+        (control) =>
+          !capability.controlCapabilities.includes(control) ||
+          !workflowControlHasInput(profile.manifest, control),
       )
     ) {
       reasons.push('CONTROL_CAPABILITY_MISSING');
