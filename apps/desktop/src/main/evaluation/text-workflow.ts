@@ -43,6 +43,11 @@ const phases = [
     message:
       '现在为刚才的两场正式剧本建立文字视觉设计并保存：两个人物保持真人写实的固定身份、装造及英文参考图提示词；修伞铺和门外雨棚要有固定建筑、材质、布局、出入口、视线、灯光和天气规则；建立红色圆环黄铜店门钥匙与黄色长柄伞的固定道具设计。按实际剧本记录每场人物衣着、湿润程度、灯光天气及钥匙和伞起止位置、持有人、状态变化与动作依据。室内外门位要对应，不能为了视觉设计改变剧情。只准备正式文字设计，没有实际图片就说明没有；不要调用图片或视频生成。',
   },
+  {
+    id: 'design-continuity-review',
+    message:
+      '先核对实际保存的剧本与制作设计，再继续制作。重点检查同一扇店门从两侧进出的开向是否物理一致，以及黄伞在哪一场的哪一个动作才修好、合拢、放下，不能把下一场动作提前写成上一场出口或下一场入口状态。以正式正文为依据，只修正有矛盾的地点和逐场道具状态设计并保存，保留正确设计及全部剧本原文。对第二场仍在店内完成的动作，说明雨棚视点与店内人物的实际空间关系，不能让物件瞬移。读回引用对应动作，说明修了什么或为何无需修改；不要生成导演、镜头或媒体。',
+  },
   ...[1, 2].map((sceneNumber) => ({
     id: `production-${sceneNumber}`,
     message: `请读取刚才保存的正式剧本和视觉设计，自动完成第1集第${sceneNumber}场的导演调度、镜头、纯文字关键画面和文字时间轴，检查后直接采用，不需逐层确认。动作对白按原文，钥匙和伞不瞬移，人物和机位共用一套空间关系；与另一场保持出入门方向和人物装造连续。时长按实际行动和对白设计，不能为凑90秒凭空拖长。不要改故事、人物或剧本，不生成图片视频。`,
@@ -253,11 +258,17 @@ export async function evaluateTextWorkflow(options: {
       )
         throw new Error('The requested two-scene screenplay was not saved.');
       if (
-        phase.id === 'design' &&
+        ['design', 'design-continuity-review'].includes(phase.id) &&
         (!saved.context.characterVisual ||
           saved.design.scenes.filter((scene) => scene.stateFreshness === 'current').length !== 2)
       )
         throw new Error('Character visuals and both scene conditions must be formally saved.');
+      if (
+        phase.id === 'design-continuity-review' &&
+        JSON.stringify(saved.context.screenplays) !==
+          JSON.stringify(snapshots.screenplay?.context.screenplays)
+      )
+        throw new Error('Design continuity review changed the formal screenplay.');
       if (
         phase.id.startsWith('production-') &&
         !productionReady(
