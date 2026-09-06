@@ -50,6 +50,29 @@ const factReasoningEffort = process.env.NARRATIVEOS_EVAL_FACT_REASONING;
 if (factReasoningEffort && !model.reasoningEfforts.includes(factReasoningEffort))
   throw new Error('The evaluation model does not support the requested fact reasoning effort.');
 const root = await mkdtemp(path.join(tmpdir(), 'narrativeos-agent-eval-'));
+let textProductionProjectId;
+const replayRoot = process.env.NARRATIVEOS_EVAL_TEXT_REPLAY_ROOT;
+if (replayRoot !== undefined) {
+  if (
+    !path.isAbsolute(replayRoot) ||
+    !path.basename(replayRoot).startsWith('narrativeos-agent-eval-')
+  )
+    throw new Error('Text replay must use an isolated evaluation root.');
+  const checkpoint = JSON.parse(
+    await readFile(path.join(replayRoot, 'text-production-checkpoint.json'), 'utf8'),
+  );
+  if (
+    checkpoint.phases?.at(-1)?.run?.status !== 'completed' ||
+    typeof checkpoint.projectId !== 'string'
+  )
+    throw new Error('Text revision replay requires a completed, saved production checkpoint.');
+  await cp(path.join(replayRoot, 'workspace'), path.join(root, 'workspace'), { recursive: true });
+  textProductionProjectId = checkpoint.projectId;
+}
+const textProductionMessage =
+  process.env.NARRATIVEOS_EVAL_TEXT_MESSAGE_FILE === undefined
+    ? undefined
+    : await readFile(process.env.NARRATIVEOS_EVAL_TEXT_MESSAGE_FILE, 'utf8');
 const resourceRoot = path.join(root, 'resources/dsh');
 await cp(path.join(projectRoot, 'resources/dsh'), resourceRoot, {
   recursive: true,
@@ -81,6 +104,8 @@ await writeFile(
       .filter(Boolean),
     projectRoot,
     resourceRoot,
+    textProductionProjectId,
+    textProductionMessage,
   }),
   { mode: 0o600 },
 );

@@ -27,6 +27,8 @@ import {
   storyboardWorkspaceSchema,
   createProductionGetStoryboardReleaseWorkspaceRequest,
   storyboardReleaseWorkspaceSchema,
+  createProductionGetSceneMediaHandoffRequest,
+  sceneMediaGenerationWorkspaceSchema,
   type TextModelSettings,
 } from '@narrativeos/contracts';
 import type { KernelClient } from '@narrativeos/kernel-client';
@@ -39,6 +41,8 @@ type Invoke = (request: Parameters<KernelClient['request']>[0]) => Promise<unkno
 /** Real main-Agent conversation, child text models and Kernel persistence; no media executor.
  * The archived screenplay is a replay fixture, not newly generated text acceptance. */
 export async function evaluateTextProduction(options: {
+  replayProjectId?: string | undefined;
+  creationMessage?: string | undefined;
   runtime: Runtime;
   events: readonly RuntimeEvent[];
   kernel: KernelClient;
@@ -52,7 +56,8 @@ export async function evaluateTextProduction(options: {
     if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
     return response.result;
   };
-  const projectId = await seedTide(invoke, options.projectRoot, options.settings);
+  const projectId =
+    options.replayProjectId ?? (await seedTide(invoke, options.projectRoot, options.settings));
   const context = async () =>
     seriesCreativeDocumentContextSchema.parse(
       await invoke(createCreativeDocumentGetSeriesContextRequest(randomUUID(), { projectId })),
@@ -78,6 +83,7 @@ export async function evaluateTextProduction(options: {
   let failure: string | undefined;
   let production: Awaited<ReturnType<typeof snapshot>> | undefined;
   let readback: Awaited<ReturnType<typeof snapshot>> | undefined;
+  let initialProduction: Awaited<ReturnType<typeof snapshot>> | undefined;
   const checkpoint = async () =>
     writeFile(
       path.join(options.evidenceRoot, 'text-production-checkpoint.json'),
@@ -90,6 +96,7 @@ export async function evaluateTextProduction(options: {
           phases,
           failure,
           before,
+          initialProduction,
           production,
           readback,
         },
@@ -99,7 +106,7 @@ export async function evaluateTextProduction(options: {
       { mode: 0o600 },
     );
   const snapshot = async () => {
-    const [directing, shots, board, release] = await Promise.all([
+    const [directing, shots, board, release, handoff] = await Promise.all([
       invoke(
         createProductionGetDirectingWorkspaceRequest(randomUUID(), { projectId, scriptSceneId }),
       ),
@@ -114,12 +121,16 @@ export async function evaluateTextProduction(options: {
           storyboardReleaseId: null,
         }),
       ),
+      invoke(
+        createProductionGetSceneMediaHandoffRequest(randomUUID(), { projectId, scriptSceneId }),
+      ),
     ]);
     return {
       directing: directingWorkspaceSchema.parse(directing),
       shots: shotWorkspaceSchema.parse(shots),
       board: storyboardWorkspaceSchema.parse(board),
       release: storyboardReleaseWorkspaceSchema.parse(release),
+      handoff: sceneMediaGenerationWorkspaceSchema.parse(handoff),
     };
   };
   const say = async (message: string) => {
@@ -156,8 +167,10 @@ export async function evaluateTextProduction(options: {
       );
   };
   try {
+    initialProduction = await snapshot();
     await say(
-      '请读取当前正式剧本第1集第6场（旧教室主动错过潮窗），自动完成这场的导演方案、镜头、纯文字关键画面和文字时间轴，检查后直接采用，不需要我逐层确认。保留海生主动摘表放在窗台、清禾没有走向门口以及“那就把话说完”的选择，不能改成意外被困。克制表演，动作和对白按原文顺序，不要为了整部10分钟强拉本场时长。不要改故事、人物或剧本，不生成图片、视频。',
+      options.creationMessage ??
+        '请读取当前正式剧本第1集第6场（旧教室主动错过潮窗），自动完成这场的导演方案、镜头、纯文字关键画面和文字时间轴，检查后直接采用，不需要我逐层确认。保留海生主动摘表放在窗台、清禾没有走向门口以及“那就把话说完”的选择，不能改成意外被困。克制表演，动作和对白按原文顺序，不要为了整部10分钟强拉本场时长。不要改故事、人物或剧本，不生成图片、视频。',
     );
     let previousVersion: number | undefined;
     const deadline = Date.now() + 15 * 60_000;
@@ -189,7 +202,7 @@ export async function evaluateTextProduction(options: {
     production = await snapshot();
     await checkpoint();
     await say(
-      '现在读取刚才这场已保存的正式文字分镜和任务结果，说明海生摘下手表到放在窗台如何拍、清禾的反应怎样接。只总结实际保存的内容，不修改，不生成任何媒体，也不要把计划帧数说成实际视频时长。',
+      '现在读取刚才这场已保存的正式文字分镜和任务结果，并编译本场的文字生成规格，说明海生摘下手表到放在窗台如何拍、清禾的反应怎样接，以及已有的文字参考设计和缺少的实际图片。只总结实际保存和编译的内容，不修改镜头与分镜，不生成任何媒体，也不要把计划帧数说成实际视频时长。',
     );
     readback = await snapshot();
   } catch (error) {
@@ -226,10 +239,25 @@ export async function evaluateTextProduction(options: {
       production?.board.panelVersions.filter((panel) => panelIds.has(panel.panelVersionId))
         .length === panelIds.size,
     textOnly:
+      panelIds.size > 0 &&
       production?.board.panelVersions
         .filter((panel) => panelIds.has(panel.panelVersionId))
         .every((panel) => panel.artifact === null) === true,
     textTimelineSaved: production?.release.currentAnimaticTimelineVersionId != null,
+    textSpecificationCompiled:
+      readback?.handoff.currentHandoff?.compilerVersion === 'nos.scene-media-handoff.compiler:v2' &&
+      readback.handoff.currentHandoff.units.length > 0 &&
+      readback.handoff.currentHandoff.units.every(
+        (unit) => unit.textSpecification?.durationEvidence === 'planned',
+      ),
+    revisionSaved:
+      options.replayProjectId === undefined ||
+      initialProduction?.shots.currentSequence?.shotSequenceVersionId !==
+        production?.shots.currentSequence?.shotSequenceVersionId,
+    directingPreservedOnRevision:
+      options.replayProjectId === undefined ||
+      initialProduction?.directing.scenes[0]?.stagingPlan?.stagingPlanVersionId ===
+        production?.directing.scenes[0]?.stagingPlan?.stagingPlanVersionId,
     readbackDidNotModify:
       production !== undefined &&
       readback !== undefined &&
@@ -255,6 +283,7 @@ export async function evaluateTextProduction(options: {
     checks,
     passed: Object.values(checks).every(Boolean),
     before,
+    initialProduction,
     after,
     production,
     readback,

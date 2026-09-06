@@ -52,6 +52,8 @@ const configSchema = z.object({
   projectRoot: z.string(),
   resourceRoot: z.string(),
   label: z.string(),
+  textProductionProjectId: z.uuid().optional(),
+  textProductionMessage: z.string().min(1).max(8_000).optional(),
   budget: evaluationBudgetSchema.prefault({}),
   factReasoningEffort: aiReasoningEffortSchema.optional(),
   fixture: z.enum(['clock', 'realistic', 'tide']).default('clock'),
@@ -249,6 +251,8 @@ async function run() {
         console.log(`[case] ${name} ${repeat + 1}`);
         if (name === 'text-production') {
           const result = await evaluateTextProduction({
+            replayProjectId: config.textProductionProjectId,
+            creationMessage: config.textProductionMessage,
             runtime: activeRuntime,
             events,
             kernel: kernel.client,
