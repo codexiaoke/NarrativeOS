@@ -126,6 +126,43 @@ describe('AutonomousSceneCreationService', () => {
     await fixture.projects.close();
   });
 
+  it('gives the next candidate its actual adoption rejection without leaking feedback into another stage', async () => {
+    const fixture = await createFixture();
+    const directing = new FakeStageAgent(fixture.projectId);
+    const shots = new FakeStageAgent(fixture.projectId);
+    const service = createService(fixture, {
+      directing,
+      shots,
+      panels: new FakeStageAgent(fixture.projectId),
+    });
+    const reason = 'Coverage Unit 3 has no formal screenplay evidence in Shot 5.';
+    directing.adoptError = new ProductionStoryboardError('VALIDATION_ERROR', reason);
+    const started = await service.start({
+      idempotencyKey: randomUUID(),
+      instruction: '保持原剧情，完成本场。',
+      projectId: fixture.projectId,
+      provider,
+      scriptSceneId: randomUUID(),
+      target: 'storyboard_formal',
+    });
+    await waitFor(() => directing.startCount === 1);
+    directing.makeReviewable();
+    await waitFor(() => directing.startCount === 2);
+    expect(directing.latestInstruction).toContain(reason);
+    expect(directing.latestInstruction).toContain('保持原剧情');
+    directing.adoptError = null;
+    directing.makeReviewable();
+    await waitFor(() => shots.startCount === 1);
+    expect(shots.latestInstruction).not.toContain(reason);
+    await service.cancel({
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      runId: started.runId,
+    });
+    await service.close();
+    await fixture.projects.close();
+  });
+
   it('persists a readable blocker when production prerequisites are missing', async () => {
     const fixture = await createFixture();
     const directing = new FakeStageAgent(fixture.projectId);
@@ -247,6 +284,7 @@ describe('AutonomousSceneCreationService', () => {
 
 class FakeStageAgent {
   public adoptCount = 0;
+  public adoptError: Error | null = null;
   public cancelCount = 0;
   public latestInstruction = '';
   public rejectCount = 0;
@@ -282,6 +320,7 @@ class FakeStageAgent {
 
   public adopt(): Promise<unknown> {
     if (this.#candidate === null) throw new Error('Candidate is missing.');
+    if (this.adoptError !== null) throw this.adoptError;
     this.adoptCount += 1;
     this.#candidate.status = 'adopted';
     this.#readiness = 'closed';

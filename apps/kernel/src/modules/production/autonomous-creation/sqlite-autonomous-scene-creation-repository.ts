@@ -364,6 +364,25 @@ export class SqliteAutonomousSceneCreationRepository {
     })();
   }
 
+  public getRetryFeedback(input: {
+    readonly runId: string;
+    readonly stageId: AutonomousSceneCreationStageId;
+    readonly stageAttempt: number;
+  }): string | null {
+    const row = this.database
+      .prepare(
+        `SELECT json_extract(payload_json, '$.reason') AS reason
+         FROM production_autonomous_scene_creation_events
+         WHERE project_id = ? AND run_id = ? AND stage_id = ?
+           AND event_type = 'StageRetried'
+           AND json_extract(payload_json, '$.attempt') = ?
+         ORDER BY occurred_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get(this.projectId, input.runId, input.stageId, input.stageAttempt) as
+      { readonly reason: unknown } | undefined;
+    return typeof row?.reason === 'string' ? row.reason : null;
+  }
+
   public retryStage(input: {
     readonly expectedVersion: number;
     readonly occurredAt: string;

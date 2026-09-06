@@ -346,12 +346,19 @@ export class AutonomousSceneCreationService {
     execution = await this.#assertActive(execution, signal);
     let workspace: StageWorkspace;
     try {
+      const retryFeedback = await this.#withRepository(execution.run.projectId, (repository) =>
+        repository.getRetryFeedback({
+          runId: execution.run.runId,
+          stageId,
+          stageAttempt: execution.run.stageAttempt,
+        }),
+      );
       const input = {
         idempotencyKey: deterministicUuid(
           execution.run.runId,
           `${stageId}:attempt:${String(execution.run.stageAttempt + 1)}:start`,
         ),
-        instruction: stageInstruction(execution.instruction, stageId),
+        instruction: stageInstruction(execution.instruction, stageId, retryFeedback),
         projectId: execution.run.projectId,
         provider: execution.provider,
         scriptSceneId: execution.run.scriptSceneId,
@@ -721,7 +728,11 @@ function deterministicUuid(namespace: string, value: string): string {
   return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20)}`;
 }
 
-function stageInstruction(original: string, stageId: AutonomousSceneCreationStageId): string {
+function stageInstruction(
+  original: string,
+  stageId: AutonomousSceneCreationStageId,
+  retryFeedback: string | null,
+): string {
   const requirements = {
     directing: '形成完整场面分析、走位和覆盖方案，不改变正式剧本事实。',
     shots:
@@ -729,8 +740,12 @@ function stageInstruction(original: string, stageId: AutonomousSceneCreationStag
     storyboard_panels:
       '形成完整分镜板；每镜满足 requiredPanelCount，必须包含0帧start、requiredEndFrame帧end和必要过程关键板。',
   }[stageId];
+  const correction =
+    retryFeedback === null
+      ? ''
+      : ` 上一份候选未被采用，本次须修正此确定性校验错误：${clip(retryFeedback, 1_000)}。保留无关内容，并重新核对最终完整结果。`;
   return clip(
-    `这是用户已授权的一条龙制作。现在只完成“${stageLabel(stageId)}”的唯一完整候选；满足硬门后由系统自动采纳，不要提问，不要只给建议。${requirements} 原始要求：${original}`,
+    `这是用户已授权的一条龙制作。现在只完成“${stageLabel(stageId)}”的唯一完整候选；满足硬门后由系统自动采纳，不要提问，不要只给建议。${requirements}${correction} 原始要求：${original}`,
     4_000,
   );
 }

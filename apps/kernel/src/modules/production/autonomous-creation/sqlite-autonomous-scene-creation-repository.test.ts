@@ -97,6 +97,13 @@ describe('SqliteAutonomousSceneCreationRepository', () => {
       runId,
       scriptSceneId: sceneId,
     });
+    const reopened = await SqliteAutonomousSceneCreationRepository.open(fixture.scope);
+    expect(reopened.getRetryFeedback({ runId, stageId: 'directing', stageAttempt: 1 })).toBe(
+      '第一轮候选已失效。',
+    );
+    expect(reopened.getRetryFeedback({ runId, stageId: 'shots', stageAttempt: 1 })).toBeNull();
+    expect(reopened.getRetryFeedback({ runId, stageId: 'directing', stageAttempt: 2 })).toBeNull();
+    await reopened.close();
     execution = repository.attachChildRun({
       childRunId: randomUUID(),
       expectedVersion: execution.run.version,
