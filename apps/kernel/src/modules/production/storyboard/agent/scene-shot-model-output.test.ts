@@ -195,7 +195,7 @@ describe('scene Shot model output', () => {
     );
   });
 
-  it('repairs full-shot arithmetic and widens model bounds to the requested total duration', () => {
+  it('rejects an explicit total mismatch without stretching shots or widening their bounds', () => {
     const references = createReferences();
     references.requestedTotalDurationFrames = 600;
     const output = createTwoShotOutput();
@@ -203,22 +203,20 @@ describe('scene Shot model output', () => {
       shot.maximumDurationFrames = 250;
     });
 
+    const before = structuredClone(output);
+    expect(() =>
+      compileSceneShotModelOutput(sceneShotModelOutputSchema.parse(output), references),
+    ).toThrow('requested exactly 600 frames');
+    expect(output).toEqual(before);
+    references.requestedTotalDurationFrames = null;
     const proposal = compileSceneShotModelOutput(
       sceneShotModelOutputSchema.parse(output),
       references,
     );
-
-    expect(proposal.sequence.reduce((sum, item) => sum + item.targetDurationFrames, 0)).toBe(600);
-    expect(proposal.shots).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          timing: expect.objectContaining({
-            maximumDurationFrames: 300,
-            targetDurationFrames: 300,
-          }),
-        }),
-      ]),
+    expect(proposal.shots.map((shot) => shot.timing.targetDurationFrames)).toEqual(
+      output.shots.map((shot) => shot.targetDurationFrames),
     );
+    expect(proposal.shots.every((shot) => shot.timing.maximumDurationFrames === 250)).toBe(true);
   });
 
   it('expands one boundary revision deterministically into both adjacent Shots', () => {

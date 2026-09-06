@@ -333,7 +333,6 @@ function repairFullSceneShotOutput(
     );
   }
   repairFullBoundaryDimensions(repaired);
-  repairFullShotDuration(repaired.shots, references.requestedTotalDurationFrames);
   return repaired;
 }
 
@@ -391,40 +390,6 @@ function repairFullBoundaryDimensions(output: SceneShotModelOutput): void {
     canonicalBoundaries.push(boundary);
   }
   output.boundaries = canonicalBoundaries;
-}
-
-function repairFullShotDuration(
-  shots: SceneShotModelOutput['shots'],
-  requestedTotalDurationFrames: number | null,
-): void {
-  if (
-    requestedTotalDurationFrames === null ||
-    shots.length === 0 ||
-    requestedTotalDurationFrames < shots.length
-  )
-    return;
-  const currentTotal = shots.reduce((sum, shot) => sum + shot.targetDurationFrames, 0);
-  if (currentTotal === requestedTotalDurationFrames) return;
-  let remainingFrames = requestedTotalDurationFrames;
-  let remainingWeight = currentTotal;
-  for (const [shotIndex, shot] of shots.entries()) {
-    const remainingShots = shots.length - shotIndex - 1;
-    const targetDurationFrames =
-      remainingShots === 0
-        ? remainingFrames
-        : Math.max(
-            1,
-            Math.min(
-              remainingFrames - remainingShots,
-              Math.round((remainingFrames * shot.targetDurationFrames) / remainingWeight),
-            ),
-          );
-    remainingFrames -= targetDurationFrames;
-    remainingWeight -= shot.targetDurationFrames;
-    shot.minimumDurationFrames = Math.min(shot.minimumDurationFrames, targetDurationFrames);
-    shot.maximumDurationFrames = Math.max(shot.maximumDurationFrames, targetDurationFrames);
-    shot.targetDurationFrames = targetDurationFrames;
-  }
 }
 
 function compileFullContinuity(

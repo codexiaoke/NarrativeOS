@@ -66,7 +66,7 @@ describe('Scene Shot requested duration', () => {
     ).toBeNull();
   });
 
-  it('uses the released episode duration for a one-scene screenplay', () => {
+  it('does not allocate the whole episode duration to its only currently written scene', () => {
     expect(
       resolveSceneTargetDurationFrames({
         frameRate: { denominator: 1, numerator: 30 },
@@ -78,7 +78,28 @@ describe('Scene Shot requested duration', () => {
           targetEpisodeDurationSeconds: 75,
         },
       }),
-    ).toBe(2_250);
+    ).toBeNull();
+  });
+
+  it.each([
+    '不要把本场强拉到600秒。',
+    '本场大约75秒左右，节奏服从表演。',
+    '全场参考75秒，不要凑时长。',
+  ])('does not impose a negated or approximate duration: %s', (instruction) => {
+    expect(
+      extractRequestedTotalDurationFrames(instruction, { denominator: 1, numerator: 24 }),
+    ).toBeNull();
+  });
+
+  it('honors an explicit scene total independently of the project delivery target', () => {
+    expect(
+      resolveSceneTargetDurationFrames({
+        frameRate: { denominator: 1, numerator: 24 },
+        instruction: '不要修改对白。把本场精确收敛到75秒。',
+        sceneCount: 1,
+        structure: { kind: 'single', targetDurationSeconds: 600 },
+      }),
+    ).toBe(1_800);
   });
 
   it('extracts only explicitly requested continuity dimensions', () => {

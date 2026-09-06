@@ -354,6 +354,8 @@ export function compileSceneShotContext(input: {
 
 创作规则：每个 required 覆盖单元至少被一个镜头保护；尊重空间轴线、人物走位、对白、装造和视觉负面约束；镜头数量服从创作者的节奏要求；时长使用帧数。模型只声明场景起点、相邻切点和场景终点连续状态，内核会确定性展开为每镜进入与离开状态。transition 只约束当前镜头切到下一镜头的出口切点，不约束当前镜头的入口。相邻镜头的每个连续性维度必须可直接检查：稳定延续时使用 maintain 且切点两侧共用同一个状态；确实发生变化时使用 must_change 且分别写变化前后两个不同状态；不得让某个维度只存在于切点一侧。
 
+时长证据：交付规格的整部／单集目标只是创作目标，不能自动分配给当前场，也不能通过拉长静止画面或按比例放大每镜时长来凑数。targetDurationFrames 是基于具体动作、对白和停顿的预演计划，不是已实测的视频时长。requestedTotalDurationFrames 非空时才有本场明确的精确总帧约束；内容不足以合理支撑时应在 openQuestions 指出缺口并提出扩充戏剧动作的方向，不能宣称目标已被内容证明。
+
 输出模式：${
     hasCurrentShots
       ? '当前已有镜头。必须使用 proposalKind="revision"，shots 必须为空。时长变更只写入 shotChanges；切点连续性变更只写入 boundaries，每个 afterShotIndex 表示该镜头切到下一镜头；只修改场景首镜入口或末镜出口时分别写 sceneStartStates 或 sceneEndStates。maintain 只提交一次 state，must_change 提交 beforeState 与 afterState，禁止把同一切点拆回前后两镜重复填写。只提交实际需要修改的切点与维度；内核会把修改合并到现有正式镜头，并对最终完整链统一验收。不得重复输出摄影机、表演、声音、覆盖单元等未修改内容。若要求全场时长，确保所有 currentShots 与 shotChanges 合计精确满足目标。'
@@ -379,7 +381,15 @@ export function extractRequestedTotalDurationFrames(
   const requested = (pattern: RegExp): string | undefined => {
     const candidates = [...normalized.matchAll(pattern)].map((match, ordinal) => {
       const index = match.index ?? 0;
-      const prefix = normalized.slice(Math.max(0, index - 60), index);
+      const prefix =
+        normalized
+          .slice(Math.max(0, index - 60), index)
+          .split(/[。；;\n]/u)
+          .at(-1) ?? '';
+      const suffix = normalized.slice(index + match[0].length, index + match[0].length + 6);
+      const nonExact =
+        /不要|不能|不用|不必|无需|不要求|不强求|避免|切勿|大约|约为|参考/u.test(prefix) ||
+        /左右|上下/u.test(suffix);
       const strongTarget = /目标|硬性|必须|精确|等于|做到|收敛到|调整为|合计\s*[=:：]/u.test(
         prefix,
       );
@@ -387,7 +397,9 @@ export function extractRequestedTotalDurationFrames(
       const deltaOrBaseline = /当前|原有|已有|只有|现为|差|增加|减少|补足|不足/u.test(prefix);
       return {
         ordinal,
-        score: (strongTarget ? 6 : 0) + (totalCue ? 2 : 0) - (deltaOrBaseline ? 10 : 0),
+        score: nonExact
+          ? -100
+          : (strongTarget ? 6 : 0) + (totalCue ? 2 : 0) - (deltaOrBaseline ? 10 : 0),
         value: match[1],
       };
     });
@@ -415,14 +427,8 @@ export function resolveSceneTargetDurationFrames(input: {
   readonly sceneCount: number;
   readonly structure: SceneShotAgentContextSource['delivery']['deliveryClassification']['structure'];
 }): number | null {
-  if (input.sceneCount === 1) {
-    const seconds =
-      input.structure.kind === 'single'
-        ? input.structure.targetDurationSeconds
-        : input.structure.targetEpisodeDurationSeconds;
-    const frames = Math.round((seconds * input.frameRate.numerator) / input.frameRate.denominator);
-    if (Number.isSafeInteger(frames) && frames > 0) return frames;
-  }
+  // A delivery target is not evidence that the current scene can sustain it,
+  // even when this is the only scene written so far.
   return extractRequestedTotalDurationFrames(input.instruction, input.frameRate);
 }
 
