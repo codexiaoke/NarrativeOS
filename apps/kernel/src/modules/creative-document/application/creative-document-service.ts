@@ -45,6 +45,7 @@ export interface WriteCreativeDocumentInput {
   readonly providerId?: string;
   readonly skillName?: string;
   readonly skillVersion?: string;
+  readonly skipIfUnchanged?: boolean;
 }
 
 export class CreativeDocumentService {
@@ -163,7 +164,9 @@ export class CreativeDocumentService {
   }
 
   private notifyCommitted(commits: readonly CreativeDocumentCommit[]): void {
-    const events = commits.filter((commit) => !commit.replayed).map((commit) => commit.event);
+    const events = commits.flatMap((commit) =>
+      !commit.replayed && commit.event !== null ? [commit.event] : [],
+    );
     if (events.length > 0) this.options.onCommitted?.(events);
   }
 
@@ -267,6 +270,7 @@ function normalizeWriteInput(input: WriteCreativeDocumentInput): {
   readonly providerId: string | null;
   readonly skillName: string | null;
   readonly skillVersion: string | null;
+  readonly skipIfUnchanged?: boolean;
 } {
   assertIdentifier(input.projectId, 'Project ID');
   assertIdentifier(input.idempotencyKey, 'Idempotency key');
@@ -328,6 +332,7 @@ function normalizeWriteInput(input: WriteCreativeDocumentInput): {
     providerId,
     skillName,
     skillVersion,
+    ...(input.skipIfUnchanged ? { skipIfUnchanged: true } : {}),
   };
 }
 
@@ -367,6 +372,7 @@ function hashWriteInput(input: ReturnType<typeof normalizeWriteInput>): string {
             providerId: input.providerId,
             skillName: input.skillName,
             skillVersion: input.skillVersion,
+            ...(input.skipIfUnchanged ? { skipIfUnchanged: true } : {}),
           },
           'Creative document write intent',
         ),

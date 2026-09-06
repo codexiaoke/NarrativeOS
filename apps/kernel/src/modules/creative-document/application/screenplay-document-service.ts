@@ -119,6 +119,7 @@ export class ScreenplayDocumentService {
       commit,
       result: mainAgentScreenplayCommitResultSchema.parse({
         actionBlockCount: counts.actions,
+        changed: commit.event !== null,
         committedAt: commit.document.updatedAt,
         completionLevel: 'formal_episode_script',
         dialogueLineCount: counts.dialogues,
@@ -219,6 +220,7 @@ export class ScreenplayDocumentService {
       providerId: input.providerId,
       skillName: input.skillName,
       skillVersion: input.skillVersion,
+      skipIfUnchanged: true,
     };
   }
 

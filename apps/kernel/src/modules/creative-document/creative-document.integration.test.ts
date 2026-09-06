@@ -37,6 +37,57 @@ afterEach(async () => {
 });
 
 describe('creative documents', () => {
+  it('durably reuses unchanged versions without notifications and still enforces the expected head', async () => {
+    const fixture = await createFixture();
+    const input = {
+      authorType: 'user' as const,
+      changeSet: {},
+      changeSummary: '建立底稿。',
+      content: { title: '渡口来信' },
+      documentKey: 'main',
+      documentType: 'story_design' as const,
+      expectedCurrentVersionId: null,
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      skipIfUnchanged: true,
+    };
+    const first = await fixture.service.commit(input);
+    const same = {
+      ...input,
+      changeSummary: '声称扩写，但实际内容相同。',
+      expectedCurrentVersionId: first.document.current.versionId,
+      idempotencyKey: randomUUID(),
+    };
+    const unchanged = await fixture.service.commit(same);
+    expect(unchanged).toEqual({ document: first.document, event: null, replayed: false });
+    expect(fixture.notifications).toHaveLength(1);
+    const changed = await fixture.service.commit({
+      ...same,
+      content: { title: '渡口的来信' },
+      idempotencyKey: randomUUID(),
+    });
+    expect(changed.document.current.versionNumber).toBe(2);
+    expect(await fixture.service.commit(same)).toEqual({ ...unchanged, replayed: true });
+    await expect(
+      fixture.service.commit({ ...same, content: { title: '渡口的来信' } }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    // Matching the newest content must not bypass a stale expected version.
+    await expect(
+      fixture.service.commit({
+        ...same,
+        content: changed.document.current.content,
+        idempotencyKey: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(fixture.notifications).toHaveLength(2);
+    expect(
+      await fixture.service.listVersions(fixture.projectId, first.document.documentId),
+    ).toHaveLength(2);
+    expect(
+      await fixture.service.getCurrentById(fixture.projectId, first.document.documentId),
+    ).toEqual(changed.document);
+  });
+
   it.each(['MiniMax/MiniMax-M3', 'ZHIPU/GLM-5.3-Flash', 'm'.repeat(240)])(
     'persists and replays a document with the public model identity %s',
     async (modelId) => {
@@ -468,7 +519,9 @@ describe('formal story documents', () => {
         versionNumber: 2,
       },
     });
-    expect(revised.event.eventId).not.toBe(first.event.eventId);
+    expect(revised.event).not.toBeNull();
+    expect(first.event).not.toBeNull();
+    expect(revised.event?.eventId).not.toBe(first.event?.eventId);
     const replacementEpisode = {
       ...storyContent().completeStory.episodes[0]!,
       closingHook: '林钟师走出钟楼，发现整座城市第一次听见完整的午夜钟声。',
@@ -1163,7 +1216,32 @@ describe('formal episode screenplay documents', () => {
       commit: { replayed: true },
       result: first.result,
     });
-    expect(first.result).toMatchObject({ episodeNumber: 1, sceneCount: 1, version: 1 });
+    expect(first.result).toMatchObject({
+      changed: true,
+      episodeNumber: 1,
+      sceneCount: 1,
+      version: 1,
+    });
+    const unchangedInput = {
+      ...firstInput,
+      expectedCurrentVersionId: first.commit.document.current.versionId,
+      idempotencyKey: randomUUID(),
+      instruction: '重复提交相同正文。',
+    };
+    const notificationsBefore = fixture.notifications.length;
+    const unchanged = await screenplays.commit(unchangedInput);
+    expect(unchanged).toMatchObject({
+      commit: { document: first.commit.document, event: null, replayed: false },
+      result: { changed: false, version: 1, committedAt: first.result.committedAt },
+    });
+    for (let attempt = 0; attempt < 4; attempt++)
+      expect(
+        await screenplays.commit({ ...unchangedInput, idempotencyKey: randomUUID() }),
+      ).toMatchObject({
+        result: { changed: false, version: 1 },
+      });
+    expect(fixture.notifications).toHaveLength(notificationsBefore);
+    expect(await screenplays.readVersions(fixture.projectId)).toHaveLength(1);
     expect(first.commit.document.current).toMatchObject({
       content: {
         audiencePromise: storyContent().completeStory.episodes[0]?.openingHook,
@@ -1227,6 +1305,11 @@ describe('formal episode screenplay documents', () => {
       skillVersion: '1',
     });
     expect(second.result.version).toBe(2);
+    expect(second.result.changed).toBe(true);
+    await expect(screenplays.commit(unchangedInput)).resolves.toEqual({
+      ...unchanged,
+      commit: { ...unchanged.commit, replayed: true },
+    });
     await expect(screenplays.commit(firstInput)).resolves.toEqual({
       ...first,
       commit: { ...first.commit, replayed: true },

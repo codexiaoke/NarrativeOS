@@ -597,6 +597,24 @@ describe('NarrativeToolGateway', () => {
       expect(checked.ledgers.length).toBeGreaterThan(0);
       for (const ledger of checked.ledgers) expect(ledger).not.toHaveProperty('evidence');
       expect(checked.nextRequiredAction).toContain('begin_draft');
+      // A new request key with identical content is neither a new version nor a
+      // reason to require another review before a genuine revision.
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const duplicate = await call('screenplay.begin_draft', {
+          changeKey: `unchanged-${attempt}`,
+          instruction: '重复提交相同正文。',
+          episodeNumber: 1,
+        });
+        const receipt = await call('screenplay.commit_draft', { draftId: duplicate.draftId });
+        expect(receipt).toMatchObject({
+          changed: false,
+          currentEpisode: { version: 2 },
+          nextRequiredAction: expect.stringContaining('重复相同正文不会完成返修'),
+        });
+        expect(await call('screenplay.commit_draft', { draftId: duplicate.draftId })).toEqual(
+          receipt,
+        );
+      }
       // A successful revision is progress, not a failed retry. Continue beyond
       // the former five-save cap while requiring a check between versions.
       for (let version = 3; version <= 6; version++) {

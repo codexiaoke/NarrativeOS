@@ -41,12 +41,13 @@ export interface CommitCreativeDocumentRecordInput {
   readonly requestedDocumentId: string | null;
   readonly skillName: string | null;
   readonly skillVersion: string | null;
+  readonly skipIfUnchanged?: boolean;
   readonly versionId: string;
 }
 
 export interface CommitCreativeDocumentResult {
   readonly document: CreativeDocument;
-  readonly event: CreativeDocumentCommittedEvent;
+  readonly event: CreativeDocumentCommittedEvent | null;
   readonly replayed: boolean;
 }
 

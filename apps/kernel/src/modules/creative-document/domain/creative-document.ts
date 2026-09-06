@@ -66,7 +66,8 @@ export interface CreativeDocumentCommittedEvent {
 
 export interface CreativeDocumentCommit {
   readonly document: CreativeDocument;
-  readonly event: CreativeDocumentCommittedEvent;
+  /** Null when the command reused unchanged content and dependencies. */
+  readonly event: CreativeDocumentCommittedEvent | null;
   readonly replayed: boolean;
 }
 

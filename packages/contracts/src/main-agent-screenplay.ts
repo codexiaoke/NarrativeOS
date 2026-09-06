@@ -118,6 +118,7 @@ export const mainAgentScreenplayEpisodeDraftSchema = mainAgentScreenplayEpisodeC
 export const mainAgentScreenplayCommitResultSchema = z
   .object({
     actionBlockCount: z.number().int().min(0),
+    changed: z.boolean().default(true),
     committedAt: z.iso.datetime(),
     completionLevel: z.literal('formal_episode_script'),
     dialogueLineCount: z.number().int().min(0),

@@ -101,17 +101,12 @@ class SqliteCreativeDocumentRepository implements CreativeDocumentRepository {
   }
 
   public commit(input: CommitCreativeDocumentRecordInput): Promise<CommitCreativeDocumentResult> {
-    if (input.projectId !== this.projectId) {
-      throw new CreativeDocumentError('NOT_FOUND', 'Project was not found.');
-    }
-    try {
-      return Promise.resolve(this.database.transaction(() => this.commitInTransaction(input))());
-    } catch (error) {
-      if (error instanceof CreativeDocumentError) throw error;
-      throw new CreativeDocumentError('INTERNAL_ERROR', 'Creative document could not be saved.', {
-        cause: error,
-      });
-    }
+    return this.commitBatch([input], {
+      projectId: input.projectId,
+      operation: 'creative-document.write',
+      idempotencyKey: input.idempotencyKey,
+      intentHash: input.inputHash,
+    }).then((results) => results[0]!);
   }
 
   public commitBatch(
@@ -120,6 +115,12 @@ class SqliteCreativeDocumentRepository implements CreativeDocumentRepository {
   ): Promise<readonly CommitCreativeDocumentResult[]> {
     if (inputs.some((input) => input.projectId !== this.projectId)) {
       throw new CreativeDocumentError('NOT_FOUND', 'Project was not found.');
+    }
+    if (command === undefined && inputs.some((input) => input.skipIfUnchanged)) {
+      throw new CreativeDocumentError(
+        'VALIDATION_ERROR',
+        'Reusing an unchanged version requires a durable command receipt.',
+      );
     }
     try {
       return Promise.resolve(
@@ -318,6 +319,26 @@ class SqliteCreativeDocumentRepository implements CreativeDocumentRepository {
       throw new CreativeDocumentError('CONFLICT', 'Creative document ID does not match its key.');
     }
 
+    this.validateDependencies(input.dependencies);
+    if (input.skipIfUnchanged && existing !== undefined) {
+      const document = this.requireDocument(existing.documentId, existing.currentVersionId);
+      const dependencyKeys = (dependencies: readonly CreativeDocumentDependency[]) =>
+        dependencies
+          .map(({ dependencyKind, targetDocumentId, targetVersionId }) =>
+            JSON.stringify([dependencyKind, targetDocumentId, targetVersionId]),
+          )
+          .sort();
+      if (
+        canonicalJson(document.current.content) === canonicalJson(input.content) &&
+        JSON.stringify(dependencyKeys(document.current.dependencies)) ===
+          JSON.stringify(dependencyKeys(input.dependencies))
+      ) {
+        // The head check and reuse occur under the same write transaction. The
+        // command receipt preserves this outcome even after a later real edit.
+        return { document, event: null, replayed: false };
+      }
+    }
+
     const documentId = existing?.documentId ?? input.documentId;
     if (existing === undefined) {
       this.database
@@ -337,7 +358,6 @@ class SqliteCreativeDocumentRepository implements CreativeDocumentRepository {
         );
     }
 
-    this.validateDependencies(input.dependencies);
     const versionNumber =
       existing === undefined
         ? 1

@@ -230,7 +230,12 @@ export class ProjectMainAgentScreenplayToolService {
     }
     return {
       contractVersion: 1,
-      message: `第 ${String(content.episodeNumber)} 集完整文学剧本已经正式保存。`,
+      message: response.result.changed
+        ? `第 ${String(content.episodeNumber)} 集完整文学剧本已经正式保存。`
+        : `提交内容及上游依赖与第 ${String(content.episodeNumber)} 集正式版本 v${response.result.version} 相同，未生成新版本。`,
+      nextRequiredAction: response.result.changed
+        ? '调用 screenplay.check_quality 审查刚保存的正式版本。'
+        : '根据已有审查作实际修改；重复相同正文不会完成返修。若尚未审查当前版本，调用 screenplay.check_quality；同一正文及上游版本的审查结果会复用。',
       ...response.result,
     };
   }

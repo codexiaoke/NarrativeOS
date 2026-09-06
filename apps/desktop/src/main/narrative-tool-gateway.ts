@@ -1543,7 +1543,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             throw error;
           }
           capability.screenplayRevisionFailures = 0;
-          capability.screenplayQualityCheckRequired = true;
+          capability.screenplayQualityCheckRequired = result.changed;
           const currentEpisode = await refreshScreenplayCapability(
             capability,
             creativeDocuments,
@@ -1552,7 +1552,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           return {
             ...result,
             currentEpisode,
-            nextRequiredAction: '调用 screenplay.check_quality 审查刚保存的正式版本。',
           };
         }),
     );
@@ -1583,7 +1582,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             arguments_,
             context.expectedCurrentVersionId,
           );
-          capability.screenplayQualityCheckRequired = true;
+          capability.screenplayQualityCheckRequired = result.changed;
           const currentEpisode = await refreshScreenplayCapability(
             capability,
             creativeDocuments,
@@ -1592,7 +1591,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           return {
             ...result,
             currentEpisode,
-            nextRequiredAction: '调用 screenplay.check_quality 审查刚保存的正式版本。',
           };
         }),
     );
@@ -2270,7 +2268,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                     { ...screenplay, changeKey: draft.changeKey, instruction: draft.instruction },
                     base.expectedCurrentVersionId,
                   );
-                  capability.screenplayQualityCheckRequired = true;
+                  capability.screenplayQualityCheckRequired = result.changed !== false;
                   // The formal write already succeeded. A follow-up read must not turn it into
                   // a failed save or force the model to submit the same content again.
                   let currentEpisode:
@@ -2292,7 +2290,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                       ? { currentEpisode: summarizeEditableScreenplayEpisode(currentEpisode) }
                       : {}),
                     ...(refreshWarning ? { refreshWarning } : {}),
-                    nextRequiredAction: '调用 screenplay.check_quality 审查刚保存的正式版本。',
                   };
                 }
                 for (const refresh of capability.toolScopeRefreshers) refresh();
