@@ -1,4 +1,5 @@
 import type {
+  ScreenplayWorkspaceBridge,
   ProjectSettings,
   ProjectUpdateSettingsRequest,
   ProjectUpdateSettingsResult,
@@ -247,7 +248,7 @@ export const PROJECT_SPACE_MODULES: readonly ProjectSpaceModuleDefinition[] = [
 ] as const;
 
 export interface ProjectSpaceBridge {
-  readonly screenplay?: import('@narrativeos/contracts').ScreenplayWorkspaceBridge;
+  readonly screenplay?: ScreenplayWorkspaceBridge;
   readonly aiProviders: {
     getTextModelSettings(): Promise<TextModelSettings>;
   };

@@ -38,7 +38,7 @@ describe('screenplay selection editing', () => {
     fireEvent.mouseUp(paragraph);
     fireEvent.click(screen.getByRole('button', { name: '编辑选段 / AI 改写' }));
     expect((screen.getByLabelText('修改内容') as HTMLTextAreaElement).value).toBe('望向父亲');
-    fireEvent.click(screen.getByRole('button', { name: 'AI 改写', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'AI 改写' }));
     fireEvent.change(screen.getByLabelText('改写要求'), { target: { value: '写得克制一点' } });
     fireEvent.click(screen.getByRole('button', { name: 'AI 改写原文' }));
     await screen.findByLabelText('改写预览');
@@ -88,7 +88,7 @@ describe('screenplay selection editing', () => {
         }),
     );
     fireEvent.click(screen.getByRole('button', { name: '编辑 / AI 改写' }));
-    fireEvent.click(screen.getByRole('button', { name: 'AI 改写', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'AI 改写' }));
     fireEvent.change(screen.getByLabelText('改写要求'), { target: { value: '更含蓄' } });
     fireEvent.click(screen.getByRole('button', { name: 'AI 改写原文' }));
     fireEvent.click(screen.getByRole('button', { name: '停止改写' }));
