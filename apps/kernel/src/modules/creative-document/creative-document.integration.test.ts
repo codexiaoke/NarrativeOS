@@ -1296,284 +1296,308 @@ describe('formal episode storyline documents', () => {
 });
 
 describe('formal episode screenplay documents', () => {
-  it('versions literary scripts, supports many-to-many event mapping, and exposes quality ledgers', async () => {
-    const fixture = await createFixture();
-    const project = projectDetails(fixture.projectId);
-    const projects = {
-      openProject: async (): Promise<ProjectDetails> => project,
-      resolveProjectScope: fixture.resolveProjectScope,
-    };
-    const stories = createStoryDocumentService({ documents: fixture.service, projects });
-    const characters = createCharacterDocumentService({ documents: fixture.service, projects });
-    const storylines = createStorylineDocumentService({ documents: fixture.service, projects });
-    const screenplays = createScreenplayDocumentService({
-      documents: fixture.service,
-      projects,
-    });
-    const story = await stories.write({
-      changeSummary: '建立完整故事。',
-      content: storyContent(),
-      expectedCurrentVersionId: null,
-      idempotencyKey: randomUUID(),
-      modelId: 'mimo-v2.5-pro',
-      projectId: fixture.projectId,
-      providerId: 'xiaomi',
-      skillName: 'original-series-development',
-      skillVersion: '1',
-    });
-    await characters.write({
-      changeSummary: '建立人物与关系。',
-      content: characterContent(),
-      expectedCharacterVersionId: null,
-      expectedRelationshipVersionId: null,
-      idempotencyKey: randomUUID(),
-      modelId: 'mimo-v2.5-pro',
-      projectId: fixture.projectId,
-      providerId: 'xiaomi',
-      skillName: 'original-series-development',
-      skillVersion: '1',
-    });
-    await storylines.write({
-      changeSummary: '建立第一集事件因果链。',
-      content: storylineContent(),
-      episodeNumbers: [1],
-      expectedEpisodes: [{ episodeNumber: 1, versionId: null }],
-      idempotencyKey: randomUUID(),
-      modelId: 'mimo-v2.5-pro',
-      mode: 'replace_all',
-      projectId: fixture.projectId,
-      providerId: 'xiaomi',
-      skillName: 'episode-storyline',
-      skillVersion: '1',
-    });
-
-    const draft = screenplayDraft();
-    const firstInput = {
-      content: draft,
-      expectedCurrentVersionId: null,
-      idempotencyKey: randomUUID(),
-      instruction: '完成第一集文学剧本。',
-      modelId: 'mimo-v2.5-pro',
-      projectId: fixture.projectId,
-      providerId: 'xiaomi',
-      skillName: 'screenplay-writing' as const,
-      skillVersion: '1',
-    };
-    await expect(
-      screenplays.commit({
-        ...firstInput,
-        idempotencyKey: randomUUID(),
-        content: {
-          ...draft,
-          scenes: [
-            ...draft.scenes,
-            { ...draft.scenes[0]!, sceneKey: 'reflection', storylineEventKeys: ['clock_stops'] },
-            { ...draft.scenes[0]!, sceneKey: 'flashback', storylineEventKeys: ['clock_stops'] },
-          ],
-        },
-      }),
-    ).rejects.toThrow(
-      /发现 2 处.*第 2 场“reflection”.*前序场“clock_reveal”.*第 3 场“flashback”.*clock_stops → open_clock/su,
-    );
-    const first = await screenplays.commit(firstInput);
-    const productionSource = new CreativeProductionSourceService({
-      documents: fixture.service,
-      projects,
-    });
-    const firstSource = await productionSource.read(fixture.projectId);
-    expect(firstSource!.script.actionBlocks.map((block) => block.elementKind)).toEqual([
-      'action',
-      'performance',
-    ]);
-    expect(firstSource!.source.documents).toContainEqual({
-      documentId: first.commit.document.documentId,
-      documentType: 'episode_screenplay',
-      versionId: first.commit.document.current.versionId,
-    });
-    await expect(screenplays.commit(firstInput)).resolves.toMatchObject({
-      commit: { replayed: true },
-      result: first.result,
-    });
-    expect(first.result).toMatchObject({
-      changed: true,
-      episodeNumber: 1,
-      sceneCount: 1,
-      version: 1,
-    });
-    const unchangedInput = {
-      ...firstInput,
-      expectedCurrentVersionId: first.commit.document.current.versionId,
-      idempotencyKey: randomUUID(),
-      instruction: '重复提交相同正文。',
-    };
-    const notificationsBefore = fixture.notifications.length;
-    const unchanged = await screenplays.commit(unchangedInput);
-    expect(unchanged).toMatchObject({
-      commit: { document: first.commit.document, event: null, replayed: false },
-      result: { changed: false, version: 1, committedAt: first.result.committedAt },
-    });
-    for (let attempt = 0; attempt < 4; attempt++)
-      expect(
-        await screenplays.commit({ ...unchangedInput, idempotencyKey: randomUUID() }),
-      ).toMatchObject({
-        result: { changed: false, version: 1 },
+  it.each([false, true])(
+    'versions literary scripts, supports many-to-many event mapping, and exposes quality ledgers (legacy production: %s)',
+    async (legacyProduction) => {
+      const fixture = await createFixture();
+      const project = projectDetails(fixture.projectId);
+      const projects = {
+        openProject: async (): Promise<ProjectDetails> => project,
+        resolveProjectScope: fixture.resolveProjectScope,
+      };
+      const stories = createStoryDocumentService({ documents: fixture.service, projects });
+      const characters = createCharacterDocumentService({ documents: fixture.service, projects });
+      const storylines = createStorylineDocumentService({ documents: fixture.service, projects });
+      const screenplays = createScreenplayDocumentService({
+        documents: fixture.service,
+        projects,
       });
-    expect(fixture.notifications).toHaveLength(notificationsBefore);
-    expect(await screenplays.readVersions(fixture.projectId)).toHaveLength(1);
-    expect(first.commit.document.current).toMatchObject({
-      content: {
-        audiencePromise: storyContent().completeStory.episodes[0]?.openingHook,
-        episodeNumber: 1,
-        scenes: [
-          {
-            interiorExterior: 'interior',
-            location: '中央钟楼',
-            sceneKey: 'clock_reveal',
-            objective: draft.scenes[0]!.objective,
-            obstacle: draft.scenes[0]!.obstacle,
-            turn: draft.scenes[0]!.turn,
-            outcome: draft.scenes[0]!.outcome,
-            storylineEventKeys: ['clock_stops', 'open_clock'],
-            timeOfDay: '深夜',
+      const story = await stories.write({
+        changeSummary: '建立完整故事。',
+        content: storyContent(),
+        expectedCurrentVersionId: null,
+        idempotencyKey: randomUUID(),
+        modelId: 'mimo-v2.5-pro',
+        projectId: fixture.projectId,
+        providerId: 'xiaomi',
+        skillName: 'original-series-development',
+        skillVersion: '1',
+      });
+      await characters.write({
+        changeSummary: '建立人物与关系。',
+        content: characterContent(),
+        expectedCharacterVersionId: null,
+        expectedRelationshipVersionId: null,
+        idempotencyKey: randomUUID(),
+        modelId: 'mimo-v2.5-pro',
+        projectId: fixture.projectId,
+        providerId: 'xiaomi',
+        skillName: 'original-series-development',
+        skillVersion: '1',
+      });
+      await storylines.write({
+        changeSummary: '建立第一集事件因果链。',
+        content: storylineContent(),
+        episodeNumbers: [1],
+        expectedEpisodes: [{ episodeNumber: 1, versionId: null }],
+        idempotencyKey: randomUUID(),
+        modelId: 'mimo-v2.5-pro',
+        mode: 'replace_all',
+        projectId: fixture.projectId,
+        providerId: 'xiaomi',
+        skillName: 'episode-storyline',
+        skillVersion: '1',
+      });
+
+      const draft = screenplayDraft();
+      const firstInput = {
+        content: draft,
+        expectedCurrentVersionId: null,
+        idempotencyKey: randomUUID(),
+        instruction: '完成第一集文学剧本。',
+        modelId: 'mimo-v2.5-pro',
+        projectId: fixture.projectId,
+        providerId: 'xiaomi',
+        skillName: 'screenplay-writing' as const,
+        skillVersion: '1',
+      };
+      await expect(
+        screenplays.commit({
+          ...firstInput,
+          idempotencyKey: randomUUID(),
+          content: {
+            ...draft,
+            scenes: [
+              ...draft.scenes,
+              { ...draft.scenes[0]!, sceneKey: 'reflection', storylineEventKeys: ['clock_stops'] },
+              { ...draft.scenes[0]!, sceneKey: 'flashback', storylineEventKeys: ['clock_stops'] },
+            ],
           },
+        }),
+      ).rejects.toThrow(
+        /发现 2 处.*第 2 场“reflection”.*前序场“clock_reveal”.*第 3 场“flashback”.*clock_stops → open_clock/su,
+      );
+      const first = await screenplays.commit(firstInput);
+      const productionSource = new CreativeProductionSourceService({
+        documents: fixture.service,
+        projects,
+      });
+      const firstSource = await productionSource.read(fixture.projectId);
+      expect(firstSource!.script.actionBlocks.map((block) => block.elementKind)).toEqual([
+        'action',
+        'performance',
+      ]);
+      expect(firstSource!.source.documents).toContainEqual({
+        documentId: first.commit.document.documentId,
+        documentType: 'episode_screenplay',
+        versionId: first.commit.document.current.versionId,
+      });
+      await expect(screenplays.commit(firstInput)).resolves.toMatchObject({
+        commit: { replayed: true },
+        result: first.result,
+      });
+      expect(first.result).toMatchObject({
+        changed: true,
+        episodeNumber: 1,
+        sceneCount: 1,
+        version: 1,
+      });
+      const unchangedInput = {
+        ...firstInput,
+        expectedCurrentVersionId: first.commit.document.current.versionId,
+        idempotencyKey: randomUUID(),
+        instruction: '重复提交相同正文。',
+      };
+      const notificationsBefore = fixture.notifications.length;
+      const unchanged = await screenplays.commit(unchangedInput);
+      expect(unchanged).toMatchObject({
+        commit: { document: first.commit.document, event: null, replayed: false },
+        result: { changed: false, version: 1, committedAt: first.result.committedAt },
+      });
+      for (let attempt = 0; attempt < 4; attempt++)
+        expect(
+          await screenplays.commit({ ...unchangedInput, idempotencyKey: randomUUID() }),
+        ).toMatchObject({
+          result: { changed: false, version: 1 },
+        });
+      expect(fixture.notifications).toHaveLength(notificationsBefore);
+      expect(await screenplays.readVersions(fixture.projectId)).toHaveLength(1);
+      expect(first.commit.document.current).toMatchObject({
+        content: {
+          audiencePromise: storyContent().completeStory.episodes[0]?.openingHook,
+          episodeNumber: 1,
+          scenes: [
+            {
+              interiorExterior: 'interior',
+              location: '中央钟楼',
+              sceneKey: 'clock_reveal',
+              objective: draft.scenes[0]!.objective,
+              obstacle: draft.scenes[0]!.obstacle,
+              turn: draft.scenes[0]!.turn,
+              outcome: draft.scenes[0]!.outcome,
+              storylineEventKeys: ['clock_stops', 'open_clock'],
+              timeOfDay: '深夜',
+            },
+          ],
+          seasonNumber: 1,
+          status: 'formal',
+        },
+        dependencies: expect.arrayContaining([
+          expect.objectContaining({ dependencyKind: 'derived_from_story' }),
+          expect.objectContaining({ dependencyKind: 'realizes_storyline' }),
+        ]),
+        versionNumber: 1,
+      });
+      await expect(screenplays.checkQuality(fixture.projectId)).resolves.toMatchObject({
+        coverage: { completedEpisodes: 1, targetEpisodes: 1 },
+        findingCounts: { P0: 0 },
+        ledgers: expect.arrayContaining([
+          expect.objectContaining({ kind: 'information', sceneKey: 'clock_reveal' }),
+          expect.objectContaining({ kind: 'character', sceneKey: 'clock_reveal' }),
+        ]),
+      });
+
+      await stories.patch({
+        changeSummary: '明确剧名。',
+        changes: { title: '归还第六十秒' },
+        documentId: story.document.documentId,
+        expectedCurrentVersionId: story.document.current.versionId,
+        idempotencyKey: randomUUID(),
+        modelId: 'mimo-v2.5-pro',
+        projectId: fixture.projectId,
+        providerId: 'xiaomi',
+        skillName: 'original-series-development',
+        skillVersion: '1',
+      });
+      await expect(screenplays.checkQuality(fixture.projectId)).resolves.toMatchObject({
+        findingCounts: { P0: 1 },
+        findings: expect.arrayContaining([
+          expect.objectContaining({ code: 'SCREENPLAY_DEPENDENCY_STALE', severity: 'P0' }),
+        ]),
+        status: 'blocked',
+      });
+
+      const second = await screenplays.commit({
+        content: draft,
+        expectedCurrentVersionId: first.commit.document.current.versionId,
+        idempotencyKey: randomUUID(),
+        instruction: '同步最新故事版本，保留已确认场景。',
+        modelId: 'mimo-v2.5-pro',
+        projectId: fixture.projectId,
+        providerId: 'xiaomi',
+        skillName: 'screenplay-writing',
+        skillVersion: '1',
+      });
+      expect(second.result.version).toBe(2);
+      expect(second.result.changed).toBe(true);
+      const firstContent = episodeScreenplayDocumentContentSchema.parse(
+        first.commit.document.current.content,
+      );
+      const secondContent = episodeScreenplayDocumentContentSchema.parse(
+        second.commit.document.current.content,
+      );
+      expect(
+        firstContent.scenes[0]!.elements.every((element) => element.elementId !== undefined),
+      ).toBe(true);
+      expect(secondContent.scenes[0]!.elements.map((element) => element.elementId)).toEqual(
+        firstContent.scenes[0]!.elements.map((element) => element.elementId),
+      );
+      await expect(screenplays.commit(unchangedInput)).resolves.toEqual({
+        ...unchanged,
+        commit: { ...unchanged.commit, replayed: true },
+      });
+      await expect(screenplays.commit(firstInput)).resolves.toEqual({
+        ...first,
+        commit: { ...first.commit, replayed: true },
+      });
+      await expect(screenplays.readVersions(fixture.projectId)).resolves.toMatchObject([
+        { episodeNumber: 1, versionNumber: 2 },
+        { episodeNumber: 1, versionNumber: 1 },
+      ]);
+      const splitScene = {
+        ...draft.scenes[0]!,
+        sceneKey: 'clock_entry',
+        storylineEventKeys: ['clock_stops'],
+        objective: '先进入钟室寻找停摆原因。',
+        obstacle: '铁门被倒转的齿轮卡住。',
+        turn: '铜钥匙发烫，卡住的铁门松开。',
+        outcome: '林钟推开门，尚未接触发条。',
+        entryText: '林钟被拦在铁门外。',
+        exitText: '铁门打开。',
+        summary: '钥匙使他得以进入钟室。',
+        elements: [
+          { kind: 'action' as const, text: '林钟用肩膀顶住铁门。铜钥匙发烫，门缝逐渐扩大。' },
         ],
-        seasonNumber: 1,
-        status: 'formal',
-      },
-      dependencies: expect.arrayContaining([
-        expect.objectContaining({ dependencyKind: 'derived_from_story' }),
-        expect.objectContaining({ dependencyKind: 'realizes_storyline' }),
-      ]),
-      versionNumber: 1,
-    });
-    await expect(screenplays.checkQuality(fixture.projectId)).resolves.toMatchObject({
-      coverage: { completedEpisodes: 1, targetEpisodes: 1 },
-      findingCounts: { P0: 0 },
-      ledgers: expect.arrayContaining([
-        expect.objectContaining({ kind: 'information', sceneKey: 'clock_reveal' }),
-        expect.objectContaining({ kind: 'character', sceneKey: 'clock_reveal' }),
-      ]),
-    });
-
-    await stories.patch({
-      changeSummary: '明确剧名。',
-      changes: { title: '归还第六十秒' },
-      documentId: story.document.documentId,
-      expectedCurrentVersionId: story.document.current.versionId,
-      idempotencyKey: randomUUID(),
-      modelId: 'mimo-v2.5-pro',
-      projectId: fixture.projectId,
-      providerId: 'xiaomi',
-      skillName: 'original-series-development',
-      skillVersion: '1',
-    });
-    await expect(screenplays.checkQuality(fixture.projectId)).resolves.toMatchObject({
-      findingCounts: { P0: 1 },
-      findings: expect.arrayContaining([
-        expect.objectContaining({ code: 'SCREENPLAY_DEPENDENCY_STALE', severity: 'P0' }),
-      ]),
-      status: 'blocked',
-    });
-
-    const second = await screenplays.commit({
-      content: draft,
-      expectedCurrentVersionId: first.commit.document.current.versionId,
-      idempotencyKey: randomUUID(),
-      instruction: '同步最新故事版本，保留已确认场景。',
-      modelId: 'mimo-v2.5-pro',
-      projectId: fixture.projectId,
-      providerId: 'xiaomi',
-      skillName: 'screenplay-writing',
-      skillVersion: '1',
-    });
-    expect(second.result.version).toBe(2);
-    expect(second.result.changed).toBe(true);
-    const firstContent = episodeScreenplayDocumentContentSchema.parse(
-      first.commit.document.current.content,
-    );
-    const secondContent = episodeScreenplayDocumentContentSchema.parse(
-      second.commit.document.current.content,
-    );
-    expect(
-      firstContent.scenes[0]!.elements.every((element) => element.elementId !== undefined),
-    ).toBe(true);
-    expect(secondContent.scenes[0]!.elements.map((element) => element.elementId)).toEqual(
-      firstContent.scenes[0]!.elements.map((element) => element.elementId),
-    );
-    await expect(screenplays.commit(unchangedInput)).resolves.toEqual({
-      ...unchanged,
-      commit: { ...unchanged.commit, replayed: true },
-    });
-    await expect(screenplays.commit(firstInput)).resolves.toEqual({
-      ...first,
-      commit: { ...first.commit, replayed: true },
-    });
-    await expect(screenplays.readVersions(fixture.projectId)).resolves.toMatchObject([
-      { episodeNumber: 1, versionNumber: 2 },
-      { episodeNumber: 1, versionNumber: 1 },
-    ]);
-    const splitScene = {
-      ...draft.scenes[0]!,
-      sceneKey: 'clock_entry',
-      storylineEventKeys: ['clock_stops'],
-      objective: '先进入钟室寻找停摆原因。',
-      obstacle: '铁门被倒转的齿轮卡住。',
-      turn: '铜钥匙发烫，卡住的铁门松开。',
-      outcome: '林钟推开门，尚未接触发条。',
-      entryText: '林钟被拦在铁门外。',
-      exitText: '铁门打开。',
-      summary: '钥匙使他得以进入钟室。',
-      elements: [
-        { kind: 'action' as const, text: '林钟用肩膀顶住铁门。铜钥匙发烫，门缝逐渐扩大。' },
-      ],
-    };
-    const legacyScene = { ...draft.scenes[0]! };
-    delete legacyScene.objective;
-    delete legacyScene.obstacle;
-    delete legacyScene.turn;
-    delete legacyScene.outcome;
-    await screenplays.commit({
-      ...firstInput,
-      content: { ...draft, scenes: [splitScene, legacyScene] },
-      expectedCurrentVersionId: second.commit.document.current.versionId,
-      idempotencyKey: randomUUID(),
-      instruction: '拆出进入钟室的过程，保留原场内设计。',
-    });
-    const reopened = createScreenplayDocumentService({ documents: fixture.service, projects });
-    const [persisted] = await reopened.read(fixture.projectId);
-    expect(persisted!.current.content.scenes.map((scene) => scene.sceneRevision)).toEqual([1, 1]);
-    expect(persisted?.current.content.scenes).toMatchObject([
-      splitScene,
-      {
-        objective: draft.scenes[0]!.objective,
-        obstacle: draft.scenes[0]!.obstacle,
-        turn: draft.scenes[0]!.turn,
-        outcome: draft.scenes[0]!.outcome,
-      },
-    ]);
-    const revised = await reopened.editText({
-      projectId: fixture.projectId,
-      episodeNumber: 1,
-      sceneKey: 'clock_entry',
-      elementIndex: 0,
-      expectedCurrentVersionId: persisted!.current.versionId,
-      expectedText: splitScene.elements[0]!.text,
-      startOffset: 0,
-      endOffset: splitScene.elements[0]!.text.length,
-      replacement: '林钟以肩抵门。铜钥匙发烫，门缝渐渐扩大。',
-      idempotencyKey: randomUUID(),
-    });
-    expect(revised.document.current.content.scenes.map((scene) => scene.sceneRevision)).toEqual([
-      2, 1,
-    ]);
-    expect(revised.document.current.content.scenes[1]).toEqual(
-      persisted!.current.content.scenes[1],
-    );
-    expect(revised.document.current.content.scenes[0]!.elements[0]!.elementId).toBe(
-      persisted!.current.content.scenes[0]!.elements[0]!.elementId,
-    );
-    await verifyCanonicalDirecting(fixture, productionSource, reopened);
-  });
+      };
+      const legacyScene = { ...draft.scenes[0]! };
+      delete legacyScene.objective;
+      delete legacyScene.obstacle;
+      delete legacyScene.turn;
+      delete legacyScene.outcome;
+      await screenplays.commit({
+        ...firstInput,
+        content: { ...draft, scenes: [splitScene, legacyScene] },
+        expectedCurrentVersionId: second.commit.document.current.versionId,
+        idempotencyKey: randomUUID(),
+        instruction: '拆出进入钟室的过程，保留原场内设计。',
+      });
+      const reopened = createScreenplayDocumentService({ documents: fixture.service, projects });
+      const [persisted] = await reopened.read(fixture.projectId);
+      expect(persisted!.current.content.scenes.map((scene) => scene.sceneRevision)).toEqual([1, 1]);
+      expect(persisted?.current.content.scenes).toMatchObject([
+        splitScene,
+        {
+          objective: draft.scenes[0]!.objective,
+          obstacle: draft.scenes[0]!.obstacle,
+          turn: draft.scenes[0]!.turn,
+          outcome: draft.scenes[0]!.outcome,
+        },
+      ]);
+      const revised = await reopened.editText({
+        projectId: fixture.projectId,
+        episodeNumber: 1,
+        sceneKey: 'clock_entry',
+        elementIndex: 0,
+        expectedCurrentVersionId: persisted!.current.versionId,
+        expectedText: splitScene.elements[0]!.text,
+        startOffset: 0,
+        endOffset: splitScene.elements[0]!.text.length,
+        replacement: '林钟以肩抵门。铜钥匙发烫，门缝渐渐扩大。',
+        idempotencyKey: randomUUID(),
+      });
+      expect(revised.document.current.content.scenes.map((scene) => scene.sceneRevision)).toEqual([
+        2, 1,
+      ]);
+      expect(revised.document.current.content.scenes[1]).toEqual(
+        persisted!.current.content.scenes[1],
+      );
+      expect(revised.document.current.content.scenes[0]!.elements[0]!.elementId).toBe(
+        persisted!.current.content.scenes[0]!.elements[0]!.elementId,
+      );
+      if (legacyProduction) {
+        // Emulate an immutable pre-element-identity database without changing production readers.
+        const database = new Database(fixture.databasePath);
+        try {
+          const documents = await reopened.read(fixture.projectId);
+          for (const document of documents) {
+            const content = structuredClone(document.current.content);
+            for (const scene of content.scenes) {
+              delete scene.sceneRevision;
+              for (const element of scene.elements) delete element.elementId;
+            }
+            database
+              .prepare(
+                'UPDATE creative_document_versions SET content_json = ? WHERE version_id = ?',
+              )
+              .run(JSON.stringify(content), document.current.versionId);
+          }
+        } finally {
+          database.close();
+        }
+      }
+      await verifyCanonicalDirecting(fixture, productionSource, reopened);
+    },
+  );
 });
 
 async function verifyCanonicalDirecting(
@@ -1837,6 +1861,20 @@ async function verifyCanonicalDirecting(
     expect(changed.freshness.freshness).toBe('fresh');
     expect(changed.scenes.map((scene) => scene.freshness.freshness)).toEqual(['stale', 'fresh']);
     expect(changed.scenes[1]!.dramaticAnalysis).toEqual(workspace.scenes[1]!.dramaticAnalysis);
+    const unaffectedShots = await shots.getSceneShotAgentContext(
+      fixture.projectId,
+      initial.scenes[1]!.scene.scriptSceneId,
+    );
+    expect(unaffectedShots.directing.scene.scene).toEqual(shotContext.directing.scene.scene);
+    expect(
+      unaffectedShots.directing.script.actionBlocks.filter((block) =>
+        unaffectedShots.directing.scene.scene.actionBlockIds.includes(block.scriptActionBlockId),
+      ),
+    ).toEqual(
+      shotContext.directing.script.actionBlocks.filter((block) =>
+        shotContext.directing.scene.scene.actionBlockIds.includes(block.scriptActionBlockId),
+      ),
+    );
   } finally {
     await library.close();
     await workspace.close();

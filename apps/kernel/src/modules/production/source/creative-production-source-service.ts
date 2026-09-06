@@ -201,7 +201,10 @@ export class CreativeProductionSourceService implements CreativeProductionReader
           });
         }
         subjectIds.push(locationId);
-        const revision = scene.sceneRevision ?? document.current.versionNumber;
+        // Historical scenes have no independent revision. Their content fingerprint,
+        // rather than an unrelated edit elsewhere in the episode, owns legacy anchors.
+        const revision = scene.sceneRevision ?? 1;
+        const sceneContentHash = sourceHash(scene);
         script.scenes.push({
           scriptSceneId,
           version: revision,
@@ -219,10 +222,12 @@ export class CreativeProductionSourceService implements CreativeProductionReader
         });
         let beatId: string | undefined;
         for (const [index, element] of scene.elements.entries()) {
-          // Legacy versions remain immutable; these fallback anchors are version-scoped.
+          // No write on read: identical historical scenes retain anchors across episode edits.
           const elementId =
             element.elementId ??
-            sourceUuid(`${document.current.versionId}:${scene.sceneKey}:element:${index}`);
+            sourceUuid(
+              `${document.documentId}:${scene.sceneKey}:${sceneContentHash}:element:${index}`,
+            );
           const text = element.kind === 'performance' ? element.note : element.text;
           if (beatId === undefined || element.kind === 'action') {
             beatId = sourceUuid(`${elementId}:beat`);
@@ -280,12 +285,7 @@ export class CreativeProductionSourceService implements CreativeProductionReader
           sceneKey: scene.sceneKey,
           scriptSceneId,
           revision,
-          contentHash: sourceHash({
-            scene,
-            legacyAnchorVersion: scene.elements.some((element) => element.elementId === undefined)
-              ? document.current.versionId
-              : null,
-          }),
+          contentHash: sceneContentHash,
         });
       }
     }

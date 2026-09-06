@@ -109,7 +109,8 @@ export class ScreenplayDocumentService {
           text.slice(0, input.startOffset) + input.replacement + text.slice(input.endOffset);
         if (element.kind === 'performance') element.note = replacement;
         else element.text = replacement;
-        if (scene?.sceneRevision !== undefined && replacement !== text) scene.sceneRevision += 1;
+        if (scene !== undefined && replacement !== text)
+          scene.sceneRevision = (scene.sceneRevision ?? 1) + 1;
         // Human edits keep the original dependencies and knowledge revision. Editing
         // a line cannot silently certify that upstream changes were reconciled.
         const parsed = episodeScreenplayDocumentContentSchema.parse(content);
