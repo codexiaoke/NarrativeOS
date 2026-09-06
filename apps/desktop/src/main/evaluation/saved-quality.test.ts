@@ -10,6 +10,8 @@ const current = {
 };
 const accepted = {
   episodeAccepted: true,
+  acceptanceScope: 'literary_draft',
+  editorial: { durationSupport: 'supported' },
   episodeNumber: 1,
   currentEpisode: { episodeNumber: 1, version: 2, versionId: 'saved-v2' },
 };
@@ -30,6 +32,18 @@ function review(
 }
 
 describe('saved screenplay quality acceptance', () => {
+  it('rejects a legacy or uncertain duration claim even when it carries episodeAccepted=true', () => {
+    for (const editorial of [
+      undefined,
+      { durationSupport: 'uncertain' },
+      { durationSupport: 'insufficient' },
+    ]) {
+      expect(savedEpisodeQualityAccepted(review({ ...accepted, editorial }), current)).toBe(false);
+    }
+    expect(
+      savedEpisodeQualityAccepted(review({ ...accepted, acceptanceScope: undefined }), current),
+    ).toBe(false);
+  });
   it('requires a real quality check for the exact saved episode and version', () => {
     expect(savedEpisodeQualityAccepted(review(), current)).toBe(true);
     expect(savedEpisodeQualityAccepted(review(), undefined)).toBe(false);

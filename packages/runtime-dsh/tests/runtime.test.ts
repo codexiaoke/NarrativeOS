@@ -354,8 +354,8 @@ test('requires the screenplay skill to audit Canon continuity and repair the sav
   expect(skillDocument).toContain('不得连续保存两个未经质检的版本');
   expect(skillDocument).toContain('连续相同技术错误必须停止盲试');
   expect(skillDocument).toContain('P2 是待审线索');
-  expect(skillDocument).toContain('先计算完整缺口');
-  expect(skillDocument).toContain('不要每轮只试探性增加少量文字');
+  expect(skillDocument).toContain('动作与停顿没有实测依据时明确未计时');
+  expect(skillDocument).toContain('不围绕同一版本反复审稿和扩写');
   expect(skillDocument).toContain('只有后续集状态的人物不能提前引入');
 });
 
@@ -1318,6 +1318,83 @@ test('reports an incomplete task when its saved screenplay has not passed qualit
     expect(events).not.toContainEqual(
       expect.objectContaining({ callId: 'quality-pass', failed: false, type: 'tool.completed' }),
     );
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test.each([
+  {
+    name: 'capacity accepted',
+    episodeAccepted: true,
+    durationSupport: 'supported',
+    timingReviewPending: false,
+    repairRequired: false,
+    completed: true,
+  },
+  {
+    name: 'saved pending timing',
+    episodeAccepted: false,
+    durationSupport: 'uncertain',
+    timingReviewPending: true,
+    repairRequired: false,
+    completed: true,
+  },
+  {
+    name: 'content still insufficient',
+    episodeAccepted: false,
+    durationSupport: 'insufficient',
+    timingReviewPending: false,
+    repairRequired: true,
+    completed: false,
+  },
+])('finishes the conversation honestly when $name', async (outcome) => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-duration-outcome-'));
+  const receipt = JSON.stringify({
+    acceptanceScope: 'literary_draft',
+    episodeAccepted: outcome.episodeAccepted,
+    timingReviewPending: outcome.timingReviewPending,
+    repairRequired: outcome.repairRequired,
+    editorial: { durationSupport: outcome.durationSupport },
+  });
+  const finalText = '正式初稿已保存，全片时长未实测。';
+  const source = screenplayQualityCorrectionRuntimeSource
+    .replace('{"episodeAccepted":false}', receipt)
+    .replace('剧本已经通过。', finalText);
+  const { executable, resources } = await installFakeDshRuntime(root, 'cordis.yml', source);
+  const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
+    credentialResolver: { resolve: async () => 'sk-test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: toolBindingProvider(),
+    workspaceRoot: root,
+  });
+  try {
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+    const sessionId = runtime.startSession('story-duration-outcome', PROJECT_ID);
+    const run = await runtime.sendMessage(sessionId, '请重写第7集剧本，保存并严格质检。');
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          runId: run.runId,
+          type: outcome.completed ? 'run.completed' : 'run.failed',
+        }),
+      ),
+    );
+    if (outcome.completed)
+      expect(events).toContainEqual(
+        expect.objectContaining({ type: 'message.completed', text: finalText }),
+      );
+    else
+      expect(events).not.toContainEqual(
+        expect.objectContaining({ type: 'message.completed', text: finalText }),
+      );
   } finally {
     await runtime.close();
     await rm(root, { force: true, recursive: true });

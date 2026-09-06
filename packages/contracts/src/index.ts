@@ -96,6 +96,7 @@ export * from './main-agent-story';
 export * from './main-agent-character';
 export * from './main-agent-storyline';
 export * from './main-agent-screenplay';
+export * from './screenplay-duration';
 export * from './scene-panel-image-generation';
 export {
   createKernelErrorResponse,

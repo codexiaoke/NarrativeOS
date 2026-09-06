@@ -51,6 +51,8 @@ const review: ScreenplayEditorialReview = {
   endingPayoff: 4,
   pacing: 4,
   specificity: 4,
+  durationSupport: 'supported',
+  durationSupportReason: '测试审读容量结论。',
   canonChecks: [],
   canonConflicts: [],
   uncertainties: [],

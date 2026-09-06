@@ -1598,7 +1598,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.check_quality',
       {
         description:
-          '审查刚刚保存的正式剧本版本，而不是保存前草稿。返回当前集的时长、问题证据、独立审读和 repairTargets 场景索引。需要返修时 begin_draft 会复制这份正式正文并返回准确原文；read_draft 可按需读取全文，质检不重复回传整篇剧本。当前集 P0/P1 必须修复并重检；P2 字面线索交由独立审稿核实，确认实质问题才返修。episodeReport.status=ready 或界面显示“质量就绪”只代表结构就绪，仍需独立审稿接受。全剧未写完是全局覆盖问题，不阻止单集验收。只有 episodeAccepted=true 才能向用户声称本集完成。',
+          '审查刚刚保存的正式剧本版本，而不是保存前草稿。返回当前集的对白粗估范围、未计时部分、剧情容量审读、问题证据和 repairTargets 场景索引。需要返修时 begin_draft 会复制这份正式正文并返回准确原文；read_draft 可按需读取全文，质检不重复回传整篇剧本。当前集 P0/P1 必须修复并重检；P2 线索交由独立审稿核实，确认实质问题才返修。episodeReport.status=ready 只代表结构检查通过，仍需独立审稿接受。全剧未写完是全局覆盖问题，不阻止单集验收。只有 episodeAccepted=true 才能报告文学初稿通过，不能据此宣称全片分钟数已验证。timingReviewPending=true 时交付已有稿并说明待试读或分镜计时，不反复扩写或重跑审读。',
         inputSchema: {},
       },
       async () =>
@@ -1695,13 +1695,35 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           }
           signal.throwIfAborted();
           capability.screenplayQualityCheckRequired = false;
+          const editorialScores = editorial
+            ? [
+                editorial.dramaticDrive,
+                editorial.characterVoice,
+                editorial.causality,
+                editorial.endingPayoff,
+                editorial.pacing,
+                editorial.specificity,
+              ]
+            : [];
+          const timingReviewPending =
+            !repairRequired &&
+            editorial?.durationSupport === 'uncertain' &&
+            editorial.criticalProblems.length === 0 &&
+            editorial.canonConflicts.length === 0 &&
+            editorialScores.every((score) => score >= 3) &&
+            editorialScores.reduce((sum, score) => sum + score, 0) >= 24;
           return {
             ...(editorial ? { editorial } : {}),
             episodeNumber,
             episodeAccepted:
               !repairRequired &&
-              (this.#reviewScreenplay === undefined || editorial?.accepted === true),
-            repairRequired: repairRequired || editorial?.accepted === false,
+              editorial?.accepted === true &&
+              editorial.durationSupport === 'supported',
+            acceptanceScope: 'literary_draft',
+            performedDurationVerified: false,
+            timingReviewPending,
+            repairRequired:
+              repairRequired || (editorial?.accepted === false && !timingReviewPending),
             structuralAccepted: !repairRequired,
             episodeReport,
             episodeFindings,
@@ -1709,8 +1731,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             repairTargets: summarizeEditableScreenplayEpisode(editable).scenes,
             nextRequiredAction:
               repairRequired || editorial?.accepted === false
-                ? '根据问题证据返修；begin_draft 复制当前正式版本并返回准确原文，read_draft 可读取草稿全文。'
-                : '核对用户要求，交付已保存的剧本。',
+                ? timingReviewPending
+                  ? '已保存初稿，但目标时长的内容依据尚不确定。明确报告需试读或分镜计时；不要为得到通过反复重跑审读、添加停顿或声明秒数。'
+                  : '根据问题证据合并返修实际正文；begin_draft 复制当前正式版本并返回准确原文，read_draft 可读取草稿全文。不要为了时长标签反复扩写。'
+                : editorial?.accepted === true && editorial.durationSupport === 'supported'
+                  ? '交付已保存的文学初稿，说明内容容量经过审读，但实际全片时长尚未通过试读或分镜计时验证，不承诺精确成片秒数。'
+                  : '已保存初稿，但缺少独立的剧情容量审读，不能宣布质量或目标时长达标。准确说明尚待审读，不反复保存相同内容。',
             globalFindings: context.screenplayQuality.findings.filter(
               (finding) => finding.episodeNumber === null,
             ),
@@ -3088,6 +3114,10 @@ async function loadScreenplayContext(
     characterDesign: compactCharacterContext(characterDesign, episodeNumber),
     project: context.project,
     quality: {
+      durationAssessment:
+        context.screenplayQuality.episodeReports.find(
+          (report) => report.episodeNumber === episodeNumber,
+        )?.durationAssessment ?? null,
       findings: context.screenplayQuality.findings.filter(
         (finding) => finding.episodeNumber === episodeNumber,
       ),
@@ -3099,7 +3129,8 @@ async function loadScreenplayContext(
     qualityProtocol: {
       acceptance:
         '保存后必须检查实际正式版本；当前集 P0/P1 清零，P2 线索结合正文核实，确认存在实质问题才返修。独立审稿接受且 episodeAccepted=true 后才能宣布完成。',
-      durationRatio: { maximum: 1.15, minimum: 0.85 },
+      durationPolicy:
+        '对白范围仅供低成本篇幅参考；动作字数、停顿标签和作者声明秒数不计作时长依据。独立审读必须用实际正文判断目标时长所需的剧情容量；不确定时报告缺少依据，不用增加文字追逐估时阈值。文学容量通过仍不代表成片已计时。',
       episodeQuestions: [
         '谁要什么，失败的即时后果是什么？',
         '开场是否尽快建立符合本作品形态的可见异常、冲突、欲望或选择？',

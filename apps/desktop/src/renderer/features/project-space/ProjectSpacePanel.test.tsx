@@ -2,6 +2,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { assessScreenplayDuration } from '@narrativeos/contracts';
 
 import type {
   AutonomousProjectCreationRun,
@@ -550,6 +551,9 @@ describe('ProjectSpacePanel', () => {
     }
     expect(screen.getByText('第 1 季 · 第 1 集 · 存在 P0 阻断')).toBeTruthy();
     expect(screen.getByText('正式版本 v2')).toBeTruthy();
+    expect(screen.getByText(/对白粗估.*全片目标 90 秒.*全片时长未验证/u)).toBeTruthy();
+    expect(screen.getByText(/1 条动作.*1 条表演.*未计时/u)).toBeTruthy();
+    expect(screen.queryByText(/预计全片|质量门通过/u)).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '场景' }));
     expect(await screen.findByRole('heading', { name: '场景' })).toBeTruthy();
@@ -5837,7 +5841,7 @@ function versionedScreenplayContext(): SeriesCreativeDocumentContext {
       episodeReports: [
         {
           episodeNumber: 1,
-          estimatedDurationSeconds: 82,
+          durationAssessment: assessScreenplayDuration(screenplay.current.content, 90),
           findingCounts: { P0: 1, P1: 0, P2: 0 },
           status: 'blocked',
           targetDurationSeconds: 90,

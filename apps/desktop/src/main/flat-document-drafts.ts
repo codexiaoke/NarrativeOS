@@ -10,7 +10,7 @@ import {
   mainAgentScreenplayEpisodeDraftSchema,
   mainAgentScreenplayElementSchema,
   MAX_SCREENPLAY_SCENE_ELEMENTS,
-  estimateScreenplayDuration,
+  assessScreenplayDuration,
 } from '@narrativeos/contracts';
 import { DEFAULT_DIALOGUE_INTENT, parseSceneText } from './screenplay-scene-text';
 import { ProjectAgentToolError } from './project-agent-query-service';
@@ -730,42 +730,34 @@ export function editDocumentDraft(store: DocumentDraftStore, tool: DraftTool, in
   return { ...draftReceipt(draft), changed: true };
 }
 export function draftReceipt(draft: DocumentDraft) {
-  const duration =
-    draft.domain === 'screenplay'
-      ? estimateScreenplayDuration({
-          scenes: ((draft.content.scenes ?? []) as Data[]).map((scene) => ({
-            elements: ((scene.elements ?? []) as Data[]).flatMap((element) => {
-              const parsed = mainAgentScreenplayElementSchema.safeParse(element);
-              return parsed.success ? [parsed.data] : [];
-            }),
-          })),
-        })
-      : undefined;
   const base = draft.base as { targetDurationSeconds?: number; requiredEventKeys?: string[] };
   const target = base.targetDurationSeconds;
+  const durationAssessment =
+    draft.domain === 'screenplay'
+      ? assessScreenplayDuration(
+          {
+            scenes: ((draft.content.scenes ?? []) as Data[]).map((scene) => ({
+              ...(typeof scene.sceneKey === 'string' ? { sceneKey: scene.sceneKey } : {}),
+              elements: ((scene.elements ?? []) as Data[]).flatMap((element) => {
+                const parsed = mainAgentScreenplayElementSchema.safeParse(element);
+                return parsed.success ? [parsed.data] : [];
+              }),
+            })),
+          },
+          target ?? null,
+        )
+      : undefined;
   const representedEvents = new Set(
     ((draft.content.scenes ?? []) as Data[])
       .filter((scene) => Array.isArray(scene.elements) && scene.elements.length > 0)
       .flatMap((scene) => (scene.storylineEventKeys ?? []) as string[]),
   );
   const remainingEventKeys = base.requiredEventKeys?.filter((key) => !representedEvents.has(key));
-  const durationStatus =
-    duration === undefined || target === undefined
-      ? undefined
-      : duration * 100 < target * 85
-        ? 'below_target'
-        : duration * 100 > target * 115
-          ? 'above_target'
-          : 'in_range';
   const nextAction = remainingEventKeys?.length
-    ? `尚有 ${remainingEventKeys.length} 个正式事件未写：${remainingEventKeys.join('、')}。继续用 screenplay.write_scene 完成后续场景，按全片目标分配篇幅；当前时长缺口属于整篇未完成草稿，不要把缺口全部填进刚写的场景。完成全部事件后再统筹时长并提交。`
-    : durationStatus === 'below_target'
-      ? `当前全篇估时 ${duration} 秒，目标 ${target} 秒，还差约 ${target! - duration!} 秒。先确保完整情节和结局已经写出，再统筹各场的完整缺口，用 screenplay.write_scene 扩写有行动、阻力和反作用的整场戏；不要逐句试探或灌水。完成后调用 screenplay.commit_draft。`
-      : durationStatus === 'above_target'
-        ? `当前估时 ${duration} 秒，目标 ${target} 秒，超出约 ${duration! - target!} 秒。合并重复行动与说明对白，保留关键因果，再调用 screenplay.commit_draft。`
-        : durationStatus === 'in_range'
-          ? `当前估时 ${duration} 秒，已在目标 ${target} 秒的合理范围内。完整情节和结局已写出后，现在调用 screenplay.commit_draft 保存，再调用 screenplay.check_quality 审读实际正文。无需为凑整时长追加同义对白。`
-          : `继续填写缺少的条目，最后调用 ${draft.domain}.commit_draft。草稿不是正式版本。`;
+    ? `尚有 ${remainingEventKeys.length} 个正式事件未写：${remainingEventKeys.join('、')}。继续用 screenplay.write_scene 完成后续场景，先写完整情节与结局，再统筹各场。对白粗估不能代表全篇时长，不要把未完成部分填进刚写的场景。`
+    : durationAssessment
+      ? `当前对白粗估 ${durationAssessment.dialogueSecondsMin}–${durationAssessment.dialogueSecondsMax} 秒${target ? `，全片目标 ${target} 秒` : ''}；${durationAssessment.untimedActionCount} 条动作和 ${durationAssessment.untimedPerformanceCount} 条表演未计时，全片时长未验证。统筹各场实际发生的尝试、阻力、反作用和决定兑现，识别被省略的必要过程，用 screenplay.write_scene 合并修订；不要用动作文字长度、重复停顿、声明秒数或同义对白填满目标。完整初稿可调用 screenplay.commit_draft 保存，再由 screenplay.check_quality 独立判断内容容量。保存不代表已满足时长；无法判断时明确尚待试读或分镜计时，不围绕粗估数字反复扩写。`
+      : `继续填写缺少的条目，最后调用 ${draft.domain}.commit_draft。草稿不是正式版本。`;
   return {
     draftId: draft.id,
     changeKey: draft.changeKey,
@@ -775,17 +767,11 @@ export function draftReceipt(draft: DocumentDraft) {
     formalSaved: Boolean(draft.result),
     ...(draft.domain === 'screenplay'
       ? {
-          estimatedDurationSeconds: duration,
-          durationEstimateScope: 'entire_draft',
+          durationAssessment,
+          durationEstimateScope: 'dialogue_only',
           targetDurationSeconds: target,
-          durationStatus,
+          durationStatus: 'unverified' as const,
           ...(remainingEventKeys ? { remainingEventKeys } : {}),
-          remainingDurationSeconds:
-            duration === undefined || target === undefined
-              ? undefined
-              : durationStatus === 'below_target'
-                ? target - duration
-                : 0,
         }
       : {}),
     ...(draft.result

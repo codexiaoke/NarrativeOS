@@ -1,5 +1,5 @@
 import {
-  estimateScreenplayDuration,
+  assessScreenplayDuration,
   characterDocumentContentSchema,
   characterRelationshipDocumentContentSchema,
   episodeScreenplayCreativeDocumentSchema,
@@ -469,7 +469,7 @@ export class ScreenplayDocumentService {
       const own = findings.filter((finding) => finding.episodeNumber === content.episodeNumber);
       const findingCounts = countFindings(own);
       return {
-        estimatedDurationSeconds: estimateDuration(content),
+        durationAssessment: assessScreenplayDuration(content, content.targetDurationSeconds),
         episodeNumber: content.episodeNumber,
         findingCounts,
         status:
@@ -1096,20 +1096,32 @@ function inspectEpisode(
   content: EpisodeScreenplayDocumentContent,
   findings: ScreenplayQualityReport['findings'][number][],
 ): void {
-  const estimated = estimateDuration(content);
-  const ratio = estimated / content.targetDurationSeconds;
-  if (ratio < 0.85 || ratio > 1.15) {
+  const duration = assessScreenplayDuration(content, content.targetDurationSeconds);
+  findings.push({
+    code: 'SCREENPLAY_DURATION_UNVERIFIED',
+    episodeNumber: content.episodeNumber,
+    evidence: `对白粗估 ${duration.dialogueSecondsMin}–${duration.dialogueSecondsMax} 秒，目标 ${content.targetDurationSeconds} 秒；${duration.untimedActionCount} 条动作、${duration.untimedPerformanceCount} 条表演尚未计时。作者填写的 ${duration.unverifiedDialogueTimingCount} 项对白目标时长不视为实测。`,
+    message: '全片时长尚未验证，文字量和场次数不能证明内容满足目标。',
+    recommendation:
+      '独立审读实际行动、阻力、反作用和选择的容量；非对白戏按具体表演与后续分镜核对。保留有效沉默，不增加修饰语或重复停顿凑时长。',
+    sceneKey: null,
+    severity: 'P2',
+  });
+  if (
+    duration.dialogueComparison === 'below_target' ||
+    duration.dialogueComparison === 'overrun_risk'
+  ) {
     findings.push({
       code: 'SCREENPLAY_DURATION_RISK',
       episodeNumber: content.episodeNumber,
-      evidence: `按动作、对白和停顿估算约 ${String(estimated)} 秒，目标 ${String(content.targetDurationSeconds)} 秒。`,
-      message: '本集篇幅与目标时长差距较大。',
+      evidence: `对白粗估 ${duration.dialogueSecondsMin}–${duration.dialogueSecondsMax} 秒，全片目标 ${content.targetDurationSeconds} 秒；动作与并行表演不在该范围中。`,
+      message: '对白范围提示时长风险，需要结合实际非对白戏核实。',
       recommendation:
-        ratio < 1
-          ? '补足有效行动、对抗与反应，不要用说明台词灌水。'
-          : '压缩重复动作和对白，保留关键转折与情绪节拍。',
+        duration.dialogueComparison === 'below_target'
+          ? '检查其余时长是否有具体、持续变化的非对白行动支撑；确有跳过的尝试与后果再补写，不能仅凭少对白认定作品单薄。'
+          : '核对语速、叠话和重复说明；确认过长后压缩重复内容，保留关键选择。',
       sceneKey: null,
-      severity: 'P1',
+      severity: 'P2',
     });
   }
   inspectTimeline(content, findings);
@@ -1120,11 +1132,11 @@ function inspectEpisode(
       code: 'SCREENPLAY_AUDIBLE_DRAMA_THIN',
       episodeNumber: content.episodeNumber,
       evidence: `目标 ${String(content.targetDurationSeconds)} 秒，整集只有 ${String(counts.dialogues)} 条结构化对白或旁白。`,
-      message: '可听见的人物表达与互动层过薄，当前更像动作梗概。',
+      message: '本稿主要依赖非对白行动，需要核实其戏剧变化和表演容量。',
       recommendation:
-        '只在人物争夺、试探、隐瞒、决定或关系变化处补充自然可表演的对白，不要用说明台词灌水。',
+        '审读非对白行动是否完成目标、阻力与后果。无对白本身不构成缺陷；不要为达到条数添加说明台词。',
       sceneKey: null,
-      severity: 'P1',
+      severity: 'P2',
     });
   }
   for (const scene of content.scenes) {
@@ -1338,8 +1350,6 @@ function textBigrams(value: string): ReadonlySet<string> {
   }
   return result;
 }
-
-const estimateDuration = estimateScreenplayDuration;
 
 function countFindings(findings: readonly ScreenplayQualityReport['findings'][number][]) {
   return findings.reduce(

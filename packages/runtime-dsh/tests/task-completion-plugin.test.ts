@@ -54,7 +54,16 @@ test('an unrelated save or a rejected commit cannot satisfy the requested delive
 
 test('every script revision invalidates the previous quality acceptance', () => {
   const tracker = createCompletionTracker(config);
-  const passed = { isError: false, value: { structuredContent: { episodeAccepted: true } } };
+  const passed = {
+    isError: false,
+    value: {
+      structuredContent: {
+        episodeAccepted: true,
+        acceptanceScope: 'literary_draft',
+        editorial: { durationSupport: 'supported' },
+      },
+    },
+  };
   tracker.observe('check', passed);
   expect(tracker.reminder()).toBeDefined();
   tracker.observe('save_script', { isError: false });
@@ -73,4 +82,35 @@ test('ordinary structured tasks finish only after their exact output tool succee
   });
   tracker.observe('submit_output', { isError: false });
   expect(tracker.reminder()).toBeUndefined();
+});
+
+test('stops automatic retrying when only timing evidence is pending, without accepting that script', () => {
+  const tracker = createCompletionTracker(config);
+  tracker.observe('save_script', { isError: false });
+  const deferred = {
+    episodeAccepted: false,
+    acceptanceScope: 'literary_draft',
+    timingReviewPending: true,
+    repairRequired: false,
+    editorial: { durationSupport: 'uncertain' },
+  };
+  tracker.observe('check', { isError: false, value: { structuredContent: deferred } });
+  expect(tracker.reminder()).toBeUndefined();
+  tracker.observe('save_script', { isError: false });
+  expect(tracker.reminder()).toBeDefined();
+  tracker.observe('check', {
+    isError: false,
+    value: { structuredContent: { ...deferred, repairRequired: true } },
+  });
+  expect(tracker.reminder()).toBeDefined();
+});
+
+test('a plain in-range or legacy acceptance cannot satisfy the screenplay gate', () => {
+  const tracker = createCompletionTracker(config);
+  tracker.observe('save_script', { isError: false });
+  tracker.observe('check', {
+    isError: false,
+    value: { structuredContent: { episodeAccepted: true, durationStatus: 'in_range' } },
+  });
+  expect(tracker.reminder()).toBeDefined();
 });

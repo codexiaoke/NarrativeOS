@@ -3646,11 +3646,11 @@ function FormalScreenplayEpisodes({
       <MetricGrid
         items={[
           {
-            label: '完成进度',
+            label: '已存稿集数',
             value: `${String(context.screenplayQuality.coverage.completedEpisodes)} / ${String(context.screenplayQuality.coverage.targetEpisodes)}`,
           },
           {
-            label: '质量就绪',
+            label: '结构检查通过',
             value: String(
               context.screenplayQuality.episodeReports.filter(({ status }) => status === 'ready')
                 .length,
@@ -3681,11 +3681,19 @@ function FormalScreenplayEpisodes({
               )}
               {report !== undefined && (
                 <span>
-                  估算 {String(report.estimatedDurationSeconds)} 秒 / 目标{' '}
-                  {String(report.targetDurationSeconds)} 秒
+                  对白粗估 {String(report.durationAssessment.dialogueSecondsMin)}–
+                  {String(report.durationAssessment.dialogueSecondsMax)} 秒 / 全片目标{' '}
+                  {String(report.targetDurationSeconds)} 秒 · 全片时长未验证
                 </span>
               )}
             </div>
+            {report !== undefined && (
+              <p className={css.secondaryText}>
+                {report.durationAssessment.untimedActionCount} 条动作、
+                {report.durationAssessment.untimedPerformanceCount}{' '}
+                条表演尚未计时。对白范围不代表全片时长；剧情是否足够支撑目标仍需独立审读。
+              </p>
+            )}
             <p className={css.secondaryText}>开场承诺：{episode.openingHook}</p>
             <p className={css.secondaryText}>集末变化：{episode.stateChange}</p>
             <p className={css.secondaryText}>下一集问题：{episode.closingHook}</p>
@@ -3966,8 +3974,8 @@ function ScriptQualityContent({ context }: { readonly context: SeriesCreativeDoc
       <ContentCard eyebrow="质量门" title="不是平均分：硬矛盾会直接阻断">
         <p>
           已完成 {String(report.coverage.completedEpisodes)} /{' '}
-          {String(report.coverage.targetEpisodes)} 集。只有 P0 为零、P1
-          已处理或有明确保留理由，文学剧本才适合冻结并交给分镜。
+          {String(report.coverage.targetEpisodes)} 集。这里展示结构与连续性检查，
+          不代表文学质量或目标时长已验收；还需审读实际剧情容量，结合试读与分镜核对时长。
         </p>
       </ContentCard>
       {(['P0', 'P1', 'P2'] as const).map((severity) => {
@@ -4094,7 +4102,7 @@ function screenplayQualityStatusLabel(
     blocked: '存在 P0 阻断',
     empty: '尚未开始',
     needs_revision: '需要返修',
-    ready: '质量门通过',
+    ready: '结构检查通过',
   }[status];
 }
 

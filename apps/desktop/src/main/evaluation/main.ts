@@ -38,6 +38,7 @@ import { EvaluationProviderAvailability } from './provider-availability';
 import { EvaluationBudget } from './budget';
 import { evaluationBudgetSchema } from './budget-limits';
 import { savedEpisodeQualityAccepted } from './saved-quality';
+import { parseScreenplayEvaluationContext } from './replay-context';
 import {
   realisticStoryContent,
   realisticCharacterContent,
@@ -255,7 +256,7 @@ async function run() {
           const result = await evaluateFactualFocus(
             reviewRuntime,
             settings,
-            seriesCreativeDocumentContextSchema.parse(source.reports[0].after),
+            parseScreenplayEvaluationContext(source.reports[0].after),
           );
           reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...result });
           await save();
@@ -275,7 +276,7 @@ async function run() {
           const result = await evaluateEditorialControls(
             reviewRuntime,
             settings,
-            seriesCreativeDocumentContextSchema.parse(source.reports[0].after),
+            parseScreenplayEvaluationContext(source.reports[0].after),
           );
           reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...result });
           await save();
@@ -330,7 +331,7 @@ async function run() {
             );
             if (!writing?.prompt)
               throw new Error('The source report contains no saved writing case.');
-            const context = seriesCreativeDocumentContextSchema.parse(writing.after);
+            const context = parseScreenplayEvaluationContext(writing.after);
             if (!context.screenplays.length)
               throw new Error('The source case contains no saved screenplay.');
             versions = context.screenplays.map(({ current }) => ({
@@ -588,10 +589,6 @@ async function run() {
           const quality = after.screenplayQuality.episodeReports.find(
             (item) => item.episodeNumber === 1,
           );
-          checks.durationInRange =
-            quality !== undefined &&
-            quality.estimatedDurationSeconds >= 510 &&
-            quality.estimatedDurationSeconds <= 690;
           checks.continuityPassed = quality?.status === 'ready';
           checks.savedQualityAccepted = savedEpisodeQualityAccepted(
             caseEvents,
@@ -606,6 +603,7 @@ async function run() {
             }
           }
           checks.editorialAccepted = editorial?.accepted === true;
+          checks.durationContentSupported = editorial?.durationSupport === 'supported';
         }
         const report = {
           name,

@@ -30,6 +30,7 @@ const context = {
     current: {
       content: {
         episodeNumber,
+        targetDurationSeconds: 600,
         title: '失时',
         scenes: [
           {
@@ -63,6 +64,9 @@ const good = {
   endingPayoff: 4,
   pacing: 4,
   specificity: 4,
+  durationSupport: 'supported',
+  durationSupportReason: '测试审读容量结论，引用实际动作。',
+  durationSupportEvidence: [3],
   dramaticDriveEvidence: [3],
   characterVoiceEvidence: [4],
   causalityEvidence: [3],
@@ -84,6 +88,45 @@ function outputFor(
 }
 
 describe('independent screenplay review', () => {
+  it.each(['supported', 'insufficient', 'uncertain'] as const)(
+    'requires an evidence-based capacity decision even with otherwise good scores: %s',
+    async (durationSupport) => {
+      const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
+        const request = agentRuntimeExecuteRequestSchema.parse(input);
+        if (request.payload.outputTool.name === 'submit_editorial_review') {
+          const material = JSON.parse(request.payload.userPrompt);
+          expect(material.screenplays[0].durationAssessment).toMatchObject({
+            totalDurationStatus: 'unverified',
+            targetDurationSeconds: 600,
+            untimedActionCount: 1,
+          });
+        }
+        return {
+          ok: true as const,
+          operation: 'agent-runtime.execute' as const,
+          requestId: request.requestId,
+          result: {
+            output: outputFor(request, {
+              durationSupport,
+              durationSupportReason: '按正文核对必要过程，不按作者声明秒数判断。',
+            }),
+            stopReason: 'completed' as const,
+          },
+        };
+      });
+      const result = await reviewScreenplay(
+        { handleAgentRuntimeRequest },
+        settings,
+        '核对600秒目标',
+        context,
+      );
+      expect(result.accepted).toBe(durationSupport === 'supported');
+      expect(result.averageScore).toBe(4);
+      expect(result.evidence).toContain('时长与剧情容量：[3] 已经保存的正文：林钟放下钥匙。');
+      expect(handleAgentRuntimeRequest).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it('resolves literary citations from the saved text across episodes and rejects invented line numbers', async () => {
     const material = structuredClone(context);
     material.screenplays[1]!.current.content.scenes[0]!.elements[0] = {

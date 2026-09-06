@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, it } from 'vitest';
-import { seriesCreativeDocumentContextSchema } from '@narrativeos/contracts';
+import { parseScreenplayEvaluationContext } from './replay-context';
 import {
   createFactualFocusControls,
   checkFactualFocusFinding,
@@ -16,7 +16,7 @@ it('preserves the full retained screenplay and only removes the passenger violat
       'utf8',
     ),
   );
-  const source = seriesCreativeDocumentContextSchema.parse(raw.reports[0].after);
+  const source = parseScreenplayEvaluationContext(raw.reports[0].after);
   const before = JSON.stringify(source);
   const [bad, corrected] = createFactualFocusControls(source);
   expect(JSON.stringify(source)).toBe(before);

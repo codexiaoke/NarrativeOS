@@ -22,6 +22,7 @@ import {
   mainAgentStorylineEventSchema,
 } from './main-agent-storyline';
 import { mainAgentScreenplaySceneElementsSchema } from './main-agent-screenplay';
+import { screenplayDurationAssessmentSchema } from './screenplay-duration';
 import { creativeSettingDocumentSchema } from './creative-brief-agent';
 import {
   projectAspectRatioSchema,
@@ -197,7 +198,7 @@ export const screenplayContinuityLedgerEntrySchema = z
   .strict();
 export const screenplayQualityEpisodeSchema = z
   .object({
-    estimatedDurationSeconds: z.number().int().min(0).max(100_000),
+    durationAssessment: screenplayDurationAssessmentSchema,
     episodeNumber: z.number().int().min(1).max(1_000),
     findingCounts: z
       .object({

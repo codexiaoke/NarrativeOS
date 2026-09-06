@@ -203,8 +203,9 @@ describe('formal screenplay quality gate', () => {
     expect(findings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ code: 'SCREENPLAY_TIME_REGRESSION', severity: 'P0' }),
-        expect.objectContaining({ code: 'SCREENPLAY_DURATION_RISK', severity: 'P1' }),
-        expect.objectContaining({ code: 'SCREENPLAY_AUDIBLE_DRAMA_THIN', severity: 'P1' }),
+        expect.objectContaining({ code: 'SCREENPLAY_DURATION_RISK', severity: 'P2' }),
+        expect.objectContaining({ code: 'SCREENPLAY_DURATION_UNVERIFIED', severity: 'P2' }),
+        expect.objectContaining({ code: 'SCREENPLAY_AUDIBLE_DRAMA_THIN', severity: 'P2' }),
         expect.objectContaining({ code: 'SCREENPLAY_END_HOOK_NOT_STAGED', severity: 'P2' }),
         expect.objectContaining({ code: 'SCENE_EXIT_NOT_STAGED', severity: 'P2' }),
         expect.objectContaining({ code: 'SCREENPLAY_REPEATED_ACTION', severity: 'P2' }),

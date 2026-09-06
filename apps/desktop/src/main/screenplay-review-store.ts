@@ -15,7 +15,7 @@ import {
 } from './screenplay-editorial-review';
 
 // Bump when prompts, reference selection, acceptance policy, or evidence handling change.
-const REVIEW_POLICY_VERSION = 1;
+const REVIEW_POLICY_VERSION = 2;
 const recordSchema = z
   .object({
     policyVersion: z.literal(REVIEW_POLICY_VERSION),
@@ -115,6 +115,17 @@ export class ScreenplayReviewStore {
     signal.throwIfAborted();
     const { dramaticDrive, characterVoice, causality, endingPayoff, pacing, specificity } = result;
     const issues = [
+      ...(result.durationSupport !== 'supported'
+        ? [
+            {
+              severity:
+                result.durationSupport === 'insufficient'
+                  ? ('blocking' as const)
+                  : ('uncertainty' as const),
+              message: `时长与剧情容量：${result.durationSupportReason}\n${result.evidence.find((item) => item.startsWith('时长与剧情容量：')) ?? ''}`,
+            },
+          ]
+        : []),
       ...result.canonConflicts.map((message) => ({ severity: 'blocking' as const, message })),
       ...result.criticalProblems.map((message) => ({ severity: 'blocking' as const, message })),
       ...result.recommendedEdits.map((message) => ({ severity: 'suggestion' as const, message })),

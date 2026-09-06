@@ -43,6 +43,7 @@ export function createCompletionTracker(config) {
   const expected = new Set(config.completionTools);
   let saved = false;
   let checked = false;
+  let timingReviewPending = false;
   let pendingFailure = false;
   let reminders = 0;
   return {
@@ -52,15 +53,30 @@ export function createCompletionTracker(config) {
         if (!result.isError) {
           saved = true;
           checked = false;
+          timingReviewPending = false;
         }
       }
       if (toolName === config.qualityTool && !result.isError) {
         const value = result.value?.structuredContent;
-        checked = saved && value?.episodeAccepted === true;
+        checked =
+          saved &&
+          value?.episodeAccepted === true &&
+          value.acceptanceScope === 'literary_draft' &&
+          value.editorial?.durationSupport === 'supported';
+        timingReviewPending =
+          saved &&
+          value?.acceptanceScope === 'literary_draft' &&
+          value.episodeAccepted === false &&
+          value.timingReviewPending === true &&
+          value.repairRequired === false &&
+          value.editorial?.durationSupport === 'uncertain';
       }
     },
     reminder() {
-      if (expected.size === 0 || (saved && !pendingFailure && (!config.qualityTool || checked)))
+      if (
+        expected.size === 0 ||
+        (saved && !pendingFailure && (!config.qualityTool || checked || timingReviewPending))
+      )
         return undefined;
       if (reminders >= config.maxRecoveries) return undefined;
       reminders += 1;

@@ -70,7 +70,6 @@ import {
   mainAgentCharacterDesignContentSchema,
   mainAgentStoryDesignContentSchema,
   storyDocumentContentSchema,
-  seriesCreativeDocumentContextSchema,
 } from '@narrativeos/contracts';
 import type {
   AgentRuntimeExecuteRequest,
@@ -79,6 +78,7 @@ import type {
 } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
 import type { KernelClient } from '@narrativeos/kernel-client';
+import { parseScreenplayEvaluationContext } from './evaluation/replay-context';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -596,7 +596,8 @@ describe('NarrativeToolGateway', () => {
       expect(checked.repairTargets[0]).not.toHaveProperty('elements');
       expect(checked.ledgers.length).toBeGreaterThan(0);
       for (const ledger of checked.ledgers) expect(ledger).not.toHaveProperty('evidence');
-      expect(checked.nextRequiredAction).toContain('begin_draft');
+      expect(checked).toMatchObject({ episodeAccepted: false, performedDurationVerified: false });
+      expect(checked.nextRequiredAction).toContain('缺少独立的剧情容量审读');
       // A new request key with identical content is neither a new version nor a
       // reason to require another review before a genuine revision.
       for (let attempt = 0; attempt < 5; attempt++) {
@@ -1482,7 +1483,7 @@ describe('NarrativeToolGateway', () => {
       (tool) => tool.name === 'screenplay.check_quality',
     )?.description;
     expect(screenplayQualityDescription).toContain('repairTargets');
-    expect(screenplayQualityDescription).toContain('P2 字面线索交由独立审稿核实');
+    expect(screenplayQualityDescription).toContain('P2 线索交由独立审稿核实');
     expect(screenplayQualityDescription).toContain('episodeAccepted=true');
     const screenplayRevisionSchema = catalog.tools.find(
       (tool) => tool.name === 'screenplay.revise_episode',
@@ -3422,6 +3423,53 @@ describe('NarrativeToolGateway', () => {
     expect(review).toHaveBeenCalledTimes(2);
   });
 
+  it('does not accept a structurally ready screenplay without independent capacity review', async () => {
+    const { client } = await prepareQualityTransport();
+    const result = await client.callTool({ name: 'screenplay.check_quality', arguments: {} });
+    expect(result.isError, toolText(result)).not.toBe(true);
+    expect(JSON.parse(toolText(result))).toMatchObject({
+      structuralAccepted: true,
+      episodeAccepted: false,
+      performedDurationVerified: false,
+    });
+  });
+
+  it.each(['supported', 'insufficient', 'uncertain'] as const)(
+    'keeps content capacity and performed timing separate in the actual MCP receipt: %s',
+    async (durationSupport) => {
+      const review = vi.fn(
+        async () =>
+          ({
+            accepted: durationSupport === 'supported',
+            durationSupport,
+            durationSupportReason: '核对实际正文后的测试结论。',
+            criticalProblems: [],
+            canonConflicts: [],
+            dramaticDrive: 4,
+            characterVoice: 4,
+            causality: 4,
+            endingPayoff: 4,
+            pacing: 4,
+            specificity: 4,
+          }) as unknown as ScreenplayEditorialReview,
+      );
+      const { client } = await prepareQualityTransport(review);
+      const result = await client.callTool({ name: 'screenplay.check_quality', arguments: {} });
+      expect(result.isError, toolText(result)).not.toBe(true);
+      const receipt = JSON.parse(toolText(result));
+      expect(receipt).toMatchObject({
+        episodeAccepted: durationSupport === 'supported',
+        acceptanceScope: 'literary_draft',
+        performedDurationVerified: false,
+        timingReviewPending: durationSupport === 'uncertain',
+        repairRequired: durationSupport === 'insufficient',
+        episodeReport: { durationAssessment: { totalDurationStatus: 'unverified' } },
+      });
+      await client.callTool({ name: 'screenplay.check_quality', arguments: {} });
+      expect(review).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it.each(['cancel', 'timeout'])(
     'propagates MCP %s to the isolated review and permits a fresh check',
     async (mode) => {
@@ -3602,7 +3650,7 @@ async function startGateway(
 }
 
 async function prepareQualityTransport(
-  reviewScreenplay: NonNullable<NarrativeToolGatewayDependencies['reviewScreenplay']>,
+  reviewScreenplay?: NonNullable<NarrativeToolGatewayDependencies['reviewScreenplay']>,
 ) {
   const raw = JSON.parse(
     await readFile(
@@ -3610,7 +3658,7 @@ async function prepareQualityTransport(
       'utf8',
     ),
   );
-  const context = seriesCreativeDocumentContextSchema.parse(raw.reports[0].after);
+  const context = parseScreenplayEvaluationContext(raw.reports[0].after);
   const request = kernelRequest();
   const knowledge = storyKnowledgeRequest();
   const original = request.getMockImplementation()!;
@@ -3631,7 +3679,11 @@ async function prepareQualityTransport(
     }
     return original(input);
   });
-  const gateway = await startGateway(request, undefined, { reviewScreenplay });
+  const gateway = await startGateway(
+    request,
+    undefined,
+    reviewScreenplay ? { reviewScreenplay } : {},
+  );
   const binding = gateway.issue(PROJECT_ID);
   const client = await connect(binding);
   await client.callTool({ name: 'skill.activate', arguments: { name: 'screenplay-writing' } });

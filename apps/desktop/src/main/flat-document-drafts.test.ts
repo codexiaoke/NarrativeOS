@@ -201,10 +201,14 @@ describe('flat document drafts', () => {
       body: '周岚伸手去拿发条。林钟把它按在柜台上。\n\n对白 林钟（压住颤抖）：先把手拿开。\n\n表演：周岚停顿，松开了手。\n\n对白 周岚：那你把时间还给我。',
     });
     const receipt = editDocumentDraft(store, tool, input);
-    expect(receipt.estimatedDurationSeconds).toBeGreaterThan(5);
+    expect(receipt.durationAssessment).toMatchObject({
+      spokenCharacterCount: 13,
+      untimedActionCount: 1,
+      untimedPerformanceCount: 1,
+    });
     expect(receipt.targetDurationSeconds).toBe(600);
-    expect(receipt.durationStatus).toBe('below_target');
-    expect(receipt.remainingDurationSeconds).toBe(600 - receipt.estimatedDurationSeconds!);
+    expect(receipt.durationStatus).toBe('unverified');
+    expect(receipt).not.toHaveProperty('remainingDurationSeconds');
     expect(receipt.nextRequiredAction).toContain('screenplay.write_scene');
     expect(validateDocumentDraft(draft)).toMatchObject({
       scenes: [
@@ -234,14 +238,9 @@ describe('flat document drafts', () => {
     });
   });
 
-  it.each([
-    [80, 'below_target', 20],
-    [85, 'in_range', 0],
-    [115, 'in_range', 0],
-    [120, 'above_target', 0],
-  ] as const)(
-    'requests more duration only outside the accepted range at %i seconds without changing content',
-    (seconds, status, remaining) => {
+  it.each([80, 85, 115, 120])(
+    'does not certify a short line by declaring its duration to be %i seconds',
+    (seconds) => {
       const content = {
         episodeNumber: 1,
         scenes: [
@@ -267,17 +266,17 @@ describe('flat document drafts', () => {
       );
       const receipt = draftReceipt(draft);
       expect(receipt).toMatchObject({
-        estimatedDurationSeconds: seconds,
         targetDurationSeconds: 100,
-        durationStatus: status,
-        remainingDurationSeconds: remaining,
+        durationStatus: 'unverified',
+        durationAssessment: {
+          dialogueComparison: 'below_target',
+          unverifiedDialogueTimingCount: 1,
+        },
       });
       expect(draft.content).toEqual(content);
-      if (status === 'above_target') expect(receipt.nextRequiredAction).toContain('合并重复');
-      if (status === 'in_range') {
-        expect(receipt.nextRequiredAction).toContain('现在调用 screenplay.commit_draft');
-        expect(receipt.nextRequiredAction).toContain('无需为凑整时长');
-      }
+      expect(receipt).not.toHaveProperty('remainingDurationSeconds');
+      expect(receipt.nextRequiredAction).toContain('全片时长未验证');
+      expect(receipt.nextRequiredAction).not.toContain('已在目标');
       draft.result = { saved: true };
       expect(draftReceipt(draft)).not.toHaveProperty('nextRequiredAction');
     },
@@ -303,7 +302,7 @@ describe('flat document drafts', () => {
     const complete = draftReceipt(draft);
     expect(complete.remainingEventKeys).toEqual([]);
     expect(complete.nextRequiredAction).toContain('统筹各场');
-    expect(complete.durationEstimateScope).toBe('entire_draft');
+    expect(complete.durationEstimateScope).toBe('dialogue_only');
   });
 
   it('exposes only explicit scalar fields and primitive lists across all four domains', () => {

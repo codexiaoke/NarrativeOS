@@ -229,6 +229,7 @@ interface VisibleChatExecution {
   task: RuntimeTaskRecord | undefined;
   planningRunId: string | undefined;
   screenplayQualityAccepted: boolean;
+  screenplayTimingReviewPending: boolean;
   skillName: NarrativeSkillName | undefined;
   storylineContextCaptured: boolean;
   successfulWrite: boolean;
@@ -415,6 +416,7 @@ export class DshRuntimeAdapter {
       planningRunId: undefined,
       runId,
       screenplayQualityAccepted: false,
+      screenplayTimingReviewPending: false,
       skillName: undefined,
       storylineContextCaptured: false,
       storylineEvents: new Map(),
@@ -1242,14 +1244,18 @@ export class DshRuntimeAdapter {
           }
           if (runtimeToolDomain(writeToolName) === 'screenplay') {
             active.screenplayQualityAccepted = false;
+            active.screenplayTimingReviewPending = false;
           }
         }
-        if (
-          toolNameMatches(toolName, 'screenplay.check_quality') &&
-          active.successfulWrite &&
-          screenplayQualityAccepted(result.output)
-        ) {
-          active.screenplayQualityAccepted = true;
+        if (toolNameMatches(toolName, 'screenplay.check_quality') && active.successfulWrite) {
+          active.screenplayQualityAccepted = screenplayQualityAccepted(result.output);
+          const checked = parseToolOutputRecord(result.output);
+          active.screenplayTimingReviewPending =
+            checked?.acceptanceScope === 'literary_draft' &&
+            checked.episodeAccepted === false &&
+            checked.timingReviewPending === true &&
+            checked.repairRequired === false &&
+            asRecord(checked.editorial)?.durationSupport === 'uncertain';
         }
       }
       this.#emit({
@@ -2091,15 +2097,21 @@ function visibleChatCompletionSatisfied(active: VisibleChatExecution): boolean {
   return (
     (active.task?.intent.deliverable ??
       (active.skillName === 'screenplay-writing' ? 'screenplay' : 'answer')) !== 'screenplay' ||
-    active.screenplayQualityAccepted
+    active.screenplayQualityAccepted ||
+    active.screenplayTimingReviewPending
   );
 }
 
 function screenplayQualityAccepted(output: string): boolean {
   try {
-    return asRecord(JSON.parse(output))?.episodeAccepted === true;
+    const receipt = asRecord(JSON.parse(output));
+    return (
+      receipt?.episodeAccepted === true &&
+      receipt.acceptanceScope === 'literary_draft' &&
+      asRecord(receipt.editorial)?.durationSupport === 'supported'
+    );
   } catch {
-    return /"episodeAccepted"\s*:\s*true/u.test(output);
+    return false;
   }
 }
 

@@ -4,6 +4,8 @@ import { narrativeCallableToolName } from '@narrativeos/runtime-dsh';
 
 const qualityReceiptSchema = z.object({
   episodeAccepted: z.boolean(),
+  acceptanceScope: z.literal('literary_draft'),
+  editorial: z.object({ durationSupport: z.literal('supported') }),
   episodeNumber: z.number().int().positive(),
   currentEpisode: z.object({
     episodeNumber: z.number().int().positive(),
