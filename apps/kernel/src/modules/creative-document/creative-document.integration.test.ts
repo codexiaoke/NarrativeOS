@@ -129,6 +129,7 @@ describe('creative documents', () => {
       dependencies: source.document.current.dependencies,
     });
     const expected = structuredClone(content);
+    expected.scenes[0]!.sceneRevision = 2;
     expected.scenes[0]!.elements[0] = {
       kind: 'action',
       text: input.expectedText.slice(0, 6) + '低下头' + input.expectedText.slice(10),
@@ -1832,7 +1833,7 @@ async function verifyCanonicalDirecting(
     });
     expect(shotCompiled.references.subjects[0]!.storyEntityId).toBe(characterId);
     expect(
-      JSON.parse(shotCompiled.contextJson).scene.actionBlocks.some(
+      JSON.parse(shotCompiled.contextJson).scene.scriptElements.some(
         (block: { elementKind: string }) => block.elementKind === 'performance',
       ),
     ).toBe(true);
