@@ -760,7 +760,16 @@ export class DshRuntimeAdapter {
     }
   }
 
+  #observeModelStep(sessionId: string, notification: DshNotification): void {
+    if (notification.method !== 'session.event' || notification.params.sessionId !== sessionId)
+      return;
+    const event = asRecord(notification.params.event);
+    if (event?.type === 'step/start' && asRecord(event.data) !== undefined)
+      this.#options.onModelStepStarted?.();
+  }
+
   #handleAgentNotification(slot: AgentExecutionSlot, notification: DshNotification): void {
+    this.#observeModelStep(slot.sessionId, notification);
     if (slot.settled) return;
     if (notification.method === 'runtime.closed') {
       this.#reportAgentRuntimeFailure(
@@ -788,7 +797,6 @@ export class DshRuntimeAdapter {
     const event = asRecord(notification.params.event);
     const data = asRecord(event?.data);
     if (typeof event?.type !== 'string' || data === undefined) return;
-    if (event.type === 'step/start') this.#options.onModelStepStarted?.();
     if (event.type === 'tool/call') {
       if (
         typeof data.callId === 'string' &&
@@ -1007,6 +1015,7 @@ export class DshRuntimeAdapter {
   }
 
   #handleNotification(slot: SessionSlot, notification: DshNotification): void {
+    this.#observeModelStep(slot.sessionId, notification);
     if (notification.method === 'runtime.closed') {
       slot.client = undefined;
       slot.initialized = undefined;
@@ -1087,7 +1096,6 @@ export class DshRuntimeAdapter {
     const event = asRecord(notification.params.event);
     const data = asRecord(event?.data);
     if (typeof event?.type !== 'string' || data === undefined || active === undefined) return;
-    if (event.type === 'step/start') this.#options.onModelStepStarted?.();
 
     if (event.type !== 'turn/end' && slot.idleTimer !== undefined) {
       clearVisibleChatIdleTimer(slot);

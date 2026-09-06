@@ -42,13 +42,11 @@ export class EvaluationBudget {
   }
 
   observeModelStep() {
-    if (this.#stopped) return;
     this.#modelSteps++;
     if (this.#modelSteps >= this.limits.maxModelSteps) this.stop('model_steps');
   }
 
   observeToolCall() {
-    if (this.#stopped) return;
     this.#toolCalls++;
     if (this.#toolCalls >= this.limits.maxToolCalls) this.stop('tool_calls');
   }

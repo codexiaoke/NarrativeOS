@@ -127,6 +127,9 @@ describe('evaluation budgets', () => {
     expect(source.sendMessage).toHaveBeenCalledTimes(1);
     budget.stop('interrupted');
     expect(budget.stopped?.reason).toBe('model_steps');
+    budget.observeModelStep();
+    expect(budget.snapshot().modelStepsStarted).toBe(3);
+    expect(source.close).toHaveBeenCalledTimes(1);
   });
 
   it('stops on elapsed time even without model/tool events, retaining progress counters', async () => {

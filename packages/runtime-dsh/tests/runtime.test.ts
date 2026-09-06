@@ -2291,6 +2291,7 @@ test.each(['visible', 'structured'] as const)(
         ? `
       notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-1', name: 'submit_candidate', arguments: '{"title":"off"}' } } });
       notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-1' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'accepted' }] }] } } } });
+      notify('session.event', { sessionId, event: { type: 'step/start', data: { turn: 1, step: 3 } } });
     `
         : ''
     }
@@ -2321,8 +2322,11 @@ test.each(['visible', 'structured'] as const)(
             ),
           ),
         ).toMatchObject({ ok: true });
-      await vi.waitFor(() => expect(onModelStepStarted).toHaveBeenCalledTimes(2));
-      expect(onModelStepStarted.mock.calls).toEqual([[], []]);
+      const observedSteps = mode === 'structured' ? 3 : 2;
+      await vi.waitFor(() => expect(onModelStepStarted).toHaveBeenCalledTimes(observedSteps));
+      expect(onModelStepStarted.mock.calls).toEqual(
+        Array.from({ length: observedSteps }, () => []),
+      );
     } finally {
       await runtime.close();
       await rm(root, { force: true, recursive: true });
