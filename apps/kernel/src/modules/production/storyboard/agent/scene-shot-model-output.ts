@@ -424,7 +424,7 @@ function compileFullContinuity(
   if (problems.length)
     throw new ProductionShotError(
       'VALIDATION_ERROR',
-      `${problems.join('\n')}\nEach valid boundary and both scene endpoints must explicitly cover all dimensions: ${[...new Set([...dimensions, ...missingRequested])].join(', ')}. Fix all listed omissions together; do not infer missing states.`,
+      `Each valid boundary and both scene endpoints must explicitly cover all dimensions: ${[...new Set([...dimensions, ...missingRequested])].join(', ')}. Fix all listed omissions together; do not infer missing states.\n${problems.join('\n')}`,
     );
   return output.shots.map((_, shotIndex) =>
     dimensions.map((dimension) => {
