@@ -2007,6 +2007,33 @@ test('keeps the credit failure code after the runtime has presented the error in
   }
 });
 
+test('keeps provider credit failures actionable when the initial task planner cannot run', async () => {
+  const fixture = await createStructuredAgentFixture(
+    insufficientBalanceRuntimeSource,
+    { planFromModel: true },
+    null,
+  );
+  try {
+    const events: RuntimeEvent[] = [];
+    fixture.runtime.onEvent((event) => events.push(event));
+    const sessionId = fixture.runtime.startSession('credit-planning', null);
+    await expect(fixture.runtime.sendMessage(sessionId, '帮我创建一个项目')).rejects.toThrow(
+      '当前模型服务余额不足，请充值或切换模型后重试。',
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'run.failed',
+        message: '当前模型服务余额不足，请充值或切换模型后重试。',
+      }),
+    );
+    expect(JSON.stringify(events)).not.toContain('无法确定当前任务');
+    expect(JSON.stringify(events)).not.toContain('Insufficient Balance');
+    expect(fixture.projectTools.issueAgent).toHaveBeenCalledTimes(1);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('rejects a structured output tool failure without accepting its arguments', async () => {
   const fixture = await createStructuredAgentFixture(
     rejectedOutputRuntimeSource,
@@ -2215,6 +2242,7 @@ async function createStructuredAgentFixture(
   timing: {
     readonly agentOutputGraceMilliseconds?: number;
     readonly agentRunTimeoutMilliseconds?: number;
+    readonly planFromModel?: boolean;
   } = {},
   agentOutput:
     | Readonly<Record<string, unknown>>
@@ -2224,9 +2252,10 @@ async function createStructuredAgentFixture(
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-agent-state-'));
   const { executable, resources } = await installFakeDshRuntime(root, 'agent-runtime.yml', source);
   const projectTools = toolBindingProvider(() => {}, agentOutput);
+  const { planFromModel, ...runtimeTiming } = timing;
   const runtime = new DshRuntimeAdapter({
-    taskPlanner: transportTestPlanner,
-    ...timing,
+    ...(planFromModel ? {} : { taskPlanner: transportTestPlanner }),
+    ...runtimeTiming,
     credentialResolver: { resolve: async () => 'sk-agent-test-only' },
     dataRoot: join(root, 'sessions'),
     environment: {

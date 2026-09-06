@@ -46,7 +46,7 @@ export class EvaluationProviderAvailability {
         try {
           const response = await runtime.handleAgentRuntimeRequest(input);
           if (!response.ok && response.error.code === 'AI_CREDIT_EXHAUSTED')
-            this.observe('insufficient_balance', {
+            this.observe(response.error.code, {
               runId: request.payload.runId,
               phase: 'structured-response',
             });

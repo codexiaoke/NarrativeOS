@@ -31,6 +31,9 @@ describe('presentRuntimeError', () => {
     expect(isAiCreditExhaustedRuntimeError('当前模型服务余额不足，请充值或切换模型后重试。')).toBe(
       true,
     );
+    expect(presentRuntimeError('AI_CREDIT_EXHAUSTED')).toBe(
+      '当前模型服务余额不足，请充值或切换模型后重试。',
+    );
   });
 
   it('keeps concise Chinese business errors and hides English internals', () => {

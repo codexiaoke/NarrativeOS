@@ -628,6 +628,8 @@ export class DshRuntimeAdapter {
           },
         }),
       );
+      if (!response.ok && response.error.code === 'AI_CREDIT_EXHAUSTED')
+        throw new Error(presentRuntimeError(response.error.code));
       if (!response.ok || response.result.stopReason !== 'completed')
         throw new Error('无法确定当前任务，请重新发送本次要求。');
       return resolveTaskIntent(input, response.result.output);
@@ -1827,7 +1829,13 @@ function validateToolBinding<T extends RuntimeProjectToolBinding>(binding: T): T
 
 function agentRuntimeError(requestId: string, code: string): AgentRuntimeExecuteResponse {
   return agentRuntimeExecuteResponseSchema.parse({
-    error: { code, message: '结构化创作子 Agent 未能完成本次任务。' },
+    error: {
+      code,
+      message:
+        code === 'AI_CREDIT_EXHAUSTED'
+          ? presentRuntimeError(code)
+          : '结构化创作子 Agent 未能完成本次任务。',
+    },
     ok: false,
     operation: AGENT_RUNTIME_EXECUTE_OPERATION,
     requestId,
