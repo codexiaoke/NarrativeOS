@@ -2038,6 +2038,27 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         ),
     );
     server.registerTool(
+      'generation.read_scene_specifications',
+      {
+        description:
+          '按页读取某场已保存的真实文字生成规格，包括导演与动作意图、完整图片／视频／声音提示、人物地点道具设计、参考槽、计划帧数和缺项。总结提示词或解释参考如何进入镜头前读取；只读，不启动生成。默认读取镜头视频规格，分页避免重复传全场大型上下文。',
+        inputSchema: directingSceneArgumentsSchema.extend({
+          page: z.number().int().min(1).max(10000).default(1),
+          pageSize: z.number().int().min(1).max(3).default(1),
+          kind: z.enum(['all', 'panel_image', 'shot_video']).default('shot_video'),
+        }).shape,
+      },
+      async ({ episodeNumber, sceneNumber, page, pageSize, kind }) =>
+        runTool(() =>
+          directing.readSceneGenerationSpecifications(
+            { episodeNumber, sceneNumber },
+            page,
+            pageSize,
+            kind,
+          ),
+        ),
+    );
+    server.registerTool(
       'media_generation.get_workspace',
       {
         description:

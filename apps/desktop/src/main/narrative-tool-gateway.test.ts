@@ -2,6 +2,10 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import {
+  sceneMediaGenerationHandoffSchema,
+  type SceneMediaGenerationWorkspace,
+} from '@narrativeos/contracts';
 import { createKernelService } from '../../../kernel/src/kernel-service';
 import { createSceneShotOutputParameters } from '../../../kernel/src/modules/production/storyboard/agent/scene-shot-model-output';
 import { FLAT_DOCUMENT_TOOLS } from './flat-document-drafts';
@@ -1396,6 +1400,7 @@ describe('NarrativeToolGateway', () => {
         'directing.review_scene_candidate',
         'directing.start_scene_design',
         'generation.get_scene_readiness',
+        'generation.read_scene_specifications',
         'generation.prepare_scene',
         'media_generation.adopt_candidate',
         'media_generation.cancel_job',
@@ -3103,6 +3108,61 @@ describe('NarrativeToolGateway', () => {
       scriptSceneId: SCRIPT_SCENE_ID,
     });
   });
+
+  it.each(['ready', 'stale'] as const)(
+    'reads exact saved generation specifications by page and preserves %s status',
+    async (state) => {
+      const archive = JSON.parse(
+        await readFile(
+          new URL(
+            '../../../../docs/evaluations/2026-09-07/tide-text-production/fifth-current-formal-production.json',
+            import.meta.url,
+          ),
+          'utf8',
+        ),
+      );
+      const handoff = sceneMediaGenerationHandoffSchema.parse({
+        ...archive.handoff,
+        projectId: PROJECT_ID,
+        scriptSceneRef: { scriptSceneId: SCRIPT_SCENE_ID, version: 1 },
+      });
+      const workspace: SceneMediaGenerationWorkspace = {
+        projectId: PROJECT_ID,
+        scriptSceneRef: handoff.scriptSceneRef,
+        currentHandoff: handoff,
+        history: [handoff],
+        state,
+        issues: state === 'stale' ? ['正式剧本已修改。'] : [],
+      };
+      const request = generationHandoffRequest(workspace);
+      const gateway = await startGateway(request);
+      const client = await connect(gateway.issue(PROJECT_ID));
+      const result = await client.callTool({
+        name: 'generation.read_scene_specifications',
+        arguments: { episodeNumber: 1, sceneNumber: 1, page: 2, pageSize: 1, kind: 'shot_video' },
+      });
+      const videos = handoff.units.filter((unit) => unit.kind === 'shot_video');
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        readiness: state,
+        page: 2,
+        total: videos.length,
+        hasMore: true,
+        specifications: [
+          {
+            shotNumber: 2,
+            textSpecification: videos[1]!.textSpecification,
+            durationFrames: videos[1]!.durationFrames,
+          },
+        ],
+      });
+      if (state === 'stale')
+        expect(result.structuredContent).toMatchObject({
+          message: expect.stringContaining('已过期'),
+        });
+      expect(request.mock.calls.every(([input]) => /\.get/u.test(input.operation))).toBe(true);
+    },
+  );
 
   it('prepares image and video handoff from an ordinary creator request', async () => {
     const request = generationHandoffRequest();
@@ -4935,7 +4995,7 @@ function continuityRequest() {
   });
 }
 
-function generationHandoffRequest() {
+function generationHandoffRequest(workspaceOverride?: SceneMediaGenerationWorkspace) {
   const base = directingRequest();
   return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => {
     if (request.operation === PRODUCTION_GET_SCENE_MEDIA_HANDOFF_OPERATION) {
@@ -4944,7 +5004,7 @@ function generationHandoffRequest() {
         operation: request.operation,
         protocolVersion: PROTOCOL_VERSION,
         requestId: request.requestId,
-        result: {
+        result: workspaceOverride ?? {
           currentHandoff: null,
           history: [],
           issues: [],

@@ -535,6 +535,37 @@ export class ProjectDirectingToolService {
     return compactMediaGenerationWorkspace(scene, workspace);
   }
 
+  public async readSceneGenerationSpecifications(
+    locator: OrdinarySceneLocator,
+    page: number,
+    pageSize: number,
+    kind: 'all' | 'panel_image' | 'shot_video',
+  ) {
+    const scene = await this.#resolveScene(locator);
+    const workspace = await this.#loadMediaGenerationWorkspace(scene.scriptSceneId);
+    const handoff = workspace.currentHandoff;
+    const units = handoff?.units ?? [];
+    const shotIds = [...new Set(units.map((unit) => unit.sequenceItemId))];
+    const selected = units.filter((unit) => kind === 'all' || unit.kind === kind);
+    const offset = (page - 1) * pageSize;
+    return {
+      ...compactMediaGenerationWorkspace(scene, workspace),
+      page,
+      pageSize,
+      total: selected.length,
+      hasMore: offset + pageSize < selected.length,
+      specifications: selected.slice(offset, offset + pageSize).map((unit) => ({
+        shotNumber: shotIds.indexOf(unit.sequenceItemId) + 1,
+        kind: unit.kind,
+        durationFrames: unit.durationFrames,
+        frameRate: unit.frameRate,
+        intent: unit.intent,
+        textSpecification: unit.textSpecification ?? null,
+      })),
+      evidence: '正式保存的文字规格；时长为计划，缺少素材不代表已生成。',
+    };
+  }
+
   public async prepareSceneMediaGeneration(locator: OrdinarySceneLocator, instruction: string) {
     const projectId = this.#requireProjectId();
     const scene = await this.#resolveScene(locator);
@@ -845,13 +876,40 @@ function compactMediaGenerationWorkspace(
       scene: publicScene(scene),
     };
   }
-  return compactMediaGenerationHandoff(scene, workspace.currentHandoff);
+  const result = compactMediaGenerationHandoff(scene, workspace.currentHandoff);
+  return {
+    ...result,
+    readiness: workspace.state,
+    ...(workspace.state === 'stale'
+      ? {
+          message: `${sceneLabel(scene)}的已保存规格已过期，需要根据当前正式作品重新编译。`,
+          blockers: workspace.issues.slice(0, 12),
+          blockersTruncated: workspace.issues.length > 12,
+        }
+      : {}),
+  };
 }
 
 function compactMediaGenerationHandoff(scene: ResolvedScene, handoff: SceneMediaGenerationHandoff) {
   const blockers = handoff.blockers.map((blocker) => blocker.message);
   const keyImages = handoff.units.filter((unit) => unit.kind === 'panel_image').length;
   const videos = handoff.units.filter((unit) => unit.kind === 'shot_video').length;
+  const specifications = handoff.units.flatMap((unit) =>
+    unit.textSpecification ? [unit.textSpecification] : [],
+  );
+  const missing = new Map(
+    specifications.flatMap((spec) =>
+      spec.referenceSlots
+        .filter((slot) => slot.required && slot.status !== 'available')
+        .map(
+          (slot) =>
+            [
+              `${slot.role}:${slot.sourceVersionId}`,
+              { role: slot.role, label: slot.label },
+            ] as const,
+        ),
+    ),
+  );
   return {
     blockers: blockers.slice(0, 12),
     blockersTruncated: blockers.length > 12,
@@ -863,6 +921,15 @@ function compactMediaGenerationHandoff(scene: ResolvedScene, handoff: SceneMedia
         : `${sceneLabel(scene)}还不能直接生成，先处理右侧列出的 ${String(blockers.length)} 个问题。`,
     readiness: handoff.readiness,
     scene: publicScene(scene),
+    ...(specifications.length > 0
+      ? {
+          referenceReadiness: missing.size > 0 ? 'needs_artifacts' : 'ready',
+          missingReferences: [...missing.values()],
+          durationEvidence: 'planned',
+          nextRead:
+            '使用 generation.read_scene_specifications 按页读取实际提示词、场景设计、对白及参考槽，不能仅凭规格数量推断内容或生成就绪。',
+        }
+      : {}),
   };
 }
 

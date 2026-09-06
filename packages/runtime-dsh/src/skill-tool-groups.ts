@@ -102,6 +102,7 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
     'storyboard.autonomously_remake_scene',
     'storyboard.check_scene_continuity',
     'generation.get_scene_readiness',
+    'generation.read_scene_specifications',
     'generation.prepare_scene',
   ],
 } as const satisfies Readonly<Record<string, readonly string[]>>;

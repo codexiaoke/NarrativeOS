@@ -2,6 +2,11 @@
   "name": "scene-production",
   "version": 1,
   "tools": [
+    "production_design.get_context",
+    "production_design.save_location",
+    "production_design.save_prop",
+    "production_design.save_scene_state",
+    "production_design.restore_version",
     "production.prepare_directing_prerequisites",
     "directing.get_scene",
     "directing.start_scene_design",
@@ -19,6 +24,7 @@
     "storyboard.autonomously_remake_scene",
     "storyboard.check_scene_continuity",
     "generation.get_scene_readiness",
+    "generation.read_scene_specifications",
     "generation.prepare_scene"
   ]
 }
