@@ -19,6 +19,7 @@ export const SCREENPLAY_WORKSPACE_CHANNELS = {
   readVersion: 'narrativeos:screenplay:read-version',
   restoreVersion: 'narrativeos:screenplay:restore-version',
   getReviews: 'narrativeos:screenplay:get-reviews',
+  exportDocument: 'narrativeos:screenplay:export-document',
 } as const;
 
 // Offsets address UTF-16 code units, like textarea selections and DOM Ranges.
@@ -211,7 +212,40 @@ export const screenplayGetReviewsInputSchema = z.object({ projectId: projectIdSc
 export const screenplayGetReviewsResultSchema = z.array(screenplaySavedReviewSchema).max(1_000);
 export type ScreenplaySavedReview = z.infer<typeof screenplaySavedReviewSchema>;
 export type ScreenplayReviewIssue = z.infer<typeof screenplayReviewIssueSchema>;
+export const screenplayExportInputSchema = z
+  .object({
+    projectId: projectIdSchema,
+    format: z.enum(['docx', 'pdf']),
+    episodes: z
+      .array(
+        z
+          .object({ episodeNumber: z.number().int().min(1).max(1_000), versionId: z.uuid() })
+          .strict(),
+      )
+      .min(1)
+      .max(1_000),
+  })
+  .strict()
+  .refine(
+    (input) =>
+      new Set(input.episodes.map((item) => item.episodeNumber)).size === input.episodes.length,
+    '导出分集不能重复。',
+  );
+export const screenplayExportResultSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('cancelled') }).strict(),
+  z
+    .object({
+      status: z.literal('saved'),
+      filePath: z.string().min(1),
+      format: z.enum(['docx', 'pdf']),
+      episodeCount: z.number().int().min(1),
+    })
+    .strict(),
+]);
+export type ScreenplayExportInput = z.infer<typeof screenplayExportInputSchema>;
+export type ScreenplayExportResult = z.infer<typeof screenplayExportResultSchema>;
 export interface ScreenplayWorkspaceBridge {
+  exportDocument(input: ScreenplayExportInput): Promise<ScreenplayExportResult>;
   getReviews(projectId: string): Promise<ScreenplaySavedReview[]>;
   readVersion(input: ScreenplayReadVersionInput): Promise<ScreenplayVersion>;
   restoreVersion(input: ScreenplayRestoreVersionInput): Promise<ScreenplayWorkspaceSaveResult>;

@@ -3,6 +3,7 @@ import { ProjectCreativeBriefCard } from '../projects/ProjectCreativeBriefCard';
 import { ScreenplayTextEditor } from './ScreenplayTextEditor';
 import { ScreenplayVersions } from './ScreenplayVersions';
 import { ScreenplayQualityWorkspace } from './ScreenplayQualityWorkspace';
+import { ScreenplayExportControls } from './ScreenplayExportControls';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { comfyUiWorkflowInputIssue } from '@narrativeos/contracts';
@@ -3534,19 +3535,34 @@ function ScriptVersions({ collection }: { readonly collection: StructuredScriptC
   );
 }
 
-function ScriptDocumentWorkspace({
-  bridge,
-  onSaved,
-  context,
-  focusTargetKey,
-  view,
-}: {
+type ScriptDocumentWorkspaceProps = {
   readonly bridge: ProjectSpaceBridge;
   readonly onSaved: () => void;
   readonly context: SeriesCreativeDocumentContext;
   readonly focusTargetKey?: string | undefined;
   readonly view: 'episodes' | 'quality' | 'scenes' | 'versions';
-}) {
+};
+function ScriptDocumentWorkspace(props: ScriptDocumentWorkspaceProps) {
+  return (
+    <div className={css.stack}>
+      {props.bridge.screenplay && (
+        <ScreenplayExportControls
+          key={props.context.project.projectId}
+          bridge={props.bridge.screenplay}
+          context={props.context}
+        />
+      )}
+      <ScriptDocumentBody {...props} />
+    </div>
+  );
+}
+function ScriptDocumentBody({
+  bridge,
+  onSaved,
+  context,
+  focusTargetKey,
+  view,
+}: ScriptDocumentWorkspaceProps) {
   if (view === 'quality')
     return bridge.screenplay ? (
       <ScreenplayQualityWorkspace

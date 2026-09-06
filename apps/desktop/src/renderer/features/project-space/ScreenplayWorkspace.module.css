@@ -262,3 +262,46 @@
   cursor: pointer;
   color: #aeb9c8;
 }
+.exportControls {
+  padding-block-end: 12px;
+  border-bottom: 1px solid #354050;
+  font-size: 12px;
+}
+.exportControls p {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.exportBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.exportBar span {
+  color: #aeb9c8;
+}
+.exportActions {
+  display: flex;
+  gap: 8px;
+}
+.exportBar select,
+.exportBar button {
+  padding: 7px 9px;
+  border: 1px solid #354050;
+  border-radius: 6px;
+  background: #17212c;
+  color: #dce5d2;
+  font: inherit;
+}
+.exportBar select {
+  min-width: 0;
+  max-width: 180px;
+}
+.exportBar button {
+  cursor: pointer;
+}
+.exportBar button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

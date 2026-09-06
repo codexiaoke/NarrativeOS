@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ipcMain } from 'electron';
+import { BrowserWindow, ipcMain, webContents } from 'electron';
 import {
   SCREENPLAY_WORKSPACE_CHANNELS,
   createCreativeDocumentGetSeriesContextRequest,
@@ -16,6 +16,7 @@ import {
   createScreenplayReadVersionRequest,
   createScreenplayRestoreVersionRequest,
   screenplayGetReviewsInputSchema,
+  screenplayExportInputSchema,
   type TextModelSettings,
 } from '@narrativeos/contracts';
 import type { KernelClient } from '@narrativeos/kernel-client';
@@ -23,6 +24,7 @@ import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
 import { isTrustedRendererNavigation } from './renderer-navigation-policy';
 import { previewScreenplayRewrite } from './screenplay-rewrite';
 import type { ScreenplayReviewStore } from './screenplay-review-store';
+import { exportSavedScreenplay } from './screenplay-export';
 
 export function registerScreenplayWorkspaceIpc(
   kernel: KernelClient,
@@ -32,7 +34,39 @@ export function registerScreenplayWorkspaceIpc(
   reviews?: ScreenplayReviewStore,
 ) {
   const pending = new Map<string, AbortController>();
+  const exporting = new Map<number, AbortController>();
   const actions = {
+    [SCREENPLAY_WORKSPACE_CHANNELS.exportDocument]: async (input: unknown, senderId: number) => {
+      const payload = screenplayExportInputSchema.parse(input);
+      const sender = webContents.fromId(senderId);
+      if (!sender) throw new Error('导出窗口已关闭。');
+      if (exporting.has(senderId)) throw new Error('当前文档正在导出，请稍候。');
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      const onNavigation = (
+        event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
+      ) => {
+        if (event.isMainFrame) abort();
+      };
+      exporting.set(senderId, controller);
+      sender.once('destroyed', abort);
+      sender.on('did-start-navigation', onNavigation);
+      try {
+        return await exportSavedScreenplay(
+          kernel,
+          payload,
+          BrowserWindow.fromWebContents(sender),
+          controller.signal,
+        );
+      } catch (error) {
+        if (controller.signal.aborted) return { status: 'cancelled' as const };
+        throw error;
+      } finally {
+        exporting.delete(senderId);
+        sender.removeListener('destroyed', abort);
+        sender.removeListener('did-start-navigation', onNavigation);
+      }
+    },
     [SCREENPLAY_WORKSPACE_CHANNELS.getReviews]: async (input: unknown) => {
       const payload = screenplayGetReviewsInputSchema.parse(input);
       const context = creativeDocumentGetSeriesContextResponseSchema.parse(
@@ -114,6 +148,7 @@ export function registerScreenplayWorkspaceIpc(
   }
   return () => {
     for (const controller of pending.values()) controller.abort();
+    for (const controller of exporting.values()) controller.abort();
     for (const channel of Object.values(SCREENPLAY_WORKSPACE_CHANNELS))
       ipcMain.removeHandler(channel);
   };
