@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createKernelService } from '../../../kernel/src/kernel-service';
+import { createSceneShotOutputParameters } from '../../../kernel/src/modules/production/storyboard/agent/scene-shot-model-output';
 import { FLAT_DOCUMENT_TOOLS } from './flat-document-drafts';
 import { NARRATIVE_SKILL_TOOL_GROUPS } from '@narrativeos/runtime-dsh';
 import { smokeShippedDshToolCatalog } from './dsh-tool-catalog-smoke';
@@ -942,235 +943,176 @@ describe('NarrativeToolGateway', () => {
     expect(binding.readAgentOutput?.()).toEqual({ title: '雨夜站台' });
   });
 
-  it('repairs derived scene anchors and null movement participants before capture', async () => {
+  it('rejects invalid directing fields without inventing actors, anchors or coverage', async () => {
     const gateway = await startGateway(kernelRequest());
+    const parameters = z.toJSONSchema(
+      z
+        .object({
+          analysis: z
+            .object({
+              audienceInformation: z.array(z.string()).max(1),
+              pointOfViewEntityIndices: z.array(z.number()),
+              requiredDialogueLineIndices: z.array(z.number()),
+            })
+            .strict(),
+          coverage: z
+            .object({
+              coverageUnits: z.array(
+                z.object({ dialogueLineIndices: z.array(z.number()) }).strict(),
+              ),
+            })
+            .strict(),
+          profile: z.null(),
+          openQuestions: z.array(z.string()),
+          staging: z
+            .object({
+              movements: z.array(
+                z
+                  .object({
+                    fromAnchorKey: z.string(),
+                    toAnchorKey: z.string(),
+                    order: z.number(),
+                    storyEntityIndex: z.number(),
+                  })
+                  .strict(),
+              ),
+              participants: z.array(
+                z
+                  .object({
+                    entryAnchorKey: z.string(),
+                    exitAnchorKey: z.string(),
+                    initialFacing: z.enum(['scene_front', 'unknown']),
+                    storyEntityIndex: z.number(),
+                  })
+                  .strict(),
+              ),
+              spatialAnchors: z.array(z.object({ anchorKey: z.string() }).strict()),
+            })
+            .strict(),
+        })
+        .strict(),
+    ) as AgentRuntimeExecuteRequest['payload']['outputTool']['parameters'];
     const binding = gateway.issueAgent({
       description: '提交场面导演候选。',
       label: '场面导演候选',
       name: 'submit_scene_directing_candidate',
-      parameters: {
-        properties: {
-          profile: {
-            anyOf: [{ type: 'object' }, { type: 'null' }],
-          },
-          analysis: {
-            properties: { audienceInformation: { maxItems: 0, type: 'array' } },
-            type: 'object',
-          },
-          staging: {
-            properties: {
-              participants: {
-                items: {
-                  properties: {
-                    initialFacing: {
-                      enum: ['scene_front', 'unknown'],
-                      type: 'string',
-                    },
-                  },
-                  type: 'object',
-                },
-                type: 'array',
-              },
-            },
-            type: 'object',
-          },
-        },
-        type: 'object',
-      },
+      parameters,
     });
     const client = await connect(binding);
-    const staging = {
-      movements: [
-        {
-          fromAnchorKey: 'door',
-          order: 0,
-          storyEntityIndex: 0,
-          toAnchorKey: 'workbench',
-        },
-        {
-          fromAnchorKey: 'door',
-          order: 1,
-          storyEntityIndex: null,
-          toAnchorKey: 'listening_zone',
-        },
-        {
-          fromAnchorKey: 'listening_zone',
-          order: 2,
-          storyEntityIndex: 99,
-          toAnchorKey: 'piano',
-        },
-      ],
-      participants: [
-        {
-          entryAnchorKey: 'door',
-          exitAnchorKey: 'door',
-          initialFacing: 'workbench',
-          storyEntityIndex: 0,
-        },
-      ],
-      spatialAnchors: [{ anchorKey: 'door' }, { anchorKey: 'workbench' }],
-    };
-
-    const accepted = await client.callTool({
-      arguments: {
-        analysis: {
-          audienceInformation: [{ intent: 'understand' }],
-          pointOfViewEntityIndices: [0],
-          requiredDialogueLineIndices: [0, 1],
-        },
-        coverage: {
-          coverageUnits: [{ dialogueLineIndices: [0], required: true }],
-        },
-        'openQuestions": ["人物动机是否充分？"]</arg_value>\n<arg_key>profile': '"null"',
-        staging,
+    const valid = {
+      analysis: {
+        audienceInformation: ['观众看到门外的来客'],
+        pointOfViewEntityIndices: [0],
+        requiredDialogueLineIndices: [0, 1],
       },
-      name: 'submit_scene_directing_candidate',
-    });
-    expect(accepted.isError).not.toBe(true);
-    expect(binding.readAgentOutput?.()).toMatchObject({
+      coverage: { coverageUnits: [{ dialogueLineIndices: [0] }, { dialogueLineIndices: [1] }] },
+      profile: null,
+      openQuestions: [],
       staging: {
+        movements: [
+          { fromAnchorKey: 'door', toAnchorKey: 'workbench', order: 0, storyEntityIndex: 0 },
+        ],
         participants: [
           {
             entryAnchorKey: 'door',
-            exitAnchorKey: 'piano',
+            exitAnchorKey: 'workbench',
+            initialFacing: 'scene_front',
             storyEntityIndex: 0,
           },
         ],
+        spatialAnchors: [{ anchorKey: 'door' }, { anchorKey: 'workbench' }],
       },
-    });
-    const captured = binding.readAgentOutput?.() as
-      { readonly staging: { readonly movements: readonly Record<string, unknown>[] } } | undefined;
-    expect(captured?.staging.movements[1]).toMatchObject({
-      fromAnchorKey: 'workbench',
-      storyEntityIndex: 0,
-      toAnchorKey: 'listening_zone',
-    });
-    expect(captured?.staging.movements[2]).toMatchObject({
-      fromAnchorKey: 'listening_zone',
-      storyEntityIndex: 0,
-      toAnchorKey: 'piano',
-    });
-    expect(binding.readAgentOutput?.()).toMatchObject({
-      analysis: { audienceInformation: [] },
-      coverage: { coverageUnits: [{ dialogueLineIndices: [0, 1] }] },
-      openQuestions: ['人物动机是否充分？'],
-      profile: null,
-      staging: {
-        participants: [{ initialFacing: 'unknown' }],
-        spatialAnchors: [
-          { anchorKey: 'door' },
-          { anchorKey: 'workbench' },
-          { anchorKey: 'piano' },
-          { anchorKey: 'listening_zone' },
-        ],
+    };
+    const invalid = await client.callTool({
+      arguments: {
+        ...valid,
+        analysis: { ...valid.analysis, audienceInformation: ['门外的来客', '工作台上的信件'] },
+        staging: {
+          ...valid.staging,
+          movements: [
+            { fromAnchorKey: 'door', toAnchorKey: 'undeclared', order: 0, storyEntityIndex: null },
+          ],
+          participants: [{ ...valid.staging.participants[0], initialFacing: 'workbench' }],
+        },
       },
+      name: 'submit_scene_directing_candidate',
     });
+    expect(invalid.isError).toBe(true);
+    expect(invalid.content).toEqual([
+      expect.objectContaining({ text: expect.stringContaining('OUTPUT_SCHEMA_INVALID') }),
+    ]);
+    expect(binding.readAgentOutput?.()).toBeUndefined();
+    const accepted = await client.callTool({
+      arguments: valid,
+      name: 'submit_scene_directing_candidate',
+    });
+    expect(accepted.isError).not.toBe(true);
+    expect(binding.readAgentOutput?.()).toEqual(valid);
   });
 
-  it('repairs mutually exclusive scene shot boundary dimension fields', async () => {
+  it('preserves explicit boundary changes in an incremental shot submission with no full shots', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({
       description: '提交镜头候选。',
       label: '镜头候选',
       name: 'submit_scene_shot_candidate',
-      parameters: {
-        properties: {
-          shots: {
-            items: {
-              properties: {
-                controlCapabilities: {
-                  items: { enum: ['layout'], type: 'string' },
-                  type: 'array',
-                },
-              },
-              type: 'object',
-            },
-            type: 'array',
-          },
-        },
-        type: 'object',
-      },
+      parameters:
+        createSceneShotOutputParameters() as AgentRuntimeExecuteRequest['payload']['outputTool']['parameters'],
     });
     const client = await connect(binding);
-
-    const accepted = await client.callTool({
-      arguments: {
-        boundaries: [
-          {
-            afterShotIndex: 0,
-            dimensions: [
-              {
-                dimension: 'axis',
-                state: '横轴',
-                transition: 'maintain',
-              },
-              {
-                afterState: '看向父亲',
-                beforeState: '看向房门',
-                dimension: 'eyeline',
-                state: '多余的合并状态',
-                transition: 'must_change',
-              },
-              {
-                afterState: '多余的结束状态',
-                beforeState: '多余的开始状态',
-                dimension: 'screen_direction',
-                state: '保持从左向右',
-                transition: 'maintain',
-              },
-            ],
-          },
-          {
-            afterShotIndex: 1,
-            dimensions: [
-              {
-                dimension: 'action',
-                state: '越界切点',
-                transition: 'maintain',
-              },
-            ],
-          },
-        ],
-        sceneEndStates: [
-          { dimension: 'axis', state: '横轴' },
-          { dimension: 'screen_direction', state: '从左向右' },
-        ],
-        sceneStartStates: [
-          { dimension: 'axis', state: '横轴' },
-          { dimension: 'screen_direction', state: '从左向右' },
-        ],
-        shots: [{ controlCapabilities: ['prop', 'layout'] }, { controlCapabilities: ['layout'] }],
-      },
-      name: 'submit_scene_shot_candidate',
-    });
-
-    expect(accepted.isError).not.toBe(true);
-    expect(binding.readAgentOutput?.()).toEqual({
+    const valid = {
+      proposalKind: 'revision',
+      summary: '窗台道具在剪切两侧保持位置。',
+      openQuestions: [],
+      shots: [],
+      shotChanges: [],
+      sceneStartStates: [],
+      sceneEndStates: [],
       boundaries: [
         {
-          afterShotIndex: 0,
-          dimensions: [
-            {
-              afterState: '看向父亲',
-              beforeState: '看向房门',
-              dimension: 'eyeline',
-              transition: 'must_change',
-            },
-            {
-              dimension: 'screen_direction',
-              state: '保持从左向右',
-              transition: 'maintain',
-            },
-          ],
+          afterShotIndex: 3,
+          dimensions: [{ dimension: 'prop', transition: 'maintain', state: '道具位于窗台' }],
         },
       ],
-      sceneEndStates: [{ dimension: 'screen_direction', state: '从左向右' }],
-      sceneStartStates: [{ dimension: 'screen_direction', state: '从左向右' }],
-      shots: [
-        { controlCapabilities: ['layout'], coverageUnitIndices: [0] },
-        { controlCapabilities: ['layout'], coverageUnitIndices: [1] },
+    };
+    for (const dimensions of [
+      [{ dimension: 'axis', transition: 'maintain', state: '横轴' }],
+      [
+        {
+          dimension: 'prop',
+          transition: 'maintain',
+          state: '道具位于窗台',
+          beforeState: '位于手腕',
+          afterState: '位于窗台',
+        },
       ],
+      [
+        {
+          dimension: 'prop',
+          transition: 'must_change',
+          state: '多余状态',
+          beforeState: '位于手腕',
+          afterState: '位于窗台',
+        },
+      ],
+    ]) {
+      const invalid = await client.callTool({
+        arguments: { ...valid, boundaries: [{ afterShotIndex: 3, dimensions }] },
+        name: 'submit_scene_shot_candidate',
+      });
+      expect(invalid.isError).toBe(true);
+      expect(invalid.content).toEqual([
+        expect.objectContaining({ text: expect.stringContaining('OUTPUT_SCHEMA_INVALID') }),
+      ]);
+      expect(binding.readAgentOutput?.()).toBeUndefined();
+    }
+    const accepted = await client.callTool({
+      arguments: valid,
+      name: 'submit_scene_shot_candidate',
     });
+    expect(accepted.isError).not.toBe(true);
+    expect(accepted.structuredContent).toEqual(valid);
+    expect(binding.readAgentOutput?.()).toEqual(valid);
   });
 
   it('returns single-character POV consistency errors before capturing Agent output', async () => {
