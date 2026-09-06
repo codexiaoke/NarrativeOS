@@ -2,6 +2,7 @@ import { smokeShippedDshWeb } from './dsh-web-smoke';
 import { LocalWebService } from './local-web-service';
 import { reviewScreenplay } from './screenplay-editorial-review';
 import { registerWebAccessIpc } from './web-access-ipc';
+import { registerScreenplayWorkspaceIpc } from './screenplay-workspace-ipc';
 import { app, BrowserWindow, session } from 'electron';
 import { existsSync } from 'node:fs';
 import { stat, writeFile } from 'node:fs/promises';
@@ -152,6 +153,7 @@ import { ComfyUiMediaGenerationExecutor } from './media-generation-executor';
 const logger = createConsoleLogger('desktop-main');
 let disposeIpc: (() => void) | undefined;
 let disposeDshIpc: (() => void) | undefined;
+let disposeScreenplayIpc: (() => void) | undefined;
 let kernelRuntime: KernelRuntime | undefined;
 let dshRuntime: DshRuntimeAdapter | undefined;
 let localWebService: LocalWebService | undefined;
@@ -277,6 +279,12 @@ if (!hasSingleInstanceLock) {
         imageGenerationRuntime!.handle(request),
       );
       disposeDshIpc = registerDshIpc(dshRuntime, kernelRuntime.client);
+      disposeScreenplayIpc = registerScreenplayWorkspaceIpc(
+        kernelRuntime.client,
+        dshRuntime,
+        () => modelConfigurationProvider.get(),
+        resolveRendererEntryUrl(),
+      );
 
       if (process.env.NARRATIVEOS_SMOKE_TEST === '1') {
         await runSmokeTest(kernelRuntime);
@@ -2432,6 +2440,8 @@ function shutdown(): void {
   localWebService?.close();
   localWebService = undefined;
   disposeDshIpc?.();
+  disposeScreenplayIpc?.();
+  disposeScreenplayIpc = undefined;
   disposeDshIpc = undefined;
   kernelRuntime?.setAgentRuntimeHandler(undefined);
   kernelRuntime?.setImageGenerationRuntimeHandler(undefined);

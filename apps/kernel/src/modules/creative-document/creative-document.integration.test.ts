@@ -7,6 +7,7 @@ import Database from 'better-sqlite3';
 import {
   characterRevisionIntentSchema,
   characterDocumentContentSchema,
+  episodeScreenplayDocumentContentSchema,
 } from '@narrativeos/contracts';
 import type {
   MainAgentCharacterDesignContent,
@@ -37,6 +38,120 @@ afterEach(async () => {
 });
 
 describe('creative documents', () => {
+  it('edits only the selected screenplay text, preserves provenance and dependencies, and replays safely after restart', async () => {
+    const fixture = await createFixture();
+    const projects = {
+      resolveProjectScope: fixture.resolveProjectScope,
+      openProject: async (id: string) => projectDetails(id),
+    };
+    const screenplays = createScreenplayDocumentService({ documents: fixture.service, projects });
+    const content = episodeScreenplayDocumentContentSchema.parse({
+      title: '渡口',
+      episodeNumber: 1,
+      seasonNumber: 1,
+      targetDurationSeconds: 600,
+      audiencePromise: '最后一班船',
+      entryState: '等待',
+      exitState: '告别',
+      nextQuestion: '走向哪里',
+      episodeObjective: '作出选择',
+      scenes: [
+        {
+          sceneKey: 'dock',
+          heading: '外景 渡口 黄昏',
+          interiorExterior: 'exterior',
+          location: '渡口',
+          timeOfDay: '黄昏',
+          summary: '父女告别',
+          objective: '告别',
+          obstacle: '不舍',
+          turn: '递出船票',
+          outcome: '放手',
+          entryText: '',
+          exitText: '',
+          productionNotes: '',
+          storylineEventKeys: ['farewell'],
+          elements: [
+            { kind: 'action', text: '她握住船票，望向父亲，迟迟没有上船。' },
+            {
+              kind: 'dialogue',
+              characterKey: 'father',
+              deliveryIntent: '挽留',
+              emotionalIntent: '不舍',
+              text: '船快开了。',
+            },
+          ],
+        },
+      ],
+    });
+    const source = await fixture.service.commit({
+      authorType: 'user',
+      changeSet: {},
+      changeSummary: '底稿',
+      content,
+      documentKey: 'episode:0001',
+      documentType: 'episode_screenplay',
+      expectedCurrentVersionId: null,
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+    });
+    const input = {
+      projectId: fixture.projectId,
+      episodeNumber: 1,
+      expectedCurrentVersionId: source.document.current.versionId,
+      sceneKey: 'dock',
+      elementIndex: 0,
+      expectedText:
+        content.scenes[0]!.elements[0]!.kind === 'action'
+          ? content.scenes[0]!.elements[0]!.text
+          : '',
+      startOffset: 6,
+      endOffset: 10,
+      replacement: '低下头',
+      idempotencyKey: randomUUID(),
+    };
+    const changed = await screenplays.editText(input);
+    expect(changed.changed).toBe(true);
+    expect(changed.document.current).toMatchObject({
+      authorType: 'user',
+      modelId: null,
+      providerId: null,
+      skillName: null,
+      parentVersionId: input.expectedCurrentVersionId,
+      versionNumber: 2,
+      dependencies: source.document.current.dependencies,
+    });
+    const expected = structuredClone(content);
+    expected.scenes[0]!.elements[0] = {
+      kind: 'action',
+      text: input.expectedText.slice(0, 6) + '低下头' + input.expectedText.slice(10),
+    };
+    expect(changed.document.current.content).toEqual(expected);
+    const restarted = createScreenplayDocumentService({ documents: fixture.service, projects });
+    expect(await restarted.editText(input)).toEqual(changed);
+    await expect(
+      restarted.editText({ ...input, idempotencyKey: randomUUID() }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    const next = {
+      ...input,
+      expectedCurrentVersionId: changed.document.current.versionId,
+      expectedText: expected.scenes[0]!.elements[0].text,
+      startOffset: 0,
+      endOffset: expected.scenes[0]!.elements[0].text.length,
+      idempotencyKey: randomUUID(),
+    };
+    await expect(restarted.editText({ ...next, expectedText: '猜测的原文' })).rejects.toMatchObject(
+      { code: 'CONFLICT' },
+    );
+    await expect(restarted.editText({ ...next, replacement: '' })).rejects.toThrow();
+    const same = await restarted.editText({ ...next, replacement: next.expectedText });
+    expect(same.changed).toBe(false);
+    expect(await restarted.readVersions(fixture.projectId)).toHaveLength(2);
+    expect(
+      (await fixture.service.getVersion(fixture.projectId, input.expectedCurrentVersionId)).content,
+    ).toEqual(content);
+  });
+
   it('durably reuses unchanged versions without notifications and still enforces the expected head', async () => {
     const fixture = await createFixture();
     const input = {

@@ -1,5 +1,6 @@
 import { ProjectSettingsCard } from '../projects/ProjectSettingsCard';
 import { ProjectCreativeBriefCard } from '../projects/ProjectCreativeBriefCard';
+import { ScreenplayTextEditor } from './ScreenplayTextEditor';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { comfyUiWorkflowInputIssue } from '@narrativeos/contracts';
@@ -1011,6 +1012,7 @@ export function ProjectSpacePanel({
               ))}
             <ProjectSpaceContent
               bridge={bridge}
+              onSaved={refresh}
               data={viewState.data}
               focusTargetKey={activeFocus?.target?.key}
               onOpenModelSettings={onOpenModelSettings}
@@ -1373,6 +1375,7 @@ function AutonomousSceneProductionControl({
 
 function ProjectSpaceContent({
   bridge,
+  onSaved,
   data,
   focusTargetKey,
   onOpenModelSettings,
@@ -1388,6 +1391,7 @@ function ProjectSpaceContent({
   tabId,
 }: {
   readonly bridge: ProjectSpaceBridge;
+  readonly onSaved: () => void;
   readonly data: ProjectSpaceViewData;
   readonly focusTargetKey?: string | undefined;
   readonly onOpenModelSettings?: (() => void) | undefined;
@@ -1524,6 +1528,8 @@ function ProjectSpaceContent({
   if (data.kind === 'scriptDocuments') {
     return (
       <ScriptDocumentWorkspace
+        bridge={bridge}
+        onSaved={onSaved}
         context={data.context}
         focusTargetKey={focusTargetKey}
         view={data.view}
@@ -3527,17 +3533,28 @@ function ScriptVersions({ collection }: { readonly collection: StructuredScriptC
 }
 
 function ScriptDocumentWorkspace({
+  bridge,
+  onSaved,
   context,
   focusTargetKey,
   view,
 }: {
+  readonly bridge: ProjectSpaceBridge;
+  readonly onSaved: () => void;
   readonly context: SeriesCreativeDocumentContext;
   readonly focusTargetKey?: string | undefined;
   readonly view: 'episodes' | 'quality' | 'scenes' | 'versions';
 }) {
   if (view === 'quality') return <ScriptQualityContent context={context} />;
   if (view === 'scenes') {
-    return <FormalScreenplayScenes context={context} focusTargetKey={focusTargetKey} />;
+    return (
+      <FormalScreenplayScenes
+        bridge={bridge}
+        onSaved={onSaved}
+        context={context}
+        focusTargetKey={focusTargetKey}
+      />
+    );
   }
   if (view === 'versions') return <FormalScreenplayVersions context={context} />;
   return <FormalScreenplayEpisodes context={context} focusTargetKey={focusTargetKey} />;
@@ -3641,9 +3658,13 @@ function FormalScreenplayEpisodes({
 }
 
 function FormalScreenplayScenes({
+  bridge,
+  onSaved,
   context,
   focusTargetKey,
 }: {
+  readonly bridge: ProjectSpaceBridge;
+  readonly onSaved: () => void;
   readonly context: SeriesCreativeDocumentContext;
   readonly focusTargetKey?: string | undefined;
 }) {
@@ -3732,6 +3753,17 @@ function FormalScreenplayScenes({
               <p className={css.secondaryText}>下一集问题：{screenplay.nextQuestion}</p>
             </ContentCard>
             <FormalScreenplayScene
+              editing={
+                bridge.screenplay && screenplay.status !== 'frozen'
+                  ? {
+                      bridge: bridge.screenplay,
+                      onSaved,
+                      projectId: document.projectId,
+                      episodeNumber: screenplay.episodeNumber,
+                      versionId: document.current.versionId,
+                    }
+                  : undefined
+              }
               characterNames={characterNames}
               scene={scene}
               sceneNumber={sceneNumber}
@@ -3745,10 +3777,20 @@ function FormalScreenplayScenes({
 }
 
 function FormalScreenplayScene({
+  editing,
   characterNames,
   scene,
   sceneNumber,
 }: {
+  readonly editing?:
+    | {
+        readonly bridge: NonNullable<ProjectSpaceBridge['screenplay']>;
+        readonly onSaved: () => void;
+        readonly projectId: string;
+        readonly episodeNumber: number;
+        readonly versionId: string;
+      }
+    | undefined;
   readonly characterNames: ReadonlyMap<string, string>;
   readonly scene: EpisodeScreenplayDocumentContent['scenes'][number];
   readonly sceneNumber: number;
@@ -3772,11 +3814,32 @@ function FormalScreenplayScene({
       <p className={css.scriptBoundary}>入场：{scene.entryText}</p>
       <div className={css.scriptFlow}>
         {scene.elements.map((element, index) => {
+          const text = element.kind === 'performance' ? element.note : element.text;
+          const body =
+            editing === undefined ? (
+              <p>{text}</p>
+            ) : (
+              <ScreenplayTextEditor
+                maximum={
+                  element.kind === 'dialogue' ? 2_000 : element.kind === 'action' ? 8_000 : 1_000
+                }
+                bridge={editing.bridge}
+                onSaved={editing.onSaved}
+                target={{
+                  projectId: editing.projectId,
+                  episodeNumber: editing.episodeNumber,
+                  expectedCurrentVersionId: editing.versionId,
+                  sceneKey: scene.sceneKey,
+                  elementIndex: index,
+                  expectedText: text,
+                }}
+              />
+            );
           if (element.kind === 'action') {
             return (
               <div className={css.scriptAction} key={`${scene.sceneKey}:action:${String(index)}`}>
                 <span>动作</span>
-                <p>{element.text}</p>
+                {body}
               </div>
             );
           }
@@ -3794,7 +3857,7 @@ function FormalScreenplayScene({
                     <span>{screenplayPresentationLabel(element.presentation)}</span>
                   )}
                 </div>
-                <p>{element.text}</p>
+                {body}
                 <small>
                   情绪：{element.emotionalIntent} · 表达：{element.deliveryIntent}
                   {element.targetDurationMilliseconds === null
@@ -3810,7 +3873,7 @@ function FormalScreenplayScene({
               key={`${scene.sceneKey}:performance:${String(index)}`}
             >
               <span>{performanceBeatLabel(element.performanceKind)}</span>
-              <p>{element.note}</p>
+              {body}
               <small>
                 {element.characterKeys.map((key) => characterNames.get(key) ?? key).join('、') ||
                   '环境表演'}{' '}

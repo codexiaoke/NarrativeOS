@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  screenplayEditTextRequestSchema,
+  screenplayEditTextResponseSchema,
+} from './screenplay-workspace';
 
 import {
   aiProviderGetTextModelSettingsRequestSchema,
@@ -468,6 +472,7 @@ export const kernelRequestSchema = z.union([
   artifactRestoreRequestSchema,
   creativeDocumentGetSeriesContextRequestSchema,
   creativeDocumentWriteStoryRequestSchema,
+  screenplayEditTextRequestSchema,
   creativeDocumentPatchStoryRequestSchema,
   creativeDocumentWriteCharactersRequestSchema,
   creativeDocumentWriteStorylineRequestSchema,
@@ -651,6 +656,7 @@ export const kernelResponseSchema = z.union([
   artifactRestoreResponseSchema,
   creativeDocumentGetSeriesContextResponseSchema,
   creativeDocumentWriteStoryResponseSchema,
+  screenplayEditTextResponseSchema,
   creativeDocumentPatchStoryResponseSchema,
   creativeDocumentWriteCharactersResponseSchema,
   creativeDocumentWriteStorylineResponseSchema,

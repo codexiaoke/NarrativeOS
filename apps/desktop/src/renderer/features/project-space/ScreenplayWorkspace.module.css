@@ -1,0 +1,108 @@
+.textBlock {
+  position: relative;
+}
+.textBlock > p {
+  white-space: pre-wrap;
+}
+.textBlock button,
+.editor button {
+  border: 1px solid #354050;
+  border-radius: 7px;
+  background: transparent;
+  color: #c5cdd8;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.textBlock button:hover,
+.textBlock button:focus-visible {
+  background: #25303d;
+  color: #e2f6ae;
+}
+.textBlock button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.editTrigger {
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.textBlock:hover .editTrigger,
+.textBlock:focus-within .editTrigger {
+  opacity: 1;
+}
+.editor {
+  display: grid;
+  gap: 14px;
+  border: 1px solid #475841;
+  border-radius: 10px;
+  padding: 14px;
+  margin-block: 12px;
+  background: #151e27;
+}
+.editor label {
+  display: grid;
+  gap: 8px;
+  color: #aeb9c8;
+  font-size: 12px;
+}
+.editor blockquote {
+  margin: 0;
+  padding-left: 10px;
+  border-left: 2px solid #45505e;
+  white-space: pre-wrap;
+  color: #d0d5dd;
+  line-height: 1.7;
+}
+.editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 64px;
+  resize: vertical;
+  border: 1px solid #384453;
+  border-radius: 7px;
+  background: #0f1721;
+  color: #e4e7eb;
+  padding: 10px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.8;
+}
+.editor textarea:focus {
+  outline: 1px solid #a8c968;
+  border-color: #a8c968;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12px;
+}
+.toolbar small {
+  color: #8b98a8;
+}
+.toolbar button[aria-pressed='true'] {
+  color: #d7f594;
+  border-color: #819756;
+}
+.textBlock .primary {
+  background: #d7f594;
+  border-color: #d7f594;
+  color: #233019;
+}
+.rewrite {
+  display: grid;
+  gap: 12px;
+}
+.editor .error {
+  color: #f59e9e;
+  font-size: 12px;
+  line-height: 1.6;
+}
+@media (hover: none) {
+  .editTrigger {
+    opacity: 1;
+  }
+}

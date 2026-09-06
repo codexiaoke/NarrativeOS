@@ -1,4 +1,11 @@
 import {
+  SCREENPLAY_WORKSPACE_CHANNELS,
+  screenplayEditTextPayloadSchema,
+  screenplayRewriteInputSchema,
+  screenplayRewriteResultSchema,
+  screenplayWorkspaceSaveResultSchema,
+  screenplayCancelRewriteInputSchema,
+  type ScreenplayWorkspaceBridge,
   WEB_ACCESS_CHANNELS,
   webAccessSettingsSchema,
   webAccessStatusSchema,
@@ -788,6 +795,7 @@ import {
 } from '@narrativeos/runtime-contracts';
 
 export interface NarrativeOSBridge {
+  readonly screenplay: ScreenplayWorkspaceBridge;
   readonly webAccess: WebAccessBridge;
   readonly aiProviders: {
     deleteCredential(profileId: string): Promise<AiProviderCredentialStatus>;
@@ -1694,6 +1702,28 @@ const bridge: NarrativeOSBridge = Object.freeze({
       return response.result;
     },
   }),
+  screenplay: Object.freeze({
+    editText: async (input) =>
+      screenplayWorkspaceSaveResultSchema.parse(
+        await ipcRenderer.invoke(
+          SCREENPLAY_WORKSPACE_CHANNELS.editText,
+          screenplayEditTextPayloadSchema.parse(input),
+        ),
+      ),
+    previewRewrite: async (input) =>
+      screenplayRewriteResultSchema.parse(
+        await ipcRenderer.invoke(
+          SCREENPLAY_WORKSPACE_CHANNELS.previewRewrite,
+          screenplayRewriteInputSchema.parse(input),
+        ),
+      ),
+    cancelRewrite: async (requestId) => {
+      await ipcRenderer.invoke(
+        SCREENPLAY_WORKSPACE_CHANNELS.cancelRewrite,
+        screenplayCancelRewriteInputSchema.parse({ requestId }),
+      );
+    },
+  } satisfies ScreenplayWorkspaceBridge),
   creativeDocuments: Object.freeze({
     onChanged: (listener: (event: CreativeDocumentNotification) => void) => {
       const handler = (_event: Electron.IpcRendererEvent, input: unknown): void => {

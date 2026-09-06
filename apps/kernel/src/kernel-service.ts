@@ -1,4 +1,8 @@
 import {
+  SCREENPLAY_EDIT_TEXT_OPERATION,
+  screenplayEditTextRequestSchema,
+} from '@narrativeos/contracts';
+import {
   PROJECT_GET_SETTINGS_OPERATION,
   PROJECT_UPDATE_SETTINGS_OPERATION,
   projectGetSettingsRequestSchema,
@@ -813,6 +817,11 @@ export async function createKernelService(options: {
   commandBus.register(CREATIVE_DOCUMENT_WRITE_STORY_OPERATION, async (payload) => {
     return storyDocuments.write(
       creativeDocumentWriteStoryRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(SCREENPLAY_EDIT_TEXT_OPERATION, async (payload) => {
+    return screenplayDocuments.editText(
+      screenplayEditTextRequestSchema.shape.payload.parse(payload),
     );
   });
   commandBus.register(CREATIVE_DOCUMENT_PATCH_STORY_OPERATION, async (payload) => {
@@ -1896,6 +1905,7 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === PROJECT_PUBLISH_DELIVERY_BRIEF_OPERATION ||
     operation === PROJECT_REVOKE_DELIVERY_BRIEF_OPERATION ||
     operation === CREATIVE_DOCUMENT_WRITE_STORY_OPERATION ||
+    operation === SCREENPLAY_EDIT_TEXT_OPERATION ||
     operation === CREATIVE_DOCUMENT_PATCH_STORY_OPERATION ||
     operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION ||
     operation === CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION ||

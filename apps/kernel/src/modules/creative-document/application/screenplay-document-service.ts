@@ -20,6 +20,7 @@ import {
   type ScreenplayQualityReport,
   type StoryKnowledgeProjectHead,
   type StoryKnowledgeSnapshot,
+  type ScreenplayEditTextInput,
 } from '@narrativeos/contracts';
 
 import {
@@ -66,6 +67,74 @@ export class ScreenplayDocumentService {
       .toSorted(
         (left, right) => left.current.content.episodeNumber - right.current.content.episodeNumber,
       );
+  }
+
+  public async editText(input: ScreenplayEditTextInput) {
+    await this.projects.openProject(input.projectId);
+    const [commit] = await this.documents.executeCommand(
+      {
+        projectId: input.projectId,
+        operation: 'screenplay.editText',
+        idempotencyKey: input.idempotencyKey,
+        intent: input,
+      },
+      async () => {
+        const current = await this.documents.getCurrentByKey(
+          input.projectId,
+          'episode_screenplay',
+          episodeDocumentKey(input.episodeNumber),
+        );
+        if (!current) throw new CreativeDocumentError('NOT_FOUND', '这集还没有正式剧本。');
+        assertExpectedVersion(current, input.expectedCurrentVersionId);
+        const content = episodeScreenplayDocumentContentSchema.parse(current.current.content);
+        if (content.status === 'frozen')
+          throw new CreativeDocumentError('CONFLICT', '这集剧本已锁定。');
+        const element = content.scenes.find((scene) => scene.sceneKey === input.sceneKey)?.elements[
+          input.elementIndex
+        ];
+        const text = element?.kind === 'performance' ? element.note : element?.text;
+        if (
+          !element ||
+          text !== input.expectedText ||
+          input.startOffset < 0 ||
+          input.startOffset >= input.endOffset ||
+          input.endOffset > text.length
+        ) {
+          throw new CreativeDocumentError('CONFLICT', '选段与当前剧本不一致，请刷新后重新选择。');
+        }
+        const replacement =
+          text.slice(0, input.startOffset) + input.replacement + text.slice(input.endOffset);
+        if (element.kind === 'performance') element.note = replacement;
+        else element.text = replacement;
+        // Human edits keep the original dependencies and knowledge revision. Editing
+        // a line cannot silently certify that upstream changes were reconciled.
+        const parsed = episodeScreenplayDocumentContentSchema.parse(content);
+        return [
+          {
+            authorType: 'user',
+            changeSet: {
+              kind: 'edit-text',
+              sceneKey: input.sceneKey,
+              elementIndex: input.elementIndex,
+            },
+            changeSummary: `编辑第 ${input.episodeNumber} 集 · ${input.sceneKey} 的${element.kind === 'dialogue' ? '对白' : element.kind === 'action' ? '动作' : '表演'}`,
+            content: parsed,
+            dependencies: current.current.dependencies,
+            documentKey: current.documentKey,
+            documentType: 'episode_screenplay',
+            expectedCurrentVersionId: input.expectedCurrentVersionId,
+            idempotencyKey: input.idempotencyKey,
+            projectId: input.projectId,
+            skipIfUnchanged: true,
+          },
+        ];
+      },
+    );
+    if (!commit) throw new CreativeDocumentError('INTERNAL_ERROR', '剧本保存没有返回结果。');
+    return {
+      changed: commit.event !== null,
+      document: episodeScreenplayCreativeDocumentSchema.parse(commit.document),
+    };
   }
 
   public async readVersions(
