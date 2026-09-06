@@ -465,6 +465,13 @@ function activeUnit(execution: ScenePanelImageGenerationExecution): ScenePanelIm
 }
 
 function compilePanelImagePrompt(unit: SceneMediaGenerationUnit): string {
+  if (unit.textSpecification?.referenceReadiness === 'needs_artifacts') {
+    throw new ProductionMediaGenerationError(
+      'DEPENDENCY_ERROR',
+      '这张关键画面的必要参考只有文字设计，尚未绑定实际图片。',
+    );
+  }
+  if (unit.textSpecification !== undefined) return unit.textSpecification.prompts.image;
   const intent = unit.intent;
   return [
     '生成一张可直接用于影视分镜与动态预演的高质量电影感关键帧。',

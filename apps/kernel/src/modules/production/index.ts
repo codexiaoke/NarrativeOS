@@ -51,6 +51,16 @@ export function createSceneMediaGenerationHandoffService(options: {
     panels: options.panels,
     projectPolicy: options.projectPolicy,
     projectScopes: options.projectScopes,
+    promptContext: {
+      async getContext(projectId, scriptSceneId) {
+        const context = await options.shots.getSceneShotAgentContext(projectId, scriptSceneId);
+        return {
+          source: context.directing,
+          shotSequenceVersionId:
+            context.currentShotWorkspace.currentSequence?.shotSequenceVersionId ?? null,
+        };
+      },
+    },
     releases: options.releases,
     shots: options.shots,
   });

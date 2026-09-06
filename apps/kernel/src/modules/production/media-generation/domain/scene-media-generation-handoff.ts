@@ -11,6 +11,7 @@ import {
   type StoryboardPanelVersion,
   type StoryboardTimingPlanVersion,
 } from '@narrativeos/contracts';
+import { compileProductionPrompt, type ProductionPromptSource } from './production-prompt-compiler';
 
 export type ProductionMediaGenerationErrorCode =
   'CONFLICT' | 'DEPENDENCY_ERROR' | 'INTERNAL_ERROR' | 'NOT_FOUND' | 'VALIDATION_ERROR';
@@ -43,7 +44,9 @@ type ShotPlanSource = Omit<
     | 'validationReport'
   >,
   'validationReport'
-> & { readonly validationReport: Pick<ShotPlanVersion['validationReport'], 'readiness'> };
+> & { readonly validationReport: Pick<ShotPlanVersion['validationReport'], 'readiness'> } & Partial<
+    Pick<ShotPlanVersion, 'anchors' | 'continuityIntents' | 'upstream'>
+  >;
 type ShotSequenceSource = Omit<
   Pick<
     ShotSequenceVersion,
@@ -54,7 +57,8 @@ type ShotSequenceSource = Omit<
 type StoryboardPanelSource = Pick<
   StoryboardPanelVersion,
   'actionState' | 'caption' | 'framing' | 'panelVersionId' | 'relativeFrame' | 'shotPlanVersionId'
->;
+> &
+  Partial<Pick<StoryboardPanelVersion, 'artifact'>>;
 type StoryboardTimingSource = Pick<
   StoryboardTimingPlanVersion,
   'frameRate' | 'items' | 'scriptSceneRef' | 'shotSequenceVersionId' | 'timingPlanVersionId'
@@ -65,6 +69,7 @@ type ContinuityReportSource = Pick<
 >;
 
 export interface SceneMediaHandoffCompilerInput {
+  readonly creativeContext?: ProductionPromptSource | undefined;
   readonly continuity: {
     readonly currentReport: ContinuityReportSource | null;
   };
@@ -192,18 +197,7 @@ export function compileSceneMediaGenerationHandoff(
         );
         continue;
       }
-      const references = generationReferences(plan, occurrenceIndex > 0);
-      if (references.lockedReferenceIds.length > plan.capabilityRequirement.maximumReferenceCount) {
-        blockers.push(
-          blocker(
-            'SHOT_CONTRACT_NOT_READY',
-            `第 ${occurrenceIndex + 1} 个镜头需要的参考素材超过当前生成能力。`,
-            'shot',
-            timingItem.sequenceItemId,
-          ),
-        );
-        continue;
-      }
+      const references = generationReferences(plan, input.creativeContext);
       for (const panel of occurrencePanels.toSorted(
         (left, right) => left.relativeFrame - right.relativeFrame,
       )) {
@@ -243,6 +237,17 @@ export function compileSceneMediaGenerationHandoff(
     }
   }
 
+  if (input.creativeContext !== undefined) {
+    for (const unit of units) {
+      const plan = planById.get(unit.shotPlanVersionId)!;
+      unit.textSpecification = compileProductionPrompt({
+        source: input.creativeContext,
+        unit,
+        plan,
+        panels: unit.panelVersionIds.map((id) => panelById.get(id)!),
+      });
+    }
+  }
   const uniqueBlockers = deduplicateBlockers(blockers);
   const upstream = {
     continuityReportVersionId: report?.continuityReportVersionId ?? null,
@@ -254,7 +259,10 @@ export function compileSceneMediaGenerationHandoff(
   };
   const core = {
     blockers: uniqueBlockers,
-    compilerVersion: 'nos.scene-media-handoff.compiler:v1' as const,
+    compilerVersion:
+      input.creativeContext === undefined
+        ? ('nos.scene-media-handoff.compiler:v1' as const)
+        : ('nos.scene-media-handoff.compiler:v2' as const),
     projectId: input.projectId,
     readiness: uniqueBlockers.length === 0 ? ('ready' as const) : ('blocked' as const),
     scriptSceneRef:
@@ -304,7 +312,7 @@ function blocker(
 
 function generationReferences(
   plan: ShotPlanSource,
-  includePreviousFrame: boolean,
+  context: ProductionPromptSource | undefined,
 ): SceneMediaGenerationUnit['referenceRequirement'] {
   const lockedReferenceIds = unique([
     ...plan.lockSet.lockedReferenceIds,
@@ -314,10 +322,17 @@ function generationReferences(
     ]),
   ]);
   const requiredKinds: SceneMediaGenerationUnit['referenceRequirement']['requiredKinds'] = [];
-  if (plan.subjectBindings.length > 0) requiredKinds.push('character_look');
-  if (plan.spatialAnchorIds.length > 0) requiredKinds.push('environment');
-  if (plan.lockSet.lockedReferenceIds.length > 0) requiredKinds.push('object');
-  if (includePreviousFrame) requiredKinds.push('previous_frame');
+  const kinds = plan.subjectBindings.map(
+    (subject) =>
+      context?.visualBible.looks.find(
+        (look) => look.visualLookVersionId === subject.visualLookVersionId,
+      )?.kind,
+  );
+  if (kinds.includes('character') || (context === undefined && plan.subjectBindings.length > 0))
+    requiredKinds.push('character_look');
+  if (kinds.includes('location') || (context === undefined && plan.spatialAnchorIds.length > 0))
+    requiredKinds.push('environment');
+  if (kinds.includes('prop')) requiredKinds.push('object');
   return {
     lockedReferenceIds,
     maximumReferenceCount: plan.capabilityRequirement.maximumReferenceCount,
@@ -371,11 +386,7 @@ function videoCapability(
 ): SceneMediaGenerationUnit['capabilityRequirement'] {
   return {
     ...requirement,
-    controlCapabilities: unique([
-      ...requirement.controlCapabilities,
-      'start_frame',
-      'end_frame',
-    ]).slice(0, 8) as SceneMediaGenerationUnit['capabilityRequirement']['controlCapabilities'],
+    controlCapabilities: requirement.controlCapabilities,
     privacy: projectPrivacy === 'local-only' ? 'local_only' : requirement.privacy,
     targetMedia: 'video',
   };

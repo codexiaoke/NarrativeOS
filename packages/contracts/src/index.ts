@@ -1,4 +1,13 @@
 export {
+  productionPromptSpecificationSchema,
+  productionPromptSubjectSchema,
+  productionReferenceSlotSchema,
+  type ProductionPromptSpecification,
+  type ProductionPromptSubject,
+  type ProductionReferenceSlot,
+} from './production-prompt';
+
+export {
   ARTIFACT_IMPORT_CHANNEL,
   ARTIFACT_IMPORT_OPERATION,
   ARTIFACT_LIST_CHANNEL,

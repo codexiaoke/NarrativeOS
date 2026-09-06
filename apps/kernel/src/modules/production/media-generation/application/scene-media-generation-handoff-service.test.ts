@@ -21,6 +21,30 @@ afterEach(async () => {
 });
 
 describe('SceneMediaGenerationHandoffService', () => {
+  it('marks a saved specification stale when its formal source changes without new shot or panel versions', async () => {
+    const root = await projectRoot();
+    let nextId = 300;
+    let state: 'ready' | 'stale' = 'ready';
+    const service = createService(
+      root,
+      () => id(nextId++),
+      () => state,
+    );
+    const saved = await service.prepare({
+      expectedCurrentHandoffVersionId: null,
+      idempotencyKey: id(84),
+      projectId: id(1),
+      reason: '准备文字规格',
+      scriptSceneId: id(2),
+    });
+    state = 'stale';
+    const workspace = await service.getWorkspace({ projectId: id(1), scriptSceneId: id(2) });
+    expect(workspace.state).toBe('stale');
+    expect(workspace.currentHandoff?.generationHandoffVersionId).toBe(
+      saved.generationHandoffVersionId,
+    );
+    expect(workspace.history).toHaveLength(1);
+  });
   it('persists and reuses a blocked handoff until formal storyboard dependencies exist', async () => {
     const root = await projectRoot();
     let nextId = 100;
@@ -86,7 +110,11 @@ describe('SceneMediaGenerationHandoffService', () => {
   });
 });
 
-function createService(projectRoot: string, generate: () => string) {
+function createService(
+  projectRoot: string,
+  generate: () => string,
+  shotState: () => 'ready' | 'stale' = () => 'ready',
+) {
   const deliveryClassification: DeliveryClassificationVersion = {
     aspectRatio: '16:9',
     contentFormTermId: 'nos.delivery.form.short_drama',
@@ -135,7 +163,7 @@ function createService(projectRoot: string, generate: () => string) {
     projectPolicy: { openProject: async () => ({ deliveryClassification }) },
     projectScopes: { resolveProjectScope: async () => ({ projectId: id(1), projectRoot }) },
     releases: { getWorkspace: async () => releases },
-    shots: { getWorkspace: async () => shots },
+    shots: { getWorkspace: async () => ({ ...shots, state: shotState() }) },
   });
 }
 

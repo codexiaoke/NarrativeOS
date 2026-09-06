@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { mediaGenerationExecutionInputSchema } from '@narrativeos/contracts';
 
 import {
   compileSceneMediaGenerationHandoff,
   type SceneMediaHandoffCompilerInput,
 } from './scene-media-generation-handoff';
+import type { ProductionPromptSource } from './production-prompt-compiler';
 
 const id = (suffix: number) => `00000000-0000-4000-8000-${suffix.toString().padStart(12, '0')}`;
 
@@ -150,6 +152,116 @@ function compilerInput(): SceneMediaHandoffCompilerInput {
 }
 
 describe('compileSceneMediaGenerationHandoff', () => {
+  it('carries formal looks, staging and dialogue into separate text prompts without inventing reference images', () => {
+    const input = compilerInput();
+    const source = promptSource();
+    const plan = input.shots.planVersions[0]!;
+    const handoff = compileSceneMediaGenerationHandoff({
+      ...input,
+      creativeContext: source,
+      shots: {
+        ...input.shots,
+        planVersions: [
+          {
+            ...plan,
+            sound: { ...plan.sound, dialogueLineIds: [id(75)] },
+            capabilityRequirement: { ...plan.capabilityRequirement, maximumReferenceCount: 0 },
+          },
+        ],
+      },
+    });
+    expect(handoff.compilerVersion).toBe('nos.scene-media-handoff.compiler:v2');
+    expect(handoff.readiness).toBe('ready');
+    const image = handoff.units[0]!.textSpecification!;
+    expect(image.prompts.image).toContain('窗台，手表留在此处');
+    expect(image.prompts.image).toContain('蓝色油渍工装');
+    expect(image.prompts.negative).toContain('不得把手表重新戴回手腕');
+    expect(image.prompts.sound).toContain('顾鸣：那就把话说完。');
+    expect(image.spatialLayout).toMatchObject({ spatialAxis: '门在左、窗在右，保持南侧机位。' });
+    expect(image.spatialRepresentation).toBe('topological_text');
+    expect(image.durationEvidence).toBe('planned');
+    expect(image.referenceReadiness).toBe('needs_artifacts');
+    expect(image.referenceSlots).toEqual([
+      expect.objectContaining({ sourceVersionId: id(72), artifact: null, status: 'text_only' }),
+    ]);
+    expect(handoff.units[2]!.capabilityRequirement.controlCapabilities).not.toContain('end_frame');
+    expect(handoff.units[2]!.referenceRequirement.requiredKinds).not.toContain('object');
+    expect(handoff.units[2]!.textSpecification!.prompts.video).toContain('动作起止');
+    expect(() =>
+      mediaGenerationExecutionInputSchema.parse({
+        adapter: {
+          adapterId: 'test-offline',
+          adapterVersion: '1',
+          executionMode: 'local',
+          maximumHeightPixels: 1080,
+          maximumWidthPixels: 1920,
+          maximumReferenceCount: 10,
+          supportedControls: ['character_reference'],
+          supportedTargetMedia: ['video'],
+        },
+        executionRequestId: id(96),
+        generationHandoffContentHash: handoff.contentHash,
+        generationHandoffVersionId: handoff.generationHandoffVersionId,
+        projectId: input.projectId,
+        unit: handoff.units[2],
+      }),
+    ).toThrow('Required references have text specifications but no actual artifacts.');
+  });
+
+  it('resolves requested first/last frame slots only from their exact formal panel artifacts', () => {
+    const input = compilerInput();
+    const plan = input.shots.planVersions[0]!;
+    const artifact = {
+      artifactId: id(90),
+      mediaType: 'image/png' as const,
+      sha256: 'a'.repeat(64),
+      source: 'ai_generated' as const,
+    };
+    const handoff = compileSceneMediaGenerationHandoff({
+      ...input,
+      creativeContext: promptSource(),
+      shots: {
+        ...input.shots,
+        planVersions: [
+          {
+            ...plan,
+            capabilityRequirement: {
+              ...plan.capabilityRequirement,
+              controlCapabilities: ['start_frame', 'end_frame'],
+            },
+          },
+        ],
+      },
+      panels: {
+        ...input.panels,
+        panelVersions: input.panels.panelVersions.map((panel, index) => ({
+          ...panel,
+          artifact: index === 0 ? artifact : null,
+        })),
+      },
+    });
+    expect(handoff.units[2]!.textSpecification!.referenceSlots).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          role: 'start_frame',
+          sourceVersionId: id(40),
+          artifact,
+          status: 'available',
+        }),
+        expect.objectContaining({
+          role: 'end_frame',
+          sourceVersionId: id(41),
+          artifact: null,
+          status: 'text_only',
+        }),
+      ]),
+    );
+    expect(
+      handoff.units[0]!.textSpecification!.referenceSlots.some(
+        (slot) => slot.role === 'start_frame',
+      ),
+    ).toBe(false);
+  });
   it('compiles formal panels into image units and the occurrence into a video unit', () => {
     const handoff = compileSceneMediaGenerationHandoff(compilerInput());
 
@@ -201,3 +313,86 @@ describe('compileSceneMediaGenerationHandoff', () => {
     );
   });
 });
+
+function promptSource(): ProductionPromptSource {
+  return {
+    currentProfile: { directingProfileVersionId: id(78) },
+    upstream: {},
+    scene: {
+      stagingPlan: {
+        stagingPlanVersionId: id(79),
+        spatialAxis: '门在左、窗在右，保持南侧机位。',
+        movements: [],
+        spatialAnchors: [
+          {
+            spatialAnchorId: id(71),
+            label: '窗台，手表留在此处',
+            anchorKind: 'prop_position',
+            storyEntityId: null,
+          },
+          {
+            spatialAnchorId: id(73),
+            label: '旧教室门口',
+            anchorKind: 'entry',
+            storyEntityId: null,
+          },
+        ],
+        participants: [
+          {
+            storyEntityId: id(60),
+            entryAnchorId: id(73),
+            exitAnchorId: id(73),
+            finalFacing: 'scene_front',
+            initialFacing: 'camera_right',
+            initialEyelineTargetEntityId: null,
+          },
+        ],
+      },
+    },
+    script: {
+      dialogueLines: [
+        {
+          dialogueLineId: id(75),
+          scriptBeatId: id(76),
+          order: 1,
+          speakerCharacterId: id(60),
+          text: '那就把话说完。',
+          communicatedPropositionIds: [],
+          deliveryIntent: '',
+          emotionalIntent: '',
+        },
+      ],
+    },
+    world: {
+      entities: [
+        {
+          storyEntityId: id(60),
+          entityTypeId: 'nos.core.character',
+          displayName: '顾鸣',
+          description: '青年机工。',
+          narrativeProfile: null,
+        },
+      ],
+    },
+    visualBible: {
+      looks: [
+        {
+          storyEntityId: id(60),
+          visualLookVersionId: id(72),
+          kind: 'character',
+          label: '下班工装',
+          designIntent: '蓝色油渍工装',
+          silhouette: '短发、结实体型',
+          negativeConstraints: ['不得把手表重新戴回手腕'],
+        },
+      ],
+      lookBindings: [],
+      styleBible: {
+        palette: [{ name: '偏暖自然色', hex: '#c2a36b', usage: '夕照墙面' }],
+        compositionPrinciples: [],
+        lightingPrinciples: ['窗外夕照'],
+        negativeConstraints: [],
+      },
+    },
+  };
+}

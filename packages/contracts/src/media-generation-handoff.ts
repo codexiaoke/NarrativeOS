@@ -12,6 +12,7 @@ import {
   type ProtocolError,
 } from './protocol';
 import { rationalFrameRateSchema } from './release';
+import { productionPromptSpecificationSchema } from './production-prompt';
 import {
   shotCapabilityRequirementSchema,
   shotControlCapabilitySchema,
@@ -92,11 +93,7 @@ export const mediaGenerationReferenceRequirementSchema = z
       .max(4)
       .refine((items) => new Set(items).size === items.length, 'Reference kinds must be unique.'),
   })
-  .strict()
-  .refine(
-    (value) => value.lockedReferenceIds.length <= value.maximumReferenceCount,
-    'Locked references exceed the supported reference count.',
-  );
+  .strict();
 
 export const sceneMediaGenerationUnitSchema = z
   .object({
@@ -104,6 +101,7 @@ export const sceneMediaGenerationUnitSchema = z
     durationFrames: z.number().int().min(1).max(1_000_000).nullable(),
     frameRate: rationalFrameRateSchema,
     intent: mediaGenerationSemanticIntentSchema,
+    textSpecification: productionPromptSpecificationSchema.optional(),
     kind: z.enum(['panel_image', 'shot_video']),
     panelVersionIds: uniqueIds(500).min(1),
     referenceRequirement: mediaGenerationReferenceRequirementSchema,
@@ -137,7 +135,10 @@ export const sceneMediaGenerationUnitSchema = z
 export const sceneMediaGenerationHandoffSchema = z
   .object({
     blockers: z.array(sceneMediaHandoffBlockerSchema).max(500),
-    compilerVersion: z.literal('nos.scene-media-handoff.compiler:v1'),
+    compilerVersion: z.enum([
+      'nos.scene-media-handoff.compiler:v1',
+      'nos.scene-media-handoff.compiler:v2',
+    ]),
     contentHash: hash,
     createdAt: z.iso.datetime(),
     createdBy: z.literal('system'),
@@ -154,6 +155,15 @@ export const sceneMediaGenerationHandoffSchema = z
   })
   .strict()
   .superRefine((handoff, context) => {
+    if (
+      handoff.compilerVersion === 'nos.scene-media-handoff.compiler:v2' &&
+      handoff.units.some((unit) => unit.textSpecification === undefined)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'V2 handoffs require a source-backed text specification for every unit.',
+      });
+    }
     if ((handoff.readiness === 'ready') !== (handoff.blockers.length === 0)) {
       context.addIssue({ code: 'custom', message: 'Handoff readiness and blockers disagree.' });
     }
@@ -223,6 +233,26 @@ export const mediaGenerationExecutionInputSchema = z
   .strict()
   .superRefine((input, context) => {
     const requirement = input.unit.capabilityRequirement;
+    const textSpecification = input.unit.textSpecification;
+    if (textSpecification?.referenceReadiness === 'needs_artifacts') {
+      context.addIssue({
+        code: 'custom',
+        message: 'Required references have text specifications but no actual artifacts.',
+      });
+    }
+    if (
+      textSpecification &&
+      new Set(
+        textSpecification.referenceSlots.flatMap((slot) =>
+          slot.artifact === null ? [] : [slot.artifact.artifactId],
+        ),
+      ).size > input.adapter.maximumReferenceCount
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Resolved reference artifacts exceed the adapter capacity.',
+      });
+    }
     if (!input.adapter.supportedTargetMedia.includes(requirement.targetMedia)) {
       context.addIssue({ code: 'custom', message: 'Adapter does not support the target media.' });
     }

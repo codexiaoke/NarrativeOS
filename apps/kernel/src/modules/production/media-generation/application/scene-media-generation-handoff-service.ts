@@ -16,6 +16,7 @@ import {
   type SceneMediaHandoffCompilerInput,
 } from '../domain/scene-media-generation-handoff';
 import { SqliteSceneMediaGenerationHandoffRepository } from '../infrastructure/sqlite-scene-media-generation-handoff-repository';
+import type { ProductionPromptSource } from '../domain/production-prompt-compiler';
 
 type ScriptSceneRef = NonNullable<
   SceneMediaHandoffCompilerInput['shots']['currentSequence']
@@ -77,6 +78,15 @@ export class SceneMediaGenerationHandoffService {
       readonly panels: StoryboardWorkspaceReader;
       readonly projectPolicy: ProjectPolicyReader;
       readonly projectScopes: ProjectScopeResolver;
+      readonly promptContext?: {
+        getContext(
+          projectId: string,
+          scriptSceneId: string,
+        ): Promise<{
+          readonly source: ProductionPromptSource;
+          readonly shotSequenceVersionId: string | null;
+        }>;
+      };
       readonly releases: StoryboardReleaseWorkspaceReader;
       readonly shots: ShotWorkspaceReader;
     },
@@ -185,7 +195,21 @@ export class SceneMediaGenerationHandoffService {
           (report) =>
             report.continuityReportVersionId === releases.currentContinuityReportVersionId,
         ) ?? null;
+      const context =
+        shots.state === 'ready' && panels.state === 'ready'
+          ? await this.options.promptContext?.getContext(input.projectId, input.scriptSceneId)
+          : undefined;
+      if (
+        context &&
+        context.shotSequenceVersionId !== (shots.currentSequence?.shotSequenceVersionId ?? null)
+      ) {
+        throw new ProductionMediaGenerationError(
+          'CONFLICT',
+          'Shot sequence changed while compiling the production prompt.',
+        );
+      }
       const handoff = compileSceneMediaGenerationHandoff({
+        creativeContext: context?.source,
         continuity: { currentReport },
         createdAt: this.options.clock.now(),
         deliveryClassification: project.deliveryClassification,
@@ -260,6 +284,10 @@ function isStale(
   releases: Awaited<ReturnType<StoryboardReleaseWorkspaceReader['getWorkspace']>>,
 ): boolean {
   return (
+    shots.state === 'stale' ||
+    shots.state === 'blocked' ||
+    panels.state === 'stale' ||
+    panels.state === 'blocked' ||
     handoff.upstream.deliveryClassificationVersionId !== delivery.deliveryClassificationVersionId ||
     handoff.upstream.shotSequenceVersionId !==
       (shots.currentSequence?.shotSequenceVersionId ?? null) ||
