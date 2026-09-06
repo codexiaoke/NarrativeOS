@@ -662,7 +662,7 @@ function compileRevision(
 
 function reviseCamera(
   current: ShotPlanDraft['camera'],
-  change: Partial<z.infer<typeof cameraSchema>>,
+  change: NonNullable<z.infer<typeof shotRevisionSchema>['camera']>,
   references: SceneShotReferenceContext,
 ): ShotPlanDraft['camera'] {
   const {
@@ -675,7 +675,7 @@ function reviseCamera(
   } = change;
   return {
     ...current,
-    ...direct,
+    ...Object.fromEntries(Object.entries(direct).filter(([, value]) => value !== undefined)),
     ...(angleTechniqueIndex === undefined
       ? {}
       : {
