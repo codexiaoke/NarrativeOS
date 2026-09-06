@@ -1926,7 +1926,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyboard.autonomously_remake_scene',
       {
         description:
-          '用户已授权自动完成、设计或重做某一场的文字制作，并允许自动采用时调用，一次请求只调用一次。首次制作或修改导演表达用 restartFrom=directing，修改镜头数量、内容、表演、摄影或声音用 shots，只修改文字关键画面/分镜板用 storyboard_panels；耐久流程自动补齐下游、采用通过校验的文字方案、检查连续性并保存文字时间轴。不会生成图片或视频。调用后用 storyboard.get_scene_task 查看任务结果，不要拆成 start/review/check 循环或重复启动。',
+          '用户已授权自动完成、设计或重做某一场的文字制作，并允许自动采用时调用，一次请求只调用一次。首次制作或修改导演表达用 restartFrom=directing，修改镜头数量、内容、表演、摄影或声音用 shots，只修改文字关键画面/分镜板用 storyboard_panels；耐久流程自动补齐下游、采用通过校验的文字方案、检查连续性并保存文字时间轴。不会生成图片或视频。此调用由宿主程序等待后台任务到达终态再返回，不消耗模型步骤查询进度；用户仍可输入并排队。返回 completed 后读取正式结果，不要拆成 start/review/check 循环或重复启动。超过等待时限会返回真实后台进度，不代表失败。',
         inputSchema: storyboardAutonomousRemakeSceneArgumentsSchema.shape,
       },
       async ({ episodeNumber, instruction, restartFrom, sceneNumber }) =>
@@ -1936,6 +1936,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             instruction,
             await this.#resolveStoryAgentProvider(capability),
             restartFrom,
+            AbortSignal.any([capability.abort.signal, requestSignal]),
           ),
         ),
     );

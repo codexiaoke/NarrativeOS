@@ -39,6 +39,7 @@ import {
   PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION,
   PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_OPERATION,
   PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION,
+  PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_OPERATION,
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_OPERATION,
   PRODUCTION_PREPARE_SCENE_MEDIA_HANDOFF_OPERATION,
@@ -386,7 +387,7 @@ describe('NarrativeToolGateway', () => {
       });
       expect(result.isError === true, toolText(result)).toBe(mode === 'answer');
       if (mode === 'answer') expect(request).not.toHaveBeenCalled();
-      else expect(result.structuredContent).toMatchObject({ status: 'running' });
+      else expect(result.structuredContent).toMatchObject({ status: 'completed' });
     },
   );
 
@@ -2996,11 +2997,11 @@ describe('NarrativeToolGateway', () => {
 
     expect(result.isError).not.toBe(true);
     expect(result.structuredContent).toMatchObject({
-      currentStage: '镜头设计',
-      message: expect.stringContaining('不需要逐步确认'),
-      progress: { completed: 1, total: 3 },
+      currentStage: null,
+      message: expect.stringContaining('文字时间轴已按需更新'),
+      progress: { completed: 3, total: 3 },
       scene: { episodeNumber: 1, heading: '内·旧灯塔一层·夜', sceneNumber: 1 },
-      status: 'running',
+      status: 'completed',
     });
     expect(JSON.stringify(result.structuredContent)).not.toMatch(
       /candidateId|projectId|runId|scriptSceneId|VersionId/u,
@@ -3010,6 +3011,7 @@ describe('NarrativeToolGateway', () => {
       NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
       NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
       PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION,
+      PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_OPERATION,
     ]);
     const startRequest = request.mock.calls
       .map(([input]) => input)
@@ -4857,32 +4859,38 @@ function directingRequest(readiness: 'actionable' | 'none' | 'stale' = 'none') {
     if (request.operation === PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_OPERATION) {
       return storyboardPanelWorkspaceSuccess(request, panelEmptyWorkspace);
     }
-    if (request.operation === PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION) {
+    if (
+      request.operation === PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION ||
+      request.operation === PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_OPERATION
+    ) {
+      const completed = request.operation === PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_OPERATION;
       return {
         ok: true,
         operation: request.operation,
         protocolVersion: PROTOCOL_VERSION,
         requestId: request.requestId,
         result: {
-          activeStageId: 'shots',
+          activeStageId: completed ? null : 'shots',
           authorization: 'user_scoped_auto_adopt',
           blocked: null,
           childRunId: null,
-          completedAt: null,
-          completedStageIds: ['directing'],
+          completedAt: completed ? NOW : null,
+          completedStageIds: completed
+            ? ['directing', 'shots', 'storyboard_panels']
+            : ['directing'],
           createdAt: NOW,
           failure: null,
           policy: 'auto_adopt_with_gates',
-          progress: { completed: 1, total: 3 },
+          progress: { completed: completed ? 3 : 1, total: 3 },
           projectId: PROJECT_ID,
           resumeCount: 0,
           runId: AUTONOMOUS_SCENE_RUN_ID,
           scriptSceneId: SCRIPT_SCENE_ID,
           stageAttempt: 0,
-          status: 'running',
+          status: completed ? 'completed' : 'running',
           target: 'storyboard_formal',
           updatedAt: NOW,
-          version: 2,
+          version: completed ? 3 : 2,
         },
       };
     }

@@ -59,6 +59,7 @@ import type { KernelClient } from '@narrativeos/kernel-client';
 
 import { ProjectAgentToolError } from './project-agent-query-service';
 import { AGENT_GENERATION_KERNEL_TIMEOUT_MILLISECONDS } from './tool-kernel-timeouts';
+import { waitForSceneProduction } from './scene-production-waiter';
 
 export interface OrdinarySceneLocator {
   readonly episodeNumber?: number | undefined;
@@ -126,9 +127,12 @@ export class ProjectDirectingToolService {
     instruction: string,
     provider: StoryAgentProvider,
     restartFromStageId: AutonomousSceneCreationStageId,
+    signal: AbortSignal,
   ) {
+    signal.throwIfAborted();
     const projectId = this.#requireProjectId();
     const scene = await this.#resolveScene(locator);
+    signal.throwIfAborted();
     const response = productionStartAutonomousSceneCreationResponseSchema.parse(
       await this.#kernel.request(
         createProductionStartAutonomousSceneCreationRequest(randomUUID(), {
@@ -143,16 +147,38 @@ export class ProjectDirectingToolService {
       ),
     );
     if (!response.ok) throw kernelFailure(response.error);
+    const { run, waitExpired } = await waitForSceneProduction({
+      initial: response.result,
+      signal,
+      read: async () => {
+        const current = productionGetAutonomousSceneCreationResponseSchema.parse(
+          await this.#kernel.request(
+            createProductionGetAutonomousSceneCreationRequest(randomUUID(), {
+              projectId,
+              scriptSceneId: scene.scriptSceneId,
+              runId: response.result.runId,
+            }),
+          ),
+        );
+        if (!current.ok) throw kernelFailure(current.error);
+        return current.result;
+      },
+    });
     return {
       contractVersion: 1,
       currentStage:
-        response.result.activeStageId === null
-          ? null
-          : autonomousSceneStageLabel(response.result.activeStageId),
-      message: `${sceneLabel(scene)}已交给一条龙改版流程；镜头、分镜板、连续性、预演和正式发布会按需自动更新，不需要逐步确认。`,
-      progress: response.result.progress,
+        run.activeStageId === null ? null : autonomousSceneStageLabel(run.activeStageId),
+      message:
+        run.status === 'completed'
+          ? `${sceneLabel(scene)}的镜头、文字分镜、连续性检查和文字时间轴已按需更新。请读取正式结果后总结；没有生成图片或视频。`
+          : waitExpired
+            ? '宿主等待已到时限，任务仍在后台继续。请如实报告当前进度，不要在本回合重复查询或重新启动。'
+            : `文字制作已到达 ${run.status} 状态，请按具体原因说明并处理。`,
+      issue: run.blocked?.message ?? run.failure?.message ?? null,
+      waitExpired,
+      progress: run.progress,
       scene: publicScene(scene),
-      status: response.result.status,
+      status: run.status,
     };
   }
 
