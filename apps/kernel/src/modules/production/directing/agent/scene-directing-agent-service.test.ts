@@ -339,6 +339,7 @@ async function createFixture() {
     },
     upstream,
     visualBible: {
+      lookBindings: [],
       looks: [
         {
           designIntent: '衣料被海风和盐雾磨旧。',

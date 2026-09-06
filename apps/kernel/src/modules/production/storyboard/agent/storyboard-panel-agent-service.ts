@@ -339,7 +339,13 @@ export class StoryboardPanelAgentService {
       const errorCode =
         error instanceof StoryboardPanelExecutionError ? error.code : 'AGENT_RUN_FAILED';
       await this.#withRepository(projectId, (repository) =>
-        repository.failRun(runId, attemptId, errorCode, new Date().toISOString()),
+        repository.failRun(
+          runId,
+          attemptId,
+          errorCode,
+          new Date().toISOString(),
+          error instanceof StoryboardPanelExecutionError ? error.validationDetail : undefined,
+        ),
       ).catch(() => undefined);
       this.options.logger.error('production.storyboard-panel-agent-run-failed', {
         errorCode,

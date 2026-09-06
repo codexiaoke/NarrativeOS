@@ -81,6 +81,7 @@ export const sceneDirectingAgentRunSchema = z
     contextSnapshotId: stableIdSchema,
     createdAt: z.iso.datetime(),
     errorCode: boundedText(80).nullable(),
+    errorMessage: boundedText(4_000).nullable().optional(),
     modelId: boundedText(120),
     promptTemplateVersionId: boundedText(160),
     providerId: storyAgentProviderIdSchema,

@@ -24,6 +24,7 @@ import {
 import type { Logger } from '@narrativeos/diagnostics';
 import { ZodError } from 'zod';
 
+import { zodValidationDetail } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { AgentRuntimePort } from '../../../../platform/agent-runtime/agent-runtime-port';
 import type { ProjectScopeResolver } from '../application/ports';
 import type { DirectingPlansService } from '../application/directing-plans-service';
@@ -309,7 +310,10 @@ export class SceneDirectingAgentService {
         content = compileSceneDirectingModelOutput(output, references);
       } catch (error) {
         if (error instanceof ZodError) {
-          throw new SceneDirectingExecutionError('MODEL_OUTPUT_SCHEMA_INVALID');
+          throw new SceneDirectingExecutionError(
+            'MODEL_OUTPUT_SCHEMA_INVALID',
+            zodValidationDetail(error),
+          );
         }
         if (error instanceof ProductionDirectingError) {
           this.options.logger.warn('production.scene-directing-agent-output-grounding-rejected', {
@@ -323,7 +327,7 @@ export class SceneDirectingAgentService {
             scriptBeatCount: references.scriptBeatIds.length,
             storyEntityCount: references.storyEntityIds.length,
           });
-          throw new SceneDirectingExecutionError('MODEL_OUTPUT_GROUNDING_INVALID');
+          throw new SceneDirectingExecutionError('MODEL_OUTPUT_GROUNDING_INVALID', error.message);
         }
         throw error;
       }
@@ -342,7 +346,13 @@ export class SceneDirectingAgentService {
       const errorCode =
         error instanceof SceneDirectingExecutionError ? error.code : 'AGENT_RUN_FAILED';
       await this.#withRepository(projectId, (repository) =>
-        repository.failRun(runId, attemptId, errorCode, new Date().toISOString()),
+        repository.failRun(
+          runId,
+          attemptId,
+          errorCode,
+          new Date().toISOString(),
+          error instanceof SceneDirectingExecutionError ? error.validationDetail : undefined,
+        ),
       ).catch(() => undefined);
       this.options.logger.error('production.scene-directing-agent-run-failed', {
         errorCode,
@@ -414,7 +424,10 @@ function hash(value: string): string {
 }
 
 class SceneDirectingExecutionError extends Error {
-  public constructor(public readonly code: string) {
+  public constructor(
+    public readonly code: string,
+    public readonly validationDetail?: string,
+  ) {
     super('Scene directing Agent execution failed.');
   }
 }

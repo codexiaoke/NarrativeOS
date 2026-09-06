@@ -34,6 +34,31 @@ afterEach(async () => {
 });
 
 describe('SqliteSceneShotAgentRepository', () => {
+  it('retains exact correction feedback across repository restart', async () => {
+    const fixture = await createFixture();
+    const runId = randomUUID();
+    const attemptId = randomUUID();
+    const repo = SqliteSceneShotAgentRepository.open(fixture.scope);
+    repo.prepareRun(preparedRun(fixture, runId, randomUUID()));
+    repo.startAttempt(attemptId, runId, 'test-runtime', new Date().toISOString());
+    const detail =
+      'Missing continuity dimension action at afterShotIndex: 2, 6. Fix every missing dimension together.';
+    repo.failRun(
+      runId,
+      attemptId,
+      'MODEL_OUTPUT_GROUNDING_INVALID',
+      new Date().toISOString(),
+      detail,
+    );
+    await repo.close();
+    const restarted = SqliteSceneShotAgentRepository.open(fixture.scope);
+    expect(restarted.getWorkspace(fixture.sceneId).activeRun).toMatchObject({
+      runId,
+      status: 'failed',
+      errorMessage: detail,
+    });
+    await restarted.close();
+  });
   it('persists interrupted runs, reviewable candidates and idempotent rejection', async () => {
     const fixture = await createFixture();
     const firstRunId = randomUUID();

@@ -67,6 +67,7 @@ interface RunRow {
   readonly contextSnapshotId: string;
   readonly createdAt: string;
   readonly errorCode: string | null;
+  readonly errorMessage: string | null;
   readonly modelId: string;
   readonly promptTemplateVersionId: string;
   readonly providerId: string;
@@ -107,7 +108,7 @@ const RUN_SELECTION = `run_id AS runId, script_scene_id AS scriptSceneId,
   agent_preset_version_id AS agentPresetVersionId,
   prompt_template_version_id AS promptTemplateVersionId,
   provider_kind AS providerId, model_id AS modelId, status,
-  attempt_count AS attemptCount, error_code AS errorCode,
+  attempt_count AS attemptCount, error_code AS errorCode, error_message AS errorMessage,
   created_at AS createdAt, completed_at AS completedAt`;
 
 const CANDIDATE_SELECTION = `candidate.candidate_id AS candidateId,
@@ -425,15 +426,21 @@ export class SqliteSceneDirectingAgentRepository {
     })();
   }
 
-  public failRun(runId: string, attemptId: string, errorCode: string, completedAt: string): void {
+  public failRun(
+    runId: string,
+    attemptId: string,
+    errorCode: string,
+    completedAt: string,
+    errorMessage?: string,
+  ): void {
     this.database.transaction(() => {
       this.database
         .prepare(
           `UPDATE production_scene_directing_agent_runs
-          SET status = 'failed', error_code = ?, completed_at = ?
+          SET status = 'failed', error_code = ?, error_message = ?, completed_at = ?
           WHERE project_id = ? AND run_id = ? AND status = 'running'`,
         )
-        .run(errorCode, completedAt, this.projectId, runId);
+        .run(errorCode, errorMessage?.slice(0, 4_000) ?? null, completedAt, this.projectId, runId);
       this.database
         .prepare(
           `UPDATE production_scene_directing_agent_attempts

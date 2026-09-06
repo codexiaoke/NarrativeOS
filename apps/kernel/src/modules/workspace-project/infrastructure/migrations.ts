@@ -1535,6 +1535,12 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     disableForeignKeys: true,
     sql: PRODUCTION_DESIGN_MIGRATION_SQL,
   },
+  {
+    id: '0073_project_production_agent_failures',
+    sql: `ALTER TABLE production_scene_directing_agent_runs ADD COLUMN error_message TEXT;
+      ALTER TABLE production_scene_shot_agent_runs ADD COLUMN error_message TEXT;
+      ALTER TABLE production_storyboard_panel_agent_runs ADD COLUMN error_message TEXT;`,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';

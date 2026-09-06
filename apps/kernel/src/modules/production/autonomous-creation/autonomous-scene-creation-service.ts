@@ -330,10 +330,18 @@ export class AutonomousSceneCreationService {
       return;
     }
     const childError = childRun?.errorCode ?? 'CHILD_RUN_UNAVAILABLE';
+    const childDetail = childRun?.errorMessage;
+    if (
+      childDetail &&
+      ['MODEL_OUTPUT_SCHEMA_INVALID', 'MODEL_OUTPUT_GROUNDING_INVALID'].includes(childError)
+    ) {
+      await this.#retryOrBlock(execution, childDetail, signal);
+      return;
+    }
     await this.#block(
       execution,
       childError,
-      `“${stageLabel(stageId)}”未产生可采纳候选，请检查模型服务或制作前置条件。`,
+      childDetail ?? `“${stageLabel(stageId)}”未产生可采纳候选，请检查模型服务或制作前置条件。`,
       signal,
     );
   }

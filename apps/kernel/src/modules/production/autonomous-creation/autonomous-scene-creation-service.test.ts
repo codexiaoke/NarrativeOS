@@ -39,6 +39,39 @@ afterEach(async () => {
 });
 
 describe('AutonomousSceneCreationService', () => {
+  it('retries an invalid child with its saved diagnostic and stops at the durable stage limit', async () => {
+    const fixture = await createFixture();
+    const directing = new FakeStageAgent(fixture.projectId);
+    const service = createService(fixture, {
+      directing,
+      shots: new FakeStageAgent(fixture.projectId),
+      panels: new FakeStageAgent(fixture.projectId),
+    });
+    const sceneId = randomUUID();
+    const started = await service.start({
+      idempotencyKey: randomUUID(),
+      instruction: '保留剧情，完成本场文字制作。',
+      projectId: fixture.projectId,
+      provider,
+      scriptSceneId: sceneId,
+      target: 'storyboard_formal',
+    });
+    const detail = '切点 2 和 6 缺少 action 与 prop，须一次补全。';
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await waitFor(() => directing.startCount === attempt);
+      if (attempt > 1) expect(directing.latestInstruction).toContain(detail);
+      directing.makeFailed(detail);
+    }
+    const stopped = await waitForRun(service, fixture.projectId, sceneId, started.runId, 'blocked');
+    expect(stopped.blocked).toMatchObject({
+      code: 'STAGE_RETRY_LIMIT',
+      message: detail,
+      stageId: 'directing',
+    });
+    expect(directing.startCount).toBe(3);
+    await service.close();
+    await fixture.projects.close();
+  });
   it('runs directing, shots and complete storyboard Panels with gated auto-adoption', async () => {
     const fixture = await createFixture();
     const directing = new FakeStageAgent(fixture.projectId);
@@ -298,7 +331,8 @@ class FakeStageAgent {
     status: 'adopted' | 'pending' | 'rejected';
   } | null = null;
   #readiness: 'actionable' | 'closed' | 'none' | 'stale' = 'none';
-  #run: { errorCode: string | null; runId: string; status: string } | null = null;
+  #run: { errorCode: string | null; errorMessage?: string; runId: string; status: string } | null =
+    null;
   #startGate: Promise<void> | null = null;
 
   public constructor(private readonly projectId: string) {}
@@ -366,6 +400,13 @@ class FakeStageAgent {
       status: 'pending',
     };
     this.#readiness = readiness;
+  }
+
+  public makeFailed(errorMessage: string) {
+    if (!this.#run) throw new Error('Run is missing.');
+    this.#run.status = 'failed';
+    this.#run.errorCode = 'MODEL_OUTPUT_GROUNDING_INVALID';
+    this.#run.errorMessage = errorMessage;
   }
 
   private workspace() {

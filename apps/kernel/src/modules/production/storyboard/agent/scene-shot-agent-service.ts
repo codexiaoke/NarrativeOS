@@ -329,7 +329,13 @@ export class SceneShotAgentService {
     } catch (error) {
       const errorCode = error instanceof SceneShotExecutionError ? error.code : 'AGENT_RUN_FAILED';
       await this.#withRepository(projectId, (repository) =>
-        repository.failRun(runId, attemptId, errorCode, new Date().toISOString()),
+        repository.failRun(
+          runId,
+          attemptId,
+          errorCode,
+          new Date().toISOString(),
+          error instanceof SceneShotExecutionError ? error.validationDetail : undefined,
+        ),
       ).catch(() => undefined);
       this.options.logger.error('production.scene-shot-agent-run-failed', {
         errorCode,

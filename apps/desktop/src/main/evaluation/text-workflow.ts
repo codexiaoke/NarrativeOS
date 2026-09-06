@@ -201,7 +201,9 @@ export async function evaluateTextWorkflow(options: {
       };
       turns.push(turn);
       await checkpoint();
-      const deadline = Date.now() + 16 * 60_000;
+      // Durable text production includes bounded child repairs. Keep the visible
+      // acceptance deadline above two host waits; the overall run budget still applies.
+      const deadline = Date.now() + (phase.id.startsWith('production-') ? 35 : 16) * 60_000;
       while (
         !options.events.some(
           (event) =>
