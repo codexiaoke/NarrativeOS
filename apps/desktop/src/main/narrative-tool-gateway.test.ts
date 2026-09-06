@@ -765,10 +765,17 @@ describe('NarrativeToolGateway', () => {
       const propRevised = await call('production_design.save_prop', {
         ...propInput,
         changeKey: 'film-condition',
-        expectedVersionNumber: 1,
+        expectedVersionNumber: '1',
         defaultCondition: '边缘有轻微折痕',
       });
       expect(propRevised.document.current.versionNumber).toBe(2);
+      for (const invalidVersion of ['01', '1.0', '1e0', 'version 1', 'null']) {
+        const invalid = await client.callTool({
+          name: 'production_design.save_prop',
+          arguments: { ...propInput, expectedVersionNumber: invalidVersion },
+        });
+        expect(invalid.isError).toBe(true);
+      }
       const staleProp = await client.callTool({
         name: 'production_design.save_prop',
         arguments: {

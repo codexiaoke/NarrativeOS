@@ -25,9 +25,13 @@ const metadata = {
     .regex(/^[a-z][a-z0-9._-]*$/u)
     .describe('本次修改的幂等标识；同一操作重试保持相同值，新修改使用新值。'),
   expectedVersionNumber: z
-    .number()
-    .int()
-    .min(1)
+    .union([
+      z.number().int().min(1),
+      z
+        .string()
+        .regex(/^[1-9]\d{0,8}$/u)
+        .describe('仅兼容模型把正整数版本号编码为数字字符串；不要使用小数、前导零或表达式。'),
+    ])
     .nullable()
     .describe(
       '最近一次 get_context 或保存结果 document.current.versionNumber；每次保存后版本会增加，下一次保存使用新版本。只有尚无文档时填 null。冲突时先重新读取上下文再修正参数重试。',
@@ -104,7 +108,14 @@ export class ProjectProductionDesignToolService {
     };
   }
 
-  private async metadata(changeKey: string, expected: number | null, instruction: string) {
+  private async metadata(
+    changeKey: string,
+    expectedInput: number | string | null,
+    instruction: string,
+  ) {
+    // A provider may encode a nullable integer as a numeric string. Decode only
+    // the explicitly allowed canonical representation; never infer a version.
+    const expected = typeof expectedInput === 'string' ? Number(expectedInput) : expectedInput;
     const context = await this.getContext();
     const previous =
       expected === null
