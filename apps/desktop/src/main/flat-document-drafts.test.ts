@@ -51,6 +51,56 @@ function screenplay() {
 }
 
 describe('flat document drafts', () => {
+  it('reports repeated whole-scene text as unchanged and still permits a real revision', () => {
+    const { store, draft } = screenplay();
+    const tool = FLAT_DOCUMENT_TOOLS.find((item) => item.name === 'screenplay.write_scene')!;
+    const input = tool.schema.parse({
+      draftId: draft.id,
+      sceneKey: 'pier',
+      heading: '外景 渡口 黄昏',
+      interiorExterior: 'exterior',
+      location: '渡口',
+      timeOfDay: '黄昏',
+      summary: '他放下船票。',
+      entryText: '他拿着船票。',
+      exitText: '船票留在栏杆上。',
+      storylineEventKeys: ['departure'],
+      body: '他把船票放在栏杆上。\n\n他收回了手。',
+    });
+    expect(editDocumentDraft(store, tool, input).changed).toBe(true);
+    const before = structuredClone(draft.content);
+    const revision = draft.revision;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      expect(editDocumentDraft(store, tool, input)).toMatchObject({
+        changed: false,
+        draftRevision: revision,
+        formalSaved: false,
+        nextRequiredAction: expect.stringContaining('重复提交相同文字'),
+      });
+    }
+    expect(draft.content).toEqual(before);
+    expect(editDocumentDraft(store, tool, { ...input, body: '他把船票撕成两半。' })).toMatchObject({
+      changed: true,
+      draftRevision: revision + 1,
+    });
+  });
+
+  it('keeps the revision stable for identical patches and moves to the existing position', () => {
+    const { draft, edit } = screenplay();
+    const revision = draft.revision;
+    expect(
+      edit('set_dialogue', { sceneKey: 'pier', position: 2, text: '我还没走。' }),
+    ).toMatchObject({ changed: false, draftRevision: revision });
+    expect(edit('move_element', { sceneKey: 'pier', position: 2, toPosition: 2 })).toMatchObject({
+      changed: false,
+      draftRevision: revision,
+    });
+    expect(edit('move_element', { sceneKey: 'pier', position: 2, toPosition: 1 })).toMatchObject({
+      changed: true,
+      draftRevision: revision + 1,
+    });
+  });
+
   it.each([61, MAX_SCREENPLAY_SCENE_ELEMENTS])(
     'keeps %i scene elements valid across whole-scene editing and both save contracts',
     (count) => {

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import {
   storyDocumentContentSchema,
@@ -707,9 +708,17 @@ export function editDocumentDraft(store: DocumentDraftStore, tool: DraftTool, in
   const draft = store.get(input.draftId, tool.domain, true);
   const next = structuredClone(draft.content);
   tool.edit!(next, input, draft);
+  if (isDeepStrictEqual(next, draft.content))
+    return {
+      ...draftReceipt(draft),
+      changed: false,
+      message: '本次编辑与草稿现有内容相同，正文和修订号均未改变。',
+      nextRequiredAction:
+        '先核对本次需要解决的问题，再提交实际不同的内容。重复提交相同文字不会完成扩写或修复，也无需为此重新保存或评审。',
+    };
   draft.content = next;
   draft.revision++;
-  return draftReceipt(draft);
+  return { ...draftReceipt(draft), changed: true };
 }
 export function draftReceipt(draft: DocumentDraft) {
   const duration =
