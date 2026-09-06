@@ -20,9 +20,9 @@ async function readFactFinding(
     .object({
       evidenceLineNumbers: z
         .array(z.number().int().min(1).max(lines.length))
-        .max(6)
+        .max(lines.length)
         .describe(
-          '从正文左侧的 [行号] 选择与该规则相关的证据，优先选违反规则的正文行。程序按行号取回原文，不要自己拼接或重写引文；没有对应证据填 []。',
+          '从正文左侧的 [行号] 选择直接支持判断所需的最少证据，不重复，优先选违反规则的正文行。规则包含多个条件时可覆盖各条件，不要求凑固定数量。程序按行号取回原文，不要自己拼接或重写引文；没有对应证据填 []。',
         ),
       explanation: z
         .string()
@@ -57,9 +57,11 @@ async function readFactFinding(
   );
   if (result.status === 'contradicted' && !result.evidenceLineNumbers.length)
     throw new Error('A confirmed canon conflict requires a saved screenplay evidence line.');
+  const evidenceLineNumbers = [...new Set(result.evidenceLineNumbers)];
   return {
     ...result,
-    evidenceQuotes: result.evidenceLineNumbers.map((number) => lines[number - 1]!),
+    evidenceLineNumbers,
+    evidenceQuotes: evidenceLineNumbers.map((number) => lines[number - 1]!),
   };
 }
 

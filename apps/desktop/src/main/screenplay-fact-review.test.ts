@@ -10,6 +10,41 @@ const settings = {
   selection: { providerId: 'xiaomi', modelId: 'mimo-v2.5-pro', reasoningEffort: 'high' },
 } as TextModelSettings;
 
+it.each([
+  [9, 13, 14, 15, 60, 105, 131, 132, 135],
+  [84, 91, 94, 95, 97, 98, 131],
+])(
+  'accepts the evidence positions rejected in the bounded Qwen replay: %j',
+  async (...positions) => {
+    const lines = Array.from({ length: 199 }, (_, index) => `第${index + 1}行正文。`);
+    const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
+      const request = agentRuntimeExecuteRequestSchema.parse(input);
+      return {
+        ok: true as const,
+        operation: 'agent-runtime.execute' as const,
+        requestId: request.requestId,
+        result: {
+          output: {
+            evidenceLineNumbers: [...positions, positions[0]],
+            explanation: '逐项核对同场和跨场的相关行为。',
+            status: 'consistent',
+          },
+          stopReason: 'completed' as const,
+        },
+      };
+    });
+    const result = await reviewScreenplayConstraint(
+      { handleAgentRuntimeRequest },
+      settings,
+      '核对人物行动。',
+      lines.join('\n'),
+    );
+    expect(result.evidenceLineNumbers).toEqual(positions);
+    expect(result.evidenceQuotes).toEqual(positions.map((line) => lines[line - 1]));
+    expect(handleAgentRuntimeRequest).toHaveBeenCalledOnce();
+  },
+);
+
 it('resolves the exact saved evidence and rejects invented line numbers or evidence-free contradictions', async () => {
   let output = { evidenceLineNumbers: [2], explanation: '额外乘客登船。', status: 'contradicted' };
   const handleAgentRuntimeRequest = vi.fn(async (value: unknown) => {
