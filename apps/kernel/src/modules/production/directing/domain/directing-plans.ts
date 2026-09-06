@@ -11,6 +11,7 @@ import {
   stagingPlanVersionSchema,
   type CoveragePlanDraft,
   type CoveragePlanVersion,
+  type ProductionCreativeSource,
   type DirectingProfileDraft,
   type DirectingProfileVersion,
   type ProductionCreateCoveragePlanRequest,
@@ -104,10 +105,17 @@ export function buildDirectingProfileVersion(input: {
     contentHash: hash(content),
     dependencies: [
       dependency('cinematic_vocabulary_release', input.upstream.cinematicVocabularyReleaseId),
-      dependency('delivery_brief_release', input.upstream.deliveryBriefReleaseId),
-      dependency('script_release', input.upstream.scriptReleaseId),
-      dependency('visual_bible_release', input.upstream.visualBibleReleaseId),
-      dependency('directing_knowledge_binding', input.upstream.directingKnowledgeBindingVersionId),
+      ...(input.upstream.creativeSource === undefined
+        ? [
+            dependency('delivery_brief_release', input.upstream.deliveryBriefReleaseId),
+            dependency('script_release', input.upstream.scriptReleaseId),
+            dependency('visual_bible_release', input.upstream.visualBibleReleaseId),
+            dependency(
+              'directing_knowledge_binding',
+              input.upstream.directingKnowledgeBindingVersionId,
+            ),
+          ]
+        : [dependency('creative_source', input.upstream.creativeSource.fingerprint)]),
       dependency('directing_rule_pack_release', input.upstream.directingRulePackReleaseId),
     ],
     directingProfileId: draft.directingProfileId,
@@ -123,7 +131,8 @@ export function buildSceneDramaticAnalysisVersion(input: {
   readonly ids: DirectingPlanBuildIds;
   readonly projectId: string;
   readonly reason: string;
-  readonly scriptReleaseId: string;
+  readonly scriptReleaseId: string | null;
+  readonly creativeSource?: ProductionCreativeSource | undefined;
 }): SceneDramaticAnalysisVersion {
   const draft = sceneDramaticAnalysisDraftSchema.parse(normalizeStrings(input.draft));
   assertExpected(
@@ -156,6 +165,7 @@ export function buildSceneDramaticAnalysisVersion(input: {
     requiredDialogueLineIds: [...draft.requiredDialogueLineIds].sort(),
     sceneRef: draft.sceneRef,
     scriptReleaseId: input.scriptReleaseId,
+    ...(input.creativeSource === undefined ? {} : { creativeSource: input.creativeSource }),
     valueShift: draft.valueShift,
   };
   const changedFields = changes(analysisComparable(input.current), content);
@@ -175,7 +185,10 @@ export function buildSceneDramaticAnalysisVersion(input: {
     ...common,
     contentHash: hash(content),
     dependencies: [
-      dependency('script_release', input.scriptReleaseId),
+      dependency(
+        input.creativeSource === undefined ? 'script_release' : 'creative_source',
+        input.creativeSource?.fingerprint ?? input.scriptReleaseId,
+      ),
       dependency('directing_profile_version', draft.directingProfileVersionId),
     ],
     sceneDramaticAnalysisId: draft.sceneDramaticAnalysisId,
@@ -192,8 +205,9 @@ export function buildStagingPlanVersion(input: {
   readonly projectId: string;
   readonly reason: string;
   readonly scriptSceneId: string;
-  readonly scriptReleaseId: string;
-  readonly visualBibleReleaseId: string;
+  readonly scriptReleaseId: string | null;
+  readonly creativeSource?: ProductionCreativeSource | undefined;
+  readonly visualBibleReleaseId: string | null;
 }): StagingPlanVersion {
   const draft = stagingPlanDraftSchema.parse(normalizeStrings(input.draft));
   assertExpected(input.current?.stagingPlanVersionId ?? null, draft.expectedCurrentVersionId);
@@ -212,6 +226,7 @@ export function buildStagingPlanVersion(input: {
     ),
     spatialAxis: draft.spatialAxis,
     visualBibleReleaseId: input.visualBibleReleaseId,
+    ...(input.creativeSource === undefined ? {} : { creativeSource: input.creativeSource }),
   };
   const changedFields = changes(stagingComparable(input.current), content);
   assertChanged(input.current, changedFields);
@@ -230,8 +245,13 @@ export function buildStagingPlanVersion(input: {
     ...common,
     contentHash: hash(content),
     dependencies: [
-      dependency('script_release', input.scriptReleaseId),
-      dependency('visual_bible_release', input.visualBibleReleaseId),
+      dependency(
+        input.creativeSource === undefined ? 'script_release' : 'creative_source',
+        input.creativeSource?.fingerprint ?? input.scriptReleaseId,
+      ),
+      ...(input.creativeSource === undefined
+        ? [dependency('visual_bible_release', input.visualBibleReleaseId)]
+        : []),
       dependency('scene_dramatic_analysis_version', draft.sceneDramaticAnalysisVersionId),
     ],
     stagingPlanId: draft.stagingPlanId,
@@ -249,7 +269,8 @@ export function buildCoveragePlanVersion(input: {
   readonly projectId: string;
   readonly reason: string;
   readonly scriptSceneId: string;
-  readonly scriptReleaseId: string;
+  readonly scriptReleaseId: string | null;
+  readonly creativeSource?: ProductionCreativeSource | undefined;
 }): CoveragePlanVersion {
   const draft = coveragePlanDraftSchema.parse(normalizeStrings(input.draft));
   assertExpected(input.current?.coveragePlanVersionId ?? null, draft.expectedCurrentVersionId);
@@ -284,7 +305,10 @@ export function buildCoveragePlanVersion(input: {
     coveragePlanId: draft.coveragePlanId,
     coveragePlanVersionId: input.ids.versionId,
     dependencies: [
-      dependency('script_release', input.scriptReleaseId),
+      dependency(
+        input.creativeSource === undefined ? 'script_release' : 'creative_source',
+        input.creativeSource?.fingerprint ?? input.scriptReleaseId,
+      ),
       dependency('scene_dramatic_analysis_version', draft.sceneDramaticAnalysisVersionId),
       dependency('staging_plan_version', draft.stagingPlanVersionId),
     ],
@@ -362,8 +386,10 @@ function impact(
 
 function dependency(
   dependencyKind: DirectingProfileVersion['dependencies'][number]['dependencyKind'],
-  dependencyId: string,
+  dependencyId: string | null,
 ) {
+  if (dependencyId === null)
+    throw new ProductionDirectingError('DEPENDENCY_ERROR', '导演计划缺少真实来源。');
   return { dependencyId, dependencyKind };
 }
 
@@ -419,6 +445,7 @@ function analysisComparable(
     requiredDialogueLineIds: value.requiredDialogueLineIds,
     sceneRef: value.sceneRef,
     scriptReleaseId: value.scriptReleaseId,
+    ...(value.creativeSource === undefined ? {} : { creativeSource: value.creativeSource }),
     valueShift: value.valueShift,
   };
 }
@@ -433,6 +460,7 @@ function stagingComparable(value: StagingPlanVersion | null): Record<string, unk
     spatialAnchors: value.spatialAnchors,
     spatialAxis: value.spatialAxis,
     visualBibleReleaseId: value.visualBibleReleaseId,
+    ...(value.creativeSource === undefined ? {} : { creativeSource: value.creativeSource }),
   };
 }
 

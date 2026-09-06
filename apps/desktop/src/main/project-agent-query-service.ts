@@ -10,6 +10,7 @@ import {
   createNarrativeGetStructuredScriptRequest,
   createNarrativeGetWorldStateRequest,
   createProductionGetShotWorkspaceRequest,
+  createProductionGetDirectingWorkspaceRequest,
   createProductionGetStoryboardReleaseWorkspaceRequest,
   createProductionGetStoryboardWorkspaceRequest,
   createProjectOpenRequest,
@@ -20,6 +21,7 @@ import {
   narrativeGetStructuredScriptResponseSchema,
   narrativeGetWorldStateResponseSchema,
   productionGetShotWorkspaceResponseSchema,
+  productionGetDirectingWorkspaceResponseSchema,
   productionGetStoryboardReleaseWorkspaceResponseSchema,
   productionGetStoryboardWorkspaceResponseSchema,
   projectOpenResponseSchema,
@@ -643,7 +645,7 @@ export class ProjectAgentQueryService {
   }
 
   public async getStoryboardStatus() {
-    const context = await this.#loadProjectContext();
+    const project = await this.#loadProject();
     const [shots, panels, release] = await Promise.all([
       this.#loadShotWorkspace(null),
       this.#loadStoryboardWorkspace(null),
@@ -671,7 +673,7 @@ export class ProjectAgentQueryService {
         shots.freshness.issues.length + panels.issues.length + release.issues.length >
         MAX_STORYBOARD_ISSUES,
       nextStep: storyboardNextStep(shots, panels, release),
-      projectName: context.project.name,
+      projectName: project.name,
       stages: {
         continuity: storyboardReleaseStateLabel(release.state),
         panels: storyboardWorkspaceStateLabel(panels.state),
@@ -682,7 +684,7 @@ export class ProjectAgentQueryService {
   }
 
   public async getStoryboardScene(arguments_: StoryboardSceneArguments) {
-    const context = await this.#loadProjectContext();
+    const project = await this.#loadProject();
     const scene = await this.#resolveScriptScene(arguments_);
     const [shots, panels, release] = await Promise.all([
       this.#loadShotWorkspace(scene.scriptSceneId),
@@ -703,7 +705,7 @@ export class ProjectAgentQueryService {
         ...release.issues,
       ]),
       panels: compactPanels(panels),
-      projectName: context.project.name,
+      projectName: project.name,
       scene: {
         heading: scene.heading,
         summary: clipText(scene.summary, 800),
@@ -714,6 +716,17 @@ export class ProjectAgentQueryService {
   }
 
   async #loadProjectContext(): Promise<ProjectContext> {
+    const project = await this.#loadProject();
+    const overviewResponse = narrativeGetOverviewResponseSchema.parse(
+      await this.#kernel.request(
+        createNarrativeGetOverviewRequest(randomUUID(), project.projectId),
+      ),
+    );
+    if (!overviewResponse.ok) throw kernelFailure(overviewResponse.error);
+    return { overview: overviewResponse.result, project };
+  }
+
+  async #loadProject(): Promise<ProjectDetails> {
     if (this.#projectId === null) {
       throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
     }
@@ -727,13 +740,7 @@ export class ProjectAgentQueryService {
         '当前项目是仅本地模式，不能把项目内容发送给云端模型。',
       );
     }
-    const overviewResponse = narrativeGetOverviewResponseSchema.parse(
-      await this.#kernel.request(
-        createNarrativeGetOverviewRequest(randomUUID(), projectResponse.result.projectId),
-      ),
-    );
-    if (!overviewResponse.ok) throw kernelFailure(overviewResponse.error);
-    return { overview: overviewResponse.result, project: projectResponse.result };
+    return projectResponse.result;
   }
 
   async #loadWorldState(
@@ -854,6 +861,44 @@ export class ProjectAgentQueryService {
   }
 
   async #resolveScriptScene(arguments_: StoryboardSceneArguments) {
+    if (this.#projectId === null)
+      throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先选择一个项目。');
+    const directing = productionGetDirectingWorkspaceResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionGetDirectingWorkspaceRequest(randomUUID(), {
+          projectId: this.#projectId,
+          scriptSceneId: null,
+        }),
+      ),
+    );
+    if (!directing.ok) throw kernelFailure(directing.error);
+    if (directing.result.upstream?.creativeSource !== undefined) {
+      const scene = directing.result.scenes
+        .map((item) => item.scene)
+        .filter(
+          (item) =>
+            arguments_.episodeNumber === undefined ||
+            item.episodeNumber === arguments_.episodeNumber,
+        )
+        .sort((left, right) => left.order - right.order)[arguments_.sceneNumber - 1];
+      if (
+        scene?.episodeNumber === undefined ||
+        scene.sceneNumber === undefined ||
+        scene.episodeTitle === undefined
+      )
+        throw new ProjectAgentToolError(
+          'SCRIPT_SCENE_NOT_FOUND',
+          '当前正式剧本没有所指定的集、场。',
+        );
+      return {
+        episodeNumber: scene.episodeNumber,
+        episodeTitle: scene.episodeTitle,
+        heading: scene.heading,
+        sceneNumber: scene.sceneNumber,
+        scriptSceneId: scene.scriptSceneId,
+        summary: scene.summary ?? '',
+      };
+    }
     const [plot, scripts] = await Promise.all([
       this.#loadPlotPlan(),
       this.#loadStructuredScripts(),

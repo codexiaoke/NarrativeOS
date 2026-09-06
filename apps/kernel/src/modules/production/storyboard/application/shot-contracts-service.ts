@@ -1,6 +1,11 @@
+import { sameProductionUpstream } from '@narrativeos/contracts';
+import type {
+  CreativeProductionReader,
+  ProductionDelivery,
+  ProductionVisuals,
+} from '../../source/production-context';
 import type {
   DirectingKnowledgeCatalog,
-  DeliveryBriefRelease,
   DirectingSceneWorkspace,
   DirectingWorkspace,
   ProductionCreateShotPlanRequest,
@@ -17,7 +22,6 @@ import type {
   ShotStructureMutationResult,
   ShotUpstreamSnapshot,
   ShotWorkspace,
-  VisualBibleVersion,
 } from '@narrativeos/contracts';
 import { shotStructureMutationResultSchema, shotWorkspaceSchema } from '@narrativeos/contracts';
 import type { Logger } from '@narrativeos/diagnostics';
@@ -51,18 +55,18 @@ import type { DirectingPlansReader } from './ports';
 
 export interface SceneShotAgentContextSource {
   readonly currentShotWorkspace: ShotWorkspace;
-  readonly delivery: DeliveryBriefRelease;
+  readonly delivery: ProductionDelivery;
   readonly directing: Awaited<ReturnType<DirectingPlansReader['getSceneDirectingAgentContext']>>;
   readonly directingKnowledge: DirectingKnowledgeCatalog;
   readonly upstream: ShotUpstreamSnapshot;
 }
 
 interface ResolvedShotUpstream {
-  readonly delivery: DeliveryBriefRelease;
+  readonly delivery: ProductionDelivery;
   readonly directing: DirectingWorkspace;
   readonly scene: DirectingSceneWorkspace;
   readonly snapshot: ShotUpstreamSnapshot;
-  readonly visualBible: VisualBibleVersion;
+  readonly visualBible: ProductionVisuals;
 }
 
 export class ShotContractsService {
@@ -77,6 +81,7 @@ export class ShotContractsService {
 
   public constructor(
     private readonly options: {
+      readonly creativeSource?: CreativeProductionReader | undefined;
       readonly clock: Clock;
       readonly deliveryBriefs: DeliveryBriefReader;
       readonly directingKnowledge: DirectingKnowledgeCatalogReader;
@@ -431,7 +436,14 @@ export class ShotContractsService {
       );
       const stale =
         resolved !== null &&
-        currentPlans.some((plan) => !sameUpstream(plan.upstream, resolved.snapshot));
+        currentPlans.some(
+          (plan) =>
+            !sameProductionUpstream(
+              plan.upstream,
+              resolved.snapshot,
+              plan.scriptSceneRef.scriptSceneId,
+            ),
+        );
       const readiness = resolved === null ? 'blocked' : stale ? 'stale' : 'ready';
       const freshness = freshnessReport(
         assessedAt,
@@ -476,7 +488,7 @@ export class ShotContractsService {
     if (
       directing.scene.scene.scriptSceneId !== resolved.scene.scene.scriptSceneId ||
       directing.scene.scene.version !== resolved.scene.scene.version ||
-      !sameDirectingUpstream(directing.upstream, resolved.snapshot)
+      !sameProductionUpstream(directing.upstream, resolved.snapshot)
     ) {
       throw new ProductionShotError(
         'CONFLICT',
@@ -535,7 +547,11 @@ export class ShotContractsService {
         input.candidate.status !== 'pending' ||
         input.candidate.sceneRef.scriptSceneId !== upstream.scene.scene.scriptSceneId ||
         input.candidate.sceneRef.version !== upstream.scene.scene.version ||
-        !sameUpstream(input.candidate.upstream, upstream.snapshot)
+        !sameProductionUpstream(
+          input.candidate.upstream,
+          upstream.snapshot,
+          input.candidate.sceneRef.scriptSceneId,
+        )
       ) {
         conflict('Scene Shot candidate is stale or no longer pending review.');
       }
@@ -656,6 +672,31 @@ export class ShotContractsService {
         'Current fresh Profile, Analysis, Staging and Coverage plans are required.',
       );
     }
+    if (directing.upstream.creativeSource !== undefined) {
+      const creative = await this.options.creativeSource?.read(projectId);
+      if (
+        creative == null ||
+        creative.source.fingerprint !== directing.upstream.creativeSource.fingerprint
+      ) {
+        throw new ProductionShotError(
+          'CONFLICT',
+          '准备镜头时正式剧本或视觉来源已变化，请重新读取当前场。',
+        );
+      }
+      return {
+        delivery: creative.delivery,
+        visualBible: creative.visuals,
+        directing,
+        scene,
+        snapshot: {
+          ...directing.upstream,
+          coveragePlanVersionId: scene.coveragePlan.coveragePlanVersionId,
+          directingProfileVersionId: directing.currentProfile.directingProfileVersionId,
+          sceneDramaticAnalysisVersionId: scene.dramaticAnalysis.sceneDramaticAnalysisVersionId,
+          stagingPlanVersionId: scene.stagingPlan.stagingPlanVersionId,
+        },
+      };
+    }
     const [deliveries, visualWorkspace] = await Promise.all([
       this.options.deliveryBriefs.get({
         deliveryBriefReleaseId: directing.upstream.deliveryBriefReleaseId,
@@ -706,7 +747,9 @@ export class ShotContractsService {
   }
 
   #validatePlan(draft: ShotPlanDraft, upstream: ResolvedShotUpstream): void {
-    if (!sameUpstream(draft.upstream, upstream.snapshot)) {
+    if (
+      !sameProductionUpstream(draft.upstream, upstream.snapshot, draft.scriptSceneRef.scriptSceneId)
+    ) {
       conflict('Shot Plan must lock the current exact directing upstream.');
     }
     if (
@@ -916,7 +959,7 @@ export class ShotContractsService {
         plan.scriptSceneRef.scriptSceneId !== draft.scriptSceneRef.scriptSceneId ||
         plan.reviewState !== 'approved' ||
         plan.validationReport.readiness !== 'ready' ||
-        !sameUpstream(plan.upstream, upstream.snapshot)
+        !sameProductionUpstream(plan.upstream, upstream.snapshot, plan.scriptSceneRef.scriptSceneId)
       ) {
         throw new ProductionShotError(
           'VALIDATION_ERROR',
@@ -1053,21 +1096,6 @@ function existingItemDraft(
     transitionIn: item.transitionIn,
     transitionOut: item.transitionOut,
   };
-}
-
-function sameUpstream(left: ShotUpstreamSnapshot, right: ShotUpstreamSnapshot): boolean {
-  return Object.entries(left).every(
-    ([key, value]) => right[key as keyof ShotUpstreamSnapshot] === value,
-  );
-}
-
-function sameDirectingUpstream(
-  left: SceneShotAgentContextSource['directing']['upstream'],
-  right: ShotUpstreamSnapshot,
-): boolean {
-  return Object.entries(left).every(
-    ([key, value]) => right[key as keyof ShotUpstreamSnapshot] === value,
-  );
 }
 
 function assertSubset(

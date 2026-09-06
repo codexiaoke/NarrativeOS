@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 
 import {
   createProductionStartAutonomousSceneCreationRequest,
+  createProductionGetDirectingWorkspaceRequest,
+  productionGetDirectingWorkspaceResponseSchema,
   createNarrativeGetScreenplayAgentWorkspaceRequest,
   createNarrativeGetStructuredScriptRequest,
   createProductionAdoptSceneDirectingAgentCandidateRequest,
@@ -459,6 +461,43 @@ export class ProjectDirectingToolService {
   }
 
   async #resolveScene(locator: OrdinarySceneLocator): Promise<ResolvedScene> {
+    const production = productionGetDirectingWorkspaceResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionGetDirectingWorkspaceRequest(randomUUID(), {
+          projectId: this.#requireProjectId(),
+          scriptSceneId: null,
+        }),
+      ),
+    );
+    if (!production.ok) throw kernelFailure(production.error);
+    if (production.result.upstream?.creativeSource !== undefined) {
+      const candidates = production.result.scenes
+        .map((item) => item.scene)
+        .filter(
+          (scene) =>
+            locator.episodeNumber === undefined || scene.episodeNumber === locator.episodeNumber,
+        )
+        .sort((left, right) => left.order - right.order);
+      const scene = candidates[locator.sceneNumber - 1];
+      if (
+        scene === undefined ||
+        scene.episodeNumber === undefined ||
+        scene.sceneNumber === undefined ||
+        scene.episodeTitle === undefined
+      ) {
+        throw new ProjectAgentToolError(
+          'SCRIPT_SCENE_NOT_FOUND',
+          `当前正式剧本没有所指定的第 ${locator.sceneNumber} 场，请读取正式剧本中的集号与场次。`,
+        );
+      }
+      return {
+        episodeNumber: scene.episodeNumber,
+        episodeTitle: scene.episodeTitle,
+        heading: scene.heading,
+        sceneNumber: scene.sceneNumber,
+        scriptSceneId: scene.scriptSceneId,
+      };
+    }
     const [screenplay, scripts] = await Promise.all([
       this.#loadScreenplayWorkspace(),
       this.#loadScripts(),

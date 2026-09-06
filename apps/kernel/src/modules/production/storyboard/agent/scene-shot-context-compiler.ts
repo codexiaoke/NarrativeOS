@@ -209,6 +209,9 @@ export function compileSceneShotContext(input: {
       actionBlocks: actions.map((action, position) => ({
         beatIndex: requireIndex(beatIndex, action.scriptBeatId, '动作所属节拍'),
         index: position,
+        order: action.order,
+        elementKind: action.elementKind ?? 'action',
+        audibility: action.audibility ?? null,
         text: limit(action.text, 3_000),
       })),
       beats: beats.map((beat, position) => ({
@@ -235,8 +238,13 @@ export function compileSceneShotContext(input: {
         emotionalIntent: line.emotionalIntent,
         index: position,
         speakerSubjectIndex: requireIndex(subjectIndex, line.speakerCharacterId, '对白人物'),
+        order: line.order,
         text: limit(line.text, 2_000),
       })),
+      objective: scriptScene.objective ?? null,
+      obstacle: scriptScene.obstacle ?? null,
+      turn: scriptScene.turn ?? null,
+      outcome: scriptScene.outcome ?? null,
       entryText: limit(scriptScene.entryText, 1_500),
       exitText: limit(scriptScene.exitText, 1_500),
       heading: scriptScene.heading,
@@ -317,6 +325,7 @@ export function compileSceneShotContext(input: {
       scheme: concept.schemeId,
     })),
     visualStyle: {
+      projectProfile: visualBible.projectProfile ?? null,
       compositionPrinciples: visualBible.styleBible.compositionPrinciples,
       lightingPrinciples: visualBible.styleBible.lightingPrinciples,
       negativeConstraints: visualBible.styleBible.negativeConstraints,

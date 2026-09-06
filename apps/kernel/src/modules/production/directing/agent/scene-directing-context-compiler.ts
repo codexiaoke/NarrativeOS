@@ -49,7 +49,6 @@ export function compileSceneDirectingContext(input: {
   const requiredEntityIds = new Set([
     ...scene.scene.storyEntityIds,
     ...dialogues.map((line) => line.speakerCharacterId),
-    ...visualBible.looks.map((look) => look.storyEntityId),
   ]);
   const entities = [...world.entities]
     .sort((left, right) => {
@@ -185,6 +184,9 @@ export function compileSceneDirectingContext(input: {
       actionBlocks: actions.map((action, position) => ({
         beatIndex: requireIndex(beatIndex, action.scriptBeatId, '动作所属节拍'),
         index: position,
+        order: action.order,
+        elementKind: action.elementKind ?? 'action',
+        audibility: action.audibility ?? null,
         text: limit(action.text, 4_000),
       })),
       beats: beats.map((beat, position) => ({
@@ -201,8 +203,13 @@ export function compileSceneDirectingContext(input: {
           requireArrayIndex(propositionIds, propositionId, '对白命题'),
         ),
         speakerEntityIndex: requireIndex(storyEntityIndex, line.speakerCharacterId, '对白人物'),
+        order: line.order,
         text: limit(line.text, 2_000),
       })),
+      objective: scriptScene.objective ?? null,
+      obstacle: scriptScene.obstacle ?? null,
+      turn: scriptScene.turn ?? null,
+      outcome: scriptScene.outcome ?? null,
       entryText: limit(scriptScene.entryText, 2_000),
       exitText: limit(scriptScene.exitText, 2_000),
       heading: scriptScene.heading,
@@ -224,6 +231,7 @@ export function compileSceneDirectingContext(input: {
       scheme: concept.schemeId,
     })),
     visualStyle: {
+      projectProfile: visualBible.projectProfile ?? null,
       compositionPrinciples: visualBible.styleBible.compositionPrinciples,
       lightingPrinciples: visualBible.styleBible.lightingPrinciples,
       negativeConstraints: visualBible.styleBible.negativeConstraints,

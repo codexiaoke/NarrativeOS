@@ -86,6 +86,7 @@ export * from './autonomous-story-creation';
 export * from './creative-classification';
 export * from './creative-decision';
 export * from './creative-documents';
+export * from './production-source';
 export * from './creative-brief-agent';
 export * from './directing-knowledge';
 export * from './directing-plans';

@@ -1,3 +1,4 @@
+import { sameProductionUpstream } from '@narrativeos/contracts';
 import { createHash } from 'node:crypto';
 
 import type { StoryboardPanelAgentUpstream } from '@narrativeos/contracts';
@@ -41,7 +42,14 @@ export function compileStoryboardPanelContext(input: {
   const shotUpstream = plans[0]?.upstream;
   if (
     shotUpstream === undefined ||
-    plans.some((plan) => JSON.stringify(plan.upstream) !== JSON.stringify(shotUpstream))
+    plans.some(
+      (plan) =>
+        !sameProductionUpstream(
+          plan.upstream,
+          shotUpstream,
+          input.source.sequence.scriptSceneRef.scriptSceneId,
+        ),
+    )
   ) {
     throw new ProductionStoryboardError(
       'DEPENDENCY_ERROR',

@@ -1783,7 +1783,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'production.prepare_directing_prerequisites',
       {
         description:
-          '仅当用户明确确认进入导演制作阶段并同意发布制作资料时调用。它会把所有已采用分集原样组装成全季制作总剧本，并准备或复用交付简报、剧本发布、视觉分类、基于正式人物/场景的视觉圣经及导演知识绑定；这是会创建用户批准发布物的写操作，不能用于只读询问。confirmed 必须为 true。',
+          '用户已要求进入导演制作阶段时调用，读取并检查正式剧本、人物和制作来源，返回可设计的集数、场数与来源版本。复用当前正式内容，不重新创作剧本；旧版项目会准备所需制作发布资料。不生成图片或视频。confirmed 必须为 true；已有用户授权不需反复确认。',
         inputSchema: productionPrepareDirectingArgumentsSchema.shape,
       },
       async () => runTool(() => productionPreparation.prepare()),

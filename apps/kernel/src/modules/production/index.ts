@@ -1,3 +1,4 @@
+import type { CreativeProductionReader } from './source/production-context';
 import { randomUUID } from 'node:crypto';
 
 import type { DeliveryClassificationVersion } from '@narrativeos/contracts';
@@ -80,6 +81,7 @@ export function createScenePanelImageGenerationService(options: {
 export type { ScenePanelImageGenerationService } from './media-generation/application/scene-panel-image-generation-service';
 
 export function createDirectingPlansService(options: {
+  readonly creativeSource?: CreativeProductionReader | undefined;
   readonly deliveryBriefs: DeliveryBriefService;
   readonly directingBindings: DirectingKnowledgeBindingService;
   readonly directingKnowledge: DirectingKnowledgeLibraryService;
@@ -91,6 +93,7 @@ export function createDirectingPlansService(options: {
   readonly worldState: TemporalNarrativeGraphService;
 }): DirectingPlansService {
   return new DirectingPlansService({
+    creativeSource: options.creativeSource,
     clock: { now: () => new Date().toISOString() },
     deliveryBriefs: options.deliveryBriefs,
     directingBindings: options.directingBindings,
@@ -126,6 +129,7 @@ export function createSceneDirectingAgentService(options: {
 export type { SceneDirectingAgentService } from './directing/agent/scene-directing-agent-service';
 
 export function createShotContractsService(options: {
+  readonly creativeSource?: CreativeProductionReader | undefined;
   readonly deliveryBriefs: DeliveryBriefService;
   readonly directingKnowledge: DirectingKnowledgeLibraryService;
   readonly directingPlans: DirectingPlansService;
@@ -134,6 +138,7 @@ export function createShotContractsService(options: {
   readonly visualBibles: VisualBibleService;
 }): ShotContractsService {
   return new ShotContractsService({
+    creativeSource: options.creativeSource,
     clock: { now: () => new Date().toISOString() },
     deliveryBriefs: options.deliveryBriefs,
     directingKnowledge: options.directingKnowledge,

@@ -1,3 +1,4 @@
+import { CreativeProductionSourceService } from './modules/production/source/creative-production-source-service';
 import {
   SCREENPLAY_EDIT_TEXT_OPERATION,
   SCREENPLAY_READ_VERSION_OPERATION,
@@ -707,7 +708,13 @@ export async function createKernelService(options: {
     visualClassifications: visualClassification,
     worldState: narrativeGraph,
   });
+  const creativeProductionSource = new CreativeProductionSourceService({
+    documents: creativeDocuments,
+    projects: workspaceProjects,
+    deliveries: deliveryBriefs,
+  });
   const directingPlans = createDirectingPlansService({
+    creativeSource: creativeProductionSource,
     deliveryBriefs,
     directingBindings: directingKnowledgeBindings,
     directingKnowledge: directingKnowledgeLibrary,
@@ -726,6 +733,7 @@ export async function createKernelService(options: {
     runtime: options.agentRuntime ?? unavailableAgentRuntime,
   });
   const shotContracts = createShotContractsService({
+    creativeSource: creativeProductionSource,
     deliveryBriefs,
     directingKnowledge: directingKnowledgeLibrary,
     directingPlans,

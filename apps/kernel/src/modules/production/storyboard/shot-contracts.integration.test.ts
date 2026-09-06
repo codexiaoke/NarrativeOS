@@ -7,10 +7,16 @@ import type {
   DeliveryBriefRelease,
   DeliveryClassificationSelection,
   DirectingWorkspace,
+  DirectingUpstreamSnapshot,
+  ShotUpstreamSnapshot,
   ShotPlanDraft,
   VisualBibleWorkspace,
 } from '@narrativeos/contracts';
-import { continuityEvaluationReportSchema } from '@narrativeos/contracts';
+import {
+  continuityEvaluationReportSchema,
+  productionCreativeSourceSchema,
+} from '@narrativeos/contracts';
+import type { CreativeProductionReader } from '../source/production-context';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -59,6 +65,84 @@ afterEach(async () => {
 });
 
 describe('Production Shot contracts', () => {
+  it('persists and reloads canonical document provenance without legacy release bindings', async () => {
+    const fixture = await createFixture();
+    const sourceDocumentId = randomUUID();
+    const sourceVersionId = randomUUID();
+    const source = productionCreativeSourceSchema.parse({
+      kind: 'creative_documents',
+      documents: [
+        {
+          documentId: sourceDocumentId,
+          documentType: 'episode_screenplay',
+          versionId: sourceVersionId,
+        },
+      ],
+      deliveryClassificationVersionId: randomUUID(),
+      designFingerprint: 'a'.repeat(64),
+      fingerprint: 'b'.repeat(64),
+      scenes: [
+        {
+          documentId: sourceDocumentId,
+          versionId: sourceVersionId,
+          episodeNumber: 1,
+          episodeTitle: '钟室',
+          sceneNumber: 1,
+          sceneKey: 'clock_room',
+          scriptSceneId: fixture.ids.scene,
+          revision: 1,
+          contentHash: 'c'.repeat(64),
+        },
+      ],
+    });
+    const upstream = {
+      ...fixture.directingWorkspace.upstream!,
+      scriptReleaseId: null,
+      visualBibleReleaseId: null,
+      deliveryBriefReleaseId: null,
+      directingKnowledgeBindingVersionId: null,
+      creativeSource: source,
+    };
+    fixture.directingWorkspace.upstream = upstream;
+    fixture.shotUpstream = { ...fixture.shotUpstream, ...upstream };
+    const reader: CreativeProductionReader = {
+      read: async () => ({
+        source,
+        delivery: fixture.delivery,
+        visuals: fixture.visualWorkspace.versions[0]!,
+        world: { entities: [] },
+        script: { scenes: [], scriptBeats: [], actionBlocks: [], dialogueLines: [] },
+      }),
+    };
+    const service = createService(fixture, reader);
+    const created = await createShotSequenceFixture(fixture, service);
+    const readback = await createService(fixture, reader).getWorkspace({
+      projectId: fixture.projectId,
+      scriptSceneId: fixture.ids.scene,
+    });
+    expect(readback.currentSequence?.shotSequenceVersionId).toBe(
+      created.sequence.shotSequenceVersionId,
+    );
+    expect(readback.state).toBe('ready');
+    expect(readback.upstream?.creativeSource?.fingerprint).toBe(source.fingerprint);
+    const db = new Database(fixture.databasePath);
+    try {
+      const rows = db
+        .prepare(
+          "SELECT dependency_id FROM production_shot_plan_dependencies WHERE dependency_kind = 'creativeSource'",
+        )
+        .all();
+      expect(rows).toEqual([
+        { dependency_id: source.fingerprint },
+        { dependency_id: source.fingerprint },
+      ]);
+    } finally {
+      db.close();
+      await fixture.library.close();
+      await fixture.projects.close();
+    }
+  });
+
   it('persists create, reorder, split and merge as immutable traced versions', async () => {
     const fixture = await createFixture();
     const service = createService(fixture);
@@ -1843,7 +1927,7 @@ async function createFixture() {
     splitB: randomUUID(),
     stagingVersion: randomUUID(),
   };
-  const upstream = {
+  const upstream: DirectingUpstreamSnapshot = {
     cinematicVocabularyReleaseId: randomUUID(),
     deliveryBriefReleaseId: randomUUID(),
     directingKnowledgeBindingVersionId: randomUUID(),
@@ -1851,7 +1935,7 @@ async function createFixture() {
     scriptReleaseId: randomUUID(),
     visualBibleReleaseId: randomUUID(),
   };
-  const shotUpstream = {
+  const shotUpstream: ShotUpstreamSnapshot = {
     ...upstream,
     coveragePlanVersionId: ids.coverageVersion,
     directingProfileVersionId: ids.profileVersion,
@@ -1949,8 +2033,12 @@ async function createFixture() {
   };
 }
 
-function createService(fixture: Awaited<ReturnType<typeof createFixture>>): ShotContractsService {
+function createService(
+  fixture: Awaited<ReturnType<typeof createFixture>>,
+  creativeSource?: CreativeProductionReader,
+): ShotContractsService {
   return new ShotContractsService({
+    creativeSource,
     clock: { now: () => new Date().toISOString() },
     deliveryBriefs: {
       get: () =>

@@ -31,6 +31,7 @@ import {
   PRODUCTION_EVALUATE_STORYBOARD_CONTINUITY_OPERATION,
   PRODUCTION_GET_SCENE_MEDIA_HANDOFF_OPERATION,
   PRODUCTION_GET_SHOT_WORKSPACE_OPERATION,
+  PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION,
   PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION,
   PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_OPERATION,
   PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_OPERATION,
@@ -2856,6 +2857,7 @@ describe('NarrativeToolGateway', () => {
       /candidateId|projectId|rationale|runId|scriptSceneId|VersionId/u,
     );
     expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION,
       NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
       NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
       PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_OPERATION,
@@ -2893,6 +2895,7 @@ describe('NarrativeToolGateway', () => {
       /candidateId|projectId|rationale|runId|scriptSceneId|VersionId/u,
     );
     expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION,
       NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
       NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
       PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION,
@@ -2933,6 +2936,7 @@ describe('NarrativeToolGateway', () => {
       /candidateId|projectId|runId|scriptSceneId|VersionId/u,
     );
     expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION,
       NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
       NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
       PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION,
@@ -2971,6 +2975,7 @@ describe('NarrativeToolGateway', () => {
       /candidateId|projectId|rationale|runId|scriptSceneId|VersionId/u,
     );
     expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION,
       NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
       NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
       PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_OPERATION,
@@ -3012,6 +3017,7 @@ describe('NarrativeToolGateway', () => {
       /projectId|reportVersionId|scriptSceneId|shotSequenceVersionId|timingPlanVersionId/u,
     );
     expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION,
       NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
       NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
       PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION,
@@ -3057,6 +3063,7 @@ describe('NarrativeToolGateway', () => {
       /contentHash|generationHandoff|projectId|scriptSceneId|VersionId/u,
     );
     expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION,
       NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
       NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
       PRODUCTION_GET_SCENE_MEDIA_HANDOFF_OPERATION,
@@ -3094,6 +3101,7 @@ describe('NarrativeToolGateway', () => {
       status: 'rejected',
     });
     expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION,
       NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
       NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
       PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION,
@@ -3117,6 +3125,7 @@ describe('NarrativeToolGateway', () => {
     expect(result.isError).toBe(true);
     expect(toolText(result)).toContain('DIRECTING_CANDIDATE_STALE');
     expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION,
       NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
       NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
       PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION,
@@ -3234,7 +3243,6 @@ describe('NarrativeToolGateway', () => {
     });
     expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
       PROJECT_OPEN_OPERATION,
-      NARRATIVE_GET_OVERVIEW_OPERATION,
       PRODUCTION_GET_SHOT_WORKSPACE_OPERATION,
       PRODUCTION_GET_STORYBOARD_WORKSPACE_OPERATION,
       PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION,
@@ -4651,6 +4659,26 @@ function kernelRequest(
         },
       };
     }
+    if (request.operation === PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        requestId: request.requestId,
+        protocolVersion: PROTOCOL_VERSION,
+        result: {
+          projectId: PROJECT_ID,
+          state: 'empty',
+          currentProfile: null,
+          profileVersions: [],
+          dramaticAnalysisVersions: [],
+          stagingPlanVersions: [],
+          coveragePlanVersions: [],
+          scenes: [],
+          freshness: { assessedAt: NOW, freshness: 'unknown', reasons: [] },
+          upstream: null,
+        },
+      };
+    }
     if (request.operation === PRODUCTION_GET_STORYBOARD_WORKSPACE_OPERATION) {
       return {
         ok: true,
@@ -4725,7 +4753,9 @@ function screenplayReadRequest() {
 }
 
 function directingRequest(readiness: 'actionable' | 'none' | 'stale' = 'none') {
+  const base = kernelRequest();
   return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => {
+    if (request.operation === PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION) return base(request);
     if (request.operation === NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION) {
       return screenplayWorkspaceSuccess(request, screenplayOverviewWorkspace);
     }

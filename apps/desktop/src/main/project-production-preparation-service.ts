@@ -11,6 +11,7 @@ import {
   createNarrativePublishScriptReleaseRequest,
   createNarrativeSaveStructuredScriptRequest,
   createProductionGetVisualBibleRequest,
+  createProductionGetDirectingWorkspaceRequest,
   createProductionGetVisualClassificationRequest,
   createProductionPublishVisualBibleRequest,
   createProductionSaveVisualBibleRequest,
@@ -28,6 +29,7 @@ import {
   narrativePublishScriptReleaseResponseSchema,
   narrativeSaveStructuredScriptResponseSchema,
   productionGetVisualBibleResponseSchema,
+  productionGetDirectingWorkspaceResponseSchema,
   productionGetVisualClassificationResponseSchema,
   productionPublishVisualBibleResponseSchema,
   productionSaveVisualBibleResponseSchema,
@@ -92,9 +94,8 @@ interface SubjectScene {
 }
 
 /**
- * Publishes the explicit, user-approved production locks required before directing starts.
- * It preserves adopted screenplay content, assembles every formal episode into one releaseable
- * script, and reuses any current upstream artifact that already matches.
+ * Resolves the formal source used by directing. Creative documents are consumed directly;
+ * projects still using the legacy screenplay keep their existing preparation path.
  */
 export class ProjectProductionPreparationService {
   readonly #kernel: KernelClient;
@@ -108,7 +109,30 @@ export class ProjectProductionPreparationService {
   }
 
   public async prepare() {
-    this.#requireProjectId();
+    const projectId = this.#requireProjectId();
+    const directing = productionGetDirectingWorkspaceResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionGetDirectingWorkspaceRequest(randomUUID(), {
+          projectId,
+          scriptSceneId: null,
+        }),
+      ),
+    );
+    if (!directing.ok) throw kernelFailure(directing.error);
+    const source = directing.result.upstream?.creativeSource;
+    if (source !== undefined) {
+      const episodeCount = new Set(source.scenes.map((scene) => scene.episodeNumber)).size;
+      return {
+        contractVersion: 1,
+        counts: { episodes: episodeCount, scenes: source.scenes.length },
+        message: `已接入当前正式剧本：${episodeCount} 集、${source.scenes.length} 场，可以开始文字导演与镜头设计。`,
+        nextStep: '按用户要求设计指定集、场的导演方案；参考图和视频尚未生成。',
+        projectId,
+        source,
+        status: 'ready',
+        steps: [publicStep('正式剧本与人物设定', 'reused')],
+      };
+    }
     const [project, screenplay, allScripts, characterResult] = await Promise.all([
       this.#loadProject(),
       this.#loadScreenplayWorkspace(),

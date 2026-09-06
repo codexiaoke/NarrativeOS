@@ -19,6 +19,13 @@ import type {
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { migrateProjectDatabase } from '../workspace-project/infrastructure/migrations';
+import { CreativeProductionSourceService } from '../production/source/creative-production-source-service';
+import { DirectingPlansService } from '../production/directing/application/directing-plans-service';
+import { compileSceneDirectingContext } from '../production/directing/agent/scene-directing-context-compiler';
+import { ShotContractsService } from '../production/storyboard/application/shot-contracts-service';
+import { compileSceneShotContext } from '../production/storyboard/agent/scene-shot-context-compiler';
+import { createDirectingKnowledgeLibraryService } from '../library';
+import { createWorkspaceProjectService } from '../workspace-project';
 import {
   createCharacterDocumentService,
   createCreativeDocumentService,
@@ -1291,8 +1298,9 @@ describe('formal episode storyline documents', () => {
 describe('formal episode screenplay documents', () => {
   it('versions literary scripts, supports many-to-many event mapping, and exposes quality ledgers', async () => {
     const fixture = await createFixture();
+    const project = projectDetails(fixture.projectId);
     const projects = {
-      openProject: async (projectId: string): Promise<ProjectDetails> => projectDetails(projectId),
+      openProject: async (): Promise<ProjectDetails> => project,
       resolveProjectScope: fixture.resolveProjectScope,
     };
     const stories = createStoryDocumentService({ documents: fixture.service, projects });
@@ -1368,6 +1376,20 @@ describe('formal episode screenplay documents', () => {
       /发现 2 处.*第 2 场“reflection”.*前序场“clock_reveal”.*第 3 场“flashback”.*clock_stops → open_clock/su,
     );
     const first = await screenplays.commit(firstInput);
+    const productionSource = new CreativeProductionSourceService({
+      documents: fixture.service,
+      projects,
+    });
+    const firstSource = await productionSource.read(fixture.projectId);
+    expect(firstSource!.script.actionBlocks.map((block) => block.elementKind)).toEqual([
+      'action',
+      'performance',
+    ]);
+    expect(firstSource!.source.documents).toContainEqual({
+      documentId: first.commit.document.documentId,
+      documentType: 'episode_screenplay',
+      versionId: first.commit.document.current.versionId,
+    });
     await expect(screenplays.commit(firstInput)).resolves.toMatchObject({
       commit: { replayed: true },
       result: first.result,
@@ -1550,8 +1572,276 @@ describe('formal episode screenplay documents', () => {
     expect(revised.document.current.content.scenes[0]!.elements[0]!.elementId).toBe(
       persisted!.current.content.scenes[0]!.elements[0]!.elementId,
     );
+    await verifyCanonicalDirecting(fixture, productionSource, reopened);
   });
 });
+
+async function verifyCanonicalDirecting(
+  fixture: Awaited<ReturnType<typeof createFixture>>,
+  productionSource: CreativeProductionSourceService,
+  screenplays: ReturnType<typeof createScreenplayDocumentService>,
+) {
+  const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
+  const projectDatabase = new Database(fixture.databasePath);
+  try {
+    projectDatabase
+      .prepare(
+        'INSERT INTO project_metadata (project_id, name, status, format_version, created_at) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run(fixture.projectId, '正式剧本制作回归', 'active', 1, '2026-09-07T00:00:00.000Z');
+  } finally {
+    projectDatabase.close();
+  }
+  const workspace = await createWorkspaceProjectService({
+    logger,
+    workspaceRoot: path.dirname(fixture.databasePath),
+  });
+  const library = createDirectingKnowledgeLibraryService({
+    logger,
+    workspaceRoot: path.dirname(fixture.databasePath),
+  });
+  const rejectLegacy = async () => {
+    throw new Error('Canonical production must not read old releases.');
+  };
+  const service = new DirectingPlansService({
+    clock: { now: () => new Date().toISOString() },
+    idGenerator: { generate: randomUUID },
+    logger,
+    projectScopes: { resolveProjectScope: fixture.resolveProjectScope },
+    creativeSource: productionSource,
+    deliveryBriefs: { get: rejectLegacy },
+    directingBindings: {
+      get: async () => ({
+        currentBindingVersionId: null,
+        items: [],
+        projectId: fixture.projectId,
+        state: 'empty',
+      }),
+    },
+    directingKnowledge: library,
+    scriptReleases: { get: rejectLegacy },
+    structuredScripts: { get: rejectLegacy },
+    visualBibles: { get: rejectLegacy },
+    worldState: { getWorldState: rejectLegacy },
+  });
+  try {
+    const source = (await productionSource.read(fixture.projectId))!;
+    const initial = await service.getWorkspace({
+      projectId: fixture.projectId,
+      scriptSceneId: null,
+    });
+    expect(initial.upstream).toMatchObject({
+      scriptReleaseId: null,
+      visualBibleReleaseId: null,
+      creativeSource: { fingerprint: source.source.fingerprint },
+    });
+    expect(initial.scenes.map((scene) => scene.scene)).toMatchObject([
+      { episodeNumber: 1, sceneNumber: 1, sceneKey: 'clock_entry' },
+      { episodeNumber: 1, sceneNumber: 2, sceneKey: 'clock_reveal' },
+    ]);
+    const characterId = source.world.entities.find(
+      (entity) => entity.entityTypeId === 'nos.core.character',
+    )!.storyEntityId;
+    const profile = await service.createProfile({
+      projectId: fixture.projectId,
+      idempotencyKey: randomUUID(),
+      reason: '保存正式剧本的导演策略。',
+      upstream: initial.upstream!,
+      draft: {
+        directingProfileId: randomUUID(),
+        expectedCurrentVersionId: null,
+        allowedTechniqueConceptIds: [],
+        forbiddenTechniqueConceptIds: [],
+        audienceRelationship: 'intimate',
+        continuityStrategy: 'classical',
+        narrativePov: 'single_character',
+        pointOfViewCharacterIds: [characterId],
+        performancePrinciples: ['让选择通过实际动作兑现。'],
+        rhythmStrategy: '进入钟室后放慢，决定兑现时保持动作完整。',
+        soundPrinciples: ['钥匙触碰与呼吸可辨。'],
+        visualPrinciples: ['保留铁门与发条的空间联系。'],
+      },
+    });
+    expect(
+      profile.dependencies.some((dependency) => dependency.dependencyKind === 'creative_source'),
+    ).toBe(true);
+    for (const item of initial.scenes) {
+      const scene = item.scene;
+      const content = source.script.scenes.find(
+        (item) => item.scriptSceneId === scene.scriptSceneId,
+      )!;
+      const analysis = await service.createAnalysis({
+        projectId: fixture.projectId,
+        idempotencyKey: randomUUID(),
+        reason: '把本场实际目标落入戏剧分析。',
+        draft: {
+          directingProfileVersionId: profile.directingProfileVersionId,
+          expectedCurrentVersionId: null,
+          sceneDramaticAnalysisId: randomUUID(),
+          sceneRef: { scriptSceneId: scene.scriptSceneId, version: scene.version },
+          audienceInformation: [],
+          prohibitedEarlyDisclosurePropositionIds: [],
+          requiredDialogueLineIds: scene.dialogueLineIds,
+          pointOfViewCharacterIds: [characterId],
+          objective: content.objective!,
+          conflict: content.obstacle!,
+          exitState: content.exitText,
+          mustPreserve: ['保留已写明的铜钥匙与动作顺序。'],
+          valueShift: { from: content.entryText, to: content.exitText },
+          beatAnalyses: source.script.scriptBeats
+            .filter((beat) => beat.scriptSceneId === scene.scriptSceneId)
+            .map((beat) => ({
+              scriptBeatId: beat.scriptBeatId,
+              objective: content.objective!,
+              conflict: content.obstacle!,
+              audienceIntent: 'anticipate' as const,
+              performanceActions: ['完成正文动作'],
+              strategy: '让动作结果带出决定。',
+              subtext: '不舍但愿意承担代价。',
+              turningPoint: content.turn!,
+            })),
+        },
+      });
+      expect(analysis.creativeSource?.fingerprint).toBe(source.source.fingerprint);
+      const anchor = randomUUID();
+      const staging = await service.createStaging({
+        projectId: fixture.projectId,
+        idempotencyKey: randomUUID(),
+        reason: '建立可追溯的文字调度。',
+        visualBibleReleaseId: null,
+        draft: {
+          expectedCurrentVersionId: null,
+          sceneDramaticAnalysisVersionId: analysis.sceneDramaticAnalysisVersionId,
+          stagingPlanId: randomUUID(),
+          spatialAxis: '铁门与发条之间保持明确的行动方向。',
+          movements: [],
+          participants: [
+            {
+              storyEntityId: characterId,
+              entryAnchorId: anchor,
+              exitAnchorId: anchor,
+              initialFacing: 'scene_front',
+              finalFacing: 'scene_front',
+              initialEyelineTargetEntityId: null,
+            },
+          ],
+          spatialAnchors: [
+            {
+              anchorKind: 'zone',
+              label: '人物操作区',
+              spatialAnchorId: anchor,
+              storyEntityId: characterId,
+            },
+            {
+              anchorKind: 'entry',
+              label: '铁门',
+              spatialAnchorId: randomUUID(),
+              storyEntityId: null,
+            },
+          ],
+        },
+      });
+      await service.createCoverage({
+        projectId: fixture.projectId,
+        idempotencyKey: randomUUID(),
+        reason: '保护正文动作、对白与表演。',
+        draft: {
+          coveragePlanId: randomUUID(),
+          expectedCurrentVersionId: null,
+          sceneDramaticAnalysisVersionId: analysis.sceneDramaticAnalysisVersionId,
+          stagingPlanVersionId: staging.stagingPlanVersionId,
+          editorialRiskNotes: ['不可省去决定兑现的表演动作。'],
+          coverageUnits: [
+            {
+              coverageUnitId: randomUUID(),
+              alternativeStrategy: null,
+              continuityProtections: ['action', 'axis'],
+              coverageType: 'master',
+              coveredActionBlockIds: scene.actionBlockIds,
+              coveredDialogueLineIds: scene.dialogueLineIds,
+              coveredScriptBeatIds: scene.scriptBeatIds,
+              performanceActions: ['保留原文顺序'],
+              purpose: '完整保护本场行动和表演。',
+              required: true,
+            },
+          ],
+        },
+      });
+    }
+    const workspace = await service.getWorkspace({
+      projectId: fixture.projectId,
+      scriptSceneId: null,
+    });
+    expect(workspace.scenes.map((scene) => scene.freshness.freshness)).toEqual(['fresh', 'fresh']);
+    const directing = await service.getSceneDirectingAgentContext(
+      fixture.projectId,
+      initial.scenes[1]!.scene.scriptSceneId,
+    );
+    const compiled = JSON.parse(
+      compileSceneDirectingContext({ instruction: '保留本场动作和表演顺序。', source: directing })
+        .contextJson,
+    );
+    expect(
+      compiled.scene.actionBlocks.some(
+        (block: { elementKind: string }) => block.elementKind === 'performance',
+      ),
+    ).toBe(true);
+    expect(compiled.scene.objective).toBe(source.script.scenes[1]!.objective);
+    const shots = new ShotContractsService({
+      clock: { now: () => new Date().toISOString() },
+      idGenerator: { generate: randomUUID },
+      logger,
+      projectScopes: { resolveProjectScope: fixture.resolveProjectScope },
+      creativeSource: productionSource,
+      directingPlans: service,
+      directingKnowledge: library,
+      deliveryBriefs: { get: rejectLegacy },
+      visualBibles: { get: rejectLegacy },
+    });
+    const shotContext = await shots.getSceneShotAgentContext(
+      fixture.projectId,
+      initial.scenes[1]!.scene.scriptSceneId,
+    );
+    const shotCompiled = compileSceneShotContext({
+      instruction: '将人物兑现选择的动作设计成镜头。',
+      source: shotContext,
+    });
+    expect(shotCompiled.references.subjects[0]!.storyEntityId).toBe(characterId);
+    expect(
+      JSON.parse(shotCompiled.contextJson).scene.actionBlocks.some(
+        (block: { elementKind: string }) => block.elementKind === 'performance',
+      ),
+    ).toBe(true);
+    const [document] = await screenplays.read(fixture.projectId);
+    const action = document!.current.content.scenes[0]!.elements[0]!;
+    const text = action.kind === 'performance' ? action.note : action.text;
+    await screenplays.editText({
+      projectId: fixture.projectId,
+      episodeNumber: 1,
+      sceneKey: 'clock_entry',
+      elementIndex: 0,
+      expectedCurrentVersionId: document!.current.versionId,
+      expectedText: text,
+      startOffset: 0,
+      endOffset: text.length,
+      replacement: `${text}他站稳后继续推门。`,
+      idempotencyKey: randomUUID(),
+    });
+    const changed = await service.getWorkspace({
+      projectId: fixture.projectId,
+      scriptSceneId: null,
+    });
+    expect(changed.currentProfile?.directingProfileVersionId).toBe(
+      profile.directingProfileVersionId,
+    );
+    expect(changed.freshness.freshness).toBe('fresh');
+    expect(changed.scenes.map((scene) => scene.freshness.freshness)).toEqual(['stale', 'fresh']);
+    expect(changed.scenes[1]!.dramaticAnalysis).toEqual(workspace.scenes[1]!.dramaticAnalysis);
+  } finally {
+    await library.close();
+    await workspace.close();
+  }
+}
 
 async function createCharacterCommandFixture() {
   const fixture = await createFixture();

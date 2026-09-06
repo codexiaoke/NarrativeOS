@@ -1,3 +1,4 @@
+import { sameProductionUpstream } from '@narrativeos/contracts';
 import { createHash } from 'node:crypto';
 
 import {
@@ -490,7 +491,11 @@ export function buildStoryboardRelease(input: {
     throw new ProductionStoryboardError('DEPENDENCY_ERROR', 'Storyboard Shot Plans are missing.');
   }
   const upstream = input.plans[0]!.upstream;
-  if (input.plans.some((plan) => JSON.stringify(plan.upstream) !== JSON.stringify(upstream))) {
+  if (
+    input.plans.some(
+      (plan) => !sameProductionUpstream(plan.upstream, upstream, plan.scriptSceneRef.scriptSceneId),
+    )
+  ) {
     throw new ProductionStoryboardError('DEPENDENCY_ERROR', 'Storyboard upstream is inconsistent.');
   }
   const deviationVersionIds = new Set(

@@ -17,10 +17,12 @@ import type {
   ScriptRelease,
   StagingPlanVersion,
   StructuredScriptVersion,
-  VisualBibleVersion,
-  WorldStateSnapshot,
 } from '@narrativeos/contracts';
 import {
+  sameProductionUpstream,
+  sameCreativeDesign,
+  sameCreativeScene,
+  FOUNDATION_DIRECTING_RULE_PACK_V2_RELEASE_ID,
   coveragePlanVersionSchema,
   directingProfileVersionSchema,
   directingWorkspaceSchema,
@@ -55,21 +57,29 @@ import type {
   WorldStateReader,
 } from './ports';
 
+import type {
+  CreativeProductionReader,
+  ProductionScript,
+  ProductionVisuals,
+  ProductionWorld,
+} from '../../source/production-context';
+
 interface ResolvedUpstream {
-  readonly script: StructuredScriptVersion;
-  readonly scriptRelease: ScriptRelease;
+  readonly script: ProductionScript;
+  readonly scriptRelease: ScriptRelease | null;
+  readonly world?: ProductionWorld;
   readonly snapshot: DirectingUpstreamSnapshot;
-  readonly visualBible: VisualBibleVersion;
+  readonly visualBible: ProductionVisuals;
 }
 
 export interface SceneDirectingAgentContextSource {
   readonly catalog: DirectingKnowledgeCatalog;
   readonly currentProfile: DirectingProfileVersion | null;
   readonly scene: DirectingSceneWorkspace;
-  readonly script: StructuredScriptVersion;
+  readonly script: ProductionScript;
   readonly upstream: DirectingUpstreamSnapshot;
-  readonly visualBible: VisualBibleVersion;
-  readonly world: WorldStateSnapshot;
+  readonly visualBible: ProductionVisuals;
+  readonly world: ProductionWorld;
 }
 
 type DirectingPlanIntent =
@@ -86,6 +96,7 @@ export class DirectingPlansService {
 
   public constructor(
     private readonly options: {
+      readonly creativeSource?: CreativeProductionReader | undefined;
       readonly clock: Clock;
       readonly deliveryBriefs: DeliveryBriefReader;
       readonly directingBindings: DirectingKnowledgeBindingReader;
@@ -122,11 +133,7 @@ export class DirectingPlansService {
         }
         this.#validateConcepts(input.draft.allowedTechniqueConceptIds);
         this.#validateConcepts(input.draft.forbiddenTechniqueConceptIds);
-        await this.#requireEntities(
-          input.projectId,
-          upstream.scriptRelease,
-          input.draft.pointOfViewCharacterIds,
-        );
+        await this.#requireEntities(input.projectId, upstream, input.draft.pointOfViewCharacterIds);
         const result = buildDirectingProfileVersion({
           createdAt: this.options.clock.now(),
           current: repository.getCurrentProfile(),
@@ -169,14 +176,18 @@ export class DirectingPlansService {
         if (
           profile === null ||
           profile.directingProfileVersionId !== input.draft.directingProfileVersionId ||
-          !sameUpstream(profile.upstream, upstream.snapshot)
+          !sameProfileUpstream(profile.upstream, upstream.snapshot)
         ) {
           throw new ProductionDirectingError(
             'CONFLICT',
             'Current fresh Directing Profile is required.',
           );
         }
-        const scene = sceneOption(upstream.script, input.draft.sceneRef.scriptSceneId);
+        const scene = sceneOption(
+          upstream.script,
+          input.draft.sceneRef.scriptSceneId,
+          upstream.snapshot,
+        );
         if (scene.version !== input.draft.sceneRef.version) {
           throw new ProductionDirectingError(
             'CONFLICT',
@@ -184,11 +195,7 @@ export class DirectingPlansService {
           );
         }
         validateAnalysisAnchors(input.draft, scene);
-        await this.#requireEntities(
-          input.projectId,
-          upstream.scriptRelease,
-          input.draft.pointOfViewCharacterIds,
-        );
+        await this.#requireEntities(input.projectId, upstream, input.draft.pointOfViewCharacterIds);
         const result = buildSceneDramaticAnalysisVersion({
           createdAt: this.options.clock.now(),
           current: repository.getCurrentAnalysis(scene.scriptSceneId),
@@ -196,7 +203,8 @@ export class DirectingPlansService {
           ids: this.#buildIds(),
           projectId: input.projectId,
           reason: input.reason,
-          scriptReleaseId: upstream.scriptRelease.scriptReleaseId,
+          scriptReleaseId: upstream.snapshot.scriptReleaseId,
+          creativeSource: upstream.snapshot.creativeSource,
         });
         return requireAnalysis(
           repository.save(
@@ -230,7 +238,13 @@ export class DirectingPlansService {
         if (
           currentAnalysis?.sceneDramaticAnalysisVersionId !==
             analysis.sceneDramaticAnalysisVersionId ||
-          analysis.scriptReleaseId !== upstream.scriptRelease.scriptReleaseId ||
+          analysis.scriptReleaseId !== upstream.snapshot.scriptReleaseId ||
+          (upstream.snapshot.creativeSource !== undefined &&
+            !sameCreativeScene(
+              analysis.creativeSource,
+              upstream.snapshot.creativeSource,
+              analysis.sceneRef.scriptSceneId,
+            )) ||
           input.visualBibleReleaseId !== upstream.snapshot.visualBibleReleaseId
         ) {
           throw new ProductionDirectingError(
@@ -247,7 +261,7 @@ export class DirectingPlansService {
             ...(item.interactionEntityId === null ? [] : [item.interactionEntityId]),
           ]),
         ];
-        await this.#requireEntities(input.projectId, upstream.scriptRelease, entityIds);
+        await this.#requireEntities(input.projectId, upstream, entityIds);
         const releasedLooks = new Set(upstream.visualBible.looks.map((look) => look.storyEntityId));
         if (entityIds.some((entityId) => !releasedLooks.has(entityId))) {
           throw new ProductionDirectingError(
@@ -262,7 +276,8 @@ export class DirectingPlansService {
           ids: this.#buildIds(),
           projectId: input.projectId,
           reason: input.reason,
-          scriptReleaseId: upstream.scriptRelease.scriptReleaseId,
+          scriptReleaseId: upstream.snapshot.scriptReleaseId,
+          creativeSource: upstream.snapshot.creativeSource,
           scriptSceneId: scene.scriptSceneId,
           visualBibleReleaseId: upstream.snapshot.visualBibleReleaseId,
         });
@@ -302,7 +317,13 @@ export class DirectingPlansService {
             analysis.sceneDramaticAnalysisVersionId ||
           currentStaging?.stagingPlanVersionId !== staging.stagingPlanVersionId ||
           staging.sceneDramaticAnalysisVersionId !== analysis.sceneDramaticAnalysisVersionId ||
-          analysis.scriptReleaseId !== upstream.scriptRelease.scriptReleaseId
+          analysis.scriptReleaseId !== upstream.snapshot.scriptReleaseId ||
+          (upstream.snapshot.creativeSource !== undefined &&
+            !sameCreativeScene(
+              analysis.creativeSource,
+              upstream.snapshot.creativeSource,
+              analysis.sceneRef.scriptSceneId,
+            ))
         ) {
           throw new ProductionDirectingError(
             'CONFLICT',
@@ -318,7 +339,8 @@ export class DirectingPlansService {
           ids: this.#buildIds(),
           projectId: input.projectId,
           reason: input.reason,
-          scriptReleaseId: upstream.scriptRelease.scriptReleaseId,
+          scriptReleaseId: upstream.snapshot.scriptReleaseId,
+          creativeSource: upstream.snapshot.creativeSource,
           scriptSceneId: scene.scriptSceneId,
         });
         return requireCoverage(
@@ -354,7 +376,7 @@ export class DirectingPlansService {
               )
               .sort((left, right) => left.order - right.order)
               .map((scene) => {
-                const option = sceneOption(upstream.script, scene.scriptSceneId);
+                const option = sceneOption(upstream.script, scene.scriptSceneId, upstream.snapshot);
                 const analysis = repository.getCurrentAnalysis(scene.scriptSceneId);
                 const staging = repository.getCurrentStaging(scene.scriptSceneId);
                 const coverage = repository.getCurrentCoverage(scene.scriptSceneId);
@@ -418,11 +440,19 @@ export class DirectingPlansService {
       );
       if (replay !== undefined) return replay;
       const upstream = await this.#resolveUpstream(input.projectId);
-      const scene = sceneOption(upstream.script, candidate.sceneRef.scriptSceneId);
+      const scene = sceneOption(
+        upstream.script,
+        candidate.sceneRef.scriptSceneId,
+        upstream.snapshot,
+      );
       if (
         candidate.status !== 'pending' ||
         scene.version !== candidate.sceneRef.version ||
-        !sameUpstream(candidate.upstream, upstream.snapshot)
+        !sameProductionUpstream(
+          candidate.upstream,
+          upstream.snapshot,
+          candidate.sceneRef.scriptSceneId,
+        )
       ) {
         throw new ProductionDirectingError(
           'CONFLICT',
@@ -466,7 +496,7 @@ export class DirectingPlansService {
         this.#validateConcepts(profileContent.forbiddenTechniqueConceptIds);
         await this.#requireEntities(
           input.projectId,
-          upstream.scriptRelease,
+          upstream,
           profileContent.pointOfViewCharacterIds,
         );
         profile = buildDirectingProfileVersion({
@@ -490,7 +520,7 @@ export class DirectingPlansService {
       validateAnalysisAnchors(candidate.content.analysis, scene);
       await this.#requireEntities(
         input.projectId,
-        upstream.scriptRelease,
+        upstream,
         candidate.content.analysis.pointOfViewCharacterIds,
       );
       const analysis = buildSceneDramaticAnalysisVersion({
@@ -507,7 +537,8 @@ export class DirectingPlansService {
         ids: this.#buildIds(),
         projectId: input.projectId,
         reason,
-        scriptReleaseId: upstream.scriptRelease.scriptReleaseId,
+        scriptReleaseId: upstream.snapshot.scriptReleaseId,
+        creativeSource: upstream.snapshot.creativeSource,
       });
       validateStagingAnchors(candidate.content.staging, scene);
       const stagingEntityIds = [
@@ -517,7 +548,7 @@ export class DirectingPlansService {
           ...(item.interactionEntityId === null ? [] : [item.interactionEntityId]),
         ]),
       ];
-      await this.#requireEntities(input.projectId, upstream.scriptRelease, stagingEntityIds);
+      await this.#requireEntities(input.projectId, upstream, stagingEntityIds);
       const releasedLooks = new Set(upstream.visualBible.looks.map((look) => look.storyEntityId));
       if (stagingEntityIds.some((entityId) => !releasedLooks.has(entityId))) {
         throw new ProductionDirectingError(
@@ -537,7 +568,8 @@ export class DirectingPlansService {
         ids: this.#buildIds(),
         projectId: input.projectId,
         reason,
-        scriptReleaseId: upstream.scriptRelease.scriptReleaseId,
+        scriptReleaseId: upstream.snapshot.scriptReleaseId,
+        creativeSource: upstream.snapshot.creativeSource,
         scriptSceneId: scene.scriptSceneId,
         visualBibleReleaseId: upstream.snapshot.visualBibleReleaseId,
       });
@@ -556,7 +588,8 @@ export class DirectingPlansService {
         ids: this.#buildIds(),
         projectId: input.projectId,
         reason,
-        scriptReleaseId: upstream.scriptRelease.scriptReleaseId,
+        scriptReleaseId: upstream.snapshot.scriptReleaseId,
+        creativeSource: upstream.snapshot.creativeSource,
         scriptSceneId: scene.scriptSceneId,
       });
       const versions = { analysis, coverage, profile, staging };
@@ -590,17 +623,8 @@ export class DirectingPlansService {
     const upstream = await this.#resolveUpstream(projectId);
     const repository = await this.#open(projectId);
     try {
-      const scene = sceneOption(upstream.script, scriptSceneId);
-      const world = await this.options.worldState.getWorldState({
-        branchId: upstream.scriptRelease.branchId,
-        canonScopeId: upstream.scriptRelease.canonScopeId,
-        entityIds: [],
-        projectId,
-        realityFrameId: upstream.scriptRelease.realityFrameId,
-        reviewScope: 'accepted',
-        storyBaselineId: upstream.scriptRelease.storyBaselineId,
-        worldOrdinal: 2_147_483_647,
-      });
+      const scene = sceneOption(upstream.script, scriptSceneId, upstream.snapshot);
+      const world = await this.#readWorld(projectId, upstream, []);
       const assessedAt = this.options.clock.now();
       const profile = repository.getCurrentProfile();
       const analysis = repository.getCurrentAnalysis(scriptSceneId);
@@ -645,6 +669,46 @@ export class DirectingPlansService {
   }
 
   async #tryResolveUpstream(projectId: string): Promise<ResolvedUpstream | null> {
+    const creative = await this.options.creativeSource?.read(projectId);
+    if (creative != null) {
+      const catalog = this.options.directingKnowledge.getCatalog();
+      const bindings = await this.options.directingBindings.get({
+        projectId,
+        bindingVersionId: null,
+      });
+      const binding = bindings.items.find(
+        (item) => item.bindingVersionId === bindings.currentBindingVersionId,
+      );
+      const packId =
+        binding?.directingRulePackReleaseId ??
+        catalog.rulePackReleases.find(
+          (pack) => pack.releaseId === FOUNDATION_DIRECTING_RULE_PACK_V2_RELEASE_ID,
+        )?.releaseId ??
+        catalog.rulePackReleases[0]?.releaseId;
+      if (
+        packId === undefined ||
+        !catalog.rulePackReleases.some((pack) => pack.releaseId === packId) ||
+        (binding !== undefined &&
+          binding.cinematicVocabularyReleaseId !== catalog.vocabularyRelease.vocabularyReleaseId)
+      ) {
+        throw new ProductionDirectingError('DEPENDENCY_ERROR', '当前导演知识版本不可用。');
+      }
+      return {
+        script: creative.script,
+        scriptRelease: null,
+        visualBible: creative.visuals,
+        world: creative.world,
+        snapshot: {
+          cinematicVocabularyReleaseId: catalog.vocabularyRelease.vocabularyReleaseId,
+          directingRulePackReleaseId: packId,
+          directingKnowledgeBindingVersionId: binding?.bindingVersionId ?? null,
+          deliveryBriefReleaseId: null,
+          scriptReleaseId: null,
+          visualBibleReleaseId: null,
+          creativeSource: creative.source,
+        },
+      };
+    }
     try {
       const [scripts, visualWorkspace, bindings] = await Promise.all([
         this.options.scriptReleases.get({ projectId, scriptReleaseId: null }),
@@ -735,21 +799,12 @@ export class DirectingPlansService {
 
   async #requireEntities(
     projectId: string,
-    release: ScriptRelease,
+    upstream: ResolvedUpstream,
     entityIds: readonly string[],
   ): Promise<void> {
     const uniqueIds = [...new Set(entityIds)];
     if (uniqueIds.length === 0) return;
-    const world = await this.options.worldState.getWorldState({
-      branchId: release.branchId,
-      canonScopeId: release.canonScopeId,
-      entityIds: uniqueIds,
-      projectId,
-      realityFrameId: release.realityFrameId,
-      reviewScope: 'accepted',
-      storyBaselineId: release.storyBaselineId,
-      worldOrdinal: 0,
-    });
+    const world = await this.#readWorld(projectId, upstream, uniqueIds);
     const found = new Set(world.entities.map((entity) => entity.storyEntityId));
     if (uniqueIds.some((entityId) => !found.has(entityId))) {
       throw new ProductionDirectingError(
@@ -757,6 +812,32 @@ export class DirectingPlansService {
         'Directing plan references an unknown Story Entity.',
       );
     }
+  }
+
+  async #readWorld(
+    projectId: string,
+    upstream: ResolvedUpstream,
+    entityIds: readonly string[],
+  ): Promise<ProductionWorld> {
+    if (upstream.world !== undefined)
+      return {
+        entities: upstream.world.entities.filter(
+          (entity) => entityIds.length === 0 || entityIds.includes(entity.storyEntityId),
+        ),
+      };
+    const release = upstream.scriptRelease;
+    if (release === null)
+      throw new ProductionDirectingError('DEPENDENCY_ERROR', '正式人物来源缺失。');
+    return this.options.worldState.getWorldState({
+      branchId: release.branchId,
+      canonScopeId: release.canonScopeId,
+      entityIds,
+      projectId,
+      realityFrameId: release.realityFrameId,
+      reviewScope: 'accepted',
+      storyBaselineId: release.storyBaselineId,
+      worldOrdinal: 2_147_483_647,
+    });
   }
 
   #validateConcepts(conceptIds: readonly string[]): void {
@@ -826,7 +907,11 @@ export class DirectingPlansService {
   }
 }
 
-function sceneOption(script: StructuredScriptVersion, scriptSceneId: string): DirectingSceneOption {
+function sceneOption(
+  script: ProductionScript,
+  scriptSceneId: string,
+  upstream?: DirectingUpstreamSnapshot,
+): DirectingSceneOption {
   const scene = script.scenes.find((item) => item.scriptSceneId === scriptSceneId);
   if (scene === undefined) {
     throw new ProductionDirectingError('NOT_FOUND', 'Released Script Scene was not found.');
@@ -839,13 +924,20 @@ function sceneOption(script: StructuredScriptVersion, scriptSceneId: string): Di
     actionBlockIds: actionBlocks.map((item) => item.scriptActionBlockId).sort(),
     dialogueLineIds: dialogueLines.map((item) => item.dialogueLineId).sort(),
     heading: scene.heading,
+    summary: scene.summary,
     order: scene.order,
     propositionIds: [
       ...new Set(dialogueLines.flatMap((item) => item.communicatedPropositionIds)),
     ].sort(),
     scriptBeatIds: beats.map((item) => item.scriptBeatId).sort(),
     scriptSceneId,
-    storyEntityIds: [...new Set(dialogueLines.map((item) => item.speakerCharacterId))].sort(),
+    storyEntityIds: [
+      ...new Set([
+        ...(scene.storyEntityIds ?? []),
+        ...dialogueLines.map((item) => item.speakerCharacterId),
+      ]),
+    ].sort(),
+    ...sceneLocator(upstream, scriptSceneId),
     version: scene.version,
   };
 }
@@ -953,7 +1045,7 @@ function profileAssessment(
   if (profile === null) {
     return { assessedAt, freshness: 'unknown' as const, reasons: ['尚未创建导演档案。'] };
   }
-  if (!sameUpstream(profile.upstream, upstream)) {
+  if (!sameProfileUpstream(profile.upstream, upstream)) {
     return { assessedAt, freshness: 'stale' as const, reasons: ['导演档案锁定的上游已变化。'] };
   }
   return { assessedAt, freshness: 'fresh' as const, reasons: [] };
@@ -967,7 +1059,7 @@ function sceneFreshness(input: {
   readonly staging: StagingPlanVersion | null;
   readonly upstream: DirectingUpstreamSnapshot;
 }) {
-  if (input.profile === null || !sameUpstream(input.profile.upstream, input.upstream)) {
+  if (input.profile === null || !sameProfileUpstream(input.profile.upstream, input.upstream)) {
     return {
       assessedAt: input.assessedAt,
       freshness: 'stale' as const,
@@ -984,14 +1076,22 @@ function sceneFreshness(input: {
   const reasons: string[] = [];
   if (
     input.analysis.directingProfileVersionId !== input.profile.directingProfileVersionId ||
-    input.analysis.scriptReleaseId !== input.upstream.scriptReleaseId
+    input.analysis.scriptReleaseId !== input.upstream.scriptReleaseId ||
+    (input.upstream.creativeSource !== undefined &&
+      !sameCreativeScene(
+        input.analysis.creativeSource,
+        input.upstream.creativeSource,
+        input.analysis.sceneRef.scriptSceneId,
+      ))
   )
     reasons.push('戏剧分析的 Profile 或 Script Release 已过期。');
   if (
     input.staging !== null &&
     (input.staging.sceneDramaticAnalysisVersionId !==
       input.analysis.sceneDramaticAnalysisVersionId ||
-      input.staging.visualBibleReleaseId !== input.upstream.visualBibleReleaseId)
+      input.staging.visualBibleReleaseId !== input.upstream.visualBibleReleaseId ||
+      (input.upstream.creativeSource !== undefined &&
+        !sameCreativeDesign(input.staging.creativeSource, input.upstream.creativeSource)))
   )
     reasons.push('场面调度的 Analysis 或 Visual Bible 已过期。');
   if (
@@ -1010,7 +1110,35 @@ function sceneFreshness(input: {
 }
 
 function sameUpstream(left: DirectingUpstreamSnapshot, right: DirectingUpstreamSnapshot): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
+  return sameProductionUpstream(left, right);
+}
+
+function sameProfileUpstream(
+  left: DirectingUpstreamSnapshot,
+  right: DirectingUpstreamSnapshot,
+): boolean {
+  if (left.creativeSource === undefined && right.creativeSource === undefined)
+    return sameUpstream(left, right);
+  return (
+    sameCreativeDesign(left.creativeSource, right.creativeSource) &&
+    left.cinematicVocabularyReleaseId === right.cinematicVocabularyReleaseId &&
+    left.directingRulePackReleaseId === right.directingRulePackReleaseId &&
+    left.directingKnowledgeBindingVersionId === right.directingKnowledgeBindingVersionId
+  );
+}
+
+function sceneLocator(upstream: DirectingUpstreamSnapshot | undefined, scriptSceneId: string) {
+  const source = upstream?.creativeSource?.scenes.find(
+    (scene) => scene.scriptSceneId === scriptSceneId,
+  );
+  return source === undefined
+    ? {}
+    : {
+        episodeNumber: source.episodeNumber,
+        episodeTitle: source.episodeTitle,
+        sceneNumber: source.sceneNumber,
+        sceneKey: source.sceneKey,
+      };
 }
 
 function assertSubset(

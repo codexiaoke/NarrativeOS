@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { cinematicConceptIdSchema } from './directing-knowledge';
 import { projectIdSchema } from './project';
+import { productionCreativeSourceSchema } from './production-source';
 import {
   PROTOCOL_VERSION,
   idempotencyKeySchema,
@@ -69,6 +70,7 @@ export const directingPlanDependencySchema = z
       'script_release',
       'staging_plan_version',
       'visual_bible_release',
+      'creative_source',
     ]),
   })
   .strict();
@@ -126,13 +128,24 @@ export const directingPlanImpactAssessmentSchema = z
 export const directingUpstreamSnapshotSchema = z
   .object({
     cinematicVocabularyReleaseId: z.string().trim().min(5).max(180),
-    deliveryBriefReleaseId: stableIdSchema,
-    directingKnowledgeBindingVersionId: stableIdSchema,
+    deliveryBriefReleaseId: stableIdSchema.nullable(),
+    directingKnowledgeBindingVersionId: stableIdSchema.nullable(),
     directingRulePackReleaseId: z.string().trim().min(5).max(180),
-    scriptReleaseId: stableIdSchema,
-    visualBibleReleaseId: stableIdSchema,
+    scriptReleaseId: stableIdSchema.nullable(),
+    visualBibleReleaseId: stableIdSchema.nullable(),
+    creativeSource: productionCreativeSourceSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (source) =>
+      source.creativeSource !== undefined
+        ? source.scriptReleaseId === null && source.visualBibleReleaseId === null
+        : source.scriptReleaseId !== null &&
+          source.visualBibleReleaseId !== null &&
+          source.deliveryBriefReleaseId !== null &&
+          source.directingKnowledgeBindingVersionId !== null,
+    'Production must identify either actual CreativeDocument sources or complete legacy releases.',
+  );
 export const directingProfileNarrativePovSchema = z.enum([
   'multiple_character',
   'objective',
@@ -218,7 +231,7 @@ export const directingProfileVersionSchema = z
     contentHash: hashSchema,
     createdAt: z.iso.datetime(),
     createdBy: z.literal('user'),
-    dependencies: z.array(directingPlanDependencySchema).length(6),
+    dependencies: z.array(directingPlanDependencySchema).min(3).max(6),
     directingProfileId: stableIdSchema,
     directingProfileVersionId: stableIdSchema,
     impactAssessment: directingPlanImpactAssessmentSchema,
@@ -310,7 +323,8 @@ export const sceneDramaticAnalysisVersionSchema = z
     sceneDramaticAnalysisId: stableIdSchema,
     sceneDramaticAnalysisVersionId: stableIdSchema,
     sceneRef: directingScriptSceneRefSchema,
-    scriptReleaseId: stableIdSchema,
+    scriptReleaseId: stableIdSchema.nullable(),
+    creativeSource: productionCreativeSourceSchema.optional(),
     version: z.number().int().min(1),
   })
   .strict();
@@ -385,7 +399,7 @@ export const stagingPlanVersionSchema = z
     contentHash: hashSchema,
     createdAt: z.iso.datetime(),
     createdBy: z.literal('user'),
-    dependencies: z.array(directingPlanDependencySchema).length(3),
+    dependencies: z.array(directingPlanDependencySchema).min(2).max(3),
     impactAssessment: directingPlanImpactAssessmentSchema,
     parentVersionId: stableIdSchema.nullable(),
     projectId: projectIdSchema,
@@ -395,7 +409,8 @@ export const stagingPlanVersionSchema = z
     stagingPlanId: stableIdSchema,
     stagingPlanVersionId: stableIdSchema,
     version: z.number().int().min(1),
-    visualBibleReleaseId: stableIdSchema,
+    visualBibleReleaseId: stableIdSchema.nullable(),
+    creativeSource: productionCreativeSourceSchema.optional(),
   })
   .strict();
 
@@ -485,9 +500,14 @@ export const coveragePlanVersionSchema = z
 
 export const directingSceneOptionSchema = directingScriptSceneRefSchema
   .extend({
+    episodeNumber: z.number().int().min(1).optional(),
+    episodeTitle: boundedText(120).optional(),
+    sceneNumber: z.number().int().min(1).optional(),
+    sceneKey: boundedText(64).optional(),
     actionBlockIds: uniqueIds(2_000),
     dialogueLineIds: uniqueIds(2_000),
     heading: boundedText(200),
+    summary: boundedText(4_000).optional(),
     order: z.number().int().min(0),
     propositionIds: uniqueIds(1_000),
     scriptBeatIds: uniqueIds(1_000),
@@ -578,7 +598,7 @@ export const productionCreateStagingPlanRequestSchema = requestSchema(
     idempotencyKey: idempotencyKeySchema,
     projectId: projectIdSchema,
     reason: boundedText(500),
-    visualBibleReleaseId: stableIdSchema,
+    visualBibleReleaseId: stableIdSchema.nullable(),
   },
 );
 export const productionCreateCoveragePlanRequestSchema = requestSchema(

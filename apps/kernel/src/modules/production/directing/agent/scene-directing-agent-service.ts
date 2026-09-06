@@ -1,3 +1,4 @@
+import { sameProductionUpstream } from '@narrativeos/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
@@ -381,7 +382,10 @@ function reviewReadiness(
 ): SceneDirectingCandidateReviewReadiness {
   if (candidate === null) return { state: 'none' };
   if (candidate.status !== 'pending') return { state: 'closed' };
-  if (currentUpstream === null || !sameUpstream(candidate.upstream, currentUpstream)) {
+  if (
+    currentUpstream === null ||
+    !sameProductionUpstream(candidate.upstream, currentUpstream, candidate.sceneRef.scriptSceneId)
+  ) {
     return { reason: 'upstream_changed', state: 'stale' };
   }
   if (scene === null || scene.scene.version !== candidate.sceneRef.version) {
@@ -398,17 +402,6 @@ function reviewReadiness(
     return { reason: 'directing_baseline_changed', state: 'stale' };
   }
   return { state: 'actionable' };
-}
-
-function sameUpstream(left: DirectingUpstreamSnapshot, right: DirectingUpstreamSnapshot): boolean {
-  return (
-    left.cinematicVocabularyReleaseId === right.cinematicVocabularyReleaseId &&
-    left.deliveryBriefReleaseId === right.deliveryBriefReleaseId &&
-    left.directingKnowledgeBindingVersionId === right.directingKnowledgeBindingVersionId &&
-    left.directingRulePackReleaseId === right.directingRulePackReleaseId &&
-    left.scriptReleaseId === right.scriptReleaseId &&
-    left.visualBibleReleaseId === right.visualBibleReleaseId
-  );
 }
 
 function requireCredential(value: string | null): string {

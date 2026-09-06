@@ -109,7 +109,7 @@ export const shotTransitionSchema = z.enum([
 ]);
 
 export const shotUpstreamSnapshotSchema = directingUpstreamSnapshotSchema
-  .extend({
+  .safeExtend({
     coveragePlanVersionId: stableIdSchema,
     directingProfileVersionId: stableIdSchema,
     sceneDramaticAnalysisVersionId: stableIdSchema,

@@ -480,9 +480,11 @@ export class SqliteShotContractsRepository {
   }
 
   #insertPlanIndexes(plan: ShotPlanVersion): void {
-    const dependencies = Object.entries(plan.upstream).sort(([left], [right]) =>
-      left.localeCompare(right),
-    );
+    const dependencies = Object.entries(plan.upstream)
+      .flatMap(([key, value]): [string, string][] =>
+        value == null ? [] : [[key, typeof value === 'string' ? value : value.fingerprint]],
+      )
+      .sort(([left], [right]) => left.localeCompare(right));
     const insertDependency = this.database.prepare(
       `INSERT INTO production_shot_plan_dependencies
         (shot_plan_version_id, dependency_kind, dependency_id, ordinal) VALUES (?, ?, ?, ?)`,

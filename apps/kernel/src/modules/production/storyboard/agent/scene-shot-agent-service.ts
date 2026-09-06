@@ -1,3 +1,4 @@
+import { sameProductionUpstream } from '@narrativeos/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
@@ -15,7 +16,6 @@ import {
   type SceneShotAgentProjectWorkspace,
   type SceneShotAgentWorkspace,
   type SceneShotCandidateReviewReadiness,
-  type ShotUpstreamSnapshot,
   type ShotWorkspace,
 } from '@narrativeos/contracts';
 import {
@@ -370,7 +370,10 @@ function reviewReadiness(
 ): SceneShotCandidateReviewReadiness {
   if (candidate === null) return { state: 'none' };
   if (candidate.status !== 'pending') return { state: 'closed' };
-  if (formal.upstream === null || !sameUpstream(candidate.upstream, formal.upstream)) {
+  if (
+    formal.upstream === null ||
+    !sameProductionUpstream(candidate.upstream, formal.upstream, candidate.sceneRef.scriptSceneId)
+  ) {
     return { reason: 'upstream_changed', state: 'stale' };
   }
   if (formal.sceneRef === null || formal.sceneRef.version !== candidate.sceneRef.version) {
@@ -382,12 +385,6 @@ function reviewReadiness(
     return { reason: 'shot_baseline_changed', state: 'stale' };
   }
   return { state: 'actionable' };
-}
-
-function sameUpstream(left: ShotUpstreamSnapshot, right: ShotUpstreamSnapshot): boolean {
-  return Object.entries(left).every(
-    ([key, value]) => right[key as keyof ShotUpstreamSnapshot] === value,
-  );
 }
 
 function requireCredential(value: string | null): string {
