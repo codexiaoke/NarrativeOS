@@ -12,7 +12,7 @@ import {
   MAX_SCREENPLAY_SCENE_ELEMENTS,
   estimateScreenplayDuration,
 } from '@narrativeos/contracts';
-import { parseSceneText } from './screenplay-scene-text';
+import { DEFAULT_DIALOGUE_INTENT, parseSceneText } from './screenplay-scene-text';
 import { ProjectAgentToolError } from './project-agent-query-service';
 
 type Data = Record<string, unknown>;
@@ -561,7 +561,7 @@ export const FLAT_DOCUMENT_TOOLS: DraftTool[] = Object.entries(sections).flatMap
             .max(8000)
             .optional()
             .describe(
-              '修改已有元素时优先逐字复制原文，程序定位；不需要数序号。相同原文出现多次时同时提供 position 消歧。新增元素使用 position。',
+              '修改已有元素时逐字复制原文，程序优先定位唯一匹配，不需要数序号。相同原文出现多次时才使用 position 消歧。新增元素使用 position。',
             );
         }
         for (const field of Object.keys(part.fixed ?? {})) delete shape[field];
@@ -574,6 +574,9 @@ export const FLAT_DOCUMENT_TOOLS: DraftTool[] = Object.entries(sections).flatMap
             `在草稿中填写${part.label}。只传声明的顶层字段及基本类型列表；省略字段保留原值，允许的空列表明确清空。尚未保存正式版本，完成所有条目后调用 ${domain}.commit_draft。` +
             (part.fixed
               ? `每场最多 ${MAX_SCREENPLAY_SCENE_ELEMENTS} 段；达到上限后只能修改已有段落或拆场。`
+              : '') +
+            (part.fixed?.kind === 'dialogue'
+              ? `新增对白未指定 deliveryIntent 或 emotionalIntent 时默认「${DEFAULT_DIALOGUE_INTENT}」，修改已有对白时省略这些字段保持原值。`
               : ''),
           edit: (content, input) => {
             let located = input;
@@ -585,11 +588,13 @@ export const FLAT_DOCUMENT_TOOLS: DraftTool[] = Object.entries(sections).flatMap
                 .map((element, index) => ({ element, position: index + 1 }))
                 .filter(({ element }) => element.kind === kind);
               if (typeof input.currentText === 'string') {
-                const matching = candidates.filter(
-                  ({ element, position }) =>
-                    (element.text ?? element.note) === input.currentText &&
-                    (input.position === undefined || position === input.position),
+                const textMatches = candidates.filter(
+                  ({ element }) => (element.text ?? element.note) === input.currentText,
                 );
+                const matching =
+                  textMatches.length === 1
+                    ? textMatches
+                    : textMatches.filter(({ position }) => position === input.position);
                 if (matching.length !== 1)
                   throw new ProjectAgentToolError(
                     'DRAFT_TARGET_NOT_FOUND',
@@ -621,6 +626,10 @@ export const FLAT_DOCUMENT_TOOLS: DraftTool[] = Object.entries(sections).flatMap
             Object.assign(record, part.fixed);
             for (const [field, path] of Object.entries(fields.paths))
               if (input[field] !== undefined) setAt(record, path, input[field]);
+            if (part.fixed?.kind === 'dialogue') {
+              record.deliveryIntent ??= DEFAULT_DIALOGUE_INTENT;
+              record.emotionalIntent ??= DEFAULT_DIALOGUE_INTENT;
+            }
           },
         };
         if (part.selectors.length === 0 || part.fixed) return [edit];

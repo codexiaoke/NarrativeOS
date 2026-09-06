@@ -395,6 +395,90 @@ describe('flat document drafts', () => {
     );
   });
 
+  it('uses unique original text after positions shift and requires disambiguation for repeated lines', () => {
+    const { draft, edit } = screenplay();
+    edit('move_element', { sceneKey: 'pier', position: 2, toPosition: 1 });
+    edit('set_dialogue', {
+      sceneKey: 'pier',
+      position: 2,
+      currentText: '我还没走。',
+      text: '我等你说完。',
+    });
+    edit('set_dialogue', {
+      sceneKey: 'pier',
+      position: 3,
+      characterKey: 'father',
+      text: '我等你说完。',
+    });
+    const unchanged = structuredClone(draft.content);
+    const revision = draft.revision;
+    for (const fields of [{}, { position: 2 }])
+      expect(() =>
+        edit('set_dialogue', {
+          sceneKey: 'pier',
+          currentText: '我等你说完。',
+          text: '这次我听你的。',
+          ...fields,
+        }),
+      ).toThrow(/原文没有对应唯一/u);
+    expect(draft.content).toEqual(unchanged);
+    expect(draft.revision).toBe(revision);
+    edit('set_dialogue', {
+      sceneKey: 'pier',
+      position: 3,
+      currentText: '我等你说完。',
+      text: '这次我听你的。',
+    });
+    expect(validateDocumentDraft(draft)).toMatchObject({
+      scenes: [
+        {
+          elements: [
+            { kind: 'dialogue', text: '我等你说完。' },
+            { kind: 'action', text: '他把船票按在潮湿的栏杆上。' },
+            { kind: 'dialogue', text: '这次我听你的。' },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('makes a newly appended dialogue saveable without optional performance directions and preserves explicit directions during edits', () => {
+    const { draft, edit } = screenplay();
+    edit('set_dialogue', {
+      sceneKey: 'pier',
+      position: 3,
+      characterKey: 'father',
+      text: '我们回家吧。',
+    });
+    expect(validateDocumentDraft(draft)).toMatchObject({
+      scenes: [
+        {
+          elements: [
+            { kind: 'action' },
+            { kind: 'dialogue', deliveryIntent: '阻止对方离开', emotionalIntent: '压住恐惧' },
+            {
+              kind: 'dialogue',
+              deliveryIntent: '按本场情境自然表达',
+              emotionalIntent: '按本场情境自然表达',
+            },
+          ],
+        },
+      ],
+    });
+    edit('set_dialogue', { sceneKey: 'pier', currentText: '我还没走。', text: '我陪你回去。' });
+    expect(validateDocumentDraft(draft)).toMatchObject({
+      scenes: [
+        {
+          elements: [
+            { kind: 'action' },
+            { deliveryIntent: '阻止对方离开', emotionalIntent: '压住恐惧' },
+            { kind: 'dialogue', text: '我们回家吧。' },
+          ],
+        },
+      ],
+    });
+  });
+
   it('keeps incomplete work editable after validation fails and isolates drafts by owner and domain', () => {
     const store = new DocumentDraftStore();
     const input = { changeKey: 'story-one', instruction: '创建故事' };

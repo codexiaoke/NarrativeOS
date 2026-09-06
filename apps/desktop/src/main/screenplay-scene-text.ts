@@ -6,6 +6,8 @@ interface Character {
   readonly name: string;
 }
 
+export const DEFAULT_DIALOGUE_INTENT = '按本场情境自然表达';
+
 /** Parse literary screenplay paragraphs, not JSON or an internal document tree. */
 export function parseSceneText(body: string, characters: readonly Character[]) {
   const bindings = new Map<string, string[]>();
@@ -44,7 +46,7 @@ export function parseSceneText(body: string, characters: readonly Character[]) {
           `第 ${index + 1} 段需要剧本文本，不能传入 JSON。`,
         );
       if (dialogue) {
-        const cue = dialogue[2]?.trim() || '按本场情境自然表达';
+        const cue = dialogue[2]?.trim() || DEFAULT_DIALOGUE_INTENT;
         return mainAgentScreenplayElementSchema.parse({
           kind: 'dialogue',
           characterKey: resolve(dialogue[1]!),
