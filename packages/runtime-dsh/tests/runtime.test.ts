@@ -2276,6 +2276,60 @@ function structuredAgentRequest(runId: string, requestId: string): AgentRuntimeE
   };
 }
 
+test.each(['visible', 'structured'] as const)(
+  'observes each model step in %s runs without exposing model content',
+  async (mode) => {
+    const root = await mkdtemp(join(tmpdir(), 'nos-eval-step-'));
+    const { executable, resources } = await installFakeDshRuntime(
+      root,
+      mode === 'visible' ? 'cordis.yml' : 'agent-runtime.yml',
+      structuredRuntimeSource(`
+    notify('session.event', { sessionId, event: { type: 'step/start', data: { turn: 1, step: 1 } } });
+    notify('session.event', { sessionId, event: { type: 'step/start', data: { turn: 1, step: 2 } } });
+    ${
+      mode === 'structured'
+        ? `
+      notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-1', name: 'submit_candidate', arguments: '{"title":"off"}' } } });
+      notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-1' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'accepted' }] }] } } } });
+    `
+        : ''
+    }
+    notify('session.status', { sessionId, status: 'idle' });
+  `),
+    );
+    const onModelStepStarted = vi.fn();
+    const runtime = new DshRuntimeAdapter({
+      taskPlanner: transportTestPlanner,
+      onModelStepStarted,
+      credentialResolver: { resolve: async () => 'test-only' },
+      dataRoot: join(root, 'sessions'),
+      environment: { PATH: process.env.PATH, NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable },
+      modelConfigurationProvider: modelConfigurationProvider(),
+      resourceRoot: resources,
+      sourceRoot: root,
+      workspaceRoot: root,
+      toolBindingProvider: toolBindingProvider(),
+    });
+    try {
+      if (mode === 'visible') await runtime.sendMessage(runtime.startSession('step-count'), '你好');
+      else
+        expect(
+          await runtime.handleAgentRuntimeRequest(
+            structuredAgentRequest(
+              '50000000-0000-4000-8000-000000000016',
+              '50000000-0000-4000-8000-000000000017',
+            ),
+          ),
+        ).toMatchObject({ ok: true });
+      await vi.waitFor(() => expect(onModelStepStarted).toHaveBeenCalledTimes(2));
+      expect(onModelStepStarted.mock.calls).toEqual([[], []]);
+    } finally {
+      await runtime.close();
+      await rm(root, { force: true, recursive: true });
+    }
+  },
+);
+
 async function createStructuredAgentFixture(
   source: string,
   timing: {

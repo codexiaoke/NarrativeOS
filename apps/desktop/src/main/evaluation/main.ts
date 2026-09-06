@@ -35,6 +35,8 @@ import { evaluateEditorialControls } from './editorial-controls';
 import { evaluateFactualFocus, expectedConstraintConflictsDetected } from './factual-focus';
 import { withFactReasoning } from './fact-reasoning-runtime';
 import { EvaluationProviderAvailability } from './provider-availability';
+import { EvaluationBudget } from './budget';
+import { evaluationBudgetSchema } from './budget-limits';
 import { savedEpisodeQualityAccepted } from './saved-quality';
 import {
   realisticStoryContent,
@@ -48,6 +50,7 @@ const configSchema = z.object({
   projectRoot: z.string(),
   resourceRoot: z.string(),
   label: z.string(),
+  budget: evaluationBudgetSchema.prefault({}),
   factReasoningEffort: aiReasoningEffortSchema.optional(),
   fixture: z.enum(['clock', 'realistic']).default('clock'),
   cases: z.array(
@@ -118,6 +121,11 @@ async function run() {
   let web: LocalWebService | undefined;
   const reports: Record<string, unknown>[] = [];
   const providerAvailability = new EvaluationProviderAvailability();
+  const budget = new EvaluationBudget(config.budget);
+  const interrupt = () => budget.stop('interrupted');
+  process.once('SIGTERM', interrupt);
+  process.once('SIGINT', interrupt);
+  let currentCase: { name: string; repeat: number } | undefined;
   const reportPath = path.join(root, 'report.json');
   let eventWrites = Promise.resolve();
   const save = () =>
@@ -136,6 +144,8 @@ async function run() {
           },
           factReasoningEffort: config.factReasoningEffort,
           providerUnavailable: providerAvailability.failure,
+          budget: budget.snapshot(),
+          ...(budget.stopped ? { interruptedCase: currentCase } : {}),
           reports,
         },
         null,
@@ -183,6 +193,7 @@ async function run() {
     });
     await gateway.start();
     runtime = new DshRuntimeAdapter({
+      onModelStepStarted: () => budget.observeModelStep(),
       onAgentRuntimeFailure: (failure) => {
         providerAvailability.observe(failure.message, {
           runId: failure.runId,
@@ -199,12 +210,13 @@ async function run() {
       workspaceRoot: path.join(root, 'workspace'),
       webAccess: web.binding,
     });
-    const activeRuntime = providerAvailability.wrap(runtime);
+    const activeRuntime = providerAvailability.wrap(budget.wrap(runtime));
     reviewRuntime = withFactReasoning(activeRuntime, config.factReasoningEffort);
     kernel.setAgentRuntimeHandler((request) => activeRuntime.handleAgentRuntimeRequest(request));
     const events: RuntimeEvent[] = [];
     runtime.onEvent((event) => {
       events.push(event);
+      if (event.type === 'tool.started') budget.observeToolCall();
       if (event.type === 'run.failed')
         providerAvailability.observe(event.message, { runId: event.runId, phase: 'visible-run' });
       if (event.type === 'reasoning.delta' || event.type === 'message.delta') return;
@@ -217,17 +229,18 @@ async function run() {
     for (let repeat = 0; repeat < config.repetitions; repeat++) {
       for (const name of config.cases) {
         const started = Date.now();
-        if (providerAvailability.failure) {
+        if (providerAvailability.failure || budget.stopped) {
           reports.push({
             name,
             repeat: repeat + 1,
             passed: false,
-            skipped: 'provider_credit_unavailable',
+            skipped: budget.stopped ? 'evaluation_budget_stopped' : 'provider_credit_unavailable',
             started: false,
           });
           await save();
           continue;
         }
+        currentCase = { name, repeat: repeat + 1 };
         console.log(`[case] ${name} ${repeat + 1}`);
         if (name === 'factual-focus') {
           const source = JSON.parse(
@@ -584,7 +597,7 @@ async function run() {
             caseEvents,
             after.screenplays.find((script) => script.current.content.episodeNumber === 1)?.current,
           );
-          if (checks.scriptSaved && !providerAvailability.failure) {
+          if (checks.scriptSaved && !providerAvailability.failure && !budget.stopped) {
             console.log('[editorial] reading the saved screenplay in an independent context');
             try {
               editorial = await reviewScreenplay(reviewRuntime, settings, prompt, after);
@@ -626,14 +639,22 @@ async function run() {
       }
     }
   } finally {
+    await budget.dispose();
     await runtime?.close();
     await gateway?.close();
     web?.close();
     kernel.stop();
     await eventWrites;
     await save();
+    process.removeListener('SIGTERM', interrupt);
+    process.removeListener('SIGINT', interrupt);
   }
   app.exit(
-    !providerAvailability.failure && reports.length > 0 && reports.every((r) => r.passed) ? 0 : 1,
+    !budget.stopped &&
+      !providerAvailability.failure &&
+      reports.length > 0 &&
+      reports.every((r) => r.passed)
+      ? 0
+      : 1,
   );
 }

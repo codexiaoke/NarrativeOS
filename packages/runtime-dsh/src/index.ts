@@ -176,6 +176,8 @@ export interface DshRuntimeOptions {
   readonly dataRoot: string;
   readonly environment?: NodeJS.ProcessEnv;
   readonly modelConfigurationProvider: RuntimeModelConfigurationProvider;
+  /** Counts actual DSH model steps, including isolated planning/review and retries. */
+  readonly onModelStepStarted?: () => void;
   readonly onAgentRuntimeFailure?: (failure: {
     readonly message: string;
     readonly phase: string;
@@ -786,6 +788,7 @@ export class DshRuntimeAdapter {
     const event = asRecord(notification.params.event);
     const data = asRecord(event?.data);
     if (typeof event?.type !== 'string' || data === undefined) return;
+    if (event.type === 'step/start') this.#options.onModelStepStarted?.();
     if (event.type === 'tool/call') {
       if (
         typeof data.callId === 'string' &&
@@ -1084,6 +1087,7 @@ export class DshRuntimeAdapter {
     const event = asRecord(notification.params.event);
     const data = asRecord(event?.data);
     if (typeof event?.type !== 'string' || data === undefined || active === undefined) return;
+    if (event.type === 'step/start') this.#options.onModelStepStarted?.();
 
     if (event.type !== 'turn/end' && slot.idleTimer !== undefined) {
       clearVisibleChatIdleTimer(slot);

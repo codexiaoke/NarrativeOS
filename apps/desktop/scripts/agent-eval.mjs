@@ -6,9 +6,12 @@ import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { build } from 'vite';
 import { prepareBailianEvaluationProfile } from '../../../packages/runtime-dsh/src/bailian-models.ts';
+import { evaluationBudgetFromEnvironment } from '../src/main/evaluation/budget-limits.ts';
+import { superviseEvaluationProcess } from '../src/main/evaluation/process-supervisor.ts';
 
 const desktopRoot = path.resolve(import.meta.dirname, '..');
 const projectRoot = path.resolve(desktopRoot, '../..');
+const budget = evaluationBudgetFromEnvironment(process.env);
 const sourceRoot =
   process.env.NARRATIVEOS_EVAL_CREDENTIAL_ROOT ??
   path.join(
@@ -30,9 +33,9 @@ try {
   source.close();
 }
 const configuredProfile = configuration.profiles.find(
-  (p) => p.id === (process.env.NARRATIVEOS_EVAL_PROVIDER ?? 'xiaomi'),
+  (p) => p.id === (process.env.NARRATIVEOS_EVAL_PROVIDER ?? configuration.selection.providerId),
 );
-const modelId = process.env.NARRATIVEOS_EVAL_MODEL ?? 'mimo-v2.5-pro';
+const modelId = process.env.NARRATIVEOS_EVAL_MODEL ?? configuration.selection.modelId;
 const profile = configuredProfile && prepareBailianEvaluationProfile(configuredProfile, modelId);
 const model = profile?.models.find((m) => m.id === modelId);
 if (!model) throw new Error('Configured evaluation model not found.');
@@ -66,6 +69,7 @@ await writeFile(
       process.env.NARRATIVEOS_EVAL_CASES ?? 'inspect,advice,settings-update,character-add'
     ).split(','),
     label: process.env.NARRATIVEOS_EVAL_LABEL ?? 'working-tree',
+    budget,
     factReasoningEffort,
     fixture: process.env.NARRATIVEOS_EVAL_FIXTURE ?? 'clock',
     repetitions: Number(process.env.NARRATIVEOS_EVAL_REPETITIONS ?? '1'),
@@ -114,20 +118,18 @@ const child = spawn(electron, [path.join(buildRoot, 'main.cjs')], {
   cwd: projectRoot,
   env: { ...process.env, NARRATIVEOS_AGENT_EVAL_CONFIG: configPath },
   stdio: 'inherit',
+  detached: process.platform !== 'win32',
 });
-const stop = () => child.kill('SIGTERM');
-process.once('SIGINT', stop);
-process.once('SIGTERM', stop);
-process.exitCode = await new Promise((resolve, reject) => {
-  child.once('error', reject);
-  child.once('exit', (code) => resolve(code ?? 1));
-});
+// Main-process limits start after startup. This outer deadline also covers a
+// stuck Electron event loop or cancellation, and targets only this process group.
+process.exitCode = await superviseEvaluationProcess(child, (budget.maxSeconds + 60) * 1000);
 console.log(`Reports retained at ${path.join(root, 'report.json')}`);
 try {
   const config = JSON.parse(await readFile(configPath, 'utf8'));
   const report = JSON.parse(await readFile(path.join(root, 'report.json'), 'utf8'));
   if (
     report.reports.length !== config.cases.length * config.repetitions ||
+    report.budget?.stopped ||
     !report.reports.every((item) => item.passed)
   ) {
     process.exitCode = 1;
