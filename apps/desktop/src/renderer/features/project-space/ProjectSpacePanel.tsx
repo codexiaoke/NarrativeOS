@@ -1,6 +1,7 @@
 import { ProjectSettingsCard } from '../projects/ProjectSettingsCard';
 import { ProjectCreativeBriefCard } from '../projects/ProjectCreativeBriefCard';
 import { ScreenplayTextEditor } from './ScreenplayTextEditor';
+import { ScreenplayVersions } from './ScreenplayVersions';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { comfyUiWorkflowInputIssue } from '@narrativeos/contracts';
@@ -3556,7 +3557,17 @@ function ScriptDocumentWorkspace({
       />
     );
   }
-  if (view === 'versions') return <FormalScreenplayVersions context={context} />;
+  if (view === 'versions')
+    return bridge.screenplay ? (
+      <ScreenplayVersions
+        key={context.project.projectId}
+        context={context}
+        bridge={bridge.screenplay}
+        onSaved={onSaved}
+      />
+    ) : (
+      <FormalScreenplayVersions context={context} />
+    );
   return <FormalScreenplayEpisodes context={context} focusTargetKey={focusTargetKey} />;
 }
 

@@ -1,6 +1,10 @@
 import {
   SCREENPLAY_EDIT_TEXT_OPERATION,
+  SCREENPLAY_READ_VERSION_OPERATION,
+  SCREENPLAY_RESTORE_VERSION_OPERATION,
   screenplayEditTextRequestSchema,
+  screenplayReadVersionRequestSchema,
+  screenplayRestoreVersionRequestSchema,
 } from '@narrativeos/contracts';
 import {
   PROJECT_GET_SETTINGS_OPERATION,
@@ -824,6 +828,16 @@ export async function createKernelService(options: {
       screenplayEditTextRequestSchema.shape.payload.parse(payload),
     );
   });
+  queryBus.register(SCREENPLAY_READ_VERSION_OPERATION, async (payload) =>
+    screenplayDocuments.readVersion(
+      screenplayReadVersionRequestSchema.shape.payload.parse(payload),
+    ),
+  );
+  commandBus.register(SCREENPLAY_RESTORE_VERSION_OPERATION, async (payload) =>
+    screenplayDocuments.restoreVersion(
+      screenplayRestoreVersionRequestSchema.shape.payload.parse(payload),
+    ),
+  );
   commandBus.register(CREATIVE_DOCUMENT_PATCH_STORY_OPERATION, async (payload) => {
     return storyDocuments.patch(
       creativeDocumentPatchStoryRequestSchema.shape.payload.parse(payload),
@@ -1906,6 +1920,7 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === PROJECT_REVOKE_DELIVERY_BRIEF_OPERATION ||
     operation === CREATIVE_DOCUMENT_WRITE_STORY_OPERATION ||
     operation === SCREENPLAY_EDIT_TEXT_OPERATION ||
+    operation === SCREENPLAY_RESTORE_VERSION_OPERATION ||
     operation === CREATIVE_DOCUMENT_PATCH_STORY_OPERATION ||
     operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION ||
     operation === CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION ||

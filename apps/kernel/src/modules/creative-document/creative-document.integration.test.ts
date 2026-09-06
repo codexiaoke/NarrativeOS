@@ -150,6 +150,47 @@ describe('creative documents', () => {
     expect(
       (await fixture.service.getVersion(fixture.projectId, input.expectedCurrentVersionId)).content,
     ).toEqual(content);
+    const restoreInput = {
+      projectId: fixture.projectId,
+      episodeNumber: 1,
+      versionId: input.expectedCurrentVersionId,
+      expectedCurrentVersionId: changed.document.current.versionId,
+      idempotencyKey: randomUUID(),
+    };
+    expect((await restarted.readVersion(restoreInput)).content).toEqual(content);
+    await expect(
+      restarted.readVersion({ ...restoreInput, episodeNumber: 2 }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    const restored = await restarted.restoreVersion(restoreInput);
+    expect(restored.document.current).toMatchObject({
+      authorType: 'user',
+      parentVersionId: changed.document.current.versionId,
+      versionNumber: 3,
+      content,
+      changeSet: { kind: 'restore-version', sourceVersionId: input.expectedCurrentVersionId },
+    });
+    expect(await restarted.restoreVersion(restoreInput)).toEqual(restored);
+    await expect(
+      restarted.restoreVersion({ ...restoreInput, idempotencyKey: randomUUID() }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(
+      (
+        await restarted.restoreVersion({
+          ...restoreInput,
+          expectedCurrentVersionId: restored.document.current.versionId,
+          idempotencyKey: randomUUID(),
+        })
+      ).changed,
+    ).toBe(false);
+    expect(await restarted.readVersions(fixture.projectId)).toHaveLength(3);
+    expect(
+      (
+        await restarted.readVersion({
+          ...restoreInput,
+          versionId: changed.document.current.versionId,
+        })
+      ).content,
+    ).toEqual(expected);
   });
 
   it('durably reuses unchanged versions without notifications and still enforces the expected head', async () => {

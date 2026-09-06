@@ -9,6 +9,12 @@ import {
   screenplayEditTextResponseSchema,
   screenplayRewriteInputSchema,
   screenplayCancelRewriteInputSchema,
+  screenplayReadVersionPayloadSchema,
+  screenplayReadVersionResponseSchema,
+  screenplayRestoreVersionPayloadSchema,
+  screenplayRestoreVersionResponseSchema,
+  createScreenplayReadVersionRequest,
+  createScreenplayRestoreVersionRequest,
   type TextModelSettings,
 } from '@narrativeos/contracts';
 import type { KernelClient } from '@narrativeos/kernel-client';
@@ -24,6 +30,22 @@ export function registerScreenplayWorkspaceIpc(
 ) {
   const pending = new Map<string, AbortController>();
   const actions = {
+    [SCREENPLAY_WORKSPACE_CHANNELS.readVersion]: async (input: unknown) => {
+      const payload = screenplayReadVersionPayloadSchema.parse(input);
+      const response = screenplayReadVersionResponseSchema.parse(
+        await kernel.request(createScreenplayReadVersionRequest(randomUUID(), payload)),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    [SCREENPLAY_WORKSPACE_CHANNELS.restoreVersion]: async (input: unknown) => {
+      const payload = screenplayRestoreVersionPayloadSchema.parse(input);
+      const response = screenplayRestoreVersionResponseSchema.parse(
+        await kernel.request(createScreenplayRestoreVersionRequest(randomUUID(), payload)),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
     [SCREENPLAY_WORKSPACE_CHANNELS.editText]: async (input: unknown) => {
       const payload = screenplayEditTextPayloadSchema.parse(input);
       const result = screenplayEditTextResponseSchema.parse(

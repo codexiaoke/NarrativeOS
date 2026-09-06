@@ -2,6 +2,10 @@ import { z } from 'zod';
 import {
   screenplayEditTextRequestSchema,
   screenplayEditTextResponseSchema,
+  screenplayReadVersionRequestSchema,
+  screenplayReadVersionResponseSchema,
+  screenplayRestoreVersionRequestSchema,
+  screenplayRestoreVersionResponseSchema,
 } from './screenplay-workspace';
 
 import {
@@ -474,6 +478,8 @@ export const kernelRequestSchema = z.union([
   creativeDocumentWriteStoryRequestSchema,
   screenplayEditTextRequestSchema,
   creativeDocumentPatchStoryRequestSchema,
+  screenplayReadVersionRequestSchema,
+  screenplayRestoreVersionRequestSchema,
   creativeDocumentWriteCharactersRequestSchema,
   creativeDocumentWriteStorylineRequestSchema,
   creativeDocumentCheckStoryContinuityRequestSchema,
@@ -658,6 +664,8 @@ export const kernelResponseSchema = z.union([
   creativeDocumentWriteStoryResponseSchema,
   screenplayEditTextResponseSchema,
   creativeDocumentPatchStoryResponseSchema,
+  screenplayReadVersionResponseSchema,
+  screenplayRestoreVersionResponseSchema,
   creativeDocumentWriteCharactersResponseSchema,
   creativeDocumentWriteStorylineResponseSchema,
   creativeDocumentCheckStoryContinuityResponseSchema,

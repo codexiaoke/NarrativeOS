@@ -5,6 +5,9 @@ import {
   screenplayRewriteResultSchema,
   screenplayWorkspaceSaveResultSchema,
   screenplayCancelRewriteInputSchema,
+  screenplayReadVersionPayloadSchema,
+  screenplayRestoreVersionPayloadSchema,
+  screenplayVersionSchema,
   type ScreenplayWorkspaceBridge,
   WEB_ACCESS_CHANNELS,
   webAccessSettingsSchema,
@@ -1703,6 +1706,20 @@ const bridge: NarrativeOSBridge = Object.freeze({
     },
   }),
   screenplay: Object.freeze({
+    readVersion: async (input) =>
+      screenplayVersionSchema.parse(
+        await ipcRenderer.invoke(
+          SCREENPLAY_WORKSPACE_CHANNELS.readVersion,
+          screenplayReadVersionPayloadSchema.parse(input),
+        ),
+      ),
+    restoreVersion: async (input) =>
+      screenplayWorkspaceSaveResultSchema.parse(
+        await ipcRenderer.invoke(
+          SCREENPLAY_WORKSPACE_CHANNELS.restoreVersion,
+          screenplayRestoreVersionPayloadSchema.parse(input),
+        ),
+      ),
     editText: async (input) =>
       screenplayWorkspaceSaveResultSchema.parse(
         await ipcRenderer.invoke(

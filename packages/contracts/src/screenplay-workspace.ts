@@ -10,10 +10,14 @@ import {
 } from './protocol';
 
 export const SCREENPLAY_EDIT_TEXT_OPERATION = 'screenplay.editText' as const;
+export const SCREENPLAY_READ_VERSION_OPERATION = 'screenplay.readVersion' as const;
+export const SCREENPLAY_RESTORE_VERSION_OPERATION = 'screenplay.restoreVersion' as const;
 export const SCREENPLAY_WORKSPACE_CHANNELS = {
   editText: 'narrativeos:screenplay:edit-text',
   previewRewrite: 'narrativeos:screenplay:preview-rewrite',
   cancelRewrite: 'narrativeos:screenplay:cancel-rewrite',
+  readVersion: 'narrativeos:screenplay:read-version',
+  restoreVersion: 'narrativeos:screenplay:restore-version',
 } as const;
 
 // Offsets address UTF-16 code units, like textarea selections and DOM Ranges.
@@ -67,26 +71,82 @@ export const screenplayWorkspaceSaveResultSchema = z
     document: episodeScreenplayCreativeDocumentSchema,
   })
   .strict();
-export const screenplayEditTextResponseSchema = z.discriminatedUnion('ok', [
-  z
-    .object({
-      ok: z.literal(true),
-      operation: z.literal(SCREENPLAY_EDIT_TEXT_OPERATION),
-      protocolVersion: protocolVersionSchema,
-      requestId: requestIdSchema,
-      result: screenplayWorkspaceSaveResultSchema,
-    })
-    .strict(),
-  z
-    .object({
-      ok: z.literal(false),
-      operation: z.literal(SCREENPLAY_EDIT_TEXT_OPERATION),
-      protocolVersion: protocolVersionSchema,
-      requestId: requestIdSchema,
-      error: protocolErrorSchema,
-    })
-    .strict(),
-]);
+function responseSchema<O extends string, R extends z.ZodType>(operation: O, result: R) {
+  return z.discriminatedUnion('ok', [
+    z
+      .object({
+        ok: z.literal(true),
+        operation: z.literal(operation),
+        protocolVersion: protocolVersionSchema,
+        requestId: requestIdSchema,
+        result,
+      })
+      .strict(),
+    z
+      .object({
+        ok: z.literal(false),
+        operation: z.literal(operation),
+        protocolVersion: protocolVersionSchema,
+        requestId: requestIdSchema,
+        error: protocolErrorSchema,
+      })
+      .strict(),
+  ]);
+}
+export const screenplayEditTextResponseSchema = responseSchema(
+  SCREENPLAY_EDIT_TEXT_OPERATION,
+  screenplayWorkspaceSaveResultSchema,
+);
+export const screenplayReadVersionPayloadSchema = z
+  .object({
+    projectId: projectIdSchema,
+    episodeNumber: z.number().int().min(1).max(1_000),
+    versionId: z.uuid(),
+  })
+  .strict();
+export const screenplayRestoreVersionPayloadSchema = screenplayReadVersionPayloadSchema.extend({
+  expectedCurrentVersionId: z.uuid(),
+  idempotencyKey: idempotencyKeySchema,
+});
+export const screenplayVersionSchema = episodeScreenplayCreativeDocumentSchema.shape.current;
+export const screenplayReadVersionRequestSchema = screenplayEditTextRequestSchema.extend({
+  operation: z.literal(SCREENPLAY_READ_VERSION_OPERATION),
+  payload: screenplayReadVersionPayloadSchema,
+});
+export const screenplayRestoreVersionRequestSchema = screenplayEditTextRequestSchema.extend({
+  operation: z.literal(SCREENPLAY_RESTORE_VERSION_OPERATION),
+  payload: screenplayRestoreVersionPayloadSchema,
+});
+export const screenplayReadVersionResponseSchema = responseSchema(
+  SCREENPLAY_READ_VERSION_OPERATION,
+  screenplayVersionSchema,
+);
+export const screenplayRestoreVersionResponseSchema = responseSchema(
+  SCREENPLAY_RESTORE_VERSION_OPERATION,
+  screenplayWorkspaceSaveResultSchema,
+);
+export function createScreenplayReadVersionRequest(
+  requestId: string,
+  payload: ScreenplayReadVersionInput,
+) {
+  return screenplayReadVersionRequestSchema.parse({
+    requestId,
+    payload,
+    operation: SCREENPLAY_READ_VERSION_OPERATION,
+    protocolVersion: PROTOCOL_VERSION,
+  });
+}
+export function createScreenplayRestoreVersionRequest(
+  requestId: string,
+  payload: ScreenplayRestoreVersionInput,
+) {
+  return screenplayRestoreVersionRequestSchema.parse({
+    requestId,
+    payload,
+    operation: SCREENPLAY_RESTORE_VERSION_OPERATION,
+    protocolVersion: PROTOCOL_VERSION,
+  });
+}
 
 export function createScreenplayEditTextRequest(
   requestId: string,
@@ -105,7 +165,12 @@ export type ScreenplayEditTextInput = z.infer<typeof screenplayEditTextPayloadSc
 export type ScreenplayRewriteInput = z.infer<typeof screenplayRewriteInputSchema>;
 export type ScreenplayRewriteResult = z.infer<typeof screenplayRewriteResultSchema>;
 export type ScreenplayWorkspaceSaveResult = z.infer<typeof screenplayWorkspaceSaveResultSchema>;
+export type ScreenplayVersion = z.infer<typeof screenplayVersionSchema>;
+export type ScreenplayReadVersionInput = z.infer<typeof screenplayReadVersionPayloadSchema>;
+export type ScreenplayRestoreVersionInput = z.infer<typeof screenplayRestoreVersionPayloadSchema>;
 export interface ScreenplayWorkspaceBridge {
+  readVersion(input: ScreenplayReadVersionInput): Promise<ScreenplayVersion>;
+  restoreVersion(input: ScreenplayRestoreVersionInput): Promise<ScreenplayWorkspaceSaveResult>;
   editText(input: ScreenplayEditTextInput): Promise<ScreenplayWorkspaceSaveResult>;
   previewRewrite(input: ScreenplayRewriteInput): Promise<ScreenplayRewriteResult>;
   cancelRewrite(requestId: string): Promise<void>;

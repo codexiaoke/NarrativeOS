@@ -21,6 +21,9 @@ import {
   type StoryKnowledgeProjectHead,
   type StoryKnowledgeSnapshot,
   type ScreenplayEditTextInput,
+  type ScreenplayReadVersionInput,
+  type ScreenplayRestoreVersionInput,
+  screenplayVersionSchema,
 } from '@narrativeos/contracts';
 
 import {
@@ -164,6 +167,65 @@ export class ScreenplayDocumentService {
         (left, right) =>
           left.episodeNumber - right.episodeNumber || right.versionNumber - left.versionNumber,
       );
+  }
+
+  public async readVersion(input: ScreenplayReadVersionInput) {
+    await this.projects.openProject(input.projectId);
+    const current = await this.documents.getCurrentByKey(
+      input.projectId,
+      'episode_screenplay',
+      episodeDocumentKey(input.episodeNumber),
+    );
+    const version = await this.documents.getVersion(input.projectId, input.versionId);
+    if (!current || version.documentId !== current.documentId)
+      throw new CreativeDocumentError('NOT_FOUND', '这个版本不属于当前分集剧本。');
+    return screenplayVersionSchema.parse(version);
+  }
+
+  public async restoreVersion(input: ScreenplayRestoreVersionInput) {
+    await this.projects.openProject(input.projectId);
+    const [commit] = await this.documents.executeCommand(
+      {
+        projectId: input.projectId,
+        operation: 'screenplay.restoreVersion',
+        idempotencyKey: input.idempotencyKey,
+        intent: input,
+      },
+      async () => {
+        const current = await this.documents.getCurrentByKey(
+          input.projectId,
+          'episode_screenplay',
+          episodeDocumentKey(input.episodeNumber),
+        );
+        if (!current) throw new CreativeDocumentError('NOT_FOUND', '这集还没有正式剧本。');
+        assertExpectedVersion(current, input.expectedCurrentVersionId);
+        if (
+          episodeScreenplayDocumentContentSchema.parse(current.current.content).status === 'frozen'
+        )
+          throw new CreativeDocumentError('CONFLICT', '这集剧本已锁定。');
+        const version = await this.readVersion(input);
+        return [
+          {
+            authorType: 'user',
+            changeSet: { kind: 'restore-version', sourceVersionId: version.versionId },
+            changeSummary: `恢复第 ${input.episodeNumber} 集的 v${version.versionNumber}`,
+            content: version.content,
+            dependencies: version.dependencies,
+            documentKey: current.documentKey,
+            documentType: 'episode_screenplay',
+            expectedCurrentVersionId: input.expectedCurrentVersionId,
+            idempotencyKey: input.idempotencyKey,
+            projectId: input.projectId,
+            skipIfUnchanged: true,
+          },
+        ];
+      },
+    );
+    if (!commit) throw new CreativeDocumentError('INTERNAL_ERROR', '剧本恢复没有返回结果。');
+    return {
+      changed: commit.event !== null,
+      document: episodeScreenplayCreativeDocumentSchema.parse(commit.document),
+    };
   }
 
   public async commit(input: NarrativeCommitMainAgentScreenplayEpisodeRequest['payload']): Promise<{
