@@ -1,4 +1,11 @@
 import {
+  ProjectProductionDesignToolService,
+  productionLocationArgumentsSchema,
+  productionPropArgumentsSchema,
+  productionSceneStateArgumentsSchema,
+  productionDesignRestoreArgumentsSchema,
+} from './project-production-design-tool-service';
+import {
   flatProjectArgumentsSchema,
   assembleFlatProjectCreate,
   assembleFlatProjectUpdate,
@@ -981,6 +988,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       capability.projectId,
       capability.modelSelection,
     );
+    const productionDesign = new ProjectProductionDesignToolService(
+      this.#kernel,
+      capability.projectId,
+      capability.modelSelection,
+    );
     const mainAgentCharacterVisual = new ProjectMainAgentCharacterVisualToolService(
       this.#kernel,
       capability.projectId,
@@ -1248,6 +1260,51 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             ),
           );
         }),
+    );
+    server.registerTool(
+      'production_design.get_context',
+      {
+        description:
+          '读取正式地点、道具、单场灯光天气/装造/道具起止状态，以及可恢复的版本记录。设计或修改前读取，复用已有主体和正式场景；实际参考图另行生成。',
+        inputSchema: {},
+      },
+      async () => runTool(() => productionDesign.getContext()),
+    );
+    server.registerTool(
+      'production_design.save_location',
+      {
+        description:
+          '保存一个正式剧本地点的完整文字设计：固定建筑、材质、色彩、区域布局、出入口、视线、灯光原则和不可变化约束。保留其他地点；本场临时天气/布景用 save_scene_state。所有字段显式填写，未证实事实写 unresolvedFacts。',
+        inputSchema: productionLocationArgumentsSchema.shape,
+      },
+      async (input) => runTool(() => productionDesign.write({ ...input, kind: 'location' })),
+    );
+    server.registerTool(
+      'production_design.save_prop',
+      {
+        description:
+          '保存一个可跨场复用的正式道具文字设计：形制、材质、刻痕、尺度参照、用途和默认状态。道具在具体场中的位置、持有者和变化另用 save_scene_state，不在每个镜头重建外观。',
+        inputSchema: productionPropArgumentsSchema.shape,
+      },
+      async (input) => runTool(() => productionDesign.write({ ...input, kind: 'prop' })),
+    );
+    server.registerTool(
+      'production_design.save_scene_state',
+      {
+        description:
+          '保存指定正式场景的临时灯光/天气/布景、人物装造与进入状态、道具进入和离开状态及原文变化依据。先保存该地点和所引用道具设计；characterKey/sceneKey 从正式上下文读取。只改此场，不能把角色未来剧情写成当前外观。',
+        inputSchema: productionSceneStateArgumentsSchema.shape,
+      },
+      async (input) => runTool(() => productionDesign.write({ ...input, kind: 'scene_state' })),
+    );
+    server.registerTool(
+      'production_design.restore_version',
+      {
+        description:
+          '用户要求恢复地点、道具及场景状态设计时，将指定历史版本恢复为新版本。保留全部历史；先从 get_context 确认版本范围与内容摘要。',
+        inputSchema: productionDesignRestoreArgumentsSchema.shape,
+      },
+      async (input) => runTool(() => productionDesign.restore(input)),
     );
     server.registerTool(
       'character_visual.get_context',

@@ -130,7 +130,8 @@ export function runtimeToolDomain(name: string): RuntimeTaskDomain | undefined {
   const namespace = name.split('.')[0];
   if (namespace === 'cast') return 'characters';
   if (namespace === 'world') return 'story';
-  if (['directing', 'storyboard', 'generation'].includes(namespace ?? '')) return 'production';
+  if (['directing', 'storyboard', 'generation', 'production_design'].includes(namespace ?? ''))
+    return 'production';
   const result = runtimeTaskDomainSchema.safeParse(namespace);
   return result.success ? result.data : undefined;
 }

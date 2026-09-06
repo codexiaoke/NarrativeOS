@@ -1,5 +1,13 @@
 import { z } from 'zod';
 import {
+  creativeDocumentGetProductionDesignRequestSchema,
+  creativeDocumentGetProductionDesignResponseSchema,
+  creativeDocumentWriteProductionDesignRequestSchema,
+  creativeDocumentWriteProductionDesignResponseSchema,
+  creativeDocumentRestoreProductionDesignRequestSchema,
+  creativeDocumentRestoreProductionDesignResponseSchema,
+} from './production-design';
+import {
   screenplayEditTextRequestSchema,
   screenplayEditTextResponseSchema,
   screenplayReadVersionRequestSchema,
@@ -483,6 +491,9 @@ export const kernelRequestSchema = z.union([
   creativeDocumentWriteCharactersRequestSchema,
   creativeDocumentWriteStorylineRequestSchema,
   creativeDocumentCheckStoryContinuityRequestSchema,
+  creativeDocumentGetProductionDesignRequestSchema,
+  creativeDocumentWriteProductionDesignRequestSchema,
+  creativeDocumentRestoreProductionDesignRequestSchema,
   creativeDocumentWriteCharacterVisualsRequestSchema,
   creativeDocumentRestoreCharacterVisualVersionRequestSchema,
   creativeDocumentReviseCharacterVisualPromptRequestSchema,
@@ -669,6 +680,9 @@ export const kernelResponseSchema = z.union([
   creativeDocumentWriteCharactersResponseSchema,
   creativeDocumentWriteStorylineResponseSchema,
   creativeDocumentCheckStoryContinuityResponseSchema,
+  creativeDocumentGetProductionDesignResponseSchema,
+  creativeDocumentWriteProductionDesignResponseSchema,
+  creativeDocumentRestoreProductionDesignResponseSchema,
   creativeDocumentWriteCharacterVisualsResponseSchema,
   creativeDocumentRestoreCharacterVisualVersionResponseSchema,
   creativeDocumentReviseCharacterVisualPromptResponseSchema,

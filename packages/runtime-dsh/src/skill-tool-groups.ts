@@ -80,6 +80,11 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
     'screenplay.check_quality',
   ],
   'scene-production': [
+    'production_design.get_context',
+    'production_design.save_location',
+    'production_design.save_prop',
+    'production_design.save_scene_state',
+    'production_design.restore_version',
     'production.prepare_directing_prerequisites',
     'directing.get_scene',
     'directing.start_scene_design',
@@ -102,6 +107,10 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
 export const NARRATIVE_WRITE_TOOL_NAMES = [
+  'production_design.save_location',
+  'production_design.save_prop',
+  'production_design.save_scene_state',
+  'production_design.restore_version',
   'story.commit_draft',
   'cast.commit_draft',
   'storyline.commit_draft',

@@ -31,8 +31,16 @@ export class ProductionDesignDocumentService {
   public async getContext(projectId: string) {
     const { current, screenplays, characters } = await this.#read(projectId);
     const document = current === undefined ? null : productionDesignDocumentSchema.parse(current);
+    const versions =
+      document === null ? [] : await this.documents.listVersions(projectId, document.documentId);
     return productionDesignContextSchema.parse({
       document,
+      versions: versions.map(({ versionId, versionNumber, changeSummary, createdAt }) => ({
+        versionId,
+        versionNumber,
+        changeSummary,
+        createdAt,
+      })),
       characters: characters.map(({ characterKey, name }) => ({ characterKey, name })),
       scenes: screenplays.flatMap((screenplay) =>
         screenplay.current.content.scenes.map((scene, index) => {

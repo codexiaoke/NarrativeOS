@@ -184,6 +184,20 @@ export const productionDesignDocumentSchema = z
   })
   .strict();
 
+/** Only designs that apply to one formal scene; stale temporary states are not reused. */
+export const productionSceneDesignSchema = z
+  .object({
+    sourceDocumentId: z.uuid(),
+    sourceVersionId: z.uuid(),
+    location: productionLocationDesignSchema.nullable(),
+    props: z.array(productionPropDesignSchema).max(100),
+    sceneState: productionSceneStateSchema.nullable(),
+    stateFreshness: z.enum(['missing', 'current', 'stale']),
+    unresolvedFacts: texts(100, 1_000),
+  })
+  .strict();
+export type ProductionSceneDesign = z.infer<typeof productionSceneDesignSchema>;
+
 export const CREATIVE_DOCUMENT_WRITE_PRODUCTION_DESIGN_OPERATION =
   'creativeDocument.writeProductionDesign' as const;
 export const CREATIVE_DOCUMENT_RESTORE_PRODUCTION_DESIGN_OPERATION =
@@ -216,6 +230,16 @@ export const productionDesignRestoreInputSchema = z
 export const productionDesignContextSchema = z
   .object({
     document: productionDesignDocumentSchema.nullable(),
+    versions: z.array(
+      z
+        .object({
+          versionId: z.uuid(),
+          versionNumber: z.number().int().min(1),
+          changeSummary: text(1_000),
+          createdAt: z.iso.datetime(),
+        })
+        .strict(),
+    ),
     scenes: z.array(
       z
         .object({

@@ -367,6 +367,12 @@ describe('NarrativeToolGateway', () => {
       ).toBeTruthy();
       const mutation = tools.find((tool) => tool.name === 'storyboard.autonomously_remake_scene');
       expect(mutation !== undefined).toBe(mode === 'edit');
+      const design = tools.find((tool) => tool.name === 'production_design.save_location');
+      expect(design !== undefined).toBe(mode === 'edit');
+      if (design) {
+        expect(design.inputSchema.properties?.spatialLayout).toBeDefined();
+        expect(design.inputSchema.properties?.content).toBeUndefined();
+      }
       if (mutation) expect(mutation.inputSchema.properties?.sceneNumber).toBeDefined();
       expect(tools.some((tool) => tool.name === 'media_generation.create_job')).toBe(false);
       const result = await client.callTool({
@@ -723,6 +729,63 @@ describe('NarrativeToolGateway', () => {
       expect(
         (await client.callTool({ name: 'screenplay.read_draft', arguments: { draftId } })).isError,
       ).toBe(true);
+      other.beginTurn?.({ allowWrites: true });
+      await call('skill.activate', { name: 'scene-production' });
+      expect(await call('production_design.get_context')).toMatchObject({
+        document: null,
+        versions: [],
+      });
+      const propInput = {
+        changeKey: 'film-design',
+        expectedVersionNumber: null,
+        instruction: '建立底片道具设计',
+        propName: '底片',
+        description: '从柜中取出的照片底片',
+        form: '一卷胶片',
+        materials: ['半透明醋酸片基'],
+        palette: ['褐色'],
+        markings: ['边缘帧号'],
+        scaleReference: '35毫米胶片',
+        function: '照片原始底片',
+        defaultCondition: '保存完好',
+        immutableConstraints: ['保持边缘帧号'],
+        unresolvedFacts: [],
+      };
+      const propSaved = await call('production_design.save_prop', propInput);
+      expect(propSaved.document.current.versionNumber).toBe(1);
+      expect(await call('production_design.save_prop', propInput)).toMatchObject({
+        replayed: true,
+      });
+      const propRevised = await call('production_design.save_prop', {
+        ...propInput,
+        changeKey: 'film-condition',
+        expectedVersionNumber: 1,
+        defaultCondition: '边缘有轻微折痕',
+      });
+      expect(propRevised.document.current.versionNumber).toBe(2);
+      const staleProp = await client.callTool({
+        name: 'production_design.save_prop',
+        arguments: {
+          ...propInput,
+          changeKey: 'stale-film',
+          expectedVersionNumber: 1,
+          defaultCondition: '全新',
+        },
+      });
+      expect(staleProp.isError).toBe(true);
+      const restored = await call('production_design.restore_version', {
+        changeKey: 'restore-film',
+        expectedVersionNumber: 2,
+        sourceVersionNumber: 1,
+        instruction: '恢复底片原设计',
+      });
+      expect(restored.document.current).toMatchObject({
+        versionNumber: 3,
+        content: propSaved.document.current.content,
+      });
+      const designContext = await call('production_design.get_context');
+      expect(designContext.versions).toHaveLength(3);
+      expect(designContext.document.current.versionId).toBe(restored.document.current.versionId);
     } finally {
       await Promise.all(clients.map((client) => client.close()));
       await gateway.close();
@@ -1307,6 +1370,11 @@ describe('NarrativeToolGateway', () => {
     const catalog = await client.listTools();
     expect(catalog.tools.map((tool) => tool.name).toSorted()).toEqual(
       [
+        'production_design.get_context',
+        'production_design.save_location',
+        'production_design.save_prop',
+        'production_design.save_scene_state',
+        'production_design.restore_version',
         'character_visual.get_context',
         'character_visual.restore_version',
         'character_visual.revise_prompt',
@@ -1367,7 +1435,6 @@ describe('NarrativeToolGateway', () => {
         'storyboard.start_scene_shots',
       ].toSorted(),
     );
-    expect(catalog.tools).toHaveLength(65 + FLAT_DOCUMENT_TOOLS.length);
     expect(catalog.tools.map((tool) => tool.name).join('\n')).not.toMatch(
       /^(?:script\.(?:start_|review_episode_candidate)|workflow\.)/mu,
     );

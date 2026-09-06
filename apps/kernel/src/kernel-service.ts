@@ -1,3 +1,11 @@
+import {
+  CREATIVE_DOCUMENT_GET_PRODUCTION_DESIGN_OPERATION,
+  CREATIVE_DOCUMENT_WRITE_PRODUCTION_DESIGN_OPERATION,
+  CREATIVE_DOCUMENT_RESTORE_PRODUCTION_DESIGN_OPERATION,
+  creativeDocumentGetProductionDesignRequestSchema,
+  creativeDocumentWriteProductionDesignRequestSchema,
+  creativeDocumentRestoreProductionDesignRequestSchema,
+} from '@narrativeos/contracts';
 import { CreativeProductionSourceService } from './modules/production/source/creative-production-source-service';
 import {
   SCREENPLAY_EDIT_TEXT_OPERATION,
@@ -413,6 +421,7 @@ import {
   CreativeDocumentError,
   createCharacterDocumentService,
   createCharacterVisualDocumentService,
+  createProductionDesignDocumentService,
   createCreativeDocumentService,
   type CreativeDocumentCommittedEvent,
   createScreenplayDocumentService,
@@ -515,6 +524,9 @@ export async function createKernelService(options: {
   const promptAssets = new PromptAssetService({
     projectScopes: workspaceProjects,
     workspaceRoot: options.workspaceRoot,
+  });
+  const productionDesignDocuments = createProductionDesignDocumentService({
+    documents: creativeDocuments,
   });
   const characterVisualDocuments = createCharacterVisualDocumentService({
     documents: creativeDocuments,
@@ -865,6 +877,20 @@ export async function createKernelService(options: {
       affectedEpisodeNumbers: episodes[0]?.document.current.changeSet.affectedEpisodeNumbers ?? [],
     };
   });
+  queryBus.register(CREATIVE_DOCUMENT_GET_PRODUCTION_DESIGN_OPERATION, async (payload) => {
+    const input = creativeDocumentGetProductionDesignRequestSchema.shape.payload.parse(payload);
+    return productionDesignDocuments.getContext(input.projectId);
+  });
+  commandBus.register(CREATIVE_DOCUMENT_WRITE_PRODUCTION_DESIGN_OPERATION, async (payload) =>
+    productionDesignDocuments.write(
+      creativeDocumentWriteProductionDesignRequestSchema.shape.payload.parse(payload),
+    ),
+  );
+  commandBus.register(CREATIVE_DOCUMENT_RESTORE_PRODUCTION_DESIGN_OPERATION, async (payload) =>
+    productionDesignDocuments.restoreVersion(
+      creativeDocumentRestoreProductionDesignRequestSchema.shape.payload.parse(payload),
+    ),
+  );
   commandBus.register(CREATIVE_DOCUMENT_WRITE_CHARACTER_VISUALS_OPERATION, async (payload) => {
     return characterVisualDocuments.write(
       creativeDocumentWriteCharacterVisualsRequestSchema.shape.payload.parse(payload),
@@ -1932,6 +1958,8 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === CREATIVE_DOCUMENT_PATCH_STORY_OPERATION ||
     operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION ||
     operation === CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION ||
+    operation === CREATIVE_DOCUMENT_WRITE_PRODUCTION_DESIGN_OPERATION ||
+    operation === CREATIVE_DOCUMENT_RESTORE_PRODUCTION_DESIGN_OPERATION ||
     operation === CREATIVE_DOCUMENT_WRITE_CHARACTER_VISUALS_OPERATION ||
     operation === CREATIVE_DOCUMENT_RESTORE_CHARACTER_VISUAL_VERSION_OPERATION ||
     operation === CREATIVE_DOCUMENT_REVISE_CHARACTER_VISUAL_PROMPT_OPERATION ||
