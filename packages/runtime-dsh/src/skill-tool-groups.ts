@@ -79,6 +79,26 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
     ...NARRATIVE_DRAFT_TOOL_GROUPS.screenplay,
     'screenplay.check_quality',
   ],
+  'scene-production': [
+    'production.prepare_directing_prerequisites',
+    'directing.get_scene',
+    'directing.start_scene_design',
+    'directing.review_scene_candidate',
+    'storyboard.get_status',
+    'storyboard.get_scene',
+    'storyboard.get_scene_task',
+    'storyboard.cancel_scene_task',
+    'storyboard.get_shot_candidate',
+    'storyboard.start_scene_shots',
+    'storyboard.review_scene_shot_candidate',
+    'storyboard.get_panel_candidate',
+    'storyboard.start_scene_board',
+    'storyboard.review_scene_board_candidate',
+    'storyboard.autonomously_remake_scene',
+    'storyboard.check_scene_continuity',
+    'generation.get_scene_readiness',
+    'generation.prepare_scene',
+  ],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
 export const NARRATIVE_WRITE_TOOL_NAMES = [
@@ -114,6 +134,15 @@ export const NARRATIVE_WRITE_TOOL_NAMES = [
   'storyline.revise_design',
   'storyline.save_design',
   'world.save',
+  'production.prepare_directing_prerequisites',
+  'directing.start_scene_design',
+  'directing.review_scene_candidate',
+  'storyboard.start_scene_shots',
+  'storyboard.review_scene_shot_candidate',
+  'storyboard.start_scene_board',
+  'storyboard.review_scene_board_candidate',
+  'storyboard.autonomously_remake_scene',
+  'storyboard.cancel_scene_task',
 ] as const;
 
 export type NarrativeSkillName = keyof typeof NARRATIVE_SKILL_TOOL_GROUPS;
@@ -126,6 +155,7 @@ export const NARRATIVE_SKILL_NAMES = [
   'media-generation',
   'original-series-development',
   'screenplay-writing',
+  'scene-production',
 ] as const satisfies readonly NarrativeSkillName[];
 
 export function narrativeSkillToolNames(skillName: NarrativeSkillName): ReadonlySet<string> {

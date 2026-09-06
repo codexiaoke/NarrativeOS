@@ -2,6 +2,10 @@ import { randomUUID } from 'node:crypto';
 
 import {
   createProductionStartAutonomousSceneCreationRequest,
+  createProductionGetAutonomousSceneCreationRequest,
+  createProductionCancelAutonomousSceneCreationRequest,
+  productionGetAutonomousSceneCreationResponseSchema,
+  productionCancelAutonomousSceneCreationResponseSchema,
   createProductionGetDirectingWorkspaceRequest,
   productionGetDirectingWorkspaceResponseSchema,
   createNarrativeGetScreenplayAgentWorkspaceRequest,
@@ -149,6 +153,71 @@ export class ProjectDirectingToolService {
       progress: response.result.progress,
       scene: publicScene(scene),
       status: response.result.status,
+    };
+  }
+
+  public async getSceneTask(locator: OrdinarySceneLocator) {
+    const scene = await this.#resolveScene(locator);
+    const response = productionGetAutonomousSceneCreationResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionGetAutonomousSceneCreationRequest(randomUUID(), {
+          projectId: this.#requireProjectId(),
+          scriptSceneId: scene.scriptSceneId,
+          runId: null,
+        }),
+      ),
+    );
+    if (!response.ok) {
+      if (response.error.code === 'NOT_FOUND')
+        return {
+          contractVersion: 1,
+          scene: publicScene(scene),
+          status: 'idle',
+          message: '这场尚未启动自动文字制作任务。',
+        };
+      throw kernelFailure(response.error);
+    }
+    const run = response.result;
+    return {
+      contractVersion: 1,
+      scene: publicScene(scene),
+      status: run.status,
+      currentStage:
+        run.activeStageId === null ? null : autonomousSceneStageLabel(run.activeStageId),
+      progress: run.progress,
+      issue: run.blocked?.message ?? run.failure?.message ?? null,
+      completedAt: run.completedAt,
+    };
+  }
+
+  public async cancelSceneTask(locator: OrdinarySceneLocator) {
+    const scene = await this.#resolveScene(locator);
+    const projectId = this.#requireProjectId();
+    const current = productionGetAutonomousSceneCreationResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionGetAutonomousSceneCreationRequest(randomUUID(), {
+          projectId,
+          scriptSceneId: scene.scriptSceneId,
+          runId: null,
+        }),
+      ),
+    );
+    if (!current.ok) throw kernelFailure(current.error);
+    const cancelled = productionCancelAutonomousSceneCreationResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionCancelAutonomousSceneCreationRequest(randomUUID(), {
+          projectId,
+          runId: current.result.runId,
+          idempotencyKey: randomUUID(),
+        }),
+      ),
+    );
+    if (!cancelled.ok) throw kernelFailure(cancelled.error);
+    return {
+      contractVersion: 1,
+      scene: publicScene(scene),
+      status: cancelled.result.status,
+      message: '文字制作任务已停止，已经保存的正式版本保留。',
     };
   }
 

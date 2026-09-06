@@ -7,6 +7,7 @@ export const runtimeTaskDomainSchema = z.enum([
   'storyline',
   'screenplay',
   'character_visual',
+  'production',
   'media_generation',
 ]);
 
@@ -22,19 +23,10 @@ export const runtimeTaskIntentSchema = z
     mode: z
       .enum(['answer', 'edit', 'create_project'])
       .describe('answer 是咨询、检查、讨论；edit 是明确委托修改；create_project 是明确新建项目。'),
-    deliverable: z.enum([
-      'answer',
-      'project',
-      'story',
-      'characters',
-      'storyline',
-      'screenplay',
-      'character_visual',
-      'media_generation',
-    ]),
+    deliverable: z.enum(['answer', ...runtimeTaskDomainSchema.options]),
     writeDomains: z
       .array(runtimeTaskDomainSchema)
-      .max(7)
+      .max(runtimeTaskDomainSchema.options.length)
       .describe(
         '只填写实际完成本次委托必需的修改领域。answer 必须是 []；创建项目必须包含 project；修改领域必须包含 deliverable。',
       ),
@@ -138,6 +130,7 @@ export function runtimeToolDomain(name: string): RuntimeTaskDomain | undefined {
   const namespace = name.split('.')[0];
   if (namespace === 'cast') return 'characters';
   if (namespace === 'world') return 'story';
+  if (['directing', 'storyboard', 'generation'].includes(namespace ?? '')) return 'production';
   const result = runtimeTaskDomainSchema.safeParse(namespace);
   return result.success ? result.data : undefined;
 }

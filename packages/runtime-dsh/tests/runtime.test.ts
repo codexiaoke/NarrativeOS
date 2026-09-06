@@ -304,6 +304,7 @@ test('declares deterministic duplicate-free tool groups for every narrative skil
     'media-generation',
     'original-series-development',
     'screenplay-writing',
+    'scene-production',
   ]);
 
   for (const skillName of NARRATIVE_SKILL_NAMES) {

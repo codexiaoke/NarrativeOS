@@ -682,7 +682,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           description:
             '按需加载完成当前委托所需领域的真实 MCP 工具定义。当前交付领域已加载；需要补齐上游故事、人物或故事线时，先传 domains 加载对应能力，再从返回且已进入调用列表的准确工具选择。只改变工具可见性，不修改作品、不扩大用户授权，已加载工具保持可用。',
           inputSchema: z
-            .object({ domains: z.array(runtimeTaskDomainSchema).min(1).max(7) })
+            .object({
+              domains: z
+                .array(runtimeTaskDomainSchema)
+                .min(1)
+                .max(runtimeTaskDomainSchema.options.length),
+            })
             .strict(),
           annotations: { readOnlyHint: true },
         },
@@ -1864,7 +1869,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyboard.autonomously_remake_scene',
       {
         description:
-          '仅当用户明确授权 AI 自动修改或重做某一场、自动采用并且不要逐步确认/不要手工操作时调用，而且一次请求只调用一次。它会从 restartFrom 指定层开始交给 Kernel 耐久流程：修改导演表达用 directing，修改镜头数量、内容、表演、摄影或声音用 shots，只修改关键画面/分镜板用 storyboard_panels；随后自动补齐所有下游内容，通过质量门后自动采用，并重新检查连续性、建立节奏预演和正式发布。调用后不要再拆成 start/review/check 工具循环。',
+          '用户已授权自动完成、设计或重做某一场的文字制作，并允许自动采用时调用，一次请求只调用一次。首次制作或修改导演表达用 restartFrom=directing，修改镜头数量、内容、表演、摄影或声音用 shots，只修改文字关键画面/分镜板用 storyboard_panels；耐久流程自动补齐下游、采用通过校验的文字方案、检查连续性并保存文字时间轴。不会生成图片或视频。调用后用 storyboard.get_scene_task 查看任务结果，不要拆成 start/review/check 循环或重复启动。',
         inputSchema: storyboardAutonomousRemakeSceneArgumentsSchema.shape,
       },
       async ({ episodeNumber, instruction, restartFrom, sceneNumber }) =>
@@ -1876,6 +1881,24 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             restartFrom,
           ),
         ),
+    );
+    server.registerTool(
+      'storyboard.get_scene_task',
+      {
+        description:
+          '读取指定集、场的自动文字制作任务真实进度、当前阶段及失败原因。启动后或用户追问完成情况时读取一次；只有 completed 才表示该任务文字流程完成，图片视频另行生成。',
+        inputSchema: directingSceneArgumentsSchema.shape,
+      },
+      async (locator) => runTool(() => directing.getSceneTask(locator)),
+    );
+    server.registerTool(
+      'storyboard.cancel_scene_task',
+      {
+        description:
+          '用户明确要求停止指定场的自动文字制作时调用。停止后续执行，保留已保存的导演、镜头和文字分镜版本。',
+        inputSchema: directingSceneArgumentsSchema.shape,
+      },
+      async (locator) => runTool(() => directing.cancelSceneTask(locator)),
     );
     server.registerTool(
       'storyboard.review_scene_shot_candidate',

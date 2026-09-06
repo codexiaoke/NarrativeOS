@@ -324,6 +324,65 @@ describe('NarrativeToolGateway', () => {
     expect(next.some((tool) => tool.name === 'story.commit_draft')).toBe(false);
   });
 
+  it.each(['answer', 'edit'] as const)(
+    'loads actual production definitions for a scoped %s task without media generation authority',
+    async (mode) => {
+      const request = directingRequest();
+      const gateway = await startGateway(request);
+      const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'production-scope');
+      binding.beginTurn?.({ allowWrites: mode === 'edit' });
+      const message =
+        mode === 'edit'
+          ? '把第一场自动做成文字分镜，直接采用，不要生成图片视频'
+          : '先分析第一场怎么拍，不要修改';
+      binding.setTask?.({
+        version: 1,
+        runId: randomUUID(),
+        sessionId: 'production-scope',
+        projectId: PROJECT_ID,
+        userMessage: message,
+        authorizationSource: message,
+        intent: {
+          objective: message,
+          mode,
+          deliverable: mode === 'edit' ? 'production' : 'answer',
+          writeDomains: mode === 'edit' ? ['production'] : [],
+          authorizationQuote: mode === 'edit' ? message : '',
+          continuesPrevious: false,
+          constraints: ['不生成图片视频'],
+        },
+        status: 'running',
+        updatedAt: NOW,
+        detail: '',
+      });
+      const client = await connect(binding);
+      await client.callTool({
+        name: 'tool.load',
+        arguments: { domains: ['production', 'media_generation'] },
+      });
+      const tools = (await client.listTools()).tools;
+      expect(
+        tools.find((tool) => tool.name === 'storyboard.get_scene_task')?.description,
+      ).toBeTruthy();
+      const mutation = tools.find((tool) => tool.name === 'storyboard.autonomously_remake_scene');
+      expect(mutation !== undefined).toBe(mode === 'edit');
+      if (mutation) expect(mutation.inputSchema.properties?.sceneNumber).toBeDefined();
+      expect(tools.some((tool) => tool.name === 'media_generation.create_job')).toBe(false);
+      const result = await client.callTool({
+        name: 'storyboard.autonomously_remake_scene',
+        arguments: {
+          episodeNumber: 1,
+          sceneNumber: 1,
+          restartFrom: 'directing',
+          instruction: message,
+        },
+      });
+      expect(result.isError === true, toolText(result)).toBe(mode === 'answer');
+      if (mode === 'answer') expect(request).not.toHaveBeenCalled();
+      else expect(result.structuredContent).toMatchObject({ status: 'running' });
+    },
+  );
+
   it('persists every creative domain through flat MCP calls against the real kernel, resumes drafts, and rejects stale commits', async () => {
     const workspaceRoot = await mkdtemp(join(tmpdir(), 'nos-flat-creative-'));
     const kernel = await createKernelService({ workspaceRoot, logger });
@@ -1353,6 +1412,8 @@ describe('NarrativeToolGateway', () => {
         'script.get_episode',
         'script.get_scene',
         'storyboard.get_scene',
+        'storyboard.get_scene_task',
+        'storyboard.cancel_scene_task',
         'storyboard.autonomously_remake_scene',
         'storyboard.check_scene_continuity',
         'storyboard.get_panel_candidate',
@@ -1364,7 +1425,7 @@ describe('NarrativeToolGateway', () => {
         'storyboard.start_scene_shots',
       ].toSorted(),
     );
-    expect(catalog.tools).toHaveLength(63 + FLAT_DOCUMENT_TOOLS.length);
+    expect(catalog.tools).toHaveLength(65 + FLAT_DOCUMENT_TOOLS.length);
     expect(catalog.tools.map((tool) => tool.name).join('\n')).not.toMatch(
       /^(?:script\.(?:start_|review_episode_candidate)|workflow\.)/mu,
     );
@@ -4755,7 +4816,11 @@ function screenplayReadRequest() {
 function directingRequest(readiness: 'actionable' | 'none' | 'stale' = 'none') {
   const base = kernelRequest();
   return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => {
-    if (request.operation === PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION) return base(request);
+    if (
+      request.operation === PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION ||
+      request.operation === PROJECT_OPEN_OPERATION
+    )
+      return base(request);
     if (request.operation === NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION) {
       return screenplayWorkspaceSuccess(request, screenplayOverviewWorkspace);
     }
