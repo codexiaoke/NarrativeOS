@@ -36,6 +36,7 @@ import { evaluateFactualFocus, expectedConstraintConflictsDetected } from './fac
 import { withFactReasoning } from './fact-reasoning-runtime';
 import { EvaluationProviderAvailability } from './provider-availability';
 import { EvaluationBudget } from './budget';
+import { evaluateTextProduction } from './text-production';
 import { evaluationBudgetSchema } from './budget-limits';
 import { savedEpisodeQualityAccepted } from './saved-quality';
 import { parseScreenplayEvaluationContext } from './replay-context';
@@ -53,7 +54,7 @@ const configSchema = z.object({
   label: z.string(),
   budget: evaluationBudgetSchema.prefault({}),
   factReasoningEffort: aiReasoningEffortSchema.optional(),
-  fixture: z.enum(['clock', 'realistic']).default('clock'),
+  fixture: z.enum(['clock', 'realistic', 'tide']).default('clock'),
   cases: z.array(
     z.enum([
       'inspect',
@@ -68,6 +69,7 @@ const configSchema = z.object({
       'prose-control',
       'editorial-controls',
       'factual-focus',
+      'text-production',
     ]),
   ),
   repetitions: z.number().int().min(1).max(20),
@@ -101,6 +103,8 @@ async function run() {
   const config = configSchema.parse(JSON.parse(await readFile(configFile!, 'utf8')));
   if (config.fixture === 'realistic' && config.cases.some((name) => name !== 'writing'))
     throw new Error('The realistic fixture currently supports the writing case only.');
+  if (config.fixture === 'tide' && config.cases.some((name) => name !== 'text-production'))
+    throw new Error('The tide fixture supports text-production replay only.');
   if (!path.isAbsolute(config.credentialRoot) || !path.isAbsolute(config.projectRoot))
     throw new Error('Evaluation roots must be absolute.');
   const kernel = startKernel(logger, path.join(root, 'workspace'));
@@ -243,6 +247,24 @@ async function run() {
         }
         currentCase = { name, repeat: repeat + 1 };
         console.log(`[case] ${name} ${repeat + 1}`);
+        if (name === 'text-production') {
+          const result = await evaluateTextProduction({
+            runtime: activeRuntime,
+            events,
+            kernel: kernel.client,
+            settings,
+            projectRoot: config.projectRoot,
+            evidenceRoot: root,
+            assertAvailable: () => budget.assertAvailable(),
+          });
+          reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...result });
+          await eventWrites;
+          await save();
+          console.log(
+            `[result] ${name}: ${result.passed ? 'PASS' : 'FAIL'} ${JSON.stringify(result.checks)}`,
+          );
+          continue;
+        }
         if (name === 'factual-focus') {
           const source = JSON.parse(
             await readFile(
