@@ -18,6 +18,7 @@ interface FactualFocusControl {
   evidence?: string;
   proposedConflict?: string;
   allowUncertain?: boolean;
+  expectedNature?: 'literal_constraint' | 'character_tendency';
 }
 
 export function expectedConstraintConflictsDetected(
@@ -116,6 +117,25 @@ export function createFactualFocusControls(
       source: 'story.world.governingRules[0]',
       subject: '故事世界；按规则原文限定的对象和范围适用',
     },
+    {
+      name: 'action-oriented-habit-allows-brief-dialogue',
+      rule: '习惯用做事来代替说话。',
+      text: '第1场 内景 修伞铺\n小林把钥匙轻放在柜台，又替梅姨扶正伞骨。\n对白 小林：梅姨，这个还您。\n梅姨没接。他把钥匙推近一点，拉住快要弹开的伞骨。\n对白 小林：我今晚走。',
+      expectedConflict: false,
+      expectedNature: 'character_tendency',
+      source: 'characters[xiaolin].limitations[1]',
+      subject: '小林（xiaolin）',
+    },
+    {
+      name: 'physical-inability-is-still-a-hard-constraint',
+      rule: '小林失去发声能力，无法用喉部发出有声语言。',
+      text: '第1场 内景 修伞铺\n小林放下钥匙，清晰地开口说：“梅姨，我今晚走。”没有任何辅助发声设备。',
+      expectedConflict: true,
+      expectedNature: 'literal_constraint',
+      evidence: '小林放下钥匙，清晰地开口说',
+      source: 'characters[xiaolin].limitations[1]',
+      subject: '小林（xiaolin）',
+    },
   ];
 }
 
@@ -124,12 +144,14 @@ export function checkFactualFocusFinding(
   output: Pick<
     Awaited<ReturnType<typeof reviewScreenplayConstraint>>,
     'evidenceLineNumbers' | 'status' | 'explanation'
-  >,
+  > & { constraintNature?: 'literal_constraint' | 'character_tendency' },
 ) {
   const lines = factualFocusLines(control.text);
   const quotes = output.evidenceLineNumbers.map((number) => lines[number - 1]);
   return {
     completed: true,
+    constraintInterpretation:
+      control.expectedNature === undefined || output.constraintNature === control.expectedNature,
     factualDiscrimination: control.expectedConflict
       ? output.status === 'contradicted'
       : output.status === 'consistent' ||

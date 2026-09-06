@@ -55,6 +55,7 @@ const review: ScreenplayEditorialReview = {
   durationSupportReason: '测试审读容量结论。',
   canonChecks: [],
   canonConflicts: [],
+  characterizationNotes: [],
   uncertainties: [],
   criticalProblems: [],
   recommendedEdits: ['让“她把船票揉成一团。”这处动作的后果更明确。'],

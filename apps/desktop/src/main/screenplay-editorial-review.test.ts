@@ -88,6 +88,46 @@ function outputFor(
 }
 
 describe('independent screenplay review', () => {
+  it('sends a habit mismatch to literary review without turning it into a confirmed canon veto', async () => {
+    const material = structuredClone(context);
+    material.characters!.current.content.characters[0]!.limitations = ['习惯用做事代替说话。'];
+    const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
+      const request = agentRuntimeExecuteRequestSchema.parse(input);
+      const focused = request.payload.outputTool.name === 'submit_focused_fact_check';
+      if (request.payload.outputTool.name === 'submit_editorial_review') {
+        const audit = JSON.parse(request.payload.userPrompt).factualAudit;
+        expect(audit.confirmedConflicts).toEqual([]);
+        expect(audit.characterizationNotes[0]).toContain('习惯用做事代替说话');
+      }
+      expect(request.payload.outputTool.name).not.toBe('submit_fact_conflict_verification');
+      return {
+        ok: true as const,
+        operation: 'agent-runtime.execute' as const,
+        requestId: request.requestId,
+        result: {
+          stopReason: 'completed' as const,
+          output: focused
+            ? {
+                status: 'contradicted',
+                constraintNature: 'character_tendency',
+                explanation: '这句对白是否适合其声线需要文学审读。',
+                evidenceLineNumbers: [4],
+              }
+            : outputFor(request),
+        },
+      };
+    });
+    const result = await reviewScreenplay(
+      { handleAgentRuntimeRequest },
+      settings,
+      '审读',
+      material,
+    );
+    expect(result.accepted).toBe(true);
+    expect(result.canonConflicts).toEqual([]);
+    expect(result.characterizationNotes).toHaveLength(1);
+    expect(result.constraintResults[0]).toMatchObject({ constraintNature: 'character_tendency' });
+  });
   it.each(['supported', 'insufficient', 'uncertain'] as const)(
     'requires an evidence-based capacity decision even with otherwise good scores: %s',
     async (durationSupport) => {

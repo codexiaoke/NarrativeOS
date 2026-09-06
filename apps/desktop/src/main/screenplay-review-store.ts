@@ -15,7 +15,7 @@ import {
 } from './screenplay-editorial-review';
 
 // Bump when prompts, reference selection, acceptance policy, or evidence handling change.
-const REVIEW_POLICY_VERSION = 2;
+const REVIEW_POLICY_VERSION = 3;
 const recordSchema = z
   .object({
     policyVersion: z.literal(REVIEW_POLICY_VERSION),

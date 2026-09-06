@@ -170,3 +170,41 @@ it('does not turn a failed conflict verification into a positive result', async 
     ),
   ).rejects.toThrow('Verifier unavailable');
 });
+
+it('keeps character tendencies as literary findings and cannot downgrade world constraints', async () => {
+  const handleAgentRuntimeRequest = vi.fn(async (value: unknown) => {
+    const request = agentRuntimeExecuteRequestSchema.parse(value);
+    expect(request.payload.systemPrompt).toContain('习惯用做事代替说话');
+    return {
+      ok: true as const,
+      operation: 'agent-runtime.execute' as const,
+      requestId: request.requestId,
+      result: {
+        stopReason: 'completed' as const,
+        output: {
+          constraintNature: 'character_tendency',
+          status: 'contradicted',
+          evidenceLineNumbers: [1],
+          explanation: '人物用长篇对白解释，需要文学审读确认是否符合声线。',
+        },
+      },
+    };
+  });
+  const review = (source: string) =>
+    reviewScreenplayConstraint(
+      { handleAgentRuntimeRequest },
+      settings,
+      '习惯用做事代替说话。',
+      '小林说了一大段话。',
+      { source, subject: '小林' },
+    );
+  expect(await review('characters[xiaolin].limitations[0]')).toMatchObject({
+    constraintNature: 'character_tendency',
+    status: 'contradicted',
+  });
+  expect(handleAgentRuntimeRequest).toHaveBeenCalledOnce();
+  await expect(review('story.world.governingRules[0]')).rejects.toThrow('constraintNature');
+  await expect(review('characters[xiaolin].prohibitedBehaviors[0]')).rejects.toThrow(
+    'constraintNature',
+  );
+});
