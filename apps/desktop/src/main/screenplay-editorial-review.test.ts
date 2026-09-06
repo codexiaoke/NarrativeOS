@@ -164,7 +164,15 @@ describe('independent screenplay review', () => {
     material.story!.current.content.world = {
       timeAndPlace: '当代渡口',
       worldPremise: '渡船最后一天营业',
-      governingRules: ['18:00出发，18:20返回。', '票价一元。', '只有许宁一位乘客。'],
+      governingRules: [
+        '18:00出发，18:20返回。',
+        '票价一元。',
+        '只有许宁一位乘客。',
+        '人工售票。',
+        '当天停航。',
+        '船长负责驾驶。',
+        '有一只救生圈。',
+      ],
     };
     material.screenplays[0]!.current.content.scenes[0]!.elements.push({
       kind: 'action',
@@ -206,6 +214,9 @@ describe('independent screenplay review', () => {
       } else if (request.payload.outputTool.name === 'submit_editorial_review') {
         expect(schema.properties).toHaveProperty('dramaticDrive');
         expect(schema.properties).not.toHaveProperty('constraint_3_status');
+        const audit = JSON.parse(request.payload.userPrompt).factualAudit;
+        expect(audit.confirmedConflicts).toHaveLength(1);
+        expect(audit.confirmedConflicts[0]).toContain('几个乘客下船。');
       }
       return {
         ok: true as const,
@@ -228,12 +239,13 @@ describe('independent screenplay review', () => {
     expect(result.averageScore).toBe(4);
     expect(result.canonConflicts).toHaveLength(1);
     expect(result.canonConflicts[0]).toContain('几个乘客下船');
-    expect(result.constraintResults).toHaveLength(3);
-    expect(handleAgentRuntimeRequest).toHaveBeenCalledTimes(6);
+    expect(result.constraintResults).toHaveLength(7);
+    expect(result.canonChecks).toHaveLength(10);
+    expect(handleAgentRuntimeRequest).toHaveBeenCalledTimes(10);
     const calls = handleAgentRuntimeRequest.mock.calls.map(([value]) =>
       agentRuntimeExecuteRequestSchema.parse(value),
     );
-    expect(new Set(calls.map((call) => call.payload.runId)).size).toBe(6);
+    expect(new Set(calls.map((call) => call.payload.runId)).size).toBe(10);
 
     omitEvidence = true;
     await expect(
@@ -296,6 +308,12 @@ describe('independent screenplay review', () => {
     async (verifiedStatus) => {
       const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
         const request = agentRuntimeExecuteRequestSchema.parse(input);
+        if (request.payload.outputTool.name === 'submit_editorial_review') {
+          const audit = JSON.parse(request.payload.userPrompt).factualAudit;
+          expect(audit.confirmedConflicts).toHaveLength(verifiedStatus === 'contradicted' ? 1 : 0);
+          expect(audit.uncertainties).toHaveLength(verifiedStatus === 'uncertain' ? 1 : 0);
+          expect(JSON.stringify(audit)).not.toContain('第2场却持续至次日');
+        }
         return {
           ok: true as const,
           operation: 'agent-runtime.execute' as const,
@@ -355,7 +373,13 @@ describe('independent screenplay review', () => {
     ).rejects.toThrow();
     expect(handleAgentRuntimeRequest).not.toHaveBeenCalled();
   });
-  it('cancels both isolated readers using their own run ids', async () => {
+  it('cancels factual readers using their own run ids without starting the literary assessment', async () => {
+    const material = structuredClone(context);
+    material.story!.current.content.world = {
+      timeAndPlace: '当代',
+      worldPremise: '钟表铺',
+      governingRules: ['停时一分钟。'],
+    };
     const abort = new AbortController();
     let rejectReview!: (error: Error) => void;
     const pending = new Promise<never>((_resolve, reject) => {
@@ -379,7 +403,7 @@ describe('independent screenplay review', () => {
         result: { cancelled: true },
       };
     });
-    const review = reviewScreenplay({ handleAgentRuntimeRequest }, settings, '审读', context, {
+    const review = reviewScreenplay({ handleAgentRuntimeRequest }, settings, '审读', material, {
       signal: abort.signal,
     });
     expect(startedRunIds.size).toBe(2);
