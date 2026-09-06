@@ -13,7 +13,12 @@ import { z } from 'zod';
 import { draftFromPlan, ProductionShotError } from '../domain/shot-contracts';
 
 const text = (maximum: number) => z.string().trim().min(1).max(maximum);
-const index = z.number().int().min(0).max(9_999);
+const index = z
+  .number()
+  .int()
+  .min(0)
+  .max(9_999)
+  .describe('从 0 开始的数组 index，必须引用上下文中实际存在的项。');
 const uniqueIndices = (maximum: number) =>
   z
     .array(index)
@@ -77,7 +82,9 @@ const boundaryContinuityChangeSchema = z.discriminatedUnion('transition', [
 
 const boundaryRevisionSchema = z
   .object({
-    afterShotIndex: index,
+    afterShotIndex: index.describe(
+      '从 0 开始：0 是第 1 镜切到第 2 镜的切点。N 镜只有 0 到 N-2 这 N-1 个切点。不是镜头内动作发生的位置。',
+    ),
     dimensions: z
       .array(boundaryContinuityChangeSchema)
       .min(1)
@@ -285,14 +292,13 @@ export function compileSceneShotModelOutput(
   if (output.proposalKind === 'revision') {
     return compileRevision(output, references);
   }
-  const repaired = repairFullSceneShotOutput(output, references);
-  assertRequiredCoverage(repaired, references.coverageUnits);
-  const continuityByShot = compileFullContinuity(repaired, references.requiredContinuityDimensions);
-  const shots = repaired.shots.map((shot, shotIndex) =>
+  assertRequiredCoverage(output, references.coverageUnits);
+  const continuityByShot = compileFullContinuity(output, references.requiredContinuityDimensions);
+  const shots = output.shots.map((shot, shotIndex) =>
     compileShot(shot, references, at(continuityByShot, shotIndex, '镜头连续性')),
   );
   const proposal = sceneShotAgentProposalSchema.parse({
-    openQuestions: repaired.openQuestions,
+    openQuestions: output.openQuestions,
     sequence: shots.map((shot) => ({
       shotId: shot.shotId,
       targetDurationFrames: shot.timing.targetDurationFrames,
@@ -300,96 +306,12 @@ export function compileSceneShotModelOutput(
       transitionOut: shot.editorial.transitionOut,
     })),
     shots,
-    summary: repaired.summary,
+    summary: output.summary,
   });
   assertRequestedTotalDuration(proposal.sequence, references.requestedTotalDurationFrames);
   assertRequestedContinuity(proposal.shots, references.requiredContinuityDimensions);
   assertContinuityChainReady(proposal.shots);
   return proposal;
-}
-
-function repairFullSceneShotOutput(
-  output: SceneShotModelOutput,
-  references: SceneShotReferenceContext,
-): SceneShotModelOutput {
-  const repaired = structuredClone(output);
-  const shotCount = repaired.shots.length;
-  for (const [shotIndex, shot] of repaired.shots.entries()) {
-    const fallbackCoverageIndex =
-      references.coverageUnits.length === 0
-        ? null
-        : Math.min(
-            references.coverageUnits.length - 1,
-            Math.floor((shotIndex * references.coverageUnits.length) / shotCount),
-          );
-    shot.coverageUnitIndices = repairReferenceIndices(
-      shot.coverageUnitIndices,
-      references.coverageUnits.length,
-      fallbackCoverageIndex,
-    );
-    shot.camera.scaleIndex = repairRequiredReferenceIndex(
-      shot.camera.scaleIndex,
-      references.scaleConceptIds.length,
-    );
-  }
-  repairFullBoundaryDimensions(repaired);
-  return repaired;
-}
-
-function repairRequiredReferenceIndex(index: number, referenceCount: number): number {
-  if (referenceCount === 0 || index < referenceCount) return index;
-  return referenceCount - 1;
-}
-
-function repairReferenceIndices(
-  indices: readonly number[],
-  referenceCount: number,
-  invalidFallback: number | null,
-): number[] {
-  const repaired: number[] = [];
-  for (const index of indices) {
-    const selected = index >= 0 && index < referenceCount ? index : invalidFallback;
-    if (selected !== null && !repaired.includes(selected)) repaired.push(selected);
-  }
-  return repaired;
-}
-
-function repairFullBoundaryDimensions(output: SceneShotModelOutput): void {
-  const start = new Map(output.sceneStartStates.map((item) => [item.dimension, item.state]));
-  const endDimensions = new Set(output.sceneEndStates.map((item) => item.dimension));
-  const dimensions = [...start.keys()].filter((dimension) => endDimensions.has(dimension));
-  if (dimensions.length === 0 || output.shots.length < 2) return;
-  const currentState = new Map(start);
-  const boundaryByIndex = new Map(
-    output.boundaries
-      .filter((boundary) => boundary.afterShotIndex < output.shots.length - 1)
-      .map((boundary) => [boundary.afterShotIndex, boundary]),
-  );
-  const canonicalBoundaries: SceneShotModelOutput['boundaries'] = [];
-  for (let afterShotIndex = 0; afterShotIndex < output.shots.length - 1; afterShotIndex += 1) {
-    const boundary = boundaryByIndex.get(afterShotIndex) ?? {
-      afterShotIndex,
-      dimensions: [],
-    };
-    const present = new Set(boundary.dimensions.map((item) => item.dimension));
-    for (const dimension of dimensions) {
-      if (!present.has(dimension)) {
-        const state = currentState.get(dimension);
-        if (state !== undefined) {
-          boundary.dimensions.push({ dimension, state, transition: 'maintain' });
-        }
-      }
-      const change = boundary.dimensions.find((item) => item.dimension === dimension);
-      if (change !== undefined) {
-        currentState.set(
-          dimension,
-          change.transition === 'maintain' ? change.state : change.afterState,
-        );
-      }
-    }
-    canonicalBoundaries.push(boundary);
-  }
-  output.boundaries = canonicalBoundaries;
 }
 
 function compileFullContinuity(

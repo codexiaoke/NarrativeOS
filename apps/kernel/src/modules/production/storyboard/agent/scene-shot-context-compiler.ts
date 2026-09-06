@@ -356,6 +356,8 @@ export function compileSceneShotContext(input: {
 
 时长证据：交付规格的整部／单集目标只是创作目标，不能自动分配给当前场，也不能通过拉长静止画面或按比例放大每镜时长来凑数。targetDurationFrames 是基于具体动作、对白和停顿的预演计划，不是已实测的视频时长。requestedTotalDurationFrames 非空时才有本场明确的精确总帧约束；内容不足以合理支撑时应在 openQuestions 指出缺口并提出扩充戏剧动作的方向，不能宣称目标已被内容证明。
 
+切点示例：3 镜只有 afterShotIndex=0 和 1 两个切点。若第二镜内部把道具从手里放到柜上，则切点 0 两侧都是“手持道具”，切点 1 两侧都是“道具在柜上”，两切点均 maintain；第二镜由这两个切点得到不同的进入／离开状态。不要把镜头内发生的动作误写成下一切点两侧凭空换状态。每个切点必须显式给全声明的维度；漏写不代表稳定，系统不会代填。越界 index、遗漏切点、缺少状态必须修正，系统不会替你选择覆盖单元或摄影景别。
+
 输出模式：${
     hasCurrentShots
       ? '当前已有镜头。必须使用 proposalKind="revision"，shots 必须为空。时长变更只写入 shotChanges；切点连续性变更只写入 boundaries，每个 afterShotIndex 表示该镜头切到下一镜头；只修改场景首镜入口或末镜出口时分别写 sceneStartStates 或 sceneEndStates。maintain 只提交一次 state，must_change 提交 beforeState 与 afterState，禁止把同一切点拆回前后两镜重复填写。只提交实际需要修改的切点与维度；内核会把修改合并到现有正式镜头，并对最终完整链统一验收。不得重复输出摄影机、表演、声音、覆盖单元等未修改内容。若要求全场时长，确保所有 currentShots 与 shotChanges 合计精确满足目标。'

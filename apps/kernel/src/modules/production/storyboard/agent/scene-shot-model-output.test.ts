@@ -146,53 +146,54 @@ describe('scene Shot model output', () => {
     });
   });
 
-  it('repairs invalid coverage, scale references and omitted declared boundary dimensions', () => {
-    const references = createReferences();
-    references.coverageUnits.push({
-      actionBlockIds: [randomUUID()],
-      coverageUnitId: randomUUID(),
-      dialogueLineIds: [],
-      required: true,
-      scriptBeatIds: [randomUUID()],
-    });
-    const output = createOutput();
-    output.shots[0]!.camera.scaleIndex = 2;
-    const template = output.shots[0]!;
-    output.shots = [
-      { ...template, coverageUnitIndices: [99] },
-      { ...template, coverageUnitIndices: [0] },
-      { ...template, coverageUnitIndices: [99] },
-    ];
-    output.sceneStartStates.push({ dimension: 'camera', state: '稳定中景。' });
-    output.sceneEndStates.push({ dimension: 'camera', state: '稳定近景。' });
+  it.each(['coverage', 'scale', 'one-based-boundaries', 'missing-state'] as const)(
+    'rejects %s instead of inventing creative references or continuity',
+    (failure) => {
+      const references = createReferences();
+      const output = createTwoShotOutput();
+      if (failure === 'coverage') output.shots[0]!.coverageUnitIndices = [99];
+      if (failure === 'scale') output.shots[0]!.camera.scaleIndex = 99;
+      if (failure === 'one-based-boundaries') output.boundaries[0]!.afterShotIndex = 1;
+      if (failure === 'missing-state') {
+        output.sceneStartStates.push({ dimension: 'prop', state: '人物手持信封' });
+        output.sceneEndStates.push({ dimension: 'prop', state: '信封留在柜上' });
+      }
+      const original = structuredClone(output);
+      expect(() =>
+        compileSceneShotModelOutput(sceneShotModelOutputSchema.parse(output), references),
+      ).toThrowError(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
+      expect(output).toEqual(original);
+    },
+  );
+
+  it('keeps an action inside its own shot while preserving matching cut states', () => {
+    const output = createTwoShotOutput();
+    output.sceneStartStates = [{ dimension: 'prop', state: '人物手持信封' }];
+    output.sceneEndStates = [{ dimension: 'prop', state: '信封留在柜上' }];
     output.boundaries = [
       {
         afterShotIndex: 0,
-        dimensions: [{ dimension: 'spatial', state: '人物位于过道中部。', transition: 'maintain' }],
-      },
-      {
-        afterShotIndex: 1,
-        dimensions: [{ dimension: 'spatial', state: '人物位于档案柜前。', transition: 'maintain' }],
+        dimensions: [{ dimension: 'prop', state: '信封留在柜上', transition: 'maintain' }],
       },
     ];
-
     const proposal = compileSceneShotModelOutput(
       sceneShotModelOutputSchema.parse(output),
-      references,
+      createReferences(),
     );
-
-    expect(proposal.shots[0]?.anchors.coverageUnitIds).toEqual([
-      references.coverageUnits[0]?.coverageUnitId,
+    expect(proposal.shots[0]!.continuityIntents).toEqual([
+      expect.objectContaining({
+        entryState: '人物手持信封',
+        exitState: '信封留在柜上',
+        transition: 'maintain',
+      }),
     ]);
-    expect(proposal.shots[0]?.camera.scaleConceptId).toBe(references.scaleConceptIds[0]);
-    expect(proposal.shots[2]?.anchors.coverageUnitIds).toEqual([
-      references.coverageUnits[1]?.coverageUnitId,
+    expect(proposal.shots[1]!.continuityIntents).toEqual([
+      expect.objectContaining({
+        entryState: '信封留在柜上',
+        exitState: '信封留在柜上',
+        transition: 'maintain',
+      }),
     ]);
-    expect(proposal.shots[1]?.continuityIntents).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ dimension: 'camera', transition: 'maintain' }),
-      ]),
-    );
   });
 
   it('rejects an explicit total mismatch without stretching shots or widening their bounds', () => {
