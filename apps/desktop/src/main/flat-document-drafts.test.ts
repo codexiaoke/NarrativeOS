@@ -51,6 +51,37 @@ function screenplay() {
 }
 
 describe('flat document drafts', () => {
+  it('preserves independent scene design when rewriting text and rejects invalid patches atomically', () => {
+    const { draft, edit } = screenplay();
+    const design = {
+      objective: '让父亲说清留下的原因。',
+      obstacle: '父亲只说船还没开。',
+      turn: '父亲把退回的船票放在她面前。',
+      outcome: '她知道父亲主动留下。',
+    };
+    edit('set_scene', { sceneKey: 'pier', ...design });
+    edit('write_scene', {
+      sceneKey: 'pier',
+      heading: '外景 渡口 黄昏',
+      interiorExterior: 'exterior',
+      location: '渡口',
+      timeOfDay: '黄昏',
+      summary: '退回的船票暴露了父亲的决定。',
+      entryText: '她等着父亲回答。',
+      exitText: '她放下行李。',
+      storylineEventKeys: ['departure'],
+      body: '父亲将退票回执放在她面前。\n\n她放下行李。',
+    });
+    expect(validateDocumentDraft(draft)).toMatchObject({ scenes: [design] });
+    const before = structuredClone(draft.content);
+    expect(() => edit('set_scene', { sceneKey: 'pier', turn: '' })).toThrow();
+    expect(draft.content).toEqual(before);
+    edit('set_scene', { sceneKey: 'pier', turn: '她看见父亲掌心的退票回执。' });
+    expect(validateDocumentDraft(draft)).toMatchObject({
+      scenes: [{ ...design, turn: '她看见父亲掌心的退票回执。' }],
+    });
+  });
+
   it('reports repeated whole-scene text as unchanged and still permits a real revision', () => {
     const { store, draft } = screenplay();
     const tool = FLAT_DOCUMENT_TOOLS.find((item) => item.name === 'screenplay.write_scene')!;

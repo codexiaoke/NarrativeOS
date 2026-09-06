@@ -1407,6 +1407,10 @@ describe('formal episode screenplay documents', () => {
             interiorExterior: 'interior',
             location: '中央钟楼',
             sceneKey: 'clock_reveal',
+            objective: draft.scenes[0]!.objective,
+            obstacle: draft.scenes[0]!.obstacle,
+            turn: draft.scenes[0]!.turn,
+            outcome: draft.scenes[0]!.outcome,
             storylineEventKeys: ['clock_stops', 'open_clock'],
             timeOfDay: '深夜',
           },
@@ -1473,6 +1477,44 @@ describe('formal episode screenplay documents', () => {
     await expect(screenplays.readVersions(fixture.projectId)).resolves.toMatchObject([
       { episodeNumber: 1, versionNumber: 2 },
       { episodeNumber: 1, versionNumber: 1 },
+    ]);
+    const splitScene = {
+      ...draft.scenes[0]!,
+      sceneKey: 'clock_entry',
+      storylineEventKeys: ['clock_stops'],
+      objective: '先进入钟室寻找停摆原因。',
+      obstacle: '铁门被倒转的齿轮卡住。',
+      turn: '铜钥匙发烫，卡住的铁门松开。',
+      outcome: '林钟推开门，尚未接触发条。',
+      entryText: '林钟被拦在铁门外。',
+      exitText: '铁门打开。',
+      summary: '钥匙使他得以进入钟室。',
+      elements: [
+        { kind: 'action' as const, text: '林钟用肩膀顶住铁门。铜钥匙发烫，门缝逐渐扩大。' },
+      ],
+    };
+    const legacyScene = { ...draft.scenes[0]! };
+    delete legacyScene.objective;
+    delete legacyScene.obstacle;
+    delete legacyScene.turn;
+    delete legacyScene.outcome;
+    await screenplays.commit({
+      ...firstInput,
+      content: { ...draft, scenes: [splitScene, legacyScene] },
+      expectedCurrentVersionId: second.commit.document.current.versionId,
+      idempotencyKey: randomUUID(),
+      instruction: '拆出进入钟室的过程，保留原场内设计。',
+    });
+    const reopened = createScreenplayDocumentService({ documents: fixture.service, projects });
+    const [persisted] = await reopened.read(fixture.projectId);
+    expect(persisted?.current.content.scenes).toMatchObject([
+      splitScene,
+      {
+        objective: draft.scenes[0]!.objective,
+        obstacle: draft.scenes[0]!.obstacle,
+        turn: draft.scenes[0]!.turn,
+        outcome: draft.scenes[0]!.outcome,
+      },
     ]);
   });
 });
@@ -1835,6 +1877,10 @@ function screenplayDraft(): MainAgentScreenplayEpisodeDraft {
         interiorExterior: 'interior',
         location: '中央钟楼',
         productionNotes: '保持时间异常与人物选择的连续性。',
+        objective: '打开中央钟，查明缺失的一分钟去了哪里。',
+        obstacle: '发条保存着父亲的记忆，拆除意味着永久失去。',
+        turn: '林钟承认私人记忆不能以全城的时间为代价。',
+        outcome: '林钟将铜钥匙插进发条锁孔，开始兑现决定。',
         sceneKey: 'clock_reveal',
         storylineEventKeys: ['clock_stops', 'open_clock'],
         summary: '林钟追到失时源头，并在私人记忆与公共时间之间作出选择。',

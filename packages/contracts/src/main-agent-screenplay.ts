@@ -72,12 +72,18 @@ export const mainAgentScreenplaySceneBaseSchema = z
     heading: screenplayText(200),
     interiorExterior: z.enum(['exterior', 'interior', 'mixed']).optional(),
     location: screenplayText(160).optional(),
+    objective: screenplayText(500).describe('人物在本场试图达成的具体目标').optional(),
+    obstacle: screenplayText(500).describe('本场实际阻挡目标的力量或困难').optional(),
+    outcome: screenplayText(500)
+      .describe('本场行动产生的可观察结果，不提前宣告后续场结果')
+      .optional(),
     productionNotes: z.string().trim().max(4_000).default(''),
     sceneKey: storylineEventKeySchema.optional(),
     storylineEventKey: storylineEventKeySchema.optional(),
     storylineEventKeys: z.array(storylineEventKeySchema).min(1).max(12).optional(),
     summary: screenplayText(2_000),
     timeOfDay: screenplayText(80).optional(),
+    turn: screenplayText(500).describe('本场改变行动方向、信息或人物关系的转折').optional(),
   })
   .strict();
 

@@ -324,6 +324,9 @@ export class ScreenplayDocumentService {
       project,
       new Set(characterContent.characters.map((character) => character.characterKey)),
       knowledgeSnapshot?.revision.revisionId ?? null,
+      current === undefined
+        ? undefined
+        : episodeScreenplayDocumentContentSchema.parse(current.current.content),
     );
     assertNoPrematureReveals(storyContent.completeStory, content);
     assertNoHardScreenplayDefects(content);
@@ -872,6 +875,7 @@ function normalizeEpisodeContent(
   project: ProjectDetails,
   characterKeys: ReadonlySet<string>,
   knowledgeRevisionId: string | null,
+  current?: EpisodeScreenplayDocumentContent,
 ): EpisodeScreenplayDocumentContent {
   const events = storyline.current.content.events.toSorted(
     (left, right) => left.sequenceInEpisode - right.sequenceInEpisode,
@@ -899,6 +903,7 @@ function normalizeEpisodeContent(
       );
     }
     seenSceneKeys.add(sceneKey);
+    const previousScene = current?.scenes.find((candidate) => candidate.sceneKey === sceneKey);
     const mappedEvents = eventKeys.map((eventKey) => {
       const event = events.find((candidate) => candidate.eventKey === eventKey);
       if (event === undefined) {
@@ -957,17 +962,26 @@ function normalizeEpisodeContent(
       heading: scene.heading,
       interiorExterior: scene.interiorExterior ?? heading.interiorExterior,
       location: scene.location ?? heading.location,
-      objective: mappedEvents.map((event) => event.objective).join('；'),
-      obstacle: mappedEvents.map((event) => event.stakes).join('；'),
-      outcome: scene.exitText || lastElementText,
+      objective:
+        scene.objective ??
+        previousScene?.objective ??
+        mappedEvents.map((event) => event.objective).join('；'),
+      obstacle:
+        scene.obstacle ??
+        previousScene?.obstacle ??
+        mappedEvents.map((event) => event.stakes).join('；'),
+      outcome: scene.outcome ?? previousScene?.outcome ?? (scene.exitText || lastElementText),
       productionNotes: scene.productionNotes,
       sceneKey,
       storylineEventKeys: eventKeys,
       summary: scene.summary,
       timeOfDay: scene.timeOfDay ?? heading.timeOfDay,
-      turn: concludesMappedEvents
-        ? mappedEvents.map((event) => event.turn).join('；')
-        : scene.summary,
+      turn:
+        scene.turn ??
+        previousScene?.turn ??
+        (concludesMappedEvents
+          ? mappedEvents.map((event) => event.turn).join('；')
+          : scene.summary),
     };
   });
   const missingEvents = events
