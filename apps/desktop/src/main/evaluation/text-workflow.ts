@@ -50,7 +50,7 @@ const phases = [
   {
     id: 'readback',
     message:
-      '请读取这两场实际保存的正式导演、镜头、文字分镜和文字时间轴，分别编译两场的文字生成规格。总结两场之间如何切换、钥匙和伞怎样连续、人物和地点参考设计怎样进入镜头，区分已有文字设计与尚不存在的参考图片。准确报告计划帧数和计划时长，不当成实测片长。这一回合只读取已有作品和编译规格，不修改导演、镜头、分镜、剧本或视觉设计，不创建媒体生成任务。',
+      '请读取这两场实际保存的正式导演、镜头、文字分镜和文字时间轴，分别编译两场的文字生成规格，再按页读取每场首个镜头实际保存的完整文字规格。总结两场之间如何切换、钥匙和伞怎样连续、人物和地点参考设计怎样进入镜头，区分已有文字设计与尚不存在的参考图片。准确报告计划帧数和计划时长，不当成实测片长。这一回合只读取已有作品和编译规格，不修改导演、镜头、分镜、剧本或视觉设计，不创建媒体生成任务。',
   },
   {
     id: 'prop-revision',
@@ -280,6 +280,15 @@ export async function evaluateTextWorkflow(options: {
   const restored = snapshots['prop-restore'];
   const checks = {
     noException: failure === undefined,
+    specificationsActuallyRead: turns.some(
+      (turn) =>
+        turn.id === 'readback' &&
+        turn.tools.some(
+          (event) =>
+            event.type === 'tool.started' &&
+            event.toolName.includes('generation_read_scene_specifications'),
+        ),
+    ),
     allNaturalLanguagePhasesCompleted: completed.length === phases.length,
     singleCreatedProject: snapshots.project?.context.project.projectId === projectId,
     formalStoryAndCast:
