@@ -114,9 +114,18 @@ const sceneBoundaryStatesSchema = z
 const shotRevisionSchema = z
   .object({
     shotIndex: index,
-    targetDurationFrames: z.number().int().min(1).max(1_000_000),
+    targetDurationFrames: z.number().int().min(1).max(1_000_000).optional(),
+    coverageUnitIndices: uniqueIndices(100).min(1).optional(),
+    scriptElementIndices: uniqueIndices(500).min(1).optional(),
+    dialogueElementIndices: uniqueIndices(500).optional(),
+    performanceActions: z.array(text(500)).max(20).optional(),
+    purpose: text(1_000).optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (value) => Object.keys(value).some((key) => key !== 'shotIndex'),
+    'A shot change requires at least one explicit field.',
+  );
 
 const shotSchema = z
   .object({
@@ -152,6 +161,11 @@ const shotSchema = z
       .max(8)
       .refine((values) => new Set(values).size === values.length),
     coverageUnitIndices: uniqueIndices(100).min(1),
+    scriptElementIndices: uniqueIndices(500)
+      .min(1)
+      .describe(
+        '本镜实际呈现或反应的 scene.scriptElements 下标。可以只覆盖一个覆盖单元的一部分，整场合计必须完整。',
+      ),
     directorRationale: text(1_000),
     editorial: z
       .object({
@@ -176,6 +190,9 @@ const shotSchema = z
       .object({
         ambienceIntent: text(500),
         audiblePerspective: z.enum(['objective', 'subjective', 'transitioning']),
+        dialogueElementIndices: uniqueIndices(500).describe(
+          '本镜实际发声的对白，使用 scene.scriptElements 的 dialogue 下标。无声反应镜填 []，不能把覆盖单元的全部对白重复念一遍。',
+        ),
         postLapFrames: z.number().int().min(0).max(100_000),
         preLapFrames: z.number().int().min(0).max(100_000),
         silenceRequired: z.boolean(),
@@ -240,7 +257,7 @@ export const sceneShotModelOutputSchema = z
       context.addIssue({
         code: 'custom',
         message:
-          'A revision proposal requires timing or boundary changes and cannot repeat full Shots.',
+          'A revision proposal requires explicit shot fields or boundary changes and cannot repeat full Shots.',
       });
     }
   });
@@ -267,6 +284,11 @@ export interface SceneShotCurrentReference {
 }
 
 export interface SceneShotReferenceContext {
+  readonly scriptElements: readonly {
+    readonly elementId: string;
+    readonly kind: 'action' | 'dialogue';
+    readonly scriptBeatId: string;
+  }[];
   readonly baseShotSequenceVersionId: string | null;
   readonly cinematicConceptIds: readonly string[];
   readonly coverageUnits: readonly SceneShotCoverageReference[];
@@ -310,6 +332,7 @@ export function compileSceneShotModelOutput(
   });
   assertRequestedTotalDuration(proposal.sequence, references.requestedTotalDurationFrames);
   assertRequestedContinuity(proposal.shots, references.requiredContinuityDimensions);
+  assertAudibleDialogueOrder(proposal.shots, references);
   assertContinuityChainReady(proposal.shots);
   return proposal;
 }
@@ -407,8 +430,13 @@ function compileRevision(
   }
   const currentShots = references.currentShots;
   const timingChanges = new Map(
-    output.shotChanges.map((change) => [change.shotIndex, change.targetDurationFrames] as const),
+    output.shotChanges.flatMap((change) =>
+      change.targetDurationFrames === undefined
+        ? []
+        : [[change.shotIndex, change.targetDurationFrames] as const],
+    ),
   );
+  const contentChanges = new Map(output.shotChanges.map((change) => [change.shotIndex, change]));
   for (const change of output.shotChanges) {
     at(currentShots, change.shotIndex, '现有镜头');
   }
@@ -422,11 +450,16 @@ function compileRevision(
   const changedShotIndices = new Set(
     output.shotChanges.flatMap((change) => {
       const current = at(currentShots, change.shotIndex, '现有镜头');
-      return change.targetDurationFrames === current.sequenceItem.targetDurationFrames
+      return change.targetDurationFrames === undefined ||
+        change.targetDurationFrames === current.sequenceItem.targetDurationFrames
         ? []
         : [change.shotIndex];
     }),
   );
+  for (const change of output.shotChanges) {
+    if (Object.keys(change).some((key) => key !== 'shotIndex' && key !== 'targetDurationFrames'))
+      changedShotIndices.add(change.shotIndex);
+  }
   for (const boundary of output.boundaries) {
     const rightIndex = boundary.afterShotIndex + 1;
     at(currentShots, boundary.afterShotIndex, '切点前镜头');
@@ -497,9 +530,37 @@ function compileRevision(
       const current = at(currentShots, shotIndex, '现有镜头');
       const targetDurationFrames =
         timingChanges.get(shotIndex) ?? current.sequenceItem.targetDurationFrames;
+      const change = contentChanges.get(shotIndex);
+      const selected =
+        change?.scriptElementIndices === undefined
+          ? null
+          : compileScriptElements(change.scriptElementIndices, references);
       return draftFromPlan(current.plan, {
         baseSequenceVersionId: references.baseShotSequenceVersionId,
         continuityIntents: [...at(continuityByShot, shotIndex, '镜头连续性').values()],
+        ...(change?.purpose === undefined ? {} : { purpose: change.purpose }),
+        ...(change?.performanceActions === undefined
+          ? {}
+          : { performanceActions: change.performanceActions }),
+        anchors: {
+          ...current.plan.anchors,
+          ...(selected ?? {}),
+          ...(change?.coverageUnitIndices === undefined
+            ? {}
+            : {
+                coverageUnitIds: change.coverageUnitIndices.map(
+                  (index) => at(references.coverageUnits, index, '覆盖单元').coverageUnitId,
+                ),
+              }),
+        },
+        sound: {
+          ...current.plan.sound,
+          ...(change?.dialogueElementIndices === undefined
+            ? {}
+            : {
+                dialogueLineIds: compileDialogueElements(change.dialogueElementIndices, references),
+              }),
+        },
         timing: {
           ...current.plan.timing,
           maximumDurationFrames: Math.max(
@@ -532,6 +593,7 @@ function compileRevision(
     (current) => revisedByShotId.get(current.plan.shotId) ?? current.plan,
   );
   assertRequestedContinuity(finalShots, references.requiredContinuityDimensions);
+  assertAudibleDialogueOrder(finalShots, references);
   assertContinuityChainReady(finalShots);
   return proposal;
 }
@@ -600,13 +662,13 @@ function compileShot(
     ]),
   );
   const shotId = randomUUID();
+  const scriptSelection = compileScriptElements(output.scriptElementIndices, references);
+  const { dialogueElementIndices, ...sound } = output.sound;
   return {
     alternativeCoverageBoundary: output.alternativeCoverageBoundary,
     anchors: {
       coverageUnitIds: coverage.map((unit) => unit.coverageUnitId),
-      scriptActionBlockIds: unique(coverage.flatMap((unit) => unit.actionBlockIds)),
-      scriptBeatIds: unique(coverage.flatMap((unit) => unit.scriptBeatIds)),
-      scriptDialogueLineIds: unique(coverage.flatMap((unit) => unit.dialogueLineIds)),
+      ...scriptSelection,
     },
     attentionTargets: output.attentionTargets.map((target) =>
       compileAttentionTarget(target, references),
@@ -675,8 +737,8 @@ function compileShot(
     scriptSceneRef: references.sceneRef,
     shotId,
     sound: {
-      ...output.sound,
-      dialogueLineIds: unique(coverage.flatMap((unit) => unit.dialogueLineIds)),
+      ...sound,
+      dialogueLineIds: compileDialogueElements(dialogueElementIndices, references),
     },
     spatialAnchorIds: output.spatialAnchorIndices.map((selected) =>
       at(references.spatialAnchorIds, selected, '空间位置'),
@@ -701,6 +763,97 @@ function compileShot(
       forbiddenDimensions: ['story', 'look', 'continuity'],
     },
   };
+}
+
+function compileScriptElements(
+  indices: readonly number[],
+  references: SceneShotReferenceContext,
+): Pick<
+  ShotPlanDraft['anchors'],
+  'scriptBeatIds' | 'scriptActionBlockIds' | 'scriptDialogueLineIds'
+> {
+  const elements = indices.map((index) => at(references.scriptElements, index, '剧本正文元素'));
+  return {
+    scriptBeatIds: unique(elements.map((element) => element.scriptBeatId)),
+    scriptActionBlockIds: elements
+      .filter((element) => element.kind === 'action')
+      .map((element) => element.elementId),
+    scriptDialogueLineIds: elements
+      .filter((element) => element.kind === 'dialogue')
+      .map((element) => element.elementId),
+  };
+}
+
+function compileDialogueElements(
+  indices: readonly number[],
+  references: SceneShotReferenceContext,
+): string[] {
+  return indices.map((index) => {
+    const element = at(references.scriptElements, index, '发声对白元素');
+    if (element.kind !== 'dialogue')
+      throw new ProductionShotError(
+        'VALIDATION_ERROR',
+        `Script element ${index} is not dialogue; use only dialogue indices for sound.`,
+      );
+    return element.elementId;
+  });
+}
+
+function assertAudibleDialogueOrder(
+  shots: readonly Pick<ShotPlanDraft, 'sound' | 'anchors'>[],
+  references: SceneShotReferenceContext,
+): void {
+  const positions = new Map(
+    references.scriptElements.map((element, index) => [element.elementId, index]),
+  );
+  const spoken = new Map<string, number>();
+  let latestPosition = -1;
+  for (const [shotIndex, shot] of shots.entries()) {
+    if (shot.sound.silenceRequired && shot.sound.dialogueLineIds.length > 0)
+      throw new ProductionShotError(
+        'VALIDATION_ERROR',
+        `Shot ${shotIndex} requires silence but also assigns spoken dialogue.`,
+      );
+    for (const id of shot.sound.dialogueLineIds) {
+      if (!shot.anchors.scriptDialogueLineIds.includes(id))
+        throw new ProductionShotError(
+          'VALIDATION_ERROR',
+          `Shot ${shotIndex} dialogue must also be anchored to its formal screenplay element.`,
+        );
+      const position = positions.get(id);
+      if (position === undefined)
+        throw new ProductionShotError(
+          'VALIDATION_ERROR',
+          'Spoken dialogue is missing from the formal scene.',
+        );
+      const previous = spoken.get(id);
+      const adjacentLap =
+        previous === shotIndex - 1 &&
+        (shot.sound.preLapFrames > 0 || (shots[previous]?.sound.postLapFrames ?? 0) > 0);
+      if (previous !== undefined && !adjacentLap)
+        throw new ProductionShotError(
+          'VALIDATION_ERROR',
+          `Shot ${shotIndex} repeats dialogue element ${position} already spoken in shot ${previous}. Reaction shots must leave sound.dialogueElementIndices empty; an actual adjacent J/L-cut requires pre/post-lap frames.`,
+        );
+      if (previous === undefined && position < latestPosition)
+        throw new ProductionShotError(
+          'VALIDATION_ERROR',
+          `Shot ${shotIndex} speaks dialogue element ${position} after later screenplay dialogue. Preserve the formal dialogue order.`,
+        );
+      spoken.set(id, shotIndex);
+      latestPosition = Math.max(latestPosition, position);
+    }
+  }
+  const missing = unique(
+    references.coverageUnits
+      .filter((unit) => unit.required)
+      .flatMap((unit) => unit.dialogueLineIds),
+  ).filter((id) => !spoken.has(id));
+  if (missing.length > 0)
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      `Required screenplay dialogue has not been assigned to sound: ${missing.map((id) => positions.get(id)).join(', ')}. Assign each original line once; reaction shots remain silent.`,
+    );
 }
 
 function compileAttentionTarget(

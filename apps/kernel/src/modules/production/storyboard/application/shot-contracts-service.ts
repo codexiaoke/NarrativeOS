@@ -785,21 +785,27 @@ export class ShotContractsService {
       upstream.scene.coveragePlan?.coverageUnits.filter((unit) =>
         draft.anchors.coverageUnitIds.includes(unit.coverageUnitId),
       ) ?? [];
+    for (const unit of protectedCoverageUnits) {
+      const supports =
+        unit.coveredScriptBeatIds.some((id) => draft.anchors.scriptBeatIds.includes(id)) ||
+        unit.coveredActionBlockIds.some((id) => draft.anchors.scriptActionBlockIds.includes(id)) ||
+        unit.coveredDialogueLineIds.some((id) => draft.anchors.scriptDialogueLineIds.includes(id));
+      if (!supports)
+        throw new ProductionShotError(
+          'VALIDATION_ERROR',
+          'A Shot must reference actual screenplay evidence for each claimed Coverage Unit.',
+        );
+    }
     assertSubset(
-      protectedCoverageUnits.flatMap((unit) => unit.coveredScriptBeatIds),
-      draft.anchors.scriptBeatIds,
-      'Shot Plan does not protect every Beat required by its Coverage Units.',
-    );
-    assertSubset(
-      protectedCoverageUnits.flatMap((unit) => unit.coveredActionBlockIds),
-      draft.anchors.scriptActionBlockIds,
-      'Shot Plan does not protect every Action required by its Coverage Units.',
-    );
-    assertSubset(
-      protectedCoverageUnits.flatMap((unit) => unit.coveredDialogueLineIds),
+      draft.sound.dialogueLineIds,
       draft.anchors.scriptDialogueLineIds,
-      'Shot Plan does not protect every Dialogue required by its Coverage Units.',
+      'Spoken dialogue must be anchored to this Shot.',
     );
+    if (draft.sound.silenceRequired && draft.sound.dialogueLineIds.length > 0)
+      throw new ProductionShotError(
+        'VALIDATION_ERROR',
+        'A silent Shot cannot also assign spoken dialogue.',
+      );
     const spatialIds =
       upstream.scene.stagingPlan?.spatialAnchors.map((item) => item.spatialAnchorId) ?? [];
     assertSubset(draft.spatialAnchorIds, spatialIds, 'Unknown Staging spatial anchor.');
@@ -985,6 +991,32 @@ export class ShotContractsService {
       throw new ProductionShotError(
         'VALIDATION_ERROR',
         'Shot Sequence does not cover every required Coverage Unit.',
+      );
+    }
+    this.#assertCoverageElements(plans, upstream);
+  }
+
+  #assertCoverageElements(plans: readonly ShotPlanVersion[], upstream: ResolvedShotUpstream): void {
+    // Coverage belongs to the sequence, not every individual angle.
+    for (const unit of upstream.scene.coveragePlan?.coverageUnits.filter((unit) => unit.required) ??
+      []) {
+      const protectors = plans.filter((plan) =>
+        plan.anchors.coverageUnitIds.includes(unit.coverageUnitId),
+      );
+      assertSubset(
+        unit.coveredScriptBeatIds,
+        protectors.flatMap((plan) => plan.anchors.scriptBeatIds),
+        'Shot Sequence leaves required coverage Beats unprotected.',
+      );
+      assertSubset(
+        unit.coveredActionBlockIds,
+        protectors.flatMap((plan) => plan.anchors.scriptActionBlockIds),
+        'Shot Sequence leaves required coverage Actions unprotected.',
+      );
+      assertSubset(
+        unit.coveredDialogueLineIds,
+        protectors.flatMap((plan) => plan.anchors.scriptDialogueLineIds),
+        'Shot Sequence leaves required coverage Dialogue unprotected.',
       );
     }
   }

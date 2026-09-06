@@ -46,11 +46,34 @@ export function compileSceneShotContext(input: {
   const dialogues = script.dialogueLines
     .filter((line) => beatIndex.has(line.scriptBeatId))
     .sort(compareScriptElements(beatIndex));
-  const actionIndex = new Map(
-    actions.map((action, position) => [action.scriptActionBlockId, position] as const),
-  );
-  const dialogueIndex = new Map(
-    dialogues.map((line, position) => [line.dialogueLineId, position] as const),
+  const scriptElements = [
+    ...actions.map((action) => ({
+      kind: 'action' as const,
+      elementId: action.scriptActionBlockId,
+      scriptBeatId: action.scriptBeatId,
+      order: action.order,
+      text: action.text,
+      elementKind: action.elementKind ?? 'action',
+      audibility: action.audibility ?? null,
+      deliveryIntent: null,
+      emotionalIntent: null,
+      speakerCharacterId: null as string | null,
+    })),
+    ...dialogues.map((line) => ({
+      kind: 'dialogue' as const,
+      elementId: line.dialogueLineId,
+      scriptBeatId: line.scriptBeatId,
+      order: line.order,
+      text: line.text,
+      elementKind: 'dialogue',
+      audibility: 'audible',
+      deliveryIntent: line.deliveryIntent,
+      emotionalIntent: line.emotionalIntent,
+      speakerCharacterId: line.speakerCharacterId,
+    })),
+  ].sort(compareScriptElements(beatIndex));
+  const scriptElementIndex = new Map(
+    scriptElements.map((element, index) => [element.elementId, index]),
   );
   const propositionIds = [...scene.scene.propositionIds];
   const subjects = resolveSubjects(input.source);
@@ -77,6 +100,11 @@ export function compileSceneShotContext(input: {
     .filter((concept) => !scaleConcepts.some((scale) => scale.conceptId === concept.conceptId))
     .slice(0, MAX_TECHNIQUES);
   const references: SceneShotReferenceContext = {
+    scriptElements: scriptElements.map(({ elementId, kind, scriptBeatId }) => ({
+      elementId,
+      kind,
+      scriptBeatId,
+    })),
     baseShotSequenceVersionId:
       input.source.currentShotWorkspace.currentSequence?.shotSequenceVersionId ?? null,
     cinematicConceptIds: techniques.map((concept) => concept.conceptId),
@@ -185,6 +213,21 @@ export function compileSceneShotContext(input: {
               durationFrames: item.targetDurationFrames,
               index: position,
               purpose: plan === undefined ? '现有镜头' : limit(plan.purpose, 800),
+              performanceActions: plan?.performanceActions ?? [],
+              coverageUnitIndices:
+                plan?.anchors.coverageUnitIds.map((id) =>
+                  scene.coveragePlan!.coverageUnits.findIndex((unit) => unit.coverageUnitId === id),
+                ) ?? [],
+              scriptElementIndices:
+                plan === undefined
+                  ? []
+                  : [...plan.anchors.scriptActionBlockIds, ...plan.anchors.scriptDialogueLineIds]
+                      .map((id) => requireIndex(scriptElementIndex, id, '现有镜头正文'))
+                      .sort((a, b) => a - b),
+              dialogueElementIndices:
+                plan?.sound.dialogueLineIds.map((id) =>
+                  requireIndex(scriptElementIndex, id, '现有镜头发声对白'),
+                ) ?? [],
             };
           }),
     delivery: {
@@ -206,40 +249,35 @@ export function compileSceneShotContext(input: {
       spatialAxis: scene.stagingPlan.spatialAxis,
     },
     scene: {
-      actionBlocks: actions.map((action, position) => ({
-        beatIndex: requireIndex(beatIndex, action.scriptBeatId, '动作所属节拍'),
-        index: position,
-        order: action.order,
-        elementKind: action.elementKind ?? 'action',
-        audibility: action.audibility ?? null,
-        text: limit(action.text, 3_000),
+      scriptElements: scriptElements.map((element, index) => ({
+        index,
+        kind: element.kind,
+        elementKind: element.elementKind,
+        text: element.text,
+        audibility: element.audibility,
+        deliveryIntent: element.deliveryIntent,
+        emotionalIntent: element.emotionalIntent,
+        speakerSubjectIndex:
+          element.speakerCharacterId === null
+            ? null
+            : requireIndex(subjectIndex, element.speakerCharacterId, '对白人物'),
+        beatIndex: requireIndex(beatIndex, element.scriptBeatId, '正文节拍'),
       })),
       beats: beats.map((beat, position) => ({
         index: position,
         summary: limit(beat.realizationSummary, 1_200),
       })),
       coverageUnits: scene.coveragePlan.coverageUnits.map((unit, position) => ({
-        actionBlockIndices: unit.coveredActionBlockIds.map((id) =>
-          requireIndex(actionIndex, id, '覆盖动作'),
-        ),
+        scriptElementIndices: [...unit.coveredActionBlockIds, ...unit.coveredDialogueLineIds]
+          .map((id) => requireIndex(scriptElementIndex, id, '覆盖正文'))
+          .sort((a, b) => a - b),
         continuityProtections: unit.continuityProtections,
-        dialogueLineIndices: unit.coveredDialogueLineIds.map((id) =>
-          requireIndex(dialogueIndex, id, '覆盖对白'),
-        ),
         index: position,
         purpose: limit(unit.purpose, 1_000),
         required: unit.required,
         scriptBeatIndices: unit.coveredScriptBeatIds.map((id) =>
           requireIndex(beatIndex, id, '覆盖节拍'),
         ),
-      })),
-      dialogueLines: dialogues.map((line, position) => ({
-        beatIndex: requireIndex(beatIndex, line.scriptBeatId, '对白所属节拍'),
-        emotionalIntent: line.emotionalIntent,
-        index: position,
-        speakerSubjectIndex: requireIndex(subjectIndex, line.speakerCharacterId, '对白人物'),
-        order: line.order,
-        text: limit(line.text, 2_000),
       })),
       objective: scriptScene.objective ?? null,
       obstacle: scriptScene.obstacle ?? null,
@@ -251,9 +289,11 @@ export function compileSceneShotContext(input: {
       order: scriptScene.order,
       propositions: propositionIds.map((id, position) => ({
         index: position,
-        referencedByDialogueIndices: dialogues
-          .map((line, dialoguePosition) =>
-            line.communicatedPropositionIds.includes(id) ? dialoguePosition : null,
+        referencedByDialogueElementIndices: dialogues
+          .map((line) =>
+            line.communicatedPropositionIds.includes(id)
+              ? requireIndex(scriptElementIndex, line.dialogueLineId, '命题对白')
+              : null,
           )
           .filter((value): value is number => value !== null),
       })),
@@ -270,10 +310,10 @@ export function compileSceneShotContext(input: {
     })),
     staging: {
       movements: scene.stagingPlan.movements.map((movement) => ({
-        actionBlockIndex:
+        scriptElementIndex:
           movement.scriptActionBlockId === null
             ? null
-            : requireIndex(actionIndex, movement.scriptActionBlockId, '调度动作'),
+            : requireIndex(scriptElementIndex, movement.scriptActionBlockId, '调度动作'),
         description: limit(movement.description, 1_000),
         fromSpatialAnchorIndex: requireIndex(spatialAnchorIndex, movement.fromAnchorId, '调度起点'),
         subjectIndex: requireIndex(subjectIndex, movement.storyEntityId, '调度主体'),
@@ -357,6 +397,8 @@ export function compileSceneShotContext(input: {
 时长证据：交付规格的整部／单集目标只是创作目标，不能自动分配给当前场，也不能通过拉长静止画面或按比例放大每镜时长来凑数。targetDurationFrames 是基于具体动作、对白和停顿的预演计划，不是已实测的视频时长。requestedTotalDurationFrames 非空时才有本场明确的精确总帧约束；内容不足以合理支撑时应在 openQuestions 指出缺口并提出扩充戏剧动作的方向，不能宣称目标已被内容证明。
 
 切点示例：3 镜只有 afterShotIndex=0 和 1 两个切点。若第二镜内部把道具从手里放到柜上，则切点 0 两侧都是“手持道具”，切点 1 两侧都是“道具在柜上”，两切点均 maintain；第二镜由这两个切点得到不同的进入／离开状态。不要把镜头内发生的动作误写成下一切点两侧凭空换状态。每个切点必须显式给全声明的维度；漏写不代表稳定，系统不会代填。越界 index、遗漏切点、缺少状态必须修正，系统不会替你选择覆盖单元或摄影景别。
+
+正文与声音：scene.scriptElements 是动作、表演和对白按原文排序的统一编号表。每镜 scriptElementIndices 精确选择本镜呈现的正文，coverageUnitIndices 只说明它为哪些叙事目标服务，不代表每镜都重演整个覆盖单元。sound.dialogueElementIndices 只填写本镜实际发声的 dialogue 正文 index；无声反应填 []。不要重复原文台词或颠倒发声顺序。相邻 J/L-cut 如需延续同一句，须明确 preLapFrames/postLapFrames；它是同一段对白延续。修改现有镜头时，shotChanges 可只修改 coverageUnitIndices、scriptElementIndices、dialogueElementIndices、performanceActions、purpose 或 targetDurationFrames；未指定字段保留。
 
 输出模式：${
     hasCurrentShots

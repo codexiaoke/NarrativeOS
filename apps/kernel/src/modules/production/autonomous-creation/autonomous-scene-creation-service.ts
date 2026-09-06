@@ -724,7 +724,8 @@ function deterministicUuid(namespace: string, value: string): string {
 function stageInstruction(original: string, stageId: AutonomousSceneCreationStageId): string {
   const requirements = {
     directing: '形成完整场面分析、走位和覆盖方案，不改变正式剧本事实。',
-    shots: '形成完整镜头序列，严格满足目标时长，并逐切点锁定全部连续性边界。',
+    shots:
+      '形成可追溯的完整镜头序列；有现有镜头时仅提交必要的具名字段修改。按具体动作与对白规划帧数，不按整片目标拉长本场；只有用户明确要求的精确本场总帧数才是硬约束。逐切点锁定连续状态，并区分正文覆盖和实际发声。',
     storyboard_panels:
       '形成完整分镜板；每镜满足 requiredPanelCount，必须包含0帧start、requiredEndFrame帧end和必要过程关键板。',
   }[stageId];

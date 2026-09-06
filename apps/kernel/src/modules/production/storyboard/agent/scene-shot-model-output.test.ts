@@ -11,6 +11,66 @@ import {
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it('selects precise screenplay elements and keeps reaction coverage separate from spoken dialogue', () => {
+    const references = createReferences();
+    const output = createTwoShotOutput();
+    output.shots[0]!.scriptElementIndices = [0];
+    output.shots[0]!.sound.dialogueElementIndices = [];
+    output.shots[1]!.scriptElementIndices = [1];
+    output.shots[1]!.sound.dialogueElementIndices = [1];
+    const proposal = compileSceneShotModelOutput(output, references);
+    expect(proposal.shots[0]!.anchors.scriptDialogueLineIds).toEqual([]);
+    expect(proposal.shots[1]!.anchors.scriptActionBlockIds).toEqual([]);
+    expect(proposal.shots[0]!.sound.dialogueLineIds).toEqual([]);
+    expect(proposal.shots[1]!.sound.dialogueLineIds).toEqual([
+      references.scriptElements[1]!.elementId,
+    ]);
+  });
+
+  it('rejects a duplicated line and permits an explicitly timed adjacent audio continuation', () => {
+    const output = createTwoShotOutput();
+    output.shots[1]!.sound.dialogueElementIndices = [1];
+    expect(() => compileSceneShotModelOutput(output, createReferences())).toThrow(
+      'repeats dialogue element',
+    );
+    output.shots[1]!.sound.preLapFrames = 12;
+    expect(compileSceneShotModelOutput(output, createReferences()).shots).toHaveLength(2);
+    output.shots[1]!.sound.dialogueElementIndices = [0];
+    expect(() => compileSceneShotModelOutput(output, createReferences())).toThrow(
+      'is not dialogue',
+    );
+  });
+
+  it('repairs only the requested historical dialogue assignment while keeping shot identities and camera design', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(createTwoShotOutput(), references);
+    makeCurrent(references, initial.shots);
+    references.currentShots![1]!.plan.sound.dialogueLineIds = [
+      ...references.currentShots![0]!.plan.sound.dialogueLineIds,
+    ];
+    const camera = structuredClone(references.currentShots![1]!.plan.camera);
+    const proposal = compileSceneShotModelOutput(
+      {
+        ...createOutput(),
+        proposalKind: 'revision',
+        shots: [],
+        sceneStartStates: [],
+        sceneEndStates: [],
+        shotChanges: [
+          { shotIndex: 1, dialogueElementIndices: [], purpose: '无声反应承接前镜对白。' },
+        ],
+      },
+      references,
+    );
+    expect(proposal.shots).toHaveLength(1);
+    expect(proposal.shots[0]!.shotId).toBe(references.currentShots![1]!.plan.shotId);
+    expect(proposal.shots[0]!.camera).toEqual(camera);
+    expect(proposal.shots[0]!.sound.dialogueLineIds).toEqual([]);
+    expect(proposal.sequence.map((item) => item.shotId)).toEqual(
+      references.currentShots!.map((item) => item.plan.shotId),
+    );
+  });
+
   it('grounds an ordinary creator request into safe complete Shot drafts', () => {
     const creatorRequest = '第一集第一场别切太碎，先用一个长镜头跟着他进档案室。';
     expect(creatorRequest).not.toMatch(/workflow|必须调用|JSON|UUID|工具/iu);
@@ -99,7 +159,11 @@ describe('scene Shot model output', () => {
     const references = createReferences();
     const output = createOutput();
     const template = output.shots[0]!;
-    output.shots = [{ ...template }, { ...template }, { ...template }];
+    output.shots = [
+      { ...template },
+      { ...template, sound: { ...template.sound, dialogueElementIndices: [] } },
+      { ...template, sound: { ...template.sound, dialogueElementIndices: [] } },
+    ];
     output.boundaries = [
       {
         afterShotIndex: 0,
@@ -590,16 +654,23 @@ function makeCurrent(
 }
 
 function createReferences(): Mutable<SceneShotReferenceContext> {
+  const actionId = randomUUID();
+  const dialogueId = randomUUID();
+  const beatId = randomUUID();
   return {
+    scriptElements: [
+      { elementId: actionId, kind: 'action', scriptBeatId: beatId },
+      { elementId: dialogueId, kind: 'dialogue', scriptBeatId: beatId },
+    ],
     baseShotSequenceVersionId: null,
     cinematicConceptIds: ['nos.cinema.staging.axis', 'nos.cinema.composition.attention_target'],
     coverageUnits: [
       {
-        actionBlockIds: [randomUUID()],
+        actionBlockIds: [actionId],
         coverageUnitId: randomUUID(),
-        dialogueLineIds: [randomUUID()],
+        dialogueLineIds: [dialogueId],
         required: true,
-        scriptBeatIds: [randomUUID()],
+        scriptBeatIds: [beatId],
       },
     ],
     currentShots: null,
@@ -647,7 +718,10 @@ function createTwoShotOutput(): SceneShotModelOutput {
         dimensions: [{ dimension: 'spatial', state: '人物位于过道中部。', transition: 'maintain' }],
       },
     ],
-    shots: [{ ...template }, { ...template }],
+    shots: [
+      { ...template },
+      { ...template, sound: { ...template.sound, dialogueElementIndices: [] } },
+    ],
   };
 }
 
@@ -677,6 +751,7 @@ function createOutput(): SceneShotModelOutput {
         },
         controlCapabilities: ['camera_path', 'character_reference', 'location_reference'],
         coverageUnitIndices: [0],
+        scriptElementIndices: [0, 1],
         directorRationale: '连续移动让空间探索与人物犹疑保持在同一股压力里。',
         editorial: {
           cutInMotivation: '顾鸣推开档案室门。',
@@ -698,6 +773,7 @@ function createOutput(): SceneShotModelOutput {
         sound: {
           ambienceIntent: '门外海风逐渐被室内低频嗡鸣取代。',
           audiblePerspective: 'subjective',
+          dialogueElementIndices: [1],
           postLapFrames: 0,
           preLapFrames: 0,
           silenceRequired: false,

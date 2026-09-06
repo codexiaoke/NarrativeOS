@@ -68,10 +68,7 @@ export function compileProductionPrompt(input: {
       negativeConstraints: look.negativeConstraints,
     };
   });
-  const dialogueIds = new Set([
-    ...plan.sound.dialogueLineIds,
-    ...(plan.anchors?.scriptDialogueLineIds ?? []),
-  ]);
+  const dialogueIds = new Set(plan.sound.dialogueLineIds);
   const dialogue = source.script.dialogueLines
     .filter((line) => dialogueIds.has(line.dialogueLineId))
     .map((line) => ({

@@ -65,6 +65,58 @@ afterEach(async () => {
 });
 
 describe('Production Shot contracts', () => {
+  it('adopts complementary action and dialogue shots without copying the whole coverage unit into both', async () => {
+    const fixture = await createFixture();
+    const service = createService(fixture);
+    const action = createDraft(fixture, fixture.ids.shotA);
+    action.anchors.scriptDialogueLineIds = [];
+    action.sound.dialogueLineIds = [];
+    const dialogue = createDraft(fixture, fixture.ids.shotB);
+    dialogue.anchors.scriptActionBlockIds = [];
+    const plans = [];
+    for (const draft of [action, dialogue])
+      plans.push(
+        await service.createPlan({
+          draft,
+          idempotencyKey: randomUUID(),
+          projectId: fixture.projectId,
+          reason: '精确分配本镜正文与发声对白。',
+        }),
+      );
+    const sequence = await service.createSequence({
+      draft: {
+        expectedCurrentVersionId: null,
+        items: plans.map((plan) => ({
+          existingSequenceItemId: null,
+          shotPlanVersionId: plan.shotPlanVersionId,
+          targetDurationFrames: plan.timing.targetDurationFrames,
+          transitionIn: 'cut',
+          transitionOut: 'cut',
+        })),
+        scriptSceneRef: { scriptSceneId: fixture.ids.scene, version: 1 },
+        shotSequenceId: fixture.ids.sequence,
+      },
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '两镜共同满足一个覆盖单元。',
+    });
+    const reloaded = await service.getWorkspace({
+      projectId: fixture.projectId,
+      scriptSceneId: fixture.ids.scene,
+    });
+    expect(reloaded.currentSequence?.shotSequenceVersionId).toBe(sequence.shotSequenceVersionId);
+    expect(
+      reloaded.planVersions.find((plan) => plan.shotId === fixture.ids.shotA)?.sound
+        .dialogueLineIds,
+    ).toEqual([]);
+    expect(
+      reloaded.planVersions.find((plan) => plan.shotId === fixture.ids.shotB)?.anchors
+        .scriptActionBlockIds,
+    ).toEqual([]);
+    await fixture.library.close();
+    await fixture.projects.close();
+  });
+
   it('persists and reloads canonical document provenance without legacy release bindings', async () => {
     const fixture = await createFixture();
     const sourceDocumentId = randomUUID();
@@ -294,18 +346,37 @@ describe('Production Shot contracts', () => {
   it('rejects incomplete coverage, stale upstream and unknown continuity', async () => {
     const fixture = await createFixture();
     const service = createService(fixture);
+    const partial = await service.createPlan({
+      draft: {
+        ...createDraft(fixture, fixture.ids.shotA),
+        anchors: {
+          ...createDraft(fixture, fixture.ids.shotA).anchors,
+          scriptActionBlockIds: [],
+        },
+      },
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '单镜只保护对白，整场仍须覆盖动作。',
+    });
     await expect(
-      service.createPlan({
+      service.createSequence({
         draft: {
-          ...createDraft(fixture, fixture.ids.shotA),
-          anchors: {
-            ...createDraft(fixture, fixture.ids.shotA).anchors,
-            scriptActionBlockIds: [],
-          },
+          expectedCurrentVersionId: null,
+          items: [
+            {
+              existingSequenceItemId: null,
+              shotPlanVersionId: partial.shotPlanVersionId,
+              targetDurationFrames: partial.timing.targetDurationFrames,
+              transitionIn: 'cut',
+              transitionOut: 'cut',
+            },
+          ],
+          scriptSceneRef: { scriptSceneId: fixture.ids.scene, version: 1 },
+          shotSequenceId: fixture.ids.sequence,
         },
         idempotencyKey: randomUUID(),
         projectId: fixture.projectId,
-        reason: '验证 Coverage Unit 的 Action 义务不可省略。',
+        reason: '验证整场覆盖不可省略动作。',
       }),
     ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     await expect(
