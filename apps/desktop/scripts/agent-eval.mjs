@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { build } from 'vite';
+import { prepareBailianEvaluationProfile } from '../../../packages/runtime-dsh/src/bailian-models.ts';
 
 const desktopRoot = path.resolve(import.meta.dirname, '..');
 const projectRoot = path.resolve(desktopRoot, '../..');
@@ -28,10 +29,11 @@ try {
 } finally {
   source.close();
 }
-const profile = configuration.profiles.find(
+const configuredProfile = configuration.profiles.find(
   (p) => p.id === (process.env.NARRATIVEOS_EVAL_PROVIDER ?? 'xiaomi'),
 );
 const modelId = process.env.NARRATIVEOS_EVAL_MODEL ?? 'mimo-v2.5-pro';
+const profile = configuredProfile && prepareBailianEvaluationProfile(configuredProfile, modelId);
 const model = profile?.models.find((m) => m.id === modelId);
 if (!model) throw new Error('Configured evaluation model not found.');
 const reasoningEffort =
@@ -39,6 +41,8 @@ const reasoningEffort =
   (model.reasoningEfforts.includes(configuration.selection.reasoningEffort)
     ? configuration.selection.reasoningEffort
     : model.reasoningEfforts.at(-1));
+if (!model.reasoningEfforts.includes(reasoningEffort))
+  throw new Error('The evaluation model does not support the requested reasoning effort.');
 const factReasoningEffort = process.env.NARRATIVEOS_EVAL_FACT_REASONING;
 if (factReasoningEffort && !model.reasoningEfforts.includes(factReasoningEffort))
   throw new Error('The evaluation model does not support the requested fact reasoning effort.');

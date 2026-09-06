@@ -128,6 +128,12 @@ async function run() {
           label: config.label,
           fixture: config.fixture,
           model: config.configuration.selection,
+          modelConfiguration: {
+            protocol: config.configuration.profiles[0]?.protocol,
+            definition: config.configuration.profiles[0]?.models.find(
+              (model) => model.id === config.configuration.selection.modelId,
+            ),
+          },
           factReasoningEffort: config.factReasoningEffort,
           providerUnavailable: providerAvailability.failure,
           reports,

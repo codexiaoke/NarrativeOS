@@ -1,0 +1,229 @@
+import { createServer } from 'node:http';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { expect, test, vi } from 'vitest';
+import type { AiProviderProfile, AiReasoningEffort } from '@narrativeos/contracts';
+import { compilePiAiProviders } from '../src/index.ts';
+import { prepareBailianEvaluationProfile } from '../src/bailian-models.ts';
+import { DshJsonRpcClient } from '../src/json-rpc-client.ts';
+
+function profile(modelId: string): AiProviderProfile {
+  return {
+    id: 'bailian',
+    displayName: '百炼测试',
+    source: 'custom',
+    protocol: 'openai-responses',
+    baseUrl: 'https://test-workspace.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+    authentication: { kind: 'api-key', credentialRef: 'nos.credential.ai-provider.bailian' },
+    maxImageBytes: 1024,
+    requestTimeoutMs: 15000,
+    models: [
+      {
+        id: modelId,
+        name: modelId,
+        description: '手工配置的模型',
+        contextWindow: 262144,
+        maxOutputTokens: 32768,
+        input: ['text'],
+        reasoningEfforts: ['off'],
+      },
+    ],
+  };
+}
+
+test('prepares verified evaluation capabilities without mutating stored profiles or guessing unrelated gateways', () => {
+  const original = profile('ZHIPU/GLM-5.3-Flash');
+  const before = JSON.stringify(original);
+  const prepared = prepareBailianEvaluationProfile(original, original.models[0]!.id);
+  expect(prepared).toMatchObject({
+    protocol: 'openai-completions',
+    authentication: original.authentication,
+    models: [
+      { contextWindow: 1048576, maxOutputTokens: 131072, reasoningEfforts: ['low', 'high', 'max'] },
+    ],
+  });
+  expect(JSON.stringify(original)).toBe(before);
+  const unrelated = { ...original, baseUrl: 'https://maas.aliyuncs.com.unrelated.test/v1' };
+  expect(prepareBailianEvaluationProfile(unrelated, original.models[0]!.id)).toBe(unrelated);
+  const minimax = profile('MiniMax/MiniMax-M3');
+  expect(
+    prepareBailianEvaluationProfile(minimax, minimax.models[0]!.id).models[0]?.maxOutputTokens,
+  ).toBe(32768);
+  expect(() =>
+    compilePiAiProviders(
+      { ...original, protocol: 'openai-completions' },
+      {
+        provider: original.id,
+        modelId: original.models[0]!.id,
+        reasoningEffort: 'off',
+      },
+    ),
+  ).toThrow('不支持 off');
+});
+
+const binary = resolve(
+  `resources/dsh/bin/${process.platform}-${process.arch}/deepseek-harness-sdk-runtime-${process.platform === 'darwin' ? 'macos' : process.platform}-${process.arch}`,
+);
+const cases: [string, AiReasoningEffort, Record<string, unknown>][] = [
+  ['qwen3.7-plus', 'off', { enable_thinking: false }],
+  ['qwen3.7-plus', 'high', { enable_thinking: true }],
+  [
+    'ZHIPU/GLM-5.3-Flash',
+    'low',
+    { thinking: { type: 'enabled', clear_thinking: false }, reasoning_effort: 'low' },
+  ],
+  [
+    'ZHIPU/GLM-5.3-Flash',
+    'max',
+    { thinking: { type: 'enabled', clear_thinking: false }, reasoning_effort: 'max' },
+  ],
+  ['MiniMax/MiniMax-M3', 'off', { thinking: { type: 'disabled' } }],
+  ['MiniMax/MiniMax-M3', 'high', {}],
+];
+
+test.skipIf(!existsSync(binary)).each(cases)(
+  'the shipped DSH sends %s / %s with the provider dialect and preserves the tool round trip',
+  async (modelId, effort, expected) => {
+    const root = await mkdtemp(join(tmpdir(), 'nos-bailian-wire-'));
+    const requests: Record<string, unknown>[] = [];
+    const replayedReasoning: string[] = [];
+    let ended = false;
+    const server = createServer((request, response) => {
+      void (async () => {
+        let raw = '';
+        for await (const chunk of request) raw += String(chunk);
+        const body = JSON.parse(raw);
+        if (request.url === '/mcp') {
+          if (body.id === undefined) {
+            response.writeHead(202).end();
+            return;
+          }
+          const result =
+            body.method === 'initialize'
+              ? {
+                  protocolVersion: '2025-06-18',
+                  capabilities: { tools: {} },
+                  serverInfo: { name: 'probe', version: '1' },
+                }
+              : body.method === 'tools/list'
+                ? {
+                    tools: [
+                      {
+                        name: 'probe',
+                        description: 'Return a test marker.',
+                        inputSchema: {
+                          type: 'object',
+                          properties: {},
+                          additionalProperties: false,
+                        },
+                      },
+                    ],
+                  }
+                : { content: [{ type: 'text', text: 'probe-result' }] };
+          response
+            .writeHead(200, { 'Content-Type': 'application/json' })
+            .end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result }));
+          return;
+        }
+        requests.push(body);
+        const first = requests.length === 1;
+        const previous = body.messages.findLast(
+          (message: { role: string }) => message.role === 'assistant',
+        );
+        if (previous?.reasoning_content) replayedReasoning.push(previous.reasoning_content);
+        const deltas = first
+          ? [
+              {
+                role: 'assistant',
+                ...(effort === 'off' ? {} : { reasoning_content: 'synthetic-reasoning-marker' }),
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 'probe-call',
+                    type: 'function',
+                    function: { name: 'mcp__narrativeos__probe', arguments: '{}' },
+                  },
+                ],
+              },
+              {},
+            ]
+          : [{ role: 'assistant', content: '完成测试。' }, {}];
+        response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        for (const [index, delta] of deltas.entries())
+          response.write(
+            `data: ${JSON.stringify({ id: 'test', object: 'chat.completion.chunk', created: 0, model: modelId, choices: [{ index: 0, delta, finish_reason: index === 1 ? (first ? 'tool_calls' : 'stop') : null }] })}\n\n`,
+          );
+        response.end('data: [DONE]\n\n');
+      })().catch(() => response.writeHead(500).end());
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Missing local test address');
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+    const prepared = prepareBailianEvaluationProfile(profile(modelId), modelId);
+    const providers = compilePiAiProviders(prepared, {
+      provider: prepared.id,
+      modelId,
+      reasoningEffort: effort,
+    });
+    const compiled = { ...providers, bailian: { ...providers.bailian, baseURL: `${baseUrl}/v1` } };
+    const client = new DshJsonRpcClient(
+      {
+        command: binary,
+        args: ['--profile', 'sdk-minimal', '--patch', resolve('resources/dsh/cordis.yml')],
+        cwd: root,
+        env: {
+          PATH: process.env.PATH,
+          DSH_CWD: root,
+          DSH_HOME: root,
+          DSH_DATA_ROOT: root,
+          DSH_SESSION_ROOT: join(root, 'sessions'),
+          DSH_SYSTEM_PROMPT: 'Complete the test using the available tool.',
+          DSH_REASONING_EFFORT: effort,
+          NARRATIVEOS_DSH_SKILL_ROOT: resolve('resources/dsh/skills'),
+          NARRATIVEOS_KERNEL_TOOL_URL: `${baseUrl}/mcp`,
+          NARRATIVEOS_KERNEL_TOOL_AUTHORIZATION: 'Bearer test-only',
+          NARRATIVEOS_DSH_PROVIDER_API_KEY: 'test-only',
+          NARRATIVEOS_DSH_PI_PROVIDERS_JSON: JSON.stringify(compiled),
+        },
+      },
+      (notification) => {
+        const event = notification.params.event as { type?: string } | undefined;
+        if (notification.method === 'session.event' && event?.type === 'turn/end') ended = true;
+      },
+    );
+    try {
+      await client.initialize({ cwd: root, provider: 'bailian', model: modelId });
+      await client.prompt('wire-test', '调用工具并返回结果。');
+      await vi.waitFor(() => expect(ended).toBe(true), { timeout: 15000 });
+      expect(requests).toHaveLength(2);
+      for (const request of requests) {
+        expect(request).toMatchObject({
+          model: modelId,
+          stream: true,
+          max_tokens: 32768,
+          ...expected,
+        });
+        expect(request).not.toHaveProperty('max_completion_tokens');
+        if (modelId !== 'ZHIPU/GLM-5.3-Flash')
+          expect(request).not.toHaveProperty('reasoning_effort');
+        if (modelId === 'MiniMax/MiniMax-M3') {
+          expect(request).not.toHaveProperty('enable_thinking');
+          if (effort !== 'off') expect(request).not.toHaveProperty('thinking');
+        }
+        expect((request.messages as { role: string }[])[0]?.role).toBe('system');
+      }
+      if (modelId === 'ZHIPU/GLM-5.3-Flash')
+        expect(replayedReasoning).toEqual(['synthetic-reasoning-marker']);
+      expect(JSON.stringify(requests[1])).toContain('probe-result');
+    } finally {
+      await client.close();
+      server.closeAllConnections();
+      await new Promise<void>((done) => server.close(() => done()));
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  30000,
+);

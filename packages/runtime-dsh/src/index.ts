@@ -58,6 +58,7 @@ import { DshSessionCatalogReader } from './session-catalog.ts';
 import { DshSessionModelSelectionStore } from './session-model-selection-store.ts';
 import { NARRATIVE_TOOL_DISCOVERY_PROMPT } from './tool-names.ts';
 import { narrativeCallableToolName } from './tool-names.ts';
+import { bailianModelWireContract } from './bailian-models.ts';
 export { narrativeCallableToolName } from './tool-names.ts';
 import {
   isNarrativeSkillName,
@@ -1667,6 +1668,7 @@ export function compilePiAiProviders(
   if (model === undefined || !model.reasoningEfforts.includes(selection.reasoningEffort)) {
     throw new Error('Runtime model selection is not available in the Provider Profile.');
   }
+  const wireContract = bailianModelWireContract(profile, model.id, selection.reasoningEffort);
   const provider = {
     ...(profile.authentication.kind === 'api-key' ? { apiKeyEnv: PROVIDER_API_KEY_ENV } : {}),
     ...(profile.source === 'custom' ? { api: profile.protocol } : {}),
@@ -1684,7 +1686,10 @@ export function compilePiAiProviders(
         // steps as needed; scene authoring fits comfortably within this limit.
         maxTokens: Math.min(model.maxOutputTokens, 32_768),
         name: model.name,
-        reasoningEfforts: compileReasoningEfforts(model.reasoningEfforts),
+        reasoningEfforts: compileReasoningEfforts(
+          wireContract?.reasoningEfforts ?? model.reasoningEfforts,
+        ),
+        ...(wireContract ? { compat: wireContract.compat } : {}),
       },
     ],
     reasoning: selection.reasoningEffort,
