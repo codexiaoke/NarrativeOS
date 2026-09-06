@@ -364,7 +364,13 @@ function compileFullContinuity(
   requiredDimensions: SceneShotReferenceContext['requiredContinuityDimensions'],
 ): readonly ShotPlanDraft['continuityIntents'][] {
   const shotCount = output.shots.length;
-  assertCanonicalBoundaries(output.boundaries, shotCount);
+  const problems: string[] = [];
+  for (const boundary of output.boundaries) {
+    if (boundary.afterShotIndex >= shotCount - 1)
+      problems.push(
+        `Scene Shot output references unknown boundary ${boundary.afterShotIndex}→${boundary.afterShotIndex + 1}; valid afterShotIndex values are 0 through ${shotCount - 2}.`,
+      );
+  }
   const start = new Map(
     output.sceneStartStates.map((item) => [item.dimension, item.state] as const),
   );
@@ -376,41 +382,50 @@ function compileFullContinuity(
     ...new Set([
       ...start.keys(),
       ...end.keys(),
-      ...output.boundaries.flatMap((boundary) => boundary.dimensions.map((item) => item.dimension)),
+      ...output.boundaries
+        .filter((boundary) => boundary.afterShotIndex < shotCount - 1)
+        .flatMap((boundary) => boundary.dimensions.map((item) => item.dimension)),
     ]),
   ].sort();
   const missingRequested = requiredDimensions.filter(
     (dimension) => !dimensions.includes(dimension),
   );
   if (missingRequested.length > 0) {
-    throw new ProductionShotError(
-      'VALIDATION_ERROR',
+    problems.push(
       `Full Shot proposal is missing creator-requested continuity dimensions: ${missingRequested.join(', ')}.`,
     );
   }
   if (dimensions.length === 0) {
-    throw new ProductionShotError(
-      'VALIDATION_ERROR',
-      'Full Shot proposal requires at least one continuity dimension.',
-    );
+    problems.push('Full Shot proposal requires at least one continuity dimension.');
   }
+  for (let afterShotIndex = 0; afterShotIndex < shotCount - 1; afterShotIndex++)
+    if (!boundaries.has(afterShotIndex))
+      problems.push(
+        `Full Shot proposal is missing canonical boundary ${afterShotIndex}→${afterShotIndex + 1}.`,
+      );
   for (const dimension of dimensions) {
     if (!start.has(dimension) || !end.has(dimension)) {
-      throw new ProductionShotError(
-        'VALIDATION_ERROR',
+      problems.push(
         `Full Shot proposal must declare ${dimension} in both sceneStartStates and sceneEndStates.`,
       );
     }
+    const missingAt: number[] = [];
     for (let afterShotIndex = 0; afterShotIndex < shotCount - 1; afterShotIndex += 1) {
       const boundary = boundaries.get(afterShotIndex);
       if (!boundary?.dimensions.some((item) => item.dimension === dimension)) {
-        throw new ProductionShotError(
-          'VALIDATION_ERROR',
-          `Full Shot boundary ${String(afterShotIndex)}→${String(afterShotIndex + 1)} is missing continuity dimension ${dimension}.`,
-        );
+        missingAt.push(afterShotIndex);
       }
     }
+    if (missingAt.length)
+      problems.push(
+        `Missing continuity dimension ${dimension} at afterShotIndex: ${missingAt.join(', ')}.`,
+      );
   }
+  if (problems.length)
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      `${problems.join('\n')}\nEach valid boundary and both scene endpoints must explicitly cover all dimensions: ${[...new Set([...dimensions, ...missingRequested])].join(', ')}. Fix all listed omissions together; do not infer missing states.`,
+    );
   return output.shots.map((_, shotIndex) =>
     dimensions.map((dimension) => {
       const previousBoundary = boundaries.get(shotIndex - 1);
@@ -1051,24 +1066,6 @@ function assertBoundaryIndices(
       throw new ProductionShotError(
         'VALIDATION_ERROR',
         `Scene Shot output references unknown boundary ${String(boundary.afterShotIndex)}→${String(boundary.afterShotIndex + 1)}; valid afterShotIndex values are 0 through ${String(shotCount - 2)}.`,
-      );
-    }
-  }
-}
-
-function assertCanonicalBoundaries(
-  boundaries: SceneShotModelOutput['boundaries'],
-  shotCount: number,
-): void {
-  assertBoundaryIndices(boundaries, shotCount);
-  const byIndex = new Map(
-    boundaries.map((boundary) => [boundary.afterShotIndex, boundary] as const),
-  );
-  for (let afterShotIndex = 0; afterShotIndex < shotCount - 1; afterShotIndex += 1) {
-    if (!byIndex.has(afterShotIndex)) {
-      throw new ProductionShotError(
-        'VALIDATION_ERROR',
-        `Full Shot proposal is missing canonical boundary ${String(afterShotIndex)}→${String(afterShotIndex + 1)}.`,
       );
     }
   }

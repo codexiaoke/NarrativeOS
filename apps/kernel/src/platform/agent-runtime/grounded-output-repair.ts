@@ -72,5 +72,5 @@ function sanitizeValidationDetail(value: string): string {
     .replaceAll('>', ')')
     .replaceAll(/\s+/gu, ' ')
     .trim();
-  return (printable || '请严格使用上下文中存在的整数索引并完整覆盖必需项。').slice(0, 1_000);
+  return (printable || '请严格使用上下文中存在的整数索引并完整覆盖必需项。').slice(0, 4_000);
 }

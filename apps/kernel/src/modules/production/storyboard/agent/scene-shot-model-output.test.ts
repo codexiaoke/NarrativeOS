@@ -276,6 +276,27 @@ describe('scene Shot model output', () => {
     },
   );
 
+  it('reports invalid cuts, missing endpoint states and all incomplete dimensions in one repair', () => {
+    const references = createReferences();
+    const output = createTwoShotOutput();
+    output.boundaries.push({ ...output.boundaries[0]!, afterShotIndex: 8 });
+    output.sceneStartStates.push({ dimension: 'action', state: '准备交钥匙' });
+    output.sceneStartStates.push({ dimension: 'prop', state: '钥匙在手' });
+    output.sceneEndStates.push({ dimension: 'prop', state: '钥匙在柜台' });
+    const original = structuredClone(output);
+    let detail = '';
+    try {
+      compileSceneShotModelOutput(sceneShotModelOutputSchema.parse(output), references);
+    } catch (error) {
+      detail = (error as Error).message;
+    }
+    expect(detail).toContain('unknown boundary 8→9');
+    expect(detail).toContain('must declare action in both sceneStartStates and sceneEndStates');
+    expect(detail).toContain('Missing continuity dimension action at afterShotIndex: 0');
+    expect(detail).toContain('Missing continuity dimension prop at afterShotIndex: 0');
+    expect(output).toEqual(original);
+  });
+
   it('keeps an action inside its own shot while preserving matching cut states', () => {
     const output = createTwoShotOutput();
     output.sceneStartStates = [{ dimension: 'prop', state: '人物手持信封' }];
