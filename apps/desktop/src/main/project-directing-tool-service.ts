@@ -134,22 +134,41 @@ export class ProjectDirectingToolService {
     const projectId = this.#requireProjectId();
     const scene = await this.#resolveScene(locator);
     signal.throwIfAborted();
-    const response = productionStartAutonomousSceneCreationResponseSchema.parse(
-      await this.#kernel.request(
-        createProductionStartAutonomousSceneCreationRequest(randomUUID(), {
-          idempotencyKey: randomUUID(),
-          instruction,
-          projectId,
-          provider,
-          restartFromStageId,
-          scriptSceneId: scene.scriptSceneId,
-          target: 'storyboard_formal',
-        }),
-      ),
-    );
-    if (!response.ok) throw kernelFailure(response.error);
+    const initial = await (async () => {
+      if (restartFromStageId === null) {
+        const existing = productionGetAutonomousSceneCreationResponseSchema.parse(
+          await this.#kernel.request(
+            createProductionGetAutonomousSceneCreationRequest(randomUUID(), {
+              projectId,
+              scriptSceneId: scene.scriptSceneId,
+              runId: null,
+            }),
+          ),
+        );
+        if (!existing.ok && existing.error.code !== 'NOT_FOUND')
+          throw kernelFailure(existing.error);
+        if (existing.ok && ['queued', 'running'].includes(existing.result.status))
+          return existing.result;
+      }
+      signal.throwIfAborted();
+      const response = productionStartAutonomousSceneCreationResponseSchema.parse(
+        await this.#kernel.request(
+          createProductionStartAutonomousSceneCreationRequest(randomUUID(), {
+            idempotencyKey: randomUUID(),
+            instruction,
+            projectId,
+            provider,
+            restartFromStageId,
+            scriptSceneId: scene.scriptSceneId,
+            target: 'storyboard_formal',
+          }),
+        ),
+      );
+      if (!response.ok) throw kernelFailure(response.error);
+      return response.result;
+    })();
     const { run, waitExpired } = await waitForSceneProduction({
-      initial: response.result,
+      initial,
       signal,
       read: async () => {
         const current = productionGetAutonomousSceneCreationResponseSchema.parse(
@@ -157,7 +176,7 @@ export class ProjectDirectingToolService {
             createProductionGetAutonomousSceneCreationRequest(randomUUID(), {
               projectId,
               scriptSceneId: scene.scriptSceneId,
-              runId: response.result.runId,
+              runId: initial.runId,
             }),
           ),
         );

@@ -155,5 +155,16 @@ it.each([false, true])(
     );
     expect(task).toMatchObject({ status: wait ? 'completed' : 'running', waitExpired: false });
     expect(taskReads).toBe(wait ? 2 : 1);
+    taskReads = 0;
+    const continued = await service.autonomouslyRemakeScene(
+      { episodeNumber: 2, sceneNumber: 1 },
+      '继续完成已委托的这场文字制作。',
+      { baseUrl: 'http://127.0.0.1:11434/v1', modelId: 'qwen3', providerId: 'loopback_openai' },
+      null,
+      new AbortController().signal,
+    );
+    expect(continued).toMatchObject({ status: 'completed', waitExpired: false });
+    // The fake rejects any start operation; continuing must only read this exact run.
+    expect(taskReads).toBe(2);
   },
 );
