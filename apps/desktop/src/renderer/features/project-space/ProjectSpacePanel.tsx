@@ -84,10 +84,6 @@ export interface ProjectSpacePanelProps {
     readonly requestId: number;
   } | null;
   readonly focusRequest?: ProjectSpaceFocusRequest | null;
-  readonly modelSelection?: {
-    readonly modelId: string;
-    readonly providerId: string;
-  };
   readonly onProjectUpdated?: ((project: ProjectSummary) => void) | undefined;
   readonly onOpenModelSettings?: () => void;
   readonly project: ProjectSummary;
@@ -121,14 +117,6 @@ type AutonomousSceneError = {
   readonly message: string;
   readonly viewKey: string;
 };
-type AutonomousProjectAction = {
-  readonly kind: 'cancel' | 'resume' | 'start';
-  readonly viewKey: string;
-};
-type AutonomousProjectError = {
-  readonly message: string;
-  readonly viewKey: string;
-};
 type SceneImageGenerationAction = {
   readonly kind: 'cancel' | 'retry' | 'start';
   readonly viewKey: string;
@@ -140,8 +128,6 @@ type SceneImageGenerationError = {
 
 const AUTONOMOUS_SCENE_CREATION_INSTRUCTION =
   '保持正式故事、人物和剧本事实，自动完成当前场的场面导演、完整镜头序列与完整分镜板；每一步通过硬门后直接采用。';
-const AUTONOMOUS_PROJECT_CREATION_INSTRUCTION =
-  '从当前项目设定出发，自动完成正式故事、人物关系和全部逐集正式剧本；维护人物关系、事件因果与知识状态，每一步通过质量门后自动采用。暂不制作导演、镜头和分镜。';
 const IMAGE_PREVIEW_PAGE_SIZE = 4;
 
 type ViewState =
@@ -154,7 +140,6 @@ export function ProjectSpacePanel({
   contentRevision = 0,
   focusRequest = null,
   navigationRequest = null,
-  modelSelection,
   onProjectUpdated,
   onOpenModelSettings,
   project,
@@ -169,10 +154,6 @@ export function ProjectSpacePanel({
   const [reloadRevision, setReloadRevision] = useState(0);
   const [candidateReview, setCandidateReview] = useState<CandidateReview | null>(null);
   const [reviewError, setReviewError] = useState<CandidateReviewError | null>(null);
-  const [autonomousProjectAction, setAutonomousProjectAction] =
-    useState<AutonomousProjectAction | null>(null);
-  const [autonomousProjectError, setAutonomousProjectError] =
-    useState<AutonomousProjectError | null>(null);
   const [autonomousSceneAction, setAutonomousSceneAction] = useState<AutonomousSceneAction | null>(
     null,
   );
@@ -190,7 +171,6 @@ export function ProjectSpacePanel({
   const loadSequence = useRef(0);
   const cache = useRef(new Map<string, ProjectSpaceViewData>());
   const reviewingCandidateRef = useRef<string | null>(null);
-  const autonomousProjectActionsRef = useRef(new Set<string>());
   const autonomousSceneActionsRef = useRef(new Set<string>());
   const sceneImageGenerationActionsRef = useRef(new Set<string>());
   const activeViewKey = useRef('');
@@ -236,8 +216,6 @@ export function ProjectSpacePanel({
     previousProjectId.current = project.projectId;
     cache.current.clear();
     setReviewError(null);
-    setAutonomousProjectAction(null);
-    setAutonomousProjectError(null);
     setAutonomousSceneAction(null);
     setAutonomousSceneError(null);
     setSceneImageGenerationAction(null);
@@ -456,77 +434,6 @@ export function ProjectSpacePanel({
     }
     cache.current.delete(viewKey);
     setReloadRevision((current) => current + 1);
-  };
-
-  const executeAutonomousProjectAction = async (
-    kind: AutonomousProjectAction['kind'],
-    command: () => Promise<unknown>,
-  ): Promise<void> => {
-    const actionViewKey = viewKey;
-    if (autonomousProjectActionsRef.current.has(actionViewKey)) return;
-    autonomousProjectActionsRef.current.add(actionViewKey);
-    setAutonomousProjectAction({ kind, viewKey: actionViewKey });
-    setAutonomousProjectError(null);
-    try {
-      await command();
-      for (const key of cache.current.keys()) {
-        if (key.startsWith(`${project.projectId}:`)) cache.current.delete(key);
-      }
-      if (activeViewKey.current === actionViewKey) {
-        setReloadRevision((current) => current + 1);
-      }
-    } catch (error) {
-      if (activeViewKey.current === actionViewKey) {
-        setAutonomousProjectError({
-          message: autonomousProjectCommandErrorMessage(error),
-          viewKey: actionViewKey,
-        });
-      }
-    } finally {
-      autonomousProjectActionsRef.current.delete(actionViewKey);
-      if (activeViewKey.current === actionViewKey) {
-        setAutonomousProjectAction((current) =>
-          current?.viewKey === actionViewKey ? null : current,
-        );
-      }
-    }
-  };
-
-  const startAutonomousProjectCreation = async (): Promise<void> => {
-    await executeAutonomousProjectAction('start', async () => {
-      const settings = await bridge.aiProviders.getTextModelSettings();
-      const provider = resolveProjectSpaceStoryAgentProvider(settings, modelSelection);
-      await bridge.projects.startAutonomousCreation({
-        idempotencyKey: crypto.randomUUID(),
-        instruction: AUTONOMOUS_PROJECT_CREATION_INSTRUCTION,
-        projectId: project.projectId,
-        provider,
-        target: 'formal_screenplays',
-      });
-    });
-  };
-
-  const resumeAutonomousProjectCreation = async (runId: string): Promise<void> => {
-    await executeAutonomousProjectAction('resume', async () => {
-      const settings = await bridge.aiProviders.getTextModelSettings();
-      const provider = resolveProjectSpaceStoryAgentProvider(settings, modelSelection);
-      await bridge.projects.resumeAutonomousCreation({
-        idempotencyKey: crypto.randomUUID(),
-        projectId: project.projectId,
-        provider,
-        runId,
-      });
-    });
-  };
-
-  const cancelAutonomousProjectCreation = async (runId: string): Promise<void> => {
-    await executeAutonomousProjectAction('cancel', () =>
-      bridge.projects.cancelAutonomousCreation({
-        idempotencyKey: crypto.randomUUID(),
-        projectId: project.projectId,
-        runId,
-      }),
-    );
   };
 
   const startAutonomousSceneProduction = async (scriptSceneId: string): Promise<void> => {
@@ -907,30 +814,12 @@ export function ProjectSpacePanel({
               />
             )}
             {viewState.data.kind === 'workflow' &&
-              (viewState.data.autonomousRun?.target === 'story_core' ? (
+              viewState.data.autonomousRun?.target === 'story_core' && (
                 <AutonomousStoryCreationStatus
                   onOpenModelSettings={onOpenModelSettings}
                   run={viewState.data.autonomousRun}
                 />
-              ) : (
-                <AutonomousProjectCreationControl
-                  action={
-                    autonomousProjectAction?.viewKey === viewKey
-                      ? autonomousProjectAction.kind
-                      : null
-                  }
-                  error={
-                    autonomousProjectError?.viewKey === viewKey
-                      ? autonomousProjectError.message
-                      : null
-                  }
-                  onCancel={cancelAutonomousProjectCreation}
-                  onOpenModelSettings={onOpenModelSettings}
-                  onResume={resumeAutonomousProjectCreation}
-                  onStart={startAutonomousProjectCreation}
-                  run={viewState.data.projectRun}
-                />
-              ))}
+              )}
             <ProjectSpaceContent
               bridge={bridge}
               onSaved={refresh}
@@ -1009,118 +898,6 @@ function StoryboardScenePicker({
       </select>
       {selected !== undefined && <small>{selected.heading}</small>}
     </label>
-  );
-}
-
-function AutonomousProjectCreationControl({
-  action,
-  error,
-  onCancel,
-  onOpenModelSettings,
-  onResume,
-  onStart,
-  run,
-}: {
-  readonly action: AutonomousProjectAction['kind'] | null;
-  readonly error: string | null;
-  readonly onCancel: (runId: string) => Promise<void>;
-  readonly onOpenModelSettings?: (() => void) | undefined;
-  readonly onResume: (runId: string) => Promise<void>;
-  readonly onStart: () => Promise<void>;
-  readonly run: AutonomousProjectCreationRun | null;
-}) {
-  const active = run?.status === 'queued' || run?.status === 'running';
-  const blocked = run?.status === 'blocked';
-  const completed = run?.progress.stages.completed ?? 0;
-  const total = run?.progress.stages.total ?? 2;
-  const stages = autonomousProjectStages(run);
-  const status = run?.status ?? 'idle';
-  const showModelSettings =
-    onOpenModelSettings !== undefined && autonomousProjectNeedsModelSettings(run, error);
-
-  return (
-    <article aria-live="polite" className={css.autonomousSceneControl} data-status={status}>
-      <div className={css.autonomousSceneHeader}>
-        <div>
-          <span>AI 故事与剧本</span>
-          <h3>{autonomousProjectRunTitle(run)}</h3>
-        </div>
-        <strong>
-          {completed}/{total}
-        </strong>
-      </div>
-      <p>{autonomousProjectRunMessage(run)}</p>
-      {run !== null && run.target === 'formal_screenplays' && (
-        <p>正式剧本 {progressCounterLabel(run.progress.episodes)}</p>
-      )}
-      {run !== null && run.target === 'formal_storyboards' && (
-        <p>
-          正式剧本 {progressCounterLabel(run.progress.episodes)} · 正式分镜场景{' '}
-          {progressCounterLabel(run.progress.scenes)}
-        </p>
-      )}
-      <div
-        aria-label={`故事与剧本进度 ${String(completed)}/${String(total)}`}
-        className={css.progressTrack}
-      >
-        <span style={{ width: `${String((completed / total) * 100)}%` }} />
-      </div>
-      <div className={css.autonomousSceneStages}>
-        {stages.map((stageId, index) => (
-          <span data-state={autonomousProjectStageState(run, stageId, index)} key={stageId}>
-            {autonomousProjectStageLabel(stageId)}
-          </span>
-        ))}
-      </div>
-      {error !== null && (
-        <div className={css.autonomousSceneError} role="alert">
-          {error}
-        </div>
-      )}
-      <div className={css.autonomousSceneActions}>
-        {showModelSettings && (
-          <button onClick={onOpenModelSettings} type="button">
-            切换模型
-          </button>
-        )}
-        {active && run !== null ? (
-          <button disabled={action !== null} onClick={() => void onCancel(run.runId)} type="button">
-            {action === 'cancel' ? '正在停止…' : '停止一条龙创作'}
-          </button>
-        ) : blocked && run !== null ? (
-          <>
-            <button
-              disabled={action !== null}
-              onClick={() => void onCancel(run.runId)}
-              type="button"
-            >
-              {action === 'cancel' ? '正在停止…' : '停止任务'}
-            </button>
-            <button
-              data-primary
-              disabled={action !== null}
-              onClick={() => void onResume(run.runId)}
-              type="button"
-            >
-              {action === 'resume' ? '正在继续…' : '让 AI 继续处理'}
-            </button>
-          </>
-        ) : (
-          <button
-            data-primary
-            disabled={action !== null}
-            onClick={() => void onStart()}
-            type="button"
-          >
-            {action === 'start'
-              ? '正在启动…'
-              : run === null || run.target === 'formal_screenplays'
-                ? 'AI 一键完成故事、人物与剧本'
-                : '开始新的故事与剧本任务'}
-          </button>
-        )}
-      </div>
-    </article>
   );
 }
 
@@ -9929,137 +9706,8 @@ function focusLabel(request: ProjectSpaceFocusRequest): string {
   return `${module.label} · ${tab?.label ?? module.label}`;
 }
 
-function autonomousProjectStageLabel(
-  stageId: AutonomousProjectCreationRun['activeStageId'],
-): string {
-  if (stageId === 'story') return '正式故事';
-  if (stageId === 'screenplays') return '逐集正式剧本';
-  if (stageId === 'storyboards') return '逐场正式分镜';
-  return '全部内容';
-}
-
-function autonomousProjectStages(
-  run: AutonomousProjectCreationRun | null,
-): readonly NonNullable<AutonomousProjectCreationRun['activeStageId']>[] {
-  return run?.target === 'formal_storyboards'
-    ? ['story', 'screenplays', 'storyboards']
-    : ['story', 'screenplays'];
-}
-
-function autonomousProjectStageState(
-  run: AutonomousProjectCreationRun | null,
-  stageId: NonNullable<AutonomousProjectCreationRun['activeStageId']>,
-  index: number,
-): 'complete' | 'current' | 'waiting' {
-  if (run?.completedStageIds.includes(stageId) === true || run?.status === 'completed') {
-    return 'complete';
-  }
-  if (
-    run?.activeStageId === stageId &&
-    (run.status === 'queued' || run.status === 'running' || run.status === 'blocked')
-  ) {
-    return 'current';
-  }
-  if (run !== null && index < run.progress.stages.completed) return 'complete';
-  return 'waiting';
-}
-
-function autonomousProjectRunTitle(run: AutonomousProjectCreationRun | null): string {
-  if (run === null) return '先完成故事、人物与正式剧本';
-  if (run.status === 'queued') return '正在准备故事与剧本创作';
-  if (run.status === 'running') {
-    return `正在完成：${autonomousProjectStageLabel(run.activeStageId)}`;
-  }
-  if (run.status === 'completed') {
-    return run.target === 'formal_screenplays'
-      ? '故事、人物与正式剧本已完成'
-      : '故事、剧本与正式分镜已完成';
-  }
-  if (run.status === 'cancelled') return '本次一条龙创作已停止';
-  if (run.status === 'blocked') return 'AI 需要处理一个问题后继续';
-  return '本次一条龙创作未完成';
-}
-
-function autonomousProjectRunMessage(run: AutonomousProjectCreationRun | null): string {
-  if (run === null) {
-    return '点击一次，AI 会依次完成正式故事、人物关系和所有分集剧本；人物、事件因果与知识状态会在后台自动检查。镜头和分镜稍后单独制作。';
-  }
-  if (run.status === 'queued' || run.status === 'running') {
-    return `正在自动完成${autonomousProjectStageLabel(run.activeStageId)}。你可以离开这个页面，任务会继续运行；只有 AI 无法自行解决时才会停下来。`;
-  }
-  if (run.status === 'completed') {
-    return run.target === 'formal_screenplays'
-      ? '故事与剧本已经通过质量门并写入正式内容；后续仍可在对话中要求 AI 修改任意故事、人物或剧本节点。'
-      : '三个阶段均已通过质量门并写入正式内容；后续仍可在对话中要求 AI 修改任意人物、故事、剧本或分镜节点。';
-  }
-  if (run.status === 'cancelled') return '停止前已经通过质量门的正式内容会继续保留。';
-  if (run.status === 'blocked') return autonomousProjectBlockerMessage(run);
-  return autonomousProjectFailureMessage(run.failure?.code ?? '');
-}
-
-function autonomousProjectBlockerMessage(run: AutonomousProjectCreationRun): string {
-  const code = run.blocked?.code ?? '';
-  const message = run.blocked?.message ?? '';
-  if (isModelTimeout(code, message)) {
-    return '当前模型连续超时，没有生成可采用的内容。已经完成的正式内容不会丢失，请切换一个支持结构化创作的模型后继续。';
-  }
-  if (/CREDIT|BALANCE|QUOTA/iu.test(code)) {
-    return '当前模型额度不足。已经完成的正式内容不会丢失，补充额度或切换可用模型后让 AI 继续即可。';
-  }
-  if (/MODEL|PROVIDER|CREDENTIAL|AUTH/iu.test(code)) {
-    return '当前模型配置不可用。已经完成的正式内容不会丢失，切换或重新配置模型后让 AI 继续即可。';
-  }
-  if (run.blocked?.stageId === 'story') {
-    return '故事中的人物关系、事件因果或知识状态仍有冲突。正式内容已经保留，让 AI 继续后会从这个检查点自动修复。';
-  }
-  if (run.blocked?.stageId === 'screenplays') {
-    return '有一集剧本还没有通过完整性或连续性检查。已完成的剧集不会重做，让 AI 继续后会只处理未通过的部分。';
-  }
-  return '有一场分镜还没有通过导演、镜头或连续性检查。已完成的场景不会重做，让 AI 继续后会从当前场恢复。';
-}
-
-function autonomousProjectFailureMessage(code: string): string {
-  if (/CREDIT|BALANCE|QUOTA/iu.test(code)) {
-    return '当前模型额度不足，正式内容没有被破坏。切换可用模型或补充额度后可以重新开始。';
-  }
-  if (/MODEL|PROVIDER|CREDENTIAL|AUTH/iu.test(code)) {
-    return '当前模型配置不可用，正式内容没有被破坏。请切换或重新配置模型后再试。';
-  }
-  return '本次任务没有得到可采用的完整结果，已经通过质量门的正式内容保持不变，可以重新开始。';
-}
-
-function autonomousProjectNeedsModelSettings(
-  run: AutonomousProjectCreationRun | null,
-  error: string | null,
-): boolean {
-  const code = run?.blocked?.code ?? run?.failure?.code ?? '';
-  const message = run?.blocked?.message ?? run?.failure?.message ?? '';
-  return (
-    /CREDIT|BALANCE|QUOTA|MODEL|PROVIDER|CREDENTIAL|AUTH|TIMEOUT/iu.test(code) ||
-    /AGENT_RUNTIME_TIMEOUT|模型.*超时/iu.test(message) ||
-    (error !== null && /额度|模型|API Key/iu.test(error))
-  );
-}
-
 function isModelTimeout(code: string, message: string): boolean {
   return /TIMEOUT/iu.test(code) || /AGENT_RUNTIME_TIMEOUT|模型.*超时/iu.test(message);
-}
-
-function autonomousProjectCommandErrorMessage(error: unknown): string {
-  const message = errorMessage(error);
-  if (/CREDIT|BALANCE|QUOTA|insufficient balance|额度/iu.test(message)) {
-    return '当前模型额度不足。切换可用模型或补充额度后即可继续。';
-  }
-  if (/MODEL|PROVIDER|CREDENTIAL|AUTH|API Key|模型/iu.test(message)) {
-    return '当前模型配置不可用，请切换或重新配置模型后再试。';
-  }
-  if (/CONFLICT|ALREADY_EXISTS/iu.test(message)) {
-    return '这个项目已有一条龙任务，请刷新查看当前进度。';
-  }
-  if (/NETWORK|TIMEOUT|KERNEL_TIMEOUT|KERNEL_UNAVAILABLE/iu.test(message)) {
-    return '创作服务暂时无法连接，请稍后重试；正式内容没有变化。';
-  }
-  return '当前无法执行一条龙创作，请稍后重试；正式内容没有变化。';
 }
 
 function isAutonomousProjectFocus(toolName: string): boolean {
@@ -10070,13 +9718,6 @@ function isAutonomousProjectFocus(toolName: string): boolean {
     toolName === 'workflow.cancel_story_creation' ||
     toolName === 'workflow.resume_autonomous_creation'
   );
-}
-
-function progressCounterLabel(counter: {
-  readonly completed: number;
-  readonly total: number;
-}): string {
-  return counter.total === 0 ? '待规划' : `${String(counter.completed)}/${String(counter.total)}`;
 }
 
 function autonomousSceneStageLabel(stageId: AutonomousSceneCreationRun['activeStageId']): string {

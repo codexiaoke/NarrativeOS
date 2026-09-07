@@ -2101,7 +2101,7 @@ describe('ProjectSpacePanel', () => {
       />,
     );
 
-    expect(await screen.findByRole('heading', { name: '正在完成：正式故事' })).toBeTruthy();
+    expect(await screen.findByRole('list', { name: '故事、人物与剧本创作时间线' })).toBeTruthy();
     expect(screen.queryByText('AI 已定位到 一条龙创作进度')).toBeNull();
     expect(screen.getByText('跟随 AI')).toBeTruthy();
   });
@@ -2881,7 +2881,7 @@ describe('ProjectSpacePanel', () => {
     expect(getStoryPlotStageAgentWorkspace.mock.calls.length).toBeGreaterThanOrEqual(4);
   });
 
-  it('starts one-click story, people and screenplay creation with the selected model', async () => {
+  it('shows creation progress without a one-click creation card', async () => {
     const running = autonomousProjectRunFixture('running', 0, 'story');
     const getAutonomousProjectCreation = vi
       .fn<ProjectSpaceBridge['projects']['getAutonomousCreation']>()
@@ -2903,29 +2903,11 @@ describe('ProjectSpacePanel', () => {
       />,
     );
 
-    const start = await screen.findByRole('button', {
-      name: 'AI 一键完成故事、人物与剧本',
-    });
-    fireEvent.click(start);
-    fireEvent.click(start);
-
-    await waitFor(() => expect(startAutonomousProjectCreation).toHaveBeenCalledOnce());
-    expect(getTextModelSettings).toHaveBeenCalledOnce();
-    expect(startAutonomousProjectCreation).toHaveBeenCalledWith({
-      idempotencyKey: expect.any(String),
-      instruction: expect.stringContaining('正式故事、人物关系和全部逐集正式剧本'),
-      projectId: project.projectId,
-      provider: {
-        baseUrl: 'https://api.deepseek.com',
-        credentialRef: 'nos.credential.ai-provider.deepseek',
-        dataOutboundApproved: true,
-        modelId: 'deepseek-chat',
-        providerId: 'deepseek',
-      },
-      target: 'formal_screenplays',
-    });
-    expect(await screen.findByRole('heading', { name: '正在完成：正式故事' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '停止一条龙创作' })).toBeTruthy();
+    expect(await screen.findByRole('list', { name: '故事、人物与剧本创作时间线' })).toBeTruthy();
+    expect(screen.queryByText('AI 故事与剧本')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'AI 一键完成故事、人物与剧本' })).toBeNull();
+    expect(startAutonomousProjectCreation).not.toHaveBeenCalled();
+    expect(getTextModelSettings).not.toHaveBeenCalled();
   });
 
   it('polls one-click project creation until every formal screenplay is complete', async () => {
@@ -2948,138 +2930,16 @@ describe('ProjectSpacePanel', () => {
     await act(async () => Promise.resolve());
     await act(async () => Promise.resolve());
 
-    expect(screen.getByRole('heading', { name: '正在完成：逐集正式剧本' })).toBeTruthy();
-    expect(screen.getByText('1/2')).toBeTruthy();
+    expect(screen.getByRole('list', { name: '故事、人物与剧本创作时间线' })).toBeTruthy();
+    expect(screen.getByText(/已完成 0 \/ 3 集/u)).toBeTruthy();
 
     await act(async () => vi.advanceTimersByTimeAsync(1_500));
     await act(async () => Promise.resolve());
 
-    expect(screen.getByRole('heading', { name: '故事、人物与正式剧本已完成' })).toBeTruthy();
+    expect(screen.getByText(/已完成 3 \/ 3 集/u)).toBeTruthy();
     expect(getAutonomousProjectCreation).toHaveBeenCalledTimes(2);
     await act(async () => vi.advanceTimersByTimeAsync(3_000));
     expect(getAutonomousProjectCreation).toHaveBeenCalledTimes(2);
-  });
-
-  it('keeps a blocked project run still, hides diagnostics, and resumes only on demand', async () => {
-    vi.useFakeTimers();
-    const blockedRun: AutonomousProjectCreationRun = {
-      ...autonomousProjectRunFixture('blocked', 1, 'screenplays'),
-      blocked: {
-        code: 'SCREENPLAY_CHILD_BLOCKED',
-        episodeContractId: 'f07c3c61-169d-4e6d-80db-550000000071',
-        message:
-          'DEPENDENCY_ERROR at episode f07c3c61-169d-4e6d-80db-550000000071: story_graph:nos.rel.possesses',
-        scriptSceneId: null,
-        stageId: 'screenplays',
-      },
-    };
-    const getAutonomousProjectCreation = vi.fn(async () => blockedRun);
-    const resumeAutonomousProjectCreation = vi.fn(async () =>
-      autonomousProjectRunFixture('running', 1, 'screenplays'),
-    );
-    render(
-      <ProjectSpacePanel
-        bridge={projectSpaceBridge({
-          getAutonomousProjectCreation,
-          getStoryWorkflow: async () => storyWorkflowFixture(8, 'script_handoff'),
-          resumeAutonomousProjectCreation,
-        })}
-        focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
-
-        project={project}
-      />,
-    );
-    await act(async () => Promise.resolve());
-    await act(async () => Promise.resolve());
-
-    expect(screen.getByRole('heading', { name: 'AI 需要处理一个问题后继续' })).toBeTruthy();
-    expect(screen.getByText(/有一集剧本还没有通过完整性或连续性检查/u)).toBeTruthy();
-    expect(screen.queryByText(/DEPENDENCY_ERROR|story_graph:|550000000071/u)).toBeNull();
-    await act(async () => vi.advanceTimersByTimeAsync(3_000));
-    expect(getAutonomousProjectCreation).toHaveBeenCalledTimes(1);
-
-    const resume = screen.getByRole('button', { name: '让 AI 继续处理' });
-    await act(async () => {
-      fireEvent.click(resume);
-      fireEvent.click(resume);
-      await Promise.resolve();
-    });
-    expect(resumeAutonomousProjectCreation).toHaveBeenCalledOnce();
-    expect(resumeAutonomousProjectCreation).toHaveBeenCalledWith({
-      idempotencyKey: expect.any(String),
-      projectId: project.projectId,
-      provider: {
-        baseUrl: 'https://api.deepseek.com',
-        credentialRef: 'nos.credential.ai-provider.deepseek',
-        dataOutboundApproved: true,
-        modelId: 'deepseek-chat',
-        providerId: 'deepseek',
-      },
-      runId: blockedRun.runId,
-    });
-  });
-
-  it('explains repeated model timeouts and offers model switching instead of blaming story data', async () => {
-    const onOpenModelSettings = vi.fn();
-    const blockedRun: AutonomousProjectCreationRun = {
-      ...autonomousProjectRunFixture('blocked', 0, 'story'),
-      blocked: {
-        code: 'STAGE_RETRY_LIMIT_REACHED',
-        episodeContractId: null,
-        message: '“创作设定”连续三次未通过门禁：AGENT_RUNTIME_TIMEOUT',
-        scriptSceneId: null,
-        stageId: 'story',
-      },
-    };
-    render(
-      <ProjectSpacePanel
-        bridge={projectSpaceBridge({
-          getAutonomousProjectCreation: async () => blockedRun,
-          getStoryWorkflow: async () => storyWorkflowFixture(0, 'creative_brief'),
-        })}
-        focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
-
-        onOpenModelSettings={onOpenModelSettings}
-        project={project}
-      />,
-    );
-
-    expect(await screen.findByText(/当前模型连续超时，没有生成可采用的内容/u)).toBeTruthy();
-    expect(screen.queryByText(/AGENT_RUNTIME_TIMEOUT|人物关系、事件因果/u)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '切换模型' }));
-    expect(onOpenModelSettings).toHaveBeenCalledOnce();
-  });
-
-  it('cancels an active one-click project run without duplicating the command', async () => {
-    const running = autonomousProjectRunFixture('running', 1, 'screenplays');
-    const cancelAutonomousProjectCreation = vi.fn(async () => ({
-      ...running,
-      activeStageId: null,
-      completedAt: NOW,
-      status: 'cancelled' as const,
-    }));
-    render(
-      <ProjectSpacePanel
-        bridge={projectSpaceBridge({
-          cancelAutonomousProjectCreation,
-          getAutonomousProjectCreation: async () => running,
-          getStoryWorkflow: async () => storyWorkflowFixture(8, 'script_handoff'),
-        })}
-        focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
-
-        project={project}
-      />,
-    );
-
-    const cancel = await screen.findByRole('button', { name: '停止一条龙创作' });
-    fireEvent.click(cancel);
-    fireEvent.click(cancel);
-    await waitFor(() => expect(cancelAutonomousProjectCreation).toHaveBeenCalledOnce());
-    expect(cancelAutonomousProjectCreation).toHaveBeenCalledWith({
-      idempotencyKey: expect.any(String),
-      projectId: project.projectId,
-      runId: running.runId,
-    });
   });
 
   it('refreshes one-click progress until the autonomous run reaches a terminal state', async () => {

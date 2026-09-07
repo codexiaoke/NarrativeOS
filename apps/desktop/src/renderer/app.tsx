@@ -963,14 +963,6 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
               }
               navigationRequest={sidebarDestination}
               focusRequest={projectSpaceFocusRequest}
-              {...(modelCatalog === null
-                ? {}
-                : {
-                    modelSelection: {
-                      modelId: modelCatalog.selection.modelId,
-                      providerId: modelCatalog.selection.provider,
-                    },
-                  })}
               onOpenModelSettings={() => {
                 setSettingsSection('models');
                 setSettingsOpen(true);
