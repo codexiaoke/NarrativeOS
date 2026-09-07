@@ -306,4 +306,4 @@ CUA再次读取界面超时并重置，未取得可见UI验收；不能标记界
 
 `cd8ae92` 普通 revision 的实际加载工具采用 shotChanges[].continuityStates 直接表达每镜开始/结束事实，禁止同时提交 boundaries/sceneStartStates/sceneEndStates；上下文改为逐镜正式状态，去掉重复边界展开。内部历史候选编译保留，full/split 继续使用切点，camera_patch 仍独立。省略维度保留，最终完整链的相邻出口/入口校验与语义审读不变。167 项定向测试通过、1 原有跳过，包含实际 MCP 提交拒绝→修正→捕获；Kernel/Desktop 类型及相关 Lint 通过。不是影像质量验收。
 
-新构建真实运行 `UUJ9pz` 从干净 HYMF6d 执行原纠正后的自然语言委托，日志 `/tmp/narrativeos-tide-explicit-states-real.log`；全仓检查 #24 同时运行，日志 `/tmp/narrativeos-core-full-check-24.log`。当前目标继续 active，独立项目两场实质返修、重排/拆分和取消恢复等剩余验收尚未完成，未进行图片/视频连接或生成。
+新构建真实运行 `UUJ9pz` 从干净 HYMF6d 执行原纠正后的自然语言委托，日志 `/tmp/narrativeos-tide-explicit-states-real.log`；全仓检查 #24 在 cd8ae92 完成：格式/Lint/全仓类型通过，238 个文件通过/1 原有跳过，1514 项测试通过/3 原有跳过，测试耗时 61.08 秒；日志 `/tmp/narrativeos-core-full-check-24.log`。当前目标继续 active，独立项目两场实质返修、重排/拆分和取消恢复等剩余验收尚未完成，未进行图片/视频连接或生成。
