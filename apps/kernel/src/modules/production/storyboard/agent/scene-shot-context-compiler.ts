@@ -402,11 +402,13 @@ export function compileSceneShotContext(input: {
 
 切点示例：3 镜只有 afterShotIndex=0 和 1 两个切点。若第二镜内部把道具从手里放到柜上，则切点 0 两侧都是“手持道具”，切点 1 两侧都是“道具在柜上”，两切点均 maintain；第二镜由这两个切点得到不同的进入／离开状态。不要把镜头内发生的动作误写成下一切点两侧凭空换状态。每个切点必须显式给全声明的维度；漏写不代表稳定，系统不会代填。越界 index、遗漏切点、缺少状态必须修正，系统不会替你选择覆盖单元或摄影景别。
 
+覆盖核对：scene.coverageUnits[].scriptElementIndices 是每个单元必须保护的正文集合。对于每个 required 单元，只统计 coverageUnitIndices 明确选中它的镜头，这些镜头的 scriptElementIndices 合集必须包含该单元全部正文。对白已被其他镜头发声、但该镜没有声明服务该单元，仍不算该单元覆盖完成；核对实际正文分配后修正关联，不要重复对白或重写动作来凑覆盖。
+
 正文与声音：scene.scriptElements 是动作、表演和对白按原文排序的统一编号表。每镜 scriptElementIndices 精确选择本镜呈现的正文，coverageUnitIndices 只说明它为哪些叙事目标服务，不代表每镜都重演整个覆盖单元。sound.dialogueElementIndices 只填写本镜实际发声的 dialogue 正文 index；这些发声正文也必须在同一镜的 scriptElementIndices 中。无声反应填 []。不要重复原文台词或颠倒发声顺序。相邻 J/L-cut 如需延续同一句，须明确 preLapFrames/postLapFrames；它是同一段对白延续。完整新镜头（full 或 split）的发声索引只能写在 shots[].sound.dialogueElementIndices，不能同时写在 shots[] 根部。
 
 ${
   hasCurrentShots
-    ? `修改现有镜头时，shotChanges 可只修改 coverageUnitIndices、scriptElementIndices、dialogueElementIndices、performanceActions、purpose、continuityStates、camera 的具名字段或 targetDurationFrames；未指定字段保留。先用 currentShots 的 productionCode/shotNumber 定位用户说的镜头，再填写它实际的 index，禁止把第6镜填成 index 6（应为5）。改变正文选择时须同时核对 coverageUnitIndices，不能保留与正文无关的旧覆盖单元。
+    ? `修改现有镜头时，shotChanges 可只修改 coverageUnitIndices、scriptElementIndices、dialogueElementIndices、performanceActions、purpose、continuityStates、camera 的具名字段或 targetDurationFrames；未指定字段保留。同一 entryState/exitState 优先只在单镜 continuityStates 或切点 boundaries 一处声明；如果两处都提交，内容必须一致，不能分别改写成不同状态。先用 currentShots 的 productionCode/shotNumber 定位用户说的镜头，再填写它实际的 index，禁止把第6镜填成 index 6（应为5）。改变正文选择时须同时核对 coverageUnitIndices，不能保留与正文无关的旧覆盖单元。
 
 重排现有镜头：使用 revision 的 shotOrder，按最终播放顺序列出修改前 currentShots.index，每镜恰好一次。不要重建镜头。shotChanges.shotIndex 仍引用修改前索引，boundaries.afterShotIndex 则引用重排后切点的位置；sceneStartStates/sceneEndStates 对应新的首尾镜。检查新的相邻关系并显式修正必要连续状态，原文对白不得重复或倒序。只重排且内容无变化时 shotChanges 可为空。
 

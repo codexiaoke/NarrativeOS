@@ -43,9 +43,9 @@ import {
 import { SqliteSceneShotAgentRepository } from './sqlite-scene-shot-agent-repository';
 
 const AGENT_PRESET_VERSION = 'nos.agent.scene-shot-designer:v1';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v12';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v13';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-shot-designer:v1';
-const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-shot-candidate:v12';
+const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-shot-candidate:v13';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
 
 export class SceneShotAgentService {

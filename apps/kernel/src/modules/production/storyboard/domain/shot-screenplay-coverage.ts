@@ -22,6 +22,7 @@ export function assertShotScreenplayCoverage(
       ? id
       : String(scriptElements.findIndex((element) => element.elementId === id));
   for (const [unitIndex, unit] of units.entries()) {
+    const requiredElementIds = [...unit.actionBlockIds, ...unit.dialogueLineIds];
     const protectors = shots.flatMap((shot, shotIndex) => {
       if (!shot.anchors.coverageUnitIds.includes(unit.coverageUnitId)) return [];
       const supports =
@@ -30,7 +31,7 @@ export function assertShotScreenplayCoverage(
         unit.dialogueLineIds.some((id) => shot.anchors.scriptDialogueLineIds.includes(id));
       if (!supports)
         issues.push(
-          `Shot index ${shotIndex} claims coverageUnit index ${unitIndex} without any of its screenplay evidence. Correct coverageUnitIndices or scriptElementIndices.`,
+          `Shot index ${shotIndex} claims coverageUnit index ${unitIndex} without any of its screenplay evidence. Correct coverageUnitIndices or scriptElementIndices. This unit's screenplay element indices are [${requiredElementIds.map(elementLabel).join(', ')}].`,
         );
       return [shot];
     });
@@ -46,11 +47,20 @@ export function assertShotScreenplayCoverage(
       ...unit.actionBlockIds.filter((id) => !actionIds.has(id)),
       ...unit.dialogueLineIds.filter((id) => !dialogueIds.has(id)),
     ];
-    if (missing.length > 0)
-      issues.push(
-        `Required coverageUnit index ${unitIndex} leaves screenplay element indices [${missing.map(elementLabel).join(', ')}] unprotected. Its Shots must collectively cover these original elements.`,
+    if (missing.length > 0) {
+      const existingEvidenceShots = shots.flatMap((shot, index) =>
+        missing.some(
+          (id) =>
+            shot.anchors.scriptActionBlockIds.includes(id) ||
+            shot.anchors.scriptDialogueLineIds.includes(id),
+        )
+          ? [index]
+          : [],
       );
-    else if (unit.scriptBeatIds.some((id) => !beatIds.has(id)))
+      issues.push(
+        `Required coverageUnit index ${unitIndex} leaves screenplay element indices [${missing.map(elementLabel).join(', ')}] unprotected. Its Shots must collectively cover these original elements. The unit requires [${requiredElementIds.map(elementLabel).join(', ')}]. ${existingEvidenceShots.length > 0 ? `Shot indices [${existingEvidenceShots.join(', ')}] already reference missing elements; verify their coverageUnitIndices against scene.coverageUnits, preserving the actual action and dialogue allocation.` : 'No Shot currently references the missing elements; cover the original screenplay without inventing substitute content.'}`,
+      );
+    } else if (unit.scriptBeatIds.some((id) => !beatIds.has(id)))
       issues.push(`Required coverageUnit index ${unitIndex} leaves screenplay Beats unprotected.`);
   }
   if (issues.length > 0)

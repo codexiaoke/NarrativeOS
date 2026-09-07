@@ -862,7 +862,9 @@ describe('scene Shot model output', () => {
         }),
         references,
       ),
-    ).toThrow('conflicts with the submitted boundary state');
+    ).toThrow(
+      /conflicts with the submitted boundary state.*Explicit shot state: "顾鸣立在门槛旁。"; boundary state: "顾鸣已在柜前。"/,
+    );
     expect(() =>
       compileSceneShotModelOutput(
         sceneShotModelOutputSchema.parse({

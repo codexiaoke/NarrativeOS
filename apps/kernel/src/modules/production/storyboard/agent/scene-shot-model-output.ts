@@ -150,7 +150,12 @@ const shotRevisionSchema = z
         '只修改指定的机位、景别、运动、构图或对焦字段，其余摄影设定保留。引用使用当前词表下标。',
       ),
     targetDurationFrames: z.number().int().min(1).max(1_000_000).optional(),
-    coverageUnitIndices: uniqueIndices(100).min(1).optional(),
+    coverageUnitIndices: uniqueIndices(100)
+      .min(1)
+      .optional()
+      .describe(
+        '引用 scene.coverageUnits.index；仅当本镜正文实际支持该单元时选它。修改正文分配时同时核对本字段，required单元的全部正文须由声明该单元的镜头合计覆盖。',
+      ),
     scriptElementIndices: uniqueIndices(500).min(1).optional(),
     dialogueElementIndices: uniqueIndices(500).optional(),
     performanceActions: z.array(text(500)).max(20).optional(),
@@ -165,7 +170,7 @@ const shotRevisionSchema = z
       )
       .optional()
       .describe(
-        '修改本镜内部的进入/离开状态。entryState 是镜头开始，exitState 是镜头结束；transition 仍表示切到下一镜的连续关系。只传需改的维度，邻镜不会自动重写。',
+        '修改本镜内部的进入/离开状态。entryState 是镜头开始，exitState 是镜头结束；transition 仍表示切到下一镜的连续关系。只传需改的维度，邻镜不会自动重写。同一侧状态优先只在此处或 boundaries 一处声明；如两处都有，必须使用完全一致的最终内容。',
       ),
   })
   .strict()
@@ -194,7 +199,11 @@ const shotSchema = z
       )
       .max(8)
       .refine((values) => new Set(values).size === values.length),
-    coverageUnitIndices: uniqueIndices(100).min(1),
+    coverageUnitIndices: uniqueIndices(100)
+      .min(1)
+      .describe(
+        '引用 scene.coverageUnits.index；本镜 scriptElementIndices 必须实际支持所选单元。每个required单元的scriptElementIndices，须由声明该单元的全部镜头合计覆盖，不能只选一个镜头就算完成。',
+      ),
     scriptElementIndices: uniqueIndices(500)
       .min(1)
       .describe(
@@ -874,7 +883,7 @@ function compileRevision(
     )
       throw new ProductionShotError(
         'VALIDATION_ERROR',
-        `Shot index ${shotIndex} ${dimension} ${side} conflicts with the submitted boundary state. Submit one consistent state; neither value will be silently overwritten.`,
+        `Shot index ${shotIndex} ${dimension} ${side} conflicts with the submitted boundary state. Explicit shot state: ${JSON.stringify(explicit[side])}; boundary state: ${JSON.stringify(boundaryState)}. Submit one consistent final state or remove the redundant declaration; neither value will be silently overwritten.`,
       );
   }
 }
