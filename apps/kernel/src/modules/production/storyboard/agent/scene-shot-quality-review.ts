@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { sceneShotAgentProposalSchema, type SceneShotAgentProposal } from '@narrativeos/contracts';
+import {
+  assessSpokenDialogueDuration,
+  sceneShotAgentProposalSchema,
+  type SceneShotAgentProposal,
+} from '@narrativeos/contracts';
 import type { AgentRuntimeExecuteResponse } from '@narrativeos/contracts/internal';
 
 import {
@@ -10,7 +14,7 @@ import {
 } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { SceneShotReferenceContext } from './scene-shot-model-output';
 
-export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v2';
+export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v3';
 const dimensions = [
   'source_fidelity',
   'action_states',
@@ -82,7 +86,45 @@ export async function reviewSceneShotQuality(options: {
     'currentShots' | 'scriptElements' | 'subjects' | 'spatialAnchorIds'
   >;
 }): Promise<GroundedOutputExecution<SceneShotQualityReview>> {
-  const material = createShotReviewMaterial(options.proposal, options.references);
+  const sourceAndRequest = compactReviewSource(options.sourcePrompt);
+  const source = z
+    .object({
+      context: z.object({
+        scene: z.object({
+          scriptElements: z.array(
+            z.object({ index: z.number().int(), kind: z.string(), text: z.string() }),
+          ),
+        }),
+      }),
+    })
+    .safeParse(sourceAndRequest);
+  const elements = new Map(
+    source.success
+      ? source.data.context.scene.scriptElements.map((element) => [element.index, element])
+      : [],
+  );
+  const material = createShotReviewMaterial(options.proposal, options.references).map((shot) => {
+    const spokenDialogue = (shot.plan.sound?.dialogueLineIds ?? []).map((id) => {
+      const index = options.references.scriptElements.findIndex(
+        (element) => element.elementId === id && element.kind === 'dialogue',
+      );
+      const element = elements.get(index);
+      if (element?.kind !== 'dialogue')
+        throw new Error(
+          `Shot ${shot.shotIndex} spoken dialogue cannot be resolved against the captured formal source.`,
+        );
+      return { scriptElementIndex: index, text: element.text };
+    });
+    return {
+      ...shot,
+      spokenDialogue,
+      dialogueTimingEvidence: {
+        ...assessSpokenDialogueDuration(spokenDialogue.map((line) => line.text)),
+        basis:
+          'Exact spoken units; rough 3–5 CJK characters/numbers or 2–3 other-language words per second. Not measured speech or a physical lower bound. Actions and pauses are not counted as time.',
+      },
+    };
+  });
   const referenceIndex = {
     scriptElements: options.references.scriptElements.map((element, index) => ({
       index,
@@ -100,10 +142,9 @@ source_fidelity：动作与对白是否忠于正式剧情、用户修改范围�
 action_states：每镜入口→实际 performanceActions→出口是否一致，相邻镜头状态转换是否有动作或明确剪辑省略支撑。已经回桌就坐不能仍在门口。
 spatial_eyeline：人物具体位置、移动起终点、目标和视线是否一致；不能用“窗边或中央”等含混位置掩盖矛盾。不能漏掉实际查看/交流人物的视线。
 props_looks：关键道具持有者、放置位置、转移和装造是否前后一致；已拿出、放置的道具不能从状态中消失。无需在每一镜机械重复无关背景道具。
-timing：按帧率与 targetDurationFrames 检查对白、依次动作、表演停顿是否有可执行预算；字数不能代表动作时长，声明的 min/max 不是可执行性的证据。不要把未实测本身当错误，不强加精确秒数；明显塞不下且没有合理剪辑说明才 blocking。
+timing：按帧率与 targetDurationFrames 检查对白、依次动作、表演停顿是否有可执行预算。spokenDialogue是本镜真正发声的完整正式原句，dialogueTimingEvidence由程序统计，不能省略后半句或猜字数来证明够时长。粗略语速区间不是实测或绝对下限，结合明确的pre/post-lap、叠话、表演语速与停顿判断；不可凭空假设快读。字数不能代表动作时长，声明的 min/max 不是可执行性的证据。不要把未实测本身当错误，不强加精确秒数；明显塞不下且没有合理剪辑说明才 blocking。
 每类 verdict 是 pass / blocking / uncertain；blocking 必须有待审镜头的原文 quote、0 起始 shotIndex、具体矛盾与最小修正要求。quote 必须逐字来自该镜头字符串字段，不引用你生成的解释。五类各一次，报告所有实质问题。uncertain 仅用于影响可执行性且无法从文字确定的实质风险，也会阻止自动采用；未实测本身无需标为 uncertain，不能声称影像质量通过。
 referenceIndex 把候选正式 ID 绑定到原始上下文的整数索引，必须据此核对发声对白、人物和空间目标。当前旧镜头仅是修改基线，不能当正式剧情真相；待采用完整镜头是本次审读对象。只把明确错误或明确未完成的用户要求列为 blocking，风格偏好不能阻止采用。`;
-  const sourceAndRequest = compactReviewSource(options.sourcePrompt);
   const prompts: { prompt: string; indices: number[]; visibleIndices: number[] }[] = [];
   for (let start = 0; start < material.length;) {
     let chosen: (typeof prompts)[number] | undefined;
@@ -160,7 +201,10 @@ referenceIndex 把候选正式 ID 绑定到原始上下文的整数索引，必�
             if (
               !batch.visibleIndices.includes(evidence.shotIndex) ||
               shot === undefined ||
-              !containsQuotedText(shot, evidence.quote)
+              !containsQuotedText(
+                { plan: shot.plan, spokenDialogue: shot.spokenDialogue },
+                evidence.quote,
+              )
             )
               return {
                 ok: false,

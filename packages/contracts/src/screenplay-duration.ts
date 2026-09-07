@@ -79,7 +79,22 @@ export function assessScreenplayDuration(
   };
 }
 
-function countEvidence(elements: readonly Elements[number][]): DurationEvidence {
+/** Exact spoken-unit counts with the same rough reading range used by screenplay review. */
+export function assessSpokenDialogueDuration(texts: readonly string[]): DurationEvidence {
+  return countEvidence(texts.map((text) => ({ kind: 'dialogue' as const, text })));
+}
+
+function countEvidence(
+  elements: readonly (
+    | { readonly kind: 'action' }
+    | { readonly kind: 'performance' }
+    | {
+        readonly kind: 'dialogue';
+        readonly text: string;
+        readonly targetDurationMilliseconds?: number | null;
+      }
+  )[],
+): DurationEvidence {
   let spokenCharacterCount = 0;
   let spokenWordCount = 0;
   let dialogueLineCount = 0;

@@ -28,6 +28,7 @@ import type { Logger } from '@narrativeos/diagnostics';
 import { ZodError } from 'zod';
 
 import type { AgentRuntimePort } from '../../../../platform/agent-runtime/agent-runtime-port';
+import { IsolatedReviewRuntime } from '../../../../platform/agent-runtime/isolated-review-runtime';
 import {
   executeWithGroundingRepair,
   zodValidationDetail,
@@ -53,6 +54,8 @@ const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-shot-candidate:v15';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
 
 export class SceneShotAgentService {
+  readonly #reviews: IsolatedReviewRuntime;
+  #closing = false;
   readonly #reconciledProjects = new Set<string>();
   readonly #tasks = new Map<string, Promise<void>>();
 
@@ -70,7 +73,9 @@ export class SceneShotAgentService {
       readonly runtime: AgentRuntimePort;
       readonly shots: ShotContractsService;
     },
-  ) {}
+  ) {
+    this.#reviews = new IsolatedReviewRuntime(options.runtime);
+  }
 
   public async start(
     input: ProductionStartSceneShotAgentRunRequest['payload'],
@@ -192,7 +197,10 @@ export class SceneShotAgentService {
     if (!cancelled) {
       throw new ProductionShotError('CONFLICT', 'Scene Shot Agent run is not active.');
     }
-    await this.options.runtime.cancel(input.runId);
+    await Promise.all([
+      this.options.runtime.cancel(input.runId),
+      this.#reviews.cancel(input.runId),
+    ]);
     return this.getWorkspace(input.projectId, scriptSceneId);
   }
 
@@ -234,7 +242,9 @@ export class SceneShotAgentService {
   }
 
   public async close(): Promise<void> {
-    for (const runId of this.#tasks.keys()) await this.options.runtime.cancel(runId);
+    this.#closing = true;
+    for (const runId of this.#tasks.keys())
+      await Promise.all([this.options.runtime.cancel(runId), this.#reviews.cancel(runId)]);
     await Promise.allSettled(this.#tasks.values());
   }
 
@@ -266,20 +276,24 @@ export class SceneShotAgentService {
         providerId: execution.providerId,
       };
       let lastModelOutput: unknown;
+      const reviewRuntimeRunIds: string[] = [];
       const executeRuntime = async (
         request: AgentRuntimeExecuteRequest,
+        isolatedReview = false,
       ): Promise<AgentRuntimeExecuteResponse> => {
         const running = await this.#withRepository(projectId, (repository) =>
           repository.isRunRunning(runId),
         );
-        if (!running)
+        if (!running || this.#closing)
           return {
             ok: true,
             operation: AGENT_RUNTIME_EXECUTE_OPERATION,
             requestId: request.requestId,
             result: { stopReason: 'aborted', output: {} },
           };
-        return this.options.runtime.execute(request);
+        return isolatedReview
+          ? this.#reviews.execute(runId, request, (id) => reviewRuntimeRunIds.push(id))
+          : this.options.runtime.execute(request);
       };
       const grounded = await executeReviewedShotProposal({
         propose: (feedback) =>
@@ -366,6 +380,7 @@ ${JSON.stringify(lastModelOutput)}`,
                     },
                   },
                 }),
+                true,
               ),
           }),
         record: (content, review) =>
@@ -374,6 +389,7 @@ ${JSON.stringify(lastModelOutput)}`,
               runId,
               content,
               review,
+              reviewRuntimeRunIds,
               reviewId: randomUUID(),
               occurredAt: new Date().toISOString(),
             }),

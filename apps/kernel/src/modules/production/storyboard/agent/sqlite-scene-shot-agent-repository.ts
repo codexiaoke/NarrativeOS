@@ -379,6 +379,7 @@ export class SqliteSceneShotAgentRepository {
     readonly runId: string;
     readonly content: SceneShotAgentProposal;
     readonly review: SceneShotQualityReview;
+    readonly reviewRuntimeRunIds?: readonly string[];
     readonly reviewId: string;
     readonly occurredAt: string;
   }): void {
@@ -410,6 +411,7 @@ export class SqliteSceneShotAgentRepository {
             proposalHash: shotProposalHash(input.content),
             proposal: input.content,
             review,
+            reviewRuntimeRunIds: input.reviewRuntimeRunIds ?? [],
           }),
         );
     })();

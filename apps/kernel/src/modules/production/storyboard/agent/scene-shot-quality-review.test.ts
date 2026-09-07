@@ -56,6 +56,41 @@ function response(output: SceneShotQualityReview): AgentRuntimeExecuteResponse {
 }
 
 describe('Scene Shot semantic review', () => {
+  it('provides the full bound spoken line and deterministic reading evidence instead of reviewer-guessed word counts', async () => {
+    const line = '五点四十了。现在走还来得及，石路六点涨潮，我们二十分钟能到渡口。';
+    const spoken = structuredClone(proposal);
+    spoken.shots[0]!.sound = {
+      dialogueLineIds: ['formal-dialogue'],
+    } as (typeof spoken.shots)[number]['sound'];
+    let prompt = '';
+    await reviewSceneShotQuality({
+      proposal: spoken,
+      references: {
+        ...references,
+        scriptElements: [{ elementId: 'formal-dialogue', kind: 'dialogue', scriptBeatId: 'beat' }],
+      },
+      sourcePrompt:
+        '<scene_context>' +
+        JSON.stringify({
+          scene: { scriptElements: [{ index: 0, kind: 'dialogue', text: line }] },
+        }) +
+        '</scene_context>\n<creator_request>保持完整对白</creator_request>',
+      execute: async (_system, user) => {
+        prompt = user;
+        return response(report());
+      },
+    });
+    expect(JSON.parse(prompt).proposedSequence[0]).toMatchObject({
+      spokenDialogue: [{ scriptElementIndex: 0, text: line }],
+      dialogueTimingEvidence: {
+        spokenCharacterCount: 28,
+        dialogueSecondsMin: 5,
+        dialogueSecondsMax: 10,
+        untimedActionCount: 0,
+      },
+    });
+  });
+
   it('requires every shot to be covered by all five dimensions before persistence', () => {
     expect(reviewCoversShotSequence(report(), 1)).toBe(false);
     const complete = {
