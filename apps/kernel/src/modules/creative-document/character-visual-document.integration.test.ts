@@ -24,6 +24,114 @@ afterEach(async () => {
 });
 
 describe('character visual documents', () => {
+  it('reviews narrative-only source changes without regenerating visuals, preserves replay, and rejects stale or visual changes', async () => {
+    const fixture = await createFixture();
+    const metadata = {
+      changeSummary: '核对剧情变更后外貌世界均未改变，保留视觉全文。',
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi' as const,
+      skillName: 'character-visual-development' as const,
+      skillVersion: '1',
+    };
+    const initial = await fixture.visuals.write({
+      ...metadata,
+      expectedCurrentVersionId: null,
+      assetKinds: ['turnaround'],
+      characterDirections: [characterVisualDirection('lin'), characterVisualDirection('zhou')],
+      projectProfile: projectVisualProfile(),
+    });
+    const story = (await fixture.documents.getCurrentByKey(
+      fixture.projectId,
+      'story_design',
+      'main',
+    ))!;
+    const cast = (await fixture.documents.getCurrentByKey(
+      fixture.projectId,
+      'character_design',
+      'main',
+    ))!;
+    const updatedStory = await fixture.documents.write({
+      ...metadata,
+      authorType: 'agent',
+      documentKey: 'main',
+      documentType: 'story_design',
+      changeSet: { kind: 'fact-revision' },
+      content: { ...story.current.content, synopsis: '把交接动作改为剧本实际已发生的事实。' },
+      expectedCurrentVersionId: story.current.versionId,
+      idempotencyKey: randomUUID(),
+    });
+    const input = {
+      ...metadata,
+      idempotencyKey: randomUUID(),
+      expectedCurrentVersionId: initial.document.current.versionId,
+      expectedStoryVersionId: updatedStory.current.versionId,
+      expectedCharacterVersionId: cast.current.versionId,
+    };
+    await expect(
+      fixture.visuals.reviewSources({ ...input, expectedStoryVersionId: story.current.versionId }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    const reviewed = await fixture.visuals.reviewSources(input);
+    expect(reviewed.document.current.content).toEqual(initial.document.current.content);
+    expect(reviewed.document.current).toMatchObject({
+      versionNumber: 2,
+      parentVersionId: initial.document.current.versionId,
+      changeSet: {
+        kind: 'source-review',
+        bodyUnchanged: true,
+        reviewedStoryVersionId: updatedStory.current.versionId,
+      },
+    });
+    expect(reviewed.document.current.dependencies).toContainEqual({
+      dependencyKind: 'derived_from_story',
+      targetDocumentId: story.documentId,
+      targetVersionId: updatedStory.current.versionId,
+    });
+    await expect(fixture.visuals.reviewSources(input)).resolves.toMatchObject({
+      replayed: true,
+      document: reviewed.document,
+    });
+    const visualWorldChange = await fixture.documents.write({
+      ...metadata,
+      authorType: 'agent',
+      documentKey: 'main',
+      documentType: 'story_design',
+      changeSet: { kind: 'world-revision' },
+      content: { ...updatedStory.current.content, world: { era: '古代' } },
+      expectedCurrentVersionId: updatedStory.current.versionId,
+      idempotencyKey: randomUUID(),
+    });
+    await expect(
+      fixture.visuals.reviewSources({
+        ...input,
+        idempotencyKey: randomUUID(),
+        expectedCurrentVersionId: reviewed.document.current.versionId,
+        expectedStoryVersionId: visualWorldChange.current.versionId,
+      }),
+    ).rejects.toThrow('不能仅更新来源');
+    // Repository atomic guard: the old target version still exists, but is no longer the reviewed head.
+    await expect(
+      fixture.documents.commit({
+        ...metadata,
+        idempotencyKey: randomUUID(),
+        authorType: 'agent',
+        documentKey: 'main',
+        documentType: 'character_visual',
+        expectedCurrentVersionId: reviewed.document.current.versionId,
+        changeSet: { kind: 'source-review' },
+        content: reviewed.document.current.content,
+        dependencies: reviewed.document.current.dependencies,
+        requireCurrentDependencies: true,
+      }),
+    ).rejects.toThrow('复核过的来源在保存前发生变化');
+    expect(
+      (await fixture.documents.getCurrentByKey(fixture.projectId, 'character_visual', 'main'))!
+        .current.versionId,
+    ).toBe(reviewed.document.current.versionId);
+    await fixture.projects.close();
+  });
+
   it('builds medium-locked identities and editable English prompt pairs', async () => {
     const fixture = await createFixture();
     const written = await fixture.visuals.write({
@@ -177,6 +285,7 @@ async function createFixture() {
   });
   const prompts = new PromptAssetService({ projectScopes: projects, workspaceRoot });
   return {
+    documents,
     projectId: project.projectId,
     projects,
     stories: createStoryDocumentService({ documents, projects }),

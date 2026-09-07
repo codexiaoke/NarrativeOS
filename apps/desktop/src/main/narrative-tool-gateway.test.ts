@@ -1469,6 +1469,7 @@ describe('NarrativeToolGateway', () => {
         'production_design.save_scene_state',
         'production_design.restore_version',
         'character_visual.get_context',
+        'character_visual.review_sources',
         'character_visual.restore_version',
         'character_visual.revise_prompt',
         'character_visual.save_design',
@@ -2089,6 +2090,7 @@ describe('NarrativeToolGateway', () => {
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
       [
         'character_visual.get_context',
+        'character_visual.review_sources',
         'character_visual.restore_version',
         'character_visual.revise_prompt',
         'character_visual.save_design',

@@ -38,6 +38,7 @@ import {
   ARTIFACT_TRASH_OPERATION,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION,
   CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION,
+  CREATIVE_DOCUMENT_REVIEW_CHARACTER_VISUAL_SOURCES_OPERATION,
   CREATIVE_DOCUMENT_RESTORE_CHARACTER_VISUAL_VERSION_OPERATION,
   CREATIVE_DOCUMENT_REVISE_CHARACTER_VISUAL_PROMPT_OPERATION,
   CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION,
@@ -223,6 +224,7 @@ import {
   creativeDocumentCheckStoryContinuityRequestSchema,
   creativeDocumentReviseCharacterVisualPromptRequestSchema,
   creativeDocumentGetSeriesContextRequestSchema,
+  creativeDocumentReviewCharacterVisualSourcesRequestSchema,
   creativeDocumentRestoreCharacterVisualVersionRequestSchema,
   creativeDocumentPatchStoryRequestSchema,
   creativeDocumentWriteCharactersRequestSchema,
@@ -892,6 +894,13 @@ export async function createKernelService(options: {
     productionDesignDocuments.restoreVersion(
       creativeDocumentRestoreProductionDesignRequestSchema.shape.payload.parse(payload),
     ),
+  );
+  commandBus.register(
+    CREATIVE_DOCUMENT_REVIEW_CHARACTER_VISUAL_SOURCES_OPERATION,
+    async (payload) =>
+      characterVisualDocuments.reviewSources(
+        creativeDocumentReviewCharacterVisualSourcesRequestSchema.shape.payload.parse(payload),
+      ),
   );
   commandBus.register(CREATIVE_DOCUMENT_WRITE_CHARACTER_VISUALS_OPERATION, async (payload) => {
     return characterVisualDocuments.write(
@@ -1962,6 +1971,7 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION ||
     operation === CREATIVE_DOCUMENT_WRITE_PRODUCTION_DESIGN_OPERATION ||
     operation === CREATIVE_DOCUMENT_RESTORE_PRODUCTION_DESIGN_OPERATION ||
+    operation === CREATIVE_DOCUMENT_REVIEW_CHARACTER_VISUAL_SOURCES_OPERATION ||
     operation === CREATIVE_DOCUMENT_WRITE_CHARACTER_VISUALS_OPERATION ||
     operation === CREATIVE_DOCUMENT_RESTORE_CHARACTER_VISUAL_VERSION_OPERATION ||
     operation === CREATIVE_DOCUMENT_REVISE_CHARACTER_VISUAL_PROMPT_OPERATION ||

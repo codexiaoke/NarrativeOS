@@ -18,6 +18,9 @@ export const CREATIVE_DOCUMENT_REVISE_CHARACTER_VISUAL_PROMPT_OPERATION =
 export const CREATIVE_DOCUMENT_RESTORE_CHARACTER_VISUAL_VERSION_OPERATION =
   'creativeDocument.restoreCharacterVisualVersion' as const;
 
+export const CREATIVE_DOCUMENT_REVIEW_CHARACTER_VISUAL_SOURCES_OPERATION =
+  'creativeDocument.reviewCharacterVisualSources' as const;
+
 export const characterVisualSkillNameSchema = z.literal('character-visual-development');
 export const characterVisualMediumSchema = z.enum([
   'two_d_animation',
@@ -352,6 +355,39 @@ export function createCreativeDocumentRestoreCharacterVisualVersionRequest(
 ) {
   return creativeDocumentRestoreCharacterVisualVersionRequestSchema.parse({
     operation: CREATIVE_DOCUMENT_RESTORE_CHARACTER_VISUAL_VERSION_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export const creativeDocumentReviewCharacterVisualSourcesRequestSchema = z
+  .object({
+    operation: z.literal(CREATIVE_DOCUMENT_REVIEW_CHARACTER_VISUAL_SOURCES_OPERATION),
+    payload: z
+      .object({
+        ...writeMetadataShape,
+        expectedCurrentVersionId: z.uuid(),
+        expectedStoryVersionId: z.uuid(),
+        expectedCharacterVersionId: z.uuid(),
+      })
+      .strict(),
+    protocolVersion: protocolVersionSchema,
+    requestId: requestIdSchema,
+  })
+  .strict();
+export const creativeDocumentReviewCharacterVisualSourcesResponseSchema = responseSchema(
+  CREATIVE_DOCUMENT_REVIEW_CHARACTER_VISUAL_SOURCES_OPERATION,
+);
+export type CreativeDocumentReviewCharacterVisualSourcesRequest = z.infer<
+  typeof creativeDocumentReviewCharacterVisualSourcesRequestSchema
+>;
+export function createCreativeDocumentReviewCharacterVisualSourcesRequest(
+  requestId: string,
+  payload: CreativeDocumentReviewCharacterVisualSourcesRequest['payload'],
+) {
+  return creativeDocumentReviewCharacterVisualSourcesRequestSchema.parse({
+    operation: CREATIVE_DOCUMENT_REVIEW_CHARACTER_VISUAL_SOURCES_OPERATION,
     payload,
     protocolVersion: PROTOCOL_VERSION,
     requestId,

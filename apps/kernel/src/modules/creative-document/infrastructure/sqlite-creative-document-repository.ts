@@ -320,6 +320,20 @@ class SqliteCreativeDocumentRepository implements CreativeDocumentRepository {
     }
 
     this.validateDependencies(input.dependencies);
+    if (input.requireCurrentDependencies) {
+      const head = this.database.prepare(
+        'SELECT current_version_id AS versionId FROM creative_documents WHERE project_id = ? AND document_id = ?',
+      );
+      for (const dependency of input.dependencies) {
+        const current = head.get(input.projectId, dependency.targetDocumentId) as
+          { versionId: string } | undefined;
+        if (current?.versionId !== dependency.targetVersionId)
+          throw new CreativeDocumentError(
+            'CONFLICT',
+            '复核过的来源在保存前发生变化，请重新读取和核对。',
+          );
+      }
+    }
     if (input.skipIfUnchanged && existing !== undefined) {
       const document = this.requireDocument(existing.documentId, existing.currentVersionId);
       const dependencyKeys = (dependencies: readonly CreativeDocumentDependency[]) =>

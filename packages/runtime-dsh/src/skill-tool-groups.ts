@@ -41,6 +41,7 @@ export const NARRATIVE_DRAFT_MUTATION_TOOL_NAMES = Object.values(NARRATIVE_DRAFT
 export const NARRATIVE_SKILL_TOOL_GROUPS = {
   'character-visual-development': [
     'character_visual.get_context',
+    'character_visual.review_sources',
     'character_visual.restore_version',
     'character_visual.save_design',
     'character_visual.revise_prompt',
@@ -118,6 +119,7 @@ export const NARRATIVE_WRITE_TOOL_NAMES = [
   'screenplay.commit_draft',
   'project.create',
   'project.update_settings',
+  'character_visual.review_sources',
   'character_visual.restore_version',
   'character_visual.save_design',
   'character_visual.revise_prompt',

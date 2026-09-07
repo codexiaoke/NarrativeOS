@@ -41,6 +41,7 @@ export interface CommitCreativeDocumentRecordInput {
   readonly requestedDocumentId: string | null;
   readonly skillName: string | null;
   readonly skillVersion: string | null;
+  readonly requireCurrentDependencies?: boolean;
   readonly skipIfUnchanged?: boolean;
   readonly versionId: string;
 }

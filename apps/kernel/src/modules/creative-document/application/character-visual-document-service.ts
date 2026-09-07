@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 
 import {
+  CREATIVE_DOCUMENT_REVIEW_CHARACTER_VISUAL_SOURCES_OPERATION,
+  type CreativeDocumentReviewCharacterVisualSourcesRequest,
   characterVisualCreativeDocumentSchema,
   characterVisualDocumentContentSchema,
   characterDocumentContentSchema,
@@ -259,6 +261,111 @@ export class CharacterVisualDocumentService {
       skillName: input.skillName,
       skillVersion: input.skillVersion,
     });
+    return commitResult(
+      characterVisualCreativeDocumentSchema.parse(result.document),
+      result.replayed,
+    );
+  }
+
+  public async reviewSources(
+    input: CreativeDocumentReviewCharacterVisualSourcesRequest['payload'],
+  ) {
+    const commits = await this.documents.executeCommand(
+      {
+        projectId: input.projectId,
+        operation: CREATIVE_DOCUMENT_REVIEW_CHARACTER_VISUAL_SOURCES_OPERATION,
+        idempotencyKey: input.idempotencyKey,
+        intent: input,
+      },
+      async () => {
+        const [story, characters, current] = await Promise.all([
+          this.documents.getCurrentByKey(input.projectId, 'story_design', 'main'),
+          this.documents.getCurrentByKey(input.projectId, 'character_design', 'main'),
+          this.documents.getCurrentByKey(input.projectId, 'character_visual', 'main'),
+        ]);
+        if (!story || !characters || !current)
+          throw new CreativeDocumentError(
+            'DEPENDENCY_ERROR',
+            '请先恢复正式故事、人物及人物视觉设定。',
+          );
+        assertExpectedVersion(current, input.expectedCurrentVersionId);
+        if (
+          story.current.versionId !== input.expectedStoryVersionId ||
+          characters.current.versionId !== input.expectedCharacterVersionId
+        )
+          throw new CreativeDocumentError(
+            'CONFLICT',
+            '来源在审读后发生变化，请重新读取人物视觉上下文。',
+          );
+        const oldStoryRef = current.current.dependencies.find(
+          (item) => item.targetDocumentId === story.documentId,
+        );
+        const oldCastRef = current.current.dependencies.find(
+          (item) => item.targetDocumentId === characters.documentId,
+        );
+        if (!oldStoryRef || !oldCastRef)
+          throw new CreativeDocumentError(
+            'DEPENDENCY_ERROR',
+            '旧视觉设定缺少可核对的故事或人物来源，请重新设计。',
+          );
+        const [oldStory, oldCast] = await Promise.all([
+          this.documents.getVersion(input.projectId, oldStoryRef.targetVersionId),
+          this.documents.getVersion(input.projectId, oldCastRef.targetVersionId),
+        ]);
+        const castVisualFacts = (content: unknown) =>
+          characterDocumentContentSchema
+            .parse(content)
+            .characters.map(({ characterKey, name, appearance }) => ({
+              characterKey,
+              name,
+              appearance,
+            }))
+            .sort((a, b) => a.characterKey.localeCompare(b.characterKey));
+        if (
+          canonicalJson(oldStory.content.world ?? null) !==
+            canonicalJson(story.current.content.world ?? null) ||
+          JSON.stringify(castVisualFacts(oldCast.content)) !==
+            JSON.stringify(castVisualFacts(characters.current.content))
+        )
+          throw new CreativeDocumentError(
+            'DEPENDENCY_ERROR',
+            '人物外观、名单或故事世界发生变化，不能仅更新来源；请核对并修订实际视觉设计。',
+          );
+        const content = parseCharacterVisualDocument(current).current.content;
+        return [
+          {
+            ...input,
+            authorType: 'agent' as const,
+            documentId: current.documentId,
+            documentType: 'character_visual' as const,
+            documentKey: 'main',
+            content,
+            changeSet: {
+              kind: 'source-review',
+              bodyUnchanged: true,
+              contentHash: hash(content),
+              reviewedStoryVersionId: story.current.versionId,
+              reviewedCharacterVersionId: characters.current.versionId,
+            },
+            dependencies: [
+              {
+                dependencyKind: 'derived_from_story',
+                targetDocumentId: story.documentId,
+                targetVersionId: story.current.versionId,
+              },
+              {
+                dependencyKind: 'uses_characters',
+                targetDocumentId: characters.documentId,
+                targetVersionId: characters.current.versionId,
+              },
+            ],
+            requireCurrentDependencies: true,
+            skipIfUnchanged: true,
+          },
+        ];
+      },
+    );
+    const result = commits[0]!;
     return commitResult(
       characterVisualCreativeDocumentSchema.parse(result.document),
       result.replayed,

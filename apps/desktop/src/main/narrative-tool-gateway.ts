@@ -112,6 +112,7 @@ import {
   normalizeCharacterDesignContent,
 } from './project-main-agent-character-tool-service';
 import {
+  characterVisualReviewSourcesArgumentsSchema,
   characterVisualRestoreVersionArgumentsSchema,
   characterVisualRevisePromptArgumentsSchema,
   characterVisualSaveArgumentsSchema,
@@ -1320,7 +1321,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       },
       async () =>
         runTool(async () => {
-          const context = await creativeDocuments.readSeriesContext();
+          const context = await mainAgentCharacterVisual.readContext();
           return {
             characterVisual:
               context.characterVisual === null || context.characterVisual === undefined
@@ -1341,6 +1342,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             world: context.story?.current.content.world ?? null,
           };
         }),
+    );
+    server.registerTool(
+      'character_visual.review_sources',
+      {
+        description:
+          '上游故事或人物事实修正后，已获授权复核并继续制作，且现有人物视觉仍正确时使用。先 get_context 审读，填写具体 reviewSummary 后原样保留全部视觉内容，仅保存所审读来源的版本与内容指纹。程序拒绝已变化的人物外貌、名单或世界，以及审读后版本冲突；这类情况需实际修订设计。不得用本工具跳过审读或宣称图片已验证。',
+        inputSchema: characterVisualReviewSourcesArgumentsSchema.shape,
+      },
+      async (input) => runTool(() => mainAgentCharacterVisual.reviewSources(input)),
     );
     server.registerTool(
       'character_visual.save_design',

@@ -13,6 +13,48 @@ import {
 const projectId = '10000000-0000-4000-8000-000000000001';
 
 describe('ProjectMainAgentCharacterVisualToolService', () => {
+  it('requires an actual context read and pins that reviewed snapshot for source confirmation', async () => {
+    const request = vi.fn(async (input: { operation: string; requestId: string }) => ({
+      ok: false,
+      operation: input.operation,
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: input.requestId,
+      error: {
+        code: 'CONFLICT',
+        message: '来源已经变化。',
+        retryable: true,
+        traceId: input.requestId,
+      },
+    }));
+    const read = vi.fn(async () => context());
+    const service = new ProjectMainAgentCharacterVisualToolService(
+      { request } as unknown as KernelClient,
+      projectId,
+      { modelId: 'mimo-v2.5-pro', provider: 'xiaomi', reasoningEffort: 'xhigh' },
+      read,
+    );
+    const input = {
+      changeKey: 'source-review',
+      reviewSummary: '人物外貌、世界和装造未变，仅修正动作事实。',
+    };
+    await expect(service.reviewSources(input)).rejects.toMatchObject({ code: 'CONTEXT_REQUIRED' });
+    expect(request).not.toHaveBeenCalled();
+    const reviewed = await service.readContext();
+    await expect(service.reviewSources(input)).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: 'creativeDocument.reviewCharacterVisualSources',
+        payload: expect.objectContaining({
+          expectedCurrentVersionId: reviewed.characterVisual!.current.versionId,
+          expectedStoryVersionId: reviewed.story!.current.versionId,
+          expectedCharacterVersionId: reviewed.characters!.current.versionId,
+          changeSummary: input.reviewSummary,
+        }),
+      }),
+    );
+  });
+
   it('defaults a C-end request to the complete character reference set', () => {
     const parsed = characterVisualSaveArgumentsSchema.parse({
       changeKey: 'midnight-echo-visuals',
@@ -207,13 +249,17 @@ function context(): SeriesCreativeDocumentContext {
     characterVisual: {
       current: { versionId: '20000000-0000-4000-8000-000000000001' },
     },
-    characters: { current: { content: { characters: [] } } },
+    characters: {
+      current: { versionId: '20000000-0000-4000-8000-000000000002', content: { characters: [] } },
+    },
     project: {
       name: '午夜回响',
       projectId,
       structure: { kind: 'series', targetEpisodeCount: 80, targetEpisodeDurationSeconds: 180 },
     },
-    story: { current: { content: { world: null } } },
+    story: {
+      current: { versionId: '20000000-0000-4000-8000-000000000003', content: { world: null } },
+    },
     storylines: [],
   } as unknown as SeriesCreativeDocumentContext;
 }

@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
+  createCreativeDocumentReviewCharacterVisualSourcesRequest,
+  creativeDocumentReviewCharacterVisualSourcesResponseSchema,
   characterImageAssetKindSchema,
   characterImageViewSchema,
   characterPromptEditScopeSchema,
@@ -106,7 +108,53 @@ export const characterVisualRestoreVersionArgumentsSchema = z
   })
   .strict();
 
+export const characterVisualReviewSourcesArgumentsSchema = z
+  .object({
+    changeKey: changeKeySchema,
+    reviewSummary: z.string().trim().min(1).max(1_000),
+  })
+  .strict();
+
 export class ProjectMainAgentCharacterVisualToolService {
+  private reviewedContext: SeriesCreativeDocumentContext | undefined;
+  public async readContext() {
+    const context = await this.loadContext();
+    this.reviewedContext = context;
+    return context;
+  }
+  public async reviewSources(input: z.infer<typeof characterVisualReviewSourcesArgumentsSchema>) {
+    const projectId = this.requireProject();
+    const context = this.reviewedContext;
+    if (!context?.story || !context.characters || !context.characterVisual)
+      throw new ProjectAgentToolError(
+        'CONTEXT_REQUIRED',
+        '请先读取人物视觉上下文，核对当前世界、人物外观与现有视觉后再确认来源。',
+      );
+    const response = creativeDocumentReviewCharacterVisualSourcesResponseSchema.parse(
+      await this.kernel.request(
+        createCreativeDocumentReviewCharacterVisualSourcesRequest(randomUUID(), {
+          projectId,
+          changeSummary: input.reviewSummary,
+          expectedCurrentVersionId: context.characterVisual.current.versionId,
+          expectedStoryVersionId: context.story.current.versionId,
+          expectedCharacterVersionId: context.characters.current.versionId,
+          idempotencyKey: stableUuid(
+            `${projectId}:character-visual-source-review:${input.changeKey}`,
+          ),
+          modelId: this.modelSelection.modelId,
+          providerId: this.modelSelection.provider,
+          skillName: 'character-visual-development',
+          skillVersion: '1',
+        }),
+      ),
+    );
+    if (!response.ok) throw new ProjectAgentToolError(response.error.code, response.error.message);
+    return {
+      ...response.result,
+      message: '人物视觉来源复核已保存，全部身份、装造和图片提示词原文保留。',
+    };
+  }
+
   public constructor(
     private readonly kernel: KernelClient,
     private readonly projectId: string | null,
