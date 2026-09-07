@@ -86,6 +86,44 @@ function fieldResponse(
 }
 
 describe('Scene Shot semantic review', () => {
+  it('allows references that encode shot scale and eyeline facts, including explicit null targets', async () => {
+    const referenced = structuredClone(proposal);
+    Object.assign(referenced.shots[0]!, {
+      camera: { scaleConceptId: 'nos.cinema.camera.shot_scale.close_up' },
+      eyelines: [{ targetStoryEntityId: 'haisheng', targetSpatialAnchorId: null }],
+    });
+    const selected = [
+      'plan.camera.scaleConceptId',
+      'plan.eyelines.0.targetStoryEntityId',
+      'plan.eyelines.0.targetSpatialAnchorId',
+    ];
+    const result = await reviewSceneShotQuality({
+      proposal: referenced,
+      references,
+      sourcePrompt: '清禾看向海生，特写。',
+      execute: async (_system, user, parameters) => {
+        const shot = JSON.parse(user).proposedSequence[0];
+        for (const path of selected) {
+          expect(shot.evidenceFields).toContain(path);
+          expect(JSON.stringify(parameters)).toContain(path);
+        }
+        return response({
+          checks: report().checks.map((check) => ({
+            ...check,
+            evidence: selected.map((fieldPath) => ({ shotIndex: 0, fieldPath })),
+          })),
+        });
+      },
+    });
+    expect(result.kind).toBe('completed');
+    if (result.kind === 'completed')
+      expect(result.value.checks[0]!.evidence.map((evidence) => evidence.quote)).toEqual([
+        'nos.cinema.camera.shot_scale.close_up',
+        'haisheng',
+        'null',
+      ]);
+  });
+
   it('maps final review indices to original revision indices and local split children', () => {
     const currentShots = ['a', 'b', 'c'].map((id) => ({
       plan: { shotId: id },

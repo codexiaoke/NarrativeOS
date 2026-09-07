@@ -14,7 +14,7 @@ import {
 } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { SceneShotReferenceContext } from './scene-shot-model-output';
 
-export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v7';
+export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v8';
 const dimensions = [
   'source_fidelity',
   'action_states',
@@ -424,11 +424,13 @@ function compactReviewPlan<T extends object>(plan: T): T {
 }
 
 function reviewEvidenceFields(value: unknown, path = ''): { path: string; value: string }[] {
-  if (/(?:Id|Ids)(?:\.\d+)?$/u.test(path)) return [];
   if (typeof value === 'string' && value.length > 0) return [{ path, value }];
   if (typeof value === 'number' || typeof value === 'boolean')
     return [{ path, value: String(value) }];
-  if (value === null || typeof value !== 'object') return [];
+  // Identity-bearing fields also encode creative facts: scaleConceptId is the
+  // actual shot scale and an eyeline target ID says whom the actor looks at.
+  if (value === null) return [{ path, value: 'null' }];
+  if (typeof value !== 'object') return [];
   return Object.entries(value).flatMap(([key, child]) =>
     reviewEvidenceFields(child, path ? `${path}.${key}` : key),
   );
