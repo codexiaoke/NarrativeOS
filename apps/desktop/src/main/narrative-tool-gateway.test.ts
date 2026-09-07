@@ -673,7 +673,8 @@ describe('NarrativeToolGateway', () => {
       expect(checked.ledgers.length).toBeGreaterThan(0);
       for (const ledger of checked.ledgers) expect(ledger).not.toHaveProperty('evidence');
       expect(checked).toMatchObject({ episodeAccepted: false, performedDurationVerified: false });
-      expect(checked.nextRequiredAction).toContain('缺少独立的剧情容量审读');
+      expect(checked).toMatchObject({ sourceReviewRequired: true, structuralAccepted: false });
+      expect(checked.nextRequiredAction).toContain('先核对来源链');
       // A new request key with identical content is neither a new version nor a
       // reason to require another review before a genuine revision.
       for (let attempt = 0; attempt < 5; attempt++) {

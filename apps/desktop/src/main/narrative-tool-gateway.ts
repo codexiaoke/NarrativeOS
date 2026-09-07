@@ -1,3 +1,4 @@
+import { createSourceReviewSummary } from './project-main-agent-source-review';
 import { formatToolValidationIssues } from './tool-validation-errors';
 import {
   ProjectProductionDesignToolService,
@@ -1728,6 +1729,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           const episodeReport = context.screenplayQuality.episodeReports.find(
             (report) => report.episodeNumber === episodeNumber,
           );
+          const sourceReviewRequired = episodeFindings.some((finding) =>
+            ['SCREENPLAY_DEPENDENCY_STALE', 'SCREENPLAY_UPSTREAM_DEPENDENCY_STALE'].includes(
+              finding.code,
+            ),
+          );
           const repairRequired =
             episodeFindings.some((finding) => finding.severity !== 'P2') ||
             episodeReport?.status !== 'ready';
@@ -1802,12 +1808,14 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             repairRequired:
               repairRequired || (editorial?.accepted === false && !timingReviewPending),
             structuralAccepted: !repairRequired,
+            sourceReviewRequired,
             episodeReport,
             episodeFindings,
             currentEpisode: summarizeEditableScreenplayEpisode(editable),
             repairTargets: summarizeEditableScreenplayEpisode(editable).scenes,
-            nextRequiredAction:
-              repairRequired || editorial?.accepted === false
+            nextRequiredAction: sourceReviewRequired
+              ? '先核对来源链：按故事→人物及关系→故事线→剧本修复已报告的过期环节。正文一致时保留草稿全文并保存有依据的来源复核版本，不要为清除来源问题重写正文；之后重新检查。实际内容矛盾仍须在授权范围内修正。'
+              : repairRequired || editorial?.accepted === false
                 ? timingReviewPending
                   ? '已保存初稿，但目标时长的内容依据尚不确定。明确报告需试读或分镜计时；不要为得到通过反复重跑审读、添加停顿或声明秒数。'
                   : '根据问题证据合并返修实际正文；begin_draft 复制当前正式版本并返回准确原文，read_draft 可读取草稿全文。不要为了时长标签反复扩写。'
@@ -3208,6 +3216,16 @@ export function createSeriesContextForAgent(context: SeriesCreativeDocumentConte
       characters: revisionTarget(context.characters),
       story: revisionTarget(context.story),
     },
+    sourceReview: createSourceReviewSummary(
+      [
+        context.story,
+        context.characters,
+        context.characterRelationships,
+        ...context.storylines,
+        ...context.screenplays,
+        context.characterVisual,
+      ].filter((document) => document != null),
+    ),
     contentCounts: {
       characters: context.characters?.current.content.characters.length ?? 0,
       episodes: context.story?.current.content.completeStory.episodes.length ?? 0,
