@@ -56,7 +56,7 @@ function response(output: unknown): AgentRuntimeExecuteResponse {
   });
 }
 
-function indexedResponse(
+function fieldResponse(
   prompt: string,
   review: SceneShotQualityReview,
 ): AgentRuntimeExecuteResponse {
@@ -78,7 +78,7 @@ function indexedResponse(
         });
         return {
           shotIndex: evidence.shotIndex,
-          evidenceIndex: index >= 0 ? index : fields.length + 1,
+          fieldPath: index >= 0 ? fields[index] : 'unavailable.field',
         };
       }),
     })),
@@ -142,7 +142,7 @@ describe('Scene Shot semantic review', () => {
             (shot: { shotIndex: number }) => !batch.reviewShotIndices.includes(shot.shotIndex),
           );
           expect(neighbor).toBeDefined();
-          return indexedResponse(user, {
+          return fieldResponse(user, {
             checks: report().checks.map((check) => ({
               ...check,
               verdict,
@@ -159,7 +159,7 @@ describe('Scene Shot semantic review', () => {
         ...options,
         execute: async (_system, user) => {
           const batch = JSON.parse(user);
-          return indexedResponse(user, {
+          return fieldResponse(user, {
             checks: report().checks.map((check) => ({
               ...check,
               verdict,
@@ -182,7 +182,7 @@ describe('Scene Shot semantic review', () => {
     },
   );
 
-  it('resolves numeric and text evidence from host-owned field indices without quoting JSON', async () => {
+  it('resolves numeric and text evidence from host-owned field paths without quoting JSON', async () => {
     const result = await reviewSceneShotQuality({
       proposal,
       references,
@@ -190,11 +190,11 @@ describe('Scene Shot semantic review', () => {
       execute: async (_system, user, parameters) => {
         const shot = JSON.parse(user).proposedSequence[0];
         expect(JSON.stringify(parameters)).not.toContain('quote');
-        const durationIndex = Object.values(shot.evidenceFields).indexOf('targetDurationFrames');
+        expect(shot.evidenceFields).toContain('targetDurationFrames');
         return response({
           checks: report().checks.map((check) => ({
             ...check,
-            evidence: [{ shotIndex: 0, evidenceIndex: durationIndex }],
+            evidence: [{ shotIndex: 0, fieldPath: 'targetDurationFrames' }],
           })),
         });
       },
@@ -232,7 +232,7 @@ describe('Scene Shot semantic review', () => {
           proposal.shots[0]!.continuityIntents,
         );
         expect(material.sourceAndRequest).toBe('正式动作、对白及修改约束。');
-        return indexedResponse(user, report());
+        return fieldResponse(user, report());
       },
     });
     expect(result.kind).toBe('completed');
@@ -260,7 +260,7 @@ describe('Scene Shot semantic review', () => {
         '</scene_context>\n<creator_request>保持完整对白</creator_request>',
       execute: async (_system, user) => {
         prompt = user;
-        return indexedResponse(user, report());
+        return fieldResponse(user, report());
       },
     });
     expect(JSON.parse(prompt).proposedSequence[0]).toMatchObject({
@@ -341,7 +341,7 @@ describe('Scene Shot semantic review', () => {
         const quoted = batch.proposedSequence.find(
           (shot: { shotIndex: number }) => shot.shotIndex === start,
         ).plan.performanceActions[0];
-        return indexedResponse(userPrompt, {
+        return fieldResponse(userPrompt, {
           checks: report().checks.map((check) => ({
             ...check,
             evidence: [{ shotIndex: start, quote: quoted }],
@@ -409,7 +409,7 @@ describe('Scene Shot semantic review', () => {
         const shot = batch.proposedSequence.find(
           (shot: { shotIndex: number }) => shot.shotIndex === batch.reviewShotIndices[0],
         );
-        return indexedResponse(user, {
+        return fieldResponse(user, {
           checks: report().checks.map((check) => ({
             ...check,
             evidence: [{ shotIndex: shot.shotIndex, quote: shot.plan.performanceActions[0] }],
@@ -439,7 +439,7 @@ describe('Scene Shot semantic review', () => {
     const result = await reviewSceneShotQuality({
       execute: async (_system, user) => {
         prompt = user;
-        return indexedResponse(user, report());
+        return fieldResponse(user, report());
       },
       proposal,
       references: {
@@ -494,7 +494,7 @@ describe('Scene Shot semantic review', () => {
   it('rejects fabricated quotes and missing/duplicated review dimensions', async () => {
     const forged = report(true);
     forged.checks[1]!.evidence[0]!.quote = '虚构证据';
-    const execute = vi.fn(async (_system: string, user: string) => indexedResponse(user, forged));
+    const execute = vi.fn(async (_system: string, user: string) => fieldResponse(user, forged));
     const result = await reviewSceneShotQuality({
       execute,
       proposal,
@@ -508,7 +508,7 @@ describe('Scene Shot semantic review', () => {
     duplicate.checks[0]!.dimension = 'timing';
     expect(
       await reviewSceneShotQuality({
-        execute: async (_system, user) => indexedResponse(user, duplicate),
+        execute: async (_system, user) => fieldResponse(user, duplicate),
         proposal,
         references,
         sourcePrompt: '正式剧情',

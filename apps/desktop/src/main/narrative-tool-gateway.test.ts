@@ -9,6 +9,7 @@ import {
 } from '@narrativeos/contracts';
 import { createKernelService } from '../../../kernel/src/kernel-service';
 import { createSceneShotOutputParameters } from '../../../kernel/src/modules/production/storyboard/agent/scene-shot-model-output';
+import { createBatchShotReviewParameters } from '../../../kernel/src/modules/production/storyboard/agent/scene-shot-quality-review';
 import { ProjectCreativeDocumentToolService } from './project-creative-document-tool-service';
 import type { SeriesCreativeDocumentContext } from '@narrativeos/contracts';
 import { FLAT_DOCUMENT_TOOLS } from './flat-document-drafts';
@@ -1285,6 +1286,72 @@ describe('NarrativeToolGateway', () => {
     expect(accepted.isError).not.toBe(true);
     expect(binding.readAgentOutput?.()).toEqual(repaired);
     expect(mixed.boundaries[0]?.state).toBe('多余');
+  });
+
+  it('enforces each review shot’s actual evidence paths in the real MCP output tool', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      description: '审读当前批次的镜头。',
+      label: '镜头审读',
+      name: 'submit_review',
+      parameters: createBatchShotReviewParameters(
+        [
+          { shotIndex: 2, evidenceFields: ['targetDurationFrames'] },
+          { shotIndex: 3, evidenceFields: ['plan.performanceActions.0'] },
+        ],
+        [2],
+      ) as AgentRuntimeExecuteRequest['payload']['outputTool']['parameters'],
+    });
+    const client = await connect(binding);
+    const candidate = (evidence: Record<string, unknown>) => ({
+      checks: ['source_fidelity', 'action_states', 'spatial_eyeline', 'props_looks', 'timing'].map(
+        (dimension) => ({
+          dimension,
+          verdict: 'pass',
+          explanation: '未发现明确矛盾。',
+          correction: '',
+          evidence: [evidence],
+        }),
+      ),
+    });
+    for (const evidence of [
+      { shotIndex: 2, fieldPath: 'plan.performanceActions.0' },
+      { shotIndex: 4, fieldPath: 'targetDurationFrames' },
+      { shotIndex: 2, evidenceIndex: 124 },
+    ]) {
+      const invalid = await client.callTool({
+        name: 'submit_review',
+        arguments: candidate(evidence),
+      });
+      expect(invalid.isError).toBe(true);
+      expect(binding.readAgentOutput?.()).toBeUndefined();
+    }
+    for (const verdict of ['blocking', 'uncertain']) {
+      const neighborOnly = candidate({ shotIndex: 3, fieldPath: 'plan.performanceActions.0' });
+      neighborOnly.checks[0]!.verdict = verdict;
+      neighborOnly.checks[0]!.correction = '修正邻镜内部问题。';
+      const invalid = await client.callTool({ name: 'submit_review', arguments: neighborOnly });
+      expect(invalid.isError).toBe(true);
+      expect(binding.readAgentOutput?.()).toBeUndefined();
+    }
+    const repaired = candidate({ shotIndex: 2, fieldPath: 'targetDurationFrames' });
+    repaired.checks[0]!.verdict = 'blocking';
+    repaired.checks[0]!.correction = '修正本镜与邻镜的衔接。';
+    repaired.checks[0]!.evidence.push({ shotIndex: 3, fieldPath: 'plan.performanceActions.0' });
+    const duplicateDimension = structuredClone(repaired);
+    duplicateDimension.checks[1]!.dimension = 'source_fidelity';
+    expect(
+      (await client.callTool({ name: 'submit_review', arguments: duplicateDimension })).isError,
+    ).toBe(true);
+    const emptyCorrection = structuredClone(repaired);
+    emptyCorrection.checks[0]!.correction = ' ';
+    expect(
+      (await client.callTool({ name: 'submit_review', arguments: emptyCorrection })).isError,
+    ).toBe(true);
+    expect(binding.readAgentOutput?.()).toBeUndefined();
+    const accepted = await client.callTool({ name: 'submit_review', arguments: repaired });
+    expect(accepted.isError).not.toBe(true);
+    expect(binding.readAgentOutput?.()).toEqual(repaired);
   });
 
   it('exposes exactly one schema-bound output tool for an isolated Agent capability', async () => {

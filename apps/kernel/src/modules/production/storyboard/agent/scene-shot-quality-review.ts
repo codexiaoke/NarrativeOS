@@ -14,7 +14,7 @@ import {
 } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { SceneShotReferenceContext } from './scene-shot-model-output';
 
-export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v6';
+export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v7';
 const dimensions = [
   'source_fidelity',
   'action_states',
@@ -62,7 +62,7 @@ const batchReviewSchema = sceneShotQualityReviewSchema.extend({
             z
               .object({
                 shotIndex: z.number().int().min(0).max(79),
-                evidenceIndex: z.number().int().min(0),
+                fieldPath: z.string().min(1),
               })
               .strict(),
           )
@@ -71,6 +71,60 @@ const batchReviewSchema = sceneShotQualityReviewSchema.extend({
     )
     .length(dimensions.length),
 });
+
+export function createBatchShotReviewParameters(
+  shots: readonly { shotIndex: number; evidenceFields: readonly string[] }[],
+  reviewShotIndices: readonly number[] = shots.map((shot) => shot.shotIndex),
+): Record<string, unknown> {
+  if (shots.length === 0 || shots.some((shot) => shot.evidenceFields.length === 0))
+    throw new Error('Review output requires visible shots with selectable evidence.');
+  const choices = shots.map((shot) =>
+    z
+      .object({
+        shotIndex: z.literal(shot.shotIndex),
+        fieldPath: z.enum(shot.evidenceFields),
+      })
+      .strict(),
+  );
+  const evidence = z.discriminatedUnion('shotIndex', [choices[0]!, ...choices.slice(1)]);
+  const schema = batchReviewSchema.extend({
+    checks: z
+      .array(
+        batchReviewSchema.shape.checks.element.extend({
+          evidence: z.array(evidence).max(8),
+        }),
+      )
+      .length(dimensions.length),
+  });
+  const parameters = z.toJSONSchema(schema);
+  const checks = parameters.properties!.checks as {
+    items: Record<string, unknown>;
+    allOf?: Record<string, unknown>[];
+  };
+  checks.allOf = dimensions.map((dimension) => ({
+    contains: { properties: { dimension: { const: dimension } }, required: ['dimension'] },
+  }));
+  // Enforce the same host adoption guard in the output tool so the reviewer can
+  // correct a neighbor-only finding within its own session.
+  checks.items.allOf = [
+    {
+      if: { properties: { verdict: { enum: ['blocking', 'uncertain'] } }, required: ['verdict'] },
+      then: {
+        properties: {
+          correction: { minLength: 1, pattern: '\\S' },
+          evidence: {
+            minItems: 1,
+            contains: {
+              properties: { shotIndex: { enum: [...reviewShotIndices] } },
+              required: ['shotIndex'],
+            },
+          },
+        },
+      },
+    },
+  ];
+  return parameters;
+}
 
 export type SceneShotQualityReview = z.infer<typeof sceneShotQualityReviewSchema>;
 
@@ -154,13 +208,11 @@ export async function reviewSceneShotQuality(options: {
     return {
       ...shot,
       spokenDialogue,
-      evidenceFields: Object.fromEntries(
-        reviewEvidenceFields({
-          targetDurationFrames: shot.targetDurationFrames,
-          plan: shot.plan,
-          spokenDialogue,
-        }).map((field, index) => [index, field.path]),
-      ),
+      evidenceFields: reviewEvidenceFields({
+        targetDurationFrames: shot.targetDurationFrames,
+        plan: shot.plan,
+        spokenDialogue,
+      }).map((field) => field.path),
       dialogueTimingEvidence: {
         ...assessSpokenDialogueDuration(spokenDialogue.map((line) => line.text)),
         basis:
@@ -186,7 +238,7 @@ action_states：每镜入口→实际 performanceActions→出口是否一致，
 spatial_eyeline：人物具体位置、移动起终点、目标和视线是否一致；不能用“窗边或中央”等含混位置掩盖矛盾。不能漏掉实际查看/交流人物的视线。
 props_looks：关键道具持有者、放置位置、转移和装造是否前后一致；已拿出、放置的道具不能从状态中消失。无需在每一镜机械重复无关背景道具。
 timing：按帧率与 targetDurationFrames 检查对白、依次动作、表演停顿是否有可执行预算。spokenDialogue是本镜真正发声的完整正式原句，dialogueTimingEvidence由程序统计，不能省略后半句或猜字数来证明够时长。粗略语速区间不是实测或绝对下限，结合明确的pre/post-lap、叠话、表演语速与停顿判断；不可凭空假设快读。字数不能代表动作时长，声明的 min/max 不是可执行性的证据。不要把未实测本身当错误，不强加精确秒数；明显塞不下且没有合理剪辑说明才 blocking。
-每类 verdict 是 pass / blocking / uncertain；非 pass 必须至少有一条 reviewShotIndices 内的待审镜头证据及最小修正要求，连续性问题可补充邻镜证据。blocking 必须说明具体矛盾。explanation 最多800字符，correction 最多1000字符，简洁陈述证据与修正，避免重复复述上下文。每个镜头的 evidenceFields 表提供明确数字索引及字段路径；evidence 中只提交0起始 shotIndex 与该镜头表中显示的数字 evidenceIndex。程序会根据字段路径回填原文或实际数值，你无需复制原文，也不要拼接JSON。只能选本段提供的镜头与字段。五类各一次，报告所有实质问题。uncertain 仅用于影响可执行性且无法从文字确定的实质风险，也会阻止自动采用；未实测本身无需标为 uncertain，不能声称影像质量通过。
+每类 verdict 是 pass / blocking / uncertain；非 pass 必须至少有一条 reviewShotIndices 内的待审镜头证据及最小修正要求，连续性问题可补充邻镜证据。blocking 必须说明具体矛盾。explanation 最多800字符，correction 最多1000字符，简洁陈述证据与修正，避免重复复述上下文。每个镜头的 evidenceFields 列出可用字段路径；evidence 中只提交0起始 shotIndex 与该镜头实际列出的 fieldPath，工具已按镜头限定合法选项。不要猜数字证据编号。程序会根据字段路径回填原文或实际数值，你无需复制原文，也不要拼接JSON。只能选本段提供的镜头与字段。五类各一次，报告所有实质问题。uncertain 仅用于影响可执行性且无法从文字确定的实质风险，也会阻止自动采用；未实测本身无需标为 uncertain，不能声称影像质量通过。
 referenceIndex 把候选正式 ID 绑定到原始上下文的整数索引，必须据此核对发声对白、人物和空间目标。当前旧镜头仅是修改基线，不能当正式剧情真相；待采用完整镜头是本次审读对象。只把明确错误或明确未完成的用户要求列为 blocking，风格偏好不能阻止采用。
 字段职责与审读边界：
 1. anchors.scriptDialogueLineIds 是来源/覆盖锚点，sound.dialogueLineIds 与 spokenDialogue 才是本镜实际发声。两者不必相等，无声反应可以覆盖别人说的话；performanceActions 不必重复已经绑定的完整对白或额外写“说出”才算发声。仍须检查实际发声是否遗漏、重复或倒序，以及来源锚点是否确实相关。
@@ -222,7 +274,15 @@ referenceIndex 把候选正式 ID 绑定到原始上下文的整数索引，必�
   const checks: SceneShotQualityReview['checks'] = [];
   for (const batch of prompts) {
     const result = await executeWithGroundingRepair({
-      execute: (prompt) => options.execute(systemPrompt, prompt, z.toJSONSchema(batchReviewSchema)),
+      execute: (prompt) =>
+        options.execute(
+          systemPrompt,
+          prompt,
+          createBatchShotReviewParameters(
+            material.filter((shot) => batch.visibleIndices.includes(shot.shotIndex)),
+            batch.indices,
+          ),
+        ),
       userPrompt: batch.prompt,
       validate: (output) => {
         const parsed = batchReviewSchema.safeParse(output);
@@ -261,12 +321,12 @@ referenceIndex 把候选正式 ID 绑定到原始上下文的整数索引，必�
                 plan: shot.plan,
                 spokenDialogue: shot.spokenDialogue,
               });
-            const field = fields?.[selected.evidenceIndex];
+            const field = fields?.find((field) => field.path === selected.fieldPath);
             if (!batch.visibleIndices.includes(selected.shotIndex) || field === undefined)
               return {
                 ok: false,
                 errorCode: 'SHOT_REVIEW_EVIDENCE_INVALID',
-                detail: `Shot ${selected.shotIndex} evidenceIndex ${selected.evidenceIndex} is unavailable. Select only an index from this shot's evidenceFields table.`,
+                detail: `Shot ${selected.shotIndex} fieldPath ${selected.fieldPath} is unavailable. Select only a path from this shot's evidenceFields list.`,
               };
             evidence.push({
               shotIndex: selected.shotIndex,
