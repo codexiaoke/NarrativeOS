@@ -1013,11 +1013,11 @@ describe('ProjectSpacePanel', () => {
         })}
         onClose={() => {}}
         project={project}
+        navigationRequest={{ projectId: project.projectId, moduleId: 'generation', requestId: 1 }}
       />,
     );
-    await screen.findByRole('heading', { name: '总览' });
+    await screen.findByRole('heading', { name: '工作台' });
 
-    selectModule('生成');
     expect(await screen.findByText(/先导入并发布一个 ComfyUI 工作流/u)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '提示词模板' }));
     expect(await screen.findByRole('heading', { name: '午夜回响人物标准图' })).toBeTruthy();
@@ -1391,11 +1391,11 @@ describe('ProjectSpacePanel', () => {
         })}
         onClose={() => {}}
         project={project}
+        navigationRequest={{ projectId: project.projectId, moduleId: 'generation', requestId: 1 }}
       />,
     );
-    await screen.findByRole('heading', { name: '总览' });
+    await screen.findByRole('heading', { name: '工作台' });
 
-    selectModule('生成');
     const start = await screen.findByRole('button', { name: 'AI 生成本场全部关键画面' });
     fireEvent.click(start);
     fireEvent.click(start);
@@ -2285,7 +2285,14 @@ describe('ProjectSpacePanel', () => {
       <ProjectSpacePanel bridge={runtime} onClose={() => {}} project={project} />,
     );
     await screen.findByRole('heading', { name: '总览' });
-    selectModule('制作');
+    rerender(
+      <ProjectSpacePanel
+        bridge={runtime}
+        onClose={() => {}}
+        project={project}
+        navigationRequest={{ projectId: project.projectId, moduleId: 'production', requestId: 1 }}
+      />,
+    );
     fireEvent.click(screen.getByRole('button', { name: '待确认' }));
     expect(
       await screen.findByText(plotCandidateWorkspace.latestCandidate?.content.summary ?? ''),
@@ -3357,9 +3364,17 @@ describe('ProjectSpacePanel', () => {
   });
 });
 
-function selectModule(label: '分镜' | '故事' | '剧本' | '生成' | '制作'): void {
-  fireEvent.click(screen.getByLabelText('切换项目空间模块'));
-  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${label}`, 'u') }));
+function selectModule(label: '分镜' | '故事' | '剧本' | '生成'): void {
+  if (label === '故事') {
+    fireEvent.click(screen.getByRole('button', { name: project.name }));
+  } else if (label === '生成') {
+    fireEvent.click(screen.getByRole('button', { name: '查看提示词' }));
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+  } else {
+    fireEvent.click(
+      screen.getByRole('button', { name: label === '分镜' ? '查看分镜' : '查看剧本' }),
+    );
+  }
 }
 
 function reviewButton(title: string, action: '放弃' | '采纳并写入'): HTMLElement {

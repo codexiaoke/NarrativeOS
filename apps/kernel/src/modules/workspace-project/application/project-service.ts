@@ -89,6 +89,7 @@ export class WorkspaceProjectService {
         const snapshot = await this.#packageStore.readPackage(project);
         return {
           ...toProjectSummary(project),
+          structure: snapshot.deliveryClassification.structure,
           ...(snapshot.name === undefined ? {} : { name: snapshot.name }),
         };
       }),

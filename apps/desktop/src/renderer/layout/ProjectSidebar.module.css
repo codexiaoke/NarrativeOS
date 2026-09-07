@@ -6,71 +6,179 @@
   min-height: 0;
   padding: 8px 12px 12px;
   background: var(--nos-sys-color-background-shell);
+  color: var(--nos-sys-color-text-secondary);
 }
-.controls {
+
+.heading {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: none;
-  min-height: 30px;
-  margin-bottom: 4px;
-  color: var(--nos-sys-color-text-muted);
-  font: var(--nos-font-ui-caption);
+  padding: 8px 6px 14px;
 }
-.controls button,
-.railAction {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 30px;
-  height: 30px;
+.heading h2 {
+  margin: 0;
+  color: var(--nos-sys-color-text-primary);
+  font-size: 17px;
+  font-weight: 650;
+}
+.count {
+  padding: 1px 5px;
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  border-radius: 4px;
+  font-size: 11px;
+}
+.create {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-left: auto;
+  padding: 8px 10px;
   border: 0;
-  border-radius: 6px;
-  color: var(--nos-sys-color-text-secondary);
-  background: transparent;
+  border-radius: 8px;
+  background: #237afa;
+  color: white;
+  font: var(--nos-font-ui-label);
   cursor: pointer;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 5px 14px;
+  padding: 10px;
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  border-radius: 8px;
+  background: var(--nos-sys-color-surface-hover);
+}
+.search svg {
+  flex: none;
+  width: 17px;
+}
+.search input {
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: var(--nos-font-ui-label);
+}
+.search:focus-within {
+  box-shadow: var(--nos-shadow-focus);
 }
 .projects {
   display: flex;
   flex: 1;
   min-height: 0;
+  flex-direction: column;
+  gap: 7px;
+  overflow-y: auto;
+  padding-bottom: 10px;
+}
+.project {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 7px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.project[aria-current] {
+  border-color: #237afa;
+  background: color-mix(in srgb, #237afa 9%, transparent);
+}
+.cover {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 76px;
+  height: 84px;
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  border-radius: 8px;
+  color: var(--nos-sys-color-text-muted);
+  background: var(--nos-sys-color-surface-hover);
+}
+.cover svg {
+  width: 25px;
+  height: 25px;
+}
+.cover span {
+  font-size: 10px;
+}
+.information {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+.information strong {
+  max-width: 100%;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--nos-sys-color-text-primary);
+  font-size: 15px;
+}
+.metadata {
+  font-size: 11px;
+  color: var(--nos-sys-color-text-muted);
+}
+.badge {
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: var(--nos-sys-color-surface-hover);
+  font-size: 11px;
+}
+.badge[data-state='ongoing'] {
+  color: #fff;
+  background: #237afa;
 }
 .footer {
   display: grid;
   flex: none;
-  gap: 4px;
-  padding-top: 10px;
+  gap: 5px;
+  margin-top: auto;
+  padding: 12px 4px 0;
   border-top: 1px solid var(--nos-sys-color-border-subtle);
 }
-.newConversation {
+.destination {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 34px;
-  padding: 6px 8px;
+  gap: 12px;
+  min-height: 38px;
+  padding: 8px;
   border: 0;
   border-radius: 6px;
-  color: var(--nos-sys-color-text-secondary);
+  color: inherit;
   background: transparent;
   cursor: pointer;
   font: var(--nos-font-ui-label);
 }
-.controls button:hover,
-.railAction:hover,
-.newConversation:hover {
+.destination:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.project:hover,
+.destination:not(:disabled):hover {
   background: var(--nos-sys-color-surface-hover);
 }
-.controls button:focus-visible,
-.railAction:focus-visible,
-.newConversation:focus-visible {
+.root button:focus-visible {
   outline: none;
   box-shadow: var(--nos-shadow-focus);
 }
-.root[data-collapsed] {
-  padding-right: 10px;
-  padding-left: 10px;
-}
-.root[data-collapsed] .newConversation {
-  padding: 6px 8px;
+.notice {
+  padding: 12px;
+  color: var(--nos-sys-color-text-muted);
+  font: var(--nos-font-ui-caption);
 }

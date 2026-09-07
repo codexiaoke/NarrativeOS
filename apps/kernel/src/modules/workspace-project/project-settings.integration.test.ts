@@ -78,7 +78,10 @@ test('patches name, nested duration and brief atomically; preserves omitted fiel
     code: 'CONFLICT',
   });
   expect(await service.openProject(project.projectId)).toEqual(result.project);
-  expect(await service.listProjects(20)).toMatchObject([{ name: '新名称' }]);
+  expect(await service.listProjects(20)).toMatchObject([
+    { name: '新名称', structure: result.project.deliveryClassification.structure },
+  ]);
+  expect(result.project.structure).toEqual(result.project.deliveryClassification.structure);
   expect((await service.createProject(creation)).name).toBe('新名称');
   const db = new Database(dbPath, { readonly: true });
   try {

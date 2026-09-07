@@ -94,6 +94,7 @@ export const projectSummarySchema = z
     name: projectNameSchema,
     projectId: projectIdSchema,
     status: z.literal('active'),
+    structure: projectStructureSchema.optional(),
   })
   .strict();
 

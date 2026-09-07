@@ -208,7 +208,8 @@ export function AppFrame({
   useEffect(() => {
     actions.setNarrow(narrow);
   }, [actions, narrow]);
-  const sidebarCollapsed = narrow ? !panels.narrowExpanded : panels.sidebar === 0;
+  const sidebarCollapsed =
+    layout === 'workbench' ? false : narrow ? !panels.narrowExpanded : panels.sidebar === 0;
   const sidebarPreference = sidebarCollapsed
     ? 0
     : panels.sidebar === 0

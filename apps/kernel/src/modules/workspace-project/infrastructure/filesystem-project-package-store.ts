@@ -25,6 +25,7 @@ import {
   PROJECT_FORMAT_VERSION,
   normalizeProjectCreationIntent,
   projectCreationIntentFingerprint,
+  toProjectDetails,
   type ProjectPackageSnapshot,
   type ProjectRecord,
 } from '../domain/project';
@@ -150,10 +151,9 @@ export class FilesystemProjectPackageStore implements ProjectPackageStore {
     });
     try {
       return db.transaction(() => ({
-        project: projectDetailsSchema.parse({
-          ...projectSummary(project),
-          ...readProjectSnapshot(db, project.projectId),
-        }),
+        project: projectDetailsSchema.parse(
+          toProjectDetails(project, readProjectSnapshot(db, project.projectId)),
+        ),
         revision: readProjectSettingsHead(db, project.projectId)?.revision ?? 0,
       }))();
     } finally {
@@ -173,10 +173,9 @@ export class FilesystemProjectPackageStore implements ProjectPackageStore {
       db.pragma('foreign_keys = ON');
       db.pragma('busy_timeout = 5000');
       return saveProjectSettings(db, input, now, () =>
-        projectDetailsSchema.parse({
-          ...projectSummary(project),
-          ...readProjectSnapshot(db, project.projectId),
-        }),
+        projectDetailsSchema.parse(
+          toProjectDetails(project, readProjectSnapshot(db, project.projectId)),
+        ),
       );
     } finally {
       db.close();
@@ -693,9 +692,4 @@ function configureDatabase(database: Database.Database): void {
 
 function isAlreadyExistsError(error: unknown): error is NodeJS.ErrnoException {
   return error instanceof Error && 'code' in error && error.code === 'EEXIST';
-}
-
-function projectSummary(project: ProjectRecord) {
-  const { projectId, name, createdAt, formatVersion } = project;
-  return { projectId, name, createdAt, formatVersion, status: 'active' as const };
 }

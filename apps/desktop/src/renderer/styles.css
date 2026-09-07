@@ -35,7 +35,7 @@ textarea {
 
 .ai-workbench {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) 24px;
+  grid-template-rows: minmax(0, 1fr);
   position: relative;
   width: 100%;
   height: 100%;
@@ -116,23 +116,6 @@ textarea {
   margin: 8px 0;
   color: var(--nos-sys-color-text-muted);
 }
-.workbench-statusbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 0 14px;
-  border-top: 1px solid var(--nos-sys-color-border-subtle);
-  color: var(--nos-sys-color-text-muted);
-  background: var(--nos-sys-color-background-shell);
-  font-size: 10px;
-}
-.workbench-statusbar span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* Keep the frameless macOS title-bar gesture surface separate from every
    interactive control. Electron gives this region native drag and title-bar
    double-click behavior without exposing a window-control IPC to Renderer. */

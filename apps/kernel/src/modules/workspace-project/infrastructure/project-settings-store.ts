@@ -173,6 +173,7 @@ export function saveProjectSettings(
           ...current,
           name: patch.name ?? current.name,
           deliveryClassification: nextDelivery,
+          structure: nextDelivery.structure,
           creativeBrief,
         }),
         notice:

@@ -25,6 +25,7 @@ import {
   projectCreationIntentFingerprint,
   type DeliveryClassificationSelection,
   type ProjectRecord,
+  type ProjectStructure,
   type WorkspaceProjectError,
 } from './domain/project';
 import { FilesystemProjectPackageStore } from './infrastructure/filesystem-project-package-store';
@@ -1381,6 +1382,7 @@ function projectInput(
 }
 
 function projectSummary(project: {
+  readonly structure?: ProjectStructure;
   readonly createdAt: string;
   readonly formatVersion: 1;
   readonly name: string;
@@ -1392,6 +1394,7 @@ function projectSummary(project: {
     name: project.name,
     projectId: project.projectId,
     status: 'active',
+    structure: project.structure,
   };
 }
 

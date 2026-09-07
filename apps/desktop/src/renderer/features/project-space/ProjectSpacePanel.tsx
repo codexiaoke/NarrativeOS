@@ -60,7 +60,6 @@ import {
   getDefaultProjectSpaceTab,
   getProjectSpaceModule,
   loadProjectSpaceView,
-  PROJECT_SPACE_MODULES,
   resolveProjectSpaceStoryAgentProvider,
   type ProjectSpaceBridge,
   type ProjectSpaceMediaTargetOption,
@@ -76,6 +75,11 @@ export interface ProjectSpacePanelProps {
   readonly bridge: ProjectSpaceBridge;
   readonly contentRevision?: number;
   readonly expanded?: boolean;
+  readonly navigationRequest?: {
+    readonly projectId: string;
+    readonly moduleId: ProjectSpaceModuleId;
+    readonly requestId: number;
+  } | null;
   readonly focusRequest?: ProjectSpaceFocusRequest | null;
   readonly modelSelection?: {
     readonly modelId: string;
@@ -149,6 +153,7 @@ export function ProjectSpacePanel({
   contentRevision = 0,
   expanded: controlledExpanded,
   focusRequest = null,
+  navigationRequest = null,
   modelSelection,
   onClose,
   onExpandedChange,
@@ -161,7 +166,6 @@ export function ProjectSpacePanel({
   const [tabId, setTabId] = useState<ProjectSpaceTabId>('overview');
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('follow');
   const [localExpanded, setLocalExpanded] = useState(false);
-  const [moduleMenuOpen, setModuleMenuOpen] = useState(false);
   const [storyboardSceneId, setStoryboardSceneId] = useState<string | null>(null);
   const [activeFocus, setActiveFocus] = useState<ProjectSpaceFocusRequest | null>(null);
   const [pendingFocus, setPendingFocus] = useState<ProjectSpaceFocusRequest | null>(null);
@@ -197,7 +201,6 @@ export function ProjectSpacePanel({
   const lastFollowRevision = useRef(contentRevision);
   const lastSeenFocusRequestByProject = useRef(new Map<string, string>());
   const previousProjectId = useRef(project.projectId);
-  const moduleMenu = useRef<HTMLDetailsElement | null>(null);
   const content = useRef<HTMLElement | null>(null);
   const module = getProjectSpaceModule(moduleId);
   const currentTab = module.tabs.find((tab) => tab.id === tabId) ?? module.tabs[0];
@@ -257,6 +260,21 @@ export function ProjectSpacePanel({
     setPendingFocus(null);
     setReloadRevision((current) => current + 1);
   }, [project.projectId, setExpanded]);
+
+  const lastNavigationRequest = useRef<typeof navigationRequest>(null);
+  useEffect(() => {
+    if (
+      navigationRequest === null ||
+      navigationRequest.projectId !== project.projectId ||
+      lastNavigationRequest.current === navigationRequest
+    )
+      return;
+    lastNavigationRequest.current = navigationRequest;
+    setModuleId(navigationRequest.moduleId);
+    setTabId(getDefaultProjectSpaceTab(navigationRequest.moduleId));
+    setActiveFocus(null);
+    setInteractionMode((current) => (current === 'pinned' ? current : 'manual'));
+  }, [navigationRequest, project.projectId]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -434,7 +452,6 @@ export function ProjectSpacePanel({
     setTabId(getDefaultProjectSpaceTab(nextModuleId));
     setActiveFocus(null);
     setInteractionMode((current) => (current === 'pinned' ? current : 'manual'));
-    if (moduleMenu.current !== null) moduleMenu.current.open = false;
   };
 
   const selectTab = (nextTabId: ProjectSpaceTabId): void => {
@@ -861,41 +878,6 @@ export function ProjectSpacePanel({
       </header>
 
       <div className={css.navigation}>
-        <details
-          className={css.modulePicker}
-          onToggle={(event) => setModuleMenuOpen(event.currentTarget.open)}
-          ref={moduleMenu}
-        >
-          <summary
-            aria-expanded={moduleMenuOpen}
-            aria-label="切换项目空间模块"
-            className={css.moduleSummary}
-          >
-            <span>全部视图</span>
-            <ChevronIcon />
-          </summary>
-          <div aria-label="项目空间模块" className={css.moduleMenu} role="group">
-            {PROJECT_SPACE_MODULES.map((candidate) => (
-              <button
-                aria-current={candidate.id === moduleId ? 'page' : undefined}
-                className={css.moduleMenuItem}
-                key={candidate.id}
-                onClick={() => selectModule(candidate.id)}
-                type="button"
-              >
-                <span aria-hidden="true" className={css.moduleGlyph}>
-                  {candidate.glyph}
-                </span>
-                <span className={css.moduleMenuText}>
-                  <strong>{candidate.label}</strong>
-                  <span>{candidate.description}</span>
-                </span>
-                {candidate.id === moduleId && <CheckIcon />}
-              </button>
-            ))}
-          </div>
-        </details>
-
         <nav aria-label={`${module.label}内容`} className={css.tabs}>
           {module.tabs.map((tab) => (
             <button
@@ -10088,22 +10070,6 @@ function CloseIcon() {
   return (
     <svg aria-hidden="true" viewBox="0 0 20 20">
       <path d="m5 5 10 10M15 5 5 15" />
-    </svg>
-  );
-}
-
-function ChevronIcon() {
-  return (
-    <svg aria-hidden="true" className={css.chevron} viewBox="0 0 20 20">
-      <path d="m6 8 4 4 4-4" />
-    </svg>
-  );
-}
-
-function CheckIcon() {
-  return (
-    <svg aria-hidden="true" className={css.check} viewBox="0 0 20 20">
-      <path d="m4.5 10 3.5 3.5L15.5 6" />
     </svg>
   );
 }

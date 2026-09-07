@@ -97,6 +97,7 @@ export interface ProjectSummary {
   readonly name: string;
   readonly projectId: string;
   readonly status: 'active';
+  readonly structure?: ProjectStructure;
 }
 
 export interface ProjectDetails extends ProjectSummary, Omit<ProjectPackageSnapshot, 'name'> {}
@@ -228,6 +229,7 @@ export function toProjectSummary(record: ProjectRecord): ProjectSummary {
     name: record.name,
     projectId: record.projectId,
     status: 'active',
+    structure: record.deliveryClassification.structure,
   };
 }
 
@@ -238,6 +240,7 @@ export function toProjectDetails(
   return {
     ...toProjectSummary(record),
     ...snapshot,
+    structure: snapshot.deliveryClassification.structure,
   };
 }
 

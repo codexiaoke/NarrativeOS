@@ -16,7 +16,6 @@ import { DshConversationRoot } from '@narrativeos/dsh-webui/conversation/DshConv
 import { DshAppFrame } from '@narrativeos/dsh-webui/layout/DshAppFrame';
 import { DshSettingsTrigger } from '@narrativeos/dsh-webui/settings/DshSettingsTrigger';
 import { ProjectSidebar } from './layout/ProjectSidebar';
-import { ProjectConversationList } from '@narrativeos/dsh-webui/workspace/ProjectConversationList';
 import type {
   AiProviderCatalog,
   AiProviderConnectionTestResult,
@@ -242,6 +241,11 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null);
   const [modelCatalog, setModelCatalog] = useState<RuntimeModelCatalog | null>(null);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
+  const [sidebarDestination, setSidebarDestination] = useState<{
+    projectId: string;
+    moduleId: 'assets' | 'generation';
+    requestId: number;
+  } | null>(null);
   const [runningSessions, setRunningSessions] = useState<Readonly<Record<string, boolean>>>({});
   const [messageQueue] = useState(() => new MessageQueue());
   const queue = useSyncExternalStore(messageQueue.subscribe, messageQueue.getSnapshot);
@@ -606,10 +610,6 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     [bridge, selectedProjectId, selectedSessionId],
   );
 
-  const startSession = useCallback(() => {
-    void createAndSelectSession(selectedProjectId);
-  }, [createAndSelectSession, selectedProjectId]);
-
   const selectSession = useCallback(
     async (sessionId: string): Promise<void> => {
       const summary = sessions.find((session) => session.id === sessionId);
@@ -678,13 +678,6 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       void selectSession(projectSession.id);
     },
     [createAndSelectSession, selectSession, selectedSessionId, sessions],
-  );
-
-  const openSession = useCallback(
-    (sessionId: string) => {
-      void selectSession(sessionId);
-    },
-    [selectSession],
   );
 
   const requestCreateProject = useCallback(() => {
@@ -1047,6 +1040,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
                 documentRevisions.epoch +
                 (documentRevisions.projects[selectedProject.projectId] ?? 0)
               }
+              navigationRequest={sidebarDestination}
               focusRequest={projectSpaceFocusRequest}
               {...(modelCatalog === null
                 ? {}
@@ -1071,16 +1065,13 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
             />
           )
         }
-        renderSidebar={({ collapsed, toggleSidebar }) => (
+        renderSidebar={() => (
           <ProjectSidebar
-            collapsed={collapsed}
             topInset={isMacOS ? 20 : 0}
-            onToggle={toggleSidebar}
-            onNewConversation={startSession}
             onNewProject={requestCreateProject}
             settings={
               <DshSettingsTrigger
-                wide={!collapsed}
+                wide
                 label="设置"
                 onClick={() => {
                   setSettingsSection('general');
@@ -1088,47 +1079,35 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
                 }}
               />
             }
-          >
-            <ProjectConversationList
-              presentation="projects"
-              conversations={sessions.map((session) => ({
-                blank: session.blank,
-                projectId: session.projectId,
-                sessionId: session.id,
-                title: session.title,
-                updatedAt: session.updatedAt,
-              }))}
-              expandSidebar={() => {
-                if (collapsed) toggleSidebar();
-              }}
-              onOpenProject={openProject}
-              onOpenSession={openSession}
-              onRequestCreate={requestCreateProject}
-              onRetryProjects={retryProjects}
-              projectError={projectList.status === 'error' ? projectList.message : null}
-              projectStatus={projectList.status}
-              projects={projects.map((project) => ({
-                name: project.name,
-                projectId: project.projectId,
-              }))}
-              runningSessions={runningSessions}
-              selectedProjectId={selectedProjectId}
-              selectedSessionId={selectedSession?.id ?? null}
-              wide={!collapsed}
-            />
-          </ProjectSidebar>
+            projects={projects}
+            selectedProjectId={selectedProjectId}
+            runningProjectIds={
+              new Set(
+                sessions
+                  .filter(
+                    (session) =>
+                      runningSessions[session.id] || queue.activeSessionId === session.id,
+                  )
+                  .map((session) => session.projectId),
+              )
+            }
+            onOpenProject={openProject}
+            projectStatus={projectList.status}
+            projectError={projectList.status === 'error' ? projectList.message : null}
+            onRetryProjects={retryProjects}
+            onOpenDestination={(moduleId) => {
+              if (selectedProjectId === null) return;
+              setSidebarDestination({
+                projectId: selectedProjectId,
+                moduleId,
+                requestId: Date.now(),
+              });
+              setProjectSpaceOpen(true);
+              if (window.innerWidth < 1100) setProjectSpaceExpanded(true);
+            }}
+          />
         )}
       />
-      <footer className="workbench-statusbar">
-        <span>{selectedProject?.name ?? '尚未选择项目'}</span>
-        <span>
-          {selectedSessionRunning
-            ? 'Agent 正在工作'
-            : runtimeStatus?.availability === 'ready'
-              ? 'Agent 已就绪'
-              : (runtimeStatus?.detail ?? 'Agent 连接准备中')}
-        </span>
-      </footer>
       {selectedProject !== undefined && !projectSpaceOpen && (
         <button
           aria-label="打开项目空间"

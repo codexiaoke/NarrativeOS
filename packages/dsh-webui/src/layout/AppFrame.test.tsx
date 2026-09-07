@@ -29,7 +29,11 @@ const sessions: AppFrameSessionState = {
   current: 'project',
 };
 
-function frame(props: { readonly detailsExpanded: boolean; readonly sidebar: number }) {
+function frame(props: {
+  readonly detailsExpanded: boolean;
+  readonly sidebar: number;
+  readonly layout?: 'workbench';
+}) {
   const panels: AppFrameLayoutState = {
     details: 360,
     narrow: false,
@@ -39,6 +43,7 @@ function frame(props: { readonly detailsExpanded: boolean; readonly sidebar: num
 
   return (
     <AppFrame
+      layout={props.layout}
       actions={actions}
       detailsExpanded={props.detailsExpanded}
       renderSlot={(key) =>
@@ -68,6 +73,14 @@ describe('AppFrame expanded details layout', () => {
       details: 460,
     });
     expect(computeWorkbenchColumns(700, 0, 480)).toEqual({ sidebar: 56, center: 644, details: 0 });
+  });
+
+  it('keeps the workbench project sidebar expanded even on narrow windows', () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 700 });
+    const view = render(frame({ detailsExpanded: false, sidebar: 0, layout: 'workbench' }));
+    const root = view.container.firstElementChild as HTMLElement;
+    expect(root.hasAttribute('data-sidebar-collapsed')).toBe(false);
+    expect(root.style.gridTemplateColumns).toBe('280px minmax(0, 1fr) 0px');
   });
 
   it('uses the live sidebar edge and leaves the details content interactive', () => {

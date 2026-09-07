@@ -29,7 +29,6 @@ export interface SidebarConversationNode {
 export type SidebarProjectListStatus = 'error' | 'loading' | 'ready';
 
 export interface ProjectConversationListProps {
-  readonly presentation?: 'tree' | 'projects';
   readonly conversations: readonly SidebarConversationNode[];
   readonly projectError: string | null;
   readonly projectStatus: SidebarProjectListStatus;
@@ -47,7 +46,6 @@ export interface ProjectConversationListProps {
 
 /** Project navigation and durable DSH conversations for the AI-first sidebar. */
 export function ProjectConversationList({
-  presentation = 'tree',
   conversations,
   projectError,
   projectStatus,
@@ -133,94 +131,69 @@ export function ProjectConversationList({
 
   return (
     <nav aria-label="项目与对话" className={clsx(css.root, adapterCss.root)}>
-      {presentation === 'projects' ? (
-        <>
-          <div className={adapterCss.projectsHeading}>
-            <strong>
-              项目 <small>{projects.length}</small>
-            </strong>
-            <button type="button" onClick={onRequestCreate} aria-label="新建项目">
-              <IconPlusOutline16 size={14} />
-              新项目
-            </button>
-          </div>
-          <div className={adapterCss.projectSearch}>
-            <IconSearchOutline16 size={16} />
-            <input
-              ref={searchInput}
+      <div className={css.sectionHeader}>
+        <span
+          className={clsx(css.sectionLabel, css.wide, searchExpanded && css.sectionLabelHidden)}
+        >
+          项目与对话
+        </span>
+        <div className={clsx(css.searchSlot, searchExpanded && css.searchSlotExpanded)}>
+          <div className={clsx(css.search, searchExpanded && css.searchExpanded)}>
+            <button
+              aria-expanded={searchExpanded}
               aria-label="搜索对话"
+              className={css.searchButton}
+              onClick={() => {
+                setSearchExpanded(true);
+              }}
+              type="button"
+            >
+              <IconSearchOutline16 size={searchExpanded ? 11 : 14} />
+            </button>
+            <input
+              aria-label="搜索对话"
+              className={css.searchInput}
+              onChange={(event) => {
+                setQuery(event.target.value);
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape') return;
+                setQuery('');
+                setSearchExpanded(false);
+              }}
               placeholder="搜索项目或对话…"
-              type="search"
+              ref={searchInput}
+              tabIndex={searchExpanded ? 0 : -1}
+              type="text"
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
             />
-          </div>
-        </>
-      ) : (
-        <div className={css.sectionHeader}>
-          <span
-            className={clsx(css.sectionLabel, css.wide, searchExpanded && css.sectionLabelHidden)}
-          >
-            项目与对话
-          </span>
-          <div className={clsx(css.searchSlot, searchExpanded && css.searchSlotExpanded)}>
-            <div className={clsx(css.search, searchExpanded && css.searchExpanded)}>
+            {searchExpanded && (
               <button
-                aria-expanded={searchExpanded}
-                aria-label="搜索对话"
-                className={css.searchButton}
+                aria-label="清除搜索"
+                className={css.clearButton}
                 onClick={() => {
-                  setSearchExpanded(true);
-                }}
-                type="button"
-              >
-                <IconSearchOutline16 size={searchExpanded ? 11 : 14} />
-              </button>
-              <input
-                aria-label="搜索对话"
-                className={css.searchInput}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key !== 'Escape') return;
                   setQuery('');
                   setSearchExpanded(false);
                 }}
-                placeholder="搜索项目或对话…"
-                ref={searchInput}
-                tabIndex={searchExpanded ? 0 : -1}
-                type="text"
-                value={query}
-              />
-              {searchExpanded && (
-                <button
-                  aria-label="清除搜索"
-                  className={css.clearButton}
-                  onClick={() => {
-                    setQuery('');
-                    setSearchExpanded(false);
-                  }}
-                  type="button"
-                >
-                  <IconCloseFill14 />
-                </button>
-              )}
-            </div>
-          </div>
-          <div className={clsx(css.headerActions, searchExpanded && css.headerActionsHidden)}>
-            <button
-              aria-label="新建项目"
-              className={css.iconButton}
-              onClick={onRequestCreate}
-              title="新建项目"
-              type="button"
-            >
-              <IconPlusOutline16 size={14} />
-            </button>
+                type="button"
+              >
+                <IconCloseFill14 />
+              </button>
+            )}
           </div>
         </div>
-      )}
+        <div className={clsx(css.headerActions, searchExpanded && css.headerActionsHidden)}>
+          <button
+            aria-label="新建项目"
+            className={css.iconButton}
+            onClick={onRequestCreate}
+            title="新建项目"
+            type="button"
+          >
+            <IconPlusOutline16 size={14} />
+          </button>
+        </div>
+      </div>
       <ListViewport>
         <div aria-label="项目树" className={adapterCss.tree}>
           {projectStatus === 'loading' && <ListStatus>正在加载项目…</ListStatus>}
@@ -252,7 +225,6 @@ export function ProjectConversationList({
               return (
                 <ConversationGroup
                   key={project.projectId}
-                  presentation={presentation}
                   name={project.name}
                   projectId={project.projectId}
                   conversations={projectConversations}
@@ -292,7 +264,6 @@ export function ProjectConversationList({
 const CONVERSATION_PAGE_SIZE = 5;
 
 function ConversationGroup({
-  presentation = 'tree',
   name,
   projectId,
   conversations,
@@ -304,7 +275,6 @@ function ConversationGroup({
   onOpenProject,
   onOpenSession,
 }: {
-  presentation?: 'tree' | 'projects';
   name: string;
   projectId: string | null;
   conversations: readonly SidebarConversationNode[];
@@ -354,13 +324,7 @@ function ConversationGroup({
         aria-label={label}
         aria-expanded={expanded}
         aria-controls={listId}
-        className={clsx(
-          rowCss.projectRow,
-          adapterCss.rowButton,
-          rowSelected && rowCss.selected,
-          presentation === 'projects' && adapterCss.projectCard,
-        )}
-        data-project-active={projectSelected || undefined}
+        className={clsx(rowCss.projectRow, adapterCss.rowButton, rowSelected && rowCss.selected)}
         onClick={() => {
           if (search) {
             onOpenProject(projectId);
@@ -374,17 +338,8 @@ function ConversationGroup({
         <span className={clsx(rowCss.slot, projectSelected && rowCss.folderActive)}>
           <IconFolderOpen16 size={16} />
         </span>
-        <span className={presentation === 'projects' ? adapterCss.projectCopy : rowCss.title}>
-          <span>{name}</span>
-          {presentation === 'projects' && (
-            <small>
-              {sorted.some((item) => runningSessions[item.sessionId])
-                ? 'Agent 正在工作'
-                : `${sorted.length} 个对话`}
-            </small>
-          )}
-        </span>
-        {presentation !== 'projects' && <span className={adapterCss.count}>{sorted.length}</span>}
+        <span className={rowCss.title}>{name}</span>
+        <span className={adapterCss.count}>{sorted.length}</span>
         <svg
           className={adapterCss.chevron}
           data-expanded={expanded}

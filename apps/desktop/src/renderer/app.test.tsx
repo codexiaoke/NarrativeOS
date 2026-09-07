@@ -134,6 +134,7 @@ const projects: readonly ProjectSummary[] = [
     createdAt: '2026-08-28T12:00:00.000Z',
     formatVersion: 1,
     name: '雾灯',
+    structure: { kind: 'series', targetEpisodeCount: 24, targetEpisodeDurationSeconds: 90 },
     projectId: 'b899d28e-e9e5-4cb8-b45e-458944fa12f2',
     status: 'active',
   },
@@ -504,84 +505,40 @@ afterEach(() => {
 });
 
 describe('App', () => {
-  it('opens on one AI-native prompt with project and conversation navigation', async () => {
+  it('shows only searchable projects and continues the current project conversation', async () => {
     const runtime = fakeBridge();
     render(<App bridge={runtime.bridge} />);
-
-    expect(screen.getByRole('main', { name: 'NarrativeOS AI 创作工作台' })).toBeTruthy();
-    expect(screen.getByText('把片段或场景交给我')).toBeTruthy();
-    expect(screen.getByRole('textbox', { name: '描述你想创作的内容' })).toBeTruthy();
-    expect(screen.getByRole('navigation', { name: '项目与对话' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '新建项目' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '打开对话：新对话' })).toBeTruthy();
-    expect(document.querySelector('[data-window-drag-region]')).toBeTruthy();
-    expect(screen.queryByText('登录')).toBeNull();
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: '选择模型和思考强度' })).toBeTruthy();
-    });
-    expect(screen.queryByText('本地 DSH · 直连 DeepSeek')).toBeNull();
-    expect(screen.queryByText('本地 DSH')).toBeNull();
-    await screen.findByRole('button', { name: '打开项目：雾灯' });
-    const secondProject = screen.getByRole('button', { name: '打开项目：雨夜车站' });
-    const firstProjectConversation = within(
-      screen.getByRole('region', { name: '项目：雾灯' }),
-    ).getByRole('button', {
-      name: '打开对话：新对话',
-    });
-    expect(firstProjectConversation.getAttribute('aria-current')).toBe('page');
-    const startSessionCallsBeforeProjectBrowse = runtime.bridge.dsh.startSession.mock.calls.length;
-    fireEvent.click(secondProject);
-    await waitFor(() => {
-      expect(
-        within(screen.getByRole('region', { name: '项目：雨夜车站' }))
-          .getByRole('button', {
-            name: '打开对话：新对话',
-          })
-          .getAttribute('aria-current'),
-      ).toBe('page');
-    });
+    await boundSessionId(runtime, projects[0]?.projectId);
+    expect(screen.getByRole('navigation', { name: '项目列表' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '新建对话' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /打开对话/ })).toBeNull();
+    expect(screen.getAllByLabelText('待生成封面')).toHaveLength(2);
+    expect(screen.getByText('计划 24 集')).toBeTruthy();
     expect(
-      within(screen.getByRole('region', { name: '项目：雾灯' })).queryByRole('button', {
-        name: '打开对话：新对话',
-      }),
-    ).toBeNull();
-    expect(runtime.bridge.dsh.startSession).toHaveBeenCalledTimes(
-      startSessionCallsBeforeProjectBrowse + 1,
-    );
-    expect(runtime.bridge.dsh.startSession).toHaveBeenLastCalledWith(
-      expect.objectContaining({ projectId: projects[1]?.projectId }),
-    );
-    expect(screen.queryByText('首页')).toBeNull();
-    expect(screen.queryByText('最近创作')).toBeNull();
-    expect(screen.queryByText('扩展分集')).toBeNull();
-
+      screen.getByRole('button', { name: '打开项目：雾灯' }).getAttribute('aria-current'),
+    ).toBe('page');
+    const before = runtime.bridge.dsh.startSession.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: '打开项目：雨夜车站' }));
+    await boundSessionId(runtime, projects[1]?.projectId);
+    expect(runtime.bridge.dsh.startSession).toHaveBeenCalledTimes(before + 1);
+    fireEvent.click(screen.getByRole('button', { name: '打开项目：雨夜车站' }));
+    expect(runtime.bridge.dsh.startSession).toHaveBeenCalledTimes(before + 1);
+    fireEvent.change(screen.getByRole('textbox', { name: '搜索项目' }), {
+      target: { value: '雨夜' },
+    });
+    expect(screen.queryByRole('button', { name: '打开项目：雾灯' })).toBeNull();
+    expect(screen.getByRole('button', { name: '打开项目：雨夜车站' })).toBeTruthy();
+    fireEvent.change(screen.getByRole('textbox', { name: '搜索项目' }), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: '素材库' }));
+    expect(await screen.findByRole('heading', { name: '全部' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '工作流' }));
+    expect(await screen.findByRole('heading', { name: '工作台' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     expect(screen.getByRole('dialog', { name: '设置' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '通用' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '模型' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Agent 与工具' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '关于' })).toBeTruthy();
-    expect(screen.queryByText('数据与隐私')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
-
-    fireEvent.click(screen.getByRole('button', { name: '新建对话' }));
-    await waitFor(() => {
-      expect(
-        within(screen.getByRole('region', { name: '项目：雨夜车站' })).getByRole('button', {
-          name: '打开对话：新对话',
-        }),
-      ).toBeTruthy();
-    });
-    expect(runtime.bridge.dsh.startSession).toHaveBeenCalledWith(
-      expect.objectContaining({ projectId: projects[1]?.projectId }),
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: '收起侧栏' }));
-    await waitFor(() => {
-      expect(screen.queryByRole('navigation', { name: '项目与对话' })).toBeNull();
-      expect(screen.queryByRole('button', { name: '打开对话：新对话' })).toBeNull();
-      expect(screen.getByRole('button', { name: '搜索对话' })).toBeTruthy();
-    });
+    expect(screen.queryByRole('button', { name: '收起侧栏' })).toBeNull();
+    expect(document.querySelector('.workbench-statusbar')).toBeNull();
+    expect(screen.queryByLabelText('切换项目空间模块')).toBeNull();
   });
 
   it('binds an Agent-created project to the current conversation without losing its messages', async () => {
@@ -612,7 +569,7 @@ describe('App', () => {
     });
     expect(await screen.findByRole('button', { name: '打开项目：雾城新项目' })).toBeTruthy();
     expect(screen.getAllByRole('button', { name: '打开项目：雾城新项目' })).toHaveLength(1);
-    expect(screen.getAllByText('创建一个雾城项目，6集，每集120秒')).toHaveLength(2);
+    expect(screen.getAllByText('创建一个雾城项目，6集，每集120秒')).toHaveLength(1);
     expect(screen.getByText('已创建雾城新项目。')).toBeTruthy();
     expect(readSessionProjectBinding(window.localStorage, sessionId)).toBe(project.projectId);
     expect(runtime.bridge.projects.create).not.toHaveBeenCalled();
@@ -679,10 +636,8 @@ describe('App', () => {
       expect(screen.queryByRole('dialog', { name: /新建项目/ })).toBeNull();
       expect(screen.getByRole('button', { name: '打开项目：C 端验收项目' })).toBeTruthy();
       expect(
-        within(screen.getByRole('region', { name: '项目：C 端验收项目' })).getByRole('button', {
-          name: '打开对话：新对话',
-        }),
-      ).toBeTruthy();
+        screen.getByRole('button', { name: '打开项目：C 端验收项目' }).getAttribute('aria-current'),
+      ).toBe('page');
     });
     expect(runtime.bridge.dsh.startSession).toHaveBeenCalledWith({
       projectId: createdProject.projectId,
@@ -720,9 +675,7 @@ describe('App', () => {
     const runtime = fakeBridge();
     render(<App bridge={runtime.bridge} />);
     await boundSessionId(runtime, projects[0]?.projectId);
-    const originalConversation = within(
-      screen.getByRole('region', { name: '项目：雾灯' }),
-    ).getByRole('button', { name: '打开对话：新对话' });
+    const originalConversation = screen.getByRole('button', { name: '打开项目：雾灯' });
 
     runtime.bridge.dsh.startSession.mockRejectedValueOnce(new Error('切换会话失败'));
     fireEvent.click(screen.getByRole('button', { name: '打开项目：雨夜车站' }));
@@ -732,9 +685,7 @@ describe('App', () => {
     });
     expect(originalConversation.getAttribute('aria-current')).toBe('page');
     expect(
-      within(screen.getByRole('region', { name: '项目：雨夜车站' })).queryByRole('button', {
-        name: '打开对话：新对话',
-      }),
+      screen.getByRole('button', { name: '打开项目：雨夜车站' }).getAttribute('aria-current'),
     ).toBeNull();
     const failedSessionId = runtime.bridge.dsh.startSession.mock.calls.at(-1)?.[0]?.sessionId;
     expect(failedSessionId).toBeDefined();
@@ -851,8 +802,7 @@ describe('App', () => {
       startSession: runtime.bridge.dsh.startSession.mock.calls.length,
     };
 
-    fireEvent.click(screen.getByLabelText('切换项目空间模块'));
-    fireEvent.click(screen.getByRole('button', { name: /^剧本/u }));
+    fireEvent.click(screen.getByRole('button', { name: '查看剧本' }));
     expect(screen.getByRole('heading', { name: '分集' })).toBeTruthy();
     expect(screen.getByText('手动浏览')).toBeTruthy();
     await waitFor(() => {
@@ -1474,11 +1424,10 @@ describe('App', () => {
 
     render(<App bridge={runtime.bridge} />);
 
-    expect(
-      within(await screen.findByRole('region', { name: '项目：雨夜车站' })).getByRole('button', {
-        name: '打开对话：雨夜车站',
-      }),
-    ).toBeTruthy();
+    await waitFor(() =>
+      expect(runtime.bridge.dsh.loadStoredSession).toHaveBeenCalledWith({ sessionId }),
+    );
+    await screen.findByText('两人在最后一班车前错身。');
     expect(screen.getByText('写一个雨夜车站重逢场景')).toBeTruthy();
     expect(screen.getByText('先确认人物冲突。')).toBeTruthy();
     expect(screen.getAllByText('子 Agent 工具')).toHaveLength(1);
@@ -1501,7 +1450,7 @@ describe('App', () => {
     });
   });
 
-  it('keeps legacy conversations without a project binding under Other', async () => {
+  it('preserves legacy conversations without exposing an Other group', async () => {
     const sessionId = 'story-legacy';
     const runtime = fakeBridge({
       createdAt: 100,
@@ -1513,16 +1462,11 @@ describe('App', () => {
 
     render(<App bridge={runtime.bridge} />);
 
-    expect(
-      within(await screen.findByRole('region', { name: '其他' })).getByRole('button', {
-        name: '打开对话：新对话',
-      }),
-    ).toBeTruthy();
-    expect(
-      within(screen.getByRole('region', { name: '项目：雾灯' })).queryByRole('button', {
-        name: '打开对话：新对话',
-      }),
-    ).toBeNull();
+    await waitFor(() =>
+      expect(runtime.bridge.dsh.loadStoredSession).toHaveBeenCalledWith({ sessionId }),
+    );
+    expect(screen.queryByRole('region', { name: '其他' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /打开对话/ })).toBeNull();
   });
 
   it('keeps typing available and sends queued messages in order only after the full run completes', async () => {
@@ -1580,14 +1524,14 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '发送' }));
     await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledOnce());
     const sessionA = runtime.bridge.dsh.sendMessage.mock.calls[0]![0].sessionId;
-    fireEvent.click(screen.getByRole('button', { name: '新建对话' }));
+    fireEvent.click(screen.getByRole('button', { name: '打开项目：雨夜车站' }));
     await waitFor(() =>
       expect(runtime.bridge.dsh.startSession.mock.calls.at(-1)?.[0]?.sessionId).not.toBe(sessionA),
     );
     const sessionB = runtime.bridge.dsh.startSession.mock.calls.at(-1)![0]!.sessionId!;
     fireEvent.change(input, { target: { value: '对话B待发消息' } });
     fireEvent.click(screen.getByRole('button', { name: '加入队列' }));
-    fireEvent.click(screen.getByRole('button', { name: '打开对话：对话A第一条' }));
+    fireEvent.click(screen.getByRole('button', { name: '打开项目：雾灯' }));
     await waitFor(() => expect(screen.getByText('其他对话还有 1 条待发消息')).toBeTruthy());
     act(() =>
       runtime.emit({
@@ -1601,7 +1545,7 @@ describe('App', () => {
       sessionId: sessionB,
       text: '对话B待发消息',
     });
-    expect(screen.getByRole('button', { name: '打开对话：对话A第一条' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '打开项目：雾灯' })).toBeTruthy();
   });
 
   it.each(['idle', 'failed', 'cancelled'] as const)(
@@ -1615,7 +1559,7 @@ describe('App', () => {
       fireEvent.click(screen.getByRole('button', { name: '发送' }));
       await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledOnce());
       const sessionA = runtime.bridge.dsh.sendMessage.mock.calls[0]![0].sessionId;
-      fireEvent.click(screen.getByRole('button', { name: '新建对话' }));
+      fireEvent.click(screen.getByRole('button', { name: '打开项目：雨夜车站' }));
       await waitFor(() =>
         expect(runtime.bridge.dsh.startSession.mock.calls.at(-1)?.[0]?.sessionId).not.toBe(
           sessionA,
@@ -1636,7 +1580,7 @@ describe('App', () => {
         else
           runtime.emit({ type: 'run.cancelled', sessionId: sessionB, runId: crypto.randomUUID() });
       });
-      fireEvent.click(screen.getByRole('button', { name: '打开对话：任务A' }));
+      fireEvent.click(screen.getByRole('button', { name: '打开项目：雾灯' }));
       await waitFor(() => expect(screen.getByRole('button', { name: '停止回答' })).toBeTruthy());
       expect(screen.getByRole('button', { name: '选择模型和思考强度' })).toHaveProperty(
         'disabled',
@@ -1664,7 +1608,7 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '发送' }));
     await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledOnce());
     const sessionA = runtime.bridge.dsh.sendMessage.mock.calls[0]![0].sessionId;
-    fireEvent.click(screen.getByRole('button', { name: '新建对话' }));
+    fireEvent.click(screen.getByRole('button', { name: '打开项目：雨夜车站' }));
     await waitFor(() =>
       expect(runtime.bridge.dsh.startSession.mock.calls.at(-1)?.[0]?.sessionId).not.toBe(sessionA),
     );
@@ -1676,12 +1620,12 @@ describe('App', () => {
     act(() => runtime.emit({ type: 'session.status', sessionId: sessionB, status: 'running' }));
     expect(
       screen
-        .getByRole('button', { name: '打开对话：任务A' })
+        .getByRole('button', { name: '打开项目：雾灯' })
         .querySelector('[data-state="ongoing"]'),
     ).not.toBeNull();
     expect(
       screen
-        .getByRole('button', { name: '打开对话：新对话' })
+        .getByRole('button', { name: '打开项目：雨夜车站' })
         .querySelector('[data-state="ongoing"]'),
     ).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '停止回答' }));
@@ -1690,10 +1634,10 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: '停止回答' })).toBeNull();
     expect(
       screen
-        .getByRole('button', { name: '打开对话：任务A' })
+        .getByRole('button', { name: '打开项目：雾灯' })
         .querySelector('[data-state="ongoing"]'),
     ).not.toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '打开对话：任务A' }));
+    fireEvent.click(screen.getByRole('button', { name: '打开项目：雾灯' }));
     fireEvent.click(screen.getByRole('button', { name: '停止回答' }));
     expect(runtime.bridge.dsh.cancel).toHaveBeenLastCalledWith({ sessionId: sessionA });
   });
@@ -1879,7 +1823,7 @@ describe('App', () => {
       });
     });
 
-    expect(screen.getAllByText('一名女孩在雨夜车站等待失踪的哥哥。')).toHaveLength(2);
+    expect(screen.getAllByText('一名女孩在雨夜车站等待失踪的哥哥。')).toHaveLength(1);
     expect(screen.getByText('我们先确定这场等待会改变什么。')).toBeTruthy();
     expect(screen.getByText('Think')).toBeTruthy();
     expect(screen.getByText('先检查人物动机与冲突是否成立。')).toBeTruthy();
