@@ -11,6 +11,7 @@ import {
 import { z } from 'zod';
 
 import { draftFromPlan, ProductionShotError } from '../domain/shot-contracts';
+import { assertShotSplitConservation } from '../domain/shot-split-conservation';
 import {
   assertShotScreenplayCoverage,
   type ShotCoverageReference,
@@ -249,7 +250,12 @@ export const sceneShotModelOutputSchema = z
         'Boundary change indices must be unique.',
       ),
     openQuestions: z.array(text(500)).max(10),
-    proposalKind: z.enum(['full', 'revision']),
+    proposalKind: z.enum(['full', 'revision', 'split']),
+    splitSourceShotIndex: index
+      .optional()
+      .describe(
+        '仅 split：拆成两镜的原 currentShots.index。新子镜头必须分配原镜头全部正文与发声，并保留合计帧数和外侧连续状态；不能顺带改别的镜头。',
+      ),
     shotOrder: uniqueIndices(80)
       .min(1)
       .optional()
@@ -270,6 +276,19 @@ export const sceneShotModelOutputSchema = z
   })
   .strict()
   .superRefine((value, context) => {
+    if (
+      value.proposalKind === 'split'
+        ? value.splitSourceShotIndex === undefined ||
+          value.shots.length !== 2 ||
+          value.shotChanges.length > 0 ||
+          value.shotOrder !== undefined
+        : value.splitSourceShotIndex !== undefined
+    )
+      context.addIssue({
+        code: 'custom',
+        message:
+          'Split requires one source index and exactly two full children, without other revisions.',
+      });
     if (
       value.proposalKind === 'full' &&
       (value.shots.length === 0 || value.shotChanges.length > 0 || value.shotOrder !== undefined)
@@ -339,6 +358,7 @@ export function compileSceneShotModelOutput(
   output: SceneShotModelOutput,
   references: SceneShotReferenceContext,
 ): SceneShotAgentProposal {
+  if (output.proposalKind === 'split') return compileSplit(output, references);
   if (output.proposalKind === 'revision') {
     return compileRevision(output, references);
   }
@@ -460,6 +480,79 @@ function compileFullContinuity(
       };
     }),
   );
+}
+
+function compileSplit(
+  output: SceneShotModelOutput,
+  references: SceneShotReferenceContext,
+): SceneShotAgentProposal {
+  const current = references.currentShots;
+  if (
+    current === null ||
+    references.baseShotSequenceVersionId === null ||
+    output.splitSourceShotIndex === undefined
+  )
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      'Split requires a current source Shot and sequence.',
+    );
+  const sourceIndex = output.splitSourceShotIndex;
+  const source = at(current, sourceIndex, '待拆分镜头');
+  const continuity = compileFullContinuity(output, [
+    ...new Set([
+      ...references.requiredContinuityDimensions,
+      ...source.plan.continuityIntents.map((item) => item.dimension),
+    ]),
+  ]);
+  const children = output.shots.map((shot, index) =>
+    compileShot(shot, references, at(continuity, index, '子镜头连续性')),
+  );
+  const first = at(children, 0, '首个子镜头');
+  const last = at(children, 1, '末个子镜头');
+  for (const intent of source.plan.continuityIntents) {
+    const end = last.continuityIntents.find((item) => item.dimension === intent.dimension);
+    if (end !== undefined) end.transition = intent.transition;
+  }
+  assertShotSplitConservation(source.plan, source.sequenceItem.targetDurationFrames, children);
+  first.editorial.transitionIn = source.sequenceItem.transitionIn;
+  last.editorial.transitionOut = source.sequenceItem.transitionOut;
+  const finalPlans = current.flatMap<ShotPlanDraft | ShotPlanVersion>((item, index) =>
+    index === sourceIndex ? children : [item.plan],
+  );
+  assertAudibleDialogueOrder(finalPlans, references);
+  assertShotScreenplayCoverage(finalPlans, references.coverageUnits, references.scriptElements);
+  assertRequestedContinuity(finalPlans, references.requiredContinuityDimensions);
+  assertContinuityChainReady(finalPlans);
+  const proposal = sceneShotAgentProposalSchema.parse({
+    openQuestions: output.openQuestions,
+    summary: output.summary,
+    shots: children,
+    split: {
+      sourceShotId: source.plan.shotId,
+      sourceShotPlanVersionId: source.plan.shotPlanVersionId,
+      sourceSequenceItemId: source.sequenceItem.sequenceItemId,
+      childShotIds: [first.shotId, last.shotId],
+    },
+    sequence: current.flatMap((item, index) =>
+      index === sourceIndex
+        ? children.map((child) => ({
+            shotId: child.shotId,
+            targetDurationFrames: child.timing.targetDurationFrames,
+            transitionIn: child.editorial.transitionIn,
+            transitionOut: child.editorial.transitionOut,
+          }))
+        : [
+            {
+              shotId: item.plan.shotId,
+              targetDurationFrames: item.sequenceItem.targetDurationFrames,
+              transitionIn: item.sequenceItem.transitionIn,
+              transitionOut: item.sequenceItem.transitionOut,
+            },
+          ],
+    ),
+  });
+  assertRequestedTotalDuration(proposal.sequence, references.requestedTotalDurationFrames);
+  return proposal;
 }
 
 function compileRevision(

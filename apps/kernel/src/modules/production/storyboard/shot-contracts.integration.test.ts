@@ -669,6 +669,174 @@ describe('Production Shot contracts', () => {
     },
   );
 
+  it('adopts an Agent split atomically with lineage, unchanged neighbors and durable replay', async () => {
+    const fixture = await createFixture();
+    const service = createService(fixture);
+    const original = await service.createPlan({
+      draft: createDraft(fixture, fixture.ids.shotA),
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '待拆镜头',
+    });
+    const neighbor = await service.createPlan({
+      draft: createDraft(fixture, fixture.ids.shotB),
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '保留邻镜',
+    });
+    const sequence = await service.createSequence({
+      draft: {
+        expectedCurrentVersionId: null,
+        items: [original, neighbor].map((plan) => ({
+          existingSequenceItemId: null,
+          shotPlanVersionId: plan.shotPlanVersionId,
+          targetDurationFrames: plan.timing.targetDurationFrames,
+          transitionIn: 'cut',
+          transitionOut: 'cut',
+        })),
+        scriptSceneRef: original.scriptSceneRef,
+        shotSequenceId: fixture.ids.sequence,
+      },
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '拆分前序列',
+    });
+    const children = [0, 1].map((index) =>
+      draftFromPlan(original, {
+        shotId: randomUUID(),
+        expectedCurrentVersionId: null,
+        baseSequenceVersionId: sequence.shotSequenceVersionId,
+        sound: {
+          ...original.sound,
+          dialogueLineIds: index === 0 ? [] : original.sound.dialogueLineIds,
+        },
+        timing: {
+          ...original.timing,
+          minimumDurationFrames: 1,
+          targetDurationFrames: original.timing.targetDurationFrames / 2,
+        },
+        continuityIntents: original.continuityIntents.map((intent) => ({
+          ...intent,
+          entryState: index === 0 ? intent.entryState : '人物端详证据。',
+          exitState: index === 0 ? '人物端详证据。' : intent.exitState,
+          transition: index === 0 ? 'maintain' : intent.transition,
+        })),
+      }),
+    );
+    const agent = SqliteSceneShotAgentRepository.open(
+      await fixture.projects.resolveProjectScope(fixture.projectId),
+    );
+    const runId = randomUUID();
+    agent.prepareRun({
+      agentPresetVersionId: 'nos.agent.scene-shot-designer:v1',
+      baseShotSequenceVersionId: sequence.shotSequenceVersionId,
+      contextHash: 'a'.repeat(64),
+      contextJson: '{}',
+      contextSnapshotId: randomUUID(),
+      createdAt: new Date().toISOString(),
+      credentialRef: null,
+      dataOutboundApproved: false,
+      idempotencyKey: randomUUID(),
+      intentHash: 'b'.repeat(64),
+      modelId: 'local-shot-designer',
+      outputContractVersionId: 'nos.output.scene-shot-candidate:v9',
+      promptHash: 'c'.repeat(64),
+      promptTemplateVersionId: 'nos.prompt.scene-shot-designer:v9',
+      providerBaseUrl: 'http://127.0.0.1:11434/v1',
+      providerId: 'loopback_openai',
+      runId,
+      scriptSceneId: fixture.ids.scene,
+      scriptSceneVersion: 1,
+      systemPrompt: '拆分原镜头，保留原文。',
+      toolPolicyVersionId: 'nos.tool-policy.scene-shot-designer:v1',
+      upstream: fixture.shotUpstream,
+      userPrompt: '把第一镜拆成动作与反应两镜。',
+    });
+    const attemptId = randomUUID();
+    agent.startAttempt(attemptId, runId, 'nos.runtime.dsh-subagent:v1', new Date().toISOString());
+    const candidateId = randomUUID();
+    agent.completeRun({
+      attemptId,
+      auditId: randomUUID(),
+      candidateId,
+      completedAt: new Date().toISOString(),
+      eventId: randomUUID(),
+      runId,
+      content: {
+        openQuestions: [],
+        summary: '一拆二',
+        shots: children,
+        split: {
+          sourceShotId: original.shotId,
+          sourceShotPlanVersionId: original.shotPlanVersionId,
+          sourceSequenceItemId: sequence.items[0]!.sequenceItemId,
+          childShotIds: [children[0]!.shotId, children[1]!.shotId],
+        },
+        sequence: [...children, neighbor].map((plan) => ({
+          shotId: plan.shotId,
+          targetDurationFrames: plan.timing.targetDurationFrames,
+          transitionIn: 'cut',
+          transitionOut: 'cut',
+        })),
+      },
+    });
+    const candidate = agent.getCandidate(candidateId);
+    await agent.close();
+    const changedNeighbor = structuredClone(candidate);
+    changedNeighbor.content.sequence[2]!.targetDurationFrames += 1;
+    await expect(
+      service.adoptSceneShotCandidate({
+        candidate: changedNeighbor,
+        idempotencyKey: randomUUID(),
+        projectId: fixture.projectId,
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    const stale = structuredClone(candidate);
+    stale.content.split!.sourceShotPlanVersionId = randomUUID();
+    await expect(
+      service.adoptSceneShotCandidate({
+        candidate: stale,
+        idempotencyKey: randomUUID(),
+        projectId: fixture.projectId,
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    const idempotencyKey = randomUUID();
+    const adopted = await service.adoptSceneShotCandidate({
+      candidate,
+      idempotencyKey,
+      projectId: fixture.projectId,
+    });
+    expect(adopted.plans).toHaveLength(2);
+    expect(
+      adopted.plans.every(
+        (plan) =>
+          plan.lineage.kind === 'split' &&
+          plan.lineage.sourceShotIds[0] === original.shotId &&
+          plan.parentVersionId === null,
+      ),
+    ).toBe(true);
+    expect(adopted.sequence.items[2]).toMatchObject({
+      sequenceItemId: sequence.items[1]!.sequenceItemId,
+      shotPlanVersionId: neighbor.shotPlanVersionId,
+    });
+    expect(adopted.sequence.totalDurationFrames).toBe(sequence.totalDurationFrames);
+    expect(
+      adopted.sequence.items
+        .slice(0, 2)
+        .every((item) => item.sequenceItemId !== sequence.items[0]!.sequenceItemId),
+    ).toBe(true);
+    await expect(
+      service.adoptSceneShotCandidate({ candidate, idempotencyKey, projectId: fixture.projectId }),
+    ).resolves.toEqual(adopted);
+    const database = new Database(fixture.databasePath, { readonly: true });
+    expect(count(database, 'production_shot_plan_versions')).toBe(4);
+    expect(count(database, 'production_shot_sequence_versions')).toBe(2);
+    expect(database.pragma('foreign_key_check')).toEqual([]);
+    database.close();
+    await fixture.library.close();
+    await fixture.projects.close();
+  });
+
   it('backs up and migrates a v17 project before appending Shot storage', async () => {
     const fixture = await createFixture();
     await fixture.library.close();

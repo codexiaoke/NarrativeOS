@@ -11,6 +11,64 @@ import {
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it('splits one current shot into two new children without losing source content or changing its duration', () => {
+    const references = createReferences();
+    const original = compileSceneShotModelOutput(createTwoShotOutput(), references);
+    makeCurrent(references, original.shots);
+    const source = references.currentShots![0]!;
+    const untouched = references.currentShots![1]!;
+    const output = createTwoShotOutput();
+    output.proposalKind = 'split';
+    output.splitSourceShotIndex = 0;
+    output.sceneStartStates = source.plan.continuityIntents.map((item) => ({
+      dimension: item.dimension,
+      state: item.entryState ?? '',
+    }));
+    output.sceneEndStates = source.plan.continuityIntents.map((item) => ({
+      dimension: item.dimension,
+      state: item.exitState ?? '',
+    }));
+    for (const child of output.shots) {
+      child.targetDurationFrames = source.sequenceItem.targetDurationFrames / 2;
+      child.minimumDurationFrames = 1;
+    }
+    output.shots[0]!.scriptElementIndices = [0];
+    output.shots[0]!.sound.dialogueElementIndices = [];
+    output.shots[1]!.scriptElementIndices = [1];
+    output.shots[1]!.sound.dialogueElementIndices = [1];
+    const split = compileSceneShotModelOutput(sceneShotModelOutputSchema.parse(output), references);
+    expect(split.shots).toHaveLength(2);
+    expect(split.split).toEqual({
+      sourceShotId: source.plan.shotId,
+      sourceShotPlanVersionId: source.plan.shotPlanVersionId,
+      sourceSequenceItemId: source.sequenceItem.sequenceItemId,
+      childShotIds: split.shots.map((shot) => shot.shotId),
+    });
+    expect(
+      split.shots.every(
+        (shot) => shot.expectedCurrentVersionId === null && shot.shotId !== source.plan.shotId,
+      ),
+    ).toBe(true);
+    expect(split.sequence.map((item) => item.shotId)).toEqual([
+      ...split.shots.map((shot) => shot.shotId),
+      untouched.plan.shotId,
+    ]);
+    expect(split.shots.flatMap((shot) => shot.sound.dialogueLineIds)).toEqual(
+      source.plan.sound.dialogueLineIds,
+    );
+    const stretched = structuredClone(output);
+    stretched.shots[0]!.targetDurationFrames += 1;
+    expect(() => compileSceneShotModelOutput(stretched, references)).toThrow('source total frames');
+    const omitted = structuredClone(output);
+    omitted.shots[0]!.scriptElementIndices = [1];
+    expect(() => compileSceneShotModelOutput(omitted, references)).toThrow('scriptActionBlockIds');
+    const changedBoundary = structuredClone(output);
+    changedBoundary.sceneEndStates[0]!.state = '未经授权移到另一地点。';
+    expect(() => compileSceneShotModelOutput(changedBoundary, references)).toThrow(
+      'preserve source spatial',
+    );
+  });
+
   it('selects precise screenplay elements and keeps reaction coverage separate from spoken dialogue', () => {
     const references = createReferences();
     const output = createTwoShotOutput();

@@ -406,9 +406,11 @@ export function compileSceneShotContext(input: {
 
 重排现有镜头：使用 revision 的 shotOrder，按最终播放顺序列出修改前 currentShots.index，每镜恰好一次。不要重建镜头。shotChanges.shotIndex 仍引用修改前索引，boundaries.afterShotIndex 则引用重排后切点的位置；sceneStartStates/sceneEndStates 对应新的首尾镜。检查新的相邻关系并显式修正必要连续状态，原文对白不得重复或倒序。只重排且内容无变化时 shotChanges 可为空。
 
+拆分现有镜头：proposalKind="split"，splitSourceShotIndex 引用修改前 currentShots.index；shots 恰好两项完整子镜头，shotChanges 为空，不传 shotOrder。sceneStartStates/sceneEndStates 在此模式对应原镜头的入口/出口，必须原样保留；boundaries 仅有两个子镜头之间的 afterShotIndex=0。两镜合计帧数等于原镜头，逐项分配原有动作、对白覆盖和实际发声，不能漏掉、引入或重复念原文，不能顺带改邻镜。外侧剪切关系由程序保留。若还需改时长或外侧状态，应先完成独立 revision，再拆分。新镜头身份和 split 来源由程序保存，不由模型编造。
+
 输出模式：${
     hasCurrentShots
-      ? '当前已有镜头。必须使用 proposalKind="revision"，shots 必须为空。单镜内部状态的修正优先使用 shotChanges[].continuityStates，明确 entryState/exitState/note/transition；例如一个镜头内放下道具，进入为手持、离开为桌面、出口与下一镜桌面保持 maintain。之后相关镜头也须显式保留桌面状态，不能依赖程序推断。摄影修改写入 shotChanges[].camera，只传需改的字段；上下文 currentShots.camera 是原始正式摄影设定，新增景别、技法和对焦引用按词表及 scene 的下标传入。时长变更写入 shotChanges；剪切两侧的连续性变更写入 boundaries，每个 afterShotIndex 表示该镜头切到下一镜头；只修改场景首镜入口或末镜出口时分别写 sceneStartStates 或 sceneEndStates。maintain 只提交一次 state，must_change 提交 beforeState 与 afterState，禁止把同一切点拆回前后两镜重复填写。只提交实际需要修改的切点与维度；内核会把修改合并到现有正式镜头，并对最终完整链统一验收。不得重复输出摄影机、表演、声音、覆盖单元等未修改内容。若要求全场时长，确保所有 currentShots 与 shotChanges 合计精确满足目标。'
+      ? '当前已有镜头。普通改版和重排使用 proposalKind="revision"，shots 必须为空；明确的一拆二使用 proposalKind="split"。单镜内部状态的修正优先使用 shotChanges[].continuityStates，明确 entryState/exitState/note/transition；例如一个镜头内放下道具，进入为手持、离开为桌面、出口与下一镜桌面保持 maintain。之后相关镜头也须显式保留桌面状态，不能依赖程序推断。摄影修改写入 shotChanges[].camera，只传需改的字段；上下文 currentShots.camera 是原始正式摄影设定，新增景别、技法和对焦引用按词表及 scene 的下标传入。时长变更写入 shotChanges；剪切两侧的连续性变更写入 boundaries，每个 afterShotIndex 表示该镜头切到下一镜头；只修改场景首镜入口或末镜出口时分别写 sceneStartStates 或 sceneEndStates。maintain 只提交一次 state，must_change 提交 beforeState 与 afterState，禁止把同一切点拆回前后两镜重复填写。只提交实际需要修改的切点与维度；内核会把修改合并到现有正式镜头，并对最终完整链统一验收。不得重复输出摄影机、表演、声音、覆盖单元等未修改内容。若要求全场时长，确保所有 currentShots 与 shotChanges 合计精确满足目标。'
       : '当前没有镜头。必须使用 proposalKind="full"，shotChanges 必须为空，shots 不填写逐镜 continuity。sceneStartStates 与 sceneEndStates 必须声明相同的完整连续性维度；boundaries 必须逐一覆盖所有相邻镜头及同一组维度。maintain 只提交一次 state，must_change 提交 beforeState 与 afterState；内核会确定性展开为每镜进入/离开状态。'
   }`;
   const userPrompt = `<scene_context>${contextJson}</scene_context>

@@ -69,12 +69,35 @@ export const sceneShotAgentProposalSchema = z
     // A sequence-only reorder reuses current immutable plans; adoption resolves
     // every sequence reference against the locked current sequence.
     shots: z.array(sceneShotAgentCandidatePlanSchema).max(80),
+    split: z
+      .object({
+        sourceShotId: stableIdSchema,
+        sourceShotPlanVersionId: stableIdSchema,
+        sourceSequenceItemId: stableIdSchema,
+        childShotIds: z.tuple([stableIdSchema, stableIdSchema]),
+      })
+      .strict()
+      .optional(),
     summary: boundedText(500),
   })
   .strict()
   .superRefine((proposal, context) => {
     const shotIds = proposal.shots.map((shot) => shot.shotId);
     const sequenceShotIds = proposal.sequence.map((item) => item.shotId);
+    if (proposal.split !== undefined) {
+      const { sourceShotId, childShotIds } = proposal.split;
+      if (
+        childShotIds[0] === childShotIds[1] ||
+        sequenceShotIds.includes(sourceShotId) ||
+        shotIds.length !== 2 ||
+        childShotIds.some((id) => !shotIds.includes(id)) ||
+        sequenceShotIds.indexOf(childShotIds[1]) !== sequenceShotIds.indexOf(childShotIds[0]) + 1
+      )
+        context.addIssue({
+          code: 'custom',
+          message: 'A split must replace its source with exactly two adjacent new Shot plans.',
+        });
+    }
     if (new Set(shotIds).size !== shotIds.length) {
       context.addIssue({ code: 'custom', message: 'Candidate Shot IDs must be unique.' });
     }

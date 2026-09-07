@@ -24,6 +24,7 @@ import type {
   ShotWorkspace,
 } from '@narrativeos/contracts';
 import { shotStructureMutationResultSchema, shotWorkspaceSchema } from '@narrativeos/contracts';
+import { assertShotSplitConservation } from '../domain/shot-split-conservation';
 import type { Logger } from '@narrativeos/diagnostics';
 
 import type {
@@ -575,6 +576,79 @@ export class ShotContractsService {
         currentPlansByShotId.set(plan.shotId, plan);
         currentItemsByShotId.set(plan.shotId, item);
       }
+      const split = input.candidate.content.split;
+      if (split !== undefined) {
+        const source = currentPlansByShotId.get(split.sourceShotId);
+        const sourceItem = currentItemsByShotId.get(split.sourceShotId);
+        if (
+          source === undefined ||
+          sourceItem === undefined ||
+          source.shotPlanVersionId !== split.sourceShotPlanVersionId ||
+          sourceItem.sequenceItemId !== split.sourceSequenceItemId ||
+          repository.getCurrentPlan(source.shotId)?.shotPlanVersionId !== source.shotPlanVersionId
+        )
+          conflict('Split source changed after the candidate was generated.');
+        const expectedOrder = [...currentPlansByShotId.keys()].flatMap((id) =>
+          id === source.shotId ? split.childShotIds : [id],
+        );
+        if (
+          JSON.stringify(expectedOrder) !==
+          JSON.stringify(input.candidate.content.sequence.map((item) => item.shotId))
+        )
+          conflict('A split must replace only its source and preserve all other sequence items.');
+        if (
+          split.childShotIds.some((id) => repository.getCurrentPlan(id) !== null) ||
+          input.candidate.content.shots.some(
+            (draft) =>
+              draft.expectedCurrentVersionId !== null ||
+              draft.baseSequenceVersionId !== currentSequence?.shotSequenceVersionId,
+          )
+        )
+          conflict('Split children must have new identities and lock the current sequence.');
+        assertShotSplitConservation(
+          source,
+          sourceItem.targetDurationFrames,
+          split.childShotIds.map((id) =>
+            required(
+              input.candidate.content.shots.find((draft) => draft.shotId === id),
+              'Split child not found.',
+            ),
+          ),
+        );
+        for (const item of input.candidate.content.sequence) {
+          if (split.childShotIds.includes(item.shotId)) continue;
+          const original = currentItemsByShotId.get(item.shotId);
+          if (
+            original === undefined ||
+            original.targetDurationFrames !== item.targetDurationFrames ||
+            original.transitionIn !== item.transitionIn ||
+            original.transitionOut !== item.transitionOut
+          )
+            conflict('Split cannot retime or change transitions of an unrelated Shot.');
+        }
+        const firstChild = input.candidate.content.sequence.find(
+          (item) => item.shotId === split.childShotIds[0],
+        );
+        const lastChild = input.candidate.content.sequence.find(
+          (item) => item.shotId === split.childShotIds[1],
+        );
+        if (
+          firstChild?.transitionIn !== sourceItem.transitionIn ||
+          lastChild?.transitionOut !== sourceItem.transitionOut
+        )
+          conflict('Split must preserve the source outer edit transitions.');
+        if (
+          input.candidate.content.sequence
+            .filter((item) => split.childShotIds.includes(item.shotId))
+            .some(
+              (item) =>
+                item.targetDurationFrames !==
+                input.candidate.content.shots.find((draft) => draft.shotId === item.shotId)?.timing
+                  .targetDurationFrames,
+            )
+        )
+          conflict('Split child sequence durations must match their plans.');
+      }
       const plans = input.candidate.content.shots.map((draft) => {
         this.#validatePlan(draft, upstream);
         const current = currentPlansByShotId.get(draft.shotId) ?? null;
@@ -590,7 +664,10 @@ export class ShotContractsService {
           current,
           draft,
           ids: this.#versionIds(),
-          lineage: current?.lineage ?? { kind: 'original', sourceShotIds: [] },
+          lineage:
+            split === undefined
+              ? (current?.lineage ?? { kind: 'original', sourceShotIds: [] })
+              : { kind: 'split', sourceShotIds: [split.sourceShotId] },
           projectId: input.projectId,
           reason,
         });
