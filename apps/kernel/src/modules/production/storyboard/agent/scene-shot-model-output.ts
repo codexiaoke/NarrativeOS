@@ -270,8 +270,16 @@ export const sceneShotModelOutputSchema = z
       .refine(
         (items) => new Set(items.map((item) => item.shotIndex)).size === items.length,
         'Shot change indices must be unique.',
+      )
+      .describe(
+        '仅 revision 使用的局部修改；full 和 split 必须为 []。这里的 dialogueElementIndices 是修改现有声音的简写，不是新镜头根字段。',
       ),
-    shots: z.array(shotSchema).max(80),
+    shots: z
+      .array(shotSchema)
+      .max(80)
+      .describe(
+        'full 的完整新镜头或 split 的两个完整子镜头；revision 必须为 []。发声对白索引在每镜 sound.dialogueElementIndices 内，禁止在镜头根部添加同名字段。',
+      ),
     summary: text(500),
   })
   .strict()
