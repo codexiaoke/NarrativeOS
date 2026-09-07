@@ -2619,11 +2619,31 @@ interface AgentOutputValidationIssue {
 function ajvOutputIssues(
   errors: ErrorObject[] | null | undefined,
 ): readonly AgentOutputValidationIssue[] {
-  return (errors ?? []).slice(0, 16).map((error) => ({
-    keyword: error.keyword,
-    message: error.message ?? 'does not match the required schema',
-    path: error.instancePath === '' ? '$' : `$${error.instancePath}`,
-  }));
+  return (errors ?? []).map((error) => {
+    const property =
+      error.keyword === 'additionalProperties'
+        ? error.params.additionalProperty
+        : error.keyword === 'required'
+          ? error.params.missingProperty
+          : undefined;
+    const suffix =
+      typeof property === 'string'
+        ? `/${property.replaceAll('~', '~0').replaceAll('/', '~1')}`
+        : '';
+    const message =
+      error.keyword === 'additionalProperties'
+        ? `Remove undeclared field ${JSON.stringify(property)} at this path. Use only the loaded tool schema.`
+        : error.keyword === 'const'
+          ? `Must equal ${JSON.stringify(error.params.allowedValue)} in this schema alternative.`
+          : error.keyword === 'enum'
+            ? `Must be one of ${JSON.stringify(error.params.allowedValues)}.`
+            : (error.message ?? 'does not match the required schema');
+    return {
+      keyword: error.keyword,
+      message: message.slice(0, 800),
+      path: `$${error.instancePath}${suffix}`.slice(0, 800),
+    };
+  });
 }
 
 function agentOutputValidationFailure(issues: readonly AgentOutputValidationIssue[]): {
@@ -2635,12 +2655,17 @@ function agentOutputValidationFailure(issues: readonly AgentOutputValidationIssu
   }[];
   readonly message: string;
   readonly retryable: true;
+  readonly totalIssueCount: number;
+  readonly omittedIssueCount: number;
 } {
+  const displayed = issues.slice(0, 64);
   return {
     code: 'OUTPUT_SCHEMA_INVALID',
-    issues,
+    issues: displayed,
+    totalIssueCount: issues.length,
+    omittedIssueCount: issues.length - displayed.length,
     message:
-      'The candidate is incomplete or invalid. Correct every listed issue, then call the same output tool again with one complete snapshot.',
+      'The candidate is incomplete or invalid. Paths identify exact fields, including missing and undeclared fields. For oneOf/anyOf alternatives, follow the branch matching the discriminator in the loaded schema. Correct all listed issues, then call the same output tool with one complete snapshot. No output has been adopted.',
     retryable: true,
   };
 }

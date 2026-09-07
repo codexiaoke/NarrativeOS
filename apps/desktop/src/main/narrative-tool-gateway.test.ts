@@ -958,6 +958,71 @@ describe('NarrativeToolGateway', () => {
     binding.release();
   });
 
+  it('names undeclared and missing fields in actual output-tool repair feedback', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      description: '提交文字镜头候选。',
+      label: '镜头候选',
+      name: 'submit_candidate',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['shots'],
+        properties: {
+          shots: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['sound'],
+              properties: {
+                sound: {
+                  type: 'object',
+                  additionalProperties: false,
+                  required: ['dialogueElementIndices'],
+                  properties: {
+                    dialogueElementIndices: { type: 'array', items: { type: 'integer' } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    const client = await connect(binding);
+    const invalid = await client.callTool({
+      name: 'submit_candidate',
+      arguments: { shots: [{ dialogueElementIndices: [0] }] },
+    });
+    expect(invalid.isError).toBe(true);
+    const text = (invalid.content as { type: string; text: string }[]).find(
+      (item) => item.type === 'text',
+    )!.text;
+    const failure = JSON.parse(text);
+    expect(failure).toMatchObject({
+      code: 'OUTPUT_SCHEMA_INVALID',
+      totalIssueCount: 2,
+      omittedIssueCount: 0,
+    });
+    expect(failure.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          keyword: 'additionalProperties',
+          path: '$/shots/0/dialogueElementIndices',
+          message: expect.stringContaining('dialogueElementIndices'),
+        }),
+        expect.objectContaining({ keyword: 'required', path: '$/shots/0/sound' }),
+      ]),
+    );
+    expect(binding.readAgentOutput?.()).toBeUndefined();
+    const repaired = { shots: [{ sound: { dialogueElementIndices: [0] } }] };
+    expect(
+      (await client.callTool({ name: 'submit_candidate', arguments: repaired })).isError,
+    ).not.toBe(true);
+    expect(binding.readAgentOutput?.()).toEqual(repaired);
+  });
+
   it('exposes exactly one schema-bound output tool for an isolated Agent capability', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({
