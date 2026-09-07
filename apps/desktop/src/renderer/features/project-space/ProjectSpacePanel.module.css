@@ -56,63 +56,6 @@
   white-space: nowrap;
 }
 
-.headerActions {
-  display: flex;
-  flex: none;
-  gap: 1px;
-}
-
-.iconButton {
-  display: grid;
-  width: 24px;
-  height: 28px;
-  padding: 0;
-  place-items: center;
-  border: 1px solid transparent;
-  border-radius: var(--nos-radius-sm);
-  color: var(--nos-sys-color-icon-muted);
-  background: transparent;
-  cursor: pointer;
-  transition:
-    color var(--nos-duration-fast) var(--nos-ease-standard),
-    border-color var(--nos-duration-fast) var(--nos-ease-standard),
-    background var(--nos-duration-fast) var(--nos-ease-standard);
-}
-
-.iconButton svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.5;
-}
-
-.iconButton:hover:not(:disabled) {
-  color: var(--nos-sys-color-icon-primary);
-  background: var(--nos-sys-color-surface-hover);
-}
-
-.iconButton:disabled {
-  color: var(--nos-sys-color-text-disabled);
-  cursor: not-allowed;
-}
-
-.iconButton[data-active] {
-  color: var(--nos-sys-color-text-ai);
-  border-color: var(--nos-sys-color-border-ai);
-  background: var(--nos-sys-color-surface-ai-soft);
-}
-
-.iconButton[aria-label='固定当前视图'][data-active],
-.iconButton[aria-label='取消固定'][data-active] {
-  color: var(--nos-sys-color-text-creative);
-  border-color: var(--nos-sys-color-creative-branch-border);
-  background: var(--nos-sys-color-creative-branch-soft);
-}
-
-.iconButton:focus-visible,
 .tab:focus-visible,
 .focusNotice button:focus-visible,
 .runStateAction:focus-visible,
@@ -208,12 +151,6 @@
   color: var(--nos-sys-color-text-ai);
   border-color: var(--nos-sys-color-border-ai);
   background: var(--nos-sys-color-surface-ai-soft);
-}
-
-.modeBadge[data-mode='pinned'] {
-  color: var(--nos-sys-color-text-creative);
-  border-color: var(--nos-sys-color-creative-branch-border);
-  background: var(--nos-sys-color-creative-branch-soft);
 }
 
 .focusNotice {
@@ -451,20 +388,6 @@
 .collectionDetailToolbar button:disabled {
   color: var(--nos-sys-color-text-disabled);
   cursor: not-allowed;
-}
-
-.root[data-expanded] .collectionExplorer {
-  grid-template-columns: minmax(224px, 280px) minmax(0, 1fr);
-  align-items: start;
-}
-
-.root[data-expanded] .collectionNavigator {
-  position: sticky;
-  top: 0;
-}
-
-.root[data-expanded] .collectionList {
-  max-height: calc(100vh - 290px);
 }
 
 .visuallyHidden {
@@ -1880,23 +1803,6 @@
   width: min(100% - var(--nos-space-4), 420px);
 }
 
-.root[data-expanded] .mediaResultPreview {
-  min-height: 360px;
-}
-
-.root[data-expanded] .mediaResultPreview img {
-  max-height: 68vh;
-  object-fit: contain;
-}
-
-.root[data-expanded] .mediaResultPreview video {
-  max-height: 68vh;
-}
-
-.root[data-expanded] .panelPreview {
-  min-height: 160px;
-}
-
 .mediaResultPreview[data-preview-state='error'] {
   color: var(--nos-sys-color-status-warning);
   border-color: var(--nos-sys-color-status-warning-border);
@@ -2202,15 +2108,4 @@
 }
 
 @media (max-width: 780px) {
-  .root[data-expanded] .collectionExplorer {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .root[data-expanded] .collectionNavigator {
-    position: static;
-  }
-
-  .root[data-expanded] .collectionList {
-    max-height: 252px;
-  }
 }

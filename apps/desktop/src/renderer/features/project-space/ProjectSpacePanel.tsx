@@ -78,7 +78,6 @@ import {
 export interface ProjectSpacePanelProps {
   readonly bridge: ProjectSpaceBridge;
   readonly contentRevision?: number;
-  readonly expanded?: boolean;
   readonly navigationRequest?: {
     readonly projectId: string;
     readonly moduleId: ProjectSpaceModuleId;
@@ -89,15 +88,13 @@ export interface ProjectSpacePanelProps {
     readonly modelId: string;
     readonly providerId: string;
   };
-  readonly onClose: () => void;
-  readonly onExpandedChange?: (expanded: boolean) => void;
   readonly onProjectUpdated?: ((project: ProjectSummary) => void) | undefined;
   readonly onOpenModelSettings?: () => void;
   readonly project: ProjectSummary;
   readonly topInset?: number;
 }
 
-type InteractionMode = 'follow' | 'manual' | 'pinned';
+type InteractionMode = 'follow' | 'manual';
 type CandidateKind =
   | 'creative-brief'
   | 'plot-structure'
@@ -155,12 +152,9 @@ type ViewState =
 export function ProjectSpacePanel({
   bridge,
   contentRevision = 0,
-  expanded: controlledExpanded,
   focusRequest = null,
   navigationRequest = null,
   modelSelection,
-  onClose,
-  onExpandedChange,
   onProjectUpdated,
   onOpenModelSettings,
   project,
@@ -169,7 +163,6 @@ export function ProjectSpacePanel({
   const [moduleId, setModuleId] = useState<ProjectSpaceModuleId>('story');
   const [tabId, setTabId] = useState<ProjectSpaceTabId>('overview');
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('follow');
-  const [localExpanded, setLocalExpanded] = useState(false);
   const [storyboardSceneId, setStoryboardSceneId] = useState<string | null>(null);
   const [activeFocus, setActiveFocus] = useState<ProjectSpaceFocusRequest | null>(null);
   const [pendingFocus, setPendingFocus] = useState<ProjectSpaceFocusRequest | null>(null);
@@ -216,15 +209,6 @@ export function ProjectSpacePanel({
       ? (storyboardSceneId ?? 'auto')
       : 'project'
   }`;
-  const expanded = controlledExpanded ?? localExpanded;
-  const setExpanded = useCallback(
-    (nextExpanded: boolean): void => {
-      if (controlledExpanded === undefined) setLocalExpanded(nextExpanded);
-      onExpandedChange?.(nextExpanded);
-    },
-    [controlledExpanded, onExpandedChange],
-  );
-
   useEffect(() => {
     activeViewKey.current = viewKey;
   }, [viewKey]);
@@ -258,7 +242,6 @@ export function ProjectSpacePanel({
     setAutonomousSceneError(null);
     setSceneImageGenerationAction(null);
     setSceneImageGenerationError(null);
-    setExpanded(false);
     setModuleId('story');
     setTabId('overview');
     setInteractionMode('follow');
@@ -266,7 +249,7 @@ export function ProjectSpacePanel({
     setActiveFocus(null);
     setPendingFocus(null);
     setReloadRevision((current) => current + 1);
-  }, [project.projectId, setExpanded]);
+  }, [project.projectId]);
 
   const lastNavigationRequest = useRef<typeof navigationRequest>(null);
   useEffect(() => {
@@ -280,17 +263,8 @@ export function ProjectSpacePanel({
     setModuleId(navigationRequest.moduleId);
     setTabId(getDefaultProjectSpaceTab(navigationRequest.moduleId));
     setActiveFocus(null);
-    setInteractionMode((current) => (current === 'pinned' ? current : 'manual'));
+    setInteractionMode('manual');
   }, [navigationRequest, project.projectId]);
-
-  useEffect(() => {
-    if (!expanded) return;
-    const closeExpandedView = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setExpanded(false);
-    };
-    window.addEventListener('keydown', closeExpandedView);
-    return () => window.removeEventListener('keydown', closeExpandedView);
-  }, [expanded, setExpanded]);
 
   useEffect(() => {
     if (
@@ -466,7 +440,7 @@ export function ProjectSpacePanel({
     setModuleId(nextModuleId);
     setTabId(nextTabId);
     setActiveFocus(null);
-    setInteractionMode((current) => (current === 'pinned' ? current : 'manual'));
+    setInteractionMode('manual');
   };
 
   const refresh = (): void => {
@@ -475,7 +449,6 @@ export function ProjectSpacePanel({
   };
 
   const followLatestFocus = (): void => {
-    if (interactionMode === 'pinned') return;
     setInteractionMode('follow');
     if (pendingFocus !== null) {
       applyFocus(pendingFocus);
@@ -806,11 +779,7 @@ export function ProjectSpacePanel({
   };
 
   return (
-    <aside
-      aria-label={`项目空间：${project.name}`}
-      className={css.root}
-      data-expanded={expanded || undefined}
-    >
+    <aside aria-label={`项目空间：${project.name}`} className={css.root}>
       <header className={css.header} style={{ paddingTop: topInset + 6 }}>
         <nav aria-label="作品导航" className={css.workspaceTabs}>
           {WORKBENCH_VIEWS.map((view) => (
@@ -828,38 +797,6 @@ export function ProjectSpacePanel({
             </button>
           ))}
         </nav>
-        <div className={css.headerActions}>
-          <IconButton
-            active={interactionMode === 'follow'}
-            disabled={interactionMode === 'pinned'}
-            label="跟随 AI"
-            onClick={followLatestFocus}
-          >
-            <FollowIcon />
-          </IconButton>
-          <IconButton
-            active={interactionMode === 'pinned'}
-            label={interactionMode === 'pinned' ? '取消固定' : '固定当前视图'}
-            onClick={() =>
-              setInteractionMode((current) => (current === 'pinned' ? 'manual' : 'pinned'))
-            }
-          >
-            <PinIcon />
-          </IconButton>
-          <IconButton label="刷新当前内容" onClick={refresh}>
-            <RefreshIcon />
-          </IconButton>
-          <IconButton
-            active={expanded}
-            label={expanded ? '退出专注模式' : '打开专注模式'}
-            onClick={() => setExpanded(!expanded)}
-          >
-            <ExpandIcon />
-          </IconButton>
-          <IconButton label="关闭项目空间" onClick={onClose}>
-            <CloseIcon />
-          </IconButton>
-        </div>
       </header>
 
       <div className={css.navigation}>
@@ -921,17 +858,11 @@ export function ProjectSpacePanel({
             <span aria-hidden="true" className={css.focusPulse} />
             <div>
               <strong>AI 已定位到 {focusLabel(pendingFocus)}</strong>
-              <span>
-                {interactionMode === 'pinned'
-                  ? '当前视图已固定，取消固定后可以跟随。'
-                  : '当前处于手动浏览，项目空间不会自动跳转。'}
-              </span>
+              <span>当前处于手动浏览，项目空间不会自动跳转。</span>
             </div>
-            {interactionMode !== 'pinned' && (
-              <button onClick={followLatestFocus} type="button">
-                查看
-              </button>
-            )}
+            <button onClick={followLatestFocus} type="button">
+              查看
+            </button>
           </div>
         )}
 
@@ -9986,81 +9917,8 @@ function ErrorState({
   );
 }
 
-function IconButton({
-  active,
-  children,
-  disabled = false,
-  label,
-  onClick,
-}: {
-  readonly active?: boolean;
-  readonly children: ReactNode;
-  readonly disabled?: boolean;
-  readonly label: string;
-  readonly onClick: () => void;
-}) {
-  return (
-    <button
-      aria-label={label}
-      aria-pressed={active}
-      className={css.iconButton}
-      data-active={active === true || undefined}
-      disabled={disabled}
-      onClick={onClick}
-      title={label}
-      type="button"
-    >
-      {children}
-    </button>
-  );
-}
-
-function FollowIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 20 20">
-      <path d="M3 10c2.4-4.2 4.7-6.2 7-6.2s4.6 2 7 6.2c-2.4 4.2-4.7 6.2-7 6.2S5.4 14.2 3 10Z" />
-      <circle cx="10" cy="10" r="2.2" />
-    </svg>
-  );
-}
-
-function PinIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 20 20">
-      <path d="m7 3 6 0-1 4 2.5 2.5v1H10v6l-1 1-1-7H3.5v-1L6 7 7 3Z" />
-    </svg>
-  );
-}
-
-function RefreshIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 20 20">
-      <path d="M15.5 7A6 6 0 1 0 16 12" />
-      <path d="M15.5 3v4h-4" />
-    </svg>
-  );
-}
-
-function ExpandIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 20 20">
-      <path d="M7.5 3.5h-4v4M12.5 3.5h4v4M7.5 16.5h-4v-4M12.5 16.5h4v-4" />
-      <path d="m3.5 7.5 4-4m9 4-4-4m-9 9 4 4m9-4-4 4" />
-    </svg>
-  );
-}
-
-function CloseIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 20 20">
-      <path d="m5 5 10 10M15 5 5 15" />
-    </svg>
-  );
-}
-
 function interactionModeLabel(mode: InteractionMode): string {
   if (mode === 'follow') return '跟随 AI';
-  if (mode === 'pinned') return '已固定';
   return '手动浏览';
 }
 

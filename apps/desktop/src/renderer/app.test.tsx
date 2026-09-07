@@ -672,7 +672,7 @@ describe('App', () => {
   });
 
   it.each(['failed', 'cancelled'] as const)(
-    'refreshes committed documents before an AI run is %s, without moving a pinned view',
+    'refreshes committed documents before an AI run is %s, without moving a manually selected view',
     async (terminal) => {
       const runtime = fakeBridge();
       let notify: ((event: CreativeDocumentNotification) => void) | undefined;
@@ -709,7 +709,7 @@ describe('App', () => {
       };
       render(<App bridge={bridge} />);
       await waitFor(() => expect(getSeriesContext).toHaveBeenCalled());
-      fireEvent.click(screen.getByRole('button', { name: '固定当前视图' }));
+      fireEvent.click(screen.getByRole('button', { name: '故事' }));
       const initialReads = getSeriesContext.mock.calls.length;
       const event = {
         documentId: crypto.randomUUID(),
@@ -724,7 +724,7 @@ describe('App', () => {
       };
       act(() => notify?.({ type: 'creative-documents.committed', events: [event] }));
       await waitFor(() => expect(getSeriesContext).toHaveBeenCalledTimes(initialReads + 1));
-      expect(screen.getByText('已固定')).toBeTruthy();
+      expect(screen.getByText('手动浏览')).toBeTruthy();
       const sessionId = await boundSessionId(runtime, event.projectId);
       act(() => {
         if (terminal === 'failed')
@@ -782,12 +782,17 @@ describe('App', () => {
       startSession: runtime.bridge.dsh.startSession.mock.calls.length,
     }).toEqual(dshCallsBeforeNavigation);
 
-    fireEvent.click(screen.getByRole('button', { name: '固定当前视图' }));
-    expect(screen.getByText('已固定')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '关闭项目空间' }));
-    expect(screen.queryByRole('complementary', { name: '项目空间：雾灯' })).toBeNull();
-    expect(detailsColumn?.hasAttribute('inert')).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: '打开项目空间' }));
+    for (const name of [
+      '跟随 AI',
+      '固定当前视图',
+      '刷新当前内容',
+      '打开专注模式',
+      '关闭项目空间',
+      '打开项目空间',
+      '查看作品',
+    ]) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
     expect(screen.getByRole('complementary', { name: '项目空间：雾灯' })).toBeTruthy();
     expect(detailsColumn?.hasAttribute('inert')).toBe(false);
   });
@@ -808,13 +813,13 @@ describe('App', () => {
     expect(runtime.bridge.dsh.sendMessage).not.toHaveBeenCalled();
   });
 
-  it('keeps a pinned project-space view stable until the user resumes AI follow', async () => {
+  it('keeps a manually selected project-space view stable until the user resumes AI follow', async () => {
     const runtime = fakeBridge();
     render(<App bridge={runtime.bridge} />);
 
     expect(await screen.findByRole('complementary', { name: '项目空间：雾灯' })).toBeTruthy();
     const sessionId = await boundSessionId(runtime, projects[0]?.projectId);
-    fireEvent.click(screen.getByRole('button', { name: '固定当前视图' }));
+    fireEvent.click(screen.getByRole('button', { name: '故事' }));
     emitProjectToolRun(runtime, {
       input: { episodeNumber: 2 },
       sessionId,
@@ -825,10 +830,6 @@ describe('App', () => {
     expect(screen.getByText('AI 已定位到 第 2 集')).toBeTruthy();
     expect(runtime.bridge.narrative.getPlotPlan).not.toHaveBeenCalled();
 
-    expect((screen.getByRole('button', { name: '跟随 AI' }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
-    fireEvent.click(screen.getByRole('button', { name: '取消固定' }));
     fireEvent.click(screen.getByRole('button', { name: '查看' }));
     expect(await screen.findByRole('heading', { name: '分集' })).toBeTruthy();
     await waitFor(() => expect(runtime.bridge.narrative.getPlotPlan).toHaveBeenCalledOnce());

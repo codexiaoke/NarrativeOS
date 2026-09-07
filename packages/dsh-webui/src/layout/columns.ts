@@ -54,11 +54,11 @@ export function computeWorkbenchColumns(
 ): Columns {
   const s = sidebar === 0 ? SIDEBAR_COLLAPSED : clampWidth(sidebar, SIDEBAR_MIN, SIDEBAR_MAX);
   const available = Math.max(0, viewport - s);
-  if (details === 0 || available < 360 + WORKBENCH_DETAILS_MIN)
-    return { sidebar: s, center: available, details: 0 };
+  if (details === 0) return { sidebar: s, center: available, details: 0 };
   const d = Math.min(
     clampWidth(details, WORKBENCH_DETAILS_MIN, WORKBENCH_DETAILS_MAX),
-    available - 360,
+    Math.max(WORKBENCH_DETAILS_MIN, available - 360),
+    available,
   );
   return { sidebar: s, center: available - d, details: d };
 }

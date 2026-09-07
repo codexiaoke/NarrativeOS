@@ -201,9 +201,7 @@ afterEach(() => {
 
 describe('ProjectSpacePanel', () => {
   it('groups characters with scripts and scenes with directing, without changing the active group between subviews', async () => {
-    render(
-      <ProjectSpacePanel bridge={projectSpaceBridge({})} onClose={() => {}} project={project} />,
-    );
+    render(<ProjectSpacePanel bridge={projectSpaceBridge({})} project={project} />);
     const nav = within(screen.getByRole('navigation', { name: '作品导航' }));
     expect(nav.getAllByRole('button').map((button) => button.textContent)).toEqual([
       '概览',
@@ -355,7 +353,7 @@ describe('ProjectSpacePanel', () => {
     render(
       <ProjectSpacePanel
         bridge={projectSpaceBridge({ getOverview, getSeriesContext })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -401,7 +399,7 @@ describe('ProjectSpacePanel', () => {
     render(
       <ProjectSpacePanel
         bridge={projectSpaceBridge({ getOverview })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -432,7 +430,7 @@ describe('ProjectSpacePanel', () => {
     render(
       <ProjectSpacePanel
         bridge={projectSpaceBridge({ getOverview })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -461,27 +459,33 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText(/伏笔与回收/u)).toBeTruthy();
   });
 
-  it('opens and closes the large project workspace without losing the current content', async () => {
+  it('keeps the project workspace present without display controls', async () => {
     render(
       <ProjectSpacePanel
         bridge={projectSpaceBridge({ getOverview: async () => narrativeOverview })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
 
     expect(await screen.findByText('年轻守灯人追查一艘不应存在的船。')).toBeTruthy();
     const panel = screen.getByRole('complementary', { name: `项目空间：${project.name}` });
-    fireEvent.click(screen.getByRole('button', { name: '打开专注模式' }));
-    expect(panel.getAttribute('data-expanded')).toBe('true');
-    expect(screen.getByRole('button', { name: '退出专注模式' })).toBeTruthy();
+    for (const name of [
+      '跟随 AI',
+      '固定当前视图',
+      '刷新当前内容',
+      '打开专注模式',
+      '关闭项目空间',
+    ]) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(panel.hasAttribute('data-expanded')).toBe(false);
     expect(screen.getByText('年轻守灯人追查一艘不应存在的船。')).toBeTruthy();
   });
 
-  it('keeps a cached destination visible when an older refresh resolves late', async () => {
+  it('keeps the selected destination visible when an older background refresh resolves late', async () => {
     const refresh = deferred<NarrativeOverview | null>();
     const getOverview = vi
       .fn<(projectId: string) => Promise<NarrativeOverview | null>>()
@@ -492,36 +496,35 @@ describe('ProjectSpacePanel', () => {
       projectId: input.projectId,
       state: 'not_initialized' as const,
     }));
-    render(
-      <ProjectSpacePanel
-        bridge={projectSpaceBridge({ getOverview, getPlotPlan })}
-        onClose={() => {}}
-        project={project}
-      />,
-    );
+    const runtime = projectSpaceBridge({ getOverview, getPlotPlan });
+    const { rerender } = render(<ProjectSpacePanel bridge={runtime} project={project} />);
 
     expect(
       await screen.findByText('在对话中描述你的故事，AI 建立的正式内容会出现在这里。'),
     ).toBeTruthy();
     selectModule('剧本');
     expect(await screen.findByRole('heading', { name: '分集' })).toBeTruthy();
-    expect(screen.getByText('先在对话中完善故事和分集规划，之后就可以逐集写剧本。')).toBeTruthy();
+    expect(
+      await screen.findByText('先在对话中完善故事和分集规划，之后就可以逐集写剧本。'),
+    ).toBeTruthy();
 
     selectModule('故事');
     expect(await screen.findByRole('heading', { name: '总览' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '刷新当前内容' }));
+    rerender(<ProjectSpacePanel bridge={runtime} contentRevision={1} project={project} />);
     await waitFor(() => expect(getOverview).toHaveBeenCalledTimes(2));
     expect(screen.getByRole('heading', { name: '总览' })).toBeTruthy();
     expect(screen.queryByRole('status', { name: '正在载入项目内容' })).toBeNull();
 
     selectModule('剧本');
     expect(screen.getByRole('heading', { name: '分集' })).toBeTruthy();
-    expect(screen.getByText('先在对话中完善故事和分集规划，之后就可以逐集写剧本。')).toBeTruthy();
+    expect(
+      await screen.findByText('先在对话中完善故事和分集规划，之后就可以逐集写剧本。'),
+    ).toBeTruthy();
     await act(async () => refresh.resolve(null));
 
     expect(screen.getByRole('heading', { name: '分集' })).toBeTruthy();
     expect(screen.queryByRole('status', { name: '正在载入项目内容' })).toBeNull();
-    expect(getPlotPlan).toHaveBeenCalledTimes(1);
+    expect(getPlotPlan).toHaveBeenCalledTimes(2);
   });
 
   it('shows episode progress and the adopted script as actions, dialogue and performance', async () => {
@@ -533,7 +536,7 @@ describe('ProjectSpacePanel', () => {
           getStructuredScript: async () => formalScriptCollection,
           getWorldState: async () => scriptWorldState,
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -565,7 +568,7 @@ describe('ProjectSpacePanel', () => {
         bridge={projectSpaceBridge({
           getSeriesContext: async () => versionedScreenplayContext(),
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -618,7 +621,7 @@ describe('ProjectSpacePanel', () => {
           }),
           getStructuredScript: async () => formalScriptCollection,
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -668,7 +671,7 @@ describe('ProjectSpacePanel', () => {
           getStoryboardWorkspace,
           getStructuredScript: async () => storyboardScriptCollectionWithTwoScenes,
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -715,7 +718,7 @@ describe('ProjectSpacePanel', () => {
           getTextModelSettings,
           startAutonomousSceneCreation,
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -760,7 +763,7 @@ describe('ProjectSpacePanel', () => {
           getStoryboardWorkspace: async () => formalStoryboardWorkspace,
           getStructuredScript: async () => formalScriptCollection,
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -797,7 +800,7 @@ describe('ProjectSpacePanel', () => {
           getStoryboardWorkspace: async () => formalStoryboardWorkspace,
           getStructuredScript: async () => formalScriptCollection,
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -835,7 +838,7 @@ describe('ProjectSpacePanel', () => {
           getStoryboardWorkspace: async () => formalStoryboardWorkspace,
           getStructuredScript: async () => formalScriptCollection,
         })}
-        onClose={() => {}}
+
         onOpenModelSettings={onOpenModelSettings}
         project={project}
       />,
@@ -858,7 +861,7 @@ describe('ProjectSpacePanel', () => {
           getSceneMediaGenerationHandoff,
           getStructuredScript: async () => formalScriptCollection,
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -930,7 +933,7 @@ describe('ProjectSpacePanel', () => {
           getStructuredScript: async () => formalScriptCollection,
           saveMediaPromptTemplate,
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -1040,7 +1043,7 @@ describe('ProjectSpacePanel', () => {
           getSceneMediaGenerationHandoff: async () => formalMediaGenerationWorkspace,
           getStructuredScript: async () => formalScriptCollection,
         })}
-        onClose={() => {}}
+
         project={project}
         navigationRequest={{ projectId: project.projectId, moduleId: 'generation', requestId: 1 }}
       />,
@@ -1177,7 +1180,7 @@ describe('ProjectSpacePanel', () => {
             }),
             getStructuredScript: async () => formalScriptCollection,
           })}
-          onClose={() => {}}
+
           project={project}
         />,
       );
@@ -1314,7 +1317,7 @@ describe('ProjectSpacePanel', () => {
           getStructuredScript: async () => formalScriptCollection,
           readMediaPreview,
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -1388,7 +1391,7 @@ describe('ProjectSpacePanel', () => {
           getStructuredScript: async () => formalScriptCollection,
           retryMediaGenerationJob,
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -1419,7 +1422,7 @@ describe('ProjectSpacePanel', () => {
           getStructuredScript: async () => formalScriptCollection,
           startScenePanelImageGeneration,
         })}
-        onClose={() => {}}
+
         project={project}
         navigationRequest={{ projectId: project.projectId, moduleId: 'generation', requestId: 1 }}
       />,
@@ -1461,7 +1464,7 @@ describe('ProjectSpacePanel', () => {
           getStructuredScript: async () => formalScriptCollection,
           retryScenePanelImageGeneration,
         })}
-        onClose={() => {}}
+
         onOpenModelSettings={onOpenModelSettings}
         project={project}
       />,
@@ -1510,7 +1513,7 @@ describe('ProjectSpacePanel', () => {
           getStructuredScript: async () => formalScriptCollection,
           readImagePreview,
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -1567,7 +1570,7 @@ describe('ProjectSpacePanel', () => {
           getStoryboardWorkspace: async () => workspace,
           getStructuredScript: async () => formalScriptCollection,
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -1597,7 +1600,7 @@ describe('ProjectSpacePanel', () => {
           getScenePanelImageGeneration: async () => outdatedRun,
           getStructuredScript: async () => formalScriptCollection,
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -1633,7 +1636,7 @@ describe('ProjectSpacePanel', () => {
           getSceneMediaGenerationHandoff: async () => workspace,
           getStructuredScript: async () => formalScriptCollection,
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -1673,7 +1676,7 @@ describe('ProjectSpacePanel', () => {
     render(
       <ProjectSpacePanel
         bridge={projectSpaceBridge({ getScreenplayAgentWorkspace: async () => workspace })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -1697,7 +1700,7 @@ describe('ProjectSpacePanel', () => {
     render(
       <ProjectSpacePanel
         bridge={projectSpaceBridge({ getOverview })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -1711,46 +1714,40 @@ describe('ProjectSpacePanel', () => {
     expect(getOverview).toHaveBeenCalledTimes(2);
   });
 
-  it('refreshes committed content even when the current view is pinned', async () => {
+  it('refreshes committed content during manual browsing', async () => {
     const getOverview = vi.fn(async () => null);
     const runtime = projectSpaceBridge({ getOverview });
     const { rerender } = render(
       <ProjectSpacePanel
         bridge={runtime}
         contentRevision={0}
-        onClose={() => {}}
+
         project={project}
       />,
     );
     await waitFor(() => expect(getOverview).toHaveBeenCalledTimes(1));
 
-    fireEvent.click(screen.getByRole('button', { name: '固定当前视图' }));
+    fireEvent.click(screen.getByRole('button', { name: '故事' }));
     rerender(
       <ProjectSpacePanel
         bridge={runtime}
         contentRevision={1}
-        onClose={() => {}}
+
         project={project}
       />,
     );
     await act(async () => Promise.resolve());
     expect(getOverview).toHaveBeenCalledTimes(2);
 
-    expect((screen.getByRole('button', { name: '跟随 AI' }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
-    fireEvent.click(screen.getByRole('button', { name: '取消固定' }));
-    fireEvent.click(screen.getByRole('button', { name: '跟随 AI' }));
-    await waitFor(() => expect(getOverview).toHaveBeenCalledTimes(3));
     rerender(
       <ProjectSpacePanel
         bridge={runtime}
         contentRevision={2}
-        onClose={() => {}}
+
         project={project}
       />,
     );
-    await waitFor(() => expect(getOverview).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(getOverview).toHaveBeenCalledTimes(3));
   });
 
   it('reloads Pending when returning after a background candidate completed', async () => {
@@ -1781,7 +1778,7 @@ describe('ProjectSpacePanel', () => {
         focusRequest={focusRequest('production', 'pending', {
           label: '待确认的 AI 候选',
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -1803,7 +1800,7 @@ describe('ProjectSpacePanel', () => {
       <ProjectSpacePanel
         bridge={runtime}
         focusRequest={null}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -1816,7 +1813,7 @@ describe('ProjectSpacePanel', () => {
           key: `entity:${CHARACTER_ID}`,
           label: '人物顾鸣',
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -1844,7 +1841,7 @@ describe('ProjectSpacePanel', () => {
       <ProjectSpacePanel
         bridge={runtime}
         focusRequest={focusRequest('story', 'characters', { label: '人物档案' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -1868,7 +1865,7 @@ describe('ProjectSpacePanel', () => {
           getWorldState,
         })}
         focusRequest={focusRequest('story', 'characters', { label: '完整人物设计' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -1887,7 +1884,7 @@ describe('ProjectSpacePanel', () => {
       <ProjectSpacePanel
         bridge={projectSpaceBridge({ getSeriesContext, getStoryKnowledgeSnapshot })}
         focusRequest={focusRequest('story', 'characters', { label: '完整人物设计' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -1909,7 +1906,7 @@ describe('ProjectSpacePanel', () => {
       <ProjectSpacePanel
         bridge={projectSpaceBridge({ getSeriesContext })}
         focusRequest={focusRequest('story', 'characters', { label: '人物视觉设定' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -1990,7 +1987,7 @@ describe('ProjectSpacePanel', () => {
           readImagePreview,
         })}
         focusRequest={focusRequest('story', 'characters', { label: '人物视觉设定' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2014,16 +2011,14 @@ describe('ProjectSpacePanel', () => {
     }));
     const runtime = projectSpaceBridge({ getOverview, getPlotPlan });
     const request = focusRequest('script', 'episodes', { label: '分集规划' });
-    const { rerender } = render(
-      <ProjectSpacePanel bridge={runtime} onClose={() => {}} project={project} />,
-    );
+    const { rerender } = render(<ProjectSpacePanel bridge={runtime} project={project} />);
     await waitFor(() => expect(getOverview).toHaveBeenCalledWith(project.projectId));
 
     rerender(
       <ProjectSpacePanel
         bridge={runtime}
         focusRequest={request}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2033,7 +2028,7 @@ describe('ProjectSpacePanel', () => {
       <ProjectSpacePanel
         bridge={runtime}
         focusRequest={request}
-        onClose={() => {}}
+
         project={otherProject}
       />,
     );
@@ -2045,7 +2040,7 @@ describe('ProjectSpacePanel', () => {
       <ProjectSpacePanel
         bridge={runtime}
         focusRequest={request}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2059,9 +2054,7 @@ describe('ProjectSpacePanel', () => {
     const getOverview = vi.fn(async () => narrativeOverview);
     const getStoryKnowledgeSnapshot = vi.fn(async () => storyKnowledgeSnapshot);
     const runtime = projectSpaceBridge({ getOverview, getStoryKnowledgeSnapshot });
-    const { rerender } = render(
-      <ProjectSpacePanel bridge={runtime} onClose={() => {}} project={project} />,
-    );
+    const { rerender } = render(<ProjectSpacePanel bridge={runtime} project={project} />);
     await waitFor(() => expect(getOverview).toHaveBeenCalledTimes(1));
     selectModule('剧本');
     expect(await screen.findByRole('heading', { name: '分集' })).toBeTruthy();
@@ -2070,7 +2063,7 @@ describe('ProjectSpacePanel', () => {
       <ProjectSpacePanel
         bridge={runtime}
         focusRequest={focusRequest('story', 'characters', { label: '人物列表' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2085,15 +2078,13 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText('跟随 AI')).toBeTruthy();
   });
 
-  it('opens one-click progress automatically from manual browsing while respecting pinned views', async () => {
+  it('opens one-click progress automatically from manual browsing', async () => {
     const running = autonomousProjectRunFixture('running', 0, 'story');
     const runtime = projectSpaceBridge({
       getAutonomousProjectCreation: async () => running,
       getStoryWorkflow: async () => storyWorkflowFixture(0, 'creative_brief'),
     });
-    const { rerender } = render(
-      <ProjectSpacePanel bridge={runtime} onClose={() => {}} project={project} />,
-    );
+    const { rerender } = render(<ProjectSpacePanel bridge={runtime} project={project} />);
     selectModule('剧本');
     expect(await screen.findByRole('heading', { name: '分集' })).toBeTruthy();
     const autonomousFocus = {
@@ -2105,7 +2096,7 @@ describe('ProjectSpacePanel', () => {
       <ProjectSpacePanel
         bridge={runtime}
         focusRequest={autonomousFocus}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2115,7 +2106,7 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText('跟随 AI')).toBeTruthy();
   });
 
-  it('does not move a pinned view until the user explicitly resumes AI follow', async () => {
+  it('does not move a manually selected view until the user explicitly resumes AI follow', async () => {
     const getOverview = vi.fn(async () => null);
     const getPlotPlan = vi.fn(async (input: { readonly projectId: string }) => ({
       currentVersion: null,
@@ -2123,32 +2114,24 @@ describe('ProjectSpacePanel', () => {
       state: 'not_initialized' as const,
     }));
     const runtime = projectSpaceBridge({ getOverview, getPlotPlan });
-    const { rerender } = render(
-      <ProjectSpacePanel bridge={runtime} onClose={() => {}} project={project} />,
-    );
+    const { rerender } = render(<ProjectSpacePanel bridge={runtime} project={project} />);
     await waitFor(() => expect(getOverview).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole('button', { name: '固定当前视图' }));
+    fireEvent.click(screen.getByRole('button', { name: '故事' }));
 
     rerender(
       <ProjectSpacePanel
         bridge={runtime}
         focusRequest={focusRequest('script', 'episodes', { label: '第 2 集' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
 
     expect(screen.getByRole('heading', { name: '总览' })).toBeTruthy();
     expect(screen.getByText('AI 已定位到 第 2 集')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '查看' })).toBeNull();
+    expect(screen.getByRole('button', { name: '查看' })).toBeTruthy();
     expect(getPlotPlan).not.toHaveBeenCalled();
 
-    const followButton = screen.getByRole('button', { name: '跟随 AI' }) as HTMLButtonElement;
-    expect(followButton.disabled).toBe(true);
-    fireEvent.click(followButton);
-    expect(screen.getByRole('heading', { name: '总览' })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: '取消固定' }));
     fireEvent.click(screen.getByRole('button', { name: '查看' }));
     expect(await screen.findByRole('heading', { name: '分集' })).toBeTruthy();
     await waitFor(() => expect(getPlotPlan).toHaveBeenCalledOnce());
@@ -2160,16 +2143,14 @@ describe('ProjectSpacePanel', () => {
       getScreenplayAgentWorkspace: async () => emptyScreenplayWorkspace,
       getStoryAgentWorkspace: async () => emptyStoryCoreWorkspace,
     });
-    const { rerender } = render(
-      <ProjectSpacePanel bridge={runtime} onClose={() => {}} project={project} />,
-    );
+    const { rerender } = render(<ProjectSpacePanel bridge={runtime} project={project} />);
     await screen.findByRole('heading', { name: '总览' });
 
     rerender(
       <ProjectSpacePanel
         bridge={runtime}
         focusRequest={focusRequest('production', 'pending', { label: '待确认的 AI 候选' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2202,16 +2183,14 @@ describe('ProjectSpacePanel', () => {
       getScreenplayAgentWorkspace: async () => emptyScreenplayWorkspace,
       getStoryAgentWorkspace: async () => storyCandidateWorkspace,
     });
-    const { rerender } = render(
-      <ProjectSpacePanel bridge={runtime} onClose={() => {}} project={project} />,
-    );
+    const { rerender } = render(<ProjectSpacePanel bridge={runtime} project={project} />);
     await screen.findByRole('heading', { name: '总览' });
 
     rerender(
       <ProjectSpacePanel
         bridge={runtime}
         focusRequest={focusRequest('production', 'pending', { label: '待确认的 AI 候选' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2256,7 +2235,7 @@ describe('ProjectSpacePanel', () => {
           getPlotPlan,
           getStoryKnowledgeSnapshot: async () => storyKnowledgeSnapshot,
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2283,7 +2262,7 @@ describe('ProjectSpacePanel', () => {
           getOverview: async () => narrativeOverview,
           getStoryKnowledgeSnapshot: async () => storyKnowledgeSnapshot,
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2311,14 +2290,12 @@ describe('ProjectSpacePanel', () => {
       getStoryPlotStageAgentWorkspace,
       getWorldState: async () => storylineWorldState,
     });
-    const { rerender } = render(
-      <ProjectSpacePanel bridge={runtime} onClose={() => {}} project={project} />,
-    );
+    const { rerender } = render(<ProjectSpacePanel bridge={runtime} project={project} />);
     await screen.findByRole('heading', { name: '总览' });
     rerender(
       <ProjectSpacePanel
         bridge={runtime}
-        onClose={() => {}}
+
         project={project}
         navigationRequest={{ projectId: project.projectId, moduleId: 'production', requestId: 1 }}
       />,
@@ -2342,7 +2319,7 @@ describe('ProjectSpacePanel', () => {
       <ProjectSpacePanel
         bridge={runtime}
         contentRevision={1}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2368,7 +2345,7 @@ describe('ProjectSpacePanel', () => {
         focusRequest={focusRequest('production', 'pending', {
           label: '审阅完整剧情结构',
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2419,7 +2396,7 @@ describe('ProjectSpacePanel', () => {
         focusRequest={focusRequest('production', 'pending', {
           label: '审阅完整场景规划',
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2482,7 +2459,7 @@ describe('ProjectSpacePanel', () => {
           key: 'episode:1',
           label: '检查第 1 集剧本',
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2544,7 +2521,7 @@ describe('ProjectSpacePanel', () => {
         focusRequest={focusRequest('production', 'pending', {
           label: '看看第一场的拍法',
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2656,7 +2633,7 @@ describe('ProjectSpacePanel', () => {
           key: 'production:directing:2:1',
           label: '第 2 集第 1 场',
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2687,7 +2664,7 @@ describe('ProjectSpacePanel', () => {
         focusRequest={focusRequest('production', 'pending', {
           label: '看看第一场的镜头方案',
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2730,7 +2707,7 @@ describe('ProjectSpacePanel', () => {
         focusRequest={focusRequest('production', 'pending', {
           label: '看看开门和发现线索的关键画面',
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2801,7 +2778,7 @@ describe('ProjectSpacePanel', () => {
         focusRequest={focusRequest('production', 'pending', {
           label: '检查同一场景的全部制作候选',
         })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2836,7 +2813,7 @@ describe('ProjectSpacePanel', () => {
           }),
         })}
         focusRequest={focusRequest('production', 'pending', { label: '检查还需要确认的内容' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2862,7 +2839,7 @@ describe('ProjectSpacePanel', () => {
           getStoryStageAgentWorkspace,
         })}
         focusRequest={focusRequest('production', 'pending', { label: '检查正式候选入口' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2889,7 +2866,7 @@ describe('ProjectSpacePanel', () => {
           getStoryPlotStageAgentWorkspace,
         })}
         focusRequest={focusRequest('production', 'pending', { label: '正在补全剧情结构' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2921,7 +2898,7 @@ describe('ProjectSpacePanel', () => {
           startAutonomousProjectCreation,
         })}
         focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -2964,7 +2941,7 @@ describe('ProjectSpacePanel', () => {
           getStoryWorkflow: async () => storyWorkflowFixture(8, 'script_handoff'),
         })}
         focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -3008,7 +2985,7 @@ describe('ProjectSpacePanel', () => {
           resumeAutonomousProjectCreation,
         })}
         focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -3061,7 +3038,7 @@ describe('ProjectSpacePanel', () => {
           getStoryWorkflow: async () => storyWorkflowFixture(0, 'creative_brief'),
         })}
         focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
-        onClose={() => {}}
+
         onOpenModelSettings={onOpenModelSettings}
         project={project}
       />,
@@ -3089,7 +3066,7 @@ describe('ProjectSpacePanel', () => {
           getStoryWorkflow: async () => storyWorkflowFixture(8, 'script_handoff'),
         })}
         focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -3119,7 +3096,7 @@ describe('ProjectSpacePanel', () => {
       <ProjectSpacePanel
         bridge={projectSpaceBridge({ getAutonomousStoryCreation, getStoryWorkflow })}
         focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -3155,7 +3132,7 @@ describe('ProjectSpacePanel', () => {
           getStoryWorkflow: async () => storyWorkflowFixture(1, 'story_core'),
         })}
         focusRequest={focusRequest('production', 'progress', { label: '故事创作进度' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -3181,7 +3158,7 @@ describe('ProjectSpacePanel', () => {
           getStoryWorkflow: async () => storyWorkflowFixture(6, 'validation'),
         })}
         focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -3208,7 +3185,7 @@ describe('ProjectSpacePanel', () => {
           getStoryWorkflow: async () => storyWorkflowFixture(6, 'validation'),
         })}
         focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -3238,7 +3215,7 @@ describe('ProjectSpacePanel', () => {
           getStoryWorkflow: async () => storyWorkflowFixture(0, 'creative_brief'),
         })}
         focusRequest={focusRequest('production', 'progress', { label: '故事创作进度' })}
-        onClose={() => {}}
+
         onOpenModelSettings={onOpenModelSettings}
         project={project}
       />,
@@ -3261,7 +3238,7 @@ describe('ProjectSpacePanel', () => {
       <ProjectSpacePanel
         bridge={projectSpaceBridge({ getAutonomousStoryCreation, getStoryWorkflow })}
         focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -3301,7 +3278,7 @@ describe('ProjectSpacePanel', () => {
             stageId === 'plot_structure' ? failedPlotWorkspace : emptyScenePlanningWorkspace,
         })}
         focusRequest={focusRequest('production', 'pending', { label: '检查生成失败提示' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -3334,7 +3311,7 @@ describe('ProjectSpacePanel', () => {
             stageId === 'plot_structure' ? failedPlotWorkspace : emptyScenePlanningWorkspace,
         })}
         focusRequest={focusRequest('production', 'pending', { label: '检查余额不足提示' })}
-        onClose={() => {}}
+
         onOpenModelSettings={onOpenModelSettings}
         project={project}
       />,
@@ -3366,7 +3343,7 @@ describe('ProjectSpacePanel', () => {
       <ProjectSpacePanel
         bridge={runtime}
         focusRequest={focusRequest('production', 'pending', { label: '项目 A 候选' })}
-        onClose={() => {}}
+
         project={project}
       />,
     );
@@ -3378,7 +3355,7 @@ describe('ProjectSpacePanel', () => {
       <ProjectSpacePanel
         bridge={runtime}
         focusRequest={focusRequest('production', 'pending', { label: '项目 B 候选' }, otherProject)}
-        onClose={() => {}}
+
         project={otherProject}
       />,
     );

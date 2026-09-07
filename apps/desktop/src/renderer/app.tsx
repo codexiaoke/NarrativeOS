@@ -245,12 +245,10 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [projectSpaceFocusRequest, setProjectSpaceFocusRequest] =
     useState<ProjectSpaceFocusRequest | null>(null);
-  const [projectSpaceOpen, setProjectSpaceOpen] = useState(true);
   const [documentRevisions, setDocumentRevisions] = useState<{
     readonly epoch: number;
     readonly projects: Readonly<Record<string, number>>;
   }>({ epoch: 0, projects: {} });
-  const [projectSpaceExpanded, setProjectSpaceExpanded] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('general');
   const [submitShortcut, setSubmitShortcut] = useState(() =>
     readComposerSubmitShortcut(window.localStorage),
@@ -506,7 +504,6 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           if (selectedSessionIdRef.current === event.sessionId) {
             setSelectedProjectId(event.project.projectId);
             selectedProjectIdRef.current = event.project.projectId;
-            setProjectSpaceOpen(true);
           }
           return;
         }
@@ -568,7 +565,6 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       setSessions((current) => [session, ...current]);
       setSelectedSessionId(session.id);
       setSelectedProjectId(projectId);
-      if (projectId !== null) setProjectSpaceOpen(true);
       setDraft('');
       try {
         await bridge.dsh.startSession({ projectId: session.projectId, sessionId: session.id });
@@ -610,7 +606,6 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       setRuntimeError(null);
       setSelectedSessionId(sessionId);
       setSelectedProjectId(summary.projectId);
-      if (summary.projectId !== null) setProjectSpaceOpen(true);
       setDraft('');
       const stored = summary.hydrated
         ? Promise.resolve(summary)
@@ -628,7 +623,6 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
         );
         setSelectedSessionId(sessionId);
         setSelectedProjectId(summary.projectId);
-        if (summary.projectId !== null) setProjectSpaceOpen(true);
         try {
           const models = await bridge.dsh.listModels({ sessionId });
           if (sequence === sessionLoadSequence.current) setModelCatalog(models);
@@ -652,7 +646,6 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     (projectId: string | null) => {
       setSelectedProjectId(projectId);
       if (projectId === null) return;
-      setProjectSpaceOpen(true);
 
       const current = sessions.find((session) => session.id === selectedSessionId);
       if (current?.projectId === projectId) return;
@@ -930,8 +923,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
         layout="workbench"
         detailsAvailable={selectedProject !== undefined}
         detailsOwnerId="project-space"
-        detailsOpen={projectSpaceOpen && selectedProject !== undefined}
-        detailsExpanded={projectSpaceExpanded}
+        detailsOpen={selectedProject !== undefined}
         sessionBlank={selectedSession?.blank ?? true}
         sessionId={selectedSession?.id}
         conversation={
@@ -944,19 +936,6 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
                   <span>{selectedSessionRunning ? '正在处理你的要求' : '当前项目的持续对话'}</span>
                 </div>
               </div>
-              {selectedProject !== undefined && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setProjectSpaceOpen(true);
-                    setProjectSpaceExpanded(true);
-                  }}
-                  aria-label="查看作品"
-                  title="专注查看当前项目作品"
-                >
-                  查看作品
-                </button>
-              )}
             </header>
             <div className="workbench-conversation">{conversation}</div>
           </section>
@@ -992,12 +971,6 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
                       providerId: modelCatalog.selection.provider,
                     },
                   })}
-              expanded={projectSpaceExpanded}
-              onClose={() => {
-                setProjectSpaceExpanded(false);
-                setProjectSpaceOpen(false);
-              }}
-              onExpandedChange={setProjectSpaceExpanded}
               onOpenModelSettings={() => {
                 setSettingsSection('models');
                 setSettingsOpen(true);
@@ -1043,30 +1016,10 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
                 moduleId,
                 requestId: Date.now(),
               });
-              setProjectSpaceOpen(true);
-              if (window.innerWidth < 1100) setProjectSpaceExpanded(true);
             }}
           />
         )}
       />
-      {selectedProject !== undefined && !projectSpaceOpen && (
-        <button
-          aria-label="打开项目空间"
-          className="project-space-trigger"
-          onClick={() => {
-            setProjectSpaceOpen(true);
-            if (window.innerWidth < 1100) setProjectSpaceExpanded(true);
-          }}
-          title="打开项目空间"
-          type="button"
-        >
-          <svg aria-hidden="true" viewBox="0 0 20 20">
-            <rect height="12" rx="2" width="12" x="5" y="4" />
-            <path d="M8 2h7a3 3 0 0 1 3 3v8" />
-          </svg>
-          <span>项目空间</span>
-        </button>
-      )}
       <NarrativeSettingsCenter
         activeSection={settingsSection}
         bridge={bridge}

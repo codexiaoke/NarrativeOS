@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AppFrame,
@@ -56,6 +56,7 @@ function frame(props: {
 }
 
 describe('AppFrame expanded details layout', () => {
+  afterEach(cleanup);
   beforeEach(() => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1400 });
     vi.stubGlobal('ResizeObserver', ResizeObserverStub);
@@ -72,7 +73,16 @@ describe('AppFrame expanded details layout', () => {
       center: 360,
       details: 460,
     });
-    expect(computeWorkbenchColumns(700, 0, 480)).toEqual({ sidebar: 56, center: 644, details: 0 });
+    expect(computeWorkbenchColumns(960, 280, 480)).toEqual({
+      sidebar: 280,
+      center: 320,
+      details: 360,
+    });
+    expect(computeWorkbenchColumns(700, 0, 480)).toEqual({
+      sidebar: 56,
+      center: 284,
+      details: 360,
+    });
   });
 
   it('keeps the workbench project sidebar expanded even on narrow windows', () => {
@@ -80,7 +90,7 @@ describe('AppFrame expanded details layout', () => {
     const view = render(frame({ detailsExpanded: false, sidebar: 0, layout: 'workbench' }));
     const root = view.container.firstElementChild as HTMLElement;
     expect(root.hasAttribute('data-sidebar-collapsed')).toBe(false);
-    expect(root.style.gridTemplateColumns).toBe('280px minmax(0, 1fr) 0px');
+    expect(root.style.gridTemplateColumns).toBe('280px minmax(0, 1fr) 360px');
   });
 
   it('uses the live sidebar edge and leaves the details content interactive', () => {
