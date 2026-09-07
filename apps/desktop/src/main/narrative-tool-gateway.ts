@@ -1,6 +1,10 @@
 import { createSourceReviewSummary } from './project-main-agent-source-review';
 import { formatToolValidationIssues } from './tool-validation-errors';
-import { describeAgentOutputEnumError, selectAgentOutputErrors } from './agent-output-validation';
+import {
+  describeAgentOutputContainsError,
+  describeAgentOutputEnumError,
+  selectAgentOutputErrors,
+} from './agent-output-validation';
 import { productionCreatorInstruction } from './production-creator-instruction';
 import {
   ProjectProductionDesignToolService,
@@ -2614,6 +2618,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                       output,
                     ),
                     output,
+                    capability.outputTool.parameters,
                   ),
                 ),
               ),
@@ -2670,6 +2675,7 @@ interface AgentOutputValidationIssue {
 function ajvOutputIssues(
   errors: readonly ErrorObject[] | null | undefined,
   output: unknown,
+  schema: unknown,
 ): readonly AgentOutputValidationIssue[] {
   return (errors ?? []).map((error) => {
     const property =
@@ -2689,11 +2695,13 @@ function ajvOutputIssues(
           ? `Must equal ${JSON.stringify(error.params.allowedValue)} in this schema alternative.`
           : error.keyword === 'enum'
             ? describeAgentOutputEnumError(error, output)
-            : error.keyword === 'type' && error.params.type === 'array'
-              ? 'Must be a native JSON array, using [] or [...], without enclosing quotes. A string containing JSON (such as "[]") is not an array.'
-              : error.keyword === 'type' && error.params.type === 'object'
-                ? 'Must be a native JSON object, using {...}, without enclosing quotes. A string containing JSON is not an object; use only the explicitly declared fields.'
-                : (error.message ?? 'does not match the required schema');
+            : error.keyword === 'contains'
+              ? describeAgentOutputContainsError(error, schema)
+              : error.keyword === 'type' && error.params.type === 'array'
+                ? 'Must be a native JSON array, using [] or [...], without enclosing quotes. A string containing JSON (such as "[]") is not an array.'
+                : error.keyword === 'type' && error.params.type === 'object'
+                  ? 'Must be a native JSON object, using {...}, without enclosing quotes. A string containing JSON is not an object; use only the explicitly declared fields.'
+                  : (error.message ?? 'does not match the required schema');
     return {
       keyword: error.keyword,
       message: message.slice(0, 800),

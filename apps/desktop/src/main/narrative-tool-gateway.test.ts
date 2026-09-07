@@ -1343,6 +1343,10 @@ describe('NarrativeToolGateway', () => {
       expect(
         diagnostic.issues.some((issue: { keyword: string }) => issue.keyword === 'contains'),
       ).toBe(true);
+      expect(
+        diagnostic.issues.find((issue: { keyword: string }) => issue.keyword === 'contains')
+          .message,
+      ).toContain('"shotIndex":{"enum":[2]}');
       expect(diagnostic.issues.some((issue: { keyword: string }) => issue.keyword === 'enum')).toBe(
         false,
       );
@@ -1364,9 +1368,13 @@ describe('NarrativeToolGateway', () => {
     repaired.checks[0]!.evidence.push({ shotIndex: 3, fieldPath: 'plan.performanceActions.0' });
     const duplicateDimension = structuredClone(repaired);
     duplicateDimension.checks[1]!.dimension = 'source_fidelity';
-    expect(
-      (await client.callTool({ name: 'submit_review', arguments: duplicateDimension })).isError,
-    ).toBe(true);
+    const missingDimension = await client.callTool({
+      name: 'submit_review',
+      arguments: duplicateDimension,
+    });
+    expect(missingDimension.isError).toBe(true);
+    const missingDiagnostic = JSON.parse((missingDimension.content as { text: string }[])[0]!.text);
+    expect(JSON.stringify(missingDiagnostic.issues)).toContain('action_states');
     const emptyCorrection = structuredClone(repaired);
     emptyCorrection.checks[0]!.correction = ' ';
     expect(

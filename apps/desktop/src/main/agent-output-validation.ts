@@ -86,6 +86,13 @@ export function describeAgentOutputEnumError(error: ErrorObject, output: unknown
   return prefix + label + JSON.stringify(choices) + '.';
 }
 
+export function describeAgentOutputContainsError(error: ErrorObject, schema: unknown): string {
+  const condition = JSON.stringify(pointer(schema, error.schemaPath));
+  return condition !== undefined && condition.length <= 650
+    ? `At least one array item must satisfy ${condition}.`
+    : `At least one array item must satisfy the loaded schema condition at ${error.schemaPath}.`;
+}
+
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
