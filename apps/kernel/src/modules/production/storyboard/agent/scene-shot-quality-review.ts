@@ -412,6 +412,13 @@ function compactReviewSource(sourcePrompt: string): unknown {
       'shotScales',
     ])
       delete context[key];
+    if (Array.isArray(context.currentShots)) {
+      context.currentShots = context.currentShots.map((shot) => {
+        const baseline = { ...shot };
+        delete baseline.continuityStates;
+        return baseline;
+      });
+    }
     return { context, instruction: sourcePrompt.slice(end + endTag.length) };
   } catch {
     return sourcePrompt;

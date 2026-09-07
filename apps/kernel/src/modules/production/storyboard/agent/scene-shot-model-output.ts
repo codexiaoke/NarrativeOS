@@ -186,7 +186,7 @@ const shotRevisionSchema = z
       )
       .optional()
       .describe(
-        '修改本镜内部的进入/离开状态。entryState 是镜头开始，exitState 是镜头结束；transition 仍表示切到下一镜的连续关系。只传需改的维度，邻镜不会自动重写。同一侧状态优先只在此处或 boundaries 一处声明；如两处都有，必须使用完全一致的最终内容。',
+        '仅 revision：修改本镜开始/结束的实际状态，按 dimension 定位。entryState 是动作开始前，exitState 是本镜全部动作完成后；transition 表示切到下一镜的关系，不是本镜内部变化。只传需改的维度；未提交的维度、邻镜均保留。修改后须核对与邻镜实际入口/出口一致。boundaries 和 sceneStartStates/sceneEndStates 均填 []。',
       ),
   })
   .strict()
@@ -1142,11 +1142,21 @@ function compileBoundaryStates(
 
 export function createSceneShotOutputParameters(): Readonly<Record<string, unknown>> {
   const schema = z.toJSONSchema(sceneShotModelOutputSchema);
-  const changes = schema.properties?.shotChanges as
-    { items?: { properties?: Record<string, unknown> } } | undefined;
-  // Retain the internal shape for archived candidates and host-generated camera
-  // patches. New model submissions have one authoritative boundary-state input.
-  if (changes?.items?.properties) delete changes.items.properties.continuityStates;
+  // Revision authors edit a shot's own start/end facts directly. Keep the
+  // historical boundary compiler for saved outputs and full/split proposals,
+  // but forbid two competing state inputs in newly loaded revision tools.
+  schema.allOf = [
+    {
+      if: { properties: { proposalKind: { const: 'revision' } }, required: ['proposalKind'] },
+      then: {
+        properties: {
+          boundaries: { maxItems: 0 },
+          sceneStartStates: { maxItems: 0 },
+          sceneEndStates: { maxItems: 0 },
+        },
+      },
+    },
+  ];
   return constrain(schema) as Readonly<Record<string, unknown>>;
 }
 

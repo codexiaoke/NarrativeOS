@@ -1569,7 +1569,7 @@ describe('NarrativeToolGateway', () => {
     expect(binding.readAgentOutput?.()).toEqual(valid);
   });
 
-  it('preserves explicit boundary changes in an incremental shot submission with no full shots', async () => {
+  it('accepts direct shot start/end state repairs and rejects competing revision boundary inputs', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({
       description: '提交镜头候选。',
@@ -1579,77 +1579,60 @@ describe('NarrativeToolGateway', () => {
         createSceneShotOutputParameters() as AgentRuntimeExecuteRequest['payload']['outputTool']['parameters'],
     });
     const client = await connect(binding);
+    const state = {
+      dimension: 'prop',
+      entryState: '手表在腕上',
+      exitState: '手表静置窗台',
+      transition: 'maintain',
+      note: '本镜完成放表，下一镜延续窗台状态。',
+    };
     const valid = {
       proposalKind: 'revision',
-      summary: '窗台道具在剪切两侧保持位置。',
+      summary: '修正第4镜放表后的出口状态。',
       openQuestions: [],
       shots: [],
-      shotChanges: [],
+      shotChanges: [
+        {
+          shotIndex: 3,
+          continuityStates: [state],
+          eyelines: [{ fromSubjectIndex: 0, target: { kind: 'spatial_anchor', index: 1 } }],
+        },
+      ],
       sceneStartStates: [],
       sceneEndStates: [],
-      boundaries: [
-        {
-          afterShotIndex: 3,
-          dimensions: [{ dimension: 'prop', transition: 'maintain', state: '道具位于窗台' }],
-        },
-      ],
+      boundaries: [],
     };
-    for (const dimensions of [
-      [{ dimension: 'axis', transition: 'maintain', state: '横轴' }],
-      [
-        {
-          dimension: 'prop',
-          transition: 'maintain',
-          state: '道具位于窗台',
-          beforeState: '位于手腕',
-          afterState: '位于窗台',
-        },
-      ],
-      [
-        {
-          dimension: 'prop',
-          transition: 'must_change',
-          state: '多余状态',
-          beforeState: '位于手腕',
-          afterState: '位于窗台',
-        },
-      ],
+    for (const invalidState of [
+      { ...state, dimension: 'axis' },
+      { ...state, entryState: '' },
+      { ...state, beforeState: '混用切点字段' },
     ]) {
       const invalid = await client.callTool({
-        arguments: { ...valid, boundaries: [{ afterShotIndex: 3, dimensions }] },
+        arguments: { ...valid, shotChanges: [{ shotIndex: 3, continuityStates: [invalidState] }] },
         name: 'submit_scene_shot_candidate',
       });
       expect(invalid.isError).toBe(true);
-      expect(invalid.content).toEqual([
-        expect.objectContaining({ text: expect.stringContaining('OUTPUT_SCHEMA_INVALID') }),
-      ]);
       expect(binding.readAgentOutput?.()).toBeUndefined();
     }
-    const duplicatedState = await client.callTool({
-      arguments: {
-        ...valid,
-        shotChanges: [
+    for (const competing of [
+      {
+        boundaries: [
           {
-            shotIndex: 3,
-            continuityStates: [
-              {
-                dimension: 'prop',
-                entryState: '手表在腕上',
-                exitState: '手表在窗台',
-                transition: 'maintain',
-                note: '另一套重复状态声明',
-              },
-            ],
+            afterShotIndex: 3,
+            dimensions: [{ dimension: 'prop', transition: 'maintain', state: '手表在窗台' }],
           },
         ],
       },
-      name: 'submit_scene_shot_candidate',
-    });
-    expect(duplicatedState.isError).toBe(true);
-    expect(duplicatedState.content).toEqual([
-      expect.objectContaining({ text: expect.stringContaining('continuityStates') }),
-    ]);
-    expect(binding.readAgentOutput?.()).toBeUndefined();
+      { sceneStartStates: [{ dimension: 'prop', state: '手表在腕上' }] },
+      { sceneEndStates: [{ dimension: 'prop', state: '手表在窗台' }] },
+    ]) {
+      const invalid = await client.callTool({
+        arguments: { ...valid, ...competing },
+        name: 'submit_scene_shot_candidate',
+      });
+      expect(invalid.isError).toBe(true);
+      expect(binding.readAgentOutput?.()).toBeUndefined();
+    }
     const accepted = await client.callTool({
       arguments: valid,
       name: 'submit_scene_shot_candidate',

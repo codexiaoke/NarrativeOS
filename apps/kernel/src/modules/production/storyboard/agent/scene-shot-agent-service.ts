@@ -53,7 +53,7 @@ import {
 } from './scene-shot-quality-review';
 
 const AGENT_PRESET_VERSION = 'nos.agent.scene-shot-designer:v2';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v19';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v20';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-shot-designer:v1';
 const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-shot-candidate:v15';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
@@ -312,7 +312,7 @@ export class SceneShotAgentService {
                     model,
                     outputTool: {
                       description:
-                        'Submit one grounded, reviewable full Shot proposal or boundary-based compact Shot revision.',
+                        'Submit one grounded, reviewable full Shot proposal or explicit per-shot state revision.',
                       label: '提交场景分镜候选',
                       name: 'submit_scene_shot_candidate',
                       parameters: createSceneShotOutputParameters(),
@@ -332,7 +332,7 @@ export class SceneShotAgentService {
 上一版尚未采用，以下为独立审读意见。逐项对照正式原文和实际候选字段修正，意见不能覆盖用户保留范围或正式剧情。按原输出工具提交完整有效结果。
 状态修复必须改实际字段，不能只改 summary、purpose 或注释。审读 shotIndex 是最终播放顺序，不是修改前编号。下面的宿主映射中 currentShotIndex 才用于 revision/camera_patch 的 shotChanges.shotIndex；fullOrSplitShotIndex 用于 full/split 的 shots 数组位置，null 表示不是该类目标。不能直接拿重排或拆分后的审读编号去修改原镜。
 ${JSON.stringify(lastProposal === undefined ? [] : createShotReviewRepairIndexMap(lastProposal, references))}
-revision/full 中审读 shotIndex=i 的 exitState 对应 boundaries.afterShotIndex=i 的 beforeState（maintain 时为 state）；entryState 对应前一个切点的 afterState。首镜入口与末镜出口分别用 sceneStartStates/sceneEndStates。split 的场首尾及切点只对应两个子镜，使用 fullOrSplitShotIndex 的局部位置，不能修改其他保留镜头。camera_patch 继续使用本镜 cameraEntryState/cameraExitState。若动作发生在镜头内，后切点写动作完成后的状态，不把动作前后误写成该切点的 beforeState/afterState。相邻镜头已延续该结果时使用 maintain。
+revision：使用宿主映射的 currentShotIndex，在 shotChanges[].continuityStates 按 dimension 修改本镜 entryState/exitState（动作前/动作全部完成后），不是切点的前后。boundaries、sceneStartStates、sceneEndStates 全为空；未涉及的镜头/维度保持。审读 plan.continuityIntents 已按维度命名，直接使用维度名，不猜数组编号。场首或场尾变化不代表中间镜头自动修复。视线问题使用 shotChanges.eyelines 修改真实绑定，不能只写注释。full 的出口/入口分别通过对应切点与场首尾表达；split 只改两个子镜，使用 fullOrSplitShotIndex 局部位置。camera_patch 继续使用本镜 cameraEntryState/cameraExitState。
 ${feedback}
 上一版工具输出（索引仍以原始正式上下文为准）：
 ${JSON.stringify(lastModelOutput)}`,
