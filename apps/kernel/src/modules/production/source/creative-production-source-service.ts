@@ -11,6 +11,10 @@ import {
 } from '@narrativeos/contracts';
 import type { CreativeDocumentService } from '../../creative-document/application/creative-document-service';
 import { CreativeDocumentError } from '../../creative-document/domain/creative-document';
+import {
+  staleCreativeSources,
+  CREATIVE_SOURCE_LABELS,
+} from '../../creative-document/domain/creative-source-freshness';
 import { automaticDeliverySpecification } from '../../workspace-project/domain/automatic-delivery-specification';
 import type { DeliveryBriefReader } from '../directing/application/ports';
 import type {
@@ -70,32 +74,14 @@ export class CreativeProductionSourceService implements CreativeProductionReader
       ...visualDocuments,
       ...productionDocuments,
     ];
-    const heads = new Map(allDocuments.map((document) => [document.documentId, document]));
-    const checked = new Set<string>();
-    const labels: Record<string, string> = {
-      story_design: '正式故事',
-      character_design: '人物资料',
-      character_relationships: '人物关系',
-      episode_storyline: '正式故事线',
-      episode_screenplay: '正式剧本',
-      character_visual: '人物视觉设定',
-    };
-    const checkSources = (document: (typeof allDocuments)[number]): void => {
-      if (checked.has(document.documentId)) return;
-      checked.add(document.documentId);
-      for (const dependency of document.current.dependencies) {
-        const target = heads.get(dependency.targetDocumentId);
-        if (!target || target.current.versionId !== dependency.targetVersionId)
-          throw new CreativeDocumentError(
-            'DEPENDENCY_ERROR',
-            `${labels[document.documentType] ?? document.documentType}（${document.documentKey}）的来源已经变化，请先核对并保存相应修订再设计分镜。`,
-          );
-        // A screenplay rebound to a current storyline must not conceal that storyline's
-        // stale story/cast inputs. Follow only dependencies actually used by production.
-        checkSources(target);
-      }
-    };
-    for (const document of [...screenplays, ...visualDocuments]) checkSources(document);
+    const stale = staleCreativeSources([...screenplays, ...visualDocuments], allDocuments);
+    if (stale.length > 0) {
+      const document = stale[0]!.document;
+      throw new CreativeDocumentError(
+        'DEPENDENCY_ERROR',
+        `${CREATIVE_SOURCE_LABELS[document.documentType] ?? document.documentType}（${document.documentKey}）的来源已经变化，请先核对并保存相应修订再设计分镜。`,
+      );
+    }
     const characters = characterDocumentContentSchema.parse(design.current.content).characters;
     const visualDocument = visualDocuments.find((document) => document.documentKey === 'main');
     const visualContent =

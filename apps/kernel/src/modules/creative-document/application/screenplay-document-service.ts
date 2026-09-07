@@ -37,6 +37,7 @@ import type {
   WriteCreativeDocumentInput,
 } from './creative-document-service';
 import { identifyScreenplayElements } from '../domain/screenplay-element-identity';
+import { staleCreativeSources, CREATIVE_SOURCE_LABELS } from '../domain/creative-source-freshness';
 
 interface ProjectReader {
   openProject(projectId: string): Promise<ProjectDetails>;
@@ -412,11 +413,13 @@ export class ScreenplayDocumentService {
         severity: 'P1',
       });
     }
-    const currentDependencies = new Map(
-      [story, characters, relationships, ...storylineDocuments]
-        .filter((document): document is CreativeDocument => document !== undefined)
-        .map((document) => [document.documentId, document.current.versionId]),
-    );
+    const currentDocuments = [
+      story,
+      characters,
+      relationships,
+      ...storylineDocuments,
+      ...screenplays,
+    ].filter((document): document is CreativeDocument => document !== undefined);
     for (const screenplay of screenplays) {
       const episodeNumber = screenplay.current.content.episodeNumber;
       if (
@@ -437,19 +440,22 @@ export class ScreenplayDocumentService {
           severity: 'P0',
         });
       }
-      for (const dependencyItem of screenplay.current.dependencies) {
-        const currentVersionId = currentDependencies.get(dependencyItem.targetDocumentId);
-        if (currentVersionId !== undefined && currentVersionId !== dependencyItem.targetVersionId) {
-          findings.push({
-            code: 'SCREENPLAY_DEPENDENCY_STALE',
-            episodeNumber,
-            evidence: '剧本依赖的故事、人物或故事线版本已经被更新。',
-            message: `第 ${String(episodeNumber)} 集剧本可能与最新正式内容不一致。`,
-            recommendation: '重新读取当前正式上下文，审查受影响场景后再保存新版本。',
-            sceneKey: null,
-            severity: 'P0',
-          });
-        }
+      for (const stale of staleCreativeSources([screenplay], currentDocuments)) {
+        const direct = stale.document.documentId === screenplay.documentId;
+        const label =
+          CREATIVE_SOURCE_LABELS[stale.document.documentType] ?? stale.document.documentType;
+        findings.push({
+          code: direct ? 'SCREENPLAY_DEPENDENCY_STALE' : 'SCREENPLAY_UPSTREAM_DEPENDENCY_STALE',
+          episodeNumber,
+          evidence: `${label}（${stale.document.documentKey}）引用的来源版本 ${stale.expectedVersionId} 已非当前版本 ${stale.currentVersionId ?? '缺失'}。`,
+          message: direct
+            ? `第 ${String(episodeNumber)} 集剧本可能与最新正式内容不一致。`
+            : `第 ${String(episodeNumber)} 集使用的${label}自身尚未按最新来源复核。`,
+          recommendation:
+            '按故事→人物及关系→故事线→剧本的顺序核对受影响内容并保存。正文已一致时保留草稿全文，仅保存有依据的来源复核版本；不能只重绑剧本跳过仍过期的中间资料。',
+          sceneKey: null,
+          severity: 'P0',
+        });
       }
       inspectEpisode(screenplay.current.content, findings);
       if (completeStory !== null) {

@@ -1474,9 +1474,9 @@ describe('formal episode screenplay documents', () => {
         skillVersion: '1',
       });
       await expect(screenplays.checkQuality(fixture.projectId)).resolves.toMatchObject({
-        findingCounts: { P0: 1 },
         findings: expect.arrayContaining([
           expect.objectContaining({ code: 'SCREENPLAY_DEPENDENCY_STALE', severity: 'P0' }),
+          expect.objectContaining({ code: 'SCREENPLAY_UPSTREAM_DEPENDENCY_STALE', severity: 'P0' }),
         ]),
         status: 'blocked',
       });
