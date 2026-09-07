@@ -1541,6 +1541,19 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
       ALTER TABLE production_scene_shot_agent_runs ADD COLUMN error_message TEXT;
       ALTER TABLE production_storyboard_panel_agent_runs ADD COLUMN error_message TEXT;`,
   },
+  {
+    id: '0074_project_shot_quality_reviews',
+    // Additive: existing candidates and their immutable adoption history are untouched.
+    sql: `CREATE TABLE production_scene_shot_quality_reviews (
+      review_id TEXT PRIMARY KEY NOT NULL,
+      project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+      run_id TEXT NOT NULL REFERENCES production_scene_shot_agent_runs(run_id),
+      occurred_at TEXT NOT NULL,
+      payload_json TEXT NOT NULL CHECK (json_valid(payload_json))
+    );
+    CREATE INDEX production_scene_shot_quality_reviews_run_idx
+      ON production_scene_shot_quality_reviews(project_id, run_id);`,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';

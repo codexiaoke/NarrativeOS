@@ -16,6 +16,12 @@ import Database from 'better-sqlite3';
 
 import type { ProjectScope } from '../../../workspace-project/application/ports';
 import { ProductionShotError } from '../domain/shot-contracts';
+import {
+  SHOT_QUALITY_REVIEW_VERSION,
+  sceneShotQualityReviewSchema,
+  shotProposalHash,
+  type SceneShotQualityReview,
+} from './scene-shot-quality-review';
 
 export interface PreparedSceneShotRun {
   readonly agentPresetVersionId: string;
@@ -358,6 +364,56 @@ export class SqliteSceneShotAgentRepository {
     })();
   }
 
+  public isRunRunning(runId: string): boolean {
+    return (
+      this.database
+        .prepare(
+          `SELECT 1 FROM production_scene_shot_agent_runs WHERE project_id = ? AND run_id = ? AND status = 'running'`,
+        )
+        .get(this.projectId, runId) !== undefined
+    );
+  }
+
+  public recordQualityReview(input: {
+    readonly runId: string;
+    readonly content: SceneShotAgentProposal;
+    readonly review: SceneShotQualityReview;
+    readonly reviewId: string;
+    readonly occurredAt: string;
+  }): void {
+    const review = sceneShotQualityReviewSchema.parse(input.review);
+    this.database.transaction(() => {
+      const run = this.database
+        .prepare(
+          `SELECT context_hash AS contextHash, model_id AS modelId, provider_kind AS providerId
+         FROM production_scene_shot_agent_runs WHERE project_id = ? AND run_id = ? AND status = 'running'`,
+        )
+        .get(this.projectId, input.runId) as
+        { contextHash: string; modelId: string; providerId: string } | undefined;
+      if (run === undefined)
+        throw new ProductionShotError('CONFLICT', 'Shot review run is no longer active.');
+      this.database
+        .prepare(
+          `INSERT INTO production_scene_shot_quality_reviews
+        (review_id, project_id, run_id, occurred_at, payload_json) VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.reviewId,
+          this.projectId,
+          input.runId,
+          input.occurredAt,
+          JSON.stringify({
+            ...run,
+            runId: input.runId,
+            reviewVersion: SHOT_QUALITY_REVIEW_VERSION,
+            proposalHash: shotProposalHash(input.content),
+            proposal: input.content,
+            review,
+          }),
+        );
+    })();
+  }
+
   public completeRun(input: {
     readonly attemptId: string;
     readonly auditId: string;
@@ -377,6 +433,31 @@ export class SqliteSceneShotAgentRepository {
         .get(this.projectId, input.runId) as RunRow | undefined;
       if (run === undefined)
         throw new ProductionShotError('CONFLICT', 'Scene Shot Agent run is no longer active.');
+      if (run.agentPresetVersionId === 'nos.agent.scene-shot-designer:v2') {
+        const receipt = this.database
+          .prepare(
+            `SELECT payload_json AS payloadJson FROM production_scene_shot_quality_reviews
+           WHERE project_id = ? AND run_id = ?
+           ORDER BY rowid DESC LIMIT 1`,
+          )
+          .get(this.projectId, input.runId) as { payloadJson: string } | undefined;
+        const payload =
+          receipt === undefined
+            ? null
+            : (JSON.parse(receipt.payloadJson) as {
+                proposalHash: string;
+                review: SceneShotQualityReview;
+              });
+        if (
+          payload === null ||
+          payload.proposalHash !== shotProposalHash(content) ||
+          payload.review.checks.some((check) => check.verdict !== 'pass')
+        )
+          throw new ProductionShotError(
+            'VALIDATION_ERROR',
+            'The exact Shot proposal must pass semantic review before candidate persistence.',
+          );
+      }
       const candidate = sceneShotAgentCandidateSchema.safeParse({
         baseShotSequenceVersionId: run.baseShotSequenceVersionId,
         candidateId: input.candidateId,

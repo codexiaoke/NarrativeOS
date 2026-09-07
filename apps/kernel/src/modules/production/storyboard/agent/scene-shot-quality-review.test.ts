@@ -1,0 +1,199 @@
+import type { SceneShotAgentProposal } from '@narrativeos/contracts';
+import type { AgentRuntimeExecuteResponse } from '@narrativeos/contracts/internal';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  createShotReviewMaterial,
+  executeReviewedShotProposal,
+  reviewSceneShotQuality,
+  type SceneShotQualityReview,
+} from './scene-shot-quality-review';
+import type { SceneShotReferenceContext } from './scene-shot-model-output';
+
+// Review consumes already compiled plans; compilation is tested in scene-shot-model-output.test.
+const proposal = {
+  shots: [
+    {
+      shotId: 'shot-a',
+      performanceActions: ['海生回到桌边坐下'],
+      continuityIntents: [{ exitState: '海生仍在门口' }],
+    },
+  ],
+  sequence: [{ shotId: 'shot-a', targetDurationFrames: 240 }],
+} as unknown as SceneShotAgentProposal;
+
+const references = { currentShots: null, scriptElements: [], subjects: [], spatialAnchorIds: [] };
+
+function report(blocking = false): SceneShotQualityReview {
+  return {
+    checks: (
+      ['source_fidelity', 'action_states', 'spatial_eyeline', 'props_looks', 'timing'] as const
+    ).map((dimension) => ({
+      dimension,
+      verdict: blocking && dimension === 'action_states' ? 'blocking' : 'pass',
+      explanation:
+        blocking && dimension === 'action_states'
+          ? '已坐下但出口仍在门口。'
+          : '未发现明确矛盾；时长为文字可行性判断。',
+      evidence: [{ shotIndex: 0, quote: '海生回到桌边坐下' }],
+      correction:
+        blocking && dimension === 'action_states' ? '出口改为坐在桌边，同时保持摄影及剧情。' : '',
+    })),
+  };
+}
+function response(output: SceneShotQualityReview): AgentRuntimeExecuteResponse {
+  return {
+    ok: true,
+    operation: 'agent-runtime.execute',
+    requestId: 'review',
+    result: { output, stopReason: 'completed' },
+  };
+}
+
+describe('Scene Shot semantic review', () => {
+  it('supplies exact canonical ID to source-index mappings and blocks material uncertainty', async () => {
+    let prompt = '';
+    const result = await reviewSceneShotQuality({
+      execute: async (_system, user) => {
+        prompt = user;
+        return response(report());
+      },
+      proposal,
+      references: {
+        ...references,
+        scriptElements: [{ elementId: 'line-id', kind: 'dialogue', scriptBeatId: 'beat-id' }],
+        spatialAnchorIds: ['door-id'],
+        subjects: [
+          {
+            storyEntityId: 'person-id',
+            visualLookVersionId: 'look-id',
+            lookBindingVersionId: null,
+          },
+        ],
+      },
+      sourcePrompt: '对白0：回来坐下。锚点0：门口。人物0：海生。',
+    });
+    expect(result.kind).toBe('completed');
+    expect(JSON.parse(prompt).referenceIndex).toMatchObject({
+      scriptElements: [{ index: 0, elementId: 'line-id' }],
+      spatialAnchors: [{ index: 0, spatialAnchorId: 'door-id' }],
+      subjects: [{ index: 0, storyEntityId: 'person-id' }],
+    });
+    const uncertain = report();
+    uncertain.checks[1]!.verdict = 'uncertain';
+    expect(
+      await executeReviewedShotProposal({
+        propose: async () => ({ kind: 'completed', value: proposal }),
+        review: async () => ({ kind: 'completed', value: uncertain }),
+        record: async () => undefined,
+      }),
+    ).toMatchObject({ kind: 'failed', errorCode: 'SHOT_SEMANTIC_REVIEW_FAILED' });
+  });
+
+  it('reviews the actual resolved sequence, including retained shots and reorder', () => {
+    const current = [
+      { plan: proposal.shots[0] },
+      { plan: { shotId: 'shot-b', purpose: '旧镜头B' } },
+    ] as unknown as NonNullable<SceneShotReferenceContext['currentShots']>;
+    const partial = {
+      ...proposal,
+      shots: [],
+      sequence: [{ ...proposal.sequence[0]!, shotId: 'shot-b' }, proposal.sequence[0]!],
+    };
+    expect(
+      createShotReviewMaterial(partial, { currentShots: current }).map((shot) => shot.plan.shotId),
+    ).toEqual(['shot-b', 'shot-a']);
+    expect(() => createShotReviewMaterial(partial, { currentShots: null })).toThrow(
+      'cannot resolve',
+    );
+  });
+
+  it('rejects fabricated quotes and missing/duplicated review dimensions', async () => {
+    const forged = report(true);
+    forged.checks[1]!.evidence[0]!.quote = '虚构证据';
+    const execute = vi.fn(async () => response(forged));
+    const result = await reviewSceneShotQuality({
+      execute,
+      proposal,
+      references,
+      sourcePrompt: '正式剧情及用户要求',
+    });
+    expect(result).toMatchObject({ kind: 'failed', errorCode: 'SHOT_REVIEW_EVIDENCE_INVALID' });
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(execute.mock.calls[0]).toBeDefined();
+    const duplicate = report();
+    duplicate.checks[0]!.dimension = 'timing';
+    expect(
+      await reviewSceneShotQuality({
+        execute: async () => response(duplicate),
+        proposal,
+        references,
+        sourcePrompt: '正式剧情',
+      }),
+    ).toMatchObject({ kind: 'failed' });
+  });
+
+  it('repairs once with exact evidence, re-reviews, then returns only the reviewed final proposal', async () => {
+    const fixed = structuredClone(proposal);
+    fixed.shots[0]!.continuityIntents[0]!.exitState = '海生坐在桌边';
+    const propose = vi
+      .fn()
+      .mockResolvedValueOnce({ kind: 'completed', value: proposal })
+      .mockResolvedValueOnce({ kind: 'completed', value: fixed });
+    const review = vi
+      .fn()
+      .mockResolvedValueOnce({ kind: 'completed', value: report(true) })
+      .mockResolvedValueOnce({ kind: 'completed', value: report() });
+    const record = vi.fn(async () => undefined);
+    const result = await executeReviewedShotProposal({ propose, review, record });
+    expect(result).toEqual({ kind: 'completed', value: fixed });
+    expect(propose.mock.calls[1]?.[0]).toContain('出口改为坐在桌边');
+    expect(review.mock.calls[1]?.[0]).toBe(fixed);
+    expect(record).toHaveBeenCalledTimes(2);
+  });
+
+  it('never returns a candidate when the final review still blocks, fails, or is cancelled', async () => {
+    const propose = vi.fn(async () => ({ kind: 'completed' as const, value: proposal }));
+    const record = vi.fn(async () => undefined);
+    expect(
+      await executeReviewedShotProposal({
+        propose,
+        record,
+        review: async () => ({ kind: 'completed', value: report(true) }),
+      }),
+    ).toMatchObject({ kind: 'failed', errorCode: 'SHOT_SEMANTIC_REVIEW_FAILED' });
+    expect(propose).toHaveBeenCalledTimes(2);
+    for (const stopped of [
+      { kind: 'aborted' as const },
+      { kind: 'failed' as const, errorCode: 'RUNTIME_UNAVAILABLE' },
+    ]) {
+      record.mockClear();
+      expect(
+        await executeReviewedShotProposal({ propose, record, review: async () => stopped }),
+      ).toEqual(stopped);
+      expect(record).not.toHaveBeenCalled();
+    }
+  });
+
+  it('does not call the reviewer if grounding fails or retry after the durable run is cancelled', async () => {
+    const review = vi.fn(async () => ({ kind: 'completed' as const, value: report() }));
+    expect(
+      await executeReviewedShotProposal({
+        propose: async () => ({ kind: 'failed', errorCode: 'GROUNDING' }),
+        review,
+        record: async () => undefined,
+      }),
+    ).toMatchObject({ kind: 'failed', errorCode: 'GROUNDING' });
+    expect(review).not.toHaveBeenCalled();
+    const propose = vi.fn(async () => ({ kind: 'completed' as const, value: proposal }));
+    await expect(
+      executeReviewedShotProposal({
+        propose,
+        review: async () => ({ kind: 'completed', value: report(true) }),
+        record: async () => {
+          throw new Error('run cancelled');
+        },
+      }),
+    ).rejects.toThrow('run cancelled');
+    expect(propose).toHaveBeenCalledTimes(1);
+  });
+});

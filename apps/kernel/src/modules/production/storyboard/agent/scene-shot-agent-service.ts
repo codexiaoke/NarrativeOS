@@ -21,6 +21,8 @@ import {
 import {
   AGENT_RUNTIME_EXECUTE_OPERATION,
   agentRuntimeExecuteRequestSchema,
+  type AgentRuntimeExecuteRequest,
+  type AgentRuntimeExecuteResponse,
 } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
 import { ZodError } from 'zod';
@@ -42,7 +44,9 @@ import {
 } from './scene-shot-model-output';
 import { SqliteSceneShotAgentRepository } from './sqlite-scene-shot-agent-repository';
 
-const AGENT_PRESET_VERSION = 'nos.agent.scene-shot-designer:v1';
+import { executeReviewedShotProposal, reviewSceneShotQuality } from './scene-shot-quality-review';
+
+const AGENT_PRESET_VERSION = 'nos.agent.scene-shot-designer:v2';
 const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v16';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-shot-designer:v1';
 const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-shot-candidate:v15';
@@ -249,66 +253,131 @@ export class SceneShotAgentService {
           new Date().toISOString(),
         ),
       );
-      const grounded = await executeWithGroundingRepair({
-        execute: (userPrompt) =>
-          this.options.runtime.execute(
-            agentRuntimeExecuteRequestSchema.parse({
-              operation: AGENT_RUNTIME_EXECUTE_OPERATION,
-              payload: {
-                model: {
-                  authentication:
-                    execution.credentialRef === null
-                      ? { kind: 'none' }
-                      : {
-                          credentialRef: requireCredential(execution.credentialRef),
-                          kind: 'credential_ref',
-                        },
-                  baseUrl: execution.providerBaseUrl,
-                  id: execution.modelId,
-                  providerId: execution.providerId,
-                },
-                outputTool: {
-                  description:
-                    'Submit one grounded, reviewable full Shot proposal or boundary-based compact Shot revision.',
-                  label: '提交场景分镜候选',
-                  name: 'submit_scene_shot_candidate',
-                  parameters: createSceneShotOutputParameters(),
-                },
-                runId,
-                systemPrompt: execution.systemPrompt,
-                userPrompt,
+      const model = {
+        authentication:
+          execution.credentialRef === null
+            ? { kind: 'none' }
+            : {
+                credentialRef: requireCredential(execution.credentialRef),
+                kind: 'credential_ref',
               },
-              requestId: randomUUID(),
+        baseUrl: execution.providerBaseUrl,
+        id: execution.modelId,
+        providerId: execution.providerId,
+      };
+      let lastModelOutput: unknown;
+      const executeRuntime = async (
+        request: AgentRuntimeExecuteRequest,
+      ): Promise<AgentRuntimeExecuteResponse> => {
+        const running = await this.#withRepository(projectId, (repository) =>
+          repository.isRunRunning(runId),
+        );
+        if (!running)
+          return {
+            ok: true,
+            operation: AGENT_RUNTIME_EXECUTE_OPERATION,
+            requestId: request.requestId,
+            result: { stopReason: 'aborted', output: {} },
+          };
+        return this.options.runtime.execute(request);
+      };
+      const grounded = await executeReviewedShotProposal({
+        propose: (feedback) =>
+          executeWithGroundingRepair({
+            execute: (userPrompt) =>
+              executeRuntime(
+                agentRuntimeExecuteRequestSchema.parse({
+                  operation: AGENT_RUNTIME_EXECUTE_OPERATION,
+                  payload: {
+                    model,
+                    outputTool: {
+                      description:
+                        'Submit one grounded, reviewable full Shot proposal or boundary-based compact Shot revision.',
+                      label: '提交场景分镜候选',
+                      name: 'submit_scene_shot_candidate',
+                      parameters: createSceneShotOutputParameters(),
+                    },
+                    runId,
+                    systemPrompt: execution.systemPrompt,
+                    userPrompt,
+                  },
+                  requestId: randomUUID(),
+                }),
+              ),
+            userPrompt:
+              feedback === null
+                ? execution.userPrompt
+                : `${execution.userPrompt}
+
+上一版尚未采用，以下为独立审读发现的实际问题。保持用户要求和原始正式数据，仅修正矛盾；按原输出工具提交完整有效结果。
+${feedback}
+上一版工具输出（索引仍以原始正式上下文为准）：
+${JSON.stringify(lastModelOutput)}`,
+            validate: (output) => {
+              try {
+                lastModelOutput = output;
+                return {
+                  ok: true as const,
+                  value: compileSceneShotModelOutput(
+                    sceneShotModelOutputSchema.parse(output),
+                    references,
+                  ),
+                };
+              } catch (error) {
+                if (error instanceof ZodError) {
+                  return {
+                    detail: zodValidationDetail(error),
+                    errorCode: 'MODEL_OUTPUT_SCHEMA_INVALID',
+                    ok: false as const,
+                  };
+                }
+                if (error instanceof ProductionShotError) {
+                  return {
+                    detail: error.message,
+                    errorCode: 'MODEL_OUTPUT_GROUNDING_INVALID',
+                    ok: false as const,
+                  };
+                }
+                throw error;
+              }
+            },
+          }),
+        review: (proposal) =>
+          reviewSceneShotQuality({
+            proposal,
+            references,
+            sourcePrompt: execution.userPrompt,
+            execute: (systemPrompt, userPrompt, parameters) =>
+              executeRuntime(
+                agentRuntimeExecuteRequestSchema.parse({
+                  operation: AGENT_RUNTIME_EXECUTE_OPERATION,
+                  requestId: randomUUID(),
+                  payload: {
+                    model,
+                    runId,
+                    systemPrompt,
+                    userPrompt,
+                    outputTool: {
+                      name: 'submit_scene_shot_quality_review',
+                      label: '审读镜头文字质量',
+                      description:
+                        'Review all five semantic dimensions of the exact proposed Shot sequence with grounded evidence.',
+                      parameters,
+                    },
+                  },
+                }),
+              ),
+          }),
+        record: (content, review) =>
+          this.#withRepository(projectId, (repository) =>
+            repository.recordQualityReview({
+              runId,
+              content,
+              review,
+              reviewId: randomUUID(),
+              occurredAt: new Date().toISOString(),
             }),
           ),
-        userPrompt: execution.userPrompt,
-        validate: (output) => {
-          try {
-            return {
-              ok: true as const,
-              value: compileSceneShotModelOutput(
-                sceneShotModelOutputSchema.parse(output),
-                references,
-              ),
-            };
-          } catch (error) {
-            if (error instanceof ZodError) {
-              return {
-                detail: zodValidationDetail(error),
-                errorCode: 'MODEL_OUTPUT_SCHEMA_INVALID',
-                ok: false as const,
-              };
-            }
-            if (error instanceof ProductionShotError) {
-              return {
-                detail: error.message,
-                errorCode: 'MODEL_OUTPUT_GROUNDING_INVALID',
-                ok: false as const,
-              };
-            }
-            throw error;
-          }
-        },
       });
       if (grounded.kind === 'aborted') return;
       if (grounded.kind === 'failed') {

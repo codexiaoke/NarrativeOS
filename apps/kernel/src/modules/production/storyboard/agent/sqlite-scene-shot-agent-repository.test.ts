@@ -12,7 +12,9 @@ import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createWorkspaceProjectService } from '../../../workspace-project';
+import { migrateProjectDatabase } from '../../../workspace-project/infrastructure/migrations';
 import { SqliteSceneShotAgentRepository } from './sqlite-scene-shot-agent-repository';
+import { shotProposalHash, type SceneShotQualityReview } from './scene-shot-quality-review';
 
 const cleanupPaths: string[] = [];
 const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
@@ -34,6 +36,124 @@ afterEach(async () => {
 });
 
 describe('SqliteSceneShotAgentRepository', () => {
+  it('upgrades a populated pre-review database without rewriting legacy candidates and can reopen twice', async () => {
+    const fixture = await createFixture();
+    const repo = SqliteSceneShotAgentRepository.open(fixture.scope);
+    const runId = randomUUID();
+    const attemptId = randomUUID();
+    repo.prepareRun(preparedRun(fixture, runId, randomUUID()));
+    repo.startAttempt(attemptId, runId, 'legacy-test', new Date().toISOString());
+    repo.completeRun({
+      attemptId,
+      runId,
+      content: proposal(fixture),
+      auditId: randomUUID(),
+      eventId: randomUUID(),
+      candidateId: randomUUID(),
+      completedAt: new Date().toISOString(),
+    });
+    await repo.close();
+    const db = new Database(fixture.databasePath);
+    try {
+      db.exec(
+        "DROP TABLE production_scene_shot_quality_reviews; DELETE FROM schema_migrations WHERE migration_id = '0074_project_shot_quality_reviews';",
+      );
+      const before = db.prepare('SELECT * FROM production_scene_shot_agent_candidates').all();
+      migrateProjectDatabase(db);
+      migrateProjectDatabase(db);
+      expect(db.prepare('SELECT * FROM production_scene_shot_agent_candidates').all()).toEqual(
+        before,
+      );
+      expect(count(db, 'production_scene_shot_quality_reviews')).toBe(0);
+      expect(db.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      db.close();
+    }
+    await fixture.projects.close();
+  });
+
+  it('requires the latest review to accept the exact v2 proposal and retains audit evidence across restart', async () => {
+    const fixture = await createFixture();
+    const runId = randomUUID();
+    const attemptId = randomUUID();
+    const repo = SqliteSceneShotAgentRepository.open(fixture.scope);
+    const run = {
+      ...preparedRun(fixture, runId, randomUUID()),
+      agentPresetVersionId: 'nos.agent.scene-shot-designer:v2',
+    };
+    repo.prepareRun(run);
+    repo.startAttempt(attemptId, runId, 'test', new Date().toISOString());
+    const content = proposal(fixture);
+    const completion = {
+      attemptId,
+      runId,
+      content,
+      auditId: randomUUID(),
+      eventId: randomUUID(),
+      candidateId: randomUUID(),
+      completedAt: new Date().toISOString(),
+    };
+    expect(() => repo.completeRun(completion)).toThrow('must pass semantic review');
+    const review: SceneShotQualityReview = {
+      checks: (
+        ['source_fidelity', 'action_states', 'spatial_eyeline', 'props_looks', 'timing'] as const
+      ).map((dimension) => ({
+        dimension,
+        verdict: 'pass',
+        evidence: [],
+        explanation: '文字检查通过，未做影像验证。',
+        correction: '',
+      })),
+    };
+    const record = (content: SceneShotAgentProposal, review: SceneShotQualityReview) =>
+      repo.recordQualityReview({
+        runId,
+        content,
+        review,
+        reviewId: randomUUID(),
+        occurredAt: new Date().toISOString(),
+      });
+    const blocked = structuredClone(review);
+    blocked.checks[0]!.verdict = 'blocking';
+    blocked.checks[0]!.explanation = '人物动作与出口矛盾';
+    blocked.checks[0]!.correction = '按实际行动修正出口';
+    blocked.checks[0]!.evidence = [
+      { shotIndex: 0, quote: content.shots[0]!.performanceActions[0]! },
+    ];
+    record(content, blocked);
+    expect(() => repo.completeRun(completion)).toThrow('must pass semantic review');
+    record({ ...content, summary: '另一份候选' }, review);
+    expect(() => repo.completeRun(completion)).toThrow('must pass semantic review');
+    record(content, review);
+    repo.completeRun(completion);
+    expect(() => record(content, review)).toThrow('no longer active');
+    await repo.close();
+    const reopened = SqliteSceneShotAgentRepository.open(fixture.scope);
+    expect(reopened.getWorkspace(fixture.sceneId).latestCandidate?.content).toEqual(content);
+    await reopened.close();
+    const db = new Database(fixture.databasePath, { readonly: true });
+    try {
+      const rows = db
+        .prepare(
+          'SELECT payload_json AS payloadJson FROM production_scene_shot_quality_reviews ORDER BY rowid',
+        )
+        .all() as { payloadJson: string }[];
+      expect(rows).toHaveLength(3);
+      expect(JSON.parse(rows[2]!.payloadJson)).toMatchObject({
+        contextHash: run.contextHash,
+        proposalHash: shotProposalHash(content),
+        modelId: run.modelId,
+        providerId: run.providerId,
+        review,
+        proposal: content,
+      });
+      expect(JSON.parse(rows[0]!.payloadJson)).toMatchObject({ review: blocked });
+    } finally {
+      db.close();
+    }
+    await fixture.projects.close();
+  });
+
   it('rejects a competing scene task with an actionable conflict and preserves the active run', async () => {
     const fixture = await createFixture();
     const first = SqliteSceneShotAgentRepository.open(fixture.scope);
