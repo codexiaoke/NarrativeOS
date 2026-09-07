@@ -218,6 +218,7 @@ const narrativeSkillActivationArgumentsSchema = z.object({
 });
 
 interface ProjectCapability {
+  readonly characterVisualReviewState: { context: SeriesCreativeDocumentContext | undefined };
   readonly abort: AbortController;
   readonly editorialReviews: Map<string, ScreenplayEditorialReview>;
   readonly pendingEditorialReviews: Map<string, Promise<ScreenplayEditorialReview>>;
@@ -415,6 +416,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       new DocumentDraftStore(this.#draftFile(draftSessionId, projectId));
     this.#draftStores.set(draftOwner, drafts);
     const capability: ProjectCapability = {
+      characterVisualReviewState: { context: undefined },
       abort: new AbortController(),
       editorialReviews: new Map(),
       pendingEditorialReviews: new Map(),
@@ -482,6 +484,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.allowProjectCreation = access?.allowProjectCreation ?? false;
         capability.allowProjectUpdate = access?.allowProjectUpdate ?? false;
         capability.settingsContext = undefined;
+        capability.characterVisualReviewState.context = undefined;
         capability.settingsCommands.clear();
         capability.characterSaveFailures.clear();
         capability.screenplayContext = null;
@@ -971,6 +974,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             if (response.error.code === 'CONFLICT') {
               capability.settingsCommands.delete(fingerprint);
               capability.settingsContext = undefined;
+              capability.characterVisualReviewState.context = undefined;
             }
             throw new ProjectAgentToolError(response.error.code, response.error.message);
           }
@@ -1005,6 +1009,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       capability.projectId,
       capability.modelSelection,
       async () => creativeDocuments.readSeriesContext(),
+      capability.characterVisualReviewState,
     );
     const mainAgentStoryline = new ProjectMainAgentStorylineToolService(
       this.#kernel,

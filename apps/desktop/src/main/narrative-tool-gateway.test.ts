@@ -8,6 +8,8 @@ import {
 } from '@narrativeos/contracts';
 import { createKernelService } from '../../../kernel/src/kernel-service';
 import { createSceneShotOutputParameters } from '../../../kernel/src/modules/production/storyboard/agent/scene-shot-model-output';
+import { ProjectCreativeDocumentToolService } from './project-creative-document-tool-service';
+import type { SeriesCreativeDocumentContext } from '@narrativeos/contracts';
 import { FLAT_DOCUMENT_TOOLS } from './flat-document-drafts';
 import { NARRATIVE_SKILL_TOOL_GROUPS } from '@narrativeos/runtime-dsh';
 import { smokeShippedDshToolCatalog } from './dsh-tool-catalog-smoke';
@@ -185,6 +187,75 @@ afterEach(async () => {
 });
 
 describe('NarrativeToolGateway', () => {
+  it('retains the reviewed visual snapshot across stateless MCP calls and clears it next turn', async () => {
+    const context = {
+      characterVisual: {
+        current: { versionId: CREATIVE_DOCUMENT_VERSION_ID, content: {}, versionNumber: 1 },
+      },
+      characters: { current: { versionId: CHARACTER_DOCUMENT_ID, content: { characters: [] } } },
+      story: { current: { versionId: STORY_DESIGN_VERSION_ID, content: { world: null } } },
+      project: { projectId: PROJECT_ID },
+    } as unknown as SeriesCreativeDocumentContext;
+    const read = vi
+      .spyOn(ProjectCreativeDocumentToolService.prototype, 'readSeriesContext')
+      .mockResolvedValue(context);
+    try {
+      const request = kernelRequest();
+      const original = request.getMockImplementation()!;
+      request.mockImplementation(async (input) => {
+        if (input.operation === 'creativeDocument.reviewCharacterVisualSources')
+          return {
+            ok: false,
+            operation: input.operation,
+            protocolVersion: PROTOCOL_VERSION,
+            requestId: input.requestId,
+            error: {
+              code: 'CONFLICT',
+              message: 'Pinned snapshot reached kernel.',
+              retryable: true,
+              traceId: input.requestId,
+            },
+          };
+        return original(input);
+      });
+      const gateway = await startGateway(request);
+      const binding = gateway.issue(PROJECT_ID);
+      binding.activateSkill?.('character-visual-development');
+      const reader = await connect(binding);
+      const writer = await connect(binding);
+      const input = {
+        name: 'character_visual.review_sources',
+        arguments: { changeKey: 'review', reviewSummary: '人物和世界视觉事实未变化。' },
+      };
+      expect(toolText(await writer.callTool(input))).toContain('CONTEXT_REQUIRED');
+      expect(
+        (await reader.callTool({ name: 'character_visual.get_context', arguments: {} })).isError,
+      ).not.toBe(true);
+      expect(toolText(await writer.callTool(input))).toContain('Pinned snapshot reached kernel.');
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          operation: 'creativeDocument.reviewCharacterVisualSources',
+          payload: expect.objectContaining({
+            expectedCurrentVersionId: CREATIVE_DOCUMENT_VERSION_ID,
+            expectedCharacterVersionId: CHARACTER_DOCUMENT_ID,
+            expectedStoryVersionId: STORY_DESIGN_VERSION_ID,
+          }),
+        }),
+      );
+      const otherBinding = gateway.issue(PROJECT_ID);
+      otherBinding.activateSkill?.('character-visual-development');
+      expect(toolText(await (await connect(otherBinding)).callTool(input))).toContain(
+        'CONTEXT_REQUIRED',
+      );
+      binding.beginTurn?.();
+      binding.activateSkill?.('character-visual-development');
+      expect(toolText(await writer.callTool(input))).toContain('CONTEXT_REQUIRED');
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it('returns semantic task errors to the planner for repair before accepting its output', async () => {
     const { taskPlanningParameters } = await import('@narrativeos/runtime-dsh');
     const gateway = await startGateway(kernelRequest());

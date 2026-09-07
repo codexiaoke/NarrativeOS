@@ -115,16 +115,19 @@ export const characterVisualReviewSourcesArgumentsSchema = z
   })
   .strict();
 
+export interface CharacterVisualReviewState {
+  context: SeriesCreativeDocumentContext | undefined;
+}
+
 export class ProjectMainAgentCharacterVisualToolService {
-  private reviewedContext: SeriesCreativeDocumentContext | undefined;
   public async readContext() {
     const context = await this.loadContext();
-    this.reviewedContext = context;
+    this.reviewState.context = context;
     return context;
   }
   public async reviewSources(input: z.infer<typeof characterVisualReviewSourcesArgumentsSchema>) {
     const projectId = this.requireProject();
-    const context = this.reviewedContext;
+    const context = this.reviewState.context;
     if (!context?.story || !context.characters || !context.characterVisual)
       throw new ProjectAgentToolError(
         'CONTEXT_REQUIRED',
@@ -160,6 +163,7 @@ export class ProjectMainAgentCharacterVisualToolService {
     private readonly projectId: string | null,
     private readonly modelSelection: RuntimeModelSelection,
     private readonly loadContext: () => Promise<SeriesCreativeDocumentContext>,
+    private readonly reviewState: CharacterVisualReviewState = { context: undefined },
   ) {}
 
   public async saveDesign(input: z.infer<typeof characterVisualSaveArgumentsSchema>) {
