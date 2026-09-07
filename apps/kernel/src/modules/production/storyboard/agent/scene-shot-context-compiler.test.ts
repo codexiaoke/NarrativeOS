@@ -1,7 +1,7 @@
+import { collectSceneShotSubjectEntityIds } from '../domain/shot-subjects';
 import { describe, expect, it } from 'vitest';
 
 import {
-  collectSceneShotSubjectEntityIds,
   extractRequestedContinuityDimensions,
   extractRequestedTotalDurationFrames,
   resolveSceneTargetDurationFrames,

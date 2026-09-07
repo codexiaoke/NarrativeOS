@@ -65,6 +65,68 @@ afterEach(async () => {
 });
 
 describe('Production Shot contracts', () => {
+  it('persists a formally staged prop as a subject and gaze target without treating it as a gazing participant', async () => {
+    const fixture = await createFixture();
+    const service = createService(fixture);
+    const propId = randomUUID();
+    const lookId = randomUUID();
+    const bindingId = randomUUID();
+    const staging = fixture.directingWorkspace.scenes[0]!.stagingPlan!;
+    staging.spatialAnchors[0]!.storyEntityId = propId;
+    const visuals = fixture.visualWorkspace.versions[0]!;
+    visuals.looks.push({
+      ...visuals.looks[0]!,
+      storyEntityId: propId,
+      visualLookVersionId: lookId,
+    });
+    visuals.lookBindings.push({
+      ...visuals.lookBindings[0]!,
+      storyEntityId: propId,
+      visualLookVersionId: lookId,
+      lookBindingVersionId: bindingId,
+    });
+    const draft = createDraft(fixture, fixture.ids.shotA);
+    draft.subjectBindings.push({
+      storyEntityId: propId,
+      visualLookVersionId: lookId,
+      lookBindingVersionId: bindingId,
+      role: 'secondary',
+    });
+    draft.lockSet.lockedReferenceIds.push(lookId, bindingId);
+    draft.camera.focusTarget = { targetKind: 'story_entity', targetId: propId };
+    draft.attentionTargets = [{ targetKind: 'story_entity', targetId: propId }];
+    draft.eyelines[0]!.targetStoryEntityId = propId;
+    draft.eyelines[0]!.targetSpatialAnchorId = null;
+    const save = (value: ShotPlanDraft) =>
+      service.createPlan({
+        draft: value,
+        idempotencyKey: randomUUID(),
+        projectId: fixture.projectId,
+        reason: '人物注视已正式布置并绑定外观的道具。',
+      });
+    const unstaged = structuredClone(draft);
+    unstaged.subjectBindings[1]!.storyEntityId = randomUUID();
+    await expect(save(unstaged)).rejects.toThrow('Shot subject is not a staged');
+    const mismatchedLook = structuredClone(draft);
+    mismatchedLook.subjectBindings[1]!.visualLookVersionId = fixture.ids.lookVersion;
+    await expect(save(mismatchedLook)).rejects.toThrow('released Visual Bible');
+    const propGaze = structuredClone(draft);
+    propGaze.eyelines[0]!.fromStoryEntityId = propId;
+    await expect(save(propGaze)).rejects.toThrow('Eyeline source is not a staged participant');
+    const created = await save(draft);
+    const reloaded = await service.getWorkspace({
+      projectId: fixture.projectId,
+      scriptSceneId: fixture.ids.scene,
+    });
+    expect(reloaded.planVersions).toHaveLength(1);
+    expect(reloaded.planVersions[0]!.shotPlanVersionId).toBe(created.shotPlanVersionId);
+    expect(reloaded.planVersions[0]!.subjectBindings).toEqual(draft.subjectBindings);
+    expect(reloaded.planVersions[0]!.eyelines).toEqual(draft.eyelines);
+    expect(reloaded.planVersions[0]!.camera.focusTarget).toEqual(draft.camera.focusTarget);
+    await fixture.library.close();
+    await fixture.projects.close();
+  });
+
   it('adopts complementary action and dialogue shots without copying the whole coverage unit into both', async () => {
     const fixture = await createFixture();
     const service = createService(fixture);

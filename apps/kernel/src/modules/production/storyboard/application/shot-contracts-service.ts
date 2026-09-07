@@ -54,6 +54,7 @@ import {
 } from '../infrastructure/sqlite-shot-contracts-repository';
 import type { DirectingPlansReader } from './ports';
 import { assertShotScreenplayCoverage } from '../domain/shot-screenplay-coverage';
+import { collectSceneShotSubjectEntityIds } from '../domain/shot-subjects';
 
 export interface SceneShotAgentContextSource {
   readonly currentShotWorkspace: ShotWorkspace;
@@ -889,15 +890,19 @@ export class ShotContractsService {
     assertSubset(draft.spatialAnchorIds, spatialIds, 'Unknown Staging spatial anchor.');
     const stagingEntityIds =
       upstream.scene.stagingPlan?.participants.map((item) => item.storyEntityId) ?? [];
+    const sceneSubjectIds =
+      upstream.scene.stagingPlan === null
+        ? []
+        : collectSceneShotSubjectEntityIds(upstream.scene.stagingPlan);
     assertSubset(
       draft.subjectBindings.map((item) => item.storyEntityId),
-      stagingEntityIds,
-      'Shot subject is not a participant in the current Staging Plan.',
+      sceneSubjectIds,
+      'Shot subject is not a staged participant or spatial-anchor entity in the current Staging Plan.',
     );
     for (const target of [draft.camera.focusTarget, ...draft.attentionTargets]) {
       const allowed =
         target.targetKind === 'story_entity'
-          ? stagingEntityIds
+          ? sceneSubjectIds
           : target.targetKind === 'spatial_anchor'
             ? spatialIds
             : upstream.scene.scene.propositionIds;
@@ -916,8 +921,8 @@ export class ShotContractsService {
       if (eyeline.targetStoryEntityId !== null) {
         assertSubset(
           [eyeline.targetStoryEntityId],
-          stagingEntityIds,
-          'Eyeline target is not a staged participant.',
+          sceneSubjectIds,
+          'Eyeline target is not a staged participant or spatial-anchor entity.',
         );
       }
       if (eyeline.targetSpatialAnchorId !== null) {

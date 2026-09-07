@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import type { SceneShotAgentContextSource } from '../application/shot-contracts-service';
 import { ProductionShotError } from '../domain/shot-contracts';
+import { collectSceneShotSubjectEntityIds } from '../domain/shot-subjects';
 import type {
   SceneShotReferenceContext,
   SceneShotSubjectReference,
@@ -558,20 +559,6 @@ function resolveSubjects(
       visualLookVersionId: look.visualLookVersionId,
     };
   });
-}
-
-export function collectSceneShotSubjectEntityIds(staging: {
-  readonly participants: readonly { readonly storyEntityId: string }[];
-  readonly spatialAnchors: readonly { readonly storyEntityId: string | null }[];
-}): readonly string[] {
-  return [
-    ...new Set([
-      ...staging.participants.map((participant) => participant.storyEntityId),
-      ...staging.spatialAnchors.flatMap((anchor) =>
-        anchor.storyEntityId === null ? [] : [anchor.storyEntityId],
-      ),
-    ]),
-  ];
 }
 
 function compareScriptElements(
