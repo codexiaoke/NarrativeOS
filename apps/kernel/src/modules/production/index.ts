@@ -217,6 +217,8 @@ export function createStoryboardPanelAgentService(options: {
 export type { StoryboardPanelAgentService } from './storyboard/agent/storyboard-panel-agent-service';
 
 export function createAutonomousSceneCreationService(options: {
+  readonly formalDirecting: DirectingPlansService;
+  readonly formalShots: ShotContractsService;
   readonly directing: SceneDirectingAgentService;
   readonly logger: Logger;
   readonly panels: StoryboardPanelAgentService;

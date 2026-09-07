@@ -127,7 +127,7 @@ export class ProjectDirectingToolService {
     locator: OrdinarySceneLocator,
     instruction: string,
     provider: StoryAgentProvider,
-    restartFromStageId: AutonomousSceneCreationStageId,
+    restartFromStageId: AutonomousSceneCreationStageId | null,
     signal: AbortSignal,
   ) {
     signal.throwIfAborted();

@@ -3005,52 +3005,55 @@ describe('NarrativeToolGateway', () => {
     expect(startRequest?.payload).toMatchObject({ instruction, scriptSceneId: SCRIPT_SCENE_ID });
   });
 
-  it('hands an explicitly authorized AI scene edit to one durable auto-adopt pipeline', async () => {
-    const request = directingRequest();
-    const gateway = await startGateway(request);
-    const client = await connect(
-      gateway.issue(PROJECT_ID, {
-        modelId: 'mimo-v2.5-pro',
-        provider: 'openai-compatible',
-        reasoningEffort: 'medium',
-      }),
-    );
-    const instruction =
-      '只修改第14镜的克制收尾，保持14镜和60秒不变，并自动完成分镜、连续性、预演和发布，不要让我手工确认。';
+  it.each(['shots', 'continue'] as const)(
+    'hands an authorized scene request to the durable pipeline (restart=%s)',
+    async (restartFrom) => {
+      const request = directingRequest();
+      const gateway = await startGateway(request);
+      const client = await connect(
+        gateway.issue(PROJECT_ID, {
+          modelId: 'mimo-v2.5-pro',
+          provider: 'openai-compatible',
+          reasoningEffort: 'medium',
+        }),
+      );
+      const instruction =
+        '只修改第14镜的克制收尾，保持14镜和60秒不变，并自动完成分镜、连续性、预演和发布，不要让我手工确认。';
 
-    const result = await client.callTool({
-      arguments: { episodeNumber: 1, instruction, restartFrom: 'shots', sceneNumber: 1 },
-      name: 'storyboard.autonomously_remake_scene',
-    });
+      const result = await client.callTool({
+        arguments: { episodeNumber: 1, instruction, restartFrom, sceneNumber: 1 },
+        name: 'storyboard.autonomously_remake_scene',
+      });
 
-    expect(result.isError).not.toBe(true);
-    expect(result.structuredContent).toMatchObject({
-      currentStage: null,
-      message: expect.stringContaining('文字时间轴已按需更新'),
-      progress: { completed: 3, total: 3 },
-      scene: { episodeNumber: 1, heading: '内·旧灯塔一层·夜', sceneNumber: 1 },
-      status: 'completed',
-    });
-    expect(JSON.stringify(result.structuredContent)).not.toMatch(
-      /candidateId|projectId|runId|scriptSceneId|VersionId/u,
-    );
-    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
-      PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION,
-      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
-      NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
-      PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION,
-      PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_OPERATION,
-    ]);
-    const startRequest = request.mock.calls
-      .map(([input]) => input)
-      .find((input) => input.operation === PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION);
-    expect(startRequest?.payload).toMatchObject({
-      instruction,
-      provider: { modelId: 'mimo-v2.5-pro' },
-      restartFromStageId: 'shots',
-      scriptSceneId: SCRIPT_SCENE_ID,
-    });
-  });
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        currentStage: null,
+        message: expect.stringContaining('文字时间轴已按需更新'),
+        progress: { completed: 3, total: 3 },
+        scene: { episodeNumber: 1, heading: '内·旧灯塔一层·夜', sceneNumber: 1 },
+        status: 'completed',
+      });
+      expect(JSON.stringify(result.structuredContent)).not.toMatch(
+        /candidateId|projectId|runId|scriptSceneId|VersionId/u,
+      );
+      expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+        PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION,
+        NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
+        NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
+        PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION,
+        PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_OPERATION,
+      ]);
+      const startRequest = request.mock.calls
+        .map(([input]) => input)
+        .find((input) => input.operation === PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION);
+      expect(startRequest?.payload).toMatchObject({
+        instruction,
+        provider: { modelId: 'mimo-v2.5-pro' },
+        restartFromStageId: restartFrom === 'continue' ? null : restartFrom,
+        scriptSceneId: SCRIPT_SCENE_ID,
+      });
+    },
+  );
 
   it('starts key-frame board design from an ordinary creator request', async () => {
     const request = directingRequest();

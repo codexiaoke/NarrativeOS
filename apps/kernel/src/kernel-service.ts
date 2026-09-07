@@ -781,6 +781,8 @@ export async function createKernelService(options: {
     shots: shotContracts,
   });
   const autonomousSceneCreation = createAutonomousSceneCreationService({
+    formalDirecting: directingPlans,
+    formalShots: shotContracts,
     directing: sceneDirectingAgents,
     logger: options.logger,
     panels: storyboardPanelAgents,

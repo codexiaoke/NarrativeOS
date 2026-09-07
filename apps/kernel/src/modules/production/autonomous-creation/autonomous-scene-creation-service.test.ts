@@ -13,6 +13,7 @@ import type { StoryboardPanelAgentService } from '../storyboard/agent/storyboard
 import type { StoryboardReleaseService } from '../storyboard/application/storyboard-release-service';
 import { ProductionStoryboardError } from '../storyboard/domain/storyboard-panels';
 import { AutonomousSceneCreationService } from './autonomous-scene-creation-service';
+import type { SceneCreationFormalReaders } from './scene-creation-checkpoint';
 
 const cleanupPaths: string[] = [];
 const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
@@ -527,6 +528,18 @@ function createService(
   releases = new FakeReleaseWorkflow(() => agents.panels.adoptCount > 0),
 ) {
   return new AutonomousSceneCreationService({
+    // These tests exercise durable stage execution; freshness selection is covered separately.
+    formalDirecting: {
+      getWorkspace: async (scene: { scriptSceneId: string }) => ({
+        scenes: [{ scene, freshness: { freshness: 'fresh' } }],
+      }),
+    } as unknown as SceneCreationFormalReaders['formalDirecting'],
+    formalShots: {
+      getWorkspace: async () => ({
+        state: 'ready',
+        currentSequence: { validationReport: { readiness: 'ready' } },
+      }),
+    } as unknown as SceneCreationFormalReaders['formalShots'],
     directing: agents.directing as unknown as Pick<
       SceneDirectingAgentService,
       'adopt' | 'cancel' | 'getWorkspace' | 'reject' | 'start'

@@ -8,7 +8,7 @@ description: 从当前正式剧本接续导演、场面调度、镜头、文字�
 技能只提供创作方法，工具定义与授权由宿主独立加载。需要能力时用 tool.load 加载 production，从真实工具定义调用；不猜名称、不拼装业务对象，不需要激活技能才能使用工具。
 
 1. 读取用户所指集、场的正式正文与当前制作结果，保持故事因果、人物认知、表演、对白和道具变化。缺少正式剧本时回到已授权的 screenplay 工作；不得另造一份制作剧本。
-2. “分析是否合理”只交付判断；“直接做好、自动采用”授权持续执行。自动制作使用 storyboard.autonomously_remake_scene 一次启动耐久流程；首次设计或导演调整从 directing 开始，镜头调整从 shots 开始，纯文字分镜调整从 storyboard_panels 开始。此工具由宿主等待任务终态再返回；不要再拆成 start/review 循环，不重复启动，不用模型轮询进度。
+2. “分析是否合理”只交付判断；“直接做好、自动采用”授权持续执行。自动制作使用 storyboard.autonomously_remake_scene 一次启动耐久流程；首次完成、失败或取消后继续使用 restartFrom=continue，由程序核对来源版本，保留有效成果并接续缺失或过期阶段。用户明确要求调整导演时使用 directing，镜头调整使用 shots，纯文字分镜调整使用 storyboard_panels。宿主等待任务终态；运行中的同一任务用 storyboard.get_scene_task 的 waitForCompletion=true 继续等待，不重新启动，不用模型轮询进度。
 3. 用户要求先看候选时分别设计导演、镜头或文字分镜，通过对应读取工具查看；用户同意后采用。已授权自动完成时不另索取逐层确认。
 4. 从场内目标和转折组织镜头，说明看什么、为何切镜、动作起止与声音怎样延续。机位、人物走位与道具位置共用场面空间，不能让每个镜头重造地点和身份。
    制作设计使用 production_design.get_context 读取已保存地点、道具、单场状态和版本。缺少时先用 save_location 设计固定建筑、材质、布局、出入口和视线，用 save_prop 建立需保持身份的道具，再用 save_scene_state 记录本场灯光、天气、布景变化、人物装造和道具起止状态及原文依据。复用同一地点/道具，临时状态不覆盖固定外观；未确定细节写 unresolvedFacts。每次保存使用刚读取/保存的版本号，新修改使用新 changeKey，同一修改重试保持原 changeKey 和版本。恢复设计使用 restore_version，旧版本保留。

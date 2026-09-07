@@ -22,6 +22,10 @@ import {
   SqliteAutonomousSceneCreationRepository,
   type AutonomousSceneCreationExecution,
 } from './sqlite-autonomous-scene-creation-repository';
+import {
+  resolveSceneCreationRestartStage,
+  type SceneCreationFormalReaders,
+} from './scene-creation-checkpoint';
 
 const ACTIVE_CHILD_STATUSES = new Set(['prepared', 'running', 'reviewable']);
 const TERMINAL_RUN_STATUSES = new Set(['blocked', 'cancelled', 'completed', 'failed']);
@@ -41,6 +45,8 @@ export class AutonomousSceneCreationService {
 
   public constructor(
     private readonly options: {
+      readonly formalDirecting: SceneCreationFormalReaders['formalDirecting'];
+      readonly formalShots: SceneCreationFormalReaders['formalShots'];
       readonly directing: Pick<
         SceneDirectingAgentService,
         'adopt' | 'cancel' | 'getWorkspace' | 'reject' | 'start'
@@ -70,6 +76,11 @@ export class AutonomousSceneCreationService {
   public async start(
     input: ProductionStartAutonomousSceneCreationRequest['payload'],
   ): Promise<AutonomousSceneCreationRun> {
+    const restartFromStageId = await resolveSceneCreationRestartStage(
+      this.options,
+      input,
+      input.restartFromStageId ?? null,
+    );
     const intentHash = createHash('sha256')
       .update(
         JSON.stringify({
@@ -88,7 +99,7 @@ export class AutonomousSceneCreationService {
         instruction: input.instruction,
         intentHash,
         provider: input.provider,
-        restartFromStageId: input.restartFromStageId ?? null,
+        restartFromStageId,
         runId: randomUUID(),
         scriptSceneId: input.scriptSceneId,
       }),
