@@ -4,6 +4,7 @@ import type {
   AutonomousSceneCreationRun,
   AutonomousStoryCreationRun,
   CreativeBriefAgentWorkspace,
+  DirectingWorkspace,
   NarrativeOverview,
   ProjectSummary,
   ScreenplayAgentWorkspace,
@@ -182,6 +183,80 @@ describe('project-space-model', () => {
       }),
     ).resolves.toEqual({ autonomousRun: storyRun, kind: 'workflow', projectRun: null, workflow });
     expect(getAutonomousCreation).not.toHaveBeenCalled();
+  });
+
+  it.each(['board', 'shots', 'continuity'] as const)(
+    'reads canonical production scenes for storyboard/%s without requiring legacy Narrative',
+    async (tabId) => {
+      const runtime = rejectingBridge();
+      const getStructuredScript = vi.fn(async (): Promise<never> => {
+        throw new Error('NOT_FOUND: Narrative was not initialized.');
+      });
+      const getDirectingWorkspace = vi.fn(
+        async () =>
+          ({
+            scenes: [
+              {
+                scene: {
+                  scriptSceneId: STORYBOARD_SCRIPT_SCENE_ID,
+                  heading: '修伞铺',
+                  episodeNumber: 1,
+                  sceneNumber: 1,
+                },
+              },
+            ],
+          }) as unknown as DirectingWorkspace,
+      );
+      const query =
+        tabId === 'board'
+          ? 'getStoryboardWorkspace'
+          : tabId === 'shots'
+            ? 'getShotWorkspace'
+            : 'getStoryboardReleaseWorkspace';
+      await expect(
+        loadProjectSpaceView({
+          bridge: {
+            ...runtime.bridge,
+            narrative: { ...runtime.bridge.narrative, getStructuredScript },
+            production: { ...runtime.bridge.production, getDirectingWorkspace },
+          },
+          moduleId: 'storyboard',
+          project,
+          tabId,
+        }),
+      ).rejects.toThrow(query);
+      expect(getDirectingWorkspace).toHaveBeenCalledWith({
+        projectId: project.projectId,
+        scriptSceneId: null,
+      });
+      expect(getStructuredScript).not.toHaveBeenCalled();
+      expect(runtime.queries[query]).toHaveBeenCalledWith(
+        expect.objectContaining({ scriptSceneId: STORYBOARD_SCRIPT_SCENE_ID }),
+      );
+    },
+  );
+
+  it('propagates canonical production read failures instead of falling back to stale legacy data', async () => {
+    const runtime = rejectingBridge();
+    const getStructuredScript = vi.fn(async () => storyboardScripts);
+    await expect(
+      loadProjectSpaceView({
+        bridge: {
+          ...runtime.bridge,
+          narrative: { ...runtime.bridge.narrative, getStructuredScript },
+          production: {
+            ...runtime.bridge.production,
+            getDirectingWorkspace: async () => {
+              throw new Error('DEPENDENCY_ERROR: formal source stale');
+            },
+          },
+        },
+        moduleId: 'storyboard',
+        project,
+        tabId: 'board',
+      }),
+    ).rejects.toThrow('formal source stale');
+    expect(getStructuredScript).not.toHaveBeenCalled();
   });
 
   it('binds generation readiness to the first formal script scene', async () => {

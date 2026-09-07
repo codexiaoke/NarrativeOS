@@ -52,6 +52,8 @@ import type {
   NarrativeRejectStoryStageAgentCandidateRequest,
   PlotPlanSnapshot,
   ProductionGetVisualBibleRequest,
+  ProductionGetDirectingWorkspaceRequest,
+  DirectingWorkspace,
   ProductionGetShotWorkspaceRequest,
   ProductionGetStoryboardReleaseWorkspaceRequest,
   ProductionGetStoryboardWorkspaceRequest,
@@ -383,6 +385,9 @@ export interface ProjectSpaceBridge {
     ): Promise<StoryStageAgentWorkspace>;
   };
   readonly production: {
+    getDirectingWorkspace?(
+      input: ProductionGetDirectingWorkspaceRequest['payload'],
+    ): Promise<DirectingWorkspace>;
     cancelAutonomousSceneCreation(
       input: ProductionCancelAutonomousSceneCreationRequest['payload'],
     ): Promise<AutonomousSceneCreationRun>;
@@ -717,8 +722,7 @@ export async function loadProjectSpaceView(input: {
   }
 
   if (moduleId === 'storyboard') {
-    const scripts = await getScripts(bridge, project.projectId);
-    const scenes = storyboardSceneOptions(scripts);
+    const scenes = await getProductionSceneOptions(bridge, project.projectId);
     const selectedSceneId =
       scenes.find((scene) => scene.scriptSceneId === storyboardSceneId)?.scriptSceneId ??
       scenes[0]?.scriptSceneId ??
@@ -765,8 +769,7 @@ export async function loadProjectSpaceView(input: {
   }
 
   if (moduleId === 'generation') {
-    const scripts = await getOptionalScripts(bridge, project.projectId);
-    const scenes = storyboardSceneOptions(scripts);
+    const scenes = await getProductionSceneOptions(bridge, project.projectId, true);
     const selectedSceneId =
       scenes.find((scene) => scene.scriptSceneId === storyboardSceneId)?.scriptSceneId ??
       scenes[0]?.scriptSceneId ??
@@ -1000,6 +1003,30 @@ async function getScenePanelImageGeneration(
     if (error instanceof Error && error.message.startsWith('NOT_FOUND:')) return null;
     throw error;
   }
+}
+
+async function getProductionSceneOptions(
+  bridge: ProjectSpaceBridge,
+  projectId: string,
+  allowEmptyLegacy = false,
+): Promise<readonly ProjectSpaceStoryboardSceneOption[]> {
+  if (bridge.production.getDirectingWorkspace) {
+    const workspace = await bridge.production.getDirectingWorkspace({
+      projectId,
+      scriptSceneId: null,
+    });
+    return workspace.scenes.map(({ scene }, index) => ({
+      heading: scene.heading,
+      label: `${scene.episodeNumber === undefined ? '' : `第 ${String(scene.episodeNumber)} 集 · `}第 ${String(scene.sceneNumber ?? index + 1)} 场`,
+      scriptSceneId: scene.scriptSceneId,
+    }));
+  }
+  // Compatibility for older desktop bridges. The current bridge always uses the
+  // production source boundary, which resolves canonical screenplay scene IDs.
+  const scripts = allowEmptyLegacy
+    ? await getOptionalScripts(bridge, projectId)
+    : await getScripts(bridge, projectId);
+  return storyboardSceneOptions(scripts);
 }
 
 function storyboardSceneOptions(
