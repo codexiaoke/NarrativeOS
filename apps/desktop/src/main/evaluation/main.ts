@@ -58,6 +58,7 @@ const configSchema = z.object({
   textWorkflowResumeRoot: z.string().refine(path.isAbsolute).optional(),
   budget: evaluationBudgetSchema.prefault({}),
   factReasoningEffort: aiReasoningEffortSchema.optional(),
+  factualControls: z.array(z.string().min(1)).min(1).optional(),
   fixture: z.enum(['clock', 'realistic', 'tide']).default('clock'),
   cases: z.array(
     z.enum([
@@ -153,6 +154,7 @@ async function run() {
             ),
           },
           factReasoningEffort: config.factReasoningEffort,
+          factualControls: config.factualControls,
           providerUnavailable: providerAvailability.failure,
           budget: budget.snapshot(),
           ...(budget.stopped ? { interruptedCase: currentCase } : {}),
@@ -303,6 +305,7 @@ async function run() {
             reviewRuntime,
             settings,
             parseScreenplayEvaluationContext(source.reports[0].after),
+            config.factualControls,
           );
           reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...result });
           await save();

@@ -111,6 +111,9 @@ await writeFile(
     label: process.env.NARRATIVEOS_EVAL_LABEL ?? 'working-tree',
     budget,
     factReasoningEffort,
+    factualControls: process.env.NARRATIVEOS_EVAL_FACT_CONTROLS?.split(',').map((name) =>
+      name.trim(),
+    ),
     fixture: process.env.NARRATIVEOS_EVAL_FIXTURE ?? 'clock',
     repetitions: Number(process.env.NARRATIVEOS_EVAL_REPETITIONS ?? '1'),
     reviewReport: process.env.NARRATIVEOS_EVAL_REVIEW_REPORT,

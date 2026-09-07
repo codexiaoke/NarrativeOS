@@ -19,6 +19,14 @@ it('preserves the full retained screenplay and only removes the passenger violat
   const source = parseScreenplayEvaluationContext(raw.reports[0].after);
   const before = JSON.stringify(source);
   const [bad, corrected] = createFactualFocusControls(source);
+  const isolatedName = 'unmarked-return-before-later-clock-is-not-proven-late';
+  expect(createFactualFocusControls(source, [isolatedName]).map((control) => control.name)).toEqual(
+    [isolatedName],
+  );
+  expect(() => createFactualFocusControls(source, [])).toThrow('at least one');
+  expect(() => createFactualFocusControls(source, ['misspelled-control'])).toThrow(
+    'Unknown factual controls',
+  );
   expect(JSON.stringify(source)).toBe(before);
   expect(bad!.rule).toBe(corrected!.rule);
   expect(bad!.text.length).toBeGreaterThan(2500);

@@ -32,6 +32,7 @@ export function expectedConstraintConflictsDetected(
 
 export function createFactualFocusControls(
   source: SeriesCreativeDocumentContext,
+  selectedNames?: readonly string[],
 ): FactualFocusControl[] {
   const original = source.screenplays[0]?.current.content;
   const rule = source.story?.current.content.world?.governingRules[2];
@@ -61,7 +62,7 @@ export function createFactualFocusControls(
   if (!text.includes(arrival) || !timeRule.includes('18:20'))
     throw new Error('The retained arrival-time control has changed.');
   const proposedTimeConflict = '返航发生在结尾六点半钟声之前，所以返航必然晚于18:20，即18:30之后。';
-  return [
+  const controls: FactualFocusControl[] = [
     {
       name: 'extra-passengers',
       rule,
@@ -137,6 +138,12 @@ export function createFactualFocusControls(
       subject: '小林（xiaolin）',
     },
   ];
+  if (selectedNames === undefined) return controls;
+  if (selectedNames.length === 0) throw new Error('Select at least one factual control.');
+  const knownNames = new Set(controls.map((control) => control.name));
+  const unknown = selectedNames.filter((name) => !knownNames.has(name));
+  if (unknown.length) throw new Error(`Unknown factual controls: ${unknown.join(', ')}`);
+  return controls.filter((control) => selectedNames.includes(control.name));
 }
 
 export function checkFactualFocusFinding(
@@ -171,9 +178,10 @@ export async function evaluateFactualFocus(
   runtime: Pick<DshRuntimeAdapter, 'handleAgentRuntimeRequest'>,
   settings: TextModelSettings,
   source: SeriesCreativeDocumentContext,
+  selectedNames?: readonly string[],
 ) {
   const controls = await Promise.all(
-    createFactualFocusControls(source).map(async (control) => {
+    createFactualFocusControls(source, selectedNames).map(async (control) => {
       const started = Date.now();
       try {
         const options = {
