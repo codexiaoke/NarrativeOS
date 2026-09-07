@@ -70,15 +70,18 @@ function fieldResponse(
         const shot = material.find(
           (item: { shotIndex: number }) => item.shotIndex === evidence.shotIndex,
         );
-        const fields = Object.values(shot?.evidenceFields ?? {}) as string[];
-        const index = fields.findIndex((path) => {
-          let value: unknown = shot;
-          for (const key of path.split('.')) value = (value as Record<string, unknown>)[key];
-          return typeof value === 'string' && value.includes(evidence.quote);
-        });
+        const findPath = (value: unknown, path = ''): string | undefined => {
+          if (typeof value === 'string' && value.includes(evidence.quote)) return path;
+          if (value === null || typeof value !== 'object') return undefined;
+          for (const [key, child] of Object.entries(value)) {
+            const found = findPath(child, path ? `${path}.${key}` : key);
+            if (found !== undefined) return found;
+          }
+          return undefined;
+        };
         return {
           shotIndex: evidence.shotIndex,
-          fieldPath: index >= 0 ? fields[index] : 'unavailable.field',
+          fieldPath: findPath(shot) ?? 'unavailable.field',
         };
       }),
     })),
@@ -91,11 +94,14 @@ describe('Scene Shot semantic review', () => {
     Object.assign(referenced.shots[0]!, {
       camera: { scaleConceptId: 'nos.cinema.camera.shot_scale.close_up' },
       eyelines: [{ targetStoryEntityId: 'haisheng', targetSpatialAnchorId: null }],
+      sound: { dialogueLineIds: [] },
     });
     const selected = [
       'plan.camera.scaleConceptId',
       'plan.eyelines.0.targetStoryEntityId',
       'plan.eyelines.0.targetSpatialAnchorId',
+      'plan.sound.dialogueLineIds',
+      'dialogueTimingEvidence.spokenCharacterCount',
     ];
     const result = await reviewSceneShotQuality({
       proposal: referenced,
@@ -104,7 +110,7 @@ describe('Scene Shot semantic review', () => {
       execute: async (_system, user, parameters) => {
         const shot = JSON.parse(user).proposedSequence[0];
         for (const path of selected) {
-          expect(shot.evidenceFields).toContain(path);
+          expect(shot.evidenceFields).toBeUndefined();
           expect(JSON.stringify(parameters)).toContain(path);
         }
         return response({
@@ -121,6 +127,8 @@ describe('Scene Shot semantic review', () => {
         'nos.cinema.camera.shot_scale.close_up',
         'haisheng',
         'null',
+        '[]',
+        '0',
       ]);
   });
 
@@ -228,7 +236,7 @@ describe('Scene Shot semantic review', () => {
       execute: async (_system, user, parameters) => {
         const shot = JSON.parse(user).proposedSequence[0];
         expect(JSON.stringify(parameters)).not.toContain('quote');
-        expect(shot.evidenceFields).toContain('targetDurationFrames');
+        expect(shot.targetDurationFrames).toBe(240);
         return response({
           checks: report().checks.map((check) => ({
             ...check,
@@ -374,6 +382,7 @@ describe('Scene Shot semantic review', () => {
         });
         expect(userPrompt.length).toBeLessThanOrEqual(55000);
         const batch = JSON.parse(userPrompt);
+        expect(batch.reviewShotIndices.length).toBeLessThanOrEqual(2);
         batches.push(batch);
         const start = batch.reviewShotIndices[0];
         const quoted = batch.proposedSequence.find(
