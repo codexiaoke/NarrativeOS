@@ -257,11 +257,6 @@ export function compileSceneDirectingModelOutput(
       'VALIDATION_ERROR',
       'This task only permits movement description revisions; a full director proposal is outside its scope.',
     );
-  if (references.directingScope === 'full' && output.proposalKind === 'staging_revision')
-    throw new ProductionDirectingError(
-      'VALIDATION_ERROR',
-      'This task requires a full directing proposal.',
-    );
   if (output.proposalKind === 'staging_revision') {
     const current = references.currentPlans;
     if (current === undefined)
@@ -441,11 +436,7 @@ export function createSceneDirectingOutputParameters(
     references,
   );
   const full = options.profileRequired === true ? requireProfileObject(bounded) : bounded;
-  if (
-    references.directingScope === 'full' ||
-    references.currentPlans === undefined ||
-    options.profileRequired === true
-  )
+  if (references.currentPlans === undefined || options.profileRequired === true)
     return full as Readonly<Record<string, unknown>>;
   const fullObject = full as Record<string, unknown>;
   const revision = z.toJSONSchema(sceneDirectingStagingRevisionOutputSchema);

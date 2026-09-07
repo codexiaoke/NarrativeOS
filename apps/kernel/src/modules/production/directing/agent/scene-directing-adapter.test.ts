@@ -48,131 +48,149 @@ describe('Scene directing structured adapter', () => {
     },
   );
 
-  it('offers indexed movement revisions only when the full existing directing chain is fresh', () => {
-    const fixture = sourceFixture();
-    const initial = compileSceneDirectingContext({
-      instruction: '建立导演方案。',
-      source: fixture.source,
-    });
-    const proposal = compileSceneDirectingModelOutput(
-      sceneDirectingModelOutputSchema.parse(modelOutput()),
-      initial.references,
-    );
-    const currentSource = {
-      ...fixture.source,
-      currentProfile: { ...proposal.profile, upstream: fixture.source.upstream },
-      scene: {
-        ...fixture.source.scene,
-        dramaticAnalysis: proposal.analysis,
-        stagingPlan: proposal.staging,
-        coveragePlan: proposal.coverage,
-        freshness: { freshness: 'fresh' },
-      },
-    } as unknown as SceneDirectingAgentContextSource;
-    const compiled = compileSceneDirectingContext({
-      instruction: '只改第一条调度描述。',
-      source: currentSource,
-    });
-    expect(compiled.references.currentPlans).toEqual({
-      analysis: proposal.analysis,
-      staging: proposal.staging,
-      coverage: proposal.coverage,
-    });
-    const context = JSON.parse(compiled.contextJson);
-    expect(context.currentDirection.staging).toMatchObject({ revisionAvailable: true });
-    expect(context.currentDirection.staging.movements[0]).toMatchObject({
-      index: 0,
-      description: proposal.staging.movements[0]!.description,
-      fromAnchor: expect.any(String),
-      toAnchor: expect.any(String),
-    });
-    expect(compiled.contextJson).not.toContain(proposal.staging.spatialAnchors[0]!.spatialAnchorId);
-    expect(JSON.stringify(createSceneDirectingOutputParameters(compiled.references))).toContain(
-      'staging_revision',
-    );
-    const parameters = createSceneDirectingOutputParameters(compiled.references);
-    expect(parameters).toMatchObject({
-      properties: {
-        proposalKind: { enum: ['full', 'staging_revision'] },
-        movementChanges: { type: 'array', items: { type: 'object' } },
-        openQuestions: { type: 'array' },
-      },
-    });
-    const validate = new Ajv({ strict: false }).compile(parameters);
-    const patch = {
-      proposalKind: 'staging_revision',
-      approach: '用走位衔接窗边与门口。',
-      summary: '海生在窗边看表。',
-      openQuestions: [],
-      movementChanges: [{ movementIndex: 0, description: '海生在窗边看表。' }],
-    };
-    expect(validate(patch)).toBe(true);
-    expect(validate({ ...patch, movementChanges: JSON.stringify(patch.movementChanges) })).toBe(
-      false,
-    );
-    expect(validate({ ...patch, analysis: {} })).toBe(false);
-    expect(validate({ ...patch, proposalKind: 'full' })).toBe(false);
-    expect(validate({ ...modelOutput(), proposalKind: 'full' })).toBe(true);
-    const scoped = { ...compiled.references, directingScope: 'staging_descriptions' as const };
-    const narrowValidate = new Ajv2020({ strict: false }).compile(
-      createSceneDirectingOutputParameters(scoped),
-    );
-    expect(narrowValidate(patch)).toBe(true);
-    expect(narrowValidate({ ...modelOutput(), proposalKind: 'full' })).toBe(false);
-    expect(() =>
-      compileSceneDirectingModelOutput(
+  it.each(['auto', 'full'] as const)(
+    'offers minimal movement repairs within scope %s when existing plans are fresh',
+    (scope) => {
+      const fixture = sourceFixture();
+      const initial = compileSceneDirectingContext({
+        instruction: '建立导演方案。',
+        source: fixture.source,
+      });
+      const proposal = compileSceneDirectingModelOutput(
         sceneDirectingModelOutputSchema.parse(modelOutput()),
-        scoped,
-      ),
-    ).toThrow('outside its scope');
-    const revised = compileSceneDirectingModelOutput(
-      { ...patch, proposalKind: 'staging_revision' },
-      scoped,
-    );
-    expect(revised.analysis).toEqual(proposal.analysis);
-    expect(revised.coverage).toEqual(proposal.coverage);
-    expect(revised.staging.spatialAnchors).toEqual(proposal.staging.spatialAnchors);
-    expect(revised.staging.participants).toEqual(proposal.staging.participants);
-    expect(revised.staging.movements).toEqual(
-      proposal.staging.movements.map((movement, index) =>
-        index === 0
-          ? { ...movement, description: patch.movementChanges[0]!.description }
-          : movement,
-      ),
-    );
-    expect(() => createSceneDirectingOutputParameters(scoped, { profileRequired: true })).toThrow(
-      'cannot escalate',
-    );
-    expect(() =>
-      createSceneDirectingOutputParameters({
-        ...initial.references,
-        directingScope: 'staging_descriptions',
-      }),
-    ).toThrow('cannot escalate');
-
-    for (const source of [
-      {
-        ...currentSource,
+        initial.references,
+      );
+      const currentSource = {
+        ...fixture.source,
+        currentProfile: { ...proposal.profile, upstream: fixture.source.upstream },
         scene: {
-          ...currentSource.scene,
-          freshness: { ...currentSource.scene.freshness, freshness: 'stale' as const },
+          ...fixture.source.scene,
+          dramaticAnalysis: proposal.analysis,
+          stagingPlan: proposal.staging,
+          coveragePlan: proposal.coverage,
+          freshness: { freshness: 'fresh' },
         },
-      },
-      {
-        ...currentSource,
-        currentProfile: {
-          ...currentSource.currentProfile!,
-          upstream: { ...currentSource.upstream, visualBibleReleaseId: randomUUID() },
-        },
-      },
-    ]) {
-      const stale = compileSceneDirectingContext({ instruction: '复核后继续。', source });
-      expect(stale.references.currentPlans).toBeUndefined();
-      expect(JSON.stringify(createSceneDirectingOutputParameters(stale.references))).not.toContain(
+      } as unknown as SceneDirectingAgentContextSource;
+      const compiled = compileSceneDirectingContext({
+        instruction: '只改第一条调度描述。',
+        source: currentSource,
+        directingScope: scope,
+      });
+      expect(compiled.references.currentPlans).toEqual({
+        analysis: proposal.analysis,
+        staging: proposal.staging,
+        coverage: proposal.coverage,
+      });
+      const context = JSON.parse(compiled.contextJson);
+      expect(context.currentDirection.staging).toMatchObject({ revisionAvailable: true });
+      expect(context.currentDirection.staging.movements[0]).toMatchObject({
+        index: 0,
+        description: proposal.staging.movements[0]!.description,
+        fromAnchor: expect.any(String),
+        toAnchor: expect.any(String),
+      });
+      expect(compiled.contextJson).not.toContain(
+        proposal.staging.spatialAnchors[0]!.spatialAnchorId,
+      );
+      expect(JSON.stringify(createSceneDirectingOutputParameters(compiled.references))).toContain(
         'staging_revision',
       );
-    }
-  });
+      const parameters = createSceneDirectingOutputParameters(compiled.references);
+      expect(parameters).toMatchObject({
+        properties: {
+          proposalKind: { enum: ['full', 'staging_revision'] },
+          movementChanges: { type: 'array', items: { type: 'object' } },
+          openQuestions: { type: 'array' },
+        },
+      });
+      const validate = new Ajv({ strict: false }).compile(parameters);
+      const patch = {
+        proposalKind: 'staging_revision',
+        approach: '用走位衔接窗边与门口。',
+        summary: '海生在窗边看表。',
+        openQuestions: [],
+        movementChanges: [{ movementIndex: 0, description: '海生在窗边看表。' }],
+      };
+      expect(validate(patch)).toBe(true);
+      expect(validate({ ...patch, movementChanges: JSON.stringify(patch.movementChanges) })).toBe(
+        false,
+      );
+      expect(validate({ ...patch, analysis: {} })).toBe(false);
+      expect(validate({ ...patch, proposalKind: 'full' })).toBe(false);
+      expect(validate({ ...modelOutput(), proposalKind: 'full' })).toBe(true);
+      const minimal = compileSceneDirectingModelOutput(
+        { ...patch, proposalKind: 'staging_revision' },
+        compiled.references,
+      );
+      expect(minimal.staging.spatialAnchors).toEqual(proposal.staging.spatialAnchors);
+      expect(minimal.staging.participants).toEqual(proposal.staging.participants);
+      expect(minimal.coverage).toEqual(proposal.coverage);
+      expect(minimal.analysis).toEqual(proposal.analysis);
+      expect(minimal.staging.movements[0]).toEqual({
+        ...proposal.staging.movements[0],
+        description: patch.movementChanges[0]!.description,
+      });
+      const scoped = { ...compiled.references, directingScope: 'staging_descriptions' as const };
+      const narrowValidate = new Ajv2020({ strict: false }).compile(
+        createSceneDirectingOutputParameters(scoped),
+      );
+      expect(narrowValidate(patch)).toBe(true);
+      expect(narrowValidate({ ...modelOutput(), proposalKind: 'full' })).toBe(false);
+      expect(() =>
+        compileSceneDirectingModelOutput(
+          sceneDirectingModelOutputSchema.parse(modelOutput()),
+          scoped,
+        ),
+      ).toThrow('outside its scope');
+      const revised = compileSceneDirectingModelOutput(
+        { ...patch, proposalKind: 'staging_revision' },
+        scoped,
+      );
+      expect(revised.analysis).toEqual(proposal.analysis);
+      expect(revised.coverage).toEqual(proposal.coverage);
+      expect(revised.staging.spatialAnchors).toEqual(proposal.staging.spatialAnchors);
+      expect(revised.staging.participants).toEqual(proposal.staging.participants);
+      expect(revised.staging.movements).toEqual(
+        proposal.staging.movements.map((movement, index) =>
+          index === 0
+            ? { ...movement, description: patch.movementChanges[0]!.description }
+            : movement,
+        ),
+      );
+      expect(() => createSceneDirectingOutputParameters(scoped, { profileRequired: true })).toThrow(
+        'cannot escalate',
+      );
+      expect(() =>
+        createSceneDirectingOutputParameters({
+          ...initial.references,
+          directingScope: 'staging_descriptions',
+        }),
+      ).toThrow('cannot escalate');
+
+      for (const source of [
+        {
+          ...currentSource,
+          scene: {
+            ...currentSource.scene,
+            freshness: { ...currentSource.scene.freshness, freshness: 'stale' as const },
+          },
+        },
+        {
+          ...currentSource,
+          currentProfile: {
+            ...currentSource.currentProfile!,
+            upstream: { ...currentSource.upstream, visualBibleReleaseId: randomUUID() },
+          },
+        },
+      ]) {
+        const stale = compileSceneDirectingContext({ instruction: '复核后继续。', source });
+        expect(stale.references.currentPlans).toBeUndefined();
+        expect(
+          JSON.stringify(createSceneDirectingOutputParameters(stale.references)),
+        ).not.toContain('staging_revision');
+      }
+    },
+  );
 
   it('compiles a bounded ID-free context from a natural creator request', () => {
     const fixture = sourceFixture();

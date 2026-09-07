@@ -208,7 +208,7 @@ const directingStartSceneArgumentsSchema = directingSceneArgumentsSchema.extend(
 const directingScopeArgument = z
   .enum(['auto', 'full', 'staging_descriptions'])
   .describe(
-    '导演修改范围：仅纠正现有走位文字且保留锚点、人物、动作引用与覆盖设计时必须选 staging_descriptions；新建或明确重做导演结构选 full；无需导演修改或继续旧任务选 auto。局部模式不允许升级成整套重建。',
+    '导演修改范围：仅纠正现有走位文字且保留锚点、人物、动作引用与覆盖设计时必须选 staging_descriptions；新建或明确允许重做导演结构选 full；无需导演修改或继续旧任务选 auto。full 是范围上限，不强迫子 Agent 重建；用户只要求局部返修时仍必须保留其他正式设计与引用。局部模式不允许升级成整套重建。',
   );
 const storyboardAutonomousRemakeSceneArgumentsSchema = directingStartSceneArgumentsSchema.extend({
   directingScope: directingScopeArgument,
