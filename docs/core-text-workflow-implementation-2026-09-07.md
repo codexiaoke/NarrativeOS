@@ -73,6 +73,8 @@
 
 已补上规范数字版本串的无损解码、版本冲突重试、完整连续性缺项反馈、子任务错误详情持久化、有限次数恢复和离线输入计划。机位字段局部改版和保留稳定身份的镜头重排已实现并通过结构回归，真实 Agent 修改尚未验证；拆分候选路径仍有缺口。目标保持进行中。
 
+最新结构检查：`4532178` 的镜头重排实现及后续证据归档后，执行完整 `pnpm check`，格式、Lint、全仓类型检查通过；227 个测试文件通过、1 个原有跳过，1,401 项测试通过、3 项原有跳过。日志为 `/tmp/narrativeos-core-full-check-4.log`。这是结构回归证据，不代表真实全流程或影像质量通过。
+
 ### 本轮控制输入调研依据
 
 ComfyUI 官方的 [Fun Control 示例](https://docs.comfy.org/tutorials/video/wan/fun-control) 区分起始图与控制视频，并要求控制帧与目标帧对应；[首尾帧节点](https://docs.comfy.org/built-in-nodes/WanFirstLastFrameToVideo) 的输入为真实 IMAGE；[API 文档](https://docs.comfy.org/development/cloud/api-reference) 的素材上传与图内输入赋值也是独立步骤。据此，本项目不能把地点文字、布局说明或外观版本 ID 当作已存在图片，亦不能仅靠 profile 声明就宣称控制输入可执行。当前没有进行图像、视频、上传或远端工作流试跑。
