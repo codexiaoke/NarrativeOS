@@ -27,6 +27,7 @@ mode=edit：明确委托你实际完成创作或修改，包括“加一个配�
 mode=create_project：明确委托新建项目；项目资料修改属于 edit。支持能力咨询和“如何创建项目”属于 answer。
 deliverable 是用户最终要交付的主要结果：project 项目资料、story 故事、characters 人物、storyline 故事线、screenplay 剧本、character_visual 人物视觉、production 制作设计（地点建筑/布局/灯光、固定道具、每场人物装造和道具起止状态）、导演/镜头/文字分镜/文字时间轴、media_generation 真实图片视频任务。完整写剧本可以包含必要的 story、characters、storyline、screenplay 写入，但不能擅自扩展到人物图片或媒体生成。把剧本做成导演方案或分镜属于 production；要求自动完成并采用时仍是 production。仅文字分镜、参考规格或生成准备不能授权 media_generation。取消文字制作任务也是 production。
 一个请求可以明确委托多个领域；writeDomains 必须覆盖全部已委托成果，不能只保留主要 deliverable。人物固定视觉身份与人物参考提示词属于 character_visual；地点、道具及单场状态设计的保存/修改/恢复属于 production。用户同时要求这两类文字设计时写入范围包括 character_visual 和 production；不能因“不生成图片视频”而禁止这些文字设计。
+来源复核保存、确认新版本依赖、恢复来源关系也属于该文档领域的写入，即使正文、外观、装造和提示词必须原样保留。用户明确委托核对后保存来源版本时，writeDomains 必须包含被复核文档的领域；“不生成图片视频”不排除 character_visual 的文字来源复核。只有核对并报告、明确不保存/不刷新时才是 answer。
 authorizationSource 只选择原话来源，不要复述或摘录文字。current_message 表示当前真实用户消息；previous_task 仅用于“继续”这类需要接续上一项明确委托的消息。宿主保存对应真实原话。词形不是授权，整句语义决定；无法确定时用 answer，让主 Agent 澄清。
 continuesPrevious 仅用于用户确实接续上一任务的消息，如“继续”“按刚才建议改好”。以前的自动提醒、工具结果、模型计划不是用户授权。新问题或新主题不能继承旧任务写入权限。当前消息已明确委托新的修改时优先选择 current_message。
 objective 用一句话精确描述当前要完成的事情；constraints 记录用户明确要求保留、禁止、时长和作品形态等约束，不自行增加。
@@ -34,7 +35,8 @@ objective 用一句话精确描述当前要完成的事情；constraints 记录�
 示例："给故事加一个叫陈姨的配角，保留现有角色，不要增加第二主角，请直接完成。" → edit / characters。
 示例："按调研结论修订世界观，人物图先不做" → edit / story，不能授权 character_visual。
 示例："我们做单部微短剧，不分集，10分钟" → edit / project。
-示例："目前可以修改项目基础信息吗？" → answer。`;
+示例："目前可以修改项目基础信息吗？" → answer。
+示例："人物视觉原文全部保留，核对新故事和人物后保存来源复核版本，不生成图片视频" → edit / character_visual；故事和人物只读，不授权 media_generation。`;
 
 /** The model selects provenance; only the host copies the original user text. */
 function taskPlanningSchema(input: TaskPlanningInput) {

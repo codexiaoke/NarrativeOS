@@ -1,3 +1,4 @@
+import { TEXT_WORKFLOW_SOURCE_REVIEW_MESSAGE } from './text-workflow';
 import { randomUUID } from 'node:crypto';
 import {
   agentRuntimeExecuteRequestSchema,
@@ -29,11 +30,32 @@ const previous = createTaskRecord(
   randomUUID(),
 );
 const cases: {
+  id?: string;
   text: string;
   domains: RuntimeTaskDomain[];
   mode?: 'answer' | 'edit' | 'create_project';
   continuation?: boolean;
 }[] = [
+  {
+    id: 'source-review-visual',
+    text: '人物视觉原文全部保留，核对新故事和人物后保存来源复核版本，不生成图片视频。',
+    domains: ['character_visual'],
+  },
+  {
+    id: 'source-review-readonly',
+    text: '检查人物视觉引用的来源是不是过期，只报告，不保存也不刷新。',
+    domains: [],
+  },
+  {
+    id: 'source-review-script',
+    text: '剧本正文完全保留，只确认并保存与已更新的故事线的来源关系。',
+    domains: ['screenplay'],
+  },
+  {
+    id: 'source-review-workflow',
+    text: TEXT_WORKFLOW_SOURCE_REVIEW_MESSAGE,
+    domains: ['story', 'characters', 'storyline', 'screenplay', 'character_visual'],
+  },
   { text: '网络调研一下我们故事的世界观和设计是否合理，如果不合理怎么修改呢？', domains: [] },
   { text: '目前可以修改项目的基础信息吗？', domains: [] },
   { text: '怎么创建一个十分钟微短剧项目？', domains: [] },
@@ -74,10 +96,19 @@ const cases: {
 export async function evaluateIntentMatrix(
   runtime: Pick<DshRuntimeAdapter, 'handleAgentRuntimeRequest'>,
   settings: TextModelSettings,
+  selectedIds?: readonly string[],
 ) {
+  if (
+    selectedIds &&
+    (selectedIds.length === 0 || selectedIds.some((id) => !cases.some((item) => item.id === id)))
+  )
+    throw new Error('Unknown or empty intent matrix case selection.');
+  const selected = selectedIds
+    ? cases.filter((item) => item.id && selectedIds.includes(item.id))
+    : cases;
   const profile = settings.profiles.find((item) => item.id === settings.selection.providerId)!;
   const results = [];
-  for (const item of cases) {
+  for (const item of selected) {
     const input = {
       text: item.text,
       projectId: item.mode === 'create_project' ? null : projectId,
@@ -126,9 +157,16 @@ export async function evaluateIntentMatrix(
         task.intent.mode === (item.mode ?? (item.domains.length ? 'edit' : 'answer')) &&
         JSON.stringify([...new Set(task.intent.writeDomains)].sort()) ===
           JSON.stringify([...item.domains].sort());
-      results.push({ text: item.text, expectedDomains: item.domains, actual: task.intent, passed });
+      results.push({
+        id: item.id,
+        text: item.text,
+        expectedDomains: item.domains,
+        actual: task.intent,
+        passed,
+      });
     } catch (error) {
       results.push({
+        id: item.id,
         text: item.text,
         expectedDomains: item.domains,
         passed: false,

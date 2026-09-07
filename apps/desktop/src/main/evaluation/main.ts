@@ -60,6 +60,7 @@ const configSchema = z.object({
   budget: evaluationBudgetSchema.prefault({}),
   factReasoningEffort: aiReasoningEffortSchema.optional(),
   factualControls: z.array(z.string().min(1)).min(1).optional(),
+  intentCases: z.array(z.string().min(1)).min(1).optional(),
   fixture: z.enum(['clock', 'realistic', 'tide']).default('clock'),
   cases: z.array(
     z.enum([
@@ -422,7 +423,7 @@ async function run() {
           continue;
         }
         if (name === 'intent-matrix') {
-          const matrix = await evaluateIntentMatrix(activeRuntime, settings);
+          const matrix = await evaluateIntentMatrix(activeRuntime, settings, config.intentCases);
           reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...matrix });
           await save();
           console.log(`[result] ${name}: ${matrix.passed ? 'PASS' : 'FAIL'}`);

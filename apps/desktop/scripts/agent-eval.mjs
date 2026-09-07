@@ -111,6 +111,7 @@ await writeFile(
     label: process.env.NARRATIVEOS_EVAL_LABEL ?? 'working-tree',
     budget,
     factReasoningEffort,
+    intentCases: process.env.NARRATIVEOS_EVAL_INTENT_CASES?.split(',').map((name) => name.trim()),
     factualControls: process.env.NARRATIVEOS_EVAL_FACT_CONTROLS?.split(',').map((name) =>
       name.trim(),
     ),
