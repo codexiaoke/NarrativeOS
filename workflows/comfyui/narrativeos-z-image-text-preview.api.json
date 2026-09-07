@@ -1,0 +1,110 @@
+{
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "z_image_turbo_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "_meta": {
+      "title": "01 · Z-Image Turbo INT8"
+    }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen_3_4b_fp8_mixed.safetensors",
+      "type": "lumina2",
+      "device": "default"
+    },
+    "_meta": {
+      "title": "02 · 文本编码器"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "ae.safetensors"
+    },
+    "_meta": {
+      "title": "03 · VAE"
+    }
+  },
+  "8": {
+    "class_type": "EmptySD3LatentImage",
+    "inputs": {
+      "width": 1024,
+      "height": 576,
+      "batch_size": 1
+    },
+    "_meta": {
+      "title": "文生图空白潜变量：不输入参考图"
+    }
+  },
+  "9": {
+    "class_type": "ModelSamplingAuraFlow",
+    "inputs": {
+      "shift": 3.0,
+      "model": ["1", 0]
+    },
+    "_meta": {
+      "title": "09 · 采样配置"
+    }
+  },
+  "20": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "A cinematic realistic location design study, an empty small umbrella repair shop in an ordinary Chinese city at night. A worn wooden counter, neat repair tools, a closed yellow long-handled umbrella, warm practical desk lamp light and cool blue rain light through the entrance, coherent believable room layout, restrained low saturation colors, natural material textures, eye-level wide shot, no people, no text, no collage.",
+      "clip": ["2", 0]
+    },
+    "_meta": {
+      "title": "纪实摄影 / English prompt"
+    }
+  },
+  "21": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": ["20", 0]
+    },
+    "_meta": {
+      "title": "Turbo零化负向"
+    }
+  },
+  "22": {
+    "class_type": "KSampler",
+    "inputs": {
+      "seed": 202609072349,
+      "steps": 12,
+      "cfg": 1.0,
+      "sampler_name": "res_multistep",
+      "scheduler": "simple",
+      "denoise": 1.0,
+      "model": ["9", 0],
+      "positive": ["20", 0],
+      "negative": ["21", 0],
+      "latent_image": ["8", 0]
+    },
+    "_meta": {
+      "title": "纪实摄影 / 同种子 / denoise 1.00"
+    }
+  },
+  "23": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": ["22", 0],
+      "vae": ["3", 0]
+    },
+    "_meta": {
+      "title": "纪实摄影解码"
+    }
+  },
+  "24": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": ["23", 0],
+      "filename_prefix": "NarrativeOS/connection-test-umbrella-shop"
+    },
+    "_meta": {
+      "title": "纪实摄影结果"
+    }
+  }
+}
