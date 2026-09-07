@@ -1945,10 +1945,23 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyboard.get_scene_task',
       {
         description:
-          '读取指定集、场的自动文字制作任务真实进度、当前阶段及失败原因。启动后或用户追问完成情况时读取一次；只有 completed 才表示该任务文字流程完成，图片视频另行生成。',
-        inputSchema: directingSceneArgumentsSchema.shape,
+          '读取指定集、场的自动文字制作任务真实进度、当前阶段及失败原因。仅查询进度时 waitForCompletion=false；已授权完成任务但前次宿主等待到时限时，用 true 继续等待同一后台任务，不能重新启动。等待由宿主执行，不需要模型轮询。只有 completed 才表示文字流程完成，图片视频另行生成。',
+        inputSchema: directingSceneArgumentsSchema.extend({
+          waitForCompletion: z
+            .boolean()
+            .optional()
+            .describe('true：继续等待当前耐久任务到终态或等待时限；省略或 false：立即读取进度。'),
+        }).shape,
       },
-      async (locator) => runTool(() => directing.getSceneTask(locator)),
+      async ({ waitForCompletion, ...locator }) =>
+        runTool(() =>
+          directing.getSceneTask(
+            locator,
+            waitForCompletion
+              ? AbortSignal.any([capability.abort.signal, requestSignal])
+              : undefined,
+          ),
+        ),
     );
     server.registerTool(
       'storyboard.cancel_scene_task',

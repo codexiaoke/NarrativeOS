@@ -370,6 +370,10 @@ describe('NarrativeToolGateway', () => {
       expect(
         tools.find((tool) => tool.name === 'storyboard.get_scene_task')?.description,
       ).toBeTruthy();
+      expect(
+        tools.find((tool) => tool.name === 'storyboard.get_scene_task')?.inputSchema.properties
+          ?.waitForCompletion,
+      ).toMatchObject({ type: 'boolean' });
       const mutation = tools.find((tool) => tool.name === 'storyboard.autonomously_remake_scene');
       expect(mutation !== undefined).toBe(mode === 'edit');
       const design = tools.find((tool) => tool.name === 'production_design.save_location');

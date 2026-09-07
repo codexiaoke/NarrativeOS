@@ -173,7 +173,7 @@ export class ProjectDirectingToolService {
         run.status === 'completed'
           ? `${sceneLabel(scene)}的镜头、文字分镜、连续性检查和文字时间轴已按需更新。请读取正式结果后总结；没有生成图片或视频。`
           : waitExpired
-            ? '宿主等待已到时限，任务仍在后台继续。请如实报告当前进度，不要在本回合重复查询或重新启动。'
+            ? '宿主等待已到时限，任务仍在后台继续。用户已委托完成时，调用 storyboard.get_scene_task 并设置 waitForCompletion=true，继续等待同一任务；不要重新启动，不要把运行中当成已完成。'
             : `文字制作已到达 ${run.status} 状态，请按具体原因说明并处理。`,
       issue: run.blocked?.message ?? run.failure?.message ?? null,
       waitExpired,
@@ -183,7 +183,8 @@ export class ProjectDirectingToolService {
     };
   }
 
-  public async getSceneTask(locator: OrdinarySceneLocator) {
+  public async getSceneTask(locator: OrdinarySceneLocator, waitSignal?: AbortSignal) {
+    waitSignal?.throwIfAborted();
     const scene = await this.#resolveScene(locator);
     const response = productionGetAutonomousSceneCreationResponseSchema.parse(
       await this.#kernel.request(
@@ -204,7 +205,26 @@ export class ProjectDirectingToolService {
         };
       throw kernelFailure(response.error);
     }
-    const run = response.result;
+    const { run, waitExpired } =
+      waitSignal === undefined
+        ? { run: response.result, waitExpired: false }
+        : await waitForSceneProduction({
+            initial: response.result,
+            signal: waitSignal,
+            read: async () => {
+              const current = productionGetAutonomousSceneCreationResponseSchema.parse(
+                await this.#kernel.request(
+                  createProductionGetAutonomousSceneCreationRequest(randomUUID(), {
+                    projectId: this.#requireProjectId(),
+                    scriptSceneId: scene.scriptSceneId,
+                    runId: response.result.runId,
+                  }),
+                ),
+              );
+              if (!current.ok) throw kernelFailure(current.error);
+              return current.result;
+            },
+          });
     return {
       contractVersion: 1,
       scene: publicScene(scene),
@@ -214,6 +234,12 @@ export class ProjectDirectingToolService {
       progress: run.progress,
       issue: run.blocked?.message ?? run.failure?.message ?? null,
       completedAt: run.completedAt,
+      waitExpired,
+      message: waitExpired
+        ? '任务仍在后台执行。继续调用本工具并设置 waitForCompletion=true 等待同一任务；不要重复启动。'
+        : run.status === 'completed'
+          ? '当前任务文字制作已完成，请读取正式作品核对并总结。'
+          : '这是当前任务的真实状态；如需等待运行中的任务，设置 waitForCompletion=true。',
     };
   }
 
