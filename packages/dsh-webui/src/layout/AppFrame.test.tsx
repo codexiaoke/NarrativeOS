@@ -9,6 +9,7 @@ import {
   type AppFrameLayoutState,
   type AppFrameSessionState,
 } from './AppFrame';
+import { computeWorkbenchColumns } from './columns';
 
 class ResizeObserverStub implements ResizeObserver {
   disconnect(): void {}
@@ -55,6 +56,20 @@ describe('AppFrame expanded details layout', () => {
     vi.stubGlobal('ResizeObserver', ResizeObserverStub);
   });
 
+  it('keeps creative work beside chat on laptop widths and makes room for chat on narrow windows', () => {
+    expect(computeWorkbenchColumns(1280, 280, 480)).toEqual({
+      sidebar: 280,
+      center: 520,
+      details: 480,
+    });
+    expect(computeWorkbenchColumns(1100, 280, 480)).toEqual({
+      sidebar: 280,
+      center: 360,
+      details: 460,
+    });
+    expect(computeWorkbenchColumns(700, 0, 480)).toEqual({ sidebar: 56, center: 644, details: 0 });
+  });
+
   it('uses the live sidebar edge and leaves the details content interactive', () => {
     const clicked = vi.fn();
     const view = render(frame({ detailsExpanded: false, sidebar: 280 }));
@@ -66,6 +81,7 @@ describe('AppFrame expanded details layout', () => {
     view.rerender(frame({ detailsExpanded: true, sidebar: 280 }));
     expect(root.style.gridTemplateColumns).toBe('280px minmax(0, 1fr) 1120px');
     expect(root.querySelector('[data-side="details"]')).toBeNull();
+    expect(root.querySelector('[inert]')).not.toBeNull();
 
     view.rerender(frame({ detailsExpanded: true, sidebar: 420 }));
     expect(root.style.gridTemplateColumns).toBe('420px minmax(0, 1fr) 980px');

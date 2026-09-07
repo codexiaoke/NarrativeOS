@@ -1,0 +1,76 @@
+.root {
+  --dsh-sidebar-inline-padding: 0px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 8px 12px 12px;
+  background: var(--nos-sys-color-background-shell);
+}
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 30px;
+  margin-bottom: 4px;
+  color: var(--nos-sys-color-text-muted);
+  font: var(--nos-font-ui-caption);
+}
+.controls button,
+.railAction {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--nos-sys-color-text-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+.projects {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.footer {
+  display: grid;
+  flex: none;
+  gap: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--nos-sys-color-border-subtle);
+}
+.newConversation {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--nos-sys-color-text-secondary);
+  background: transparent;
+  cursor: pointer;
+  font: var(--nos-font-ui-label);
+}
+.controls button:hover,
+.railAction:hover,
+.newConversation:hover {
+  background: var(--nos-sys-color-surface-hover);
+}
+.controls button:focus-visible,
+.railAction:focus-visible,
+.newConversation:focus-visible {
+  outline: none;
+  box-shadow: var(--nos-shadow-focus);
+}
+.root[data-collapsed] {
+  padding-right: 10px;
+  padding-left: 10px;
+}
+.root[data-collapsed] .newConversation {
+  padding: 6px 8px;
+}

@@ -14,9 +14,13 @@ import {
   SIDEBAR_DEFAULT,
   SIDEBAR_MAX,
   SIDEBAR_MIN,
+  WORKBENCH_DETAILS_DEFAULT,
+  WORKBENCH_DETAILS_MIN,
+  WORKBENCH_DETAILS_MAX,
 } from './columns.ts';
 
 export interface DshAppFrameProps {
+  layout?: 'conversation' | 'workbench';
   sessionId?: string | undefined;
   sessionBlank?: boolean | undefined;
   detailsAvailable?: boolean | undefined;
@@ -47,7 +51,11 @@ export function DshAppFrame(props: DshAppFrameProps) {
       setDetails: (px) =>
         setPanels((current) => ({
           ...current,
-          details: clampWidth(px, DETAILS_MIN, DETAILS_MAX),
+          details: clampWidth(
+            px,
+            props.layout === 'workbench' ? WORKBENCH_DETAILS_MIN : DETAILS_MIN,
+            props.layout === 'workbench' ? WORKBENCH_DETAILS_MAX : DETAILS_MAX,
+          ),
         })),
       setNarrow: (narrow) =>
         setPanels((current) =>
@@ -56,7 +64,7 @@ export function DshAppFrame(props: DshAppFrameProps) {
       closeDetails: () =>
         setPanels((current) => (current.details === 0 ? current : { ...current, details: 0 })),
     }),
-    [],
+    [props.layout],
   );
 
   const toggleSidebar = (): void => {
@@ -69,10 +77,15 @@ export function DshAppFrame(props: DshAppFrameProps) {
 
   useEffect(() => {
     setPanels((current) => {
-      const details = props.detailsOpen === true ? DETAILS_DEFAULT : 0;
+      const details =
+        props.detailsOpen === true
+          ? props.layout === 'workbench'
+            ? WORKBENCH_DETAILS_DEFAULT
+            : DETAILS_DEFAULT
+          : 0;
       return current.details === details ? current : { ...current, details };
     });
-  }, [props.detailsOpen]);
+  }, [props.detailsOpen, props.layout]);
 
   const sessions = useMemo<AppFrameSessionState>(() => {
     const ownerId = props.detailsOwnerId ?? props.sessionId;
@@ -92,6 +105,7 @@ export function DshAppFrame(props: DshAppFrameProps) {
 
   return (
     <AppFrame
+      layout={props.layout}
       actions={actions}
       detailsExpanded={props.detailsExpanded}
       renderSlot={(key, ownerProps) => {

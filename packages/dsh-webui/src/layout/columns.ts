@@ -42,6 +42,27 @@ export const DETAILS_MAX = 520;
 /** Details width before any user drag. */
 export const DETAILS_DEFAULT = 360;
 
+/** The creative workbench keeps a usable work view beside the conversation. */
+export const WORKBENCH_DETAILS_DEFAULT = 480;
+export const WORKBENCH_DETAILS_MIN = 360;
+export const WORKBENCH_DETAILS_MAX = 680;
+
+export function computeWorkbenchColumns(
+  viewport: number,
+  sidebar: number,
+  details: number,
+): Columns {
+  const s = sidebar === 0 ? SIDEBAR_COLLAPSED : clampWidth(sidebar, SIDEBAR_MIN, SIDEBAR_MAX);
+  const available = Math.max(0, viewport - s);
+  if (details === 0 || available < 360 + WORKBENCH_DETAILS_MIN)
+    return { sidebar: s, center: available, details: 0 };
+  const d = Math.min(
+    clampWidth(details, WORKBENCH_DETAILS_MIN, WORKBENCH_DETAILS_MAX),
+    available - 360,
+  );
+  return { sidebar: s, center: available - d, details: d };
+}
+
 /**
  * Clamp a panel width into its contract range.
  * @param px - requested width.

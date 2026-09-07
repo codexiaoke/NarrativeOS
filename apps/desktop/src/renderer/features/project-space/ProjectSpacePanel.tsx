@@ -70,6 +70,7 @@ import {
 } from './project-space-model';
 import type { ProjectSpaceFocusRequest } from './project-space-focus';
 import css from './ProjectSpacePanel.module.css';
+import { WORKBENCH_VIEWS, activeWorkbenchView } from './workbench-navigation';
 
 export interface ProjectSpacePanelProps {
   readonly bridge: ProjectSpaceBridge;
@@ -794,10 +795,36 @@ export function ProjectSpacePanel({
       className={css.root}
       data-expanded={expanded || undefined}
     >
-      <header className={css.header} style={{ paddingTop: topInset + 12 }}>
+      <nav aria-label="作品导航" className={css.workspaceTabs} style={{ paddingTop: topInset }}>
+        {WORKBENCH_VIEWS.map((view) => (
+          <button
+            key={view.id}
+            type="button"
+            className={css.workspaceTab}
+            aria-label={`查看${view.label}`}
+            aria-current={activeWorkbenchView(moduleId, tabId) === view.id ? 'page' : undefined}
+            onClick={() => {
+              selectModule(view.moduleId);
+              setTabId(view.tabId);
+            }}
+          >
+            {view.label}
+          </button>
+        ))}
+      </nav>
+      <header className={css.header}>
         <div className={css.projectIdentity}>
-          <span className={css.projectKicker}>当前项目</span>
-          <strong className={css.projectName}>{project.name}</strong>
+          <button
+            type="button"
+            className={css.projectName}
+            onClick={() => selectModule('story')}
+            title="项目概览"
+          >
+            {project.name}
+          </button>
+          <span className={css.projectKicker}>
+            / {module.label} · {currentTab?.label}
+          </span>
         </div>
         <div className={css.headerActions}>
           <IconButton
@@ -844,13 +871,7 @@ export function ProjectSpacePanel({
             aria-label="切换项目空间模块"
             className={css.moduleSummary}
           >
-            <span aria-hidden="true" className={css.moduleGlyph}>
-              {module.glyph}
-            </span>
-            <span className={css.moduleSummaryText}>
-              <strong>{module.label}</strong>
-              <span>{module.description}</span>
-            </span>
+            <span>全部视图</span>
             <ChevronIcon />
           </summary>
           <div aria-label="项目空间模块" className={css.moduleMenu} role="group">

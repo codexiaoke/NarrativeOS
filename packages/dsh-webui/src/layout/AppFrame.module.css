@@ -16,6 +16,21 @@
   transition: none;
 }
 
+.frame[data-layout='workbench'] .centerCol,
+.frame[data-layout='workbench'] .detailsCol {
+  margin: 6px 3px;
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  border-radius: 10px;
+}
+.frame[data-layout='workbench'] .detailsCol {
+  margin-right: 6px;
+}
+.frame[data-layout='workbench'][data-details-collapsed] .detailsCol,
+.frame[data-layout='workbench'][data-details-expanded] .centerCol {
+  margin: 0;
+  border: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .frame {
     transition: none;

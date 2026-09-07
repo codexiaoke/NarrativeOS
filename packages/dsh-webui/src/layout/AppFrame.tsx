@@ -12,7 +12,12 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { computeColumns, SIDEBAR_AUTO_COLLAPSE, SIDEBAR_DEFAULT } from './columns.ts';
+import {
+  computeColumns,
+  computeWorkbenchColumns,
+  SIDEBAR_AUTO_COLLAPSE,
+  SIDEBAR_DEFAULT,
+} from './columns.ts';
 import css from './AppFrame.module.css';
 
 /** Layout state supplied by the NarrativeOS adapter in place of the DSH Cordis store seat. */
@@ -54,6 +59,7 @@ type SelectorHook<T> = <S>(selector: (state: T) => S) => S;
 
 /** NarrativeOS adapter face preserving the official frame's store and slot composition inputs. */
 export interface AppFrameProps {
+  layout?: 'conversation' | 'workbench' | undefined;
   useStore: SelectorHook<AppFrameLayoutState>;
   useSessions: SelectorHook<AppFrameSessionState>;
   actions: AppFrameLayoutActions;
@@ -62,8 +68,16 @@ export interface AppFrameProps {
 }
 
 /** Center column grid item (session-body building block). */
-function CenterColumn(props: { children?: ReactNode }) {
-  return <div className={css.centerCol}>{props.children}</div>;
+function CenterColumn(props: { children?: ReactNode; hidden: boolean }) {
+  return (
+    <div
+      className={css.centerCol}
+      aria-hidden={props.hidden || undefined}
+      {...(props.hidden ? { inert: true } : {})}
+    >
+      {props.children}
+    </div>
+  );
 }
 
 /** Details column grid item; width 0 keeps the subtree mounted (never unmount on close). */
@@ -144,6 +158,7 @@ export function AppFrame({
   useSessions,
   actions,
   detailsExpanded = false,
+  layout = 'conversation',
   renderSlot,
 }: AppFrameProps) {
   const panels = useStore((s) => s);
@@ -199,7 +214,7 @@ export function AppFrame({
     : panels.sidebar === 0
       ? SIDEBAR_DEFAULT
       : panels.sidebar;
-  const standardCols = computeColumns(
+  const standardCols = (layout === 'workbench' ? computeWorkbenchColumns : computeColumns)(
     viewport,
     sidebarPreference,
     detailsSession === undefined ? 0 : panels.details,
@@ -252,6 +267,7 @@ export function AppFrame({
     <div
       ref={frameRef}
       className={css.frame}
+      data-layout={layout}
       style={{ gridTemplateColumns: `${cols.sidebar}px minmax(0, 1fr) ${cols.details}px` }}
       data-sidebar-collapsed={sidebarCollapsed || undefined}
       data-details-collapsed={cols.details === 0 || undefined}
@@ -275,7 +291,7 @@ export function AppFrame({
             the shell's own pending rendering. The conversation
             is session-maybe; the strict details entry naturally renders
             empty while no session is current. */}
-        <CenterColumn>{renderSlot('conversation', {})}</CenterColumn>
+        <CenterColumn hidden={cols.center === 0}>{renderSlot('conversation', {})}</CenterColumn>
         <DetailsColumn hidden={cols.details === 0}>{renderSlot('details', {})}</DetailsColumn>
       </>
       <div className={css.overlayLayer} data-shell-overlay>

@@ -15,7 +15,7 @@ import { MessageIconActions } from '@narrativeos/dsh-webui/conversation/MessageI
 import { DshConversationRoot } from '@narrativeos/dsh-webui/conversation/DshConversationRoot';
 import { DshAppFrame } from '@narrativeos/dsh-webui/layout/DshAppFrame';
 import { DshSettingsTrigger } from '@narrativeos/dsh-webui/settings/DshSettingsTrigger';
-import { SidebarRoot } from '@narrativeos/dsh-webui/sidebar/SidebarRoot';
+import { ProjectSidebar } from './layout/ProjectSidebar';
 import { ProjectConversationList } from '@narrativeos/dsh-webui/workspace/ProjectConversationList';
 import type {
   AiProviderCatalog,
@@ -887,7 +887,9 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const conversation = useMemo(
     () => (
       <DshConversationRoot
-        empty={!selectedSessionLoading && (selectedSession?.blank ?? true)}
+        empty={
+          selectedProjectId === null && !selectedSessionLoading && (selectedSession?.blank ?? true)
+        }
         headline="把片段或场景交给我"
         previewLabel="AI 原生创作"
         heroBrandMark={<NarrativeMark />}
@@ -897,6 +899,14 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
             forceFollowKey={lastUserMessageId(selectedSession)}
             sessionKey={selectedSession?.id ?? null}
           >
+            {selectedProjectId !== null && selectedSession?.blank && !selectedSessionLoading && (
+              <DshChatFlowItem>
+                <div className="workbench-welcome">
+                  <strong>从这个项目继续创作</strong>
+                  <p>告诉我你想创作或修改什么，右侧可以随时查看故事、剧本与分镜。</p>
+                </div>
+              </DshChatFlowItem>
+            )}
             {selectedSessionLoading ? (
               <DshTurnStatus>正在恢复会话…</DshTurnStatus>
             ) : (
@@ -950,7 +960,9 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
             sessionId={selectedSession?.id ?? null}
             submitShortcut={submitShortcut}
             value={draft}
-            variant={(selectedSession?.blank ?? true) ? 'hero' : 'composer'}
+            variant={
+              selectedProjectId === null && (selectedSession?.blank ?? true) ? 'hero' : 'composer'
+            }
           />
         }
       />
@@ -980,13 +992,40 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
         <div aria-hidden="true" className="window-drag-region" data-window-drag-region="" />
       )}
       <DshAppFrame
+        layout="workbench"
         detailsAvailable={selectedProject !== undefined}
         detailsOwnerId="project-space"
         detailsOpen={projectSpaceOpen && selectedProject !== undefined}
         detailsExpanded={projectSpaceExpanded}
         sessionBlank={selectedSession?.blank ?? true}
         sessionId={selectedSession?.id}
-        conversation={conversation}
+        conversation={
+          <section aria-label="当前项目的 Agent 对话" className="workbench-agent">
+            <header className="workbench-agent-header" style={{ paddingTop: isMacOS ? 28 : 12 }}>
+              <div className="workbench-agent-identity">
+                <NarrativeMark compact />
+                <div>
+                  <strong>{selectedProject?.name ?? '创作助手'}</strong>
+                  <span>{selectedSessionRunning ? '正在处理你的要求' : '当前项目的持续对话'}</span>
+                </div>
+              </div>
+              {selectedProject !== undefined && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProjectSpaceOpen(true);
+                    setProjectSpaceExpanded(true);
+                  }}
+                  aria-label="查看作品"
+                  title="专注查看当前项目作品"
+                >
+                  查看作品
+                </button>
+              )}
+            </header>
+            <div className="workbench-conversation">{conversation}</div>
+          </section>
+        }
         details={
           selectedProject === undefined ? null : (
             <ProjectSpacePanel
@@ -1032,74 +1071,72 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
             />
           )
         }
-        renderSidebar={({ collapsed, toggleSidebar, width }) => (
-          <SidebarRoot
+        renderSidebar={({ collapsed, toggleSidebar }) => (
+          <ProjectSidebar
             collapsed={collapsed}
-            width={width}
             topInset={isMacOS ? 20 : 0}
-            startSession={startSession}
-            toggleSidebar={toggleSidebar}
-            t={translator}
-            renderSlot={(key, ownerProps, options) => {
-              if (key === 'sidebar.brand.mark') return <NarrativeMark compact />;
-              if (key === 'sidebar.brand.name') return <span>NarrativeOS</span>;
-              if (key === 'sidebar.workspaces') {
-                return (
-                  <ProjectConversationList
-                    conversations={sessions.map((session) => ({
-                      blank: session.blank,
-                      projectId: session.projectId,
-                      sessionId: session.id,
-                      title: session.title,
-                      updatedAt: session.updatedAt,
-                    }))}
-                    expandSidebar={
-                      typeof ownerProps.expandSidebar === 'function'
-                        ? (ownerProps.expandSidebar as () => void)
-                        : () => {}
-                    }
-                    onOpenProject={openProject}
-                    onOpenSession={openSession}
-                    onRequestCreate={requestCreateProject}
-                    onRetryProjects={retryProjects}
-                    projectError={projectList.status === 'error' ? projectList.message : null}
-                    projectStatus={projectList.status}
-                    projects={projects.map((project) => ({
-                      name: project.name,
-                      projectId: project.projectId,
-                    }))}
-                    runningSessions={runningSessions}
-                    selectedProjectId={selectedProjectId}
-                    selectedSessionId={selectedSession?.id ?? null}
-                    wide={ownerProps.wide === true}
-                  />
-                );
-              }
-              if (key === 'sidebar.footer.action') {
-                return null;
-              }
-              if (key === 'sidebar.settings') {
-                return (
-                  <DshSettingsTrigger
-                    wide={ownerProps.wide === true}
-                    label="设置"
-                    onClick={() => {
-                      setSettingsSection('general');
-                      setSettingsOpen(true);
-                    }}
-                  />
-                );
-              }
-              return options?.fallback;
-            }}
-          />
+            onToggle={toggleSidebar}
+            onNewConversation={startSession}
+            onNewProject={requestCreateProject}
+            settings={
+              <DshSettingsTrigger
+                wide={!collapsed}
+                label="设置"
+                onClick={() => {
+                  setSettingsSection('general');
+                  setSettingsOpen(true);
+                }}
+              />
+            }
+          >
+            <ProjectConversationList
+              presentation="projects"
+              conversations={sessions.map((session) => ({
+                blank: session.blank,
+                projectId: session.projectId,
+                sessionId: session.id,
+                title: session.title,
+                updatedAt: session.updatedAt,
+              }))}
+              expandSidebar={() => {
+                if (collapsed) toggleSidebar();
+              }}
+              onOpenProject={openProject}
+              onOpenSession={openSession}
+              onRequestCreate={requestCreateProject}
+              onRetryProjects={retryProjects}
+              projectError={projectList.status === 'error' ? projectList.message : null}
+              projectStatus={projectList.status}
+              projects={projects.map((project) => ({
+                name: project.name,
+                projectId: project.projectId,
+              }))}
+              runningSessions={runningSessions}
+              selectedProjectId={selectedProjectId}
+              selectedSessionId={selectedSession?.id ?? null}
+              wide={!collapsed}
+            />
+          </ProjectSidebar>
         )}
       />
+      <footer className="workbench-statusbar">
+        <span>{selectedProject?.name ?? '尚未选择项目'}</span>
+        <span>
+          {selectedSessionRunning
+            ? 'Agent 正在工作'
+            : runtimeStatus?.availability === 'ready'
+              ? 'Agent 已就绪'
+              : (runtimeStatus?.detail ?? 'Agent 连接准备中')}
+        </span>
+      </footer>
       {selectedProject !== undefined && !projectSpaceOpen && (
         <button
           aria-label="打开项目空间"
           className="project-space-trigger"
-          onClick={() => setProjectSpaceOpen(true)}
+          onClick={() => {
+            setProjectSpaceOpen(true);
+            if (window.innerWidth < 1100) setProjectSpaceExpanded(true);
+          }}
           title="打开项目空间"
           type="button"
         >
