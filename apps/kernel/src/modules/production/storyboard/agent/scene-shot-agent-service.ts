@@ -13,6 +13,7 @@ import {
   type ProductionStartSceneShotAgentRunRequest,
   type SceneShotAgentAdoptionResult,
   type SceneShotAgentCandidate,
+  type SceneShotAgentProposal,
   type SceneShotAgentProjectWorkspace,
   type SceneShotAgentWorkspace,
   type SceneShotCandidateReviewReadiness,
@@ -45,10 +46,14 @@ import {
 } from './scene-shot-model-output';
 import { SqliteSceneShotAgentRepository } from './sqlite-scene-shot-agent-repository';
 
-import { executeReviewedShotProposal, reviewSceneShotQuality } from './scene-shot-quality-review';
+import {
+  createShotReviewRepairIndexMap,
+  executeReviewedShotProposal,
+  reviewSceneShotQuality,
+} from './scene-shot-quality-review';
 
 const AGENT_PRESET_VERSION = 'nos.agent.scene-shot-designer:v2';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v17';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v18';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-shot-designer:v1';
 const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-shot-candidate:v15';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
@@ -276,6 +281,7 @@ export class SceneShotAgentService {
         providerId: execution.providerId,
       };
       let lastModelOutput: unknown;
+      let lastProposal: SceneShotAgentProposal | undefined;
       const reviewRuntimeRunIds: string[] = [];
       const executeRuntime = async (
         request: AgentRuntimeExecuteRequest,
@@ -324,19 +330,22 @@ export class SceneShotAgentService {
                 : `${execution.userPrompt}
 
 上一版尚未采用，以下为独立审读意见。逐项对照正式原文和实际候选字段修正，意见不能覆盖用户保留范围或正式剧情。按原输出工具提交完整有效结果。
-状态修复必须改实际字段，不能只改 summary、purpose 或注释。审读 shotIndex=i 的 exitState 对应 boundaries.afterShotIndex=i 的 beforeState（maintain 时为 state）；entryState 对应前一个切点的 afterState。首镜入口与末镜出口分别用 sceneStartStates/sceneEndStates。若动作发生在第i镜内，后切点写动作完成后的状态，不把动作前后误写成该切点的 beforeState/afterState。相邻镜头已延续该结果时使用 maintain。
+状态修复必须改实际字段，不能只改 summary、purpose 或注释。审读 shotIndex 是最终播放顺序，不是修改前编号。下面的宿主映射中 currentShotIndex 才用于 revision/camera_patch 的 shotChanges.shotIndex；fullOrSplitShotIndex 用于 full/split 的 shots 数组位置，null 表示不是该类目标。不能直接拿重排或拆分后的审读编号去修改原镜。
+${JSON.stringify(lastProposal === undefined ? [] : createShotReviewRepairIndexMap(lastProposal, references))}
+revision/full 中审读 shotIndex=i 的 exitState 对应 boundaries.afterShotIndex=i 的 beforeState（maintain 时为 state）；entryState 对应前一个切点的 afterState。首镜入口与末镜出口分别用 sceneStartStates/sceneEndStates。split 的场首尾及切点只对应两个子镜，使用 fullOrSplitShotIndex 的局部位置，不能修改其他保留镜头。camera_patch 继续使用本镜 cameraEntryState/cameraExitState。若动作发生在镜头内，后切点写动作完成后的状态，不把动作前后误写成该切点的 beforeState/afterState。相邻镜头已延续该结果时使用 maintain。
 ${feedback}
 上一版工具输出（索引仍以原始正式上下文为准）：
 ${JSON.stringify(lastModelOutput)}`,
             validate: (output) => {
               try {
                 lastModelOutput = output;
+                lastProposal = compileSceneShotModelOutput(
+                  sceneShotModelOutputSchema.parse(output),
+                  references,
+                );
                 return {
                   ok: true as const,
-                  value: compileSceneShotModelOutput(
-                    sceneShotModelOutputSchema.parse(output),
-                    references,
-                  ),
+                  value: lastProposal,
                 };
               } catch (error) {
                 if (error instanceof ZodError) {

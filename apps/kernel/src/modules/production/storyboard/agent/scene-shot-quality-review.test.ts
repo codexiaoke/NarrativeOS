@@ -8,6 +8,7 @@ import type { AgentRuntimeExecuteResponse } from '@narrativeos/contracts/interna
 import { describe, expect, it, vi } from 'vitest';
 import {
   createShotReviewMaterial,
+  createShotReviewRepairIndexMap,
   executeReviewedShotProposal,
   reviewSceneShotQuality,
   reviewCoversShotSequence,
@@ -85,6 +86,37 @@ function indexedResponse(
 }
 
 describe('Scene Shot semantic review', () => {
+  it('maps final review indices to original revision indices and local split children', () => {
+    const currentShots = ['a', 'b', 'c'].map((id) => ({
+      plan: { shotId: id },
+    })) as unknown as NonNullable<SceneShotReferenceContext['currentShots']>;
+    const draft = {
+      shots: [{ shotId: 'c' }],
+      sequence: [{ shotId: 'c' }, { shotId: 'a' }, { shotId: 'b' }],
+    } as unknown as SceneShotAgentProposal;
+    expect(createShotReviewRepairIndexMap(draft, { currentShots })).toEqual([
+      { reviewShotIndex: 0, currentShotIndex: 2, fullOrSplitShotIndex: null },
+      { reviewShotIndex: 1, currentShotIndex: 0, fullOrSplitShotIndex: null },
+      { reviewShotIndex: 2, currentShotIndex: 1, fullOrSplitShotIndex: null },
+    ]);
+    draft.shots = [{ shotId: 'b-first' }, { shotId: 'b-second' }] as typeof draft.shots;
+    draft.sequence = [
+      { shotId: 'a' },
+      { shotId: 'b-first' },
+      { shotId: 'b-second' },
+      { shotId: 'c' },
+    ] as typeof draft.sequence;
+    expect(createShotReviewRepairIndexMap(draft, { currentShots })).toEqual([
+      { reviewShotIndex: 0, currentShotIndex: 0, fullOrSplitShotIndex: null },
+      { reviewShotIndex: 1, currentShotIndex: null, fullOrSplitShotIndex: 0 },
+      { reviewShotIndex: 2, currentShotIndex: null, fullOrSplitShotIndex: 1 },
+      { reviewShotIndex: 3, currentShotIndex: 2, fullOrSplitShotIndex: null },
+    ]);
+    expect(createShotReviewRepairIndexMap(proposal, { currentShots: null })).toEqual([
+      { reviewShotIndex: 0, currentShotIndex: null, fullOrSplitShotIndex: 0 },
+    ]);
+  });
+
   it.each(['blocking', 'uncertain'] as const)(
     'rejects %s findings supported only by a neighboring shot, retaining cross-cut evidence',
     async (verdict) => {

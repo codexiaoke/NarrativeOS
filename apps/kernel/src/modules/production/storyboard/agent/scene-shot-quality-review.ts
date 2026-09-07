@@ -74,6 +74,24 @@ const batchReviewSchema = sceneShotQualityReviewSchema.extend({
 
 export type SceneShotQualityReview = z.infer<typeof sceneShotQualityReviewSchema>;
 
+/** Review indices follow the final cut; revision indices follow the captured baseline. */
+export function createShotReviewRepairIndexMap(
+  proposal: SceneShotAgentProposal,
+  references: Pick<SceneShotReferenceContext, 'currentShots'>,
+) {
+  return proposal.sequence.map((item, reviewShotIndex) => {
+    const originalIndex =
+      references.currentShots?.findIndex((shot) => shot.plan.shotId === item.shotId) ?? -1;
+    const proposedIndex = proposal.shots.findIndex((shot) => shot.shotId === item.shotId);
+    return {
+      reviewShotIndex,
+      currentShotIndex: originalIndex < 0 ? null : originalIndex,
+      // Revision drafts are compact and do not correspond to model shots[].
+      fullOrSplitShotIndex: originalIndex < 0 && proposedIndex >= 0 ? proposedIndex : null,
+    };
+  });
+}
+
 export function createShotReviewMaterial(
   proposal: SceneShotAgentProposal,
   references: Pick<SceneShotReferenceContext, 'currentShots'>,
