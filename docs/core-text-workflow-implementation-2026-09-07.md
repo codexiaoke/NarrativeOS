@@ -198,3 +198,9 @@ Ki8t5T完整独立审计还确认导演越出约定范围：锚点、人物/轴�
 - 定向52项通过；随后新增引用映射、uncertain门禁、取消前检查后相关11项再测通过，Kernel类型和变更Lint通过。实现过程中真实SQLite测试发现新增事件不被旧审计CHECK允许，改为独立增量表；又发现hash须按Schema规范化再比较，均在提交前修正，没有在真实项目绕过门禁。
 
 已从干净HYMF6d以ade47a2启动真实《潮水》返修 `H5CaVk`，日志 `/tmp/narrativeos-tide-semantic-review-real.log`。尚待真实审读/返修终态及独立作品验收。当前目标仍active；未进行图片/视频连接或生成测试。
+
+`H5CaVk` 尚未进入语义审读即暴露时长来源错误：工具提示虽区分原话与agentSuggestion，确定性时长解析却扫描整个委派字符串，把第9镜“合计约8.5-10秒”的建议误升为本场精确240帧。两次结构候选因此失败；诊断后主动终止，未持续消耗同一错误约束。该轮8条实际回执（4条子任务totalTokens81208、4条主Agent121275），中断无回执部分unknown。见 `H5CaVk-timing-source-evidence.json`。
+
+`4201cd9` 仅从宿主JSON内creatorRequest与latestUserMessage提取硬时长，排除外层重试文本和agentSuggestion；识别区间为非精确要求，新的“不固定总时长”覆盖旧目标；宿主封包损坏明确拒绝，不能回退扫描建议。30项定向通过，Kernel类型与变更Lint通过。真实回归改由新构建从HYMF6d重新启动，日志 `/tmp/narrativeos-tide-authoritative-timing-review-real.log`，未把已运行进程说成加载了后续修改。
+
+第17轮全仓格式、Lint、类型通过；测试226文件通过/9失败/1原有跳过，1462项通过/20失败/3原有跳过。20项均为旧版库夹具未移除0074记录，导致备份manifest声明它是最新迁移。`2dea7f7` 在共用旧库夹具中同步移除新增表及迁移记录，保留原升级与备份断言；全部9失败文件重测81项通过，日志 `/tmp/narrativeos-migration-fixture-rerun.log`。原第17轮仍记失败。第18轮完整检查进行中。
