@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
+import { sceneShotAgentCandidateSchema } from '@narrativeos/contracts';
 
 import { buildShotPlanVersion } from '../domain/shot-contracts';
 import {
@@ -11,6 +12,53 @@ import {
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it('locks a reviewed retained sequence to revised directing without rebinding changed creative sources', () => {
+    const references = createReferences();
+    makeCurrent(references, compileSceneShotModelOutput(createTwoShotOutput(), references).shots);
+    const before = structuredClone(references.currentShots!);
+    references.upstream.stagingPlanVersionId = randomUUID();
+    references.upstream.coveragePlanVersionId = randomUUID();
+    const output = sceneShotModelOutputSchema.parse({
+      proposalKind: 'revision',
+      summary: '依当前导演方案核对保留镜头，仅调整首镜节奏。',
+      openQuestions: [],
+      shots: [],
+      boundaries: [],
+      sceneStartStates: [],
+      sceneEndStates: [],
+      shotChanges: [
+        { shotIndex: 0, targetDurationFrames: before[0]!.sequenceItem.targetDurationFrames + 12 },
+      ],
+    });
+    const proposal = compileSceneShotModelOutput(output, references);
+    expect(proposal.shots).toHaveLength(2);
+    for (const [index, shot] of proposal.shots.entries()) {
+      expect(shot.shotId).toBe(before[index]!.plan.shotId);
+      expect(shot.upstream).toEqual(references.upstream);
+      expect(shot.expectedCurrentVersionId).toBe(before[index]!.plan.shotPlanVersionId);
+      expect(shot.camera).toEqual(before[index]!.plan.camera);
+      expect(shot.continuityIntents).toEqual(before[index]!.plan.continuityIntents);
+      expect(shot.anchors).toEqual(before[index]!.plan.anchors);
+      expect(shot.performanceActions).toEqual(before[index]!.plan.performanceActions);
+    }
+    expect(proposal.shots[1]!.timing).toEqual(before[1]!.plan.timing);
+    expect(() =>
+      sceneShotAgentCandidateSchema.parse({
+        baseShotSequenceVersionId: references.baseShotSequenceVersionId,
+        candidateId: randomUUID(),
+        runId: randomUUID(),
+        createdAt: '2026-09-07T00:00:00.000Z',
+        content: proposal,
+        sceneRef: references.sceneRef,
+        status: 'pending',
+        upstream: references.upstream,
+      }),
+    ).not.toThrow();
+    expect(references.currentShots).toEqual(before);
+    references.upstream.visualBibleReleaseId = randomUUID();
+    expect(() => compileSceneShotModelOutput(output, references)).toThrow('cannot silently rebind');
+  });
+
   it.each([0, 1])(
     'applies a camera patch to shot %s without regenerating any neighboring state',
     (shotIndex) => {

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import {
   sceneShotAgentProposalSchema,
+  sameProductionUpstream,
   type SceneShotAgentProposal,
   type ShotPlanDraft,
   type ShotPlanVersion,
@@ -672,6 +673,34 @@ function compileRevision(
         : [change.shotIndex];
     }),
   );
+  for (const [shotIndex, current] of currentShots.entries()) {
+    const previous = current.plan.upstream;
+    const currentDirecting = {
+      ...previous,
+      directingProfileVersionId: references.upstream.directingProfileVersionId,
+      sceneDramaticAnalysisVersionId: references.upstream.sceneDramaticAnalysisVersionId,
+      stagingPlanVersionId: references.upstream.stagingPlanVersionId,
+      coveragePlanVersionId: references.upstream.coveragePlanVersionId,
+    };
+    if (
+      current.plan.scriptSceneRef.scriptSceneId !== references.sceneRef.scriptSceneId ||
+      current.plan.scriptSceneRef.version !== references.sceneRef.version ||
+      !sameProductionUpstream(
+        currentDirecting,
+        references.upstream,
+        references.sceneRef.scriptSceneId,
+      )
+    )
+      throw new ProductionShotError(
+        'DEPENDENCY_ERROR',
+        `Shot index ${shotIndex} has changed screenplay, visual or delivery sources. A compact director revision cannot silently rebind those sources; redesign against the current formal context.`,
+      );
+    // The submitted revision reviews the whole retained sequence against current
+    // directing. Even untouched designs need a version locking those exact plans;
+    // adoption still validates every anchor, subject and baseline in a transaction.
+    if (!sameProductionUpstream(previous, references.upstream, references.sceneRef.scriptSceneId))
+      changedShotIndices.add(shotIndex);
+  }
   for (const change of output.shotChanges) {
     if (Object.keys(change).some((key) => key !== 'shotIndex' && key !== 'targetDurationFrames'))
       changedShotIndices.add(change.shotIndex);
@@ -824,6 +853,7 @@ function compileRevision(
       assertShotSoundAnchors({ anchors, sound }, shotIndex, references);
       return draftFromPlan(current.plan, {
         baseSequenceVersionId: references.baseShotSequenceVersionId,
+        upstream: references.upstream,
         continuityIntents: [...at(continuityByShot, shotIndex, '镜头连续性').values()],
         ...(change?.purpose === undefined ? {} : { purpose: change.purpose }),
         ...(change?.performanceActions === undefined
