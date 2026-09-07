@@ -99,6 +99,7 @@ describe('SqliteSceneShotAgentRepository', () => {
         ['source_fidelity', 'action_states', 'spatial_eyeline', 'props_looks', 'timing'] as const
       ).map((dimension) => ({
         dimension,
+        reviewedShotIndices: [0],
         verdict: 'pass',
         evidence: [],
         explanation: '文字检查通过，未做影像验证。',

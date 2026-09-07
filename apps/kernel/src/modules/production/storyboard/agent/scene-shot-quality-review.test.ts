@@ -1,10 +1,16 @@
 import type { SceneShotAgentProposal } from '@narrativeos/contracts';
+import { randomUUID } from 'node:crypto';
+import {
+  agentRuntimeExecuteRequestSchema,
+  agentRuntimeExecuteResponseSchema,
+} from '@narrativeos/contracts/internal';
 import type { AgentRuntimeExecuteResponse } from '@narrativeos/contracts/internal';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createShotReviewMaterial,
   executeReviewedShotProposal,
   reviewSceneShotQuality,
+  reviewCoversShotSequence,
   type SceneShotQualityReview,
 } from './scene-shot-quality-review';
 import type { SceneShotReferenceContext } from './scene-shot-model-output';
@@ -41,15 +47,118 @@ function report(blocking = false): SceneShotQualityReview {
   };
 }
 function response(output: SceneShotQualityReview): AgentRuntimeExecuteResponse {
-  return {
+  return agentRuntimeExecuteResponseSchema.parse({
     ok: true,
     operation: 'agent-runtime.execute',
-    requestId: 'review',
+    requestId: randomUUID(),
     result: { output, stopReason: 'completed' },
-  };
+  });
 }
 
 describe('Scene Shot semantic review', () => {
+  it('requires every shot to be covered by all five dimensions before persistence', () => {
+    expect(reviewCoversShotSequence(report(), 1)).toBe(false);
+    const complete = {
+      checks: report().checks.map((check) => ({ ...check, reviewedShotIndices: [0, 1] })),
+    };
+    expect(reviewCoversShotSequence(complete, 2)).toBe(true);
+    expect(reviewCoversShotSequence(complete, 3)).toBe(false);
+    expect(reviewCoversShotSequence({ checks: complete.checks.slice(1) }, 2)).toBe(false);
+  });
+
+  it('fits large real-shaped review input through the runtime contract without dropping a shot or neighbor', async () => {
+    const large = {
+      ...proposal,
+      shots: Array.from({ length: 8 }, (_, i) => ({
+        ...proposal.shots[0]!,
+        shotId: `shot-${i}`,
+        performanceActions: Array.from({ length: 30 }, () => `镜${i}动作` + '行'.repeat(395)),
+      })),
+      sequence: Array.from({ length: 8 }, (_, i) => ({
+        ...proposal.sequence[0]!,
+        shotId: `shot-${i}`,
+      })),
+    };
+    const batches: {
+      reviewShotIndices: number[];
+      proposedSequence: { shotIndex: number; plan: (typeof large.shots)[number] }[];
+    }[] = [];
+    const result = await reviewSceneShotQuality({
+      proposal: large,
+      references,
+      sourcePrompt:
+        '<scene_context>' +
+        JSON.stringify({
+          scene: { text: '正式剧情'.repeat(1000) },
+          currentBoundaries: ['旧状态'.repeat(10000)],
+          subjects: [{ name: '海生' }],
+        }) +
+        '</scene_context>\n<creator_request>保留人物行动，修正矛盾。</creator_request>',
+      execute: async (systemPrompt, userPrompt, parameters) => {
+        agentRuntimeExecuteRequestSchema.parse({
+          operation: 'agent-runtime.execute',
+          requestId: randomUUID(),
+          payload: {
+            runId: randomUUID(),
+            model: {
+              baseUrl: 'http://127.0.0.1:11434/v1',
+              id: 'test',
+              providerId: 'loopback_openai',
+              authentication: { kind: 'none' },
+            },
+            systemPrompt,
+            userPrompt,
+            outputTool: {
+              name: 'submit_scene_shot_quality_review',
+              label: '审读',
+              description: '审读完整分段',
+              parameters,
+            },
+          },
+        });
+        expect(userPrompt.length).toBeLessThanOrEqual(55000);
+        const batch = JSON.parse(userPrompt);
+        batches.push(batch);
+        const start = batch.reviewShotIndices[0];
+        const quoted = batch.proposedSequence.find(
+          (shot: { shotIndex: number }) => shot.shotIndex === start,
+        ).plan.performanceActions[0];
+        return response({
+          checks: report().checks.map((check) => ({
+            ...check,
+            evidence: [{ shotIndex: start, quote: quoted }],
+          })),
+        });
+      },
+    });
+    expect(result.kind).toBe('completed');
+    expect(batches.length).toBeGreaterThan(1);
+    expect(batches.flatMap((batch) => batch.reviewShotIndices)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    for (const batch of batches) {
+      const first = batch.reviewShotIndices[0]!;
+      const last = batch.reviewShotIndices.at(-1)!;
+      if (first > 0)
+        expect(batch.proposedSequence.some((shot) => shot.shotIndex === first - 1)).toBe(true);
+      if (last < 7)
+        expect(batch.proposedSequence.some((shot) => shot.shotIndex === last + 1)).toBe(true);
+    }
+    if (result.kind === 'completed')
+      expect(result.value.checks.flatMap((check) => check.reviewedShotIndices ?? [])).toContain(7);
+  });
+
+  it('refuses an indivisible oversized review without truncation or starting any model call', async () => {
+    const execute = vi.fn(async () => response(report()));
+    expect(
+      await reviewSceneShotQuality({
+        proposal,
+        references,
+        sourcePrompt: '正式正文'.repeat(16000),
+        execute,
+      }),
+    ).toMatchObject({ kind: 'failed', errorCode: 'SHOT_REVIEW_CONTEXT_TOO_LARGE' });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it('supplies exact canonical ID to source-index mappings and blocks material uncertainty', async () => {
     let prompt = '';
     const result = await reviewSceneShotQuality({

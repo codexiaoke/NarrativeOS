@@ -396,23 +396,26 @@ ${JSON.stringify(lastModelOutput)}`,
         }),
       );
     } catch (error) {
-      const errorCode = error instanceof SceneShotExecutionError ? error.code : 'AGENT_RUN_FAILED';
+      const errorCode =
+        error instanceof SceneShotExecutionError
+          ? error.code
+          : error instanceof ZodError
+            ? 'AGENT_REQUEST_SCHEMA_INVALID'
+            : 'AGENT_RUN_FAILED';
+      const validationDetail =
+        error instanceof SceneShotExecutionError
+          ? error.validationDetail
+          : error instanceof ZodError
+            ? zodValidationDetail(error)
+            : undefined;
       await this.#withRepository(projectId, (repository) =>
-        repository.failRun(
-          runId,
-          attemptId,
-          errorCode,
-          new Date().toISOString(),
-          error instanceof SceneShotExecutionError ? error.validationDetail : undefined,
-        ),
+        repository.failRun(runId, attemptId, errorCode, new Date().toISOString(), validationDetail),
       ).catch(() => undefined);
       this.options.logger.error('production.scene-shot-agent-run-failed', {
         errorCode,
         projectId,
         runId,
-        ...(error instanceof SceneShotExecutionError && error.validationDetail !== undefined
-          ? { validationDetail: error.validationDetail }
-          : {}),
+        ...(validationDetail !== undefined ? { validationDetail } : {}),
       });
     }
   }

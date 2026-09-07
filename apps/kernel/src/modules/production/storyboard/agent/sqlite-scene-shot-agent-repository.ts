@@ -19,6 +19,7 @@ import { ProductionShotError } from '../domain/shot-contracts';
 import {
   SHOT_QUALITY_REVIEW_VERSION,
   sceneShotQualityReviewSchema,
+  reviewCoversShotSequence,
   shotProposalHash,
   type SceneShotQualityReview,
 } from './scene-shot-quality-review';
@@ -451,6 +452,7 @@ export class SqliteSceneShotAgentRepository {
         if (
           payload === null ||
           payload.proposalHash !== shotProposalHash(content) ||
+          !reviewCoversShotSequence(payload.review, content.sequence.length) ||
           payload.review.checks.some((check) => check.verdict !== 'pass')
         )
           throw new ProductionShotError(
