@@ -1,6 +1,6 @@
 import { createSourceReviewSummary } from './project-main-agent-source-review';
 import { formatToolValidationIssues } from './tool-validation-errors';
-import { selectAgentOutputErrors } from './agent-output-validation';
+import { describeAgentOutputEnumError, selectAgentOutputErrors } from './agent-output-validation';
 import { productionCreatorInstruction } from './production-creator-instruction';
 import {
   ProjectProductionDesignToolService,
@@ -2613,6 +2613,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                       capability.outputTool.parameters,
                       output,
                     ),
+                    output,
                   ),
                 ),
               ),
@@ -2668,6 +2669,7 @@ interface AgentOutputValidationIssue {
 
 function ajvOutputIssues(
   errors: readonly ErrorObject[] | null | undefined,
+  output: unknown,
 ): readonly AgentOutputValidationIssue[] {
   return (errors ?? []).map((error) => {
     const property =
@@ -2686,7 +2688,7 @@ function ajvOutputIssues(
         : error.keyword === 'const'
           ? `Must equal ${JSON.stringify(error.params.allowedValue)} in this schema alternative.`
           : error.keyword === 'enum'
-            ? `Must be one of ${JSON.stringify(error.params.allowedValues)}.`
+            ? describeAgentOutputEnumError(error, output)
             : error.keyword === 'type' && error.params.type === 'array'
               ? 'Must be a native JSON array, using [] or [...], without enclosing quotes. A string containing JSON (such as "[]") is not an array.'
               : error.keyword === 'type' && error.params.type === 'object'

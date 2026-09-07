@@ -1296,7 +1296,14 @@ describe('NarrativeToolGateway', () => {
       name: 'submit_review',
       parameters: createBatchShotReviewParameters(
         [
-          { shotIndex: 2, evidenceFields: ['targetDurationFrames'] },
+          {
+            shotIndex: 2,
+            evidenceFields: [
+              'targetDurationFrames',
+              ...Array.from({ length: 120 }, (_, index) => `plan.otherFields.${index}.value`),
+              'spokenDialogue',
+            ],
+          },
           { shotIndex: 3, evidenceFields: ['plan.performanceActions.0'] },
         ],
         [2],
@@ -1332,8 +1339,25 @@ describe('NarrativeToolGateway', () => {
       neighborOnly.checks[0]!.correction = '修正邻镜内部问题。';
       const invalid = await client.callTool({ name: 'submit_review', arguments: neighborOnly });
       expect(invalid.isError).toBe(true);
+      const diagnostic = JSON.parse((invalid.content as { text: string }[])[0]!.text);
+      expect(
+        diagnostic.issues.some((issue: { keyword: string }) => issue.keyword === 'contains'),
+      ).toBe(true);
+      expect(diagnostic.issues.some((issue: { keyword: string }) => issue.keyword === 'enum')).toBe(
+        false,
+      );
       expect(binding.readAgentOutput?.()).toBeUndefined();
     }
+    const missingLine = await client.callTool({
+      name: 'submit_review',
+      arguments: candidate({ shotIndex: 2, fieldPath: 'spokenDialogue.0.text' }),
+    });
+    expect(missingLine.isError).toBe(true);
+    const diagnostic = JSON.parse((missingLine.content as { text: string }[])[0]!.text);
+    expect(diagnostic.issues[0].message).toContain('Received "spokenDialogue.0.text"');
+    expect(diagnostic.issues[0].message).toContain('"spokenDialogue"');
+    expect(diagnostic.issues[0].message.length).toBeLessThanOrEqual(800);
+    expect(binding.readAgentOutput?.()).toBeUndefined();
     const repaired = candidate({ shotIndex: 2, fieldPath: 'targetDurationFrames' });
     repaired.checks[0]!.verdict = 'blocking';
     repaired.checks[0]!.correction = '修正本镜与邻镜的衔接。';

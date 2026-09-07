@@ -6,6 +6,7 @@ export function selectAgentOutputErrors(
   schema: unknown,
   output: unknown,
 ): readonly ErrorObject[] {
+  const containsFailures = errors.filter((error) => error.keyword === 'contains');
   const selections = errors.flatMap((error) => {
     if (error.keyword !== 'oneOf' && error.keyword !== 'anyOf') return [];
     const alternatives = pointer(schema, error.schemaPath);
@@ -30,20 +31,59 @@ export function selectAgentOutputErrors(
     }
     return [];
   });
-  return errors.filter((error) =>
-    selections.every((selection) => {
-      // Array elements share schema paths, but may choose different branches.
-      if (
-        error.instancePath !== selection.instancePath &&
-        !error.instancePath.startsWith(`${selection.instancePath}/`)
-      )
-        return true;
-      if (error.schemaPath === selection.path) return false;
-      if (!error.schemaPath.startsWith(`${selection.path}/`)) return true;
-      const chosen = `${selection.path}/${selection.index}`;
-      return error.schemaPath === chosen || error.schemaPath.startsWith(`${chosen}/`);
-    }),
+  return errors.filter(
+    (error) =>
+      !containsFailures.some(
+        (failure) =>
+          error.schemaPath.startsWith(`${failure.schemaPath}/`) &&
+          error.instancePath.startsWith(`${failure.instancePath}/`),
+      ) &&
+      selections.every((selection) => {
+        // Array elements share schema paths, but may choose different branches.
+        if (
+          error.instancePath !== selection.instancePath &&
+          !error.instancePath.startsWith(`${selection.instancePath}/`)
+        )
+          return true;
+        if (error.schemaPath === selection.path) return false;
+        if (!error.schemaPath.startsWith(`${selection.path}/`)) return true;
+        const chosen = `${selection.path}/${selection.index}`;
+        return error.schemaPath === chosen || error.schemaPath.startsWith(`${chosen}/`);
+      }),
   );
+}
+
+/** Short diagnostics retain complete legal choices rather than truncating a long enum mid-value. */
+export function describeAgentOutputEnumError(error: ErrorObject, output: unknown): string {
+  const allowed: unknown[] = Array.isArray(error.params.allowedValues)
+    ? error.params.allowedValues
+    : [];
+  const received = pointer(output, error.instancePath);
+  const rendered = JSON.stringify(received) ?? 'undefined';
+  const prefix = `Received ${rendered.length > 160 ? `${rendered.slice(0, 160)}… (truncated)` : rendered}. `;
+  const all = `Must be one of ${JSON.stringify(allowed)}.`;
+  if (prefix.length + all.length <= 800) return prefix + all;
+  const score = (value: unknown): number => {
+    if (typeof value !== 'string' || typeof received !== 'string') return 0;
+    const wanted = received.split('.');
+    const parts = value.split('.');
+    let segments = 0;
+    while (segments < Math.min(wanted.length, parts.length) && wanted[segments] === parts[segments])
+      segments += 1;
+    let chars = 0;
+    while (chars < Math.min(value.length, received.length) && value[chars] === received[chars])
+      chars += 1;
+    return segments * 1000 + chars * 10 - Math.abs(value.length - received.length);
+  };
+  const nearest = [...allowed].sort((left, right) => score(right) - score(left));
+  const choices: unknown[] = [];
+  const label = `Closest allowed choices out of ${allowed.length} (full enum remains in the loaded tool schema): `;
+  for (const value of nearest) {
+    if (choices.length >= 8) break;
+    if (prefix.length + label.length + JSON.stringify([...choices, value]).length + 1 <= 800)
+      choices.push(value);
+  }
+  return prefix + label + JSON.stringify(choices) + '.';
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
