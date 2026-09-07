@@ -70,6 +70,20 @@ const continuitySchema = z
   })
   .strict();
 
+const continuityRevisionSchema = z.union([
+  continuitySchema,
+  continuitySchema
+    .omit({ entryState: true })
+    .extend({
+      entryFromPreviousExit: z
+        .literal(true)
+        .describe(
+          '本镜入口沿用最终顺序中前一镜的同维度出口，由宿主精确复用并标记该切点 maintain。不要同时填写 entryState；首镜不能使用。',
+        ),
+    })
+    .strict(),
+]);
+
 const boundaryContinuityChangeSchema = z.discriminatedUnion('transition', [
   z
     .object({
@@ -177,7 +191,7 @@ const shotRevisionSchema = z
     performanceActions: z.array(text(500)).max(20).optional(),
     purpose: text(1_000).optional(),
     continuityStates: z
-      .array(continuitySchema)
+      .array(continuityRevisionSchema)
       .min(1)
       .max(10)
       .refine(
@@ -718,8 +732,63 @@ function compileRevision(
     if (Object.keys(change).some((key) => key !== 'shotIndex' && key !== 'targetDurationFrames'))
       changedShotIndices.add(change.shotIndex);
     const continuity = at(continuityByShot, change.shotIndex, '镜头连续性');
-    for (const state of change.continuityStates ?? [])
-      continuity.set(state.dimension, { ...state });
+    for (const state of change.continuityStates ?? []) {
+      if ('entryFromPreviousExit' in state) {
+        const { entryFromPreviousExit, ...fields } = state;
+        void entryFromPreviousExit;
+        continuity.set(state.dimension, { ...fields, entryState: null });
+      } else continuity.set(state.dimension, { ...state });
+    }
+  }
+  // Resolve explicit aliases after every proposed exit is known, using final
+  // sequence order. No prose similarity or creative state is inferred.
+  for (const change of output.shotChanges) {
+    for (const state of change.continuityStates ?? []) {
+      if (!('entryFromPreviousExit' in state)) continue;
+      if (
+        output.boundaries.length ||
+        output.sceneStartStates.length ||
+        output.sceneEndStates.length
+      )
+        throw new ProductionShotError(
+          'VALIDATION_ERROR',
+          'Inherited shot entries cannot be mixed with boundary or scene endpoint changes.',
+        );
+      if (change.shotIndex === 0)
+        throw new ProductionShotError(
+          'VALIDATION_ERROR',
+          'The first Shot has no previous exit; submit an explicit entryState.',
+        );
+      const previousIndex = change.shotIndex - 1;
+      const previous = at(continuityByShot, previousIndex, '前镜连续状态').get(state.dimension);
+      if (previous?.exitState == null)
+        throw new ProductionShotError(
+          'VALIDATION_ERROR',
+          `Shot index ${change.shotIndex} cannot inherit missing ${state.dimension} exit from previous Shot index ${previousIndex}.`,
+        );
+      const explicitPrevious = contentChanges
+        .get(previousIndex)
+        ?.continuityStates?.find((item) => item.dimension === state.dimension);
+      if (explicitPrevious !== undefined && explicitPrevious.transition !== 'maintain')
+        throw new ProductionShotError(
+          'VALIDATION_ERROR',
+          `Shot index ${change.shotIndex} inherits ${state.dimension} from previous exit, but Shot index ${previousIndex} explicitly declares ${explicitPrevious.transition}. Use maintain for that cut.`,
+        );
+      at(continuityByShot, change.shotIndex, '本镜连续状态').set(state.dimension, {
+        dimension: state.dimension,
+        entryState: previous.exitState,
+        exitState: state.exitState,
+        note: state.note,
+        transition: state.transition,
+      });
+      if (previous.transition !== 'maintain') {
+        at(continuityByShot, previousIndex, '前镜连续状态').set(state.dimension, {
+          ...previous,
+          transition: 'maintain',
+        });
+        changedShotIndices.add(previousIndex);
+      }
+    }
   }
   for (const boundary of output.boundaries) {
     const rightIndex = boundary.afterShotIndex + 1;
@@ -928,6 +997,7 @@ function compileRevision(
       ?.continuityStates?.find((state) => state.dimension === dimension);
     if (
       explicit !== undefined &&
+      'entryState' in explicit &&
       normalizeContinuityState(explicit[side]) !== normalizeContinuityState(boundaryState)
     )
       throw new ProductionShotError(
@@ -1517,7 +1587,7 @@ function assertContinuityChainReady(
   if (issues.length > 0) {
     throw new ProductionShotError(
       'VALIDATION_ERROR',
-      `Shot continuity chain is not ready (${String(issues.length)} issues): ${issues.slice(0, 8).join('; ')}. For stable continuity, copy the prior Shot exitState exactly into the next Shot entryState and use maintain; for a real change, use must_change with different states; never leave one side missing.`,
+      `Shot continuity chain is not ready (${String(issues.length)} issues): ${issues.slice(0, 8).join('; ')}. For stable continuity in revision, use entryFromPreviousExit: true instead of repeating entryState; the host reuses the prior final exit. Or copy that exit exactly and use maintain; for a real change, use must_change with different states; never leave one side missing.`,
     );
   }
 }

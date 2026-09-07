@@ -996,6 +996,105 @@ describe('scene Shot model output', () => {
     );
   });
 
+  it('resolves an explicit entry alias against the final prior exit without rewriting unrelated facts', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse(createTwoShotOutput()),
+      references,
+    );
+    makeCurrent(references, initial.shots);
+    const before = structuredClone(references.currentShots!);
+    const first = before[0]!.plan.continuityIntents.find((state) => state.dimension === 'spatial')!;
+    const second = before[1]!.plan.continuityIntents.find(
+      (state) => state.dimension === 'spatial',
+    )!;
+    const explicit = { ...first, exitState: '海生已经站到窗边。', transition: 'maintain' as const };
+    const inherited = {
+      dimension: 'spatial',
+      entryFromPreviousExit: true,
+      exitState: '海生站到门口。',
+      note: '由窗边走到门口。',
+      transition: 'maintain',
+    };
+    const compile = (shotChanges: unknown, rest = {}) =>
+      compileSceneShotModelOutput(
+        sceneShotModelOutputSchema.parse({
+          proposalKind: 'revision',
+          summary: '沿用连续入口，修改镜内走位。',
+          openQuestions: [],
+          shots: [],
+          boundaries: [],
+          sceneStartStates: [],
+          sceneEndStates: [],
+          shotChanges,
+          ...rest,
+        }),
+        references,
+      );
+    const changed = compile([
+      { shotIndex: 1, continuityStates: [inherited] },
+      { shotIndex: 0, continuityStates: [explicit] },
+    ]);
+    expect(changed.shots[0]!.continuityIntents).toContainEqual(explicit);
+    expect(changed.shots[1]!.continuityIntents).toContainEqual({
+      dimension: 'spatial',
+      entryState: explicit.exitState,
+      exitState: inherited.exitState,
+      note: inherited.note,
+      transition: 'maintain',
+    });
+    for (let i = 0; i < 2; i++) {
+      expect(changed.shots[i]).toMatchObject({
+        shotId: before[i]!.plan.shotId,
+        camera: before[i]!.plan.camera,
+        anchors: before[i]!.plan.anchors,
+        sound: before[i]!.plan.sound,
+      });
+      expect(
+        changed.shots[i]!.continuityIntents.filter((state) => state.dimension !== 'spatial'),
+      ).toEqual(before[i]!.plan.continuityIntents.filter((state) => state.dimension !== 'spatial'));
+    }
+    expect(references.currentShots).toEqual(before);
+    const unchangedPrevious = compile([{ shotIndex: 1, continuityStates: [inherited] }]);
+    expect(
+      unchangedPrevious.shots.find((shot) => shot.shotId === before[1]!.plan.shotId)!
+        .continuityIntents,
+    ).toContainEqual(
+      expect.objectContaining({ dimension: 'spatial', entryState: first.exitState }),
+    );
+    expect(() => compile([{ shotIndex: 0, continuityStates: [inherited] }])).toThrow('first Shot');
+    expect(() =>
+      compile([
+        { shotIndex: 1, continuityStates: [inherited] },
+        { shotIndex: 0, continuityStates: [{ ...explicit, transition: 'must_change' }] },
+      ]),
+    ).toThrow('explicitly declares must_change');
+    expect(() =>
+      compile([{ shotIndex: 1, continuityStates: [{ ...inherited, dimension: 'sound' }] }]),
+    ).toThrow('missing sound exit');
+    expect(() =>
+      compile([
+        { shotIndex: 1, continuityStates: [{ ...inherited, entryState: second.entryState }] },
+      ]),
+    ).toThrow();
+    const reordered = compile(
+      [
+        { shotIndex: 1, continuityStates: [{ ...explicit, entryState: second.entryState }] },
+        { shotIndex: 0, continuityStates: [inherited] },
+      ],
+      { shotOrder: [1, 0] },
+    );
+    expect(reordered.sequence.map((item) => item.shotId)).toEqual([
+      before[1]!.plan.shotId,
+      before[0]!.plan.shotId,
+    ]);
+    expect(
+      reordered.shots.find((shot) => shot.shotId === before[0]!.plan.shotId)!.continuityIntents,
+    ).toContainEqual(
+      expect.objectContaining({ dimension: 'spatial', entryState: explicit.exitState }),
+    );
+  });
+
   it('revises a shot internal state without silently changing its neighbour', () => {
     const references = createReferences();
     const initial = compileSceneShotModelOutput(

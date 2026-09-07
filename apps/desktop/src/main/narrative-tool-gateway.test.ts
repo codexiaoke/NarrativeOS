@@ -1606,6 +1606,7 @@ describe('NarrativeToolGateway', () => {
       { ...state, dimension: 'axis' },
       { ...state, entryState: '' },
       { ...state, beforeState: '混用切点字段' },
+      { ...state, entryFromPreviousExit: true },
     ]) {
       const invalid = await client.callTool({
         arguments: { ...valid, shotChanges: [{ shotIndex: 3, continuityStates: [invalidState] }] },
@@ -1640,6 +1641,47 @@ describe('NarrativeToolGateway', () => {
     expect(accepted.isError).not.toBe(true);
     expect(accepted.structuredContent).toEqual(valid);
     expect(binding.readAgentOutput?.()).toEqual(valid);
+  });
+
+  it('loads an explicit previous-exit entry alternative in the real shot output tool', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      description: '提交镜头修复',
+      label: '镜头',
+      name: 'submit_scene_shot_candidate',
+      parameters:
+        createSceneShotOutputParameters() as AgentRuntimeExecuteRequest['payload']['outputTool']['parameters'],
+    });
+    const client = await connect(binding);
+    const candidate = {
+      proposalKind: 'revision',
+      summary: '连续切接后收回钳子。',
+      openQuestions: [],
+      shots: [],
+      boundaries: [],
+      sceneStartStates: [],
+      sceneEndStates: [],
+      shotChanges: [
+        {
+          shotIndex: 7,
+          continuityStates: [
+            {
+              dimension: 'prop',
+              entryFromPreviousExit: true,
+              exitState: '钳子放回布卷。',
+              transition: 'maintain',
+              note: '镜内收回。',
+            },
+          ],
+        },
+      ],
+    };
+    const accepted = await client.callTool({
+      name: 'submit_scene_shot_candidate',
+      arguments: candidate,
+    });
+    expect(accepted.isError).not.toBe(true);
+    expect(binding.readAgentOutput?.()).toEqual(candidate);
   });
 
   it('returns single-character POV consistency errors before capturing Agent output', async () => {
