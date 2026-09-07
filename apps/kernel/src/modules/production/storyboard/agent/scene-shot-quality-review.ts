@@ -14,7 +14,7 @@ import {
 } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { SceneShotReferenceContext } from './scene-shot-model-output';
 
-export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v3';
+export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v4';
 const dimensions = [
   'source_fidelity',
   'action_states',
@@ -38,7 +38,8 @@ export const sceneShotQualityReviewSchema = z
                 z
                   .object({
                     shotIndex: z.number().int().min(0).max(79),
-                    quote: text(500),
+                    quote: text(8_000),
+                    fieldPath: z.string().optional(),
                   })
                   .strict(),
               )
@@ -54,7 +55,20 @@ export const sceneShotQualityReviewSchema = z
 
 const batchReviewSchema = sceneShotQualityReviewSchema.extend({
   checks: z
-    .array(sceneShotQualityReviewSchema.shape.checks.element.omit({ reviewedShotIndices: true }))
+    .array(
+      sceneShotQualityReviewSchema.shape.checks.element.omit({ reviewedShotIndices: true }).extend({
+        evidence: z
+          .array(
+            z
+              .object({
+                shotIndex: z.number().int().min(0).max(79),
+                evidenceIndex: z.number().int().min(0),
+              })
+              .strict(),
+          )
+          .max(8),
+      }),
+    )
     .length(dimensions.length),
 });
 
@@ -69,7 +83,11 @@ export function createShotReviewMaterial(
       proposal.shots.find((shot) => shot.shotId === item.shotId) ??
       references.currentShots?.find((shot) => shot.plan.shotId === item.shotId)?.plan;
     if (plan === undefined) throw new Error('Semantic review cannot resolve a sequence Shot.');
-    return { shotIndex, targetDurationFrames: item.targetDurationFrames, plan };
+    return {
+      shotIndex,
+      targetDurationFrames: item.targetDurationFrames,
+      plan: compactReviewPlan(plan),
+    };
   });
 }
 
@@ -118,6 +136,11 @@ export async function reviewSceneShotQuality(options: {
     return {
       ...shot,
       spokenDialogue,
+      evidenceFields: reviewEvidenceFields({
+        targetDurationFrames: shot.targetDurationFrames,
+        plan: shot.plan,
+        spokenDialogue,
+      }).map((field) => field.path),
       dialogueTimingEvidence: {
         ...assessSpokenDialogueDuration(spokenDialogue.map((line) => line.text)),
         basis:
@@ -143,7 +166,7 @@ action_states：每镜入口→实际 performanceActions→出口是否一致，
 spatial_eyeline：人物具体位置、移动起终点、目标和视线是否一致；不能用“窗边或中央”等含混位置掩盖矛盾。不能漏掉实际查看/交流人物的视线。
 props_looks：关键道具持有者、放置位置、转移和装造是否前后一致；已拿出、放置的道具不能从状态中消失。无需在每一镜机械重复无关背景道具。
 timing：按帧率与 targetDurationFrames 检查对白、依次动作、表演停顿是否有可执行预算。spokenDialogue是本镜真正发声的完整正式原句，dialogueTimingEvidence由程序统计，不能省略后半句或猜字数来证明够时长。粗略语速区间不是实测或绝对下限，结合明确的pre/post-lap、叠话、表演语速与停顿判断；不可凭空假设快读。字数不能代表动作时长，声明的 min/max 不是可执行性的证据。不要把未实测本身当错误，不强加精确秒数；明显塞不下且没有合理剪辑说明才 blocking。
-每类 verdict 是 pass / blocking / uncertain；blocking 必须有待审镜头的原文 quote、0 起始 shotIndex、具体矛盾与最小修正要求。quote 必须逐字来自该镜头字符串字段，不引用你生成的解释。五类各一次，报告所有实质问题。uncertain 仅用于影响可执行性且无法从文字确定的实质风险，也会阻止自动采用；未实测本身无需标为 uncertain，不能声称影像质量通过。
+每类 verdict 是 pass / blocking / uncertain；blocking 必须有待审镜头的证据索引、具体矛盾与最小修正要求。每个镜头的 evidenceFields 数组提供可引用字段路径；evidence 中只提交0起始 shotIndex 与该镜头 evidenceFields 的0起始 evidenceIndex。程序会根据字段路径回填原文或实际数值，你无需复制原文，也不要拼接JSON。只能选本段提供的镜头与字段。五类各一次，报告所有实质问题。uncertain 仅用于影响可执行性且无法从文字确定的实质风险，也会阻止自动采用；未实测本身无需标为 uncertain，不能声称影像质量通过。
 referenceIndex 把候选正式 ID 绑定到原始上下文的整数索引，必须据此核对发声对白、人物和空间目标。当前旧镜头仅是修改基线，不能当正式剧情真相；待采用完整镜头是本次审读对象。只把明确错误或明确未完成的用户要求列为 blocking，风格偏好不能阻止采用。`;
   const prompts: { prompt: string; indices: number[]; visibleIndices: number[] }[] = [];
   for (let start = 0; start < material.length;) {
@@ -189,6 +212,7 @@ referenceIndex 把候选正式 ID 绑定到原始上下文的整数索引，必�
             errorCode: 'SHOT_REVIEW_EVIDENCE_INVALID',
             detail: 'All five distinct review dimensions are required exactly once.',
           };
+        const grounded: SceneShotQualityReview['checks'] = [];
         for (const check of report.checks) {
           if (check.verdict === 'blocking' && (check.evidence.length === 0 || !check.correction))
             return {
@@ -196,24 +220,32 @@ referenceIndex 把候选正式 ID 绑定到原始上下文的整数索引，必�
               errorCode: 'SHOT_REVIEW_EVIDENCE_INVALID',
               detail: `Blocking ${check.dimension} requires an exact Shot quote and actionable correction.`,
             };
-          for (const evidence of check.evidence) {
-            const shot = material[evidence.shotIndex];
-            if (
-              !batch.visibleIndices.includes(evidence.shotIndex) ||
-              shot === undefined ||
-              !containsQuotedText(
-                { plan: shot.plan, spokenDialogue: shot.spokenDialogue },
-                evidence.quote,
-              )
-            )
+          const evidence: SceneShotQualityReview['checks'][number]['evidence'] = [];
+          for (const selected of check.evidence) {
+            const shot = material[selected.shotIndex];
+            const fields =
+              shot &&
+              reviewEvidenceFields({
+                targetDurationFrames: shot.targetDurationFrames,
+                plan: shot.plan,
+                spokenDialogue: shot.spokenDialogue,
+              });
+            const field = fields?.[selected.evidenceIndex];
+            if (!batch.visibleIndices.includes(selected.shotIndex) || field === undefined)
               return {
                 ok: false,
                 errorCode: 'SHOT_REVIEW_EVIDENCE_INVALID',
-                detail: `Review evidence for Shot index ${evidence.shotIndex} is not an exact quote from that proposed Shot. Quote its actual text.`,
+                detail: `Shot ${selected.shotIndex} evidenceIndex ${selected.evidenceIndex} is unavailable. Select only an index from this shot's evidenceFields array.`,
               };
+            evidence.push({
+              shotIndex: selected.shotIndex,
+              fieldPath: field.path,
+              quote: field.value,
+            });
           }
+          grounded.push({ ...check, evidence });
         }
-        return { ok: true, value: report };
+        return { ok: true, value: { checks: grounded } };
       },
     });
     if (result.kind !== 'completed') return result;
@@ -248,12 +280,35 @@ function compactReviewSource(sourcePrompt: string): unknown {
   }
 }
 
-function containsQuotedText(value: unknown, quote: string): boolean {
-  if (typeof value === 'string') return value.includes(quote);
-  if (Array.isArray(value)) return value.some((child: unknown) => containsQuotedText(child, quote));
-  if (value !== null && typeof value === 'object')
-    return Object.values(value).some((child: unknown) => containsQuotedText(child, quote));
-  return false;
+function compactReviewPlan<T extends object>(plan: T): T {
+  const compact = { ...plan } as Record<string, unknown>;
+  // Versions and hashes are checked by deterministic adoption code. Repeated provenance
+  // graphs and old validation reports are not additional scene facts.
+  for (const key of [
+    'upstream',
+    'changeSet',
+    'impactAssessment',
+    'validationReport',
+    'contentHash',
+    'createdAt',
+    'createdBy',
+    'reason',
+    'projectId',
+    'baseSequenceVersionId',
+    'parentVersionId',
+  ])
+    delete compact[key];
+  return compact as T;
+}
+
+function reviewEvidenceFields(value: unknown, path = ''): { path: string; value: string }[] {
+  if (typeof value === 'string' && value.length > 0) return [{ path, value }];
+  if (typeof value === 'number' || typeof value === 'boolean')
+    return [{ path, value: String(value) }];
+  if (value === null || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([key, child]) =>
+    reviewEvidenceFields(child, path ? `${path}.${key}` : key),
+  );
 }
 
 export function shotProposalHash(proposal: SceneShotAgentProposal): string {
