@@ -72,7 +72,11 @@ describe('executeWithGroundingRepair', () => {
     });
 
     expect(calls).toBe(1);
-    expect(result).toEqual({ errorCode: 'AGENT_RUNTIME_UNAVAILABLE', kind: 'failed' });
+    expect(result).toEqual({
+      errorCode: 'AGENT_RUNTIME_UNAVAILABLE',
+      detail: 'Unavailable.',
+      kind: 'failed',
+    });
   });
 });
 

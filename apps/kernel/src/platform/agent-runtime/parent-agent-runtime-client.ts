@@ -22,17 +22,47 @@ interface PendingRequest {
 
 const AGENT_EXECUTION_TIMEOUT_MILLISECONDS = 610_000;
 
+class AgentRuntimeChannelError extends Error {
+  public constructor(
+    public readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 export class ParentAgentRuntimeClient implements AgentRuntimePort {
   readonly #pending = new Map<string, PendingRequest>();
+  #closed = false;
 
   public constructor(private readonly port: ParentPort) {}
 
-  public execute(request: AgentRuntimeExecuteRequest): Promise<AgentRuntimeExecuteResponse> {
-    return this.#request(request, AGENT_EXECUTION_TIMEOUT_MILLISECONDS).then((response) => {
+  public async execute(request: AgentRuntimeExecuteRequest): Promise<AgentRuntimeExecuteResponse> {
+    try {
+      const response = await this.#request(request, AGENT_EXECUTION_TIMEOUT_MILLISECONDS);
       if (response.operation !== request.operation)
-        throw new Error('Agent Runtime response mismatch.');
+        throw new AgentRuntimeChannelError(
+          'AGENT_RUNTIME_RESPONSE_MISMATCH',
+          '文字子任务通信返回了不匹配的操作。',
+        );
       return response;
-    });
+    } catch (error) {
+      const failure =
+        error instanceof AgentRuntimeChannelError
+          ? error
+          : new AgentRuntimeChannelError(
+              'AGENT_RUNTIME_UNAVAILABLE',
+              '文字子任务通信不可用，未收到候选结果。',
+            );
+      if (failure.code === 'AGENT_RUNTIME_TIMEOUT')
+        void this.cancel(request.payload.runId).catch(() => undefined);
+      return {
+        ok: false,
+        operation: request.operation,
+        requestId: request.requestId,
+        error: { code: failure.code, message: failure.message },
+      };
+    }
   }
 
   public cancel(runId: string): Promise<boolean> {
@@ -59,9 +89,12 @@ export class ParentAgentRuntimeClient implements AgentRuntimePort {
   }
 
   public close(): void {
+    this.#closed = true;
     for (const pending of this.#pending.values()) {
       clearTimeout(pending.timeout);
-      pending.reject(new Error('Agent Runtime client closed.'));
+      pending.reject(
+        new AgentRuntimeChannelError('AGENT_RUNTIME_CLOSED', '文字子任务通信因运行时关闭而中断。'),
+      );
     }
     this.#pending.clear();
   }
@@ -70,10 +103,19 @@ export class ParentAgentRuntimeClient implements AgentRuntimePort {
     request: AgentRuntimeRequest,
     timeoutMilliseconds: number,
   ): Promise<AgentRuntimeResponse> {
+    if (this.#closed)
+      return Promise.reject(
+        new AgentRuntimeChannelError('AGENT_RUNTIME_CLOSED', '文字子任务通信已关闭。'),
+      );
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         this.#pending.delete(request.requestId);
-        reject(new Error('Agent Runtime request timed out.'));
+        reject(
+          new AgentRuntimeChannelError(
+            'AGENT_RUNTIME_TIMEOUT',
+            '文字子任务未在宿主通信期限内返回，尚未取得可采用候选。',
+          ),
+        );
       }, timeoutMilliseconds);
       this.#pending.set(request.requestId, { reject, resolve, timeout });
       try {

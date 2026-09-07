@@ -26,7 +26,8 @@ export async function executeWithGroundingRepair<T>(options: {
 
   for (let attempt = 1; attempt <= MAX_GROUNDED_OUTPUT_ATTEMPTS; attempt += 1) {
     const response = await options.execute(userPrompt);
-    if (!response.ok) return { errorCode: response.error.code, kind: 'failed' };
+    if (!response.ok)
+      return { errorCode: response.error.code, detail: response.error.message, kind: 'failed' };
     if (response.result.stopReason === 'aborted') return { kind: 'aborted' };
 
     const validation = options.validate(response.result.output);
