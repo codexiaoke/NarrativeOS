@@ -11,6 +11,68 @@ import {
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it('keeps neighboring camera continuity and unrelated state records intact for a camera-only revision', () => {
+    const references = createReferences();
+    const initial = createTwoShotOutput();
+    initial.sceneStartStates.push({ dimension: 'camera', state: '特写，平视' });
+    initial.sceneEndStates.push({ dimension: 'camera', state: '特写，平视' });
+    initial.boundaries[0]!.dimensions.push({
+      dimension: 'camera',
+      state: '特写，平视',
+      transition: 'maintain',
+    });
+    makeCurrent(references, compileSceneShotModelOutput(initial, references).shots);
+    const before = structuredClone(references.currentShots!);
+    const revision = sceneShotModelOutputSchema.parse({
+      proposalKind: 'revision',
+      shots: [],
+      shotChanges: [{ shotIndex: 0, camera: { cameraHeight: 'low' } }],
+      boundaries: [
+        {
+          afterShotIndex: 0,
+          dimensions: [
+            {
+              dimension: 'camera',
+              transition: 'must_change',
+              beforeState: '特写，低机位',
+              afterState: '中景，平视',
+            },
+          ],
+        },
+      ],
+      sceneStartStates: [
+        { dimension: 'camera', state: '特写，低机位' },
+        {
+          dimension: 'spatial',
+          state: before[0]!.plan.continuityIntents.find((state) => state.dimension === 'spatial')!
+            .entryState,
+        },
+      ],
+      sceneEndStates: [],
+      openQuestions: [],
+      summary: '只调整首镜高度。',
+    });
+    expect(() => compileSceneShotModelOutput(revision, references)).toThrow(
+      'Camera-only revision must preserve Shot index 1',
+    );
+    const cameraBoundary = revision.boundaries[0]!.dimensions[0]!;
+    if (cameraBoundary.transition !== 'must_change') throw new Error('Expected camera cut.');
+    cameraBoundary.afterState = '特写，平视';
+    const valid = compileSceneShotModelOutput(revision, references);
+    expect(valid.shots).toHaveLength(1);
+    expect(valid.shots[0]!.camera).toEqual({ ...before[0]!.plan.camera, cameraHeight: 'low' });
+    expect(
+      valid.shots[0]!.continuityIntents.filter((state) => state.dimension !== 'camera'),
+    ).toEqual(before[0]!.plan.continuityIntents.filter((state) => state.dimension !== 'camera'));
+    expect(valid.sequence.map((item) => item.targetDurationFrames)).toEqual(
+      before.map((item) => item.sequenceItem.targetDurationFrames),
+    );
+    revision.sceneStartStates[1]!.state = '人物擅自移动到街上。';
+    expect(() => compileSceneShotModelOutput(revision, references)).toThrow(
+      'Camera-only revision must preserve Shot index 0',
+    );
+  });
+
   it('splits one current shot into two new children without losing source content or changing its duration', () => {
     const references = createReferences();
     const original = compileSceneShotModelOutput(createTwoShotOutput(), references);

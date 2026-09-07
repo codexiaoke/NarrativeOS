@@ -690,8 +690,44 @@ function compileRevision(
       continuity: at(continuityByShot, lastShotIndex, '末镜连续性'),
     });
   }
+  const cameraOnlyRevision =
+    !reordered &&
+    output.shotChanges.length > 0 &&
+    output.shotChanges.every(
+      (change) =>
+        change.camera !== undefined &&
+        Object.keys(change).every((key) =>
+          ['shotIndex', 'camera', 'continuityStates'].includes(key),
+        ) &&
+        (change.continuityStates ?? []).every((state) =>
+          ['camera', 'screen_direction'].includes(state.dimension),
+        ),
+    );
   for (const [shotIndex, current] of currentShots.entries()) {
-    const revised = [...at(continuityByShot, shotIndex, '镜头连续性').values()];
+    const continuity = at(continuityByShot, shotIndex, '镜头连续性');
+    for (const existing of current.plan.continuityIntents) {
+      const next = continuity.get(existing.dimension);
+      if (next !== undefined && sameContinuity([existing], [next]))
+        continuity.set(existing.dimension, existing);
+    }
+    const revised = [...continuity.values()];
+    if (cameraOnlyRevision) {
+      const camera = contentChanges.get(shotIndex)?.camera;
+      const permitted = new Set(
+        camera === undefined
+          ? []
+          : ['camera', ...(camera.screenDirection === undefined ? [] : ['screen_direction'])],
+      );
+      const unchanged = current.plan.continuityIntents.filter(
+        (state) => !permitted.has(state.dimension),
+      );
+      const proposed = revised.filter((state) => !permitted.has(state.dimension));
+      if (!sameContinuity(unchanged, proposed))
+        throw new ProductionShotError(
+          'VALIDATION_ERROR',
+          `Camera-only revision must preserve Shot index ${shotIndex} (${current.sequenceItem.productionCode}) unrelated continuity exactly. Keep its current entryState/exitState/transition; do not invent a new neighboring camera or rewrite action/look/prop states. Expected preserved states: ${JSON.stringify(unchanged)}.`,
+        );
+    }
     if (!sameContinuity(current.plan.continuityIntents, revised)) {
       changedShotIndices.add(shotIndex);
     }
