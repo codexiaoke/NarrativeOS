@@ -11,6 +11,77 @@ import {
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it.each([0, 1])(
+    'applies a camera patch to shot %s without regenerating any neighboring state',
+    (shotIndex) => {
+      const references = createReferences();
+      const full = createTwoShotOutput();
+      full.sceneStartStates.push({ dimension: 'camera', state: '平视特写' });
+      full.sceneEndStates.push({ dimension: 'camera', state: '平视特写' });
+      full.boundaries[0]!.dimensions.push({
+        dimension: 'camera',
+        state: '平视特写',
+        transition: 'maintain',
+      });
+      makeCurrent(references, compileSceneShotModelOutput(full, references).shots);
+      const before = structuredClone(references.currentShots!);
+      const input = {
+        proposalKind: 'camera_patch',
+        shots: [],
+        boundaries: [],
+        sceneStartStates: [],
+        sceneEndStates: [],
+        openQuestions: [],
+        summary: '只改变指定镜头机位高度。',
+        shotChanges: [
+          {
+            shotIndex,
+            camera: { cameraHeight: 'low' },
+            cameraEntryState: '低机位特写',
+            cameraExitState: '低机位特写',
+          },
+        ],
+      };
+      const proposal = compileSceneShotModelOutput(
+        sceneShotModelOutputSchema.parse(input),
+        references,
+      );
+      const changed = proposal.shots.find(
+        (shot) => shot.shotId === before[shotIndex]!.plan.shotId,
+      )!;
+      expect(changed.camera).toEqual({ ...before[shotIndex]!.plan.camera, cameraHeight: 'low' });
+      expect(changed.continuityIntents.filter((state) => state.dimension !== 'camera')).toEqual(
+        before[shotIndex]!.plan.continuityIntents.filter((state) => state.dimension !== 'camera'),
+      );
+      expect(proposal.sequence.map((item) => item.targetDurationFrames)).toEqual(
+        before.map((shot) => shot.sequenceItem.targetDurationFrames),
+      );
+      expect(proposal.sequence.map((item) => item.shotId)).toEqual(
+        before.map((shot) => shot.plan.shotId),
+      );
+      if (shotIndex === 0) expect(proposal.shots).toHaveLength(1);
+      else {
+        const neighbor = proposal.shots.find((shot) => shot.shotId === before[0]!.plan.shotId)!;
+        expect(neighbor.camera).toEqual(before[0]!.plan.camera);
+        expect(neighbor.continuityIntents).toEqual(
+          before[0]!.plan.continuityIntents.map((state) =>
+            state.dimension === 'camera' ? { ...state, transition: 'must_change' } : state,
+          ),
+        );
+      }
+      expect(() =>
+        sceneShotModelOutputSchema.parse({
+          ...input,
+          shotChanges: [{ ...input.shotChanges[0], targetDurationFrames: 999 }],
+        }),
+      ).toThrow('camera_patch requires only');
+      expect(() =>
+        sceneShotModelOutputSchema.parse({ ...input, boundaries: full.boundaries }),
+      ).toThrow('camera_patch requires only');
+      expect(references.currentShots).toEqual(before);
+    },
+  );
+
   it('keeps neighboring camera continuity and unrelated state records intact for a camera-only revision', () => {
     const references = createReferences();
     const initial = createTwoShotOutput();

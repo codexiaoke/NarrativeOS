@@ -133,6 +133,12 @@ const cameraSchema = z
 
 const shotRevisionSchema = z
   .object({
+    cameraEntryState: text(500)
+      .optional()
+      .describe('仅 camera_patch：修改后本镜开始时的摄影状态，不描述邻镜。'),
+    cameraExitState: text(500)
+      .optional()
+      .describe('仅 camera_patch：修改后本镜结束时的摄影状态，静态机位通常与开始相同。'),
     shotIndex: index.describe(
       '精确使用 currentShots[].index。它从 0 开始，与 productionCode/shotNumber 对照；例如 SH006（第 6 镜）的 index 是 5。',
     ),
@@ -250,7 +256,7 @@ export const sceneShotModelOutputSchema = z
         'Boundary change indices must be unique.',
       ),
     openQuestions: z.array(text(500)).max(10),
-    proposalKind: z.enum(['full', 'revision', 'split']),
+    proposalKind: z.enum(['full', 'revision', 'split', 'camera_patch']),
     splitSourceShotIndex: index
       .optional()
       .describe(
@@ -284,6 +290,39 @@ export const sceneShotModelOutputSchema = z
   })
   .strict()
   .superRefine((value, context) => {
+    if (value.proposalKind === 'camera_patch') {
+      if (
+        value.shots.length > 0 ||
+        value.shotOrder !== undefined ||
+        value.boundaries.length > 0 ||
+        value.sceneStartStates.length > 0 ||
+        value.sceneEndStates.length > 0 ||
+        value.shotChanges.length === 0 ||
+        value.shotChanges.some(
+          (change) =>
+            change.camera === undefined ||
+            change.cameraEntryState === undefined ||
+            change.cameraExitState === undefined ||
+            Object.keys(change).some(
+              (key) =>
+                !['shotIndex', 'camera', 'cameraEntryState', 'cameraExitState'].includes(key),
+            ),
+        )
+      )
+        context.addIssue({
+          code: 'custom',
+          message:
+            'camera_patch requires only shotIndex, changed camera fields, cameraEntryState and cameraExitState in shotChanges. All other arrays must be empty; unchanged neighboring states and cut transitions are handled by the host.',
+        });
+    } else if (
+      value.shotChanges.some(
+        (change) => change.cameraEntryState !== undefined || change.cameraExitState !== undefined,
+      )
+    )
+      context.addIssue({
+        code: 'custom',
+        message: 'cameraEntryState/cameraExitState are only valid in camera_patch.',
+      });
     if (
       value.proposalKind === 'split'
         ? value.splitSourceShotIndex === undefined ||
@@ -366,6 +405,7 @@ export function compileSceneShotModelOutput(
   output: SceneShotModelOutput,
   references: SceneShotReferenceContext,
 ): SceneShotAgentProposal {
+  if (output.proposalKind === 'camera_patch') return compileCameraPatch(output, references);
   if (output.proposalKind === 'split') return compileSplit(output, references);
   if (output.proposalKind === 'revision') {
     return compileRevision(output, references);
@@ -691,6 +731,7 @@ function compileRevision(
     });
   }
   const cameraOnlyRevision =
+    submitted.proposalKind !== 'camera_patch' &&
     !reordered &&
     output.shotChanges.length > 0 &&
     output.shotChanges.every(
@@ -836,6 +877,120 @@ function compileRevision(
         `Shot index ${shotIndex} ${dimension} ${side} conflicts with the submitted boundary state. Submit one consistent state; neither value will be silently overwritten.`,
       );
   }
+}
+
+function compileCameraPatch(
+  output: SceneShotModelOutput,
+  references: SceneShotReferenceContext,
+): SceneShotAgentProposal {
+  const current = references.currentShots;
+  if (current === null || references.baseShotSequenceVersionId === null)
+    throw new ProductionShotError(
+      'DEPENDENCY_ERROR',
+      'Camera patch requires a current shot sequence.',
+    );
+  const continuity = current.map(
+    (shot) => new Map(shot.plan.continuityIntents.map((state) => [state.dimension, { ...state }])),
+  );
+  const changedDimensions = new Set<ShotPlanDraft['continuityIntents'][number]['dimension']>();
+  for (const patch of output.shotChanges) {
+    const original = at(current, patch.shotIndex, '摄影修改镜头');
+    if (
+      patch.camera === undefined ||
+      patch.cameraEntryState === undefined ||
+      patch.cameraExitState === undefined
+    )
+      throw new ProductionShotError(
+        'VALIDATION_ERROR',
+        'Camera patch needs explicit camera fields and both camera states.',
+      );
+    const states = at(continuity, patch.shotIndex, '摄影连续性');
+    if (!states.has('camera'))
+      throw new ProductionShotError(
+        'DEPENDENCY_ERROR',
+        'Review the missing camera continuity before using a camera-only patch.',
+      );
+    const camera = reviseCamera(original.plan.camera, patch.camera, references);
+    if (JSON.stringify(camera) === JSON.stringify(original.plan.camera))
+      throw new ProductionShotError(
+        'VALIDATION_ERROR',
+        'Camera patch must change an actual camera field.',
+      );
+    states.set('camera', {
+      dimension: 'camera',
+      entryState: patch.cameraEntryState,
+      exitState: patch.cameraExitState,
+      note: '按本镜摄影修改更新，邻镜状态保留。',
+      transition: states.get('camera')!.transition,
+    });
+    changedDimensions.add('camera');
+    if (
+      patch.camera.screenDirection !== undefined &&
+      patch.camera.screenDirection !== original.plan.camera.screenDirection
+    ) {
+      if (!states.has('screen_direction'))
+        throw new ProductionShotError(
+          'DEPENDENCY_ERROR',
+          'Review missing screen_direction continuity before changing screen direction.',
+        );
+      states.set('screen_direction', {
+        dimension: 'screen_direction',
+        entryState: patch.camera.screenDirection,
+        exitState: patch.camera.screenDirection,
+        note: '按本镜正式画面方向更新，邻镜状态保留。',
+        transition: states.get('screen_direction')!.transition,
+      });
+      changedDimensions.add('screen_direction');
+    }
+  }
+  const targetIndices = new Set(output.shotChanges.map((patch) => patch.shotIndex));
+  for (let index = 0; index < current.length - 1; index += 1) {
+    if (!targetIndices.has(index) && !targetIndices.has(index + 1)) continue;
+    for (const dimension of changedDimensions) {
+      const before = continuity[index]!.get(dimension);
+      const after = continuity[index + 1]!.get(dimension);
+      if (before?.exitState == null || after?.entryState == null)
+        throw new ProductionShotError(
+          'DEPENDENCY_ERROR',
+          `Review missing ${dimension} continuity at cut ${index} before a camera patch.`,
+        );
+      before.transition = sameContinuityState(before.exitState, after.entryState)
+        ? 'maintain'
+        : 'must_change';
+    }
+  }
+  const patches = new Map(output.shotChanges.map((patch) => [patch.shotIndex, patch]));
+  const shotChanges = current.flatMap((shot, shotIndex) => {
+    const patch = patches.get(shotIndex);
+    const states = [...continuity[shotIndex]!.values()];
+    const changed = states.filter((state) => {
+      const old = shot.plan.continuityIntents.find(
+        (candidate) => candidate.dimension === state.dimension,
+      );
+      return old === undefined || !sameContinuity([old], [state]);
+    });
+    if (patch === undefined && changed.length === 0) return [];
+    return [
+      {
+        shotIndex,
+        ...(patch?.camera === undefined ? {} : { camera: patch.camera }),
+        ...(changed.length === 0
+          ? {}
+          : {
+              continuityStates: changed.map((state) => {
+                const parsed = continuitySchema.safeParse(state);
+                if (!parsed.success)
+                  throw new ProductionShotError(
+                    'DEPENDENCY_ERROR',
+                    `Review incomplete ${state.dimension} continuity on Shot index ${shotIndex} before a camera patch.`,
+                  );
+                return parsed.data;
+              }),
+            }),
+      },
+    ];
+  });
+  return compileRevision({ ...output, shotChanges }, references);
 }
 
 function reviseCamera(
