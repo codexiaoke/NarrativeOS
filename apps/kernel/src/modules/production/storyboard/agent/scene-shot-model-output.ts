@@ -38,7 +38,9 @@ const attentionTargetSchema = z.discriminatedUnion('kind', [
 
 const eyelineSchema = z
   .object({
-    fromSubjectIndex: index,
+    fromSubjectIndex: index.describe(
+      '引用 subjects.index，且该项 canOriginateEyeline 必须为 true；道具可以是被注视目标，不能充当视线发出者。',
+    ),
     target: z.discriminatedUnion('kind', [
       z.object({ index, kind: z.literal('spatial_anchor') }).strict(),
       z.object({ index, kind: z.literal('subject') }).strict(),
@@ -406,6 +408,7 @@ export interface SceneShotReferenceContext {
   readonly sceneRef: ShotPlanDraft['scriptSceneRef'];
   readonly spatialAnchorIds: readonly string[];
   readonly subjects: readonly SceneShotSubjectReference[];
+  readonly eyelineSourceSubjectIndices: readonly number[];
   readonly upstream: ShotUpstreamSnapshot;
   readonly widthPixels: number;
 }
@@ -1112,6 +1115,13 @@ function compileShot(
       ...(subject.lookBindingVersionId === null ? [] : [subject.lookBindingVersionId]),
     ]),
   );
+  for (const eyeline of output.eyelines) {
+    if (!references.eyelineSourceSubjectIndices.includes(eyeline.fromSubjectIndex))
+      throw new ProductionShotError(
+        'VALIDATION_ERROR',
+        `Eyeline fromSubjectIndex ${eyeline.fromSubjectIndex} must reference a staged participant. Allowed subjects indices: [${references.eyelineSourceSubjectIndices.join(', ')}]. A spatial-anchor prop may be a gaze target, not its source.`,
+      );
+  }
   const shotId = randomUUID();
   const scriptSelection = compileScriptElements(output.scriptElementIndices, references);
   const { dialogueElementIndices, ...sound } = output.sound;

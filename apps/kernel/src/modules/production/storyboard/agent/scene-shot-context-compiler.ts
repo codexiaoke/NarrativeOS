@@ -150,6 +150,9 @@ export function compileSceneShotContext(input: {
     },
     spatialAnchorIds: anchors.map((anchor) => anchor.spatialAnchorId),
     subjects,
+    eyelineSourceSubjectIndices: scene.stagingPlan.participants.map((participant) =>
+      requireIndex(subjectIndex, participant.storyEntityId, '视线发出人物'),
+    ),
     upstream: input.source.upstream,
     widthPixels: delivery.deliverySpecification.widthPixels,
   };
@@ -348,6 +351,7 @@ export function compileSceneShotContext(input: {
       return {
         description: entity === undefined ? null : limit(entity.description, 1_000),
         index: position,
+        canOriginateEyeline: references.eyelineSourceSubjectIndices.includes(position),
         look:
           look === undefined
             ? null

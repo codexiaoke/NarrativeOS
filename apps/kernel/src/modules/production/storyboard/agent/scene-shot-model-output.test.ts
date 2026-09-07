@@ -810,6 +810,26 @@ describe('scene Shot model output', () => {
     ).toThrow('explicit fields');
   });
 
+  it('grounds gaze sources before saving a candidate while allowing staged props as targets', () => {
+    const references = createReferences();
+    const prop = {
+      storyEntityId: randomUUID(),
+      visualLookVersionId: randomUUID(),
+      lookBindingVersionId: null,
+    };
+    references.subjects.push(prop);
+    const output = sceneShotModelOutputSchema.parse(createTwoShotOutput());
+    output.shots[0]!.subjectIndices = [0, 1];
+    output.shots[0]!.eyelines = [{ fromSubjectIndex: 0, target: { kind: 'subject', index: 1 } }];
+    const accepted = compileSceneShotModelOutput(output, references);
+    expect(accepted.shots[0]!.eyelines[0]!.targetStoryEntityId).toBe(prop.storyEntityId);
+    expect(accepted.shots[0]!.subjectBindings[1]!.storyEntityId).toBe(prop.storyEntityId);
+    output.shots[0]!.eyelines[0]!.fromSubjectIndex = 1;
+    expect(() => compileSceneShotModelOutput(output, references)).toThrow(
+      'Eyeline fromSubjectIndex 1 must reference a staged participant. Allowed subjects indices: [0]',
+    );
+  });
+
   it('revises a shot internal state without silently changing its neighbour', () => {
     const references = createReferences();
     const initial = compileSceneShotModelOutput(
@@ -1178,6 +1198,7 @@ function createReferences(): Mutable<SceneShotReferenceContext> {
     scaleConceptIds: ['nos.cinema.camera.shot_scale.wide'],
     sceneRef: { scriptSceneId: randomUUID(), version: 1 },
     spatialAnchorIds: [randomUUID(), randomUUID()],
+    eyelineSourceSubjectIndices: [0],
     subjects: [
       {
         lookBindingVersionId: null,
