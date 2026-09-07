@@ -281,48 +281,65 @@ export class SqliteSceneDirectingAgentRepository {
 
   public prepareRun(input: PreparedSceneDirectingRun): void {
     this.database
-      .prepare(
-        `INSERT INTO production_scene_directing_agent_runs (
-          run_id, project_id, script_scene_id, script_scene_version, upstream_json,
-          base_directing_profile_version_id, base_scene_dramatic_analysis_version_id,
-          base_staging_plan_version_id, base_coverage_plan_version_id,
-          context_snapshot_id, context_json, context_hash, agent_preset_version_id,
-          prompt_template_version_id, tool_policy_version_id, output_contract_version_id,
-          system_prompt, user_prompt, prompt_hash, provider_kind, provider_base_url,
-          model_id, credential_ref, data_outbound_approved, idempotency_key, intent_hash,
-          status, attempt_count, error_code, created_at, completed_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-          'prepared', 0, NULL, ?, NULL)`,
-      )
-      .run(
-        input.runId,
-        this.projectId,
-        input.scriptSceneId,
-        input.scriptSceneVersion,
-        JSON.stringify(input.upstream),
-        input.baseDirectingProfileVersionId,
-        input.baseSceneDramaticAnalysisVersionId,
-        input.baseStagingPlanVersionId,
-        input.baseCoveragePlanVersionId,
-        input.contextSnapshotId,
-        input.contextJson,
-        input.contextHash,
-        input.agentPresetVersionId,
-        input.promptTemplateVersionId,
-        input.toolPolicyVersionId,
-        input.outputContractVersionId,
-        input.systemPrompt,
-        input.userPrompt,
-        input.promptHash,
-        input.providerId,
-        input.providerBaseUrl,
-        input.modelId,
-        input.credentialRef,
-        input.dataOutboundApproved ? 1 : 0,
-        input.idempotencyKey,
-        input.intentHash,
-        input.createdAt,
-      );
+      .transaction(() => {
+        const active = this.database
+          .prepare(
+            `SELECT run_id AS runId FROM production_scene_directing_agent_runs
+          WHERE project_id = ? AND script_scene_id = ? AND status IN ('prepared', 'running')`,
+          )
+          .get(this.projectId, input.scriptSceneId) as { readonly runId: string } | undefined;
+        if (active !== undefined) {
+          throw new ProductionDirectingError(
+            'CONFLICT',
+            `本场导演任务 ${active.runId} 仍在执行。请读取该任务并等待完成，再处理新要求；不要重复启动或把历史完成结果当成本次结果。`,
+            true,
+          );
+        }
+        this.database
+          .prepare(
+            `INSERT INTO production_scene_directing_agent_runs (
+            run_id, project_id, script_scene_id, script_scene_version, upstream_json,
+            base_directing_profile_version_id, base_scene_dramatic_analysis_version_id,
+            base_staging_plan_version_id, base_coverage_plan_version_id,
+            context_snapshot_id, context_json, context_hash, agent_preset_version_id,
+            prompt_template_version_id, tool_policy_version_id, output_contract_version_id,
+            system_prompt, user_prompt, prompt_hash, provider_kind, provider_base_url,
+            model_id, credential_ref, data_outbound_approved, idempotency_key, intent_hash,
+            status, attempt_count, error_code, created_at, completed_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+            'prepared', 0, NULL, ?, NULL)`,
+          )
+          .run(
+            input.runId,
+            this.projectId,
+            input.scriptSceneId,
+            input.scriptSceneVersion,
+            JSON.stringify(input.upstream),
+            input.baseDirectingProfileVersionId,
+            input.baseSceneDramaticAnalysisVersionId,
+            input.baseStagingPlanVersionId,
+            input.baseCoveragePlanVersionId,
+            input.contextSnapshotId,
+            input.contextJson,
+            input.contextHash,
+            input.agentPresetVersionId,
+            input.promptTemplateVersionId,
+            input.toolPolicyVersionId,
+            input.outputContractVersionId,
+            input.systemPrompt,
+            input.userPrompt,
+            input.promptHash,
+            input.providerId,
+            input.providerBaseUrl,
+            input.modelId,
+            input.credentialRef,
+            input.dataOutboundApproved ? 1 : 0,
+            input.idempotencyKey,
+            input.intentHash,
+            input.createdAt,
+          );
+      })
+      .immediate();
   }
 
   public startAttempt(

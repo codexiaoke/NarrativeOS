@@ -399,7 +399,12 @@ export class AutonomousSceneCreationService {
             : await this.options.panels.start(input);
     } catch (error) {
       const code = errorCode(error);
-      if (code === 'DEPENDENCY_ERROR' || code === 'NOT_FOUND' || code === 'VALIDATION_ERROR') {
+      if (
+        code === 'CONFLICT' ||
+        code === 'DEPENDENCY_ERROR' ||
+        code === 'NOT_FOUND' ||
+        code === 'VALIDATION_ERROR'
+      ) {
         await this.#block(execution, code, errorMessage(error), signal);
         return;
       }

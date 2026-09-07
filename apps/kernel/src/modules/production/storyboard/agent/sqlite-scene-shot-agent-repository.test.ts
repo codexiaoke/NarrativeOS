@@ -34,6 +34,29 @@ afterEach(async () => {
 });
 
 describe('SqliteSceneShotAgentRepository', () => {
+  it('rejects a competing scene task with an actionable conflict and preserves the active run', async () => {
+    const fixture = await createFixture();
+    const first = SqliteSceneShotAgentRepository.open(fixture.scope);
+    const second = SqliteSceneShotAgentRepository.open(fixture.scope);
+    const runId = randomUUID();
+    first.prepareRun(preparedRun(fixture, runId, randomUUID()));
+    for (const status of ['prepared', 'running']) {
+      if (status === 'running')
+        first.startAttempt(randomUUID(), runId, 'nos.runtime.test:v1', new Date().toISOString());
+      expect(() => second.prepareRun(preparedRun(fixture, randomUUID(), randomUUID()))).toThrow(
+        expect.objectContaining({
+          code: 'CONFLICT',
+          retryable: true,
+          message: expect.stringContaining(runId),
+        }),
+      );
+      expect(second.getWorkspace(fixture.sceneId).activeRun).toMatchObject({ runId, status });
+    }
+    await second.close();
+    await first.close();
+    await fixture.projects.close();
+  });
+
   it('retains exact correction feedback across repository restart', async () => {
     const fixture = await createFixture();
     const runId = randomUUID();

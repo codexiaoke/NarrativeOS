@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import type { DeliveryClassificationSelection } from '@narrativeos/contracts';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createWorkspaceProjectService } from '../../workspace-project';
 import type { SceneDirectingAgentService } from '../directing/agent/scene-directing-agent-service';
@@ -40,6 +40,37 @@ afterEach(async () => {
 });
 
 describe('AutonomousSceneCreationService', () => {
+  it('retains a child start conflict without cancelling or adopting the independent active task', async () => {
+    const fixture = await createFixture();
+    const directing = new FakeStageAgent(fixture.projectId);
+    const shots = new FakeStageAgent(fixture.projectId);
+    const panels = new FakeStageAgent(fixture.projectId);
+    const childRunId = randomUUID();
+    const message = `已有导演任务 ${childRunId} 执行中，请等待该任务。`;
+    const start = vi
+      .spyOn(directing, 'start')
+      .mockRejectedValue(new ProductionStoryboardError('CONFLICT', message, true));
+    const service = createService(fixture, { directing, shots, panels });
+    const sceneId = randomUUID();
+    const started = await service.start({
+      idempotencyKey: randomUUID(),
+      instruction: '继续完成本场文字制作。',
+      projectId: fixture.projectId,
+      provider,
+      scriptSceneId: sceneId,
+      target: 'storyboard_formal',
+    });
+    const stopped = await waitForRun(service, fixture.projectId, sceneId, started.runId, 'blocked');
+    expect(stopped.blocked).toMatchObject({ code: 'CONFLICT', message, stageId: 'directing' });
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(directing.cancelCount).toBe(0);
+    expect(directing.adoptCount).toBe(0);
+    expect(shots.startCount).toBe(0);
+    expect(panels.startCount).toBe(0);
+    await service.close();
+    await fixture.projects.close();
+  });
+
   it('retries an invalid child with its saved diagnostic and stops at the durable stage limit', async () => {
     const fixture = await createFixture();
     const directing = new FakeStageAgent(fixture.projectId);
