@@ -48,7 +48,7 @@ import { SqliteSceneShotAgentRepository } from './sqlite-scene-shot-agent-reposi
 import { executeReviewedShotProposal, reviewSceneShotQuality } from './scene-shot-quality-review';
 
 const AGENT_PRESET_VERSION = 'nos.agent.scene-shot-designer:v2';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v16';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v17';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-shot-designer:v1';
 const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-shot-candidate:v15';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
@@ -323,7 +323,8 @@ export class SceneShotAgentService {
                 ? execution.userPrompt
                 : `${execution.userPrompt}
 
-上一版尚未采用，以下为独立审读发现的实际问题。保持用户要求和原始正式数据，仅修正矛盾；按原输出工具提交完整有效结果。
+上一版尚未采用，以下为独立审读意见。逐项对照正式原文和实际候选字段修正，意见不能覆盖用户保留范围或正式剧情。按原输出工具提交完整有效结果。
+状态修复必须改实际字段，不能只改 summary、purpose 或注释。审读 shotIndex=i 的 exitState 对应 boundaries.afterShotIndex=i 的 beforeState（maintain 时为 state）；entryState 对应前一个切点的 afterState。首镜入口与末镜出口分别用 sceneStartStates/sceneEndStates。若动作发生在第i镜内，后切点写动作完成后的状态，不把动作前后误写成该切点的 beforeState/afterState。相邻镜头已延续该结果时使用 maintain。
 ${feedback}
 上一版工具输出（索引仍以原始正式上下文为准）：
 ${JSON.stringify(lastModelOutput)}`,

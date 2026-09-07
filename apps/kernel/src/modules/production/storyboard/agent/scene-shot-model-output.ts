@@ -74,14 +74,20 @@ const boundaryContinuityChangeSchema = z.discriminatedUnion('transition', [
   z
     .object({
       dimension: continuitySchema.shape.dimension,
-      state: text(240),
+      state: text(240).describe(
+        '该切点左镜结束与右镜开始共用的状态。若动作已在左镜内完成，这里写动作完成后的结果。',
+      ),
       transition: z.literal('maintain'),
     })
     .strict(),
   z
     .object({
-      afterState: text(240),
-      beforeState: text(240),
+      afterState: text(240).describe(
+        '右镜（afterShotIndex + 1）开始时的状态。不是左镜内部动作完成后的状态。',
+      ),
+      beforeState: text(240).describe(
+        '左镜（afterShotIndex）结束时的状态。必须包括该镜已经完成的动作结果；不是该镜开始或动作之前的状态。',
+      ),
       dimension: continuitySchema.shape.dimension,
       transition: z.literal('must_change'),
     })

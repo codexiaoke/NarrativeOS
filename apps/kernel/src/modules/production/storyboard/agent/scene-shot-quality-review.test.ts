@@ -85,6 +85,71 @@ function indexedResponse(
 }
 
 describe('Scene Shot semantic review', () => {
+  it.each(['blocking', 'uncertain'] as const)(
+    'rejects %s findings supported only by a neighboring shot, retaining cross-cut evidence',
+    async (verdict) => {
+      const plans = Array.from({ length: 4 }, (_, index) => ({
+        ...proposal.shots[0]!,
+        shotId: `shot-${index}`,
+        performanceActions: [`镜${index}` + '动作'.repeat(3500)],
+      }));
+      const options = {
+        proposal: {
+          ...proposal,
+          shots: plans,
+          sequence: plans.map((plan) => ({ ...proposal.sequence[0]!, shotId: plan.shotId })),
+        },
+        references,
+        sourcePrompt: '正式正文'.repeat(6500),
+      };
+      const rejected = await reviewSceneShotQuality({
+        ...options,
+        execute: async (_system, user) => {
+          const batch = JSON.parse(user.split('\n\n<narrativeos_output_validation_feedback>')[0]!);
+          const neighbor = batch.proposedSequence.find(
+            (shot: { shotIndex: number }) => !batch.reviewShotIndices.includes(shot.shotIndex),
+          );
+          expect(neighbor).toBeDefined();
+          return indexedResponse(user, {
+            checks: report().checks.map((check) => ({
+              ...check,
+              verdict,
+              correction: '修正相邻镜头内部状态。',
+              evidence: [
+                { shotIndex: neighbor.shotIndex, quote: neighbor.plan.performanceActions[0] },
+              ],
+            })),
+          });
+        },
+      });
+      expect(rejected).toMatchObject({ kind: 'failed', errorCode: 'SHOT_REVIEW_EVIDENCE_INVALID' });
+      const accepted = await reviewSceneShotQuality({
+        ...options,
+        execute: async (_system, user) => {
+          const batch = JSON.parse(user);
+          return indexedResponse(user, {
+            checks: report().checks.map((check) => ({
+              ...check,
+              verdict,
+              correction: '修正本镜出口与相邻镜入口的衔接矛盾。',
+              evidence: batch.proposedSequence.map(
+                (shot: { shotIndex: number; plan: { performanceActions: string[] } }) => ({
+                  shotIndex: shot.shotIndex,
+                  quote: shot.plan.performanceActions[0]!,
+                }),
+              ),
+            })),
+          });
+        },
+      });
+      expect(accepted.kind).toBe('completed');
+      if (accepted.kind === 'completed') {
+        expect(reviewCoversShotSequence(accepted.value, 4)).toBe(true);
+        expect(accepted.value.checks.every((check) => check.verdict === verdict)).toBe(true);
+      }
+    },
+  );
+
   it('resolves numeric and text evidence from host-owned field indices without quoting JSON', async () => {
     const result = await reviewSceneShotQuality({
       proposal,
