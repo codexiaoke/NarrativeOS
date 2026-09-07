@@ -293,3 +293,17 @@ CUA再次读取界面超时并重置，未取得可见UI验收；不能标记界
 `f31114d` 与后续反馈完善让enum错误显示实际非法值和完整的相近合法选项，不再把长列表在字段名中途截断；contains失败只报告“至少一项满足”的条件，避免误说所有邻镜证据都必须改成本镜。缺失的审读维度也明确给出。两次实际MCP定向检查均88项通过、1原有跳过，Desktop类型和Lint通过。校验仍拒绝原候选，不改值、不删除或代选创作字段。
 
 真实IkvZiR以f31114d从HYMF6d启动，日志 `/tmp/narrativeos-tide-complete-facts-real.log`。后续contains提示修订没有热替换正在运行的进程。目标仍active，没有图片/视频接入或生成验收。
+
+### 显式视线编辑与逐镜状态返修
+
+`IkvZiR` 已正常 TERM 停止，未通过验收。保存了 3 份完整审读：首个镜头 run 两轮审读失败后主 Agent 重启，第二个 run 又完成一轮审读；停止时仍在后续修复，不能将诊断终止当成取消恢复验收。原始候选、完整审读与作者工具提交见 `new-text-workflow/IkvZiR-semantic-reviews.json` 和 `IkvZiR-author-state-submissions.json`。45 条实际回执：子任务 38 条报告 totalTokens 1064625，主 Agent 7 条 352265；没有金额字段，中断且无回执的调用用量 unknown。
+
+独立核对 actual tool/call.arguments 后确认，作者把镜内动作前后误填成切点前后：boundary3.beforeState 明确写“海生在中央区域”，编译后的第4镜出口也确为中央，程序没有覆盖作者已修正的出口。作者只改 sceneStartStates/sceneEndStates 的 look，不能据此认为所有中间镜头装造均已修复。此结论纠正了只看部分字段而误判为编译覆盖的初步分析，保留原始工具参数供复核。
+
+`a4ccae5` 补齐普通 revision 的真实 eyelines：复用完整新镜头的源/目标编译与校验，当前正式绑定转换为工具接受的 subject/spatial_anchor 索引；省略保留，[] 明确清空。不会因修改视线重建人物、摄影或相邻镜头。61 项相关测试、Kernel 类型/Lint 通过，含真实绑定往返、非法源/目标、清空/保留及未涉及字段保存。
+
+`46b69aa` 审读证据按 continuityIntents 的 dimension 命名定位，避免 look/prop 数组顺序差异导致引用错位；这是无损审读投影，原 proposal 与 hash 另行完整保存。18 项审读回归、Kernel 类型/Lint 通过。审读仍保留全部五类门槛，同时明确人物目标/空间目标二选一、画外视线及正式导演支持的必要走位，不把所有 null 或空视线当作错误。
+
+`cd8ae92` 普通 revision 的实际加载工具采用 shotChanges[].continuityStates 直接表达每镜开始/结束事实，禁止同时提交 boundaries/sceneStartStates/sceneEndStates；上下文改为逐镜正式状态，去掉重复边界展开。内部历史候选编译保留，full/split 继续使用切点，camera_patch 仍独立。省略维度保留，最终完整链的相邻出口/入口校验与语义审读不变。167 项定向测试通过、1 原有跳过，包含实际 MCP 提交拒绝→修正→捕获；Kernel/Desktop 类型及相关 Lint 通过。不是影像质量验收。
+
+新构建真实运行 `UUJ9pz` 从干净 HYMF6d 执行原纠正后的自然语言委托，日志 `/tmp/narrativeos-tide-explicit-states-real.log`；全仓检查 #24 同时运行，日志 `/tmp/narrativeos-core-full-check-24.log`。当前目标继续 active，独立项目两场实质返修、重排/拆分和取消恢复等剩余验收尚未完成，未进行图片/视频连接或生成。
