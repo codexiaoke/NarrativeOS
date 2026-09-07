@@ -36,7 +36,7 @@ import { SqliteStoryboardPanelAgentRepository } from './agent/sqlite-storyboard-
 import { StoryboardPanelsService } from './application/storyboard-panels-service';
 import { StoryboardReleaseService } from './application/storyboard-release-service';
 import { draftFromPlan } from './domain/shot-contracts';
-import { buildIntentionalDeviation } from './domain/storyboard-release';
+import { buildContinuityReport, buildIntentionalDeviation } from './domain/storyboard-release';
 import { SceneMediaGenerationHandoffService } from '../media-generation/application/scene-media-generation-handoff-service';
 import { ScenePanelImageGenerationService } from '../media-generation/application/scene-panel-image-generation-service';
 import { SqliteScenePanelImageGenerationRepository } from '../media-generation/infrastructure/sqlite-scene-panel-image-generation-repository';
@@ -1896,6 +1896,14 @@ describe('Production Storyboard Continuity, Animatic and Release', () => {
     };
     const reportV1 = await releaseService.evaluate(evaluateIntent);
     await expect(releaseService.evaluate(evaluateIntent)).resolves.toEqual(reportV1);
+    await expect(
+      releaseService.evaluate({
+        ...evaluateIntent,
+        expectedCurrentReportVersionId: reportV1.continuityReportVersionId,
+        idempotencyKey: randomUUID(),
+        reason: '再次检查同一证据，不能重建版本。',
+      }),
+    ).resolves.toEqual(reportV1);
     expect(reportV1).toMatchObject({ overallResult: 'warning', version: 1 });
     expect(reportV1.continuityEdges[0]).toMatchObject({ cutFrame: 72 });
     const obligation = required(reportV1.continuityObligations[0]);
@@ -2002,7 +2010,7 @@ describe('Production Storyboard Continuity, Animatic and Release', () => {
     const beforeAnimatic = new Database(fixture.databasePath, { readonly: true });
     try {
       expect(count(beforeAnimatic, 'production_storyboard_animatic_timeline_versions')).toBe(0);
-      expect(count(beforeAnimatic, 'production_storyboard_release_commands')).toBe(3);
+      expect(count(beforeAnimatic, 'production_storyboard_release_commands')).toBe(4);
     } finally {
       beforeAnimatic.close();
     }
@@ -2069,6 +2077,77 @@ describe('Production Storyboard Continuity, Animatic and Release', () => {
       issues: [],
       state: 'released',
     });
+    const recheckIntent = {
+      ...evaluateIntent,
+      expectedCurrentReportVersionId: reportV2.continuityReportVersionId,
+      idempotencyKey: randomUUID(),
+      reason: '发布后重查相同的来源与创作偏离决定。',
+    };
+    // A fresh service simulates a later request/process using the persisted report.
+    const reloadedService = createReleaseService(fixture, shots, panels);
+    await expect(reloadedService.evaluate(recheckIntent)).resolves.toEqual(reportV2);
+    await expect(reloadedService.evaluate(recheckIntent)).resolves.toEqual(reportV2);
+    await expect(
+      reloadedService.getWorkspace({
+        projectId: fixture.projectId,
+        scriptSceneId: fixture.ids.scene,
+        storyboardReleaseId: null,
+      }),
+    ).resolves.toEqual(workspace);
+    await expect(
+      reloadedService.evaluate({ ...recheckIntent, reason: '不能重用相同命令键改写意图。' }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    const buildInput = {
+      createdAt: new Date().toISOString(),
+      current: reportV2,
+      deviations: [deviation],
+      id: randomUUID,
+      plans: [planA, planB],
+      projectId: fixture.projectId,
+      reason: '验证真实证据变化不能被复用判定吞掉。',
+      timing: submitted.timingPlanVersion,
+    };
+    expect(buildContinuityReport(buildInput)).toEqual(reportV2);
+    const withoutDecision = buildContinuityReport({ ...buildInput, deviations: [] });
+    expect(withoutDecision).toMatchObject({ overallResult: 'warning', version: 3 });
+    const changedTiming = buildContinuityReport({
+      ...buildInput,
+      timing: { ...buildInput.timing, timingPlanVersionId: randomUUID() },
+    });
+    expect(changedTiming.continuityReportVersionId).not.toBe(reportV2.continuityReportVersionId);
+    const changedState = buildContinuityReport({
+      ...buildInput,
+      plans: [
+        planA,
+        {
+          ...planB,
+          continuityIntents: planB.continuityIntents.map((item) => ({
+            ...item,
+            entryState: '人物保持在画面左侧。',
+          })),
+        },
+      ],
+    });
+    expect(changedState.items[0]?.outcome).toBe('pass');
+    expect(changedState.continuityReportVersionId).not.toBe(reportV2.continuityReportVersionId);
+    const changedConstraint = buildContinuityReport({
+      ...buildInput,
+      plans: [
+        {
+          ...planA,
+          continuityIntents: planA.continuityIntents.map((item) => ({
+            ...item,
+            transition: 'must_change' as const,
+          })),
+        },
+        planB,
+      ],
+    });
+    expect(changedConstraint.items[0]?.outcome).toBe('pass');
+    expect(changedConstraint.intentionalDeviationVersionIds).toEqual([]);
+    expect(changedConstraint.continuityReportVersionId).not.toBe(
+      reportV2.continuityReportVersionId,
+    );
     expect(workspace.animaticTimelineVersions).toHaveLength(2);
     expect(
       workspace.animaticTimelineVersions.map((item) => item.animaticTimelineVersionId),
@@ -2124,9 +2203,9 @@ describe('Production Storyboard Continuity, Animatic and Release', () => {
       expect(count(database, 'production_storyboard_release_change_fields')).toBe(14);
       expect(count(database, 'production_storyboard_release_impact_assessments')).toBe(5);
       expect(count(database, 'production_storyboard_release_impact_items')).toBe(10);
-      expect(count(database, 'production_storyboard_release_commands')).toBe(7);
-      expect(count(database, 'production_storyboard_release_audit_log')).toBe(7);
-      expect(count(database, 'production_storyboard_release_outbox')).toBe(7);
+      expect(count(database, 'production_storyboard_release_commands')).toBe(9);
+      expect(count(database, 'production_storyboard_release_audit_log')).toBe(9);
+      expect(count(database, 'production_storyboard_release_outbox')).toBe(9);
       expect(database.pragma('foreign_key_check')).toEqual([]);
     } finally {
       database.close();

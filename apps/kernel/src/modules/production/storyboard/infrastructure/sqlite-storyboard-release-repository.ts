@@ -234,6 +234,23 @@ export class SqliteStoryboardReleaseRepository {
   }): ContinuityEvaluationReport {
     this.database.transaction(() => {
       const report = input.result;
+      const current = this.getCurrentReport(report.scriptSceneRef.scriptSceneId);
+      if (current?.continuityReportVersionId === report.continuityReportVersionId) {
+        this.#receiptAndEvent(
+          'evaluate',
+          'report',
+          input.idempotencyKey,
+          input.fingerprint,
+          current,
+          current.continuityReportVersionId,
+          'ContinuityEvaluated',
+          input.persistenceIds,
+        );
+        return;
+      }
+      if ((current?.continuityReportVersionId ?? null) !== report.parentVersionId) {
+        throw new ProductionStoryboardError('CONFLICT', 'Continuity Report current has changed.');
+      }
       this.database
         .prepare(
           `INSERT INTO production_storyboard_continuity_reports (

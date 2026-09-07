@@ -61,7 +61,12 @@ export function buildContinuityReport(input: {
   );
   const currentDeviations = new Map(
     input.deviations.flatMap((deviation) => {
-      const obligation = currentObligationsByVersion.get(deviation.continuityObligationVersionId);
+      const acceptedItem = input.current?.items.find(
+        (item) => item.deviationVersionId === deviation.intentionalDeviationVersionId,
+      );
+      const obligation = currentObligationsByVersion.get(
+        acceptedItem?.continuityObligationVersionId ?? deviation.continuityObligationVersionId,
+      );
       return obligation === undefined
         ? []
         : [[obligation.continuityObligationId, deviation] as const];
@@ -157,7 +162,16 @@ export function buildContinuityReport(input: {
       const baseOutcome = evaluateConstraint(constraint, fromValue, toValue);
       const deviation = currentDeviations.get(obligation.continuityObligationId);
       const outcome =
-        deviation !== undefined && allowIntentionalDeviation && baseOutcome === 'warning'
+        deviation !== undefined &&
+        previous !== undefined &&
+        previous.constraint === constraint &&
+        previous.sourceShotPlanVersionIds[0] === fromPlan.shotPlanVersionId &&
+        previous.sourceShotPlanVersionIds[1] === toPlan.shotPlanVersionId &&
+        deviation.evidencePanelVersionIds.every(
+          (panelId) => panelId === edge.fromPanelVersionId || panelId === edge.toPanelVersionId,
+        ) &&
+        allowIntentionalDeviation &&
+        baseOutcome === 'warning'
           ? 'intentional_deviation'
           : baseOutcome;
       if (outcome === 'intentional_deviation') {
@@ -202,7 +216,7 @@ export function buildContinuityReport(input: {
     shotSequenceVersionId: input.timing.shotSequenceVersionId,
     timingPlanVersionId: input.timing.timingPlanVersionId,
   };
-  return continuityEvaluationReportSchema.parse({
+  const result = continuityEvaluationReportSchema.parse({
     ...content,
     changeSet: {
       changeSetId,
@@ -245,6 +259,66 @@ export function buildContinuityReport(input: {
     reason,
     scriptSceneRef: input.timing.scriptSceneRef,
     version: (input.current?.version ?? 0) + 1,
+  });
+  // Rechecking the same evidence is an observation, not a creative revision.
+  // Compare the evaluated graph, including sources, rules and decisions, while
+  // excluding only identities and timestamps allocated by this evaluation.
+  return input.current !== null &&
+    continuityEvidenceFingerprint(input.current) === continuityEvidenceFingerprint(result)
+    ? input.current
+    : result;
+}
+
+function continuityEvidenceFingerprint(report: ContinuityEvaluationReport): string {
+  const stateKeys = new Map(
+    report.continuityStates.map((state, index) => [state.continuityStateSnapshotId, index]),
+  );
+  const edgeKeys = new Map(
+    report.continuityEdges.map((edge, index) => [edge.continuityEdgeId, index]),
+  );
+  const obligationKeys = new Map(
+    report.continuityObligations.map((item, index) => [item.continuityObligationVersionId, index]),
+  );
+  return hash({
+    projectId: report.projectId,
+    scriptSceneRef: report.scriptSceneRef,
+    timingPlanVersionId: report.timingPlanVersionId,
+    shotSequenceVersionId: report.shotSequenceVersionId,
+    ruleVersion: report.ruleVersion,
+    overallResult: report.overallResult,
+    intentionalDeviationVersionIds: report.intentionalDeviationVersionIds,
+    states: report.continuityStates.map((state) => ({
+      boundary: state.boundary,
+      confidence: state.confidence,
+      dimension: state.dimension,
+      sequenceItemId: state.sequenceItemId,
+      shotPlanVersionId: state.shotPlanVersionId,
+      sourceKind: state.sourceKind,
+      sourceVersionId: state.sourceVersionId,
+      value: state.value,
+    })),
+    edges: report.continuityEdges.map((edge) => ({
+      cutFrame: edge.cutFrame,
+      fromExitStates: edge.fromExitStateSnapshotIds.map((id) => stateKeys.get(id)),
+      fromPanelVersionId: edge.fromPanelVersionId,
+      fromSequenceItemId: edge.fromSequenceItemId,
+      toEntryStates: edge.toEntryStateSnapshotIds.map((id) => stateKeys.get(id)),
+      toPanelVersionId: edge.toPanelVersionId,
+      toSequenceItemId: edge.toSequenceItemId,
+    })),
+    obligations: report.continuityObligations.map((item) => ({
+      allowIntentionalDeviation: item.allowIntentionalDeviation,
+      constraint: item.constraint,
+      edge: edgeKeys.get(item.continuityEdgeId),
+      dimension: item.dimension,
+      reason: item.reason,
+      sourceShotPlanVersionIds: item.sourceShotPlanVersionIds,
+    })),
+    items: report.items.map((item) => ({
+      ...item,
+      continuityEdgeId: edgeKeys.get(item.continuityEdgeId),
+      continuityObligationVersionId: obligationKeys.get(item.continuityObligationVersionId),
+    })),
   });
 }
 
