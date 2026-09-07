@@ -53,7 +53,7 @@ import {
 } from './scene-shot-quality-review';
 
 const AGENT_PRESET_VERSION = 'nos.agent.scene-shot-designer:v2';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v20';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v21';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-shot-designer:v1';
 const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-shot-candidate:v15';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';

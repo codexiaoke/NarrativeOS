@@ -373,7 +373,7 @@ ${
 
 revision 状态规则：只在 shotChanges[].continuityStates 中按 dimension 提交本镜的完整 entryState/exitState/note/transition；boundaries、sceneStartStates、sceneEndStates 均填 []。entryState 是本镜动作开始前，exitState 是本镜所有动作完成后，两个状态可以不同。例：第4镜内将手表从手腕放到窗台，应修改 index 3 的 prop：entryState="手表戴在手腕"、exitState="手表静置窗台"。若第5镜入口已是窗台，下一切点 transition="maintain"，不必改第5镜；若其入口错误，则另列 index 4 的 prop 进行最小修正。不要把本镜动作前后当成两镜之间的切换。全场装造统一必须核对每镜入口/出口，不能只改首末镜。每个需改维度都提交完整值，未改维度不重复输出。
 
-currentShots.eyelines 已映射为当前 scene 的索引。视线调整通过 shotChanges.eyelines 完整替换本镜所需绑定，[] 明确清空；fromSubjectIndex 只能选 canOriginateEyeline=true 的人物，target 可为 subject 或 spatial_anchor。按具体表演表达，不要求每个画外人物每镜都有绑定。连续性注释不代替实际视线修改。改变正文选择时须核对 coverageUnitIndices，不能保留与正文无关的覆盖单元。
+currentShots.eyelines 中可解析项已映射为当前 scene 的索引。requiresExplicitChoice=true 的 observed 保留旧版失效引用原值与 unresolvedFields，不是可提交格式；先核对正式导演与用户保留范围，再用当前实际目标明确修复，不得复制旧ID、猜索引或静默删除绑定。视线调整通过 shotChanges.eyelines 完整替换本镜所需绑定，[] 明确清空；fromSubjectIndex 只能选 canOriginateEyeline=true 的人物，target 可为 subject 或 spatial_anchor。按具体表演表达，不要求每个画外人物每镜都有绑定。连续性注释不代替实际视线修改。改变正文选择时须核对 coverageUnitIndices，不能保留与正文无关的覆盖单元。
 
 重排现有镜头：使用 revision 的 shotOrder，按最终播放顺序列出修改前 currentShots.index，每镜恰好一次。不要重建镜头。shotChanges.shotIndex 仍引用修改前索引，包括 continuityStates；检查新的相邻入口/出口并修改必要维度，原文对白不得重复或倒序。只重排且内容无变化时 shotChanges 可为空。
 
@@ -608,17 +608,37 @@ export function describeCurrentShotEyelines(
     references.subjects.map((subject, index) => [subject.storyEntityId, index]),
   );
   const anchors = new Map(references.spatialAnchorIds.map((id, index) => [id, index]));
-  return eyelines.map((eyeline) => ({
-    fromSubjectIndex: requireIndex(subjects, eyeline.fromStoryEntityId, '现有镜头视线发出人物'),
-    target:
+  return eyelines.map((eyeline) => {
+    const fromSubjectIndex = subjects.get(eyeline.fromStoryEntityId);
+    const targetIndex =
       eyeline.targetSpatialAnchorId !== null
-        ? {
-            kind: 'spatial_anchor' as const,
-            index: requireIndex(anchors, eyeline.targetSpatialAnchorId, '现有镜头视线空间目标'),
-          }
-        : {
-            kind: 'subject' as const,
-            index: requireIndex(subjects, eyeline.targetStoryEntityId!, '现有镜头视线主体目标'),
-          },
-  }));
+        ? anchors.get(eyeline.targetSpatialAnchorId)
+        : subjects.get(eyeline.targetStoryEntityId!);
+    if (fromSubjectIndex === undefined || targetIndex === undefined) {
+      return {
+        requiresExplicitChoice: true as const,
+        observed: { ...eyeline },
+        unresolvedFields: [
+          ...(fromSubjectIndex === undefined ? ['fromStoryEntityId'] : []),
+          ...(targetIndex === undefined
+            ? [
+                eyeline.targetSpatialAnchorId !== null
+                  ? 'targetSpatialAnchorId'
+                  : 'targetStoryEntityId',
+              ]
+            : []),
+        ],
+      };
+    }
+    return {
+      fromSubjectIndex,
+      target: {
+        kind:
+          eyeline.targetSpatialAnchorId !== null
+            ? ('spatial_anchor' as const)
+            : ('subject' as const),
+        index: targetIndex,
+      },
+    };
+  });
 }

@@ -945,12 +945,31 @@ describe('scene Shot model output', () => {
         },
       ]),
     ).toThrow('must reference a staged participant');
-    expect(() =>
+    expect(
       describeCurrentShotEyelines(before[0]!.plan.eyelines, {
         ...references,
         spatialAnchorIds: [],
       }),
-    ).toThrow('现有镜头视线空间目标');
+    ).toEqual([
+      {
+        requiresExplicitChoice: true,
+        observed: before[0]!.plan.eyelines[0],
+        unresolvedFields: ['targetSpatialAnchorId'],
+      },
+    ]);
+    expect(
+      describeCurrentShotEyelines(changed.shots[0]!.eyelines, {
+        subjects: [],
+        spatialAnchorIds: [],
+      }),
+    ).toEqual([
+      {
+        requiresExplicitChoice: true,
+        observed: changed.shots[0]!.eyelines[0],
+        unresolvedFields: ['fromStoryEntityId', 'targetStoryEntityId'],
+      },
+    ]);
+    expect(references.currentShots).toEqual(before);
     const parameters = createSceneShotOutputParameters() as {
       properties: { shotChanges: { items: { properties: Record<string, unknown> } } };
     };
