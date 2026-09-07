@@ -89,6 +89,49 @@ function fieldResponse(
 }
 
 describe('Scene Shot semantic review', () => {
+  it('resolves complete scalar lists and individual items to exact evidence without truncation', async () => {
+    const referenced = structuredClone(proposal);
+    Object.assign(referenced.shots[0]!, {
+      anchors: {
+        scriptDialogueLineIds: ['line-a'],
+        scriptActionBlockIds: ['action-a', 'action-b'],
+      },
+      performanceActions: ['海生回到桌边坐下', '他把钥匙放在桌上'],
+      notes: Array.from({ length: 9 }, () => '甲'.repeat(1000)),
+    });
+    const selected = [
+      'plan.anchors.scriptDialogueLineIds',
+      'plan.anchors.scriptActionBlockIds',
+      'plan.performanceActions',
+      'plan.performanceActions.1',
+    ];
+    const result = await reviewSceneShotQuality({
+      proposal: referenced,
+      references,
+      sourcePrompt: '海生坐下后把钥匙放在桌上。',
+      execute: async (_system, _user, parameters) => {
+        const schema = JSON.stringify(parameters);
+        for (const path of selected) expect(schema).toContain(JSON.stringify(path));
+        expect(schema).not.toContain('"plan.notes"');
+        expect(schema).toContain('"plan.notes.0"');
+        return response({
+          checks: report().checks.map((check) => ({
+            ...check,
+            evidence: selected.map((fieldPath) => ({ shotIndex: 0, fieldPath })),
+          })),
+        });
+      },
+    });
+    expect(result.kind).toBe('completed');
+    if (result.kind === 'completed')
+      expect(result.value.checks[0]!.evidence.map((evidence) => evidence.quote)).toEqual([
+        '["line-a"]',
+        '["action-a","action-b"]',
+        '["海生回到桌边坐下","他把钥匙放在桌上"]',
+        '他把钥匙放在桌上',
+      ]);
+  });
+
   it('allows references that encode shot scale and eyeline facts, including explicit null targets', async () => {
     const referenced = structuredClone(proposal);
     Object.assign(referenced.shots[0]!, {

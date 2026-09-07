@@ -14,7 +14,8 @@ import {
 } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { SceneShotReferenceContext } from './scene-shot-model-output';
 
-export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v10';
+export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v11';
+const MAX_EVIDENCE_QUOTE_LENGTH = 8_000;
 const MAX_REVIEW_TARGETS_PER_BATCH = 2;
 const dimensions = [
   'source_fidelity',
@@ -39,7 +40,7 @@ export const sceneShotQualityReviewSchema = z
                 z
                   .object({
                     shotIndex: z.number().int().min(0).max(79),
-                    quote: text(8_000),
+                    quote: text(MAX_EVIDENCE_QUOTE_LENGTH),
                     fieldPath: z.string().optional(),
                   })
                   .strict(),
@@ -464,6 +465,18 @@ function reviewEvidenceFields(value: unknown, path = ''): { path: string; value:
   // actual shot scale and an eyeline target ID says whom the actor looks at.
   if (value === null) return [{ path, value: 'null' }];
   if (Array.isArray(value) && value.length === 0) return [{ path, value: '[]' }];
+  if (
+    Array.isArray(value) &&
+    value.every((item) => item === null || ['string', 'number', 'boolean'].includes(typeof item))
+  ) {
+    // A complete list is evidence of coverage or absence just as an individual
+    // item is. Preserve exact contents and indexed paths; never truncate a quote.
+    const quote = JSON.stringify(value);
+    return [
+      ...(quote.length <= MAX_EVIDENCE_QUOTE_LENGTH ? [{ path, value: quote }] : []),
+      ...value.flatMap((item, index) => reviewEvidenceFields(item, `${path}.${index}`)),
+    ];
+  }
   if (typeof value !== 'object') return [];
   return Object.entries(value).flatMap(([key, child]) =>
     reviewEvidenceFields(child, path ? `${path}.${key}` : key),
