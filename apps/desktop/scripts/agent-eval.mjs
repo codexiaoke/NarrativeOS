@@ -127,6 +127,7 @@ await writeFile(
     resourceRoot,
     textProductionProjectId,
     textProductionMessage,
+    textProductionDirectorChange: process.env.NARRATIVEOS_EVAL_TEXT_DIRECTOR_CHANGE ?? 'preserve',
     textWorkflowResumeRoot,
     textWorkflowStopAfterPhase: process.env.NARRATIVEOS_EVAL_WORKFLOW_STOP_AFTER,
   }),

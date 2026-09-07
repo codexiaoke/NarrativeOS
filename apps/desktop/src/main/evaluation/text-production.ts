@@ -43,6 +43,7 @@ type Invoke = (request: Parameters<KernelClient['request']>[0]) => Promise<unkno
 export async function evaluateTextProduction(options: {
   replayProjectId?: string | undefined;
   creationMessage?: string | undefined;
+  directorChange?: 'preserve' | 'revise';
   runtime: Runtime;
   events: readonly RuntimeEvent[];
   kernel: KernelClient;
@@ -93,6 +94,7 @@ export async function evaluateTextProduction(options: {
           sessionId,
           runIds,
           messages,
+          expectedDirectorChange: options.directorChange ?? 'preserve',
           phases,
           failure,
           before,
@@ -265,10 +267,15 @@ export async function evaluateTextProduction(options: {
       options.replayProjectId === undefined ||
       initialProduction?.shots.currentSequence?.shotSequenceVersionId !==
         production?.shots.currentSequence?.shotSequenceVersionId,
-    directingPreservedOnRevision:
+    directingChangeMatchesRequestedScope:
       options.replayProjectId === undefined ||
-      initialProduction?.directing.scenes[0]?.stagingPlan?.stagingPlanVersionId ===
-        production?.directing.scenes[0]?.stagingPlan?.stagingPlanVersionId,
+      (initialProduction?.directing.scenes[0]?.stagingPlan != null &&
+        production?.directing.scenes[0]?.stagingPlan != null &&
+        (options.directorChange === 'revise'
+          ? initialProduction.directing.scenes[0].stagingPlan.stagingPlanVersionId !==
+            production.directing.scenes[0].stagingPlan.stagingPlanVersionId
+          : initialProduction.directing.scenes[0].stagingPlan.stagingPlanVersionId ===
+            production.directing.scenes[0].stagingPlan.stagingPlanVersionId)),
     readbackDidNotModify:
       production !== undefined &&
       readback !== undefined &&

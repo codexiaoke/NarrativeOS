@@ -55,6 +55,7 @@ const configSchema = z.object({
   label: z.string(),
   textProductionProjectId: z.uuid().optional(),
   textProductionMessage: z.string().min(1).max(8_000).optional(),
+  textProductionDirectorChange: z.enum(['preserve', 'revise']).default('preserve'),
   textWorkflowResumeRoot: z.string().refine(path.isAbsolute).optional(),
   textWorkflowStopAfterPhase: z.string().min(1).optional(),
   budget: evaluationBudgetSchema.prefault({}),
@@ -278,6 +279,7 @@ async function run() {
           const result = await evaluateTextProduction({
             replayProjectId: config.textProductionProjectId,
             creationMessage: config.textProductionMessage,
+            directorChange: config.textProductionDirectorChange,
             runtime: activeRuntime,
             events,
             kernel: kernel.client,
