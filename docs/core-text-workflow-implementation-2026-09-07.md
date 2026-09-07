@@ -317,3 +317,5 @@ CUA再次读取界面超时并重置，未取得可见UI验收；不能标记界
 `c452735` 完成中断时留下的 `entryFromPreviousExit=true`：普通 revision 显式请求沿用最终顺序前一镜同维度出口，由程序精确填入本镜入口，切点标记 maintain。提交仍须明确本镜出口、注释及下一切点关系；首镜、缺失前镜出口、与明确跳变冲突、同时填写入口原文均拒绝。不会推断动作事实；重排、未修改的其他字段、实际 MCP 输出定义均有回归。提示版本 v22、输出契约 v16。169 项定向测试通过、1 原有跳过，Kernel/Desktop 类型、相关 Lint/格式与 diff 检查通过。
 
 真实《潮水》回归 `cLOuTK` 使用该提交和原 `HYMF6d` 隔离副本，沿用 `/tmp/narrativeos-tide-quality-revision-request.txt` 的自然语言委托，日志 `/tmp/narrativeos-tide-inherited-entry-real.log`。本次记录时仍在执行，不能计为完整文字验收通过。未发起图片或视频连接／生成。
+
+完整检查 #25（代码 c452735）：`pnpm check` 的格式、Lint、全仓类型检查通过；238 个测试文件通过、1 原有跳过，1517 项测试通过、3 原有跳过，测试耗时 58.38 秒。日志 `/tmp/narrativeos-core-full-check-25.log`，摘要 `new-text-workflow/core-check-25.json`。结构回归不代表真实文字返修或影像质量通过。
