@@ -411,6 +411,7 @@ export class ShotContractsService {
       if (input.scriptSceneId === null) {
         return shotWorkspaceSchema.parse({
           currentSequence: null,
+          currentSequences: repository.listCurrentSequences(),
           freshness: freshnessReport(
             assessedAt,
             plans.length === 0 ? 'blocked' : 'unknown',

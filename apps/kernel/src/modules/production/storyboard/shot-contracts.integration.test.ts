@@ -389,6 +389,14 @@ describe('Production Shot contracts', () => {
     });
     expect(workspace.planVersions).toHaveLength(5);
     expect(workspace.sequenceVersions).toHaveLength(4);
+    const projectWorkspace = await service.getWorkspace({
+      projectId: fixture.projectId,
+      scriptSceneId: null,
+    });
+    expect(projectWorkspace.sequenceVersions).toHaveLength(4);
+    expect(
+      projectWorkspace.currentSequences?.map((sequence) => sequence.shotSequenceVersionId),
+    ).toEqual([merged.sequence.shotSequenceVersionId]);
 
     const database = new Database(fixture.databasePath, { readonly: true });
     try {

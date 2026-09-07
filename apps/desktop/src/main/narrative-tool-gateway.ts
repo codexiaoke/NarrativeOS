@@ -1873,7 +1873,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyboard.get_status',
       {
         description:
-          '读取当前项目正式分镜的整体进度、镜头/面板/连续性/预演/发布数量、阻塞和下一步。用户询问分镜做到哪了、还缺什么或是否能进入生成时调用。',
+          '读取当前项目正式分镜的整体进度、历史版本数量、阻塞和下一步，以及当前正式镜头计划与项目/单集目标时长的差额、未制作场次和剧本版本变化。用户询问分镜做到哪了、还缺什么或是否能进入生成时调用。任务完成不等于目标时长或作品质量通过；必须结合timing说明差额，不能靠同比例拉长镜头凑数。计划秒数不是实测片长。',
         inputSchema: {},
       },
       async () => runTool(() => queries.getStoryboardStatus()),

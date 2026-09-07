@@ -3808,6 +3808,13 @@ describe('NarrativeToolGateway', () => {
       issues: [],
       issuesTruncated: false,
       nextStep: '先完成并发布剧本，再为第一场建立镜头方案。',
+      timing: expect.objectContaining({
+        targetSeconds: 960,
+        plannedSeconds: 0,
+        formalSceneCount: 0,
+        missingEpisodeCount: 8,
+        status: 'no_formal_scenes',
+      }),
       projectName: '星海计划',
       stages: {
         continuity: '尚未检查连续性',
@@ -3821,6 +3828,7 @@ describe('NarrativeToolGateway', () => {
       PRODUCTION_GET_SHOT_WORKSPACE_OPERATION,
       PRODUCTION_GET_STORYBOARD_WORKSPACE_OPERATION,
       PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION,
+      PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION,
     ]);
   });
 

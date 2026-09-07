@@ -141,6 +141,16 @@ export class SqliteShotContractsRepository {
       : this.getSequenceVersion(row.versionId);
   }
 
+  public listCurrentSequences(): readonly ShotSequenceVersion[] {
+    const rows = this.database
+      .prepare(
+        `SELECT current_sequence_version_id AS versionId FROM production_shot_sequences
+       WHERE project_id = ? AND current_sequence_version_id IS NOT NULL ORDER BY script_scene_id`,
+      )
+      .all(this.projectId) as { versionId: string }[];
+    return rows.map((row) => this.getSequenceVersion(row.versionId));
+  }
+
   public getSequenceVersion(versionId: string): ShotSequenceVersion {
     const row = this.database
       .prepare(

@@ -517,6 +517,7 @@ export const shotStructureMutationResultSchema = z
 export const shotWorkspaceSchema = z
   .object({
     currentSequence: shotSequenceVersionSchema.nullable(),
+    currentSequences: z.array(shotSequenceVersionSchema).max(2_000).optional(),
     freshness: shotContractValidationReportSchema,
     planVersions: z.array(shotPlanVersionSchema).max(10_000),
     projectId: projectIdSchema,

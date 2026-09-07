@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { summarizeProjectShotTiming } from './project-shot-timing';
 
 import {
   artifactListResponseSchema,
@@ -646,11 +647,19 @@ export class ProjectAgentQueryService {
 
   public async getStoryboardStatus() {
     const project = await this.#loadProject();
-    const [shots, panels, release] = await Promise.all([
+    const [shots, panels, release, directingResponse] = await Promise.all([
       this.#loadShotWorkspace(null),
       this.#loadStoryboardWorkspace(null),
       this.#loadStoryboardReleaseWorkspace(null),
+      this.#kernel.request(
+        createProductionGetDirectingWorkspaceRequest(randomUUID(), {
+          projectId: project.projectId,
+          scriptSceneId: null,
+        }),
+      ),
     ]);
+    const directing = productionGetDirectingWorkspaceResponseSchema.parse(directingResponse);
+    if (!directing.ok) throw kernelFailure(directing.error);
     const issues = compactStoryboardIssues([
       ...shots.freshness.issues.map((issue) => issue.message),
       ...panels.issues,
@@ -673,6 +682,12 @@ export class ProjectAgentQueryService {
         shots.freshness.issues.length + panels.issues.length + release.issues.length >
         MAX_STORYBOARD_ISSUES,
       nextStep: storyboardNextStep(shots, panels, release),
+      timing: summarizeProjectShotTiming({
+        structure: project.deliveryClassification.structure,
+        scenes: directing.result.scenes.map((entry) => entry.scene),
+        currentSequences:
+          shots.currentSequences ?? (shots.sequenceVersions.length === 0 ? [] : undefined),
+      }),
       projectName: project.name,
       stages: {
         continuity: storyboardReleaseStateLabel(release.state),
