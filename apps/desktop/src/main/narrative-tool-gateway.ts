@@ -2669,7 +2669,11 @@ function ajvOutputIssues(
           ? `Must equal ${JSON.stringify(error.params.allowedValue)} in this schema alternative.`
           : error.keyword === 'enum'
             ? `Must be one of ${JSON.stringify(error.params.allowedValues)}.`
-            : (error.message ?? 'does not match the required schema');
+            : error.keyword === 'type' && error.params.type === 'array'
+              ? 'Must be a native JSON array, using [] or [...], without enclosing quotes. A string containing JSON (such as "[]") is not an array.'
+              : error.keyword === 'type' && error.params.type === 'object'
+                ? 'Must be a native JSON object, using {...}, without enclosing quotes. A string containing JSON is not an object; use only the explicitly declared fields.'
+                : (error.message ?? 'does not match the required schema');
     return {
       keyword: error.keyword,
       message: message.slice(0, 800),

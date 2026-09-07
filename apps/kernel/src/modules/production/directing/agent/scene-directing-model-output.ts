@@ -419,14 +419,22 @@ export function createSceneDirectingOutputParameters(
   const full = options.profileRequired === true ? requireProfileObject(bounded) : bounded;
   if (references.currentPlans === undefined || options.profileRequired === true)
     return full as Readonly<Record<string, unknown>>;
+  const fullObject = full as Record<string, unknown>;
+  const revision = z.toJSONSchema(sceneDirectingStagingRevisionOutputSchema);
   return {
     type: 'object',
+    // Keep named parameter types visible at the root as well as enforcing each branch.
+    properties: {
+      ...(fullObject.properties as Record<string, unknown>),
+      ...revision.properties,
+      proposalKind: { type: 'string', enum: ['full', 'staging_revision'] },
+    },
     anyOf: [
       {
-        ...(full as Record<string, unknown>),
+        ...fullObject,
         required: [...sceneDirectingModelOutputSchema.keyof().options],
       },
-      z.toJSONSchema(sceneDirectingStagingRevisionOutputSchema),
+      revision,
     ],
   };
 }

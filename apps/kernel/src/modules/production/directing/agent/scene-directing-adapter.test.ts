@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { Ajv } from 'ajv';
 import { describe, expect, it } from 'vitest';
 
 import type { SceneDirectingAgentContextSource } from '../application/directing-plans-service';
@@ -88,6 +89,29 @@ describe('Scene directing structured adapter', () => {
     expect(JSON.stringify(createSceneDirectingOutputParameters(compiled.references))).toContain(
       'staging_revision',
     );
+    const parameters = createSceneDirectingOutputParameters(compiled.references);
+    expect(parameters).toMatchObject({
+      properties: {
+        proposalKind: { enum: ['full', 'staging_revision'] },
+        movementChanges: { type: 'array', items: { type: 'object' } },
+        openQuestions: { type: 'array' },
+      },
+    });
+    const validate = new Ajv({ strict: false }).compile(parameters);
+    const patch = {
+      proposalKind: 'staging_revision',
+      approach: '用走位衔接窗边与门口。',
+      summary: '海生在窗边看表。',
+      openQuestions: [],
+      movementChanges: [{ movementIndex: 0, description: '海生在窗边看表。' }],
+    };
+    expect(validate(patch)).toBe(true);
+    expect(validate({ ...patch, movementChanges: JSON.stringify(patch.movementChanges) })).toBe(
+      false,
+    );
+    expect(validate({ ...patch, analysis: {} })).toBe(false);
+    expect(validate({ ...patch, proposalKind: 'full' })).toBe(false);
+    expect(validate({ ...modelOutput(), proposalKind: 'full' })).toBe(true);
     for (const source of [
       {
         ...currentSource,

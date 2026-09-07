@@ -278,9 +278,24 @@ const sceneDirectingStagingSemanticSchema = stagingContinuityShapeSchema.superRe
 export const sceneDirectingStagingRevisionOutputSchema = z
   .object({
     proposalKind: z.literal('staging_revision'),
-    approach: z.string().trim().min(1).max(1_000),
-    summary: z.string().trim().min(1).max(500),
-    openQuestions: z.array(z.string().trim().min(1).max(500)).max(10),
+    approach: z
+      .string()
+      .trim()
+      .min(1)
+      .max(1_000)
+      .describe('最终场内导演方式，例如：以海生的走位连接窗边与门口。不写修改过程或工具字段。'),
+    summary: z
+      .string()
+      .trim()
+      .min(1)
+      .max(500)
+      .describe(
+        '最终场内事实，例如：海生从窗边走到门口观察风势。不写“根据要求修正了……”等操作说明。',
+      ),
+    openQuestions: z
+      .array(z.string().trim().min(1).max(500))
+      .max(10)
+      .describe('原生 JSON 数组，无未决问题时填 []，禁止传入字符串 "[]"。'),
     movementChanges: z
       .array(
         z
@@ -295,6 +310,9 @@ export const sceneDirectingStagingRevisionOutputSchema = z
       .refine(
         (changes) => new Set(changes.map((change) => change.movementIndex)).size === changes.length,
         'Each existing movement may be changed only once.',
+      )
+      .describe(
+        '原生 JSON 对象数组，每项只能含 movementIndex 与 description。直接填写数组，禁止将数组 JSON 序列化为字符串。',
       ),
   })
   .strict()

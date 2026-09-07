@@ -1114,6 +1114,18 @@ describe('NarrativeToolGateway', () => {
       openQuestions: [],
       movementChanges: [{ movementIndex: 4, description: '海生从窗边走到门口，观察天色和风势。' }],
     };
+    const encoded = await client.callTool({
+      name: 'submit_scene_directing_candidate',
+      arguments: {
+        ...output,
+        openQuestions: '[]',
+        movementChanges: JSON.stringify(output.movementChanges),
+      },
+    });
+    expect(encoded.isError).toBe(true);
+    expect(JSON.stringify(encoded)).toContain('native JSON array');
+    expect(JSON.stringify(encoded)).toContain('without enclosing quotes');
+    expect(binding.readAgentOutput?.()).toBeUndefined();
     const bad = await client.callTool({
       name: 'submit_scene_directing_candidate',
       arguments: {
