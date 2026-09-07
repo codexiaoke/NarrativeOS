@@ -439,7 +439,12 @@ export function extractRequestedTotalDurationFrames(
   instruction: string,
   frameRate: { readonly denominator: number; readonly numerator: number },
 ): number | null {
-  const normalized = instruction.replaceAll(/(?<=\d),(?=\d{3}(?:\D|$))/gu, '');
+  // Host delegation carries user wording separately from optional Agent advice and
+  // automatic retry feedback. Only the user can establish a hard scene duration.
+  const normalized = authoritativeCreatorText(instruction).replaceAll(
+    /(?<=\d),(?=\d{3}(?:\D|$))/gu,
+    '',
+  );
   const requested = (pattern: RegExp): string | undefined => {
     const candidates = [...normalized.matchAll(pattern)].map((match, ordinal) => {
       const index = match.index ?? 0;
@@ -452,7 +457,9 @@ export function extractRequestedTotalDurationFrames(
       const nonExact =
         /不要|不能|不用|不必|无需|不要求|不强求|不为|不以|不是|避免|切勿|大约|约\s*$|约为|参考|预计|估计|暂定/u.test(
           prefix,
-        ) || /左右|上下/u.test(suffix);
+        ) ||
+        /左右|上下/u.test(suffix) ||
+        /\d(?:\.\d+)?\s*[-–—~～至到]\s*$/u.test(prefix);
       const projectTarget =
         /全片|整片|整部|全剧|单集|整集|项目|交付/u.test(prefix) &&
         !/本场|这一场|此场/u.test(prefix);
@@ -497,6 +504,43 @@ export function extractRequestedTotalDurationFrames(
   if (!Number.isFinite(seconds) || seconds <= 0) return null;
   const frames = Math.round((seconds * frameRate.numerator) / frameRate.denominator);
   return Number.isSafeInteger(frames) && frames > 0 ? frames : null;
+}
+
+function authoritativeCreatorText(instruction: string): string {
+  const marker = '\n{"creatorRequest":';
+  const start = instruction.indexOf(marker);
+  if (start < 0) return instruction;
+  let source: unknown;
+  try {
+    source = JSON.parse(instruction.slice(start).trim());
+  } catch {
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      'Host creator request envelope is malformed; cannot infer hard timing from Agent advice.',
+    );
+  }
+  if (
+    source === null ||
+    typeof source !== 'object' ||
+    !('creatorRequest' in source) ||
+    typeof source.creatorRequest !== 'string'
+  )
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      'Host creator request must contain the original user text.',
+    );
+  const latest =
+    'latestUserMessage' in source && typeof source.latestUserMessage === 'string'
+      ? source.latestUserMessage
+      : '';
+  // An explicit later removal of a timing target overrides an older precise target.
+  if (
+    /不(?:设|定|固定|以|要求|强求).{0,16}(?:总时长|总秒数|总帧数|时长目标)|(?:总时长|总秒数|总帧数).{0,10}(?:不作|不是|不设|不固定)/u.test(
+      latest,
+    )
+  )
+    return latest;
+  return [source.creatorRequest, latest].filter(Boolean).join('\n');
 }
 
 export function resolveSceneTargetDurationFrames(input: {

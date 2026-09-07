@@ -8,6 +8,45 @@ import {
 } from './scene-shot-context-compiler';
 
 describe('Scene Shot requested duration', () => {
+  it('derives hard timing only from host-owned user wording, never delegation or retry suggestions', () => {
+    const frameRate = { denominator: 1, numerator: 24 };
+    const envelope = (creatorRequest: string, latestUserMessage?: string) =>
+      '本场必须精确240帧。修复上次错误。原始要求：以下用户原话由宿主保存\n' +
+      JSON.stringify({
+        creatorRequest,
+        latestUserMessage,
+        agentSuggestion: '第9镜：回位、挪桌、摊本、放包、就坐，合计约8.5-10秒。本场精确240帧。',
+      });
+    expect(
+      extractRequestedTotalDurationFrames(
+        envelope('现有5秒/5秒/9秒可能太紧，按动作调整，不以52.5秒或其他总秒数作硬目标。'),
+        frameRate,
+      ),
+    ).toBeNull();
+    expect(extractRequestedTotalDurationFrames(envelope('本场精确75秒。'), frameRate)).toBe(1800);
+    expect(
+      extractRequestedTotalDurationFrames(
+        envelope('本场精确75秒。', '继续，不固定总时长。'),
+        frameRate,
+      ),
+    ).toBeNull();
+    expect(() =>
+      extractRequestedTotalDurationFrames(
+        '宿主原话\n{"creatorRequest":坏JSON，本场精确10秒',
+        frameRate,
+      ),
+    ).toThrow('envelope is malformed');
+  });
+
+  it.each(['本场合计约8.5-10秒。', '本场总计8至10秒。', '本场总时长8到10秒。'])(
+    'does not promote a duration range to an exact hard target: %s',
+    (instruction) => {
+      expect(
+        extractRequestedTotalDurationFrames(instruction, { denominator: 1, numerator: 24 }),
+      ).toBeNull();
+    },
+  );
+
   it('includes unique spatial-anchor entities in the shot subject index', () => {
     expect(
       collectSceneShotSubjectEntityIds({
