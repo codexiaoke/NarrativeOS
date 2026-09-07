@@ -147,6 +147,10 @@ function dropSceneTreatmentSchema(database: Database.Database): void {
 }
 
 export function dropStoryKnowledgeSchema(database: Database.Database): void {
+  database.exec(`
+    DROP TABLE IF EXISTS production_scene_shot_quality_reviews;
+    DELETE FROM schema_migrations WHERE migration_id = '0074_project_shot_quality_reviews';
+  `);
   for (const table of [
     'production_scene_directing_agent_runs',
     'production_scene_shot_agent_runs',
