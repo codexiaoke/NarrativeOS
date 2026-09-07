@@ -1095,6 +1095,83 @@ describe('NarrativeToolGateway', () => {
     expect(binding.readAgentOutput?.()).toEqual(repaired);
   });
 
+  it('reports only the selected continuity branch while preserving full output validation', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const dimension = {
+      oneOf: [
+        {
+          type: 'object',
+          additionalProperties: false,
+          required: ['transition', 'state'],
+          properties: { transition: { const: 'maintain' }, state: { type: 'string' } },
+        },
+        {
+          type: 'object',
+          additionalProperties: false,
+          required: ['transition', 'beforeState', 'afterState'],
+          properties: {
+            transition: { enum: ['must_change', 'unconstrained'] },
+            beforeState: { type: 'string' },
+            afterState: { type: 'string' },
+          },
+        },
+      ],
+    };
+    const binding = gateway.issueAgent({
+      description: '提交剪切连续性。',
+      label: '连续性',
+      name: 'submit_candidate',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['boundaries'],
+        properties: { boundaries: { type: 'array', items: dimension } },
+      },
+    });
+    const client = await connect(binding);
+    const mixed = {
+      boundaries: [
+        { transition: 'must_change', state: '多余', beforeState: '窗边', afterState: '门口' },
+        { transition: 'maintain', state: '手表在窗台', beforeState: '多余', afterState: '多余' },
+      ],
+    };
+    const invalid = await client.callTool({ name: 'submit_candidate', arguments: mixed });
+    expect(invalid.isError).toBe(true);
+    const failure = JSON.parse(
+      (invalid.content as { type: string; text: string }[]).find((item) => item.type === 'text')!
+        .text,
+    );
+    expect(failure.issues).toEqual([
+      expect.objectContaining({ keyword: 'additionalProperties', path: '$/boundaries/0/state' }),
+      expect.objectContaining({
+        keyword: 'additionalProperties',
+        path: '$/boundaries/1/beforeState',
+      }),
+      expect.objectContaining({
+        keyword: 'additionalProperties',
+        path: '$/boundaries/1/afterState',
+      }),
+    ]);
+    expect(binding.readAgentOutput?.()).toBeUndefined();
+    const unknown = await client.callTool({
+      name: 'submit_candidate',
+      arguments: { boundaries: [{ transition: 'invented', state: '未知' }] },
+    });
+    expect(unknown.isError).toBe(true);
+    expect(JSON.stringify(unknown.content)).toContain('oneOf');
+    expect(binding.readAgentOutput?.()).toBeUndefined();
+    const repaired = {
+      boundaries: [
+        { transition: 'must_change', beforeState: '窗边', afterState: '门口' },
+        { transition: 'maintain', state: '手表在窗台' },
+      ],
+    };
+    const accepted = await client.callTool({ name: 'submit_candidate', arguments: repaired });
+    expect(accepted.isError).not.toBe(true);
+    expect(binding.readAgentOutput?.()).toEqual(repaired);
+    expect(mixed.boundaries[0]?.state).toBe('多余');
+  });
+
   it('exposes exactly one schema-bound output tool for an isolated Agent capability', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({

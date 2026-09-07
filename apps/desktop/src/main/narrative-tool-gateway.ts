@@ -1,5 +1,6 @@
 import { createSourceReviewSummary } from './project-main-agent-source-review';
 import { formatToolValidationIssues } from './tool-validation-errors';
+import { selectAgentOutputErrors } from './agent-output-validation';
 import {
   ProjectProductionDesignToolService,
   productionLocationArgumentsSchema,
@@ -2587,7 +2588,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             {
               type: 'text',
               text: JSON.stringify(
-                agentOutputValidationFailure(ajvOutputIssues(capability.validateOutput.errors)),
+                agentOutputValidationFailure(
+                  ajvOutputIssues(
+                    selectAgentOutputErrors(
+                      capability.validateOutput.errors ?? [],
+                      capability.outputTool.parameters,
+                      output,
+                    ),
+                  ),
+                ),
               ),
             },
           ],
@@ -2640,7 +2649,7 @@ interface AgentOutputValidationIssue {
 }
 
 function ajvOutputIssues(
-  errors: ErrorObject[] | null | undefined,
+  errors: readonly ErrorObject[] | null | undefined,
 ): readonly AgentOutputValidationIssue[] {
   return (errors ?? []).map((error) => {
     const property =
