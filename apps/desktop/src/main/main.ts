@@ -5,6 +5,7 @@ import { registerWebAccessIpc } from './web-access-ipc';
 import { registerScreenplayWorkspaceIpc } from './screenplay-workspace-ipc';
 import { ScreenplayReviewStore } from './screenplay-review-store';
 import { app, BrowserWindow, session } from 'electron';
+import { desktopUserDataRoot } from './desktop-user-data-root';
 import { existsSync } from 'node:fs';
 import { stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -2436,7 +2437,7 @@ function resolveUserDataRoot(): string {
     return path.join(readSmokeWorkspaceRoot(), '.electron');
   }
 
-  return path.join(app.getPath('appData'), 'NarrativeOS');
+  return desktopUserDataRoot(app.getPath('appData'), process.env.NARRATIVEOS_USER_DATA_ROOT);
 }
 
 function readSmokeWorkspaceRoot(): string {
