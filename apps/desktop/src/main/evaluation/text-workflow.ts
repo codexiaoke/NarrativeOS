@@ -58,7 +58,7 @@ const phases = [
   {
     id: 'canonical-fact-review',
     message:
-      '现在核对当前正式故事、人物资料和两场剧本，以用户创作要求和已保存的两场正文为准，修正旧故事或人物资料中相矛盾的事实并保存。如果正文开场伞仍拆开、第二场才装好最后一根伞骨，就不能在人物秘密或故事揭示中仍写梅姨早已修好黄伞；应表达她一边拖延告别一边完成这把准备送给小林的伞。核对钥匙最后收到哪里、伞从哪里取来、交接发生在门外雨棚还是店内，以及结尾对白，更新不一致的概要和人物事实。只修正实际矛盾，不改动正式剧本原文、人物姓名年龄外貌、制作设计、导演、镜头或分镜，也不重新启动后台制作。读回并引用修正后的事实及对应正文依据；不要仅给建议，不生成图片视频。',
+      '核对当前正式故事、人物及关系、第一集故事线和两场剧本，以用户创作要求和已保存的两场正文为准，修正旧上游中相矛盾的事实并保存。正文开场伞仍拆开、第二场才装好最后一根伞骨，因此不能在人物秘密或故事揭示中写梅姨早已修好；应表达她一边拖延告别一边完成准备送给小林的伞。逐项核对钥匙最后收进围裙口袋、伞从柜台边取来、交接发生在门外雨棚，以及结尾对白，修正故事线事件、状态和信息变化中的旧抽屉或架子等矛盾。按故事、人物与关系、故事线、剧本的依赖顺序逐层复核，不能只更新剧本来源而遗漏仍过期的中间资料。保留全部剧本正文、场景和元素身份、人物姓名年龄外貌、制作设计、导演、镜头和分镜。正文已经符合新事实时，保留底稿原文并保存来源复核版本，无需重写场景；再次审读已保存版本。人物视觉如只受剧情资料版本变化影响，核对世界和人物外貌均未变后确认来源，原样保留全部身份、装造和提示词。允许上述有依据的来源复核保存，不能静默清除过期标记。读回引用修正后的事实及对应正文依据，并确认依赖链已经核对完整；不要重新启动后台制作，不生成图片视频。',
   },
   ...[1, 2].map((sceneNumber) => ({
     id: `production-${sceneNumber}`,
@@ -133,6 +133,12 @@ export async function evaluateTextWorkflow(options: {
     );
     const design = productionDesignContextSchema.parse(
       await invoke(createCreativeDocumentGetProductionDesignRequest(randomUUID(), projectId)),
+    );
+    // Preserve canonical evidence even when a downstream stale-source gate correctly blocks reading.
+    await writeFile(
+      path.join(options.evidenceRoot, 'text-workflow-last-canonical-read.json'),
+      JSON.stringify({ context, design }, null, 2),
+      { mode: 0o600 },
     );
     const scenes = [];
     if (context.screenplays.length > 0) {
@@ -283,7 +289,7 @@ export async function evaluateTextWorkflow(options: {
       )
         throw new Error('Character visuals and both scene conditions must be formally saved.');
       if (
-        ['design-continuity-review', 'canonical-fact-review'].includes(phase.id) &&
+        phase.id === 'design-continuity-review' &&
         JSON.stringify(saved.context.screenplays) !==
           JSON.stringify(snapshots.screenplay?.context.screenplays)
       )
@@ -310,11 +316,47 @@ export async function evaluateTextWorkflow(options: {
         }
       }
       if (phase.id === 'canonical-fact-review') {
+        const prior = snapshots['pause-production']!;
+        if (
+          JSON.stringify(screenplayBodies(saved.context)) !==
+          JSON.stringify(screenplayBodies(prior.context))
+        )
+          throw new Error(
+            'Source review modified screenplay scenes, text, identities or target duration.',
+          );
+        if (
+          JSON.stringify(saved.context.characterVisual?.current.content) !==
+          JSON.stringify(prior.context.characterVisual?.current.content)
+        )
+          throw new Error('Source review regenerated approved character visuals.');
+        const castIdentity = (context: Snapshot['context']) =>
+          context.characters?.current.content.characters.map(
+            ({ characterKey, name, description, appearance }) => ({
+              characterKey,
+              name,
+              description,
+              appearance,
+            }),
+          );
+        if (
+          JSON.stringify(castIdentity(saved.context)) !==
+          JSON.stringify(castIdentity(prior.context))
+        )
+          throw new Error('Fact reconciliation changed character identities or appearances.');
+        if (!currentSourceClosure(saved.context))
+          throw new Error('Source review left stale direct or indirect formal dependencies.');
         const before = formalVersions(snapshots['pause-production']!);
         const after = formalVersions(saved);
         if (
-          JSON.stringify({ ...before, story: after.story, cast: after.cast }) !==
-          JSON.stringify(after)
+          JSON.stringify({
+            ...before,
+            story: after.story,
+            cast: after.cast,
+            relationships: after.relationships,
+            storylines: after.storylines,
+            scripts: after.scripts,
+            visual: after.visual,
+          }) !== JSON.stringify(after)
         )
           throw new Error(
             'Story fact reconciliation modified unrelated formal production or design versions.',
@@ -357,8 +399,11 @@ export async function evaluateTextWorkflow(options: {
     backgroundTasksPaused: completed.includes('pause-production'),
     canonicalFactReviewPreservedScreenplay:
       snapshots['canonical-fact-review'] !== undefined &&
-      JSON.stringify(snapshots['canonical-fact-review'].context.screenplays) ===
-        JSON.stringify(script?.screenplays),
+      JSON.stringify(screenplayBodies(snapshots['canonical-fact-review'].context)) ===
+        JSON.stringify(script && screenplayBodies(script)),
+    canonicalSourcesReviewed:
+      snapshots['canonical-fact-review'] !== undefined &&
+      currentSourceClosure(snapshots['canonical-fact-review'].context),
     singleCreatedProject: snapshots.project?.context.project.projectId === projectId,
     formalStoryAndCast:
       script?.story != null &&
@@ -409,7 +454,8 @@ export async function evaluateTextWorkflow(options: {
     screenplayPreservedThroughProduction:
       script !== undefined &&
       restored !== undefined &&
-      JSON.stringify(script.screenplays) === JSON.stringify(restored.context.screenplays),
+      JSON.stringify(snapshots['canonical-fact-review']?.context.screenplays) ===
+        JSON.stringify(restored.context.screenplays),
     noMediaToolCalls: !turns.some((turn) =>
       turn.tools.some(
         (event) =>
@@ -471,6 +517,8 @@ function formalVersions(snapshot: Snapshot) {
   return {
     story: snapshot.context.story?.current.versionId,
     cast: snapshot.context.characters?.current.versionId,
+    relationships: snapshot.context.characterRelationships?.current.versionId,
+    storylines: snapshot.context.storylines.map((document) => document.current.versionId),
     scripts: snapshot.context.screenplays.map((script) => script.current.versionId),
     visual: snapshot.context.characterVisual?.current.versionId,
     design: snapshot.design.document?.current.versionId,
@@ -481,4 +529,42 @@ function formalVersions(snapshot: Snapshot) {
       scene.release.currentAnimaticTimelineVersionId,
     ]),
   };
+}
+
+function screenplayBodies(context: Snapshot['context']) {
+  return context.screenplays.map((document) => ({
+    documentId: document.documentId,
+    documentKey: document.documentKey,
+    episodeNumber: document.current.content.episodeNumber,
+    seasonNumber: document.current.content.seasonNumber,
+    targetDurationSeconds: document.current.content.targetDurationSeconds,
+    scenes: document.current.content.scenes,
+  }));
+}
+function currentSourceClosure(context: Snapshot['context']) {
+  const documents = [
+    context.story,
+    context.characters,
+    context.characterRelationships,
+    context.characterVisual,
+    ...context.storylines,
+    ...context.screenplays,
+  ].filter((document) => document != null);
+  const heads = new Map(documents.map((document) => [document.documentId, document]));
+  const checked = new Set<string>();
+  const current = (id: string): boolean => {
+    const document = heads.get(id);
+    if (!document) return false;
+    if (checked.has(id)) return true;
+    checked.add(id);
+    return document.current.dependencies.every(
+      (dependency) =>
+        heads.get(dependency.targetDocumentId)?.current.versionId === dependency.targetVersionId &&
+        current(dependency.targetDocumentId),
+    );
+  };
+  return [
+    ...context.screenplays,
+    ...(context.characterVisual ? [context.characterVisual] : []),
+  ].every((document) => current(document.documentId));
 }
