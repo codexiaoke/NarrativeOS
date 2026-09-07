@@ -88,3 +88,5 @@ ComfyUI 官方的 [Fun Control 示例](https://docs.comfy.org/tutorials/video/wa
 `VbN64W` 的实际镜头上下文确认 `requestedTotalDurationFrames=null`，否定时长修正已进入真实请求。但遇到模型传输重试，子任务失败后主 Agent 尝试继续，评测进程意外退出且没有完整报告；未完成两场制作。另发现工具要求模型选择重做阶段，导致续做时重做导演。`00e7c01` 增加明确的 continue 模式，并在复用前通过领域服务核对正式版本当前性，不能只按 SQLite 记录存在性跳过阶段。定向105项通过、1项原有跳过，全仓类型检查和变更Lint通过。
 
 `00e7c01` 后完整 `pnpm check` 通过：228 个测试文件通过、1 个原有跳过；1,422 项测试通过、3 项原有跳过，格式、Lint 和全仓类型检查均通过。日志 `/tmp/narrativeos-core-full-check-6.log`。下一轮从 VbN64W 的保存进度恢复，真实全流程尚未完成。
+
+当前真实续跑 `R26X2W` 已由耐久恢复直接进入镜头阶段，主 Agent 实际使用了 `restartFrom=continue`，遇到已有活动任务后调用 `get_scene_task(waitForCompletion=true)` 等待同一任务。尚无完整终态报告。`d15bf6d` 随后让 continue 直接接续 queued/running 任务，避免额外冲突，不重启后台子任务；88项定向测试通过、1项原有跳过，Desktop类型检查和Lint通过。该后续修正尚未在 R26X2W 已启动的构建中生效。
