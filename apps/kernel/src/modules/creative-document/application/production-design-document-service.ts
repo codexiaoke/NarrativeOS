@@ -143,6 +143,24 @@ export class ProductionDesignDocumentService {
               'VALIDATION_ERROR',
               `状态引用了未建立的正式人物：${[...new Set(unknown)].join('、')}。`,
             );
+          const knownProps = new Set(content.props.map((prop) => prop.propName));
+          const unknownProps = [...new Set(input.propStates.map((prop) => prop.propName))].filter(
+            (name) => !knownProps.has(name),
+          );
+          if (unknownProps.length > 0)
+            throw new CreativeDocumentError(
+              'VALIDATION_ERROR',
+              `状态引用了未建立的正式道具：${unknownProps.slice(0, 10).join('、')}${unknownProps.length > 10 ? `等，共${unknownProps.length}项` : ''}。请先保存这些道具的独立制作设计，再保存场景状态。`,
+            );
+          if (
+            new Set(input.characterStates.map((item) => item.characterKey)).size !==
+              input.characterStates.length ||
+            new Set(input.propStates.map((item) => item.propName)).size !== input.propStates.length
+          )
+            throw new CreativeDocumentError(
+              'VALIDATION_ERROR',
+              '同一场中的每个人物和道具只能有一条场景状态，请合并重复项并保留完整变化链。',
+            );
           const fields = productionSceneStateFieldsSchema.strip().parse(input);
           upsert(
             content.sceneStates,

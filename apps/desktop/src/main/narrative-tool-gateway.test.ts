@@ -887,6 +887,67 @@ describe('NarrativeToolGateway', () => {
       const designContext = await call('production_design.get_context');
       expect(designContext.versions).toHaveLength(4);
       expect(designContext.document.current.versionId).toBe(restored.document.current.versionId);
+      const location = await call('production_design.save_location', {
+        changeKey: 'darkroom-location',
+        expectedVersionNumber: 4,
+        instruction: '建立暗房布局',
+        locationName: full.content.scenes[0].location,
+        description: '保存底片的暗房',
+        architecture: '室内暗房',
+        materials: ['木质柜门'],
+        palette: ['灰色'],
+        spatialLayout: '柜子靠墙，出口在另一侧。',
+        entrances: ['暗房门'],
+        sightlines: ['柜门可见'],
+        lightingRules: '室内稳定光源',
+        environmentRules: '室内无雨',
+        immutableConstraints: ['柜门位置固定'],
+        unresolvedFacts: [],
+      });
+      const sceneState = {
+        changeKey: 'darkroom-prop-state',
+        expectedVersionNumber: location.document.current.versionNumber,
+        instruction: '记录本场道具状态',
+        episodeNumber: 1,
+        sceneKey: 'darkroom',
+        lighting: '室内稳定光源',
+        weather: '室内无雨',
+        setDressingChanges: [],
+        characterStates: [],
+        unresolvedFacts: [],
+        propStates: [
+          {
+            propName: '手表',
+            entryPosition: '柜中',
+            entryHolderCharacterKey: null,
+            entryCondition: '完好',
+            exitPosition: '柜中',
+            exitHolderCharacterKey: null,
+            exitCondition: '完好',
+            changeEvidence: '本场未转移。',
+          },
+        ],
+      };
+      const missingProp = await client.callTool({
+        name: 'production_design.save_scene_state',
+        arguments: sceneState,
+      });
+      expect(missingProp.isError).toBe(true);
+      expect(JSON.parse(toolText(missingProp))).toMatchObject({
+        code: 'VALIDATION_ERROR',
+        retryable: true,
+        message: expect.stringContaining('手表'),
+      });
+      expect((await call('production_design.get_context')).document.current.versionId).toBe(
+        location.document.current.versionId,
+      );
+      const repairedState = await call('production_design.save_scene_state', {
+        ...sceneState,
+        propStates: [{ ...sceneState.propStates[0], propName: '底片' }],
+      });
+      expect(repairedState.document.current.content.sceneStates[0].propStates[0].propName).toBe(
+        '底片',
+      );
     } finally {
       await Promise.all(clients.map((client) => client.close()));
       await gateway.close();

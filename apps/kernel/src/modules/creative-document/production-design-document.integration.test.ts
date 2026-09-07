@@ -118,6 +118,31 @@ describe('formal production design', () => {
           },
         ],
       };
+      await expect(
+        designs.write({
+          ...stateInput,
+          propStates: ['手表', '帆布包'].map((propName) => ({
+            ...stateInput.propStates[0]!,
+            propName,
+          })),
+        }),
+      ).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR',
+        message: expect.stringContaining('手表、帆布包'),
+      });
+      await expect(
+        designs.write({
+          ...stateInput,
+          propStates: [stateInput.propStates[0]!, stateInput.propStates[0]!],
+        }),
+      ).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR',
+        message: expect.stringContaining('只能有一条'),
+      });
+      expect((await designs.getContext(projectId)).document!.current.versionId).toBe(
+        prop.document.current.versionId,
+      );
+      // Rejected submissions did not consume the key or mutate the formal document.
       const state = await designs.write(stateInput);
       expect(state.document.current.content.locations).toEqual(
         location.document.current.content.locations,
