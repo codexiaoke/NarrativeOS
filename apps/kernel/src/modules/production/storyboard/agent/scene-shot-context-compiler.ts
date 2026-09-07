@@ -215,6 +215,8 @@ export function compileSceneShotContext(input: {
               shotNumber: position + 1,
               purpose: plan === undefined ? '现有镜头' : limit(plan.purpose, 800),
               camera: plan?.camera ?? null,
+              eyelines:
+                plan === undefined ? [] : describeCurrentShotEyelines(plan.eyelines, references),
               performanceActions: plan?.performanceActions ?? [],
               coverageUnitIndices:
                 plan?.anchors.coverageUnitIds.map((id) =>
@@ -410,7 +412,7 @@ currentBoundaries 中可直接表达的当前切点使用与工具相同的格�
 
 ${
   hasCurrentShots
-    ? `修改现有镜头时，shotChanges 可只修改 coverageUnitIndices、scriptElementIndices、dialogueElementIndices、performanceActions、purpose、camera 的具名字段或 targetDurationFrames；未指定字段保留。连续状态只通过 boundaries 和 sceneStartStates/sceneEndStates 修改，不在 shotChanges 中重复填写 continuityStates。切点 afterShotIndex=i 的 beforeState 对应第i镜结束、afterState 对应第i+1镜开始；maintain 的 state 同时作用于两侧。单镜内部的进入与离开变化分别来自其前后切点，首尾镜还使用场首/场尾状态。未提交的切点与状态保持原值。先用 currentShots 的 productionCode/shotNumber 定位用户说的镜头，再填写它实际的 index，禁止把第6镜填成 index 6（应为5）。改变正文选择时须同时核对 coverageUnitIndices，不能保留与正文无关的旧覆盖单元。
+    ? `修改现有镜头时，shotChanges 可只修改 coverageUnitIndices、scriptElementIndices、dialogueElementIndices、performanceActions、eyelines、purpose、camera 的具名字段或 targetDurationFrames；未指定字段保留。currentShots.eyelines 已映射为当前 scene 的索引，视线调整通过 shotChanges.eyelines 完整替换本镜所需绑定，[] 明确清空；fromSubjectIndex 只能选 canOriginateEyeline=true 的人物，目标可以是 subject 或 spatial_anchor。不是每个人每镜都必须有视线绑定，按具体画面要求表达；连续性注释不代替实际视线修改。连续状态只通过 boundaries 和 sceneStartStates/sceneEndStates 修改，不在 shotChanges 中重复填写 continuityStates。切点 afterShotIndex=i 的 beforeState 对应第i镜结束、afterState 对应第i+1镜开始；maintain 的 state 同时作用于两侧。单镜内部的进入与离开变化分别来自其前后切点，首尾镜还使用场首/场尾状态。未提交的切点与状态保持原值。先用 currentShots 的 productionCode/shotNumber 定位用户说的镜头，再填写它实际的 index，禁止把第6镜填成 index 6（应为5）。改变正文选择时须同时核对 coverageUnitIndices，不能保留与正文无关的旧覆盖单元。
 
 重排现有镜头：使用 revision 的 shotOrder，按最终播放顺序列出修改前 currentShots.index，每镜恰好一次。不要重建镜头。shotChanges.shotIndex 仍引用修改前索引，boundaries.afterShotIndex 则引用重排后切点的位置；sceneStartStates/sceneEndStates 对应新的首尾镜。检查新的相邻关系并显式修正必要连续状态，原文对白不得重复或倒序。只重排且内容无变化时 shotChanges 可为空。
 
@@ -634,4 +636,28 @@ function limit(value: string, maximum: number): string {
 
 function hash(value: string): string {
   return createHash('sha256').update(value).digest('hex');
+}
+
+/** Expose saved gaze bindings in the same index space accepted by revision tools. */
+export function describeCurrentShotEyelines(
+  eyelines: NonNullable<SceneShotReferenceContext['currentShots']>[number]['plan']['eyelines'],
+  references: Pick<SceneShotReferenceContext, 'subjects' | 'spatialAnchorIds'>,
+) {
+  const subjects = new Map(
+    references.subjects.map((subject, index) => [subject.storyEntityId, index]),
+  );
+  const anchors = new Map(references.spatialAnchorIds.map((id, index) => [id, index]));
+  return eyelines.map((eyeline) => ({
+    fromSubjectIndex: requireIndex(subjects, eyeline.fromStoryEntityId, '现有镜头视线发出人物'),
+    target:
+      eyeline.targetSpatialAnchorId !== null
+        ? {
+            kind: 'spatial_anchor' as const,
+            index: requireIndex(anchors, eyeline.targetSpatialAnchorId, '现有镜头视线空间目标'),
+          }
+        : {
+            kind: 'subject' as const,
+            index: requireIndex(subjects, eyeline.targetStoryEntityId!, '现有镜头视线主体目标'),
+          },
+  }));
 }

@@ -167,6 +167,13 @@ const shotRevisionSchema = z
       ),
     scriptElementIndices: uniqueIndices(500).min(1).optional(),
     dialogueElementIndices: uniqueIndices(500).optional(),
+    eyelines: z
+      .array(eyelineSchema)
+      .max(20)
+      .optional()
+      .describe(
+        '完整替换本镜需要表达的视线绑定；省略则保留，[] 明确清空。人物与空间目标引用当前 scene 的索引，不修改摄影、主体装造或相邻镜头。连续性文字不代替实际绑定。',
+      ),
     performanceActions: z.array(text(500)).max(20).optional(),
     purpose: text(1_000).optional(),
     continuityStates: z
@@ -867,6 +874,9 @@ function compileRevision(
           : { performanceActions: change.performanceActions }),
         anchors,
         sound,
+        ...(change?.eyelines === undefined
+          ? {}
+          : { eyelines: compileEyelines(change.eyelines, references) }),
         ...(change?.camera === undefined
           ? {}
           : { camera: reviseCamera(current.plan.camera, change.camera, references) }),
@@ -1140,6 +1150,31 @@ export function createSceneShotOutputParameters(): Readonly<Record<string, unkno
   return constrain(schema) as Readonly<Record<string, unknown>>;
 }
 
+function compileEyelines(
+  eyelines: readonly z.infer<typeof eyelineSchema>[],
+  references: SceneShotReferenceContext,
+): ShotPlanDraft['eyelines'] {
+  for (const eyeline of eyelines) {
+    if (!references.eyelineSourceSubjectIndices.includes(eyeline.fromSubjectIndex))
+      throw new ProductionShotError(
+        'VALIDATION_ERROR',
+        `Eyeline fromSubjectIndex ${eyeline.fromSubjectIndex} must reference a staged participant. Allowed subjects indices: [${references.eyelineSourceSubjectIndices.join(', ')}]. A spatial-anchor prop may be a gaze target, not its source.`,
+      );
+  }
+  return eyelines.map((eyeline) => ({
+    fromStoryEntityId: at(references.subjects, eyeline.fromSubjectIndex, '视线发出主体')
+      .storyEntityId,
+    targetSpatialAnchorId:
+      eyeline.target.kind === 'spatial_anchor'
+        ? at(references.spatialAnchorIds, eyeline.target.index, '视线空间目标')
+        : null,
+    targetStoryEntityId:
+      eyeline.target.kind === 'subject'
+        ? at(references.subjects, eyeline.target.index, '视线人物目标').storyEntityId
+        : null,
+  }));
+}
+
 function compileShot(
   output: SceneShotModelOutput['shots'][number],
   references: SceneShotReferenceContext,
@@ -1157,13 +1192,6 @@ function compileShot(
       ...(subject.lookBindingVersionId === null ? [] : [subject.lookBindingVersionId]),
     ]),
   );
-  for (const eyeline of output.eyelines) {
-    if (!references.eyelineSourceSubjectIndices.includes(eyeline.fromSubjectIndex))
-      throw new ProductionShotError(
-        'VALIDATION_ERROR',
-        `Eyeline fromSubjectIndex ${eyeline.fromSubjectIndex} must reference a staged participant. Allowed subjects indices: [${references.eyelineSourceSubjectIndices.join(', ')}]. A spatial-anchor prop may be a gaze target, not its source.`,
-      );
-  }
   const shotId = randomUUID();
   const scriptSelection = compileScriptElements(output.scriptElementIndices, references);
   const { dialogueElementIndices, ...sound } = output.sound;
@@ -1210,18 +1238,7 @@ function compileShot(
     emotionalTarget: output.emotionalTarget,
     editorial: output.editorial,
     expectedCurrentVersionId: null,
-    eyelines: output.eyelines.map((eyeline) => ({
-      fromStoryEntityId: at(references.subjects, eyeline.fromSubjectIndex, '视线发出主体')
-        .storyEntityId,
-      targetSpatialAnchorId:
-        eyeline.target.kind === 'spatial_anchor'
-          ? at(references.spatialAnchorIds, eyeline.target.index, '视线空间目标')
-          : null,
-      targetStoryEntityId:
-        eyeline.target.kind === 'subject'
-          ? at(references.subjects, eyeline.target.index, '视线人物目标').storyEntityId
-          : null,
-    })),
+    eyelines: compileEyelines(output.eyelines, references),
     fallbackPolicy: {
       allowedDegradations: ['candidate_count', 'quality', 'resolution'],
       neverChangeDimensions: ['story', 'look', 'continuity'],

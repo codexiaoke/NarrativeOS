@@ -3,9 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { sceneShotAgentCandidateSchema } from '@narrativeos/contracts';
 
+import { describeCurrentShotEyelines } from './scene-shot-context-compiler';
 import { buildShotPlanVersion } from '../domain/shot-contracts';
 import {
   compileSceneShotModelOutput,
+  createSceneShotOutputParameters,
   sceneShotModelOutputSchema,
   type SceneShotModelOutput,
   type SceneShotReferenceContext,
@@ -856,6 +858,103 @@ describe('scene Shot model output', () => {
         shotChanges: [{ shotIndex: 0, camera: {} }],
       }),
     ).toThrow('explicit fields');
+  });
+
+  it('round-trips saved gaze indices and revises actual bindings without changing other shot facts', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse(createTwoShotOutput()),
+      references,
+    );
+    makeCurrent(references, initial.shots);
+    const prop = {
+      storyEntityId: randomUUID(),
+      visualLookVersionId: randomUUID(),
+      lookBindingVersionId: null,
+    };
+    references.subjects.push(prop);
+    const before = structuredClone(references.currentShots!);
+    const saved = describeCurrentShotEyelines(before[0]!.plan.eyelines, references);
+    expect(saved).toEqual([{ fromSubjectIndex: 0, target: { kind: 'spatial_anchor', index: 1 } }]);
+    const revision = {
+      proposalKind: 'revision',
+      summary: '只修正首镜视线目标。',
+      openQuestions: [],
+      boundaries: [],
+      sceneStartStates: [],
+      sceneEndStates: [],
+      shots: [],
+      shotChanges: [
+        {
+          shotIndex: 0,
+          eyelines: [{ fromSubjectIndex: 0, target: { kind: 'subject', index: 1 } }],
+        },
+      ],
+    };
+    const compile = (shotChanges: unknown = revision.shotChanges) =>
+      compileSceneShotModelOutput(
+        sceneShotModelOutputSchema.parse({ ...revision, shotChanges }),
+        references,
+      );
+    const changed = compile();
+    expect(changed.shots).toHaveLength(1);
+    expect(changed.shots[0]).toMatchObject({
+      shotId: before[0]!.plan.shotId,
+      eyelines: [
+        {
+          fromStoryEntityId: references.subjects[0]!.storyEntityId,
+          targetStoryEntityId: prop.storyEntityId,
+          targetSpatialAnchorId: null,
+        },
+      ],
+      camera: before[0]!.plan.camera,
+      anchors: before[0]!.plan.anchors,
+      sound: before[0]!.plan.sound,
+      subjectBindings: before[0]!.plan.subjectBindings,
+      continuityIntents: before[0]!.plan.continuityIntents,
+      timing: before[0]!.plan.timing,
+      performanceActions: before[0]!.plan.performanceActions,
+    });
+    expect(changed.sequence.map((item) => item.shotId)).toEqual(
+      before.map((item) => item.plan.shotId),
+    );
+    expect(references.currentShots).toEqual(before);
+    expect(describeCurrentShotEyelines(changed.shots[0]!.eyelines, references)).toEqual(
+      revision.shotChanges[0]!.eyelines,
+    );
+    expect(compile([{ shotIndex: 0, eyelines: [] }]).shots[0]!.eyelines).toEqual([]);
+    expect(
+      compile([{ shotIndex: 0, purpose: '维持视线，只强调反应。' }]).shots[0]!.eyelines,
+    ).toEqual(before[0]!.plan.eyelines);
+    expect(compile([{ shotIndex: 0, eyelines: saved }]).shots[0]!.eyelines).toEqual(
+      before[0]!.plan.eyelines,
+    );
+    for (const target of [
+      { kind: 'subject', index: 9999 },
+      { kind: 'spatial_anchor', index: 9999 },
+    ]) {
+      expect(() =>
+        compile([{ shotIndex: 0, eyelines: [{ fromSubjectIndex: 0, target }] }]),
+      ).toThrow('视线');
+    }
+    expect(() =>
+      compile([
+        {
+          shotIndex: 0,
+          eyelines: [{ fromSubjectIndex: 1, target: { kind: 'subject', index: 0 } }],
+        },
+      ]),
+    ).toThrow('must reference a staged participant');
+    expect(() =>
+      describeCurrentShotEyelines(before[0]!.plan.eyelines, {
+        ...references,
+        spatialAnchorIds: [],
+      }),
+    ).toThrow('现有镜头视线空间目标');
+    const parameters = createSceneShotOutputParameters() as {
+      properties: { shotChanges: { items: { properties: Record<string, unknown> } } };
+    };
+    expect(parameters.properties.shotChanges.items.properties.eyelines).toBeDefined();
   });
 
   it('grounds gaze sources before saving a candidate while allowing staged props as targets', () => {
