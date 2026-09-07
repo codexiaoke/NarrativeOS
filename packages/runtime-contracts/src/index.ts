@@ -292,6 +292,13 @@ export type RuntimeEvent =
       readonly text: string;
     }
   | {
+      readonly type: 'message.updated';
+      readonly sessionId: string;
+      readonly runId: string;
+      readonly messageId: string;
+      readonly text: string;
+    }
+  | {
       readonly type: 'message.completed';
       readonly sessionId: string;
       readonly runId: string;
@@ -391,6 +398,16 @@ const runtimeTextEventSchema = z
     sessionId: runtimeSessionIdSchema,
     text: z.string().max(1_000_000),
     type: z.enum(['message.delta', 'reasoning.delta', 'message.completed']),
+  })
+  .strict();
+
+const runtimeMessageUpdatedEventSchema = z
+  .object({
+    type: z.literal('message.updated'),
+    sessionId: runtimeSessionIdSchema,
+    runId: z.uuid(),
+    messageId: z.uuid(),
+    text: z.string().max(1_000_000),
   })
   .strict();
 
@@ -517,6 +534,7 @@ export const runtimeEventSchema = z.discriminatedUnion('type', [
     .strict(),
   runtimeSessionStatusEventSchema,
   runtimeTextEventSchema,
+  runtimeMessageUpdatedEventSchema,
   runtimeToolStartedEventSchema,
   runtimeToolCompletedEventSchema,
   runtimeWorkflowStartedEventSchema,

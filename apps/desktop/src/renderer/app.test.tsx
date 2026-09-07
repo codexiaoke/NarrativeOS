@@ -543,6 +543,45 @@ describe('App', () => {
     expect(screen.queryByLabelText('切换项目空间模块')).toBeNull();
   });
 
+  it('renders each message snapshot immediately and reconciles it without duplicating tool-separated prose', async () => {
+    const runtime = fakeBridge();
+    render(<App bridge={runtime.bridge} />);
+    const sessionId = await boundSessionId(runtime, projects[0]?.projectId);
+    fireEvent.change(screen.getByRole('textbox', { name: '描述你想创作的内容' }), {
+      target: { value: '你好' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledOnce());
+    const runId = '870dc547-1cd8-42ae-87d2-08a6ed3c4257';
+    const update = (messageId: string, text: string) =>
+      act(() => runtime.emit({ type: 'message.updated', sessionId, runId, messageId, text }));
+    update('intro', '我先看看');
+    expect(screen.getByText('我先看看')).toBeTruthy();
+    act(() =>
+      runtime.emit({
+        type: 'tool.started',
+        sessionId,
+        runId,
+        callId: 'read',
+        toolName: 'project.get_settings',
+      }),
+    );
+    update('reply', '欢迎');
+    expect(screen.getByText('欢迎')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '停止回答' })).toBeTruthy();
+    update('reply', '欢迎回来！当前项目已建立。');
+    expect(screen.queryByText('欢迎')).toBeNull();
+    expect(screen.getAllByText('欢迎回来！当前项目已建立。')).toHaveLength(1);
+    update('reply', '欢迎回来！');
+    expect(screen.queryByText('欢迎回来！当前项目已建立。')).toBeNull();
+    act(() => {
+      runtime.emit({ type: 'message.completed', sessionId, runId, text: '欢迎回来！' });
+      runtime.emit({ type: 'run.completed', sessionId, runId });
+    });
+    expect(screen.getAllByText('我先看看')).toHaveLength(1);
+    expect(screen.getAllByText('欢迎回来！')).toHaveLength(1);
+  });
+
   it('binds an Agent-created project to the current conversation without losing its messages', async () => {
     const runtime = fakeBridge();
     runtime.bridge.projects.list.mockResolvedValue([]);

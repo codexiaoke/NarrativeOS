@@ -1394,6 +1394,14 @@ function handleRuntimeEvent(
     }));
     return;
   }
+  if (event.type === 'message.updated') {
+    setSessions((current) =>
+      updatePendingAssistant(current, event.sessionId, (message) =>
+        updateMessageText(message, event),
+      ),
+    );
+    return;
+  }
   if (event.type === 'reasoning.delta' || event.type === 'message.delta') {
     setSessions((current) =>
       updatePendingAssistant(current, event.sessionId, (message) =>
@@ -1580,6 +1588,19 @@ function handleRuntimeEvent(
   );
 }
 
+function updateMessageText(
+  message: ConversationMessage,
+  event: Extract<RuntimeEvent, { type: 'message.updated' }>,
+): ConversationMessage {
+  const id = `message-${event.messageId}`;
+  const items = [...(message.items ?? [])];
+  const index = items.findIndex((item) => item.id === id);
+  const item: AssistantContentItem = { id, kind: 'content', contentKind: 'text', text: event.text };
+  if (index < 0) items.push(item);
+  else items[index] = item;
+  return { ...message, items, runId: event.runId };
+}
+
 function appendContent(
   message: ConversationMessage,
   contentKind: AssistantContentItem['contentKind'],
@@ -1599,6 +1620,7 @@ function projectAssistantEvent(
   message: ConversationMessage,
   event: RuntimeEvent,
 ): ConversationMessage {
+  if (event.type === 'message.updated') return updateMessageText(message, event);
   if (event.type === 'reasoning.delta' || event.type === 'message.delta') {
     return appendContent(
       message,

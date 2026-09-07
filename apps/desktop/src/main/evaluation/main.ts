@@ -234,7 +234,12 @@ async function run() {
       if (event.type === 'tool.started') budget.observeToolCall();
       if (event.type === 'run.failed')
         providerAvailability.observe(event.message, { runId: event.runId, phase: 'visible-run' });
-      if (event.type === 'reasoning.delta' || event.type === 'message.delta') return;
+      if (
+        event.type === 'reasoning.delta' ||
+        event.type === 'message.delta' ||
+        event.type === 'message.updated'
+      )
+        return;
       eventWrites = eventWrites.then(() =>
         appendFile(path.join(root, 'events.jsonl'), `${JSON.stringify(event)}\n`, { mode: 0o600 }),
       );

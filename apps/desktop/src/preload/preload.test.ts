@@ -1282,6 +1282,18 @@ describe('NarrativeOS preload project bridge', () => {
     handler?.({}, { type: 'message.delta' });
     handler?.({}, { runId, sessionId, text: '开场', type: 'message.delta' });
     expect(listener).toHaveBeenCalledTimes(1);
+    handler?.({}, { runId, sessionId, text: '部分正文', type: 'message.updated' });
+    expect(listener).toHaveBeenCalledTimes(1);
+    const snapshot = {
+      runId,
+      sessionId,
+      messageId: runId,
+      text: '部分正文',
+      type: 'message.updated',
+    };
+    handler?.({}, snapshot);
+    expect(listener).toHaveBeenLastCalledWith(snapshot);
+    expect(listener).toHaveBeenCalledTimes(2);
     remove();
     expect(electron.removeListener).toHaveBeenCalledWith(DSH_RUNTIME_EVENT_CHANNEL, handler);
   });

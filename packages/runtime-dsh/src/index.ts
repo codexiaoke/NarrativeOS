@@ -225,6 +225,8 @@ interface VisibleChatExecution {
   formalWriteConstraintsSatisfied: boolean;
   inventedDateFacts: readonly string[];
   pendingText: string;
+  visibleMessageId: string;
+  visibleText: string;
   requestedFormalWrite: boolean;
   requestedProjectCreation: boolean;
   requestedProjectUpdate: boolean;
@@ -411,6 +413,8 @@ export class DshRuntimeAdapter {
       formalWriteConstraintsSatisfied: true,
       inventedDateFacts: [],
       pendingText: '',
+      visibleMessageId: randomUUID(),
+      visibleText: '',
       requestedFormalWrite: false,
       requestedProjectCreation: false,
       requestedProjectUpdate: false,
@@ -1111,6 +1115,9 @@ export class DshRuntimeAdapter {
       const chunk = asRecord(data.chunk);
       if (chunk?.type === 'text-delta' && typeof chunk.text === 'string' && chunk.text !== '') {
         active.pendingText += chunk.text;
+        if (visibleChatCompletionSatisfied(active)) {
+          this.#updateCreatorMessage(slot, active, active.pendingText);
+        }
       }
       if (
         chunk?.type === 'reasoning-delta' &&
@@ -1439,15 +1446,34 @@ export class DshRuntimeAdapter {
     });
   }
 
-  #emitCreatorMessage(
-    slot: SessionSlot,
-    active: NonNullable<SessionSlot['active']>,
-    rawText: string,
-  ): void {
+  #updateCreatorMessage(slot: SessionSlot, active: VisibleChatExecution, rawText: string): void {
+    // Sanitize the accumulated message: chunk boundaries can split a word,
+    // UUID or Markdown table. Snapshots also allow final filtering to reconcile
+    // already-visible prose without duplicating earlier tool-separated text.
     const text = presentCreatorText(rawText);
-    if (text === '') return;
-    this.#emit({ runId: active.runId, sessionId: slot.sessionId, text, type: 'message.delta' });
-    this.#emit({ runId: active.runId, sessionId: slot.sessionId, text, type: 'message.completed' });
+    if (text === active.visibleText) return;
+    active.visibleText = text;
+    this.#emit({
+      runId: active.runId,
+      sessionId: slot.sessionId,
+      messageId: active.visibleMessageId,
+      text,
+      type: 'message.updated',
+    });
+  }
+
+  #emitCreatorMessage(slot: SessionSlot, active: VisibleChatExecution, rawText: string): void {
+    this.#updateCreatorMessage(slot, active, rawText);
+    if (active.visibleText !== '') {
+      this.#emit({
+        runId: active.runId,
+        sessionId: slot.sessionId,
+        text: active.visibleText,
+        type: 'message.completed',
+      });
+    }
+    active.visibleMessageId = randomUUID();
+    active.visibleText = '';
   }
 
   async #resolveLaunchSpec(

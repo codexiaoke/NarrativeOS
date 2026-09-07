@@ -731,7 +731,7 @@ test('switches to a non-DeepSeek Provider and projects DSH reasoning, tool, suba
     expect(events).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ text: '内部推演', type: 'reasoning.delta' }),
-        expect.objectContaining({ text: 'openai/gpt-test:xhigh:scoped', type: 'message.delta' }),
+        expect.objectContaining({ text: 'openai/gpt-test:xhigh:scoped', type: 'message.updated' }),
         expect.objectContaining({ callId: 'call-1', toolName: 'subagent', type: 'tool.started' }),
         expect.objectContaining({ callId: 'call-1', failed: false, type: 'tool.completed' }),
         expect.objectContaining({ childSessionId: 'child-1', type: 'subagent.started' }),
@@ -813,6 +813,71 @@ test('reconnects the visible chat tool binding before every user turn', async ()
   } finally {
     await runtime.close();
     expect(releaseToolBinding).toHaveBeenCalledTimes(2);
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test('streams partial prose before completion, including the reply after a tool call', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-live-stream-'));
+  const source = structuredRuntimeSource(`
+    const chunk = (text) => notify('session.event', { sessionId, event: { type: 'assistant/chunk', data: { chunk: { type: 'text-delta', text } } } });
+    const message = (text) => notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text }] } } } });
+    chunk('你好');
+    setTimeout(() => {
+      chunk('！');
+      message('你好！');
+      notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'read', name: 'project.get_settings', arguments: '{}' } } });
+      notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'read' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{}' }] }] } } } });
+      chunk('欢迎');
+      setTimeout(() => {
+        chunk('回来。 Hello');
+        setTimeout(() => {
+          chunk(' world！');
+          message('欢迎回来。 Hello world！');
+          notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
+        }, 80);
+      }, 80);
+    }, 80);
+  `);
+  const { executable, resources } = await installFakeDshRuntime(root, 'cordis.yml', source);
+  const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
+    credentialResolver: { resolve: async () => 'sk-test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: toolBindingProvider(),
+    workspaceRoot: root,
+  });
+  try {
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+    const sessionId = runtime.startSession('story-live-stream', PROJECT_ID);
+    await runtime.sendMessage(sessionId, '你好');
+    await vi.waitFor(() =>
+      expect(events.some((event) => event.type === 'run.completed')).toBe(true),
+    );
+    const updates = events.filter((event) => event.type === 'message.updated');
+    expect(updates.map((event) => event.text)).toEqual([
+      '你好',
+      '你好！',
+      '欢迎',
+      '欢迎回来。 Hello',
+      '欢迎回来。 Hello world！',
+    ]);
+    expect(updates[0]?.messageId).toBe(updates[1]?.messageId);
+    expect(updates[2]?.messageId).not.toBe(updates[0]?.messageId);
+    expect(new Set(updates.slice(2).map((event) => event.messageId)).size).toBe(1);
+    const firstCompletion = events.findIndex((event) => event.type === 'message.completed');
+    expect(events.indexOf(updates[0]!)).toBeLessThan(firstCompletion);
+    const toolResult = events.findIndex((event) => event.type === 'tool.completed');
+    expect(events.indexOf(updates[2]!)).toBeGreaterThan(toolResult);
+    const lastCompletion = events.findLastIndex((event) => event.type === 'message.completed');
+    expect(events.indexOf(updates[3]!)).toBeLessThan(lastCompletion);
+  } finally {
+    await runtime.close();
     await rm(root, { force: true, recursive: true });
   }
 });
@@ -962,10 +1027,16 @@ test('reports an incomplete turn when the child stops without a real save', asyn
     });
 
     expect(events).not.toContainEqual(
-      expect.objectContaining({ text: '已经保存，但其实没有写入。', type: 'message.completed' }),
+      expect.objectContaining({
+        text: '已经保存，但其实没有写入。',
+        type: expect.stringMatching(/^message\.(completed|updated)$/u),
+      }),
     );
     expect(events).not.toContainEqual(
-      expect.objectContaining({ text: '第7集已真正保存。', type: 'message.completed' }),
+      expect.objectContaining({
+        text: '第7集已真正保存。',
+        type: expect.stringMatching(/^message\.(completed|updated)$/u),
+      }),
     );
     expect(events).not.toContainEqual(
       expect.objectContaining({
@@ -1647,7 +1718,7 @@ test('restores a session model selection across cold starts and falls back when 
     await second.runtime.sendMessage(sessionId, '继续');
     await completed;
     expect(events).toContainEqual(
-      expect.objectContaining({ text: 'openai/gpt-test:xhigh:scoped', type: 'message.delta' }),
+      expect.objectContaining({ text: 'openai/gpt-test:xhigh:scoped', type: 'message.updated' }),
     );
     expect(second.projectTools.issue).toHaveBeenCalledWith(
       PROJECT_ID,
@@ -2791,6 +2862,7 @@ const missingVisibleWriteThenCorrectionRuntimeSource = structuredRuntimeSource(`
   if (promptCount === 1) {
     notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'skill-storyline', name: 'skill', arguments: '{"name":"episode-storyline"}' } } });
     notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'skill-storyline' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'loaded' }] }] } } } });
+    notify('session.event', { sessionId, event: { type: 'assistant/chunk', data: { chunk: { type: 'text-delta', text: '已经保存，但其实没有写入。' } } } });
     notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '已经保存，但其实没有写入。' }] } } } });
   } else {
     notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'storyline-revise', name: 'mcp__narrativeos__storyline_revise_design_fixture', arguments: '{}' } } });
