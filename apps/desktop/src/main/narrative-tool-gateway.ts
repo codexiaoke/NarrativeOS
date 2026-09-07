@@ -192,13 +192,20 @@ const directingSceneArgumentsSchema = z.object({
   sceneNumber: z.number().int().min(1).max(10_000),
 });
 const directingStartSceneArgumentsSchema = directingSceneArgumentsSchema.extend({
-  instruction: z.string().trim().min(1).max(4_000),
+  instruction: z
+    .string()
+    .trim()
+    .min(1)
+    .max(4_000)
+    .describe(
+      '传达本次用户目标、保留约束和有来源的审读发现。子 Agent 会读取正式正文及当前方案；不要在委派中另写整套逐镜方案、猜空间下标或指定没有依据的动作秒数。',
+    ),
 });
 const storyboardAutonomousRemakeSceneArgumentsSchema = directingStartSceneArgumentsSchema.extend({
   restartFrom: z
     .enum(['continue', 'directing', 'shots', 'storyboard_panels'])
     .describe(
-      'continue：首次完成或接续未完成任务，程序复用仍有效的正式成果；其余值用于用户明确修改对应阶段，需要重做时选择。',
+      'continue：首次完成或接续原有未完成任务，复用有效成果，不会修改已完成方案。新返修按最上游修改选择：包含走位/场面调度/导演描述修改选 directing（即使还要改镜头）；仅镜头内容/数量/摄影/时长修改选 shots；仅文字关键画面选 storyboard_panels。所选阶段会接续更新下游。',
     ),
 });
 const directingReviewSceneArgumentsSchema = directingSceneArgumentsSchema.extend({
