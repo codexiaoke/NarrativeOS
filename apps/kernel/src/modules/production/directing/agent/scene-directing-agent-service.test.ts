@@ -425,6 +425,7 @@ async function waitForWorkspace(
 
 function modelOutput(): SceneDirectingModelOutput {
   return {
+    proposalKind: 'full',
     analysis: {
       audienceInformation: [{ intent: 'hide', note: '只确认有人改过。', propositionIndex: 0 }],
       beatAnalyses: [

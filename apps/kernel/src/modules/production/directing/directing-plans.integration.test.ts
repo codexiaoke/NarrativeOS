@@ -6,6 +6,9 @@ import path from 'node:path';
 import {
   CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
   FOUNDATION_DIRECTING_RULE_PACK_V2_RELEASE_ID,
+  sceneDramaticAnalysisContentSchema,
+  stagingPlanContentSchema,
+  coveragePlanContentSchema,
   type DeliveryClassificationSelection,
   type DeliveryBriefRelease,
   type ScriptRelease,
@@ -23,6 +26,11 @@ import {
   createWorkspaceProjectService,
 } from '../../workspace-project';
 import { DirectingPlansService } from './application/directing-plans-service';
+import {
+  compileSceneDirectingModelOutput,
+  createSceneDirectingOutputParameters,
+  sceneDirectingOutputSchema,
+} from './agent/scene-directing-model-output';
 
 const cleanupPaths: string[] = [];
 const logger = {
@@ -356,6 +364,109 @@ describe('Production directing plans', () => {
         })
       ).scenes[0]!.freshness.freshness,
     ).toBe('fresh');
+    await fixture.library.close();
+    await fixture.projects.close();
+  });
+
+  it('persists a precise movement description revision without reallocating spatial or coverage identities', async () => {
+    const fixture = await createFixture();
+    const service = createService(fixture);
+    const first = await service.adoptSceneDirectingCandidate({
+      candidate: insertPendingSceneDirectingCandidate(fixture),
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+    });
+    const references = {
+      actionBlockIds: [],
+      cinematicConceptIds: [],
+      dialogueLineIds: [],
+      propositionIds: [],
+      scriptBeatIds: [],
+      storyEntityIds: [],
+      currentPlans: {
+        analysis: sceneDramaticAnalysisContentSchema.strip().parse(first.analysis),
+        staging: stagingPlanContentSchema.strip().parse(first.staging),
+        coverage: coveragePlanContentSchema.strip().parse(first.coverage),
+      },
+    };
+    const current = references.currentPlans;
+    expect(createSceneDirectingOutputParameters(references)).toHaveProperty('anyOf');
+    const output = {
+      proposalKind: 'staging_revision' as const,
+      approach: '保持既有空间与表演节奏。',
+      summary: '人物在既有位置完成动作。',
+      openQuestions: [],
+      movementChanges: [{ movementIndex: 0, description: '人物按既定路线移至对方身侧。' }],
+    };
+    const content = compileSceneDirectingModelOutput(
+      sceneDirectingOutputSchema.parse(output),
+      references,
+    );
+    expect(content.analysis).toEqual(current.analysis);
+    expect(content.coverage).toEqual(current.coverage);
+    expect(content.staging).toEqual({
+      ...current.staging,
+      movements: current.staging.movements.map((movement, index) =>
+        index === 0
+          ? { ...movement, description: output.movementChanges[0]!.description }
+          : movement,
+      ),
+    });
+    expect(current.staging.movements[0]?.description).not.toBe(
+      output.movementChanges[0]!.description,
+    );
+    expect(() =>
+      compileSceneDirectingModelOutput(
+        { ...output, movementChanges: [{ movementIndex: 999, description: '错误索引' }] },
+        references,
+      ),
+    ).toThrowError(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
+    expect(() =>
+      compileSceneDirectingModelOutput(
+        {
+          ...output,
+          movementChanges: [
+            { movementIndex: 0, description: current.staging.movements[0]!.description },
+          ],
+        },
+        references,
+      ),
+    ).toThrowError(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
+    expect(() =>
+      sceneDirectingOutputSchema.parse({
+        ...output,
+        movementChanges: [{ ...output.movementChanges[0], fromAnchorId: randomUUID() }],
+      }),
+    ).toThrow();
+    const pending = insertPendingSceneDirectingCandidate(fixture);
+    const candidate = {
+      ...pending,
+      baseDirectingProfileVersionId: first.profile.directingProfileVersionId,
+      baseSceneDramaticAnalysisVersionId: first.analysis.sceneDramaticAnalysisVersionId,
+      baseStagingPlanVersionId: first.staging.stagingPlanVersionId,
+      baseCoveragePlanVersionId: first.coverage.coveragePlanVersionId,
+      content,
+    };
+    const command = { candidate, idempotencyKey: randomUUID(), projectId: fixture.projectId };
+    const revised = await service.adoptSceneDirectingCandidate(command);
+    await expect(service.adoptSceneDirectingCandidate(command)).resolves.toEqual(revised);
+    expect(revised.profile.directingProfileVersionId).toBe(first.profile.directingProfileVersionId);
+    expect(revised.analysis.sceneDramaticAnalysisVersionId).toBe(
+      first.analysis.sceneDramaticAnalysisVersionId,
+    );
+    expect(revised.staging.parentVersionId).toBe(first.staging.stagingPlanVersionId);
+    expect(revised.staging.spatialAnchors).toEqual(first.staging.spatialAnchors);
+    expect(revised.staging.participants).toEqual(first.staging.participants);
+    expect(revised.coverage.coverageUnits).toEqual(first.coverage.coverageUnits);
+    expect(revised.staging.movements.map((movement) => movement.movementId)).toEqual(
+      first.staging.movements.map((movement) => movement.movementId),
+    );
+    const reloaded = await createService(fixture).getWorkspace({
+      projectId: fixture.projectId,
+      scriptSceneId: fixture.ids.scene,
+    });
+    expect(reloaded.scenes[0]?.freshness.freshness).toBe('fresh');
+    expect(reloaded.scenes[0]?.stagingPlan).toEqual(revised.staging);
     await fixture.library.close();
     await fixture.projects.close();
   });

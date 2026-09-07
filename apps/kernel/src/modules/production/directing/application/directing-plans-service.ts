@@ -528,6 +528,7 @@ export class DirectingPlansService {
         candidate.content.analysis.pointOfViewCharacterIds,
       );
       const analysis = buildSceneDramaticAnalysisVersion({
+        reuseUnchanged: true,
         createdAt,
         current: currentAnalysis,
         draft: {
@@ -613,6 +614,9 @@ export class DirectingPlansService {
           ],
         },
         persistProfile: profileContent !== null,
+        persistAnalysis:
+          analysis.sceneDramaticAnalysisVersionId !==
+          currentAnalysis?.sceneDramaticAnalysisVersionId,
         versions,
       });
     } finally {

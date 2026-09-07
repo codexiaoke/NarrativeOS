@@ -2,12 +2,16 @@ import { randomUUID } from 'node:crypto';
 
 import {
   sceneDirectingAgentProposalSchema,
+  sceneDramaticAnalysisContentSchema,
+  stagingPlanContentSchema,
+  coveragePlanContentSchema,
   type SceneDirectingAgentProposal,
 } from '@narrativeos/contracts';
 import {
   sceneDirectingPointOfViewConsistencyIssues,
   sceneDirectingProcessLanguageIssues,
   sceneDirectingStagingContinuityIssues,
+  sceneDirectingStagingRevisionOutputSchema,
 } from '@narrativeos/contracts/internal';
 import { z } from 'zod';
 
@@ -205,6 +209,7 @@ const coverageSchema = z
 
 export const sceneDirectingModelOutputSchema = z
   .object({
+    proposalKind: z.literal('full').default('full'),
     analysis: analysisSchema,
     approach: text(1_000),
     coverage: coverageSchema,
@@ -224,6 +229,10 @@ export const sceneDirectingModelOutputSchema = z
   });
 
 export type SceneDirectingModelOutput = z.infer<typeof sceneDirectingModelOutputSchema>;
+export const sceneDirectingOutputSchema = z.union([
+  sceneDirectingModelOutputSchema,
+  sceneDirectingStagingRevisionOutputSchema,
+]);
 
 export interface SceneDirectingReferenceContext {
   readonly actionBlockIds: readonly string[];
@@ -232,12 +241,44 @@ export interface SceneDirectingReferenceContext {
   readonly propositionIds: readonly string[];
   readonly scriptBeatIds: readonly string[];
   readonly storyEntityIds: readonly string[];
+  readonly currentPlans?: Pick<SceneDirectingAgentProposal, 'analysis' | 'staging' | 'coverage'>;
 }
 
 export function compileSceneDirectingModelOutput(
-  output: SceneDirectingModelOutput,
+  output: z.infer<typeof sceneDirectingOutputSchema>,
   references: SceneDirectingReferenceContext,
 ): SceneDirectingAgentProposal {
+  if (output.proposalKind === 'staging_revision') {
+    const current = references.currentPlans;
+    if (current === undefined)
+      throw new ProductionDirectingError(
+        'DEPENDENCY_ERROR',
+        'A staging revision requires the complete current fresh directing plans.',
+      );
+    const movements = current.staging.movements.map((movement) => ({ ...movement }));
+    let changed = false;
+    for (const change of output.movementChanges) {
+      const movement = movements[change.movementIndex];
+      if (movement === undefined)
+        throw new ProductionDirectingError('VALIDATION_ERROR', 'Unknown existing movement index.');
+      changed ||= movement.description !== change.description;
+      movement.description = change.description;
+    }
+    if (!changed)
+      throw new ProductionDirectingError(
+        'VALIDATION_ERROR',
+        'Staging revision has no actual change.',
+      );
+    return sceneDirectingAgentProposalSchema.parse({
+      analysis: sceneDramaticAnalysisContentSchema.parse(current.analysis),
+      coverage: coveragePlanContentSchema.parse(current.coverage),
+      staging: stagingPlanContentSchema.parse({ ...current.staging, movements }),
+      profile: null,
+      approach: output.approach,
+      summary: output.summary,
+      openQuestions: output.openQuestions,
+    });
+  }
   const anchors = new Map(
     output.staging.spatialAnchors.map((anchor) => [anchor.anchorKey, randomUUID()] as const),
   );
@@ -375,9 +416,19 @@ export function createSceneDirectingOutputParameters(
     constrain(z.toJSONSchema(sceneDirectingModelOutputSchema)),
     references,
   );
-  return (options.profileRequired === true ? requireProfileObject(bounded) : bounded) as Readonly<
-    Record<string, unknown>
-  >;
+  const full = options.profileRequired === true ? requireProfileObject(bounded) : bounded;
+  if (references.currentPlans === undefined || options.profileRequired === true)
+    return full as Readonly<Record<string, unknown>>;
+  return {
+    type: 'object',
+    anyOf: [
+      {
+        ...(full as Record<string, unknown>),
+        required: [...sceneDirectingModelOutputSchema.keyof().options],
+      },
+      z.toJSONSchema(sceneDirectingStagingRevisionOutputSchema),
+    ],
+  };
 }
 
 function at(values: readonly string[], selected: number, label: string): string {

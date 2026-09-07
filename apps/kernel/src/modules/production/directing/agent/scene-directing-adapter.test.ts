@@ -46,6 +46,72 @@ describe('Scene directing structured adapter', () => {
     },
   );
 
+  it('offers indexed movement revisions only when the full existing directing chain is fresh', () => {
+    const fixture = sourceFixture();
+    const initial = compileSceneDirectingContext({
+      instruction: '建立导演方案。',
+      source: fixture.source,
+    });
+    const proposal = compileSceneDirectingModelOutput(
+      sceneDirectingModelOutputSchema.parse(modelOutput()),
+      initial.references,
+    );
+    const currentSource = {
+      ...fixture.source,
+      currentProfile: { ...proposal.profile, upstream: fixture.source.upstream },
+      scene: {
+        ...fixture.source.scene,
+        dramaticAnalysis: proposal.analysis,
+        stagingPlan: proposal.staging,
+        coveragePlan: proposal.coverage,
+        freshness: { freshness: 'fresh' },
+      },
+    } as unknown as SceneDirectingAgentContextSource;
+    const compiled = compileSceneDirectingContext({
+      instruction: '只改第一条调度描述。',
+      source: currentSource,
+    });
+    expect(compiled.references.currentPlans).toEqual({
+      analysis: proposal.analysis,
+      staging: proposal.staging,
+      coverage: proposal.coverage,
+    });
+    const context = JSON.parse(compiled.contextJson);
+    expect(context.currentDirection.staging).toMatchObject({ revisionAvailable: true });
+    expect(context.currentDirection.staging.movements[0]).toMatchObject({
+      index: 0,
+      description: proposal.staging.movements[0]!.description,
+      fromAnchor: expect.any(String),
+      toAnchor: expect.any(String),
+    });
+    expect(compiled.contextJson).not.toContain(proposal.staging.spatialAnchors[0]!.spatialAnchorId);
+    expect(JSON.stringify(createSceneDirectingOutputParameters(compiled.references))).toContain(
+      'staging_revision',
+    );
+    for (const source of [
+      {
+        ...currentSource,
+        scene: {
+          ...currentSource.scene,
+          freshness: { ...currentSource.scene.freshness, freshness: 'stale' as const },
+        },
+      },
+      {
+        ...currentSource,
+        currentProfile: {
+          ...currentSource.currentProfile!,
+          upstream: { ...currentSource.upstream, visualBibleReleaseId: randomUUID() },
+        },
+      },
+    ]) {
+      const stale = compileSceneDirectingContext({ instruction: '复核后继续。', source });
+      expect(stale.references.currentPlans).toBeUndefined();
+      expect(JSON.stringify(createSceneDirectingOutputParameters(stale.references))).not.toContain(
+        'staging_revision',
+      );
+    }
+  });
+
   it('compiles a bounded ID-free context from a natural creator request', () => {
     const fixture = sourceFixture();
     const compiled = compileSceneDirectingContext({

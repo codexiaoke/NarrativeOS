@@ -128,6 +128,7 @@ export function buildDirectingProfileVersion(input: {
 }
 
 export function buildSceneDramaticAnalysisVersion(input: {
+  readonly reuseUnchanged?: boolean;
   readonly createdAt: string;
   readonly current: SceneDramaticAnalysisVersion | null;
   readonly draft: SceneDramaticAnalysisDraft;
@@ -172,6 +173,8 @@ export function buildSceneDramaticAnalysisVersion(input: {
     valueShift: draft.valueShift,
   };
   const changedFields = changes(analysisComparable(input.current), content);
+  if (input.reuseUnchanged && input.current !== null && changedFields.length === 0)
+    return input.current;
   assertChanged(input.current, changedFields);
   const common = commonVersion({
     changedFields,

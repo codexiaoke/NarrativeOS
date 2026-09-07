@@ -33,15 +33,15 @@ import { compileSceneDirectingContext } from './scene-directing-context-compiler
 import {
   compileSceneDirectingModelOutput,
   createSceneDirectingOutputParameters,
-  sceneDirectingModelOutputSchema,
+  sceneDirectingOutputSchema,
   type SceneDirectingReferenceContext,
 } from './scene-directing-model-output';
 import { SqliteSceneDirectingAgentRepository } from './sqlite-scene-directing-agent-repository';
 
 const AGENT_PRESET_VERSION = 'nos.agent.scene-director:v1';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-director:v4';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-director:v5';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-director:v1';
-const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-directing-candidate:v4';
+const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-directing-candidate:v5';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
 
 export class SceneDirectingAgentService {
@@ -297,8 +297,11 @@ export class SceneDirectingAgentService {
       if (response.result.stopReason === 'aborted') return;
       let content;
       try {
-        const output = sceneDirectingModelOutputSchema.parse(response.result.output);
-        if (profileRequired && output.profile === null) {
+        const output = sceneDirectingOutputSchema.parse(response.result.output);
+        if (
+          profileRequired &&
+          (output.proposalKind === 'staging_revision' || output.profile === null)
+        ) {
           throw new ZodError([
             {
               code: 'custom',

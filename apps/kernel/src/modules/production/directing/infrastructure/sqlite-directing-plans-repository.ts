@@ -204,6 +204,7 @@ export class SqliteDirectingPlansRepository {
     readonly idempotencyKey: string;
     readonly ids: SceneDirectingAdoptionPersistenceIds;
     readonly persistProfile: boolean;
+    readonly persistAnalysis: boolean;
     readonly versions: SceneDirectingAdoptionVersions;
   }): SceneDirectingAdoptionVersions {
     Object.values(input.versions).forEach((version) => this.#assertProject(version.projectId));
@@ -230,6 +231,16 @@ export class SqliteDirectingPlansRepository {
           );
         }
         const [profileIds, analysisIds, stagingIds, coverageIds] = input.ids.planEntries;
+        if (
+          !input.persistAnalysis &&
+          this.getCurrentAnalysis(input.versions.analysis.sceneRef.scriptSceneId)
+            ?.sceneDramaticAnalysisVersionId !==
+            input.versions.analysis.sceneDramaticAnalysisVersionId
+        )
+          throw new ProductionDirectingError(
+            'CONFLICT',
+            'The reused directing analysis has changed.',
+          );
         if (input.persistProfile) {
           this.#saveEntry(
             'createDirectingProfile',
@@ -239,13 +250,14 @@ export class SqliteDirectingPlansRepository {
             profileIds,
           );
         }
-        this.#saveEntry(
-          'createSceneDramaticAnalysis',
-          analysisIds.idempotencyKey,
-          input.versions.analysis,
-          fingerprint(input.candidateId, 'createSceneDramaticAnalysis'),
-          analysisIds,
-        );
+        if (input.persistAnalysis)
+          this.#saveEntry(
+            'createSceneDramaticAnalysis',
+            analysisIds.idempotencyKey,
+            input.versions.analysis,
+            fingerprint(input.candidateId, 'createSceneDramaticAnalysis'),
+            analysisIds,
+          );
         this.#saveEntry(
           'createStagingPlan',
           stagingIds.idempotencyKey,

@@ -275,7 +275,35 @@ const sceneDirectingStagingSemanticSchema = stagingContinuityShapeSchema.superRe
   },
 );
 
-export const sceneDirectingSemanticOutputSchema = z
+export const sceneDirectingStagingRevisionOutputSchema = z
+  .object({
+    proposalKind: z.literal('staging_revision'),
+    approach: z.string().trim().min(1).max(1_000),
+    summary: z.string().trim().min(1).max(500),
+    openQuestions: z.array(z.string().trim().min(1).max(500)).max(10),
+    movementChanges: z
+      .array(
+        z
+          .object({
+            movementIndex: z.number().int().min(0).max(499),
+            description: z.string().trim().min(1).max(1_000),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(500)
+      .refine(
+        (changes) => new Set(changes.map((change) => change.movementIndex)).size === changes.length,
+        'Each existing movement may be changed only once.',
+      ),
+  })
+  .strict()
+  .superRefine((output, context) => {
+    for (const issue of sceneDirectingProcessLanguageIssues(output))
+      context.addIssue({ code: 'custom', message: issue.message, path: [...issue.path] });
+  });
+
+const sceneDirectingFullSemanticOutputSchema = z
   .object({
     analysis: pointOfViewAnalysisShapeSchema.optional(),
     approach: z.string().optional(),
@@ -292,3 +320,17 @@ export const sceneDirectingSemanticOutputSchema = z
       context.addIssue({ code: 'custom', message: issue.message, path: [...issue.path] });
     }
   });
+
+export const sceneDirectingSemanticOutputSchema = z.unknown().superRefine((output, context) => {
+  const revision =
+    typeof output === 'object' &&
+    output !== null &&
+    'proposalKind' in output &&
+    output.proposalKind === 'staging_revision';
+  const result = (
+    revision ? sceneDirectingStagingRevisionOutputSchema : sceneDirectingFullSemanticOutputSchema
+  ).safeParse(output);
+  if (!result.success)
+    for (const issue of result.error.issues)
+      context.addIssue({ code: 'custom', message: issue.message, path: [...issue.path] });
+});

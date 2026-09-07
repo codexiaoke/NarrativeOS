@@ -1,3 +1,4 @@
+import { sceneDirectingStagingRevisionOutputSchema } from '@narrativeos/contracts/internal';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1093,6 +1094,46 @@ describe('NarrativeToolGateway', () => {
       (await client.callTool({ name: 'submit_candidate', arguments: repaired })).isError,
     ).not.toBe(true);
     expect(binding.readAgentOutput?.()).toEqual(repaired);
+  });
+
+  it('accepts an explicit directing movement patch without requiring a rewritten full plan', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      description: '提交既有导演调度的明确修改。',
+      label: '导演调度',
+      name: 'submit_scene_directing_candidate',
+      parameters: z.toJSONSchema(
+        sceneDirectingStagingRevisionOutputSchema,
+      ) as AgentRuntimeExecuteRequest['payload']['outputTool']['parameters'],
+    });
+    const client = await connect(binding);
+    const output = {
+      proposalKind: 'staging_revision',
+      approach: '保持当前空间关系。',
+      summary: '海生由窗边走到门口观察风势。',
+      openQuestions: [],
+      movementChanges: [{ movementIndex: 4, description: '海生从窗边走到门口，观察天色和风势。' }],
+    };
+    const bad = await client.callTool({
+      name: 'submit_scene_directing_candidate',
+      arguments: {
+        ...output,
+        movementChanges: [{ ...output.movementChanges[0], anchorId: randomUUID() }],
+      },
+    });
+    expect(bad.isError).toBe(true);
+    const badSummary = await client.callTool({
+      name: 'submit_scene_directing_candidate',
+      arguments: { ...output, summary: '按用户反馈重生成上一版候选供审阅。' },
+    });
+    expect(badSummary.isError).toBe(true);
+    expect(binding.readAgentOutput?.()).toBeUndefined();
+    const accepted = await client.callTool({
+      name: 'submit_scene_directing_candidate',
+      arguments: output,
+    });
+    expect(accepted.isError).not.toBe(true);
+    expect(binding.readAgentOutput?.()).toEqual(output);
   });
 
   it('reports only the selected continuity branch while preserving full output validation', async () => {
