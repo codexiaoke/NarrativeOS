@@ -20,6 +20,7 @@ import type { StoryboardReleaseService } from '../storyboard/application/storybo
 import { ProductionStoryboardError } from '../storyboard/domain/storyboard-panels';
 import {
   SqliteAutonomousSceneCreationRepository,
+  SceneCheckpointChangedError,
   type AutonomousSceneCreationExecution,
 } from './sqlite-autonomous-scene-creation-repository';
 import {
@@ -76,11 +77,6 @@ export class AutonomousSceneCreationService {
   public async start(
     input: ProductionStartAutonomousSceneCreationRequest['payload'],
   ): Promise<AutonomousSceneCreationRun> {
-    const restartFromStageId = await resolveSceneCreationRestartStage(
-      this.options,
-      input,
-      input.restartFromStageId ?? null,
-    );
     const intentHash = createHash('sha256')
       .update(
         JSON.stringify({
@@ -92,18 +88,31 @@ export class AutonomousSceneCreationService {
         }),
       )
       .digest('hex');
-    let execution = await this.#withRepository(input.projectId, (repository) =>
-      repository.startOrReplay({
-        createdAt: this.#now(),
-        idempotencyKey: input.idempotencyKey,
-        instruction: input.instruction,
-        intentHash,
-        provider: input.provider,
-        restartFromStageId,
-        runId: randomUUID(),
-        scriptSceneId: input.scriptSceneId,
-      }),
-    );
+    let execution = await this.#withRepository(input.projectId, async (repository) => {
+      for (let attempt = 0; ; attempt++) {
+        const expectedDataVersion = repository.dataVersion();
+        const restartFromStageId = await resolveSceneCreationRestartStage(
+          this.options,
+          input,
+          input.restartFromStageId ?? null,
+        );
+        try {
+          return repository.startOrReplay({
+            expectedDataVersion,
+            createdAt: this.#now(),
+            idempotencyKey: input.idempotencyKey,
+            instruction: input.instruction,
+            intentHash,
+            provider: input.provider,
+            restartFromStageId,
+            runId: randomUUID(),
+            scriptSceneId: input.scriptSceneId,
+          });
+        } catch (error) {
+          if (!(error instanceof SceneCheckpointChangedError) || attempt >= 2) throw error;
+        }
+      }
+    });
     execution = await this.#resumeAndKick(execution);
     return execution.run;
   }

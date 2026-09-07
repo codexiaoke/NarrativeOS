@@ -35,6 +35,58 @@ afterEach(async () => {
 });
 
 describe('SqliteAutonomousSceneCreationRepository', () => {
+  it('rejects a checkpoint if another connection commits after the freshness observation', async () => {
+    const fixture = await createFixture();
+    const sceneId = randomUUID();
+    const writer = new Database(fixture.databasePath);
+    seedReadyDirecting(writer, fixture.scope.projectId, sceneId);
+    seedReadyShotSequence(writer, fixture.scope.projectId, sceneId);
+    const repository = await SqliteAutonomousSceneCreationRepository.open(fixture.scope);
+    try {
+      const observed = repository.dataVersion();
+      const input = {
+        expectedDataVersion: observed,
+        createdAt: timestamp(0),
+        idempotencyKey: randomUUID(),
+        instruction: '保留有效成果并继续。',
+        intentHash: 'd'.repeat(64),
+        provider,
+        runId: randomUUID(),
+        scriptSceneId: sceneId,
+      };
+      writer
+        .prepare(
+          'UPDATE production_shot_sequence_versions SET content_hash = ? WHERE script_scene_id = ?',
+        )
+        .run('c'.repeat(64), sceneId);
+      expect(() => repository.startOrReplay(input)).toThrowError(
+        expect.objectContaining({ code: 'CONFLICT', retryable: true }),
+      );
+      expect(
+        writer
+          .prepare('SELECT COUNT(*) AS count FROM production_autonomous_scene_creation_runs')
+          .get(),
+      ).toEqual({ count: 0 });
+      expect(repository.dataVersion()).not.toBe(observed);
+      const refreshed = repository.startOrReplay({
+        ...input,
+        expectedDataVersion: repository.dataVersion(),
+        restartFromStageId: 'shots',
+      });
+      expect(refreshed.run).toMatchObject({
+        activeStageId: 'shots',
+        completedStageIds: ['directing'],
+        status: 'queued',
+      });
+      // An idempotent replay remains the original result, never a second task.
+      expect(repository.startOrReplay(input)).toEqual(refreshed);
+    } finally {
+      writer.close();
+      await repository.close();
+      await fixture.projects.close();
+    }
+  });
+
   it('persists an idempotent, ordered and recoverable scene production run', async () => {
     const fixture = await createFixture();
     const repository = await SqliteAutonomousSceneCreationRepository.open(fixture.scope);
@@ -42,6 +94,7 @@ describe('SqliteAutonomousSceneCreationRepository', () => {
     const sceneId = randomUUID();
     const idempotencyKey = randomUUID();
     const seed = {
+      expectedDataVersion: repository.dataVersion(),
       createdAt: timestamp(0),
       idempotencyKey,
       instruction: '自动完成当前场的导演、镜头与完整分镜板。',
@@ -58,6 +111,7 @@ describe('SqliteAutonomousSceneCreationRepository', () => {
     expect(() =>
       repository.startOrReplay({
         ...seed,
+        expectedDataVersion: repository.dataVersion(),
         idempotencyKey: randomUUID(),
         intentHash: 'c'.repeat(64),
         runId: randomUUID(),
@@ -182,6 +236,7 @@ describe('SqliteAutonomousSceneCreationRepository', () => {
     const repository = await SqliteAutonomousSceneCreationRepository.open(fixture.scope);
     const sceneId = randomUUID();
     let execution = repository.startOrReplay({
+      expectedDataVersion: repository.dataVersion(),
       createdAt: timestamp(0),
       idempotencyKey: randomUUID(),
       instruction: '自动制作当前场。',
@@ -223,6 +278,7 @@ describe('SqliteAutonomousSceneCreationRepository', () => {
     const sceneId = randomUUID();
     const runId = randomUUID();
     let execution = repository.startOrReplay({
+      expectedDataVersion: repository.dataVersion(),
       createdAt: timestamp(0),
       idempotencyKey: randomUUID(),
       instruction: '复用正式分镜板并完成连续性发布。',
@@ -288,6 +344,7 @@ describe('SqliteAutonomousSceneCreationRepository', () => {
     const repository = await SqliteAutonomousSceneCreationRepository.open(fixture.scope);
 
     const directingCheckpoint = repository.startOrReplay({
+      expectedDataVersion: repository.dataVersion(),
       createdAt: timestamp(0),
       idempotencyKey: randomUUID(),
       instruction: '从正式导演成果继续制作。',
@@ -303,6 +360,7 @@ describe('SqliteAutonomousSceneCreationRepository', () => {
     });
 
     const shotsCheckpoint = repository.startOrReplay({
+      expectedDataVersion: repository.dataVersion(),
       createdAt: timestamp(1),
       idempotencyKey: randomUUID(),
       instruction: '从正式镜头成果继续制作。',
@@ -335,6 +393,7 @@ describe('SqliteAutonomousSceneCreationRepository', () => {
     const repository = await SqliteAutonomousSceneCreationRepository.open(fixture.scope);
 
     const deliberateRestart = repository.startOrReplay({
+      expectedDataVersion: repository.dataVersion(),
       createdAt: timestamp(0),
       idempotencyKey: randomUUID(),
       instruction: '只重做镜头与下游分镜板，然后自动重新发布。',
@@ -351,6 +410,7 @@ describe('SqliteAutonomousSceneCreationRepository', () => {
     });
 
     const missingUpstreamWins = repository.startOrReplay({
+      expectedDataVersion: repository.dataVersion(),
       createdAt: timestamp(1),
       idempotencyKey: randomUUID(),
       instruction: '只重做分镜板。',

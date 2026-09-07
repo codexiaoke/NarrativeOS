@@ -63,6 +63,12 @@ export interface AutonomousSceneCreationExecution {
   readonly run: AutonomousSceneCreationRun;
 }
 
+export class SceneCheckpointChangedError extends ProductionStoryboardError {
+  public constructor() {
+    super('CONFLICT', '正式数据在制作进度核对期间发生变化，需要重新核对当前版本。', true);
+  }
+}
+
 export class SqliteAutonomousSceneCreationRepository {
   private constructor(
     private readonly database: Database.Database,
@@ -93,7 +99,13 @@ export class SqliteAutonomousSceneCreationRepository {
     return Promise.resolve();
   }
 
+  /** Compare only on this same open connection; not a persisted project version. */
+  public dataVersion(): number {
+    return this.database.pragma('data_version', { simple: true }) as number;
+  }
+
   public startOrReplay(input: {
+    readonly expectedDataVersion: number;
     readonly createdAt: string;
     readonly idempotencyKey: string;
     readonly instruction: string;
@@ -103,25 +115,28 @@ export class SqliteAutonomousSceneCreationRepository {
     readonly runId: string;
     readonly scriptSceneId: string;
   }): AutonomousSceneCreationExecution {
-    return this.database.transaction(() => {
-      const replay = this.#findByIdempotencyKey(input.idempotencyKey);
-      if (replay !== undefined) {
-        if (replay.intentHash !== input.intentHash) {
-          conflict('Autonomous scene creation idempotency key was reused.');
+    return this.database
+      .transaction(() => {
+        const replay = this.#findByIdempotencyKey(input.idempotencyKey);
+        if (replay !== undefined) {
+          if (replay.intentHash !== input.intentHash) {
+            conflict('Autonomous scene creation idempotency key was reused.');
+          }
+          return mapExecution(replay);
         }
-        return mapExecution(replay);
-      }
-      if (this.#findActive(input.scriptSceneId) !== undefined) {
-        conflict('An autonomous scene creation run is already active for this scene.');
-      }
-      const checkpoint = this.#resolveExistingSceneCheckpoint(
-        input.scriptSceneId,
-        input.restartFromStageId ?? null,
-      );
-      const completedAt = checkpoint.status === 'completed' ? input.createdAt : null;
-      this.database
-        .prepare(
-          `INSERT INTO production_autonomous_scene_creation_runs (
+        if (this.dataVersion() !== input.expectedDataVersion)
+          throw new SceneCheckpointChangedError();
+        if (this.#findActive(input.scriptSceneId) !== undefined) {
+          conflict('An autonomous scene creation run is already active for this scene.');
+        }
+        const checkpoint = this.#resolveExistingSceneCheckpoint(
+          input.scriptSceneId,
+          input.restartFromStageId ?? null,
+        );
+        const completedAt = checkpoint.status === 'completed' ? input.createdAt : null;
+        this.database
+          .prepare(
+            `INSERT INTO production_autonomous_scene_creation_runs (
             run_id, project_id, script_scene_id, target, policy, authorization,
             instruction, provider_json, idempotency_key, intent_hash, status,
             active_stage_id, child_run_id, completed_stage_ids_json, stage_attempt,
@@ -133,36 +148,37 @@ export class SqliteAutonomousSceneCreationRepository {
             'user_scoped_auto_adopt', ?, ?, ?, ?, ?, ?, NULL,
             ?, 0, 0, 1, NULL, NULL, NULL, NULL, 0, NULL, ?, ?, ?
           )`,
-        )
-        .run(
-          input.runId,
-          this.projectId,
-          input.scriptSceneId,
-          input.instruction,
-          JSON.stringify(input.provider),
-          input.idempotencyKey,
-          input.intentHash,
-          checkpoint.status,
-          checkpoint.activeStageId,
-          JSON.stringify(checkpoint.completedStageIds),
-          input.createdAt,
-          input.createdAt,
-          completedAt,
-        );
-      this.#recordEvent({
-        eventType: 'RunCreated',
-        occurredAt: input.createdAt,
-        payload: {
-          authorization: 'user_scoped_auto_adopt',
-          reusedFormalStageIds: checkpoint.completedStageIds,
-          target: 'storyboard_formal',
-        },
-        runId: input.runId,
-        scriptSceneId: input.scriptSceneId,
-        stageId: checkpoint.activeStageId ?? 'storyboard_panels',
-      });
-      return this.getExecution(input.runId, input.scriptSceneId);
-    })();
+          )
+          .run(
+            input.runId,
+            this.projectId,
+            input.scriptSceneId,
+            input.instruction,
+            JSON.stringify(input.provider),
+            input.idempotencyKey,
+            input.intentHash,
+            checkpoint.status,
+            checkpoint.activeStageId,
+            JSON.stringify(checkpoint.completedStageIds),
+            input.createdAt,
+            input.createdAt,
+            completedAt,
+          );
+        this.#recordEvent({
+          eventType: 'RunCreated',
+          occurredAt: input.createdAt,
+          payload: {
+            authorization: 'user_scoped_auto_adopt',
+            reusedFormalStageIds: checkpoint.completedStageIds,
+            target: 'storyboard_formal',
+          },
+          runId: input.runId,
+          scriptSceneId: input.scriptSceneId,
+          stageId: checkpoint.activeStageId ?? 'storyboard_panels',
+        });
+        return this.getExecution(input.runId, input.scriptSceneId);
+      })
+      .immediate();
   }
 
   #resolveExistingSceneCheckpoint(
