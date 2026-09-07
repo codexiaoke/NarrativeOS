@@ -27,20 +27,7 @@
   border-radius: 4px;
   font-size: 11px;
 }
-.create {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  margin-left: auto;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: #237afa;
-  color: white;
-  font: var(--nos-font-ui-label);
-  cursor: pointer;
-}
+
 .search {
   display: flex;
   align-items: center;

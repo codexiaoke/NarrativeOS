@@ -511,6 +511,8 @@ describe('App', () => {
     await boundSessionId(runtime, projects[0]?.projectId);
     expect(screen.getByRole('navigation', { name: '项目列表' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '新建对话' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '新建项目' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: /新建项目/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /打开对话/ })).toBeNull();
     expect(screen.getAllByLabelText('待生成封面')).toHaveLength(2);
     expect(screen.getByText('计划 24 集')).toBeTruthy();
@@ -591,84 +593,6 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '发送' }));
     await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledTimes(2));
     expect(runtime.bridge.dsh.sendMessage.mock.calls[1]?.[0].sessionId).toBe(sessionId);
-  });
-
-  it('creates a usable project from the sidebar and starts a fresh bound conversation', async () => {
-    const runtime = fakeBridge();
-    render(<App bridge={runtime.bridge} />);
-
-    fireEvent.click(await screen.findByRole('button', { name: '新建项目' }));
-    expect(screen.getByRole('dialog', { name: /新建项目/ })).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('项目名称'), {
-      target: { value: 'C 端验收项目' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
-    fireEvent.change(screen.getByLabelText('目标集数'), { target: { value: '3' } });
-    fireEvent.change(screen.getByLabelText('单集时长（秒）'), { target: { value: '75' } });
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
-    expect((screen.getByLabelText('隐私策略') as HTMLSelectElement).value).toBe('cloud-allowed');
-    fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
-
-    await waitFor(() => {
-      expect(runtime.bridge.projects.create).toHaveBeenCalledTimes(1);
-    });
-    expect(runtime.bridge.projects.create).toHaveBeenCalledWith({
-      creationSource: 'blank',
-      deliveryClassification: {
-        aspectRatio: '9:16',
-        contentFormTermId: 'nos.delivery.form.dynamic_comic',
-        language: 'zh-CN',
-        primaryPlatform: 'douyin',
-        privacy: 'cloud-allowed',
-        quality: 'standard',
-        rights: 'original',
-        structure: {
-          kind: 'series',
-          targetEpisodeCount: 3,
-          targetEpisodeDurationSeconds: 75,
-        },
-      },
-      idempotencyKey: expect.any(String),
-      name: 'C 端验收项目',
-    });
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: /新建项目/ })).toBeNull();
-      expect(screen.getByRole('button', { name: '打开项目：C 端验收项目' })).toBeTruthy();
-      expect(
-        screen.getByRole('button', { name: '打开项目：C 端验收项目' }).getAttribute('aria-current'),
-      ).toBe('page');
-    });
-    expect(runtime.bridge.dsh.startSession).toHaveBeenCalledWith({
-      projectId: createdProject.projectId,
-      sessionId: expect.stringMatching(/^story-/),
-    });
-  });
-
-  it('keeps creation input after failure and reuses its idempotency key on retry', async () => {
-    const runtime = fakeBridge();
-    runtime.bridge.projects.create
-      .mockRejectedValueOnce(new Error('项目服务暂时不可用'))
-      .mockResolvedValueOnce(createdProject);
-    render(<App bridge={runtime.bridge} />);
-
-    fireEvent.click(await screen.findByRole('button', { name: '新建项目' }));
-    fireEvent.change(screen.getByLabelText('项目名称'), { target: { value: '重试项目' } });
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
-    fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
-
-    expect((await screen.findByRole('alert')).textContent).toContain('项目服务暂时不可用');
-    expect(screen.getByText('重试项目')).toBeTruthy();
-    const firstKey = runtime.bridge.projects.create.mock.calls[0]?.[0].idempotencyKey;
-    fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
-
-    await waitFor(() => {
-      expect(runtime.bridge.projects.create).toHaveBeenCalledTimes(2);
-      expect(screen.queryByRole('dialog', { name: /新建项目/ })).toBeNull();
-    });
-    expect(runtime.bridge.projects.create.mock.calls[1]?.[0].idempotencyKey).toBe(firstKey);
   });
 
   it('keeps the prior project conversation when switching projects cannot start a session', async () => {

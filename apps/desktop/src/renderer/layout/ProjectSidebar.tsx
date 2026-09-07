@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react';
 import type { ProjectSummary } from '@narrativeos/contracts';
-import { IconPlusOutline16 } from '@narrativeos/dsh-webui/primitives';
 import css from './ProjectSidebar.module.css';
 
 export function ProjectSidebar(props: {
@@ -11,7 +10,6 @@ export function ProjectSidebar(props: {
   runningProjectIds: ReadonlySet<string | null>;
   projectStatus: 'loading' | 'ready' | 'error';
   projectError: string | null;
-  onNewProject(): void;
   onOpenProject(projectId: string): void;
   onOpenDestination(moduleId: 'assets' | 'generation'): void;
   onRetryProjects(): void;
@@ -26,16 +24,6 @@ export function ProjectSidebar(props: {
         <SidebarIcon kind="project" />
         <h2>项目</h2>
         <span className={css.count}>{props.projects.length}</span>
-        <button
-          className={css.create}
-          type="button"
-          aria-label="新建项目"
-          title="新建项目"
-          onClick={props.onNewProject}
-        >
-          <IconPlusOutline16 size={18} />
-          <span>新项目</span>
-        </button>
       </header>
       <label className={css.search}>
         <SidebarIcon kind="search" />

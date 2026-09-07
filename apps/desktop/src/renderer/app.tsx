@@ -53,10 +53,6 @@ import {
   NarrativeSettingsCenter,
   type SettingsSectionId,
 } from './features/settings/NarrativeSettingsCenter';
-import {
-  CreateProjectDialog,
-  type ProjectCreationDraft,
-} from './features/projects/CreateProjectDialog';
 import { ProjectSpacePanel } from './features/project-space/ProjectSpacePanel';
 import {
   projectSpaceFocusFromTool,
@@ -231,12 +227,6 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const [selectedSessionId, setSelectedSessionId] = useState(initialSession.id);
   const [projectList, setProjectList] = useState<ProjectListState>({ status: 'loading' });
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
-  const [createProjectOpen, setCreateProjectOpen] = useState(false);
-  const [projectCreating, setProjectCreating] = useState(false);
-  const [projectCreateError, setProjectCreateError] = useState<string | null>(null);
-  const [projectCreateIdempotencyKey, setProjectCreateIdempotencyKey] = useState<string | null>(
-    null,
-  );
   const [draft, setDraft] = useState('');
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null);
   const [modelCatalog, setModelCatalog] = useState<RuntimeModelCatalog | null>(null);
@@ -680,54 +670,6 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     [createAndSelectSession, selectSession, selectedSessionId, sessions],
   );
 
-  const requestCreateProject = useCallback(() => {
-    setProjectCreateIdempotencyKey(crypto.randomUUID());
-    setProjectCreateError(null);
-    setCreateProjectOpen(true);
-  }, []);
-
-  const cancelCreateProject = useCallback(() => {
-    if (projectCreating) return;
-    setCreateProjectOpen(false);
-    setProjectCreateError(null);
-    setProjectCreateIdempotencyKey(null);
-  }, [projectCreating]);
-
-  const createProject = useCallback(
-    (draft: ProjectCreationDraft) => {
-      if (projectCreating || projectCreateIdempotencyKey === null) return;
-      setProjectCreating(true);
-      setProjectCreateError(null);
-      void bridge.projects
-        .create({ ...draft, idempotencyKey: projectCreateIdempotencyKey })
-        .then((details) => {
-          projectLoadSequence.current += 1;
-          const summary = projectSummaryFromDetails(details);
-          setProjectList((current) => ({
-            items: [
-              summary,
-              ...(current.status === 'ready'
-                ? current.items.filter((item) => item.projectId !== details.projectId)
-                : []),
-            ],
-            status: 'ready',
-          }));
-          setSelectedProjectId(details.projectId);
-          setProjectSpaceOpen(true);
-          setCreateProjectOpen(false);
-          setProjectCreateIdempotencyKey(null);
-          void createAndSelectSession(details.projectId);
-        })
-        .catch((error: unknown) => {
-          setProjectCreateError(errorMessage(error));
-        })
-        .finally(() => {
-          setProjectCreating(false);
-        });
-    },
-    [bridge, createAndSelectSession, projectCreateIdempotencyKey, projectCreating],
-  );
-
   const selectModel = useCallback(
     (selection: RuntimeModelSelection) => {
       if (selectedSession === undefined) return;
@@ -1068,7 +1010,6 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
         renderSidebar={() => (
           <ProjectSidebar
             topInset={isMacOS ? 20 : 0}
-            onNewProject={requestCreateProject}
             settings={
               <DshSettingsTrigger
                 wide
@@ -1125,14 +1066,6 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           </svg>
           <span>项目空间</span>
         </button>
-      )}
-      {createProjectOpen && (
-        <CreateProjectDialog
-          creating={projectCreating}
-          error={projectCreateError}
-          onCancel={cancelCreateProject}
-          onCreate={createProject}
-        />
       )}
       <NarrativeSettingsCenter
         activeSection={settingsSection}
@@ -1318,16 +1251,6 @@ function newSession(projectId: string | null): CreativeSession {
     projectId,
     title: '新对话',
     updatedAt: Date.now(),
-  };
-}
-
-function projectSummaryFromDetails(details: ProjectDetails): ProjectSummary {
-  return {
-    createdAt: details.createdAt,
-    formatVersion: details.formatVersion,
-    name: details.name,
-    projectId: details.projectId,
-    status: details.status,
   };
 }
 
