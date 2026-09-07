@@ -85,6 +85,11 @@ describe('Scene Shot requested duration', () => {
     '不要把本场强拉到600秒。',
     '本场大约75秒左右，节奏服从表演。',
     '全场参考75秒，不要凑时长。',
+    '时长按实际行动和对白自然设计，不为凑90秒拖长。本场3句短对白加9段动作，按写实节奏自然计时。',
+    '本场目标约90秒，具体服从行动。',
+    '本场预计90秒。',
+    '项目目标90秒，本场按实际行动安排。',
+    '整片总时长90秒，先完成第一场。',
   ])('does not impose a negated or approximate duration: %s', (instruction) => {
     expect(
       extractRequestedTotalDurationFrames(instruction, { denominator: 1, numerator: 24 }),
@@ -92,6 +97,21 @@ describe('Scene Shot requested duration', () => {
   });
 
   it('honors an explicit scene total independently of the project delivery target', () => {
+    expect(
+      extractRequestedTotalDurationFrames('不要凑90秒，本场精确调整为75秒。', {
+        denominator: 1,
+        numerator: 24,
+      }),
+    ).toBe(1800);
+    expect(
+      extractRequestedTotalDurationFrames('项目目标90秒，本场精确收敛到30秒。', {
+        denominator: 1,
+        numerator: 24,
+      }),
+    ).toBe(720);
+    expect(
+      extractRequestedTotalDurationFrames('本场合计2,250帧。', { denominator: 1, numerator: 30 }),
+    ).toBe(2250);
     expect(
       resolveSceneTargetDurationFrames({
         frameRate: { denominator: 1, numerator: 24 },

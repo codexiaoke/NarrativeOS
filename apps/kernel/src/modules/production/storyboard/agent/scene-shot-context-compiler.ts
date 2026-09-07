@@ -429,19 +429,23 @@ export function extractRequestedTotalDurationFrames(
   instruction: string,
   frameRate: { readonly denominator: number; readonly numerator: number },
 ): number | null {
-  const normalized = instruction.replaceAll(',', '');
+  const normalized = instruction.replaceAll(/(?<=\d),(?=\d{3}(?:\D|$))/gu, '');
   const requested = (pattern: RegExp): string | undefined => {
     const candidates = [...normalized.matchAll(pattern)].map((match, ordinal) => {
       const index = match.index ?? 0;
       const prefix =
         normalized
           .slice(Math.max(0, index - 60), index)
-          .split(/[。；;\n]/u)
+          .split(/[。；;\n，,]/u)
           .at(-1) ?? '';
       const suffix = normalized.slice(index + match[0].length, index + match[0].length + 6);
       const nonExact =
-        /不要|不能|不用|不必|无需|不要求|不强求|避免|切勿|大约|约为|参考/u.test(prefix) ||
-        /左右|上下/u.test(suffix);
+        /不要|不能|不用|不必|无需|不要求|不强求|不为|不以|不是|避免|切勿|大约|约\s*$|约为|参考|预计|估计|暂定/u.test(
+          prefix,
+        ) || /左右|上下/u.test(suffix);
+      const projectTarget =
+        /全片|整片|整部|全剧|单集|整集|项目|交付/u.test(prefix) &&
+        !/本场|这一场|此场/u.test(prefix);
       const strongTarget = /目标|硬性|必须|精确|等于|做到|收敛到|调整为|合计\s*[=:：]/u.test(
         prefix,
       );
@@ -449,9 +453,10 @@ export function extractRequestedTotalDurationFrames(
       const deltaOrBaseline = /当前|原有|已有|只有|现为|差|增加|减少|补足|不足/u.test(prefix);
       return {
         ordinal,
-        score: nonExact
-          ? -100
-          : (strongTarget ? 6 : 0) + (totalCue ? 2 : 0) - (deltaOrBaseline ? 10 : 0),
+        score:
+          nonExact || projectTarget
+            ? -100
+            : (strongTarget ? 6 : 0) + (totalCue ? 2 : 0) - (deltaOrBaseline ? 10 : 0),
         value: match[1],
       };
     });
