@@ -23,6 +23,7 @@ import {
 import type { KernelClient } from '@narrativeos/kernel-client';
 import { narrativeCallableToolName, type DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
 import type { RuntimeEvent } from '@narrativeos/runtime-contracts';
+import { completedWorkflowPrefix } from './workflow-resume';
 
 export const TEXT_WORKFLOW_SOURCE_REVIEW_MESSAGE =
   '核对当前正式故事、人物及关系、第一集故事线和两场剧本，以用户创作要求和已保存的两场正文为准，修正旧上游中相矛盾的事实并保存。正文开场伞仍拆开、第二场才装好最后一根伞骨，因此不能在人物秘密或故事揭示中写梅姨早已修好；应表达她一边拖延告别一边完成准备送给小林的伞。逐项核对钥匙最后收进围裙口袋、伞从柜台边取来、交接发生在门外雨棚，以及结尾对白，修正故事线事件、状态和信息变化中的旧抽屉或架子等矛盾。按故事、人物与关系、故事线、剧本的依赖顺序逐层复核，不能只更新剧本来源而遗漏仍过期的中间资料。保留全部剧本正文、场景和元素身份、人物姓名年龄外貌、制作设计、导演、镜头和分镜。正文已经符合新事实时，保留底稿原文并保存来源复核版本，无需重写场景；再次审读已保存版本。人物视觉如只受剧情资料版本变化影响，核对世界和人物外貌均未变后确认来源，原样保留全部身份、装造和提示词。允许上述有依据的来源复核保存，不能静默清除过期标记。读回引用修正后的事实及对应正文依据，并确认依赖链已经核对完整；不要重新启动后台制作，不生成图片视频。';
@@ -61,6 +62,11 @@ const phases = [
   {
     id: 'canonical-fact-review',
     message: TEXT_WORKFLOW_SOURCE_REVIEW_MESSAGE,
+  },
+  {
+    id: 'tool-roll-design-review',
+    message:
+      '先核对正式剧本和已保存的两场制作设计。第一场正文明确小林从柜台拿起工具布卷，随后放回柜台；第二场没有重新挂回腰间的动作。但两场小林的装造说明都写“腰间挂深色帆布工具布卷”，与正文矛盾。请只修正两场小林装造说明里的这一错误：工具布卷按正文留在室内柜台，从柜台拿起并放回，第二场不随身带出。小林服装鞋子、其他人物装造、灯光天气、地点和钥匙黄伞状态全部保留，故事和剧本及人物视觉身份也保留。通过已有制作设计工具保存并读回原文依据和两场修正值；报告受影响制作来源，先不要重做导演、镜头或分镜，不生成图片视频。之后我会明确要求从这些修正后的来源继续制作。',
   },
   ...[1, 2].map((sceneNumber) => ({
     id: `production-${sceneNumber}`,
@@ -129,7 +135,10 @@ export async function evaluateTextWorkflow(options: {
       await readFile(path.join(options.resumeRoot, 'text-workflow-checkpoint.json'), 'utf8'),
     );
     projectId = previous.projectId;
-    completed = previous.completed;
+    completed = completedWorkflowPrefix(
+      phases.map((phase) => phase.id),
+      previous.completed,
+    );
     Object.assign(snapshots, previous.snapshots);
     turns.push(...previous.turns);
   }
@@ -226,6 +235,7 @@ export async function evaluateTextWorkflow(options: {
       if (options.stopAfterPhase !== undefined && completed.includes(options.stopAfterPhase)) break;
       if (completed.includes(phase.id)) continue;
       options.assertAvailable();
+      const phaseBaseline = phase.id === 'tool-roll-design-review' ? await snapshot() : undefined;
       console.log(`[workflow] ${phase.id} starting`);
       const message =
         options.resumeRoot && turns.some((turn) => turn.id === phase.id)
@@ -328,6 +338,10 @@ export async function evaluateTextWorkflow(options: {
           if (task.ok && ['queued', 'running'].includes(task.result.status))
             throw new Error('Agent reported pause but a scene production task is still active.');
         }
+      }
+      if (phase.id === 'tool-roll-design-review') {
+        if (!phaseBaseline) throw new Error('Design correction has no current baseline.');
+        assertToolRollDesignRepairScope(phaseBaseline, saved);
       }
       if (phase.id === 'canonical-fact-review') {
         const prior = snapshots['pause-production']!;
@@ -591,6 +605,35 @@ function formalVersions(snapshot: Snapshot) {
       scene.release.currentAnimaticTimelineVersionId,
     ]),
   };
+}
+
+function assertToolRollDesignRepairScope(before: Snapshot, after: Snapshot): void {
+  const oldVersions = formalVersions(before);
+  const newVersions = formalVersions(after);
+  if (
+    oldVersions.design === newVersions.design ||
+    JSON.stringify({ ...oldVersions, design: newVersions.design }) !== JSON.stringify(newVersions)
+  )
+    throw new Error(
+      'Tool-roll correction must save design alone and preserve all other formal versions.',
+    );
+  const expected = structuredClone(before.design.document?.current.content);
+  const actual = after.design.document?.current.content;
+  if (!expected || !actual) throw new Error('Tool-roll correction has no formal design.');
+  let changes = 0;
+  for (const scene of expected.sceneStates) {
+    const oldState = scene.characterStates.find((state) => state.characterKey === 'xiaolin');
+    const newState = actual.sceneStates
+      .find(
+        (entry) => entry.sceneKey === scene.sceneKey && entry.episodeNumber === scene.episodeNumber,
+      )
+      ?.characterStates.find((state) => state.characterKey === 'xiaolin');
+    if (!oldState || !newState) throw new Error('Tool-roll correction lost Xiao Lin scene state.');
+    if (oldState.costumeNotes !== newState.costumeNotes) changes += 1;
+    oldState.costumeNotes = newState.costumeNotes;
+  }
+  if (changes !== 2 || JSON.stringify(expected) !== JSON.stringify(actual))
+    throw new Error('Tool-roll correction must change only the two Xiao Lin costume notes.');
 }
 
 function screenplayBodies(context: Snapshot['context']) {
