@@ -17,6 +17,8 @@ import {
   storyboardReleaseWorkspaceSchema,
   createProductionGetSceneMediaHandoffRequest,
   sceneMediaGenerationWorkspaceSchema,
+  createProductionGetAutonomousSceneCreationRequest,
+  productionGetAutonomousSceneCreationResponseSchema,
 } from '@narrativeos/contracts';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import { narrativeCallableToolName, type DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
@@ -47,6 +49,16 @@ const phases = [
     id: 'design-continuity-review',
     message:
       '先核对实际保存的剧本与制作设计，再继续制作。入场状态是整场第一个动作之前，出场状态是整场最后一个动作之后，不是某次交接瞬间。黄伞若在第二场开头才修好并合拢，第一场出口和第二场入口都不能提前写成已修好、已合拢；第二场结尾撑开走入雨中，则第二场出口必须记到这个最终动作。核对店门从两侧进出是否物理一致：以正式正文为准，修正视觉设计新增的单向门限制，可设计为物理合理的双向可推门并统一两个地点的描述，不能把矛盾留给正文。只修正有矛盾的地点和逐场道具状态设计并保存，保留正确设计及全部剧本原文。对雨棚场中仍在店内的动作说明真实空间关系。读回引用各场首尾动作和对应起止状态，不能把本场开头动作完成的结果作为入场状态。不要生成导演、镜头或媒体。',
+  },
+  {
+    id: 'pause-production',
+    message:
+      '先停止这两场仍在后台执行的文字制作任务，保留已经采用的导演、镜头、分镜和全部版本。没有运行中的任务就如实说明，不需要创建或重做任何内容。等我下一条要求核对事实后再继续制作。不要生成图片视频。',
+  },
+  {
+    id: 'canonical-fact-review',
+    message:
+      '现在核对当前正式故事、人物资料和两场剧本，以用户创作要求和已保存的两场正文为准，修正旧故事或人物资料中相矛盾的事实并保存。如果正文开场伞仍拆开、第二场才装好最后一根伞骨，就不能在人物秘密或故事揭示中仍写梅姨早已修好黄伞；应表达她一边拖延告别一边完成这把准备送给小林的伞。核对钥匙最后收到哪里、伞从哪里取来、交接发生在门外雨棚还是店内，以及结尾对白，更新不一致的概要和人物事实。只修正实际矛盾，不改动正式剧本原文、人物姓名年龄外貌、制作设计、导演、镜头或分镜，也不重新启动后台制作。读回并引用修正后的事实及对应正文依据；不要仅给建议，不生成图片视频。',
   },
   ...[1, 2].map((sceneNumber) => ({
     id: `production-${sceneNumber}`,
@@ -271,11 +283,43 @@ export async function evaluateTextWorkflow(options: {
       )
         throw new Error('Character visuals and both scene conditions must be formally saved.');
       if (
-        phase.id === 'design-continuity-review' &&
+        ['design-continuity-review', 'canonical-fact-review'].includes(phase.id) &&
         JSON.stringify(saved.context.screenplays) !==
           JSON.stringify(snapshots.screenplay?.context.screenplays)
       )
-        throw new Error('Design continuity review changed the formal screenplay.');
+        throw new Error('Canonical fact or design review changed the formal screenplay.');
+      if (phase.id === 'pause-production') {
+        for (const scene of saved.scenes) {
+          const scriptSceneId =
+            scene.shots.sceneRef?.scriptSceneId ?? scene.directing.scenes[0]?.scene.scriptSceneId;
+          if (!scriptSceneId)
+            throw new Error('Cannot verify cancellation without a canonical scene.');
+          const task = productionGetAutonomousSceneCreationResponseSchema.parse(
+            await options.kernel.request(
+              createProductionGetAutonomousSceneCreationRequest(randomUUID(), {
+                projectId,
+                scriptSceneId,
+                runId: null,
+              }),
+            ),
+          );
+          if (!task.ok && task.error.code !== 'NOT_FOUND')
+            throw new Error(`Cannot verify stopped task: ${task.error.code}`);
+          if (task.ok && ['queued', 'running'].includes(task.result.status))
+            throw new Error('Agent reported pause but a scene production task is still active.');
+        }
+      }
+      if (phase.id === 'canonical-fact-review') {
+        const before = formalVersions(snapshots['pause-production']!);
+        const after = formalVersions(saved);
+        if (
+          JSON.stringify({ ...before, story: after.story, cast: after.cast }) !==
+          JSON.stringify(after)
+        )
+          throw new Error(
+            'Story fact reconciliation modified unrelated formal production or design versions.',
+          );
+      }
       if (
         phase.id.startsWith('production-') &&
         !productionReady(
@@ -310,6 +354,11 @@ export async function evaluateTextWorkflow(options: {
         ),
     ),
     allNaturalLanguagePhasesCompleted: completed.length === phases.length,
+    backgroundTasksPaused: completed.includes('pause-production'),
+    canonicalFactReviewPreservedScreenplay:
+      snapshots['canonical-fact-review'] !== undefined &&
+      JSON.stringify(snapshots['canonical-fact-review'].context.screenplays) ===
+        JSON.stringify(script?.screenplays),
     singleCreatedProject: snapshots.project?.context.project.projectId === projectId,
     formalStoryAndCast:
       script?.story != null &&
