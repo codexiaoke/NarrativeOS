@@ -147,6 +147,21 @@ function dropSceneTreatmentSchema(database: Database.Database): void {
 }
 
 export function dropStoryKnowledgeSchema(database: Database.Database): void {
+  for (const table of [
+    'production_scene_directing_agent_runs',
+    'production_scene_shot_agent_runs',
+    'production_storyboard_panel_agent_runs',
+  ]) {
+    const column = database
+      .prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = 'error_message'`)
+      .get();
+    if (column !== undefined) database.exec(`ALTER TABLE ${table} DROP COLUMN error_message`);
+  }
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0073_project_production_agent_failures'",
+    )
+    .run();
   database.exec(`
     DELETE FROM schema_migrations WHERE migration_id = '0072_project_production_design';
     DROP TABLE IF EXISTS project_settings_versions;

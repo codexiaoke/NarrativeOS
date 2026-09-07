@@ -227,7 +227,7 @@ describe('media generation platform', () => {
       code: 'DEPENDENCY_ERROR',
     });
     expect((await fixture.media.getWorkspace(fixture.projectId)).jobs).toEqual([]);
-    // Optional reference slots keep their workflow defaults and remain executable.
+    // Optional reference slots also reject stale template assets without a binding.
     fixture.readWorkflowProfile.mockResolvedValueOnce({
       status: 'published',
       manifest: {
@@ -242,6 +242,11 @@ describe('media generation platform', () => {
         ],
       },
     });
+    await expect(fixture.media.createJob(createInput)).rejects.toMatchObject({
+      code: 'DEPENDENCY_ERROR',
+      message: expect.stringContaining('尚不支持'),
+    });
+    expect((await fixture.media.getWorkspace(fixture.projectId)).jobs).toEqual([]);
     const job = await fixture.media.createJob(createInput);
     const profileReadCount = fixture.readWorkflowProfile.mock.calls.length;
     await expect(fixture.media.createJob(createInput)).resolves.toEqual(job);
