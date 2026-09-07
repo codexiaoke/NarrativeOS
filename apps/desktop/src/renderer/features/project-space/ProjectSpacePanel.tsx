@@ -69,7 +69,11 @@ import {
 } from './project-space-model';
 import type { ProjectSpaceFocusRequest } from './project-space-focus';
 import css from './ProjectSpacePanel.module.css';
-import { WORKBENCH_VIEWS, activeWorkbenchView } from './workbench-navigation';
+import {
+  WORKBENCH_VIEWS,
+  activeWorkbenchView,
+  workbenchDestinations,
+} from './workbench-navigation';
 
 export interface ProjectSpacePanelProps {
   readonly bridge: ProjectSpaceBridge;
@@ -204,6 +208,9 @@ export function ProjectSpacePanel({
   const content = useRef<HTMLElement | null>(null);
   const module = getProjectSpaceModule(moduleId);
   const currentTab = module.tabs.find((tab) => tab.id === tabId) ?? module.tabs[0];
+  const activeGroupId = activeWorkbenchView(moduleId, tabId);
+  const activeGroup = WORKBENCH_VIEWS.find((view) => view.id === activeGroupId)!;
+  const navigationTabs = workbenchDestinations(activeGroupId);
   const viewKey = `${project.projectId}:${moduleId}:${tabId}:${
     moduleId === 'storyboard' || moduleId === 'generation'
       ? (storyboardSceneId ?? 'auto')
@@ -447,24 +454,16 @@ export function ProjectSpacePanel({
     }
   }, [project.projectId, viewKey, viewState]);
 
-  const selectModule = (nextModuleId: ProjectSpaceModuleId): void => {
+  const selectView = (nextModuleId: ProjectSpaceModuleId, nextTabId: ProjectSpaceTabId): void => {
+    if (
+      (nextModuleId === 'production' && nextTabId === 'pending') ||
+      nextModuleId === 'generation'
+    ) {
+      cache.current.delete(
+        projectSpaceViewKey(project.projectId, nextModuleId, nextTabId, storyboardSceneId),
+      );
+    }
     setModuleId(nextModuleId);
-    setTabId(getDefaultProjectSpaceTab(nextModuleId));
-    setActiveFocus(null);
-    setInteractionMode((current) => (current === 'pinned' ? current : 'manual'));
-  };
-
-  const selectTab = (nextTabId: ProjectSpaceTabId): void => {
-    if (moduleId === 'production' && nextTabId === 'pending') {
-      cache.current.delete(
-        projectSpaceViewKey(project.projectId, moduleId, nextTabId, storyboardSceneId),
-      );
-    }
-    if (moduleId === 'generation') {
-      cache.current.delete(
-        projectSpaceViewKey(project.projectId, moduleId, nextTabId, storyboardSceneId),
-      );
-    }
     setTabId(nextTabId);
     setActiveFocus(null);
     setInteractionMode((current) => (current === 'pinned' ? current : 'manual'));
@@ -812,37 +811,23 @@ export function ProjectSpacePanel({
       className={css.root}
       data-expanded={expanded || undefined}
     >
-      <nav aria-label="作品导航" className={css.workspaceTabs} style={{ paddingTop: topInset }}>
-        {WORKBENCH_VIEWS.map((view) => (
-          <button
-            key={view.id}
-            type="button"
-            className={css.workspaceTab}
-            aria-label={`查看${view.label}`}
-            aria-current={activeWorkbenchView(moduleId, tabId) === view.id ? 'page' : undefined}
-            onClick={() => {
-              selectModule(view.moduleId);
-              setTabId(view.tabId);
-            }}
-          >
-            {view.label}
-          </button>
-        ))}
-      </nav>
-      <header className={css.header}>
-        <div className={css.projectIdentity}>
-          <button
-            type="button"
-            className={css.projectName}
-            onClick={() => selectModule('story')}
-            title="项目概览"
-          >
-            {project.name}
-          </button>
-          <span className={css.projectKicker}>
-            / {module.label} · {currentTab?.label}
-          </span>
-        </div>
+      <header className={css.header} style={{ paddingTop: topInset + 6 }}>
+        <nav aria-label="作品导航" className={css.workspaceTabs}>
+          {WORKBENCH_VIEWS.map((view) => (
+            <button
+              key={view.id}
+              type="button"
+              className={css.workspaceTab}
+              aria-label={`查看${view.label}`}
+              aria-current={activeGroupId === view.id ? 'page' : undefined}
+              onClick={() => {
+                if (activeGroupId !== view.id) selectView(view.moduleId, view.tabId);
+              }}
+            >
+              {view.label}
+            </button>
+          ))}
+        </nav>
         <div className={css.headerActions}>
           <IconButton
             active={interactionMode === 'follow'}
@@ -878,13 +863,13 @@ export function ProjectSpacePanel({
       </header>
 
       <div className={css.navigation}>
-        <nav aria-label={`${module.label}内容`} className={css.tabs}>
-          {module.tabs.map((tab) => (
+        <nav aria-label={`${activeGroup.label}内容`} className={css.tabs}>
+          {navigationTabs.map((tab) => (
             <button
-              aria-current={tab.id === tabId ? 'page' : undefined}
+              aria-current={tab.moduleId === moduleId && tab.tabId === tabId ? 'page' : undefined}
               className={css.tab}
-              key={tab.id}
-              onClick={() => selectTab(tab.id)}
+              key={`${tab.moduleId}:${tab.tabId}`}
+              onClick={() => selectView(tab.moduleId, tab.tabId)}
               type="button"
             >
               {tab.label}
@@ -894,9 +879,8 @@ export function ProjectSpacePanel({
       </div>
 
       <section aria-live="polite" className={css.content} ref={content}>
-        <div className={css.viewHeading}>
+        <div className={css.accessibleHeading}>
           <div>
-            <span className={css.viewKicker}>{module.label}</span>
             <h2>{currentTab?.label ?? module.label}</h2>
           </div>
           <span className={css.modeBadge} data-mode={interactionMode}>

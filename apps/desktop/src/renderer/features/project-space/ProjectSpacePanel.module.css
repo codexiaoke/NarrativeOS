@@ -9,63 +9,30 @@
 
 .header {
   display: flex;
-  min-height: 42px;
+  min-height: 44px;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 5px 10px;
+  gap: 6px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--nos-sys-color-border-subtle);
-}
-
-.projectIdentity {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  align-items: center;
-  gap: var(--nos-space-1);
-}
-
-.projectKicker,
-.viewKicker {
-  color: var(--nos-sys-color-text-muted);
-  font: var(--nos-font-ui-micro);
-  letter-spacing: var(--nos-letter-spacing-wide);
-}
-
-.projectName {
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  color: var(--nos-sys-color-text-secondary);
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  overflow: hidden;
-  font: var(--nos-font-ui-caption);
-  font-weight: var(--nos-font-weight-medium);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .workspaceTabs {
   display: flex;
-  flex: none;
-  min-height: 50px;
-  overflow-x: auto;
-  padding: 0 5px;
-  border-bottom: 1px solid var(--nos-sys-color-border-subtle);
-  scrollbar-width: thin;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
 }
 .workspaceTab {
-  flex: 1 0 auto;
-  min-height: 46px;
-  padding: 0 10px;
+  flex: 1;
+  min-height: 32px;
+  padding: 0 7px;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: 6px;
   color: var(--nos-sys-color-text-muted);
   background: transparent;
   cursor: pointer;
-  font: var(--nos-font-ui-caption);
+  font: var(--nos-font-ui-label);
   white-space: nowrap;
 }
 .workspaceTab:hover {
@@ -73,24 +40,31 @@
 }
 .workspaceTab[aria-current='page'] {
   color: var(--nos-sys-color-text-primary);
-  border-bottom-color: var(--nos-sys-color-action-primary);
-  background: var(--nos-sys-color-surface-ai-soft);
+  background: var(--nos-sys-color-surface-selected);
+  font-weight: 600;
 }
-.workspaceTab:focus-visible,
-.projectName:focus-visible {
+.workspaceTab:focus-visible {
   outline: none;
   box-shadow: var(--nos-shadow-focus);
+}
+.accessibleHeading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .headerActions {
   display: flex;
   flex: none;
-  gap: var(--nos-space-1);
+  gap: 1px;
 }
 
 .iconButton {
   display: grid;
-  width: 28px;
+  width: 24px;
   height: 28px;
   padding: 0;
   place-items: center;
@@ -164,7 +138,8 @@
   min-width: 0;
   flex: 1;
   display: flex;
-  gap: var(--nos-space-1);
+  flex-wrap: wrap;
+  gap: 2px;
   margin-top: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -178,7 +153,7 @@
   position: relative;
   height: var(--nos-control-height-sm);
   flex: none;
-  padding: 0 var(--nos-space-3);
+  padding: 0 9px;
   border: 0;
   color: var(--nos-sys-color-text-muted);
   background: transparent;
@@ -217,25 +192,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-}
-
-.viewHeading {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--nos-space-3);
-  margin-bottom: var(--nos-space-4);
-}
-
-.viewHeading > div {
-  min-width: 0;
-}
-
-.viewHeading h2 {
-  margin: var(--nos-space-1) 0 0;
-  color: var(--nos-sys-color-text-primary);
-  font: var(--nos-font-ui-title-lg);
-  font-weight: var(--nos-font-weight-medium);
 }
 
 .modeBadge {
@@ -317,7 +273,7 @@
 .focusNotice button {
   height: var(--nos-control-height-sm);
   flex: none;
-  padding: 0 var(--nos-space-3);
+  padding: 0 9px;
   border: 1px solid var(--nos-sys-color-border-ai);
   border-radius: var(--nos-radius-sm);
   color: var(--nos-sys-color-text-ai);
@@ -365,7 +321,7 @@
 }
 
 .collectionSearch input {
-  padding: 0 var(--nos-space-3);
+  padding: 0 9px;
 }
 
 .collectionSearch input::placeholder {
@@ -477,7 +433,7 @@
 
 .collectionDetailToolbar button {
   height: var(--nos-control-height-sm);
-  padding: 0 var(--nos-space-3);
+  padding: 0 9px;
   border: 1px solid var(--nos-sys-color-border-default);
   border-radius: var(--nos-radius-sm);
   color: var(--nos-sys-color-text-secondary);
@@ -736,7 +692,7 @@
   width: fit-content;
   height: var(--nos-control-height-sm);
   margin-top: var(--nos-space-1);
-  padding: 0 var(--nos-space-3);
+  padding: 0 9px;
   border: 1px solid var(--nos-sys-color-status-danger-border);
   border-radius: var(--nos-radius-sm);
   color: var(--nos-sys-color-status-danger);
@@ -1269,7 +1225,7 @@
 .catalogToolbar button,
 .catalogAction {
   min-height: var(--nos-control-height-sm);
-  padding: 0 var(--nos-space-3);
+  padding: 0 9px;
   border: 1px solid var(--nos-sys-color-border-default);
   border-radius: var(--nos-radius-full);
   color: var(--nos-sys-color-text-secondary);
@@ -1300,7 +1256,7 @@
 
 .catalogToolbar select {
   min-height: var(--nos-control-height-sm);
-  padding: 0 var(--nos-space-3);
+  padding: 0 9px;
   border: 1px solid var(--nos-sys-color-border-default);
   border-radius: var(--nos-radius-md);
   color: var(--nos-sys-color-text-primary);
@@ -1430,7 +1386,7 @@
 .characterMediaSlot[data-has-media='true'] > span,
 .characterMediaSlot[data-has-media='true'] > strong,
 .characterMediaSlot[data-has-media='true'] > small {
-  padding: 0 var(--nos-space-3);
+  padding: 0 9px;
 }
 
 .characterMediaSlot > span,
@@ -1624,7 +1580,7 @@
 .storyboardScenePicker > select {
   width: 100%;
   min-height: var(--nos-control-height-sm);
-  padding: 0 var(--nos-space-3);
+  padding: 0 9px;
   border: 1px solid var(--nos-sys-color-border-default);
   border-radius: var(--nos-radius-md);
   color: var(--nos-sys-color-text-primary);
@@ -1750,7 +1706,7 @@
 
 .autonomousSceneActions button {
   min-height: var(--nos-control-height-sm);
-  padding: 0 var(--nos-space-3);
+  padding: 0 9px;
   border: 1px solid var(--nos-sys-color-border-default);
   border-radius: var(--nos-radius-sm);
   color: var(--nos-sys-color-text-secondary);
@@ -1959,7 +1915,7 @@
 
 .previewPagination button {
   min-height: var(--nos-control-height-sm);
-  padding: 0 var(--nos-space-3);
+  padding: 0 9px;
   border: 1px solid var(--nos-sys-color-border-default);
   border-radius: var(--nos-radius-sm);
   color: var(--nos-sys-color-text-secondary);

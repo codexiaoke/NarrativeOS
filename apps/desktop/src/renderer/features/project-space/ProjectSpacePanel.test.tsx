@@ -200,6 +200,32 @@ afterEach(() => {
 });
 
 describe('ProjectSpacePanel', () => {
+  it('groups characters with scripts and scenes with directing, without changing the active group between subviews', async () => {
+    render(
+      <ProjectSpacePanel bridge={projectSpaceBridge({})} onClose={() => {}} project={project} />,
+    );
+    const nav = within(screen.getByRole('navigation', { name: '作品导航' }));
+    expect(nav.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      '概览',
+      '剧本',
+      '导演',
+      '素材',
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: '人物' }));
+    expect(nav.getByRole('button', { name: '查看剧本' }).getAttribute('aria-current')).toBe('page');
+    fireEvent.click(nav.getByRole('button', { name: '查看导演' }));
+    for (const label of ['场景', '分镜板', '镜头']) {
+      fireEvent.click(screen.getByRole('button', { name: label }));
+      expect(nav.getByRole('button', { name: '查看导演' }).getAttribute('aria-current')).toBe(
+        'page',
+      );
+      expect(screen.getByRole('button', { name: label }).getAttribute('aria-current')).toBe('page');
+    }
+    fireEvent.click(nav.getByRole('button', { name: '查看剧本' }));
+    expect(screen.getByRole('button', { name: '人物' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '场景' })).toBeNull();
+  });
+
   it('renders the current versioned story document before the legacy overview', async () => {
     const candidateContent = storyCandidateWorkspace.latestCandidate?.content;
     const storyCore = candidateContent?.storyCore;
@@ -518,6 +544,7 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText('第 1 集 · 正式草稿')).toBeTruthy();
     expect(screen.getByText('已写入项目正式内容')).toBeTruthy();
 
+    fireEvent.click(screen.getByRole('button', { name: '查看导演' }));
     fireEvent.click(screen.getByRole('button', { name: '场景' }));
     expect(await screen.findByRole('heading', { name: '场景' })).toBeTruthy();
     expect(await screen.findByRole('heading', { name: '外景·旧车站站台·夜' })).toBeTruthy();
@@ -546,7 +573,7 @@ describe('ProjectSpacePanel', () => {
 
     selectModule('剧本');
     expect(await screen.findByRole('heading', { name: '分集' })).toBeTruthy();
-    for (const label of ['分集', '场景', '质量', '版本']) {
+    for (const label of ['故事', '人物', '分集', '质量', '版本']) {
       expect(screen.getByRole('button', { name: label })).toBeTruthy();
     }
     expect(screen.getByText('第 1 季 · 第 1 集 · 存在 P0 阻断')).toBeTruthy();
@@ -555,12 +582,14 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText(/1 条动作.*1 条表演.*未计时/u)).toBeTruthy();
     expect(screen.queryByText(/预计全片|质量门通过/u)).toBeNull();
 
+    fireEvent.click(screen.getByRole('button', { name: '查看导演' }));
     fireEvent.click(screen.getByRole('button', { name: '场景' }));
     expect(await screen.findByRole('heading', { name: '场景' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: '内景 · 旧车站广播室 · 深夜' })).toBeTruthy();
     expect(screen.getByText('2 个故事事件')).toBeTruthy();
     expect(screen.getByText('这一次，我不再替你决定。')).toBeTruthy();
 
+    fireEvent.click(screen.getByRole('button', { name: '查看剧本' }));
     fireEvent.click(screen.getByRole('button', { name: '质量' }));
     expect(await screen.findByRole('heading', { name: '质量' })).toBeTruthy();
     expect(screen.getByText('七类长篇连续性账')).toBeTruthy();
@@ -909,7 +938,7 @@ describe('ProjectSpacePanel', () => {
 
     selectModule('生成');
     expect(await screen.findByRole('button', { name: '工作台' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '素材库' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '查看素材' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '生成任务' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '提示词模板' }));
 
@@ -1291,7 +1320,8 @@ describe('ProjectSpacePanel', () => {
     );
     await screen.findByRole('heading', { name: '总览' });
     selectModule('生成');
-    fireEvent.click(await screen.findByRole('button', { name: '素材库' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看素材' }));
+    fireEvent.click(await screen.findByRole('button', { name: '生成素材' }));
 
     const video = await screen.findByLabelText('林晚秋雨夜回望');
     expect(video.tagName).toBe('VIDEO');
@@ -3365,16 +3395,20 @@ describe('ProjectSpacePanel', () => {
 });
 
 function selectModule(label: '分镜' | '故事' | '剧本' | '生成'): void {
-  if (label === '故事') {
-    fireEvent.click(screen.getByRole('button', { name: project.name }));
-  } else if (label === '生成') {
-    fireEvent.click(screen.getByRole('button', { name: '查看提示词' }));
-    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
-  } else {
-    fireEvent.click(
-      screen.getByRole('button', { name: label === '分镜' ? '查看分镜' : '查看剧本' }),
-    );
-  }
+  const writing = label === '故事' || label === '剧本';
+  fireEvent.click(screen.getByRole('button', { name: writing ? '查看剧本' : '查看导演' }));
+  fireEvent.click(
+    screen.getByRole('button', {
+      name:
+        label === '故事'
+          ? '故事'
+          : label === '剧本'
+            ? '分集'
+            : label === '分镜'
+              ? '分镜板'
+              : '工作台',
+    }),
+  );
 }
 
 function reviewButton(title: string, action: '放弃' | '采纳并写入'): HTMLElement {

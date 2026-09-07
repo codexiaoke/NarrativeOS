@@ -766,6 +766,7 @@ describe('App', () => {
     };
 
     fireEvent.click(screen.getByRole('button', { name: '查看剧本' }));
+    fireEvent.click(screen.getByRole('button', { name: '分集' }));
     expect(screen.getByRole('heading', { name: '分集' })).toBeTruthy();
     expect(screen.getByText('手动浏览')).toBeTruthy();
     await waitFor(() => {
