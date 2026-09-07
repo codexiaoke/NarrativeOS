@@ -996,6 +996,75 @@ describe('scene Shot model output', () => {
     );
   });
 
+  it('binds cut changes to the incoming shot and retains them when resolving an earlier alias', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(createTwoShotOutput(), references);
+    makeCurrent(references, [...initial.shots, { ...initial.shots[1]!, shotId: randomUUID() }]);
+    const before = structuredClone(references.currentShots!);
+    const states = [
+      { dimension: 'spatial', entryState: '门外', exitState: '过道中部', note: '进门走到过道。' },
+      {
+        dimension: 'spatial',
+        entryFromPreviousExit: true,
+        exitState: '窗边',
+        note: '由过道走到窗边。',
+      },
+      {
+        dimension: 'spatial',
+        entryState: '另一房间门口',
+        entryCut: 'must_change',
+        exitState: '另一房间桌旁',
+        note: '明确省略中间转场。',
+      },
+    ];
+    const compile = (shotChanges: unknown) =>
+      compileSceneShotModelOutput(
+        sceneShotModelOutputSchema.parse({
+          proposalKind: 'revision',
+          summary: '连续走位后明确转场。',
+          openQuestions: [],
+          shots: [],
+          boundaries: [],
+          sceneStartStates: [],
+          sceneEndStates: [],
+          shotChanges,
+        }),
+        references,
+      );
+    const result = compile(
+      [2, 1, 0].map((shotIndex) => ({ shotIndex, continuityStates: [states[shotIndex]] })),
+    );
+    expect(result.shots[0]!.continuityIntents).toContainEqual({
+      dimension: 'spatial',
+      entryState: '门外',
+      exitState: '过道中部',
+      note: '进门走到过道。',
+      transition: 'maintain',
+    });
+    expect(result.shots[1]!.continuityIntents).toContainEqual({
+      dimension: 'spatial',
+      entryState: '过道中部',
+      exitState: '窗边',
+      note: '由过道走到窗边。',
+      transition: 'must_change',
+    });
+    expect(result.shots[2]!.continuityIntents).toContainEqual(
+      expect.objectContaining({
+        dimension: 'spatial',
+        entryState: '另一房间门口',
+        exitState: '另一房间桌旁',
+      }),
+    );
+    expect(result.shots.map((shot) => shot.camera)).toEqual(before.map((shot) => shot.plan.camera));
+    expect(references.currentShots).toEqual(before);
+    expect(() =>
+      compile([{ shotIndex: 0, continuityStates: [{ ...states[0], entryCut: 'maintain' }] }]),
+    ).toThrow('first Shot has no incoming cut');
+    expect(() =>
+      compile([{ shotIndex: 1, continuityStates: [{ ...states[1], entryCut: 'must_change' }] }]),
+    ).toThrow();
+  });
+
   it('resolves an explicit entry alias against the final prior exit without rewriting unrelated facts', () => {
     const references = createReferences();
     const initial = compileSceneShotModelOutput(

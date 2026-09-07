@@ -70,7 +70,7 @@ const continuitySchema = z
   })
   .strict();
 
-const continuityRevisionSchema = z.union([
+const legacyContinuityRevisionSchema = z.union([
   continuitySchema,
   continuitySchema
     .omit({ entryState: true })
@@ -82,6 +82,34 @@ const continuityRevisionSchema = z.union([
         ),
     })
     .strict(),
+]);
+
+const currentContinuityRevisionSchema = z.union([
+  continuitySchema
+    .omit({ transition: true })
+    .extend({
+      entryCut: continuitySchema.shape.transition
+        .optional()
+        .describe(
+          '可选：前镜出口到本镜入口的切入关系，不是镜内动作变化。省略保留既有切点；确实跳变用 must_change 并明确 entryState。首镜没有前镜，不能填写。',
+        ),
+    })
+    .strict(),
+  continuitySchema
+    .omit({ entryState: true, transition: true })
+    .extend({
+      entryFromPreviousExit: z
+        .literal(true)
+        .describe(
+          '本镜入口连续承接前镜最终出口，宿主精确复用并标记该切点 maintain。只填写本镜 exitState 和 note；不填写 entryState、entryCut 或 transition。首镜不能使用。',
+        ),
+    })
+    .strict(),
+]);
+// Retain historical outputs; newly loaded tools expose only the incoming-cut form.
+const continuityRevisionSchema = z.union([
+  currentContinuityRevisionSchema,
+  legacyContinuityRevisionSchema,
 ]);
 
 const boundaryContinuityChangeSchema = z.discriminatedUnion('transition', [
@@ -200,7 +228,7 @@ const shotRevisionSchema = z
       )
       .optional()
       .describe(
-        '仅 revision：修改本镜开始/结束的实际状态，按 dimension 定位。entryState 是动作开始前，exitState 是本镜全部动作完成后；transition 表示切到下一镜的关系，不是本镜内部变化。只传需改的维度；未提交的维度、邻镜均保留。修改后须核对与邻镜实际入口/出口一致。boundaries 和 sceneStartStates/sceneEndStates 均填 []。',
+        '仅 revision：修改本镜开始/结束的实际状态，按 dimension 定位。entryState 是动作开始前，exitState 是本镜全部动作完成后；连续入口用 entryFromPreviousExit=true。entryCut 可选，表示前镜出口到本镜入口的关系，不是镜内变化。不要填写旧 transition 字段。只传需改的维度；未提交的维度、邻镜均保留。修改后须核对与邻镜实际入口/出口一致。boundaries 和 sceneStartStates/sceneEndStates 均填 []。',
       ),
   })
   .strict()
@@ -681,6 +709,16 @@ function compileRevision(
     ),
   );
   const contentChanges = new Map(output.shotChanges.map((change) => [change.shotIndex, change]));
+  if (
+    (output.boundaries.length || output.sceneStartStates.length || output.sceneEndStates.length) &&
+    output.shotChanges.some((change) =>
+      change.continuityStates?.some((state) => !('transition' in state)),
+    )
+  )
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      'Incoming-cut revisions cannot be mixed with legacy boundary or scene endpoint changes.',
+    );
   for (const change of output.shotChanges) {
     at(currentShots, change.shotIndex, '现有镜头');
   }
@@ -733,16 +771,59 @@ function compileRevision(
       changedShotIndices.add(change.shotIndex);
     const continuity = at(continuityByShot, change.shotIndex, '镜头连续性');
     for (const state of change.continuityStates ?? []) {
-      if ('entryFromPreviousExit' in state) {
-        const { entryFromPreviousExit, ...fields } = state;
-        void entryFromPreviousExit;
-        continuity.set(state.dimension, { ...fields, entryState: null });
-      } else continuity.set(state.dimension, { ...state });
+      continuity.set(state.dimension, {
+        dimension: state.dimension,
+        entryState: 'entryState' in state ? state.entryState : null,
+        exitState: state.exitState,
+        note: state.note,
+        transition:
+          'transition' in state
+            ? state.transition
+            : (continuity.get(state.dimension)?.transition ?? 'maintain'),
+      });
     }
   }
   // Resolve explicit aliases after every proposed exit is known, using final
   // sequence order. No prose similarity or creative state is inferred.
   const inheritanceIssues: string[] = [];
+  for (const change of output.shotChanges) {
+    for (const state of change.continuityStates ?? []) {
+      if (!('entryCut' in state) || state.entryCut === undefined) continue;
+      const target = `currentShots index ${order[change.shotIndex]} ${state.dimension}`;
+      if (change.shotIndex === 0) {
+        inheritanceIssues.push(`${target}: The first Shot has no incoming cut; omit entryCut.`);
+        continue;
+      }
+      const previousIndex = change.shotIndex - 1;
+      const previous = at(continuityByShot, previousIndex, '前镜连续状态').get(state.dimension);
+      if (previous === undefined) {
+        inheritanceIssues.push(
+          `${target}: entryCut requires the previous Shot's ${state.dimension} state.`,
+        );
+        continue;
+      }
+      const explicitPrevious = contentChanges
+        .get(previousIndex)
+        ?.continuityStates?.find((item) => item.dimension === state.dimension);
+      if (
+        explicitPrevious !== undefined &&
+        'transition' in explicitPrevious &&
+        explicitPrevious.transition !== state.entryCut
+      ) {
+        inheritanceIssues.push(
+          `${target}: entryCut conflicts with the explicit legacy transition on currentShots index ${order[previousIndex]}.`,
+        );
+        continue;
+      }
+      if (previous.transition !== state.entryCut) {
+        at(continuityByShot, previousIndex, '前镜连续状态').set(state.dimension, {
+          ...previous,
+          transition: state.entryCut,
+        });
+        changedShotIndices.add(previousIndex);
+      }
+    }
+  }
   for (const change of output.shotChanges) {
     for (const state of change.continuityStates ?? []) {
       if (!('entryFromPreviousExit' in state)) continue;
@@ -773,7 +854,11 @@ function compileRevision(
       const explicitPrevious = contentChanges
         .get(previousIndex)
         ?.continuityStates?.find((item) => item.dimension === state.dimension);
-      if (explicitPrevious !== undefined && explicitPrevious.transition !== 'maintain') {
+      if (
+        explicitPrevious !== undefined &&
+        'transition' in explicitPrevious &&
+        explicitPrevious.transition !== 'maintain'
+      ) {
         inheritanceIssues.push(
           `${target}: previous currentShots index ${order[previousIndex]} explicitly declares ${explicitPrevious.transition}. For a real cut change, replace this entryFromPreviousExit with the actual entryState and retain that transition; only for genuinely continuous states change the prior transition to maintain.`,
         );
@@ -784,7 +869,8 @@ function compileRevision(
         entryState: previous.exitState,
         exitState: state.exitState,
         note: state.note,
-        transition: state.transition,
+        transition: at(continuityByShot, change.shotIndex, '本镜连续状态').get(state.dimension)!
+          .transition,
       });
       if (previous.transition !== 'maintain') {
         at(continuityByShot, previousIndex, '前镜连续状态').set(state.dimension, {
@@ -1224,6 +1310,12 @@ export function createSceneShotOutputParameters(
   currentShotCount = 1,
 ): Readonly<Record<string, unknown>> {
   const schema = z.toJSONSchema(sceneShotModelOutputSchema);
+  const revisions = schema.properties!.shotChanges as {
+    items: { properties: { continuityStates: { items: unknown } } };
+  };
+  revisions.items.properties.continuityStates.items = z.toJSONSchema(
+    currentContinuityRevisionSchema,
+  );
   // Revision authors edit a shot's own start/end facts directly. Keep the
   // historical boundary compiler for saved outputs and full/split proposals,
   // but forbid two competing state inputs in newly loaded revision tools.
@@ -1259,7 +1351,9 @@ export function createSceneShotOutputParameters(
               if: { properties: { shotIndex: { const: firstIndex } }, required: ['shotIndex'] },
               then: {
                 properties: {
-                  continuityStates: { items: { required: ['entryState'] } },
+                  continuityStates: {
+                    items: { required: ['entryState'], not: { required: ['entryCut'] } },
+                  },
                 },
               },
             },
@@ -1628,7 +1722,7 @@ function assertContinuityChainReady(
   if (issues.length > 0) {
     throw new ProductionShotError(
       'VALIDATION_ERROR',
-      `Shot continuity chain is not ready (${String(issues.length)} issues): ${issues.slice(0, 8).join('; ')}. For stable continuity in revision, use entryFromPreviousExit: true instead of repeating entryState; the host reuses the prior final exit. Or copy that exit exactly and use maintain; for a real change, use must_change with different states; never leave one side missing.`,
+      `Shot continuity chain is not ready (${String(issues.length)} issues): ${issues.slice(0, 8).join('; ')}. For stable continuity in revision, use entryFromPreviousExit: true instead of repeating entryState; the host reuses the prior final exit. Or copy that exit exactly and declare incoming entryCut=maintain; for a real incoming cut change, declare entryCut=must_change with different states; never use the cut to describe an action within the Shot.`,
     );
   }
 }

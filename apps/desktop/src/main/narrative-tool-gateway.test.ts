@@ -1583,7 +1583,6 @@ describe('NarrativeToolGateway', () => {
       dimension: 'prop',
       entryState: '手表在腕上',
       exitState: '手表静置窗台',
-      transition: 'maintain',
       note: '本镜完成放表，下一镜延续窗台状态。',
     };
     const valid = {
@@ -1603,6 +1602,7 @@ describe('NarrativeToolGateway', () => {
       boundaries: [],
     };
     for (const invalidState of [
+      { ...state, transition: 'maintain' },
       { ...state, dimension: 'axis' },
       { ...state, entryState: '' },
       { ...state, beforeState: '混用切点字段' },
@@ -1670,7 +1670,6 @@ describe('NarrativeToolGateway', () => {
               dimension: 'prop',
               entryFromPreviousExit: true,
               exitState: '钳子放回布卷。',
-              transition: 'maintain',
               note: '镜内收回。',
             },
           ],
