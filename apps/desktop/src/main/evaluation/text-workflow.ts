@@ -81,6 +81,15 @@ const phases = [
     message:
       '撤销刚才钥匙圆环改蓝色这次修改，恢复到修改前的制作设计版本，读回确认仍是红色圆环、其他设计和两场状态与修改前一致。保留版本历史，不重写剧本，不自动重做导演镜头，不生成媒体。',
   },
+  ...[1, 2].map((sceneNumber) => ({
+    id: `quality-repair-${sceneNumber}`,
+    message: `请实际返修《雨停之前》第1集第${sceneNumber}场已保存的文字镜头，然后检查、采用并更新这场纯文字关键画面和文字时间轴。读取正式剧本、当前镜头及制作设计，以各镜真实承担的动作和发声对白为准，逐镜核对动作前/后、人物位置视线、钥匙和黄伞的持有人与状态，不得把后续动作结果提前写到入口，也不得让出口退回已完成的动作。${sceneNumber === 1 ? '重点排演第6镜和第8镜，缓慢处理工具及其对白仅安排3.5秒是否足够；核对其他镜头实际发声对白与动作时间。' : '已发现第2镜修完折伞并走门口后出口仍修伞，第4镜接钥匙前已入口进袋、出口退回手中，第6镜递伞前入口已被小林持有，第7/8镜把撑伞入雨和目送结果提前到动作前。请逐项据正文修复，并核对所有相邻切点，不是只复制字符串通过连续性检查。'} 保留所有正式剧本、故事、视觉制作设计、导演版本、镜头身份和顺序及摄影设计，其他场完整保留；只修复本场错误的动作/空间/视线/物件状态及有依据的时长。自然排演每镜实际发声原句及动作，明确串行与并行，不能用动作字数换秒数，不能按比例拉长来凑目标。项目目标约90秒，本场没有固定总时长，若合理表演后全片仍不足请如实报告差额。直接完成必要镜头返修及下游同步，不需确认，不生成图片视频。`,
+  })),
+  {
+    id: 'quality-readback',
+    message:
+      '读取两场返修后实际保存的导演、镜头、纯文字分镜和文字时间轴，重新编译两场文字生成规格并分页读取实际完整规格。另读取项目分镜制作总状态，报告两场各自计划帧数、时长、全片合计、与90秒目标的差额、缺失或过期场次。用实际原句和动作说明串行/并行及仍需真人朗读或视频预演验证的范围；不把计划秒数当成实测片长，也不把旧版本读回当成本次返修通过。这回合只读及编译文字规格，不能改正式作品或启动媒体任务。',
+  },
 ];
 
 /** No fixture writes: every business mutation must originate in a visible user turn. */
@@ -235,7 +244,10 @@ export async function evaluateTextWorkflow(options: {
       await checkpoint();
       // Durable text production includes bounded child repairs. Keep the visible
       // acceptance deadline above two host waits; the overall run budget still applies.
-      const deadline = Date.now() + (phase.id.startsWith('production-') ? 35 : 16) * 60_000;
+      const deadline =
+        Date.now() +
+        (phase.id.startsWith('production-') || phase.id.startsWith('quality-repair-') ? 35 : 16) *
+          60_000;
       while (
         !options.events.some(
           (event) =>
@@ -371,6 +383,18 @@ export async function evaluateTextWorkflow(options: {
         )
       )
         throw new Error(`${phase.id} has no current formal text production.`);
+      if (phase.id.startsWith('quality-repair-')) {
+        const sceneNumber = Number(phase.id.at(-1));
+        const prior = snapshots[sceneNumber === 1 ? 'prop-restore' : 'quality-repair-1'];
+        if (!prior) throw new Error('Quality repair has no saved baseline.');
+        assertQualityRepairScope(prior, saved, sceneNumber - 1);
+      }
+      if (
+        phase.id === 'quality-readback' &&
+        JSON.stringify(formalVersions(saved)) !==
+          JSON.stringify(formalVersions(snapshots['quality-repair-2']!))
+      )
+        throw new Error('Final quality readback modified formal work.');
       turn.completed = true;
       completed.push(phase.id);
       await checkpoint();
@@ -386,8 +410,41 @@ export async function evaluateTextWorkflow(options: {
   const readback = snapshots.readback;
   const changed = snapshots['prop-revision'];
   const restored = snapshots['prop-restore'];
+  const finalReadback = snapshots['quality-readback'];
   const checks = {
     noException: failure === undefined,
+    qualityRepairsSaved:
+      completed.includes('quality-repair-1') && completed.includes('quality-repair-2'),
+    finalCurrentTextProduction:
+      finalReadback?.scenes.length === 2 && finalReadback.scenes.every(productionReady),
+    finalSpecificationsActuallyRead: turns.some(
+      (turn) =>
+        turn.id === 'quality-readback' &&
+        turn.tools.some(
+          (event) =>
+            event.type === 'tool.started' &&
+            event.toolName === narrativeCallableToolName('generation.read_scene_specifications'),
+        ),
+    ),
+    projectTimingActuallyQueried: turns.some(
+      (turn) =>
+        turn.id === 'quality-readback' &&
+        turn.tools.some(
+          (event) =>
+            event.type === 'tool.started' &&
+            event.toolName === narrativeCallableToolName('storyboard.get_status'),
+        ),
+    ),
+    finalSpecificationsCurrent:
+      finalReadback?.scenes.length === 2 &&
+      finalReadback.scenes.every((scene) =>
+        scene.handoff.currentHandoff?.units.every(
+          (unit) =>
+            unit.textSpecification?.durationEvidence === 'planned' &&
+            unit.textSpecification.sceneDesign?.stateFreshness === 'current',
+        ),
+      ),
+
     specificationsActuallyRead: turns.some(
       (turn) =>
         turn.id === 'readback' &&
@@ -525,6 +582,9 @@ function formalVersions(snapshot: Snapshot) {
     visual: snapshot.context.characterVisual?.current.versionId,
     design: snapshot.design.document?.current.versionId,
     scenes: snapshot.scenes.map((scene) => [
+      scene.directing.currentProfile?.directingProfileVersionId,
+      scene.directing.scenes[0]?.dramaticAnalysis?.sceneDramaticAnalysisVersionId,
+      scene.directing.scenes[0]?.coveragePlan?.coveragePlanVersionId,
       scene.directing.scenes[0]?.stagingPlan?.stagingPlanVersionId,
       scene.shots.currentSequence?.shotSequenceVersionId,
       scene.board.currentTimingPlan?.timingPlanVersionId,
@@ -569,4 +629,47 @@ function currentSourceClosure(context: Snapshot['context']) {
     ...context.screenplays,
     ...(context.characterVisual ? [context.characterVisual] : []),
   ].every((document) => current(document.documentId));
+}
+
+/** Semantic quality is reviewed separately; these checks prevent a successful old checkpoint or a broad rewrite from passing as a narrow repair. */
+function assertQualityRepairScope(before: Snapshot, after: Snapshot, sceneIndex: number): void {
+  const previous = before.scenes[sceneIndex];
+  const current = after.scenes[sceneIndex];
+  if (!previous || !current || !productionReady(current))
+    throw new Error('Quality repair did not produce current formal text work.');
+  const oldSequence = previous.shots.currentSequence;
+  const newSequence = current.shots.currentSequence;
+  if (
+    !oldSequence ||
+    !newSequence ||
+    oldSequence.shotSequenceVersionId === newSequence.shotSequenceVersionId
+  )
+    throw new Error('Quality repair reused the old shot sequence.');
+  const plans = (scene: Snapshot['scenes'][number]) =>
+    scene.shots.currentSequence!.items.map((item) => {
+      const plan = scene.shots.planVersions.find(
+        (entry) => entry.shotPlanVersionId === item.shotPlanVersionId,
+      );
+      if (!plan) throw new Error('Current shot plan is missing.');
+      return {
+        shotId: plan.shotId,
+        occurrenceId: item.sequenceItemId,
+        camera: plan.camera,
+        dialogue: plan.sound.dialogueLineIds,
+      };
+    });
+  if (JSON.stringify(plans(previous)) !== JSON.stringify(plans(current)))
+    throw new Error(
+      'Quality repair changed shot identities, order, camera or dialogue allocation.',
+    );
+  const oldVersions = formalVersions(before);
+  const newVersions = formalVersions(after);
+  const permitted = {
+    ...oldVersions,
+    scenes: oldVersions.scenes.map((entry, index) =>
+      index === sceneIndex ? [...entry.slice(0, 4), ...newVersions.scenes[index]!.slice(4)] : entry,
+    ),
+  };
+  if (JSON.stringify(permitted) !== JSON.stringify(newVersions))
+    throw new Error('Quality repair changed unrelated formal versions.');
 }
