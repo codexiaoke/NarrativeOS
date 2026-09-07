@@ -69,7 +69,7 @@ function indexedResponse(
         const shot = material.find(
           (item: { shotIndex: number }) => item.shotIndex === evidence.shotIndex,
         );
-        const fields: string[] = shot?.evidenceFields ?? [];
+        const fields = Object.values(shot?.evidenceFields ?? {}) as string[];
         const index = fields.findIndex((path) => {
           let value: unknown = shot;
           for (const key of path.split('.')) value = (value as Record<string, unknown>)[key];
@@ -93,7 +93,7 @@ describe('Scene Shot semantic review', () => {
       execute: async (_system, user, parameters) => {
         const shot = JSON.parse(user).proposedSequence[0];
         expect(JSON.stringify(parameters)).not.toContain('quote');
-        const durationIndex = shot.evidenceFields.indexOf('targetDurationFrames');
+        const durationIndex = Object.values(shot.evidenceFields).indexOf('targetDurationFrames');
         return response({
           checks: report().checks.map((check) => ({
             ...check,
@@ -265,6 +265,63 @@ describe('Scene Shot semantic review', () => {
     }
     if (result.kind === 'completed')
       expect(result.value.checks.flatMap((check) => check.reviewedShotIndices ?? [])).toContain(7);
+  });
+
+  it('loads only matching baseline shots per batch, resolving original identities across reorder', async () => {
+    const plans = Array.from({ length: 8 }, (_, index) => ({
+      ...proposal.shots[0]!,
+      shotId: `shot-${index}`,
+      performanceActions: [`镜${index}` + '动作'.repeat(900)],
+    }));
+    const reordered = {
+      ...proposal,
+      shots: plans,
+      sequence: [...plans]
+        .reverse()
+        .map((plan) => ({ ...proposal.sequence[0]!, shotId: plan.shotId })),
+    };
+    const result = await reviewSceneShotQuality({
+      proposal: reordered,
+      references: {
+        ...references,
+        currentShots: plans.map((plan) => ({
+          plan,
+        })) as unknown as SceneShotReferenceContext['currentShots'],
+      },
+      sourcePrompt:
+        '<scene_context>' +
+        JSON.stringify({
+          scene: { text: '正式正文' },
+          currentShots: plans.map((plan, index) => ({
+            index,
+            purpose: `原镜${index}` + '原文'.repeat(2700),
+          })),
+        }) +
+        '</scene_context>保留原有摄影',
+      execute: async (_system, user) => {
+        const batch = JSON.parse(user);
+        expect(user.length).toBeLessThanOrEqual(55000);
+        expect(batch.sourceAndRequest.context.scene.text).toBe('正式正文');
+        expect(
+          batch.sourceAndRequest.context.currentShots
+            .map((shot: { index: number }) => shot.index)
+            .sort(),
+        ).toEqual(
+          batch.proposedSequence.map((shot: { shotIndex: number }) => 7 - shot.shotIndex).sort(),
+        );
+        const shot = batch.proposedSequence.find(
+          (shot: { shotIndex: number }) => shot.shotIndex === batch.reviewShotIndices[0],
+        );
+        return indexedResponse(user, {
+          checks: report().checks.map((check) => ({
+            ...check,
+            evidence: [{ shotIndex: shot.shotIndex, quote: shot.plan.performanceActions[0] }],
+          })),
+        });
+      },
+    });
+    expect(result.kind).toBe('completed');
+    if (result.kind === 'completed') expect(reviewCoversShotSequence(result.value, 8)).toBe(true);
   });
 
   it('refuses an indivisible oversized review without truncation or starting any model call', async () => {

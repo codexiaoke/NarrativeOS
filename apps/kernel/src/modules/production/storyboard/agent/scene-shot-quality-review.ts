@@ -14,7 +14,7 @@ import {
 } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { SceneShotReferenceContext } from './scene-shot-model-output';
 
-export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v4';
+export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v5';
 const dimensions = [
   'source_fidelity',
   'action_states',
@@ -136,11 +136,13 @@ export async function reviewSceneShotQuality(options: {
     return {
       ...shot,
       spokenDialogue,
-      evidenceFields: reviewEvidenceFields({
-        targetDurationFrames: shot.targetDurationFrames,
-        plan: shot.plan,
-        spokenDialogue,
-      }).map((field) => field.path),
+      evidenceFields: Object.fromEntries(
+        reviewEvidenceFields({
+          targetDurationFrames: shot.targetDurationFrames,
+          plan: shot.plan,
+          spokenDialogue,
+        }).map((field, index) => [index, field.path]),
+      ),
       dialogueTimingEvidence: {
         ...assessSpokenDialogueDuration(spokenDialogue.map((line) => line.text)),
         basis:
@@ -166,20 +168,22 @@ action_states：每镜入口→实际 performanceActions→出口是否一致，
 spatial_eyeline：人物具体位置、移动起终点、目标和视线是否一致；不能用“窗边或中央”等含混位置掩盖矛盾。不能漏掉实际查看/交流人物的视线。
 props_looks：关键道具持有者、放置位置、转移和装造是否前后一致；已拿出、放置的道具不能从状态中消失。无需在每一镜机械重复无关背景道具。
 timing：按帧率与 targetDurationFrames 检查对白、依次动作、表演停顿是否有可执行预算。spokenDialogue是本镜真正发声的完整正式原句，dialogueTimingEvidence由程序统计，不能省略后半句或猜字数来证明够时长。粗略语速区间不是实测或绝对下限，结合明确的pre/post-lap、叠话、表演语速与停顿判断；不可凭空假设快读。字数不能代表动作时长，声明的 min/max 不是可执行性的证据。不要把未实测本身当错误，不强加精确秒数；明显塞不下且没有合理剪辑说明才 blocking。
-每类 verdict 是 pass / blocking / uncertain；blocking 必须有待审镜头的证据索引、具体矛盾与最小修正要求。每个镜头的 evidenceFields 数组提供可引用字段路径；evidence 中只提交0起始 shotIndex 与该镜头 evidenceFields 的0起始 evidenceIndex。程序会根据字段路径回填原文或实际数值，你无需复制原文，也不要拼接JSON。只能选本段提供的镜头与字段。五类各一次，报告所有实质问题。uncertain 仅用于影响可执行性且无法从文字确定的实质风险，也会阻止自动采用；未实测本身无需标为 uncertain，不能声称影像质量通过。
+每类 verdict 是 pass / blocking / uncertain；blocking 必须有待审镜头的证据索引、具体矛盾与最小修正要求。每个镜头的 evidenceFields 表提供明确数字索引及字段路径；evidence 中只提交0起始 shotIndex 与该镜头表中显示的数字 evidenceIndex。程序会根据字段路径回填原文或实际数值，你无需复制原文，也不要拼接JSON。只能选本段提供的镜头与字段。五类各一次，报告所有实质问题。uncertain 仅用于影响可执行性且无法从文字确定的实质风险，也会阻止自动采用；未实测本身无需标为 uncertain，不能声称影像质量通过。
 referenceIndex 把候选正式 ID 绑定到原始上下文的整数索引，必须据此核对发声对白、人物和空间目标。当前旧镜头仅是修改基线，不能当正式剧情真相；待采用完整镜头是本次审读对象。只把明确错误或明确未完成的用户要求列为 blocking，风格偏好不能阻止采用。`;
   const prompts: { prompt: string; indices: number[]; visibleIndices: number[] }[] = [];
   for (let start = 0; start < material.length;) {
+    let smallestPromptSize = 0;
     let chosen: (typeof prompts)[number] | undefined;
     for (let end = start; end < material.length; end += 1) {
       const visible = material.slice(Math.max(0, start - 1), Math.min(material.length, end + 2));
       const indices = material.slice(start, end + 1).map((shot) => shot.shotIndex);
       const prompt = JSON.stringify({
-        sourceAndRequest,
+        sourceAndRequest: reviewBatchSource(sourceAndRequest, visible, options.references),
         referenceIndex,
         reviewShotIndices: indices,
         proposedSequence: visible,
       });
+      if (end === start) smallestPromptSize = prompt.length;
       if (prompt.length > 55_000) break;
       chosen = { prompt, indices, visibleIndices: visible.map((shot) => shot.shotIndex) };
     }
@@ -187,7 +191,7 @@ referenceIndex 把候选正式 ID 绑定到原始上下文的整数索引，必�
       return {
         kind: 'failed',
         errorCode: 'SHOT_REVIEW_CONTEXT_TOO_LARGE',
-        detail: `Shot ${start} with adjacent continuity and formal source exceeds the review context budget; no source or Shot text was truncated.`,
+        detail: `Shot ${start} with adjacent continuity and formal source needs ${smallestPromptSize} characters, exceeding the 55000 review context budget; no source or Shot text was truncated.`,
       };
     prompts.push(chosen);
     start += chosen.indices.length;
@@ -235,7 +239,7 @@ referenceIndex 把候选正式 ID 绑定到原始上下文的整数索引，必�
               return {
                 ok: false,
                 errorCode: 'SHOT_REVIEW_EVIDENCE_INVALID',
-                detail: `Shot ${selected.shotIndex} evidenceIndex ${selected.evidenceIndex} is unavailable. Select only an index from this shot's evidenceFields array.`,
+                detail: `Shot ${selected.shotIndex} evidenceIndex ${selected.evidenceIndex} is unavailable. Select only an index from this shot's evidenceFields table.`,
               };
             evidence.push({
               shotIndex: selected.shotIndex,
@@ -254,6 +258,37 @@ referenceIndex 把候选正式 ID 绑定到原始上下文的整数索引，必�
     );
   }
   return { kind: 'completed', value: { checks } };
+}
+
+function reviewBatchSource(
+  source: unknown,
+  visible: ReturnType<typeof createShotReviewMaterial>,
+  references: Pick<SceneShotReferenceContext, 'currentShots'>,
+): unknown {
+  if (source === null || typeof source !== 'object' || !('context' in source)) return source;
+  const context = source.context;
+  if (
+    context === null ||
+    typeof context !== 'object' ||
+    !('currentShots' in context) ||
+    !Array.isArray(context.currentShots)
+  )
+    return source;
+  const selected = visible.map(
+    (shot) =>
+      references.currentShots?.findIndex((current) => current.plan.shotId === shot.plan.shotId) ??
+      -1,
+  );
+  if (selected.some((index) => index < 0)) return source;
+  return {
+    ...source,
+    context: {
+      ...context,
+      currentShots: context.currentShots.filter((shot: { index: number }) =>
+        selected.includes(shot.index),
+      ),
+    },
+  };
 }
 
 function compactReviewSource(sourcePrompt: string): unknown {
@@ -302,6 +337,7 @@ function compactReviewPlan<T extends object>(plan: T): T {
 }
 
 function reviewEvidenceFields(value: unknown, path = ''): { path: string; value: string }[] {
+  if (/(?:Id|Ids)(?:\.\d+)?$/u.test(path)) return [];
   if (typeof value === 'string' && value.length > 0) return [{ path, value }];
   if (typeof value === 'number' || typeof value === 'boolean')
     return [{ path, value: String(value) }];
