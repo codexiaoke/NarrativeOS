@@ -40,6 +40,7 @@ import { ProductionShotError } from '../domain/shot-contracts';
 import { compileSceneShotContext } from './scene-shot-context-compiler';
 import {
   compileSceneShotModelOutput,
+  canReviseCurrentShotSources,
   createSceneShotOutputParameters,
   sceneShotModelOutputSchema,
   type SceneShotReferenceContext,
@@ -53,9 +54,9 @@ import {
 } from './scene-shot-quality-review';
 
 const AGENT_PRESET_VERSION = 'nos.agent.scene-shot-designer:v2';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v24';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v25';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-shot-designer:v1';
-const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-shot-candidate:v18';
+const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-shot-candidate:v19';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
 
 export class SceneShotAgentService {
@@ -317,6 +318,7 @@ export class SceneShotAgentService {
                       name: 'submit_scene_shot_candidate',
                       parameters: createSceneShotOutputParameters(
                         references.currentShots?.length ?? 0,
+                        canReviseCurrentShotSources(references),
                       ),
                     },
                     runId,

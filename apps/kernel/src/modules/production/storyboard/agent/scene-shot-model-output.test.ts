@@ -8,6 +8,7 @@ import { buildShotPlanVersion } from '../domain/shot-contracts';
 import {
   compileSceneShotModelOutput,
   createSceneShotOutputParameters,
+  canReviseCurrentShotSources,
   sceneShotModelOutputSchema,
   type SceneShotModelOutput,
   type SceneShotReferenceContext,
@@ -20,6 +21,7 @@ describe('scene Shot model output', () => {
     const before = structuredClone(references.currentShots!);
     references.upstream.stagingPlanVersionId = randomUUID();
     references.upstream.coveragePlanVersionId = randomUUID();
+    expect(canReviseCurrentShotSources(references)).toBe(true);
     const output = sceneShotModelOutputSchema.parse({
       proposalKind: 'revision',
       summary: '依当前导演方案核对保留镜头，仅调整首镜节奏。',
@@ -58,6 +60,7 @@ describe('scene Shot model output', () => {
     ).not.toThrow();
     expect(references.currentShots).toEqual(before);
     references.upstream.visualBibleReleaseId = randomUUID();
+    expect(canReviseCurrentShotSources(references)).toBe(false);
     expect(() => compileSceneShotModelOutput(output, references)).toThrow('cannot silently rebind');
   });
 

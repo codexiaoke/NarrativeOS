@@ -671,6 +671,32 @@ function compileSplit(
   return proposal;
 }
 
+export function canReviseCurrentShotSources(references: SceneShotReferenceContext): boolean {
+  return (
+    references.currentShots !== null &&
+    references.baseShotSequenceVersionId !== null &&
+    references.currentShots.every((shot) => shotRevisionSourceIsCurrent(shot.plan, references))
+  );
+}
+
+function shotRevisionSourceIsCurrent(
+  plan: ShotPlanVersion,
+  references: SceneShotReferenceContext,
+): boolean {
+  const currentDirecting = {
+    ...plan.upstream,
+    directingProfileVersionId: references.upstream.directingProfileVersionId,
+    sceneDramaticAnalysisVersionId: references.upstream.sceneDramaticAnalysisVersionId,
+    stagingPlanVersionId: references.upstream.stagingPlanVersionId,
+    coveragePlanVersionId: references.upstream.coveragePlanVersionId,
+  };
+  return (
+    plan.scriptSceneRef.scriptSceneId === references.sceneRef.scriptSceneId &&
+    plan.scriptSceneRef.version === references.sceneRef.version &&
+    sameProductionUpstream(currentDirecting, references.upstream, references.sceneRef.scriptSceneId)
+  );
+}
+
 function compileRevision(
   submitted: SceneShotModelOutput,
   references: SceneShotReferenceContext,
@@ -740,22 +766,7 @@ function compileRevision(
   );
   for (const [shotIndex, current] of currentShots.entries()) {
     const previous = current.plan.upstream;
-    const currentDirecting = {
-      ...previous,
-      directingProfileVersionId: references.upstream.directingProfileVersionId,
-      sceneDramaticAnalysisVersionId: references.upstream.sceneDramaticAnalysisVersionId,
-      stagingPlanVersionId: references.upstream.stagingPlanVersionId,
-      coveragePlanVersionId: references.upstream.coveragePlanVersionId,
-    };
-    if (
-      current.plan.scriptSceneRef.scriptSceneId !== references.sceneRef.scriptSceneId ||
-      current.plan.scriptSceneRef.version !== references.sceneRef.version ||
-      !sameProductionUpstream(
-        currentDirecting,
-        references.upstream,
-        references.sceneRef.scriptSceneId,
-      )
-    )
+    if (!shotRevisionSourceIsCurrent(current.plan, references))
       throw new ProductionShotError(
         'DEPENDENCY_ERROR',
         `Shot index ${shotIndex} has changed screenplay, visual or delivery sources. A compact director revision cannot silently rebind those sources; redesign against the current formal context.`,
@@ -1308,8 +1319,10 @@ function compileBoundaryStates(
 
 export function createSceneShotOutputParameters(
   currentShotCount = 1,
+  allowExistingRevision = true,
 ): Readonly<Record<string, unknown>> {
   const schema = z.toJSONSchema(sceneShotModelOutputSchema);
+  if (!allowExistingRevision) schema.properties!.proposalKind = { type: 'string', enum: ['full'] };
   const revisions = schema.properties!.shotChanges as {
     items: { properties: { continuityStates: { items: unknown } } };
   };

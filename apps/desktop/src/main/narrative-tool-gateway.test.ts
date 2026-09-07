@@ -1569,6 +1569,37 @@ describe('NarrativeToolGateway', () => {
     expect(binding.readAgentOutput?.()).toEqual(valid);
   });
 
+  it('rejects compact revisions in a tool loaded for changed canonical sources', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      description: '根据当前正式来源重新设计完整候选。',
+      label: '镜头',
+      name: 'submit_scene_shot_candidate',
+      parameters: createSceneShotOutputParameters(
+        8,
+        false,
+      ) as AgentRuntimeExecuteRequest['payload']['outputTool']['parameters'],
+    });
+    const client = await connect(binding);
+    const rejected = await client.callTool({
+      name: 'submit_scene_shot_candidate',
+      arguments: {
+        proposalKind: 'revision',
+        summary: '只修改时长。',
+        openQuestions: [],
+        shots: [],
+        shotChanges: [{ shotIndex: 0, targetDurationFrames: 120 }],
+        boundaries: [],
+        sceneStartStates: [],
+        sceneEndStates: [],
+      },
+    });
+    expect(rejected.isError).toBe(true);
+    expect(JSON.stringify(rejected)).toContain('proposalKind');
+    expect(JSON.stringify(rejected)).toContain('full');
+    expect(binding.readAgentOutput?.()).toBeUndefined();
+  });
+
   it('accepts direct shot start/end state repairs and rejects competing revision boundary inputs', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({
