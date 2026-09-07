@@ -66,6 +66,28 @@ describe('Scene Shot requested duration', () => {
     ).toBeNull();
   });
 
+  it.each([
+    '首镜头的景别、动作、对白和时长（3.5秒）全部保持。其余9个镜头的时长全部保留不变。',
+    '首镜时长3.5秒保持。',
+    'SH001 时长3.5秒不变，其他镜头时长保留。',
+    '把本场第一个镜头时长精确调整为3.5秒。',
+    '首镜总时长必须精确3.5秒。',
+    '镜头时长目标3.5秒。',
+  ])('does not turn a local shot duration into a scene total: %s', (instruction) => {
+    expect(
+      extractRequestedTotalDurationFrames(instruction, { denominator: 1, numerator: 24 }),
+    ).toBeNull();
+  });
+
+  it('keeps a later explicit scene total separate from an individual shot duration', () => {
+    expect(
+      extractRequestedTotalDurationFrames('首镜保持3.5秒，本场合计52.5秒。', {
+        denominator: 1,
+        numerator: 24,
+      }),
+    ).toBe(1260);
+  });
+
   it('does not allocate the whole episode duration to its only currently written scene', () => {
     expect(
       resolveSceneTargetDurationFrames({

@@ -455,12 +455,23 @@ export function extractRequestedTotalDurationFrames(
       const strongTarget = /目标|硬性|必须|精确|等于|做到|收敛到|调整为|合计\s*[=:：]/u.test(
         prefix,
       );
-      const totalCue = /总时长|总计|合计|本场|全场|时长/u.test(prefix);
+      const totalCue = /总时长|总计|合计|本场|全场|整场/u.test(prefix);
+      // A per-shot duration (including an exact one) is not a scene-total request.
+      // Require a scene/aggregate scope and reject a later, more specific shot scope.
+      const totalScopeIndex =
+        [...prefix.matchAll(/总计|合计|本场|全场|整场/gu)].at(-1)?.index ?? -1;
+      const shotScopeIndex =
+        [
+          ...prefix.matchAll(
+            /首(?:个)?镜(?:头)?|第[一二三四五六七八九十百\d]+(?:个)?镜(?:头)?|SH\d+|单镜|每(?:个)?镜(?:头)?|镜头时长/giu,
+          ),
+        ].at(-1)?.index ?? -1;
+      const localShotDuration = shotScopeIndex > totalScopeIndex;
       const deltaOrBaseline = /当前|原有|已有|只有|现为|差|增加|减少|补足|不足/u.test(prefix);
       return {
         ordinal,
         score:
-          nonExact || projectTarget
+          nonExact || projectTarget || !totalCue || localShotDuration
             ? -100
             : (strongTarget ? 6 : 0) + (totalCue ? 2 : 0) - (deltaOrBaseline ? 10 : 0),
         value: match[1],
