@@ -2,6 +2,7 @@
   "name": "character-visual-development",
   "tools": [
     "character_visual.get_context",
+    "character_visual.review_sources",
     "character_visual.restore_version",
     "character_visual.save_design",
     "character_visual.revise_prompt"
