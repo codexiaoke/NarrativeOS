@@ -3325,6 +3325,59 @@ describe('NarrativeToolGateway', () => {
     },
   );
 
+  it.each([
+    ['directing.start_scene_design', PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_OPERATION],
+    ['storyboard.start_scene_shots', PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION],
+    ['storyboard.start_scene_board', PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_OPERATION],
+    ['storyboard.autonomously_remake_scene', PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION],
+  ])('preserves the host user request through %s', async (name, operation) => {
+    const request = directingRequest();
+    const gateway = await startGateway(request);
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'production-original');
+    const original = '只改窗边到门口的走位描述，保留锚点。镜头时长不要固定为7秒。';
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'production-original',
+      projectId: PROJECT_ID,
+      userMessage: original,
+      authorizationSource: original,
+      intent: {
+        objective: '完成文字返修',
+        mode: 'edit',
+        deliverable: 'production',
+        writeDomains: ['production'],
+        authorizationQuote: original,
+        continuesPrevious: false,
+        constraints: [],
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const client = await connect(binding);
+    const suggestion = '从课桌开始，镜头固定7秒。';
+    const result = await client.callTool({
+      name: name!,
+      arguments: {
+        episodeNumber: 1,
+        sceneNumber: 1,
+        instruction: suggestion,
+        ...(name === 'storyboard.autonomously_remake_scene' ? { restartFrom: 'directing' } : {}),
+      },
+    });
+    expect(result.isError).not.toBe(true);
+    const start = request.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.operation === operation);
+    expect(start?.payload).toMatchObject({ instruction: expect.stringContaining(original) });
+    const forwarded = (start!.payload as { instruction: string }).instruction;
+    expect(JSON.parse(forwarded.slice(forwarded.indexOf('\n') + 1))).toEqual({
+      creatorRequest: original,
+      agentSuggestion: suggestion,
+    });
+  });
+
   it('starts key-frame board design from an ordinary creator request', async () => {
     const request = directingRequest();
     const gateway = await startGateway(request);

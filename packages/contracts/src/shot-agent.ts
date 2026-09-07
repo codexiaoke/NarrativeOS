@@ -272,7 +272,7 @@ export const productionStartSceneShotAgentRunRequestSchema = requestSchema(
   PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION,
   {
     idempotencyKey: idempotencyKeySchema,
-    instruction: boundedText(4_000),
+    instruction: boundedText(8_000),
     projectId: projectIdSchema,
     provider: storyAgentProviderSchema,
     scriptSceneId: stableIdSchema,

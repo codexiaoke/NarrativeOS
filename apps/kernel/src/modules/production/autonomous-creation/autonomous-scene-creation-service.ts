@@ -765,7 +765,8 @@ function stageInstruction(
   retryFeedback: string | null,
 ): string {
   const requirements = {
-    directing: '形成完整场面分析、走位和覆盖方案，不改变正式剧本事实。',
+    directing:
+      '只处理导演方案，不执行请求中的镜头时长、摄影或分镜板修改。已有有效导演方案且仅修改一条调度描述时使用 staging_revision，保留现有锚点与覆盖；新建或确需改变结构时才设计完整场面分析、走位和覆盖方案。不改变正式剧本事实。',
     shots:
       '形成可追溯的完整镜头序列；复用现有镜头，按要求提交必要的具名字段修改、重排或拆分，保留无关镜头。按具体动作与对白规划帧数，不按整片目标拉长本场；只有用户明确要求的精确本场总帧数才是硬约束。首次设计逐切点锁定连续状态，并区分正文覆盖和实际发声。只改摄影时使用 camera_patch，仅提交目标镜头的摄影改动和摄影起止状态，其他连续状态由程序保留，不要重写整场切点。',
     storyboard_panels:
@@ -775,10 +776,7 @@ function stageInstruction(
     retryFeedback === null
       ? ''
       : ` 上一份候选未被采用，本次须修正此确定性校验错误：${clip(retryFeedback, 1_000)}。保留无关内容，并重新核对最终完整结果。`;
-  return clip(
-    `这是用户已授权的一条龙制作。现在只完成“${stageLabel(stageId)}”的唯一完整候选；满足硬门后由系统自动采纳，不要提问，不要只给建议。${requirements}${correction} 原始要求：${original}`,
-    4_000,
-  );
+  return `这是用户已授权的一条龙制作。现在只完成“${stageLabel(stageId)}”的唯一完整候选；满足硬门后由系统自动采纳，不要提问，不要只给建议。${requirements}${correction} 原始要求：${original}`;
 }
 
 function stageLabel(stageId: AutonomousSceneCreationStageId): string {

@@ -3,7 +3,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import type { DeliveryClassificationSelection } from '@narrativeos/contracts';
+import {
+  productionStartSceneDirectingAgentRunRequestSchema,
+  type DeliveryClassificationSelection,
+} from '@narrativeos/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createWorkspaceProjectService } from '../../workspace-project';
@@ -80,9 +83,10 @@ describe('AutonomousSceneCreationService', () => {
       panels: new FakeStageAgent(fixture.projectId),
     });
     const sceneId = randomUUID();
+    const instruction = '保留剧情。'.repeat(780) + '最后一条：只改走位描述，保留全部身份。';
     const started = await service.start({
       idempotencyKey: randomUUID(),
-      instruction: '保留剧情，完成本场文字制作。',
+      instruction,
       projectId: fixture.projectId,
       provider,
       scriptSceneId: sceneId,
@@ -91,6 +95,13 @@ describe('AutonomousSceneCreationService', () => {
     const detail = '切点 2 和 6 缺少 action 与 prop，须一次补全。';
     for (let attempt = 1; attempt <= 3; attempt++) {
       await waitFor(() => directing.startCount === attempt);
+      expect(directing.latestInstruction).toContain(instruction);
+      expect(directing.latestInstruction).toContain('staging_revision');
+      expect(
+        productionStartSceneDirectingAgentRunRequestSchema.shape.payload.shape.instruction.safeParse(
+          directing.latestInstruction,
+        ).success,
+      ).toBe(true);
       if (attempt > 1) expect(directing.latestInstruction).toContain(detail);
       directing.makeFailed(detail);
     }

@@ -202,7 +202,7 @@ export const productionStartStoryboardPanelAgentRunRequestSchema = requestSchema
   PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_OPERATION,
   {
     idempotencyKey: idempotencyKeySchema,
-    instruction: boundedText(4_000),
+    instruction: boundedText(8_000),
     projectId: projectIdSchema,
     provider: storyAgentProviderSchema,
     scriptSceneId: stableIdSchema,

@@ -1,6 +1,7 @@
 import { createSourceReviewSummary } from './project-main-agent-source-review';
 import { formatToolValidationIssues } from './tool-validation-errors';
 import { selectAgentOutputErrors } from './agent-output-validation';
+import { productionCreatorInstruction } from './production-creator-instruction';
 import {
   ProjectProductionDesignToolService,
   productionLocationArgumentsSchema,
@@ -1900,7 +1901,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         runTool(async () =>
           directing.startScene(
             { episodeNumber, sceneNumber },
-            instruction,
+            productionCreatorInstruction(capability.task, instruction),
             await this.#resolveStoryAgentProvider(capability),
           ),
         ),
@@ -1946,7 +1947,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         runTool(async () =>
           directing.startSceneShots(
             { episodeNumber, sceneNumber },
-            instruction,
+            productionCreatorInstruction(capability.task, instruction),
             await this.#resolveStoryAgentProvider(capability),
           ),
         ),
@@ -1962,7 +1963,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         runTool(async () =>
           directing.autonomouslyRemakeScene(
             { episodeNumber, sceneNumber },
-            instruction,
+            productionCreatorInstruction(capability.task, instruction),
             await this.#resolveStoryAgentProvider(capability),
             restartFrom === 'continue' ? null : restartFrom,
             AbortSignal.any([capability.abort.signal, requestSignal]),
@@ -2031,7 +2032,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         runTool(async () =>
           directing.startSceneBoard(
             { episodeNumber, sceneNumber },
-            instruction,
+            productionCreatorInstruction(capability.task, instruction),
             await this.#resolveStoryAgentProvider(capability),
           ),
         ),
