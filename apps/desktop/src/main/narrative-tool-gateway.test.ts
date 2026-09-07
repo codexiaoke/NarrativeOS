@@ -1649,8 +1649,9 @@ describe('NarrativeToolGateway', () => {
       description: '提交镜头修复',
       label: '镜头',
       name: 'submit_scene_shot_candidate',
-      parameters:
-        createSceneShotOutputParameters() as AgentRuntimeExecuteRequest['payload']['outputTool']['parameters'],
+      parameters: createSceneShotOutputParameters(
+        8,
+      ) as AgentRuntimeExecuteRequest['payload']['outputTool']['parameters'],
     });
     const client = await connect(binding);
     const candidate = {
@@ -1676,6 +1677,18 @@ describe('NarrativeToolGateway', () => {
         },
       ],
     };
+    for (const invalid of [
+      { ...candidate, shotChanges: [{ ...candidate.shotChanges[0]!, shotIndex: 0 }] },
+      { ...candidate, shotOrder: [7, 6, 5, 4, 3, 2, 1, 0] },
+    ]) {
+      const rejected = await client.callTool({
+        name: 'submit_scene_shot_candidate',
+        arguments: invalid,
+      });
+      expect(rejected.isError).toBe(true);
+      expect(JSON.stringify(rejected)).toContain('entryState');
+      expect(binding.readAgentOutput?.()).toBeUndefined();
+    }
     const accepted = await client.callTool({
       name: 'submit_scene_shot_candidate',
       arguments: candidate,

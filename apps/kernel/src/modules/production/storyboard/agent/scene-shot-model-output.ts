@@ -78,7 +78,7 @@ const continuityRevisionSchema = z.union([
       entryFromPreviousExit: z
         .literal(true)
         .describe(
-          '本镜入口沿用最终顺序中前一镜的同维度出口，由宿主精确复用并标记该切点 maintain。不要同时填写 entryState；首镜不能使用。',
+          '仅在这一切点的状态确实连续时使用：本镜入口沿用最终顺序中前一镜同维度出口，宿主标记前一切点 maintain。首镜不能使用。机位等确实变化时填写 entryState 并保留前镜 must_change，不能为了消除校验错误把跳变改成连续。不要同时填写 entryState。',
         ),
     })
     .strict(),
@@ -742,6 +742,7 @@ function compileRevision(
   }
   // Resolve explicit aliases after every proposed exit is known, using final
   // sequence order. No prose similarity or creative state is inferred.
+  const inheritanceIssues: string[] = [];
   for (const change of output.shotChanges) {
     for (const state of change.continuityStates ?? []) {
       if (!('entryFromPreviousExit' in state)) continue;
@@ -754,26 +755,30 @@ function compileRevision(
           'VALIDATION_ERROR',
           'Inherited shot entries cannot be mixed with boundary or scene endpoint changes.',
         );
-      if (change.shotIndex === 0)
-        throw new ProductionShotError(
-          'VALIDATION_ERROR',
-          'The first Shot has no previous exit; submit an explicit entryState.',
+      const target = `currentShots index ${order[change.shotIndex]} ${state.dimension}`;
+      if (change.shotIndex === 0) {
+        inheritanceIssues.push(
+          `${target}: The first Shot has no previous exit; replace entryFromPreviousExit with an explicit entryState.`,
         );
+        continue;
+      }
       const previousIndex = change.shotIndex - 1;
       const previous = at(continuityByShot, previousIndex, '前镜连续状态').get(state.dimension);
-      if (previous?.exitState == null)
-        throw new ProductionShotError(
-          'VALIDATION_ERROR',
-          `Shot index ${change.shotIndex} cannot inherit missing ${state.dimension} exit from previous Shot index ${previousIndex}.`,
+      if (previous?.exitState == null) {
+        inheritanceIssues.push(
+          `${target}: cannot inherit missing ${state.dimension} exit from currentShots index ${order[previousIndex]}; explicitly supply the missing factual state.`,
         );
+        continue;
+      }
       const explicitPrevious = contentChanges
         .get(previousIndex)
         ?.continuityStates?.find((item) => item.dimension === state.dimension);
-      if (explicitPrevious !== undefined && explicitPrevious.transition !== 'maintain')
-        throw new ProductionShotError(
-          'VALIDATION_ERROR',
-          `Shot index ${change.shotIndex} inherits ${state.dimension} from previous exit, but Shot index ${previousIndex} explicitly declares ${explicitPrevious.transition}. Use maintain for that cut.`,
+      if (explicitPrevious !== undefined && explicitPrevious.transition !== 'maintain') {
+        inheritanceIssues.push(
+          `${target}: previous currentShots index ${order[previousIndex]} explicitly declares ${explicitPrevious.transition}. For a real cut change, replace this entryFromPreviousExit with the actual entryState and retain that transition; only for genuinely continuous states change the prior transition to maintain.`,
         );
+        continue;
+      }
       at(continuityByShot, change.shotIndex, '本镜连续状态').set(state.dimension, {
         dimension: state.dimension,
         entryState: previous.exitState,
@@ -790,6 +795,11 @@ function compileRevision(
       }
     }
   }
+  if (inheritanceIssues.length > 0)
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      `Invalid inherited entries (${inheritanceIssues.length} issues; showing ${Math.min(8, inheritanceIssues.length)}): ${inheritanceIssues.slice(0, 8).join('; ')}. Indices above refer to the original currentShots/shotChanges indices, even after reordering. Correct these together; do not rewrite unrelated camera or story states.`,
+    );
   for (const boundary of output.boundaries) {
     const rightIndex = boundary.afterShotIndex + 1;
     at(currentShots, boundary.afterShotIndex, '切点前镜头');
@@ -1210,7 +1220,9 @@ function compileBoundaryStates(
   return { afterState: change.afterState, beforeState: change.beforeState };
 }
 
-export function createSceneShotOutputParameters(): Readonly<Record<string, unknown>> {
+export function createSceneShotOutputParameters(
+  currentShotCount = 1,
+): Readonly<Record<string, unknown>> {
   const schema = z.toJSONSchema(sceneShotModelOutputSchema);
   // Revision authors edit a shot's own start/end facts directly. Keep the
   // historical boundary compiler for saved outputs and full/split proposals,
@@ -1226,6 +1238,35 @@ export function createSceneShotOutputParameters(): Readonly<Record<string, unkno
         },
       },
     },
+    // The final first shot cannot inherit an entry. Make this visible to the
+    // output tool, including reordered baselines, before ending the Agent turn.
+    ...Array.from({ length: currentShotCount }, (_, firstIndex) => ({
+      if: {
+        properties: { proposalKind: { const: 'revision' } },
+        required: ['proposalKind'],
+        anyOf: [
+          ...(firstIndex === 0 ? [{ not: { required: ['shotOrder'] } }] : []),
+          {
+            properties: { shotOrder: { prefixItems: [{ const: firstIndex }] } },
+            required: ['shotOrder'],
+          },
+        ],
+      },
+      then: {
+        properties: {
+          shotChanges: {
+            items: {
+              if: { properties: { shotIndex: { const: firstIndex } }, required: ['shotIndex'] },
+              then: {
+                properties: {
+                  continuityStates: { items: { required: ['entryState'] } },
+                },
+              },
+            },
+          },
+        },
+      },
+    })),
   ];
   return constrain(schema) as Readonly<Record<string, unknown>>;
 }

@@ -1074,6 +1074,26 @@ describe('scene Shot model output', () => {
     ).toThrow('missing sound exit');
     expect(() =>
       compile([
+        { shotIndex: 0, continuityStates: [inherited] },
+        { shotIndex: 1, continuityStates: [{ ...inherited, dimension: 'sound' }] },
+      ]),
+    ).toThrow(
+      /2 issues.*currentShots index 0 spatial: The first Shot.*currentShots index 1 sound: cannot inherit missing sound exit/,
+    );
+    expect(() =>
+      compile(
+        [
+          { shotIndex: 1, continuityStates: [inherited] },
+          { shotIndex: 0, continuityStates: [{ ...inherited, dimension: 'sound' }] },
+        ],
+        { shotOrder: [1, 0] },
+      ),
+    ).toThrow(
+      /currentShots index 1 spatial: The first Shot.*currentShots index 0 sound: cannot inherit missing sound exit/,
+    );
+    expect(references.currentShots).toEqual(before);
+    expect(() =>
+      compile([
         { shotIndex: 1, continuityStates: [{ ...inherited, entryState: second.entryState }] },
       ]),
     ).toThrow();
