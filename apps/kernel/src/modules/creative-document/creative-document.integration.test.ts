@@ -1481,6 +1481,49 @@ describe('formal episode screenplay documents', () => {
         status: 'blocked',
       });
 
+      await expect(productionSource.read(fixture.projectId)).rejects.toThrow('来源已经变化');
+      // Review in dependency order; rebinding only the screenplay must not hide old sources.
+      const currentCast = await fixture.service.getCurrentByKey(
+        fixture.projectId,
+        'character_design',
+        'main',
+      );
+      const currentRelationships = await fixture.service.getCurrentByKey(
+        fixture.projectId,
+        'character_relationships',
+        'main',
+      );
+      await characters.write({
+        changeSummary: '复核剧名变更，保留人物与关系。',
+        content: characterContent(),
+        expectedCharacterVersionId: currentCast!.current.versionId,
+        expectedRelationshipVersionId: currentRelationships!.current.versionId,
+        idempotencyKey: randomUUID(),
+        modelId: 'mimo-v2.5-pro',
+        projectId: fixture.projectId,
+        providerId: 'xiaomi',
+        skillName: 'character-refinement',
+        skillVersion: '1',
+      });
+      const currentLine = await fixture.service.getCurrentByKey(
+        fixture.projectId,
+        'episode_storyline',
+        episodeDocumentKey(1),
+      );
+      await storylines.write({
+        changeSummary: '复核新来源，保留事件。',
+        content: storylineContent(),
+        episodeNumbers: [1],
+        expectedEpisodes: [{ episodeNumber: 1, versionId: currentLine!.current.versionId }],
+        idempotencyKey: randomUUID(),
+        modelId: 'mimo-v2.5-pro',
+        projectId: fixture.projectId,
+        providerId: 'xiaomi',
+        skillName: 'episode-storyline',
+        skillVersion: '1',
+        mode: 'replace_all',
+      });
+
       const second = await screenplays.commit({
         content: draft,
         expectedCurrentVersionId: first.commit.document.current.versionId,

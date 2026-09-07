@@ -70,19 +70,32 @@ export class CreativeProductionSourceService implements CreativeProductionReader
       ...visualDocuments,
       ...productionDocuments,
     ];
-    const heads = new Map(
-      allDocuments.map((document) => [document.documentId, document.current.versionId]),
-    );
-    for (const document of [...screenplays, ...visualDocuments]) {
-      const stale = document.current.dependencies.filter(
-        (dependency) => heads.get(dependency.targetDocumentId) !== dependency.targetVersionId,
-      );
-      if (stale.length > 0)
-        throw new CreativeDocumentError(
-          'DEPENDENCY_ERROR',
-          `${document.documentType === 'episode_screenplay' ? '正式剧本' : '人物视觉设定'}的来源已经变化，请先核对并保存相应修订再设计分镜。`,
-        );
-    }
+    const heads = new Map(allDocuments.map((document) => [document.documentId, document]));
+    const checked = new Set<string>();
+    const labels: Record<string, string> = {
+      story_design: '正式故事',
+      character_design: '人物资料',
+      character_relationships: '人物关系',
+      episode_storyline: '正式故事线',
+      episode_screenplay: '正式剧本',
+      character_visual: '人物视觉设定',
+    };
+    const checkSources = (document: (typeof allDocuments)[number]): void => {
+      if (checked.has(document.documentId)) return;
+      checked.add(document.documentId);
+      for (const dependency of document.current.dependencies) {
+        const target = heads.get(dependency.targetDocumentId);
+        if (!target || target.current.versionId !== dependency.targetVersionId)
+          throw new CreativeDocumentError(
+            'DEPENDENCY_ERROR',
+            `${labels[document.documentType] ?? document.documentType}（${document.documentKey}）的来源已经变化，请先核对并保存相应修订再设计分镜。`,
+          );
+        // A screenplay rebound to a current storyline must not conceal that storyline's
+        // stale story/cast inputs. Follow only dependencies actually used by production.
+        checkSources(target);
+      }
+    };
+    for (const document of [...screenplays, ...visualDocuments]) checkSources(document);
     const characters = characterDocumentContentSchema.parse(design.current.content).characters;
     const visualDocument = visualDocuments.find((document) => document.documentKey === 'main');
     const visualContent =
