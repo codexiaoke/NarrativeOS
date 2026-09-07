@@ -22,7 +22,7 @@ const proposal = {
     {
       shotId: 'shot-a',
       performanceActions: ['海生回到桌边坐下'],
-      continuityIntents: [{ exitState: '海生仍在门口' }],
+      continuityIntents: [{ dimension: 'spatial', exitState: '海生仍在门口' }],
     },
   ],
   sequence: [{ shotId: 'shot-a', targetDurationFrames: 240 }],
@@ -256,6 +256,71 @@ describe('Scene Shot semantic review', () => {
     });
   });
 
+  it('addresses continuity evidence by dimension across differently ordered shot arrays', async () => {
+    const spatial = {
+      dimension: 'spatial',
+      entryState: '门口',
+      exitState: '桌边',
+      note: '空间',
+      transition: 'maintain',
+    } as const;
+    const look = {
+      dimension: 'look',
+      entryState: '连衣裙',
+      exitState: '连衣裙/衬衫',
+      note: '装造',
+      transition: 'maintain',
+    } as const;
+    const plans = [
+      { ...proposal.shots[0]!, continuityIntents: [spatial, look] },
+      { ...proposal.shots[0]!, shotId: 'shot-b', continuityIntents: [look, spatial] },
+    ];
+    const original = {
+      ...proposal,
+      shots: plans,
+      sequence: plans.map((plan) => ({ ...proposal.sequence[0]!, shotId: plan.shotId })),
+    };
+    const before = structuredClone(original);
+    const path = 'plan.continuityIntents.look.exitState';
+    const result = await reviewSceneShotQuality({
+      proposal: original,
+      references,
+      sourcePrompt: '统一连衣裙，不改摄影。',
+      execute: async (_system, user, parameters) => {
+        const batch = JSON.parse(user);
+        for (const shot of batch.proposedSequence) {
+          expect(shot.plan.continuityIntents).toEqual({ spatial, look });
+        }
+        expect(JSON.stringify(parameters)).toContain(path);
+        expect(JSON.stringify(parameters)).not.toContain('continuityIntents.0.');
+        return response({
+          checks: report().checks.map((check) => ({
+            ...check,
+            verdict: check.dimension === 'props_looks' ? 'blocking' : 'pass',
+            correction: check.dimension === 'props_looks' ? '出口装造去掉二选一。' : '',
+            evidence: [0, 1].map((shotIndex) => ({ shotIndex, fieldPath: path })),
+          })),
+        });
+      },
+    });
+    expect(result).toMatchObject({
+      kind: 'completed',
+      value: {
+        checks: expect.arrayContaining([
+          expect.objectContaining({
+            dimension: 'props_looks',
+            verdict: 'blocking',
+            evidence: [
+              { shotIndex: 0, fieldPath: path, quote: look.exitState },
+              { shotIndex: 1, fieldPath: path, quote: look.exitState },
+            ],
+          }),
+        ]),
+      },
+    });
+    expect(original).toEqual(before);
+  });
+
   it('omits repeated provenance while keeping complete candidate facts and the formal source', async () => {
     const large = structuredClone(proposal);
     Object.assign(large.shots[0]!, {
@@ -274,9 +339,9 @@ describe('Scene Shot semantic review', () => {
         expect(material.proposedSequence[0].plan.performanceActions).toEqual(
           proposal.shots[0]!.performanceActions,
         );
-        expect(material.proposedSequence[0].plan.continuityIntents).toEqual(
-          proposal.shots[0]!.continuityIntents,
-        );
+        expect(material.proposedSequence[0].plan.continuityIntents).toEqual({
+          spatial: proposal.shots[0]!.continuityIntents[0],
+        });
         expect(material.sourceAndRequest).toBe('正式动作、对白及修改约束。');
         return fieldResponse(user, report());
       },

@@ -14,7 +14,7 @@ import {
 } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { SceneShotReferenceContext } from './scene-shot-model-output';
 
-export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v9';
+export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v10';
 const MAX_REVIEW_TARGETS_PER_BATCH = 2;
 const dimensions = [
   'source_fidelity',
@@ -246,8 +246,10 @@ referenceIndex 把候选正式 ID 绑定到原始上下文的整数索引，必�
 字段职责与审读边界：
 1. anchors.scriptDialogueLineIds 是来源/覆盖锚点，sound.dialogueLineIds 与 spokenDialogue 才是本镜实际发声。两者不必相等，无声反应可以覆盖别人说的话；performanceActions 不必重复已经绑定的完整对白或额外写“说出”才算发声。仍须检查实际发声是否遗漏、重复或倒序，以及来源锚点是否确实相关。
 2. camera 描述摄影机，人物移动由正式场面调度和 performanceActions 描述。特写、浅景深或固定机位不自动禁止人物移动；动作可以局部入画或在画外完成。背对摄影机不自动等于背对另一人物。只有具体画面要求、人物方位或空间调度明确冲突才阻塞；修正须遵守用户保留摄影的范围，不可因偏好全景而删掉正式走位。
-3. continuityIntents.entryState/exitState 是实际镜头入口/出口；note 是注释，不会修改这两个状态。不得把 note 中的期望结果当作已经修好，也不能用镜内动作前的状态充当镜尾。发现矛盾时引用实际冲突字段，不要引用无关 role 或其他维度来代替证据。
-4. 计划时长落在粗略语速区间内、尚未实拍、或“可能紧凑”本身都不是 uncertain 的充分依据。须指出具体依次动作/停顿与预算冲突；确有无法判断的实质风险仍须阻止自动采用，不能把建议与阻塞混用。`;
+3. 待审 plan.continuityIntents 按 dimension 命名（例如 look、prop、spatial），每个值与正式候选的同名维度完全相同，只改变寻址方式。证据路径使用实际维度名，如 plan.continuityIntents.look.exitState，禁止猜数组序号；entryState/exitState 是实际镜头入口/出口；note 是注释，不会修改这两个状态。不得把 note 中的期望结果当作已经修好，也不能用镜内动作前的状态充当镜尾。发现矛盾时引用实际冲突字段，不要引用无关 role 或其他维度来代替证据。
+4. 计划时长落在粗略语速区间内、尚未实拍、或“可能紧凑”本身都不是 uncertain 的充分依据。须指出具体依次动作/停顿与预算冲突；确有无法判断的实质风险仍须阻止自动采用，不能把建议与阻塞混用。
+5. eyelines 的目标为二选一：targetStoryEntityId 有值且 targetSpatialAnchorId=null 表示看人物或道具，是合法绑定，反之表示看空间锚点。[] 本身不是缺陷，也不要求画外或背景人物每镜都声明视线；只有具体表演或空间事实与实际绑定冲突/缺失时才提出最小修正，primary/secondary 不是人物关系或平等程度的证据。
+6. 正式场面调度是剧本的执行依据。为完成放表、取书等正式动作所必需且已获导演支持的移动，不因原文未逐步描述就算擅加剧情；不得为满足纯粹偏好新增对视、对白或移动。核对缺失对白时检查本镜与邻镜的实际 spokenDialogue 分配，不能要求每镜重复覆盖同一段台词。`;
   const prompts: { prompt: string; indices: number[]; visibleIndices: number[] }[] = [];
   for (let start = 0; start < material.length;) {
     let smallestPromptSize = 0;
@@ -416,7 +418,9 @@ function compactReviewSource(sourcePrompt: string): unknown {
   }
 }
 
-function compactReviewPlan<T extends object>(plan: T): T {
+function compactReviewPlan<
+  T extends Pick<SceneShotAgentProposal['shots'][number], 'continuityIntents'>,
+>(plan: T) {
   const compact = { ...plan } as Record<string, unknown>;
   // Versions and hashes are checked by deterministic adoption code. Repeated provenance
   // graphs and old validation reports are not additional scene facts.
@@ -434,7 +438,15 @@ function compactReviewPlan<T extends object>(plan: T): T {
     'parentVersionId',
   ])
     delete compact[key];
-  return compact as T;
+  const states = plan.continuityIntents ?? [];
+  if (new Set(states.map((state) => state.dimension)).size !== states.length)
+    throw new Error('Semantic review cannot address duplicate continuity dimensions.');
+  // Field paths refer to this lossless review projection, not array positions in
+  // the persisted proposal. The exact original proposal/hash is archived separately.
+  const continuityIntents = Object.fromEntries(states.map((state) => [state.dimension, state]));
+  return { ...compact, continuityIntents } as Omit<T, 'continuityIntents'> & {
+    continuityIntents: Readonly<Record<string, T['continuityIntents'][number]>>;
+  };
 }
 
 function reviewEvidenceFields(value: unknown, path = ''): { path: string; value: string }[] {
