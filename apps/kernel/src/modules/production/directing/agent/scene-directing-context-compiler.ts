@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import type { SceneDirectingAgentContextSource } from '../application/directing-plans-service';
-import { ProductionDirectingError } from '../domain/directing-plans';
+import { ProductionDirectingError, sameProfileUpstream } from '../domain/directing-plans';
 import type { SceneDirectingReferenceContext } from './scene-directing-model-output';
 
 // The runtime accepts at most 60k characters per prompt. Leave room for the
@@ -12,6 +12,7 @@ const MAX_TECHNIQUES = 120;
 const MAX_RULES = 40;
 
 export interface CompiledSceneDirectingContext {
+  readonly profileRequired: boolean;
   readonly contextHash: string;
   readonly contextJson: string;
   readonly references: SceneDirectingReferenceContext;
@@ -24,6 +25,9 @@ export function compileSceneDirectingContext(input: {
   readonly source: SceneDirectingAgentContextSource;
 }): CompiledSceneDirectingContext {
   const { script, scene, visualBible, world } = input.source;
+  const profileRequired =
+    input.source.currentProfile === null ||
+    !sameProfileUpstream(input.source.currentProfile.upstream, input.source.upstream);
   const scriptScene = script.scenes.find(
     (candidate) => candidate.scriptSceneId === scene.scene.scriptSceneId,
   );
@@ -149,11 +153,13 @@ export function compileSceneDirectingContext(input: {
       nullMaximumMeansNoReference: true,
     },
     profilePolicy: {
-      required: input.source.currentProfile === null,
+      required: profileRequired,
       rule:
         input.source.currentProfile === null
           ? '当前没有正式导演档案，本候选必须提交完整 profile。'
-          : '已有正式导演档案；仅在确需变更全片导演策略时提交 profile，否则为 null。',
+          : profileRequired
+            ? '当前导演档案的来源已过期。核对当前正式世界、视觉和全片策略，保留仍正确的原则并提交完整 profile 作为来源复核；不能传 null 沿用过期档案。'
+            : '已有正式导演档案；仅在确需变更全片导演策略时提交 profile，否则为 null。',
     },
     entities: entities.map((entity, position) => {
       const binding = visualBible.lookBindings.find(
@@ -262,6 +268,7 @@ export function compileSceneDirectingContext(input: {
 <creator_request>${input.instruction.trim()}</creator_request>
 请给出一版可供我确认的场面导演方案。`;
   return {
+    profileRequired,
     contextHash: hash(contextJson),
     contextJson,
     references,

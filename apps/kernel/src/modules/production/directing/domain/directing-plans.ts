@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 
 import {
+  sameCreativeDesign,
+  sameProductionUpstream,
+  type DirectingUpstreamSnapshot,
   coveragePlanDraftSchema,
   coveragePlanVersionSchema,
   directingProfileDraftSchema,
@@ -500,4 +503,18 @@ function conflict(message: string): never {
 
 function invalid(message: string): never {
   throw new ProductionDirectingError('VALIDATION_ERROR', message);
+}
+
+export function sameProfileUpstream(
+  left: DirectingUpstreamSnapshot,
+  right: DirectingUpstreamSnapshot,
+): boolean {
+  if (left.creativeSource === undefined && right.creativeSource === undefined)
+    return sameProductionUpstream(left, right);
+  return (
+    sameCreativeDesign(left.creativeSource, right.creativeSource) &&
+    left.cinematicVocabularyReleaseId === right.cinematicVocabularyReleaseId &&
+    left.directingRulePackReleaseId === right.directingRulePackReleaseId &&
+    left.directingKnowledgeBindingVersionId === right.directingKnowledgeBindingVersionId
+  );
 }

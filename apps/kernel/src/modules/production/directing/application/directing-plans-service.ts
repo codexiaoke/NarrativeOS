@@ -20,7 +20,6 @@ import type {
 } from '@narrativeos/contracts';
 import {
   sameProductionUpstream,
-  sameCreativeDesign,
   sameCreativeScene,
   FOUNDATION_DIRECTING_RULE_PACK_V2_RELEASE_ID,
   coveragePlanVersionSchema,
@@ -38,6 +37,7 @@ import {
   buildStagingPlanVersion,
   directingPlanIntentFingerprint,
   ProductionDirectingError,
+  sameProfileUpstream,
 } from '../domain/directing-plans';
 import {
   SqliteDirectingPlansRepository,
@@ -484,10 +484,14 @@ export class DirectingPlansService {
       const createdAt = this.options.clock.now();
       const reason = `采用导演候选：${candidate.content.summary}`.slice(0, 500);
       const profileContent = candidate.content.profile;
-      if (profileContent === null && currentProfile === null) {
+      if (
+        profileContent === null &&
+        (currentProfile === null ||
+          !sameProfileUpstream(currentProfile.upstream, upstream.snapshot))
+      ) {
         throw new ProductionDirectingError(
           'DEPENDENCY_ERROR',
-          'The first scene directing candidate must establish a Directing Profile.',
+          'A missing or stale Directing Profile must be reviewed against current sources and included in the candidate before adoption.',
         );
       }
       let profile = currentProfile;
@@ -1115,20 +1119,6 @@ function sceneFreshness(input: {
 
 function sameUpstream(left: DirectingUpstreamSnapshot, right: DirectingUpstreamSnapshot): boolean {
   return sameProductionUpstream(left, right);
-}
-
-function sameProfileUpstream(
-  left: DirectingUpstreamSnapshot,
-  right: DirectingUpstreamSnapshot,
-): boolean {
-  if (left.creativeSource === undefined && right.creativeSource === undefined)
-    return sameUpstream(left, right);
-  return (
-    sameCreativeDesign(left.creativeSource, right.creativeSource) &&
-    left.cinematicVocabularyReleaseId === right.cinematicVocabularyReleaseId &&
-    left.directingRulePackReleaseId === right.directingRulePackReleaseId &&
-    left.directingKnowledgeBindingVersionId === right.directingKnowledgeBindingVersionId
-  );
 }
 
 function sceneLocator(upstream: DirectingUpstreamSnapshot | undefined, scriptSceneId: string) {

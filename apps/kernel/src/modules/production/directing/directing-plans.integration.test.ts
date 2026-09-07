@@ -303,6 +303,63 @@ describe('Production directing plans', () => {
     await fixture.projects.close();
   });
 
+  it('requires a reviewed profile after visual sources change and persists a fresh chain', async () => {
+    const fixture = await createFixture();
+    const service = createService(fixture);
+    const first = insertPendingSceneDirectingCandidate(fixture);
+    const adopted = await service.adoptSceneDirectingCandidate({
+      candidate: first,
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+    });
+    const newReleaseId = randomUUID();
+    fixture.visualWorkspace = {
+      ...fixture.visualWorkspace,
+      currentReleaseId: newReleaseId,
+      releases: [{ ...fixture.visualWorkspace.releases[0]!, visualBibleReleaseId: newReleaseId }],
+    };
+    fixture.upstream.visualBibleReleaseId = newReleaseId;
+    const context = await service.getSceneDirectingAgentContext(
+      fixture.projectId,
+      fixture.ids.scene,
+    );
+    expect(context.scene.freshness.freshness).toBe('stale');
+    const candidate = {
+      ...insertPendingSceneDirectingCandidate(fixture),
+      baseDirectingProfileVersionId: adopted.profile.directingProfileVersionId,
+      baseSceneDramaticAnalysisVersionId: adopted.analysis.sceneDramaticAnalysisVersionId,
+      baseStagingPlanVersionId: adopted.staging.stagingPlanVersionId,
+      baseCoveragePlanVersionId: adopted.coverage.coveragePlanVersionId,
+    };
+    await expect(
+      service.adoptSceneDirectingCandidate({
+        candidate: { ...candidate, content: { ...candidate.content, profile: null } },
+        idempotencyKey: randomUUID(),
+        projectId: fixture.projectId,
+      }),
+    ).rejects.toMatchObject({
+      code: 'DEPENDENCY_ERROR',
+      message: expect.stringContaining('stale Directing Profile'),
+    });
+    const saved = await service.adoptSceneDirectingCandidate({
+      candidate,
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+    });
+    expect(saved.profile.parentVersionId).toBe(adopted.profile.directingProfileVersionId);
+    expect(saved.profile.upstream.visualBibleReleaseId).toBe(newReleaseId);
+    expect(
+      (
+        await service.getWorkspace({
+          projectId: fixture.projectId,
+          scriptSceneId: fixture.ids.scene,
+        })
+      ).scenes[0]!.freshness.freshness,
+    ).toBe('fresh');
+    await fixture.library.close();
+    await fixture.projects.close();
+  });
+
   it('adopts one scene directing candidate as one replayable transaction', async () => {
     const fixture = await createFixture();
     const service = createService(fixture);

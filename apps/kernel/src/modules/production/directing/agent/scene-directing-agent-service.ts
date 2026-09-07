@@ -39,9 +39,9 @@ import {
 import { SqliteSceneDirectingAgentRepository } from './sqlite-scene-directing-agent-repository';
 
 const AGENT_PRESET_VERSION = 'nos.agent.scene-director:v1';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-director:v3';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-director:v4';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-director:v1';
-const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-directing-candidate:v3';
+const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-directing-candidate:v4';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
 
 export class SceneDirectingAgentService {
@@ -142,7 +142,7 @@ export class SceneDirectingAgentService {
       input.projectId,
       runId,
       compilation.references,
-      source.currentProfile === null,
+      compilation.profileRequired,
     ).finally(() => this.#tasks.delete(runId));
     this.#tasks.set(runId, task);
     this.options.logger.info('production.scene-directing-agent-run-prepared', {
@@ -302,7 +302,8 @@ export class SceneDirectingAgentService {
           throw new ZodError([
             {
               code: 'custom',
-              message: 'A first directing candidate must include a complete profile.',
+              message:
+                'A missing or stale directing profile requires a complete reviewed profile in this candidate.',
               path: ['profile'],
             },
           ]);

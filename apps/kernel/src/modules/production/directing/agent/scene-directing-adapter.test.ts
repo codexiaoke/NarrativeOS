@@ -11,6 +11,41 @@ import {
 } from './scene-directing-model-output';
 
 describe('Scene directing structured adapter', () => {
+  it.each([false, true])(
+    'uses the same profile freshness policy for instructions and output tools (stale: %s)',
+    (stale) => {
+      const fixture = sourceFixture();
+      const source = {
+        ...fixture.source,
+        currentProfile: {
+          ...modelOutput().profile,
+          allowedTechniqueConceptIds: [],
+          forbiddenTechniqueConceptIds: [],
+          upstream: {
+            ...fixture.source.upstream,
+            ...(stale ? { visualBibleReleaseId: randomUUID() } : {}),
+          },
+        } as unknown as NonNullable<SceneDirectingAgentContextSource['currentProfile']>,
+      };
+      const compiled = compileSceneDirectingContext({
+        instruction: '按当前正式视觉复核导演设计。',
+        source,
+      });
+      expect(compiled.profileRequired).toBe(stale);
+      expect(JSON.parse(compiled.contextJson).profilePolicy.required).toBe(stale);
+      const types = findSchemaTypes(
+        findPropertySchema(
+          createSceneDirectingOutputParameters(compiled.references, {
+            profileRequired: compiled.profileRequired,
+          }),
+          'profile',
+        ),
+      );
+      expect(types.includes('null')).toBe(!stale);
+      if (stale) expect(compiled.contextJson).toContain('来源已过期');
+    },
+  );
+
   it('compiles a bounded ID-free context from a natural creator request', () => {
     const fixture = sourceFixture();
     const compiled = compileSceneDirectingContext({
