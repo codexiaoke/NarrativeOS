@@ -1095,7 +1095,13 @@ function compileBoundaryStates(
 }
 
 export function createSceneShotOutputParameters(): Readonly<Record<string, unknown>> {
-  return constrain(z.toJSONSchema(sceneShotModelOutputSchema)) as Readonly<Record<string, unknown>>;
+  const schema = z.toJSONSchema(sceneShotModelOutputSchema);
+  const changes = schema.properties?.shotChanges as
+    { items?: { properties?: Record<string, unknown> } } | undefined;
+  // Retain the internal shape for archived candidates and host-generated camera
+  // patches. New model submissions have one authoritative boundary-state input.
+  if (changes?.items?.properties) delete changes.items.properties.continuityStates;
+  return constrain(schema) as Readonly<Record<string, unknown>>;
 }
 
 function compileShot(

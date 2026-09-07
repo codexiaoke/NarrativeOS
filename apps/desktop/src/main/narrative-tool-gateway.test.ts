@@ -1525,6 +1525,31 @@ describe('NarrativeToolGateway', () => {
       ]);
       expect(binding.readAgentOutput?.()).toBeUndefined();
     }
+    const duplicatedState = await client.callTool({
+      arguments: {
+        ...valid,
+        shotChanges: [
+          {
+            shotIndex: 3,
+            continuityStates: [
+              {
+                dimension: 'prop',
+                entryState: '手表在腕上',
+                exitState: '手表在窗台',
+                transition: 'maintain',
+                note: '另一套重复状态声明',
+              },
+            ],
+          },
+        ],
+      },
+      name: 'submit_scene_shot_candidate',
+    });
+    expect(duplicatedState.isError).toBe(true);
+    expect(duplicatedState.content).toEqual([
+      expect.objectContaining({ text: expect.stringContaining('continuityStates') }),
+    ]);
+    expect(binding.readAgentOutput?.()).toBeUndefined();
     const accepted = await client.callTool({
       arguments: valid,
       name: 'submit_scene_shot_candidate',
