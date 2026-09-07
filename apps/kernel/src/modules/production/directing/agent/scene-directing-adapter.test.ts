@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { Ajv } from 'ajv';
+import Ajv2020 from 'ajv/dist/2020';
 import { describe, expect, it } from 'vitest';
 
 import type { SceneDirectingAgentContextSource } from '../application/directing-plans-service';
@@ -112,6 +113,43 @@ describe('Scene directing structured adapter', () => {
     expect(validate({ ...patch, analysis: {} })).toBe(false);
     expect(validate({ ...patch, proposalKind: 'full' })).toBe(false);
     expect(validate({ ...modelOutput(), proposalKind: 'full' })).toBe(true);
+    const scoped = { ...compiled.references, directingScope: 'staging_descriptions' as const };
+    const narrowValidate = new Ajv2020({ strict: false }).compile(
+      createSceneDirectingOutputParameters(scoped),
+    );
+    expect(narrowValidate(patch)).toBe(true);
+    expect(narrowValidate({ ...modelOutput(), proposalKind: 'full' })).toBe(false);
+    expect(() =>
+      compileSceneDirectingModelOutput(
+        sceneDirectingModelOutputSchema.parse(modelOutput()),
+        scoped,
+      ),
+    ).toThrow('outside its scope');
+    const revised = compileSceneDirectingModelOutput(
+      { ...patch, proposalKind: 'staging_revision' },
+      scoped,
+    );
+    expect(revised.analysis).toEqual(proposal.analysis);
+    expect(revised.coverage).toEqual(proposal.coverage);
+    expect(revised.staging.spatialAnchors).toEqual(proposal.staging.spatialAnchors);
+    expect(revised.staging.participants).toEqual(proposal.staging.participants);
+    expect(revised.staging.movements).toEqual(
+      proposal.staging.movements.map((movement, index) =>
+        index === 0
+          ? { ...movement, description: patch.movementChanges[0]!.description }
+          : movement,
+      ),
+    );
+    expect(() => createSceneDirectingOutputParameters(scoped, { profileRequired: true })).toThrow(
+      'cannot escalate',
+    );
+    expect(() =>
+      createSceneDirectingOutputParameters({
+        ...initial.references,
+        directingScope: 'staging_descriptions',
+      }),
+    ).toThrow('cannot escalate');
+
     for (const source of [
       {
         ...currentSource,

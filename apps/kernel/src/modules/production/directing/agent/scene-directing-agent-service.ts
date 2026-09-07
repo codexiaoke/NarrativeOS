@@ -39,9 +39,9 @@ import {
 import { SqliteSceneDirectingAgentRepository } from './sqlite-scene-directing-agent-repository';
 
 const AGENT_PRESET_VERSION = 'nos.agent.scene-director:v1';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-director:v5';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-director:v6';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-director:v1';
-const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-directing-candidate:v5';
+const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-directing-candidate:v6';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
 
 export class SceneDirectingAgentService {
@@ -89,6 +89,9 @@ export class SceneDirectingAgentService {
           source.scene.dramaticAnalysis?.sceneDramaticAnalysisVersionId ?? null,
         baseStagingPlanVersionId: source.scene.stagingPlan?.stagingPlanVersionId ?? null,
         instruction: input.instruction,
+        ...(input.directingScope && input.directingScope !== 'auto'
+          ? { directingScope: input.directingScope }
+          : {}),
         provider: input.provider,
         sceneRef: {
           scriptSceneId: source.scene.scene.scriptSceneId,
@@ -102,8 +105,14 @@ export class SceneDirectingAgentService {
     );
     if (replay) return this.getWorkspace(input.projectId, input.scriptSceneId);
     const compilation = compileSceneDirectingContext({
+      directingScope: input.directingScope,
       instruction: input.instruction,
       source,
+    });
+    const references = compilation.references;
+    // Reject an unavailable narrow edit before starting a model or preparing a run.
+    createSceneDirectingOutputParameters(references, {
+      profileRequired: compilation.profileRequired,
     });
     const runId = randomUUID();
     const createdAt = new Date().toISOString();
@@ -141,7 +150,7 @@ export class SceneDirectingAgentService {
     const task = this.#execute(
       input.projectId,
       runId,
-      compilation.references,
+      references,
       compilation.profileRequired,
     ).finally(() => this.#tasks.delete(runId));
     this.#tasks.set(runId, task);

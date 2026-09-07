@@ -100,6 +100,7 @@ export class ProjectDirectingToolService {
     locator: OrdinarySceneLocator,
     instruction: string,
     provider: StoryAgentProvider,
+    directingScope: 'auto' | 'full' | 'staging_descriptions' = 'auto',
   ) {
     const projectId = this.#requireProjectId();
     const scene = await this.#resolveScene(locator);
@@ -108,6 +109,7 @@ export class ProjectDirectingToolService {
         createProductionStartSceneDirectingAgentRunRequest(randomUUID(), {
           idempotencyKey: randomUUID(),
           instruction,
+          directingScope,
           projectId,
           provider,
           scriptSceneId: scene.scriptSceneId,
@@ -129,6 +131,7 @@ export class ProjectDirectingToolService {
     provider: StoryAgentProvider,
     restartFromStageId: AutonomousSceneCreationStageId | null,
     signal: AbortSignal,
+    directingScope: 'auto' | 'full' | 'staging_descriptions' = 'auto',
   ) {
     signal.throwIfAborted();
     const projectId = this.#requireProjectId();
@@ -156,6 +159,7 @@ export class ProjectDirectingToolService {
           createProductionStartAutonomousSceneCreationRequest(randomUUID(), {
             idempotencyKey: randomUUID(),
             instruction,
+            directingScope,
             projectId,
             provider,
             restartFromStageId,

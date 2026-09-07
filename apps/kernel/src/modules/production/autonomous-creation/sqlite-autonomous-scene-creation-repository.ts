@@ -36,6 +36,7 @@ interface AutonomousSceneRunRow {
   readonly failureMessage: string | null;
   readonly idempotencyKey: string;
   readonly instruction: string;
+  readonly directingScope: 'auto' | 'full' | 'staging_descriptions';
   readonly intentHash: string;
   readonly policy: 'auto_adopt_with_gates';
   readonly projectId: string;
@@ -59,6 +60,7 @@ interface ExistingSceneCheckpoint {
 export interface AutonomousSceneCreationExecution {
   readonly cancelRequested: boolean;
   readonly instruction: string;
+  readonly directingScope: 'auto' | 'full' | 'staging_descriptions';
   readonly provider: StoryAgentProvider;
   readonly run: AutonomousSceneCreationRun;
 }
@@ -109,6 +111,7 @@ export class SqliteAutonomousSceneCreationRepository {
     readonly createdAt: string;
     readonly idempotencyKey: string;
     readonly instruction: string;
+    readonly directingScope?: 'auto' | 'full' | 'staging_descriptions';
     readonly intentHash: string;
     readonly provider: StoryAgentProvider;
     readonly restartFromStageId?: AutonomousSceneCreationStageId | null;
@@ -138,14 +141,14 @@ export class SqliteAutonomousSceneCreationRepository {
           .prepare(
             `INSERT INTO production_autonomous_scene_creation_runs (
             run_id, project_id, script_scene_id, target, policy, authorization,
-            instruction, provider_json, idempotency_key, intent_hash, status,
+            instruction, directing_scope, provider_json, idempotency_key, intent_hash, status,
             active_stage_id, child_run_id, completed_stage_ids_json, stage_attempt,
             resume_count, version, block_code, block_message, failure_code,
             failure_message, cancel_requested, cancel_idempotency_key,
             created_at, updated_at, completed_at
           ) VALUES (
             ?, ?, ?, 'storyboard_formal', 'auto_adopt_with_gates',
-            'user_scoped_auto_adopt', ?, ?, ?, ?, ?, ?, NULL,
+            'user_scoped_auto_adopt', ?, ?, ?, ?, ?, ?, ?, NULL,
             ?, 0, 0, 1, NULL, NULL, NULL, NULL, 0, NULL, ?, ?, ?
           )`,
           )
@@ -154,6 +157,7 @@ export class SqliteAutonomousSceneCreationRepository {
             this.projectId,
             input.scriptSceneId,
             input.instruction,
+            input.directingScope ?? 'auto',
             JSON.stringify(input.provider),
             input.idempotencyKey,
             input.intentHash,
@@ -753,7 +757,7 @@ export class SqliteAutonomousSceneCreationRepository {
 
 const RUN_SELECTION = `SELECT
   run_id AS runId, project_id AS projectId, script_scene_id AS scriptSceneId,
-  target, policy, authorization, instruction, provider_json AS providerJson,
+  target, policy, authorization, instruction, directing_scope AS directingScope, provider_json AS providerJson,
   idempotency_key AS idempotencyKey, intent_hash AS intentHash, status,
   active_stage_id AS activeStageId, child_run_id AS childRunId,
   completed_stage_ids_json AS completedStageIdsJson, stage_attempt AS stageAttempt,
@@ -784,6 +788,7 @@ function mapExecution(row: AutonomousSceneRunRow): AutonomousSceneCreationExecut
   return {
     cancelRequested: row.cancelRequested === 1,
     instruction: row.instruction,
+    directingScope: row.directingScope,
     provider: storyAgentProviderSchema.parse(JSON.parse(row.providerJson)),
     run: autonomousSceneCreationRunSchema.parse({
       activeStageId: row.activeStageId,

@@ -27,6 +27,7 @@ export interface CompiledSceneDirectingContext {
 
 export function compileSceneDirectingContext(input: {
   readonly instruction: string;
+  readonly directingScope?: SceneDirectingReferenceContext['directingScope'];
   readonly source: SceneDirectingAgentContextSource;
 }): CompiledSceneDirectingContext {
   const { script, scene, visualBible, world } = input.source;
@@ -85,6 +86,7 @@ export function compileSceneDirectingContext(input: {
     })
     .slice(0, MAX_TECHNIQUES);
   const references: SceneDirectingReferenceContext = {
+    directingScope: input.directingScope ?? 'auto',
     actionBlockIds: actions.map((action) => action.scriptActionBlockId),
     cinematicConceptIds: techniques.map((concept) => concept.conceptId),
     dialogueLineIds: dialogues.map((line) => line.dialogueLineId),
@@ -113,6 +115,7 @@ export function compileSceneDirectingContext(input: {
     (release) => release.releaseId === input.source.upstream.directingRulePackReleaseId,
   );
   const context = {
+    directingScope: input.directingScope ?? 'auto',
     currentDirection: {
       coverage:
         scene.coveragePlan === null

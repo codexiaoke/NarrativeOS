@@ -147,6 +147,20 @@ function dropSceneTreatmentSchema(database: Database.Database): void {
 }
 
 export function dropStoryKnowledgeSchema(database: Database.Database): void {
+  const scopeColumn = database
+    .prepare(
+      "SELECT 1 FROM pragma_table_info('production_autonomous_scene_creation_runs') WHERE name = 'directing_scope'",
+    )
+    .get();
+  if (scopeColumn !== undefined)
+    database.exec(
+      'ALTER TABLE production_autonomous_scene_creation_runs DROP COLUMN directing_scope',
+    );
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0075_project_directing_revision_scope'",
+    )
+    .run();
   database.exec(`
     DROP TABLE IF EXISTS production_scene_shot_quality_reviews;
     DELETE FROM schema_migrations WHERE migration_id = '0074_project_shot_quality_reviews';

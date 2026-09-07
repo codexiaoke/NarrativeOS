@@ -1554,6 +1554,12 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     CREATE INDEX production_scene_shot_quality_reviews_run_idx
       ON production_scene_shot_quality_reviews(project_id, run_id);`,
   },
+  {
+    id: '0075_project_directing_revision_scope',
+    sql: `ALTER TABLE production_autonomous_scene_creation_runs
+      ADD COLUMN directing_scope TEXT NOT NULL DEFAULT 'auto'
+      CHECK (directing_scope IN ('auto', 'full', 'staging_descriptions'));`,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';

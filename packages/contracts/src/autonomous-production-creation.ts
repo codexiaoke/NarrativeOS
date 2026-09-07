@@ -193,6 +193,7 @@ export const productionStartAutonomousSceneCreationRequestSchema = requestSchema
   {
     idempotencyKey: idempotencyKeySchema,
     instruction: z.string().trim().min(1).max(4_000),
+    directingScope: z.enum(['auto', 'full', 'staging_descriptions']).optional(),
     projectId: projectIdSchema,
     provider: storyAgentProviderSchema,
     restartFromStageId: autonomousSceneCreationStageIdSchema.nullable().optional(),

@@ -235,6 +235,7 @@ export const sceneDirectingOutputSchema = z.union([
 ]);
 
 export interface SceneDirectingReferenceContext {
+  readonly directingScope?: 'auto' | 'full' | 'staging_descriptions';
   readonly actionBlockIds: readonly string[];
   readonly cinematicConceptIds: readonly string[];
   readonly dialogueLineIds: readonly string[];
@@ -248,6 +249,19 @@ export function compileSceneDirectingModelOutput(
   output: z.infer<typeof sceneDirectingOutputSchema>,
   references: SceneDirectingReferenceContext,
 ): SceneDirectingAgentProposal {
+  if (
+    references.directingScope === 'staging_descriptions' &&
+    output.proposalKind !== 'staging_revision'
+  )
+    throw new ProductionDirectingError(
+      'VALIDATION_ERROR',
+      'This task only permits movement description revisions; a full director proposal is outside its scope.',
+    );
+  if (references.directingScope === 'full' && output.proposalKind === 'staging_revision')
+    throw new ProductionDirectingError(
+      'VALIDATION_ERROR',
+      'This task requires a full directing proposal.',
+    );
   if (output.proposalKind === 'staging_revision') {
     const current = references.currentPlans;
     if (current === undefined)
@@ -412,12 +426,26 @@ export function createSceneDirectingOutputParameters(
   references: SceneDirectingReferenceContext,
   options: { readonly profileRequired?: boolean } = {},
 ): Readonly<Record<string, unknown>> {
+  if (references.directingScope === 'staging_descriptions') {
+    if (references.currentPlans === undefined || options.profileRequired === true)
+      throw new ProductionDirectingError(
+        'DEPENDENCY_ERROR',
+        'A movement description revision requires fresh current directing plans and profile; it cannot escalate to a full redesign.',
+      );
+    return constrain(z.toJSONSchema(sceneDirectingStagingRevisionOutputSchema)) as Readonly<
+      Record<string, unknown>
+    >;
+  }
   const bounded = bindReferenceBounds(
     constrain(z.toJSONSchema(sceneDirectingModelOutputSchema)),
     references,
   );
   const full = options.profileRequired === true ? requireProfileObject(bounded) : bounded;
-  if (references.currentPlans === undefined || options.profileRequired === true)
+  if (
+    references.directingScope === 'full' ||
+    references.currentPlans === undefined ||
+    options.profileRequired === true
+  )
     return full as Readonly<Record<string, unknown>>;
   const fullObject = full as Record<string, unknown>;
   const revision = z.toJSONSchema(sceneDirectingStagingRevisionOutputSchema);

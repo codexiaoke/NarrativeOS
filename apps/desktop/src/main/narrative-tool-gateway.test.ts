@@ -462,6 +462,7 @@ describe('NarrativeToolGateway', () => {
           episodeNumber: 1,
           sceneNumber: 1,
           restartFrom: 'directing',
+          directingScope: 'staging_descriptions',
           instruction: message,
         },
       });
@@ -3295,6 +3296,7 @@ describe('NarrativeToolGateway', () => {
       arguments: {
         episodeNumber: 1,
         instruction: '第一集第一场我想拍得更克制，先用雾笛和背影压住，别马上给船票特写。',
+        directingScope: 'full',
         sceneNumber: 1,
       },
       name: 'directing.start_scene_design',
@@ -3321,6 +3323,7 @@ describe('NarrativeToolGateway', () => {
       .find((input) => input.operation === PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_OPERATION);
     expect(startRequest?.payload).toMatchObject({
       instruction: '第一集第一场我想拍得更克制，先用雾笛和背影压住，别马上给船票特写。',
+      directingScope: 'full',
       provider: { modelId: 'deepseek-v4-pro', providerId: 'deepseek' },
       scriptSceneId: SCRIPT_SCENE_ID,
     });
@@ -3376,7 +3379,13 @@ describe('NarrativeToolGateway', () => {
         '只修改第14镜的克制收尾，保持14镜和60秒不变，并自动完成分镜、连续性、预演和发布，不要让我手工确认。';
 
       const result = await client.callTool({
-        arguments: { episodeNumber: 1, instruction, restartFrom, sceneNumber: 1 },
+        arguments: {
+          episodeNumber: 1,
+          instruction,
+          restartFrom,
+          sceneNumber: 1,
+          directingScope: 'auto',
+        },
         name: 'storyboard.autonomously_remake_scene',
       });
 
@@ -3449,6 +3458,9 @@ describe('NarrativeToolGateway', () => {
         episodeNumber: 1,
         sceneNumber: 1,
         instruction: suggestion,
+        ...(['storyboard.autonomously_remake_scene', 'directing.start_scene_design'].includes(name!)
+          ? { directingScope: 'staging_descriptions' }
+          : {}),
         ...(name === 'storyboard.autonomously_remake_scene' ? { restartFrom: 'directing' } : {}),
       },
     });
@@ -3457,6 +3469,8 @@ describe('NarrativeToolGateway', () => {
       .map(([input]) => input)
       .find((input) => input.operation === operation);
     expect(start?.payload).toMatchObject({ instruction: expect.stringContaining(original) });
+    if (['storyboard.autonomously_remake_scene', 'directing.start_scene_design'].includes(name!))
+      expect(start?.payload).toMatchObject({ directingScope: 'staging_descriptions' });
     const forwarded = (start!.payload as { instruction: string }).instruction;
     expect(JSON.parse(forwarded.slice(forwarded.indexOf('\n') + 1))).toEqual({
       creatorRequest: original,

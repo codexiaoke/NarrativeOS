@@ -8,6 +8,7 @@ import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createWorkspaceProjectService } from '../../workspace-project';
+import { migrateProjectDatabase } from '../../workspace-project/infrastructure/migrations';
 import { SqliteAutonomousSceneCreationRepository } from './sqlite-autonomous-scene-creation-repository';
 
 const cleanupPaths: string[] = [];
@@ -35,6 +36,38 @@ afterEach(async () => {
 });
 
 describe('SqliteAutonomousSceneCreationRepository', () => {
+  it('upgrades a saved pre-scope task without changing its content or identity', async () => {
+    const fixture = await createFixture();
+    const repository = await SqliteAutonomousSceneCreationRepository.open(fixture.scope);
+    const saved = repository.startOrReplay({
+      expectedDataVersion: repository.dataVersion(),
+      createdAt: timestamp(0),
+      idempotencyKey: randomUUID(),
+      instruction: '继续原有文字制作。',
+      intentHash: 'e'.repeat(64),
+      provider,
+      runId: randomUUID(),
+      scriptSceneId: randomUUID(),
+    });
+    await repository.close();
+    const db = new Database(fixture.databasePath);
+    db.exec(
+      "ALTER TABLE production_autonomous_scene_creation_runs DROP COLUMN directing_scope; DELETE FROM schema_migrations WHERE migration_id = '0075_project_directing_revision_scope';",
+    );
+    const before = db.prepare('SELECT * FROM production_autonomous_scene_creation_runs').get();
+    migrateProjectDatabase(db);
+    migrateProjectDatabase(db);
+    expect(db.prepare('SELECT * FROM production_autonomous_scene_creation_runs').get()).toEqual({
+      ...before!,
+      directing_scope: 'auto',
+    });
+    db.close();
+    const reopened = await SqliteAutonomousSceneCreationRepository.open(fixture.scope);
+    expect(reopened.getExecutionByRunId(saved.run.runId)).toEqual(saved);
+    await reopened.close();
+    await fixture.projects.close();
+  });
+
   it('rejects a checkpoint if another connection commits after the freshness observation', async () => {
     const fixture = await createFixture();
     const sceneId = randomUUID();
@@ -98,6 +131,7 @@ describe('SqliteAutonomousSceneCreationRepository', () => {
       createdAt: timestamp(0),
       idempotencyKey,
       instruction: '自动完成当前场的导演、镜头与完整分镜板。',
+      directingScope: 'staging_descriptions' as const,
       intentHash: 'a'.repeat(64),
       provider,
       runId,
@@ -105,6 +139,7 @@ describe('SqliteAutonomousSceneCreationRepository', () => {
     };
     const created = repository.startOrReplay(seed);
     expect(repository.startOrReplay(seed)).toEqual(created);
+    expect(created.directingScope).toBe('staging_descriptions');
     expect(() => repository.startOrReplay({ ...seed, intentHash: 'b'.repeat(64) })).toThrowError(
       expect.objectContaining({ code: 'CONFLICT' }),
     );
@@ -152,6 +187,7 @@ describe('SqliteAutonomousSceneCreationRepository', () => {
       scriptSceneId: sceneId,
     });
     const reopened = await SqliteAutonomousSceneCreationRepository.open(fixture.scope);
+    expect(reopened.getExecutionByRunId(runId).directingScope).toBe('staging_descriptions');
     expect(reopened.getRetryFeedback({ runId, stageId: 'directing', stageAttempt: 1 })).toBe(
       '第一轮候选已失效。',
     );

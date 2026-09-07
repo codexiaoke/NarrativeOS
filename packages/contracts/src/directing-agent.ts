@@ -196,6 +196,7 @@ export const productionStartSceneDirectingAgentRunRequestSchema = requestSchema(
   {
     idempotencyKey: idempotencyKeySchema,
     instruction: boundedText(8_000),
+    directingScope: z.enum(['auto', 'full', 'staging_descriptions']).optional(),
     projectId: projectIdSchema,
     provider: storyAgentProviderSchema,
     scriptSceneId: stableIdSchema,

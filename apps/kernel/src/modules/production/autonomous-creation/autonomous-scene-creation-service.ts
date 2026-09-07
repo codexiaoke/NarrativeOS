@@ -81,6 +81,9 @@ export class AutonomousSceneCreationService {
       .update(
         JSON.stringify({
           instruction: input.instruction,
+          ...(input.directingScope && input.directingScope !== 'auto'
+            ? { directingScope: input.directingScope }
+            : {}),
           provider: input.provider,
           restartFromStageId: input.restartFromStageId ?? null,
           scriptSceneId: input.scriptSceneId,
@@ -102,6 +105,7 @@ export class AutonomousSceneCreationService {
             createdAt: this.#now(),
             idempotencyKey: input.idempotencyKey,
             instruction: input.instruction,
+            directingScope: input.directingScope ?? 'auto',
             intentHash,
             provider: input.provider,
             restartFromStageId,
@@ -393,7 +397,10 @@ export class AutonomousSceneCreationService {
       };
       workspace =
         stageId === 'directing'
-          ? await this.options.directing.start(input)
+          ? await this.options.directing.start({
+              ...input,
+              directingScope: execution.directingScope,
+            })
           : stageId === 'shots'
             ? await this.options.shots.start(input)
             : await this.options.panels.start(input);
