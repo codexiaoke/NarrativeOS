@@ -141,7 +141,9 @@ export async function evaluateTextProduction(options: {
     const { runId } = await options.runtime.sendMessage(sessionId, message);
     runIds.push(runId);
     await checkpoint();
-    const deadline = Date.now() + 16 * 60_000;
+    // A real revision can include two complete, independently partitioned semantic
+    // reviews. Match text-workflow's repair window; the overall eval budget still applies.
+    const deadline = Date.now() + 35 * 60_000;
     while (
       !options.events.some(
         (event) =>
@@ -175,7 +177,7 @@ export async function evaluateTextProduction(options: {
         '请读取当前正式剧本第1集第6场（旧教室主动错过潮窗），自动完成这场的导演方案、镜头、纯文字关键画面和文字时间轴，检查后直接采用，不需要我逐层确认。保留海生主动摘表放在窗台、清禾没有走向门口以及“那就把话说完”的选择，不能改成意外被困。克制表演，动作和对白按原文顺序，不要为了整部10分钟强拉本场时长。不要改故事、人物或剧本，不生成图片、视频。',
     );
     let previousVersion: number | undefined;
-    const deadline = Date.now() + 15 * 60_000;
+    const deadline = Date.now() + 35 * 60_000;
     while (true) {
       options.assertAvailable();
       const run = autonomousSceneCreationRunSchema.parse(
