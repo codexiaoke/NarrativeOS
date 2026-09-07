@@ -119,6 +119,23 @@ describe('SqliteSceneShotAgentRepository', () => {
     expect(execution.userPrompt).not.toMatch(/workflow|必须调用|JSON|UUID|工具/iu);
 
     const candidateId = randomUUID();
+    const invalid = structuredClone(proposal(fixture));
+    invalid.shots[0]!.upstream.stagingPlanVersionId = randomUUID();
+    expect(() =>
+      restarted.completeRun({
+        attemptId,
+        auditId: randomUUID(),
+        candidateId,
+        completedAt: new Date().toISOString(),
+        content: invalid,
+        eventId: randomUUID(),
+        runId,
+      }),
+    ).toThrow('must lock the run Scene, baseline and exact upstream');
+    expect(restarted.getWorkspace(fixture.sceneId)).toMatchObject({
+      activeRun: { runId, status: 'running' },
+      latestCandidate: null,
+    });
     restarted.completeRun({
       attemptId,
       auditId: randomUUID(),

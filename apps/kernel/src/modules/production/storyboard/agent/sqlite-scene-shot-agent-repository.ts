@@ -369,6 +369,29 @@ export class SqliteSceneShotAgentRepository {
   }): void {
     const content = sceneShotAgentProposalSchema.parse(input.content);
     this.database.transaction(() => {
+      const run = this.database
+        .prepare(
+          `SELECT ${RUN_SELECTION} FROM production_scene_shot_agent_runs
+          WHERE project_id = ? AND run_id = ? AND status = 'running'`,
+        )
+        .get(this.projectId, input.runId) as RunRow | undefined;
+      if (run === undefined)
+        throw new ProductionShotError('CONFLICT', 'Scene Shot Agent run is no longer active.');
+      const candidate = sceneShotAgentCandidateSchema.safeParse({
+        baseShotSequenceVersionId: run.baseShotSequenceVersionId,
+        candidateId: input.candidateId,
+        content,
+        createdAt: input.completedAt,
+        runId: input.runId,
+        sceneRef: { scriptSceneId: run.scriptSceneId, version: run.scriptSceneVersion },
+        status: 'pending',
+        upstream: JSON.parse(run.upstreamJson) as unknown,
+      });
+      if (!candidate.success)
+        throw new ProductionShotError(
+          'VALIDATION_ERROR',
+          'Scene Shot candidate must lock the run Scene, baseline and exact upstream before it can be saved. No candidate or completion state was written.',
+        );
       const changed = this.database
         .prepare(
           `UPDATE production_scene_shot_agent_runs
