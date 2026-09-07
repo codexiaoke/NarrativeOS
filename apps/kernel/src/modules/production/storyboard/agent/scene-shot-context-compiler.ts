@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { describeCurrentShotBoundary } from './current-shot-boundary';
 
 import type { SceneShotAgentContextSource } from '../application/shot-contracts-service';
 import { ProductionShotError } from '../domain/shot-contracts';
@@ -176,20 +177,14 @@ export function compileSceneShotContext(input: {
             );
             return {
               afterShotIndex,
-              dimensions: [...new Set([...from.keys(), ...to.keys()])].sort().map((dimension) => ({
-                afterState:
-                  to.get(dimension)?.entryState === null ||
-                  to.get(dimension)?.entryState === undefined
-                    ? null
-                    : limit(to.get(dimension)!.entryState!, 240),
-                beforeState:
-                  from.get(dimension)?.exitState === null ||
-                  from.get(dimension)?.exitState === undefined
-                    ? null
-                    : limit(from.get(dimension)!.exitState!, 240),
-                dimension,
-                transition: from.get(dimension)?.transition ?? 'unknown',
-              })),
+              dimensions: [...new Set([...from.keys(), ...to.keys()])].sort().map((dimension) =>
+                describeCurrentShotBoundary({
+                  dimension,
+                  beforeState: from.get(dimension)?.exitState ?? null,
+                  afterState: to.get(dimension)?.entryState ?? null,
+                  transition: from.get(dimension)?.transition ?? 'unknown',
+                }),
+              ),
             };
           }),
     currentSceneEndStates:
@@ -404,6 +399,8 @@ export function compileSceneShotContext(input: {
 创作规则：每个 required 覆盖单元至少被一个镜头保护；尊重空间轴线、人物走位、对白、装造和视觉负面约束；镜头数量服从创作者的节奏要求；时长使用帧数。新建镜头时声明场景起点、相邻切点和场景终点连续状态，内核确定性展开为每镜进入与离开状态；局部修改也使用同一切点与场首尾状态入口，不重复声明单镜连续状态。transition 只约束当前镜头切到下一镜头的出口切点，不约束当前镜头的入口。相邻镜头的每个连续性维度必须可直接检查：稳定延续时使用 maintain 且切点两侧共用同一个状态；确实发生变化时使用 must_change 且分别写变化前后两个不同状态；不得让某个维度只存在于切点一侧。
 
 时长证据：交付规格的整部／单集目标只是创作目标，不能自动分配给当前场，也不能通过拉长静止画面或按比例放大每镜时长来凑数。targetDurationFrames 是基于具体动作、对白和停顿的预演计划，不是已实测的视频时长。requestedTotalDurationFrames 非空时才有本场明确的精确总帧约束；内容不足以合理支撑时应在 openQuestions 指出缺口并提出扩充戏剧动作的方向，不能宣称目标已被内容证明。
+
+currentBoundaries 中可直接表达的当前切点使用与工具相同的格式：maintain 只有 state，must_change 只有 beforeState/afterState。requiresExplicitChoice=true 的 observed 保留无法直接作为本工具输入的原始证据（例如未明确、未约束、不一致或过长的状态）；它不是可提交格式。如需修改该切点，依正式正文判断并明确表达，不能复制 observed 或由程序猜测；未涉及的正确切点保持不变。
 
 切点示例：3 镜只有 afterShotIndex=0 和 1 两个切点。若第二镜内部把道具从手里放到柜上，则切点 0 两侧都是“手持道具”，切点 1 两侧都是“道具在柜上”，两切点均 maintain；第二镜由这两个切点得到不同的进入／离开状态。不要把镜头内发生的动作误写成下一切点两侧凭空换状态。每个切点必须显式给全声明的维度；漏写不代表稳定，系统不会代填。越界 index、遗漏切点、缺少状态必须修正，系统不会替你选择覆盖单元或摄影景别。
 
