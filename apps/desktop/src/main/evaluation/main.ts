@@ -56,6 +56,7 @@ const configSchema = z.object({
   textProductionProjectId: z.uuid().optional(),
   textProductionMessage: z.string().min(1).max(8_000).optional(),
   textWorkflowResumeRoot: z.string().refine(path.isAbsolute).optional(),
+  textWorkflowStopAfterPhase: z.string().min(1).optional(),
   budget: evaluationBudgetSchema.prefault({}),
   factReasoningEffort: aiReasoningEffortSchema.optional(),
   factualControls: z.array(z.string().min(1)).min(1).optional(),
@@ -261,6 +262,7 @@ async function run() {
             kernel: kernel.client,
             evidenceRoot: root,
             resumeRoot: config.textWorkflowResumeRoot,
+            stopAfterPhase: config.textWorkflowStopAfterPhase,
             assertAvailable: () => budget.assertAvailable(),
           });
           reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...result });

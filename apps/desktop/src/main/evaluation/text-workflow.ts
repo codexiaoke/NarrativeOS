@@ -46,7 +46,7 @@ const phases = [
   {
     id: 'design-continuity-review',
     message:
-      '先核对实际保存的剧本与制作设计，再继续制作。重点检查同一扇店门从两侧进出的开向是否物理一致，以及黄伞在哪一场的哪一个动作才修好、合拢、放下，不能把下一场动作提前写成上一场出口或下一场入口状态。以正式正文为依据，只修正有矛盾的地点和逐场道具状态设计并保存，保留正确设计及全部剧本原文。对第二场仍在店内完成的动作，说明雨棚视点与店内人物的实际空间关系，不能让物件瞬移。读回引用对应动作，说明修了什么或为何无需修改；不要生成导演、镜头或媒体。',
+      '先核对实际保存的剧本与制作设计，再继续制作。入场状态是整场第一个动作之前，出场状态是整场最后一个动作之后，不是某次交接瞬间。黄伞若在第二场开头才修好并合拢，第一场出口和第二场入口都不能提前写成已修好、已合拢；第二场结尾撑开走入雨中，则第二场出口必须记到这个最终动作。核对店门从两侧进出是否物理一致：以正式正文为准，修正视觉设计新增的单向门限制，可设计为物理合理的双向可推门并统一两个地点的描述，不能把矛盾留给正文。只修正有矛盾的地点和逐场道具状态设计并保存，保留正确设计及全部剧本原文。对雨棚场中仍在店内的动作说明真实空间关系。读回引用各场首尾动作和对应起止状态，不能把本场开头动作完成的结果作为入场状态。不要生成导演、镜头或媒体。',
   },
   ...[1, 2].map((sceneNumber) => ({
     id: `production-${sceneNumber}`,
@@ -76,8 +76,14 @@ export async function evaluateTextWorkflow(options: {
   kernel: KernelClient;
   evidenceRoot: string;
   resumeRoot?: string | undefined;
+  stopAfterPhase?: string | undefined;
   assertAvailable: () => void;
 }) {
+  if (
+    options.stopAfterPhase !== undefined &&
+    !phases.some((phase) => phase.id === options.stopAfterPhase)
+  )
+    throw new Error(`Unknown workflow stop phase: ${options.stopAfterPhase}`);
   const invoke = async (request: Parameters<KernelClient['request']>[0]) => {
     const response = await options.kernel.request(request);
     if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
@@ -188,6 +194,7 @@ export async function evaluateTextWorkflow(options: {
     );
   try {
     for (const phase of phases) {
+      if (options.stopAfterPhase !== undefined && completed.includes(options.stopAfterPhase)) break;
       if (completed.includes(phase.id)) continue;
       options.assertAvailable();
       console.log(`[workflow] ${phase.id} starting`);
@@ -368,6 +375,7 @@ export async function evaluateTextWorkflow(options: {
     resumedFrom: options.resumeRoot,
     evidenceScope:
       'new-project-real-visible-agent-all-business-writes; text-only; no-measured-media-duration',
+    stoppedAfterPhase: options.stopAfterPhase,
     completed,
     checks,
     failure,

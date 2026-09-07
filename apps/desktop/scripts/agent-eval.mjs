@@ -127,6 +127,7 @@ await writeFile(
     textProductionProjectId,
     textProductionMessage,
     textWorkflowResumeRoot,
+    textWorkflowStopAfterPhase: process.env.NARRATIVEOS_EVAL_WORKFLOW_STOP_AFTER,
   }),
   { mode: 0o600 },
 );

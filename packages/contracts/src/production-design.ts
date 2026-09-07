@@ -22,7 +22,9 @@ export const productionLocationFieldsSchema = z
     materials: texts(),
     palette: texts(20, 160),
     spatialLayout: text(3_000).describe('固定布局、方向和区域关系；尚未测量的尺寸不得写成实测。'),
-    entrances: texts(),
+    entrances: texts().describe(
+      '逐个说明同一出入口从两侧的通行与开启方向，须同时符合正式正文的进入和离开动作。视觉设计不得新增与正文矛盾的门向限制。',
+    ),
     sightlines: texts(),
     lightingRules: text(1_500),
     environmentRules: text(1_500),
@@ -61,7 +63,7 @@ export const productionSceneStateFieldsSchema = z
             characterKey: text(128),
             costumeNotes: text(1_000),
             condition: text(1_000),
-            entryPosition: text(1_000),
+            entryPosition: text(1_000).describe('本场第一个正文动作发生之前的人物位置。'),
           })
           .strict(),
       )
@@ -71,13 +73,27 @@ export const productionSceneStateFieldsSchema = z
         z
           .object({
             propName: text(200).describe('已建立正式道具设计的名称。'),
-            entryPosition: text(1_000),
-            entryHolderCharacterKey: text(128).nullable(),
-            entryCondition: text(1_000),
-            exitPosition: text(1_000),
-            exitHolderCharacterKey: text(128).nullable(),
-            exitCondition: text(1_000),
-            changeEvidence: text(2_000).describe('解释状态为何改变，指出对应的正式剧本动作。'),
+            entryPosition: text(1_000).describe(
+              '整场第一个正文动作发生之前的道具位置；不能使用本场开头动作完成后的结果。与上一场末态衔接，未交代的变化列入 unresolvedFacts。',
+            ),
+            entryHolderCharacterKey: text(128)
+              .nullable()
+              .describe('整场开始之前的持有人；无人持有为 null。'),
+            entryCondition: text(1_000).describe(
+              '整场开始之前的状态。例如本场才修好、合拢，则入场仍未修好、未合拢；不得把本场或下一场动作提前完成。',
+            ),
+            exitPosition: text(1_000).describe(
+              '本场全部正文动作完成之后的最终位置，不是中间一次交接或离开某个人时的位置。',
+            ),
+            exitHolderCharacterKey: text(128)
+              .nullable()
+              .describe('本场全部动作完成之后的最终持有人；无人持有为 null。'),
+            exitCondition: text(1_000).describe(
+              '本场全部正文动作完成之后的最终状态。例如交接后又撑开，场末必须是撑开；下一场才发生的动作不可计入。',
+            ),
+            changeEvidence: text(2_000).describe(
+              '按正文先后引用本场完整变化链：起始状态→每次拿取/放下/交接/形态变化→最后状态。核对本场末尾和相邻场开头，不把中间交接当作场末，不推断尚未发生的动作。',
+            ),
           })
           .strict(),
       )
