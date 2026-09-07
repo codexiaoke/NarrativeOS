@@ -623,14 +623,24 @@ function assertToolRollDesignRepairScope(before: Snapshot, after: Snapshot): voi
   let changes = 0;
   for (const scene of expected.sceneStates) {
     const oldState = scene.characterStates.find((state) => state.characterKey === 'xiaolin');
-    const newState = actual.sceneStates
-      .find(
-        (entry) => entry.sceneKey === scene.sceneKey && entry.episodeNumber === scene.episodeNumber,
-      )
-      ?.characterStates.find((state) => state.characterKey === 'xiaolin');
+    const newScene = actual.sceneStates.find(
+      (entry) => entry.sceneKey === scene.sceneKey && entry.episodeNumber === scene.episodeNumber,
+    );
+    const newState = newScene?.characterStates.find((state) => state.characterKey === 'xiaolin');
     if (!oldState || !newState) throw new Error('Tool-roll correction lost Xiao Lin scene state.');
     if (oldState.costumeNotes !== newState.costumeNotes) changes += 1;
     oldState.costumeNotes = newState.costumeNotes;
+    // Saving a scene state pins the current screenplay version even when its
+    // scene fingerprint and body have not changed since a source-only review.
+    const screenplay = before.context.screenplays.find(
+      (document) => document.documentId === scene.sourceDocumentId,
+    );
+    if (
+      newScene?.sourceVersionId !== scene.sourceVersionId &&
+      newScene?.sourceVersionId !== screenplay?.current.versionId
+    )
+      throw new Error('Tool-roll correction bound an unrelated screenplay version.');
+    scene.sourceVersionId = newScene!.sourceVersionId;
   }
   if (changes !== 2 || JSON.stringify(expected) !== JSON.stringify(actual))
     throw new Error('Tool-roll correction must change only the two Xiao Lin costume notes.');
