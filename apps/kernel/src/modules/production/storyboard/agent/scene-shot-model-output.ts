@@ -250,6 +250,12 @@ export const sceneShotModelOutputSchema = z
       ),
     openQuestions: z.array(text(500)).max(10),
     proposalKind: z.enum(['full', 'revision']),
+    shotOrder: uniqueIndices(80)
+      .min(1)
+      .optional()
+      .describe(
+        '仅 revision：最终完整顺序，填写修改前 currentShots[].index，每镜恰好一次。shotChanges 仍引用修改前 index；boundaries.afterShotIndex 改为最终顺序的切点编号。省略则保持顺序。',
+      ),
     sceneEndStates: sceneBoundaryStatesSchema,
     sceneStartStates: sceneBoundaryStatesSchema,
     shotChanges: z
@@ -266,7 +272,7 @@ export const sceneShotModelOutputSchema = z
   .superRefine((value, context) => {
     if (
       value.proposalKind === 'full' &&
-      (value.shots.length === 0 || value.shotChanges.length > 0)
+      (value.shots.length === 0 || value.shotChanges.length > 0 || value.shotOrder !== undefined)
     ) {
       context.addIssue({
         code: 'custom',
@@ -279,7 +285,8 @@ export const sceneShotModelOutputSchema = z
         (value.shotChanges.length === 0 &&
           value.boundaries.length === 0 &&
           value.sceneStartStates.length === 0 &&
-          value.sceneEndStates.length === 0))
+          value.sceneEndStates.length === 0 &&
+          value.shotOrder === undefined))
     ) {
       context.addIssue({
         code: 'custom',
@@ -456,7 +463,7 @@ function compileFullContinuity(
 }
 
 function compileRevision(
-  output: SceneShotModelOutput,
+  submitted: SceneShotModelOutput,
   references: SceneShotReferenceContext,
 ): SceneShotAgentProposal {
   if (references.currentShots === null || references.baseShotSequenceVersionId === null) {
@@ -465,7 +472,26 @@ function compileRevision(
       'Scene Shot revision requires an existing current Shot sequence.',
     );
   }
-  const currentShots = references.currentShots;
+  const originalShots = references.currentShots;
+  const order = submitted.shotOrder ?? originalShots.map((_, index) => index);
+  if (
+    order.length !== originalShots.length ||
+    new Set(order).size !== order.length ||
+    order.some((index) => index < 0 || index >= originalShots.length)
+  )
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      'shotOrder must contain every current Shot index exactly once; it cannot add or remove Shots.',
+    );
+  const reordered = order.some((originalIndex, finalIndex) => originalIndex !== finalIndex);
+  const currentShots = order.map((index) => at(originalShots, index, '现有镜头'));
+  const output = {
+    ...submitted,
+    shotChanges: submitted.shotChanges.map((change) => {
+      at(originalShots, change.shotIndex, '现有镜头');
+      return { ...change, shotIndex: order.indexOf(change.shotIndex) };
+    }),
+  };
   const timingChanges = new Map(
     output.shotChanges.flatMap((change) =>
       change.targetDurationFrames === undefined
@@ -569,7 +595,7 @@ function compileRevision(
       changedShotIndices.add(shotIndex);
     }
   }
-  if (changedShotIndices.size === 0) {
+  if (changedShotIndices.size === 0 && !reordered) {
     throw new ProductionShotError(
       'VALIDATION_ERROR',
       'Scene Shot revision does not contain any actual timing or continuity change.',

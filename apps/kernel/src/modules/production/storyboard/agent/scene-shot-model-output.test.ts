@@ -420,6 +420,109 @@ describe('scene Shot model output', () => {
     );
   });
 
+  it('reorders existing plans without recreating identities and keeps changes tied to original indices', () => {
+    const references = createReferences();
+    const initialOutput = createTwoShotOutput();
+    initialOutput.sceneStartStates = initialOutput.sceneEndStates = [
+      { dimension: 'spatial', state: '人物位于过道中部。' },
+    ];
+    const initial = compileSceneShotModelOutput(initialOutput, references);
+    makeCurrent(references, initial.shots);
+    const before = structuredClone(references.currentShots!);
+    const revision = {
+      proposalKind: 'revision',
+      shotOrder: [1, 0],
+      shotChanges: [],
+      shots: [],
+      boundaries: [],
+      sceneStartStates: [],
+      sceneEndStates: [],
+      openQuestions: [],
+      summary: '先反应再对白，保留两镜内容。',
+    };
+    const reordered = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse(revision),
+      references,
+    );
+    expect(reordered.shots).toEqual([]);
+    expect(reordered.sequence.map((item) => item.shotId)).toEqual([
+      before[1]!.plan.shotId,
+      before[0]!.plan.shotId,
+    ]);
+    const changed = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse({
+        ...revision,
+        shotChanges: [{ shotIndex: 0, camera: { cameraHeight: 'low' } }],
+      }),
+      references,
+    );
+    expect(changed.shots).toHaveLength(1);
+    expect(changed.shots[0]).toMatchObject({
+      shotId: before[0]!.plan.shotId,
+      expectedCurrentVersionId: before[0]!.plan.shotPlanVersionId,
+      camera: { ...before[0]!.plan.camera, cameraHeight: 'low' },
+      sound: before[0]!.plan.sound,
+    });
+    const recut = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse({
+        ...revision,
+        boundaries: [
+          {
+            afterShotIndex: 0,
+            dimensions: [{ dimension: 'spatial', state: '人物站到门边。', transition: 'maintain' }],
+          },
+        ],
+      }),
+      references,
+    );
+    expect(
+      recut.shots.find((shot) => shot.shotId === before[1]!.plan.shotId)?.continuityIntents,
+    ).toContainEqual(
+      expect.objectContaining({ dimension: 'spatial', exitState: '人物站到门边。' }),
+    );
+    expect(
+      recut.shots.find((shot) => shot.shotId === before[0]!.plan.shotId)?.continuityIntents,
+    ).toContainEqual(
+      expect.objectContaining({ dimension: 'spatial', entryState: '人物站到门边。' }),
+    );
+    expect(references.currentShots).toEqual(before);
+    for (const shotOrder of [[0], [0, 2]])
+      expect(() =>
+        compileSceneShotModelOutput(
+          sceneShotModelOutputSchema.parse({ ...revision, shotOrder }),
+          references,
+        ),
+      ).toThrow('every current Shot index exactly once');
+    expect(() =>
+      compileSceneShotModelOutput(
+        sceneShotModelOutputSchema.parse({ ...revision, shotOrder: [0, 1] }),
+        references,
+      ),
+    ).toThrow('does not contain any actual');
+  });
+
+  it('rejects a reorder that leaves the new adjacent continuity inconsistent', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(createTwoShotOutput(), references);
+    makeCurrent(references, initial.shots);
+    expect(() =>
+      compileSceneShotModelOutput(
+        sceneShotModelOutputSchema.parse({
+          proposalKind: 'revision',
+          shotOrder: [1, 0],
+          shotChanges: [],
+          shots: [],
+          boundaries: [],
+          sceneStartStates: [],
+          sceneEndStates: [],
+          openQuestions: [],
+          summary: '交换但未修连续性。',
+        }),
+        references,
+      ),
+    ).toThrow();
+  });
+
   it('allows a timing-only revision without resubmitting valid boundaries', () => {
     const references = createReferences();
     const initial = compileSceneShotModelOutput(

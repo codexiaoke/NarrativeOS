@@ -66,7 +66,9 @@ export const sceneShotAgentProposalSchema = z
   .object({
     openQuestions: z.array(boundedText(500)).max(10),
     sequence: z.array(sceneShotAgentSequenceItemSchema).min(1).max(80),
-    shots: z.array(sceneShotAgentCandidatePlanSchema).min(1).max(80),
+    // A sequence-only reorder reuses current immutable plans; adoption resolves
+    // every sequence reference against the locked current sequence.
+    shots: z.array(sceneShotAgentCandidatePlanSchema).max(80),
     summary: boundedText(500),
   })
   .strict()
