@@ -307,3 +307,13 @@ CUA再次读取界面超时并重置，未取得可见UI验收；不能标记界
 `cd8ae92` 普通 revision 的实际加载工具采用 shotChanges[].continuityStates 直接表达每镜开始/结束事实，禁止同时提交 boundaries/sceneStartStates/sceneEndStates；上下文改为逐镜正式状态，去掉重复边界展开。内部历史候选编译保留，full/split 继续使用切点，camera_patch 仍独立。省略维度保留，最终完整链的相邻出口/入口校验与语义审读不变。167 项定向测试通过、1 原有跳过，包含实际 MCP 提交拒绝→修正→捕获；Kernel/Desktop 类型及相关 Lint 通过。不是影像质量验收。
 
 新构建真实运行 `UUJ9pz` 从干净 HYMF6d 执行原纠正后的自然语言委托，日志 `/tmp/narrativeos-tide-explicit-states-real.log`；全仓检查 #24 在 cd8ae92 完成：格式/Lint/全仓类型通过，238 个文件通过/1 原有跳过，1514 项测试通过/3 原有跳过，测试耗时 61.08 秒；日志 `/tmp/narrativeos-core-full-check-24.log`。当前目标继续 active，独立项目两场实质返修、重排/拆分和取消恢复等剩余验收尚未完成，未进行图片/视频连接或生成。
+
+### 中断接续与显式入口继承
+
+原 Codex 会话在模型网关 502 后连续两次因加密工具输出解密／解码失败中断。2026-09-07 在新会话按磁盘改动和真实评测记录接续；没有把会话故障视为 NarrativeOS 的业务失败，也没有删除原会话记录。
+
+`UUJ9pz` 的完整导演返修更换了锚点，旧镜头视线无法绑定，未进入有效镜头候选。`cbb7d73` 保留失效视线原值及缺失字段以便明确返修；`1fe1269` 允许在宽泛导演修改范围内选择只改描述的最小输出，严格局部范围仍拒绝完整重建。`1NQ8BX` 的导演最小返修成功，镜头阶段尚未完成便正常终止；`BeI0B6` 也在诊断期间正常终止，没有完整独立项目质量通过记录。三轮报告及实际用量、工具错误已保留在 `new-text-workflow/runs-and-usage.json` 及对应证据文件，缺失回执与金额仍为 unknown，不记为零。
+
+`c452735` 完成中断时留下的 `entryFromPreviousExit=true`：普通 revision 显式请求沿用最终顺序前一镜同维度出口，由程序精确填入本镜入口，切点标记 maintain。提交仍须明确本镜出口、注释及下一切点关系；首镜、缺失前镜出口、与明确跳变冲突、同时填写入口原文均拒绝。不会推断动作事实；重排、未修改的其他字段、实际 MCP 输出定义均有回归。提示版本 v22、输出契约 v16。169 项定向测试通过、1 原有跳过，Kernel/Desktop 类型、相关 Lint/格式与 diff 检查通过。
+
+真实《潮水》回归 `cLOuTK` 使用该提交和原 `HYMF6d` 隔离副本，沿用 `/tmp/narrativeos-tide-quality-revision-request.txt` 的自然语言委托，日志 `/tmp/narrativeos-tide-inherited-entry-real.log`。本次记录时仍在执行，不能计为完整文字验收通过。未发起图片或视频连接／生成。
