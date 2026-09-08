@@ -14,7 +14,7 @@ import {
 } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { SceneShotReferenceContext } from './scene-shot-model-output';
 
-export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v11';
+export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v12';
 const MAX_EVIDENCE_QUOTE_LENGTH = 8_000;
 const MAX_REVIEW_TARGETS_PER_BATCH = 2;
 const dimensions = [
@@ -242,7 +242,7 @@ action_states：每镜入口→实际 performanceActions→出口是否一致，
 spatial_eyeline：人物具体位置、移动起终点、目标和视线是否一致；不能用“窗边或中央”等含混位置掩盖矛盾。不能漏掉实际查看/交流人物的视线。
 props_looks：关键道具持有者、放置位置、转移和装造是否前后一致；已拿出、放置的道具不能从状态中消失。无需在每一镜机械重复无关背景道具。
 timing：按帧率与 targetDurationFrames 检查对白、依次动作、表演停顿是否有可执行预算。spokenDialogue是本镜真正发声的完整正式原句，dialogueTimingEvidence由程序统计，不能省略后半句或猜字数来证明够时长。粗略语速区间不是实测或绝对下限，结合明确的pre/post-lap、叠话、表演语速与停顿判断；不可凭空假设快读。字数不能代表动作时长，声明的 min/max 不是可执行性的证据。不要把未实测本身当错误，不强加精确秒数；明显塞不下且没有合理剪辑说明才 blocking。
-每类 verdict 是 pass / blocking / uncertain；非 pass 必须至少有一条 reviewShotIndices 内的待审镜头证据及最小修正要求，连续性问题可补充邻镜证据。blocking 必须说明具体矛盾。explanation 最多800字符，correction 最多1000字符，简洁陈述证据与修正，避免重复复述上下文。输出工具已按每个可见镜头列出合法fieldPath枚举，正文不重复这份选项表；evidence 中只提交0起始 shotIndex 与该镜头实际存在的 fieldPath。不要猜数字证据编号。程序会根据字段路径回填原文或实际数值，你无需复制原文，也不要拼接JSON。只能选本段提供的镜头与字段。五类各一次，报告所有实质问题。uncertain 仅用于影响可执行性且无法从文字确定的实质风险，也会阻止自动采用；未实测本身无需标为 uncertain，不能声称影像质量通过。
+每类 verdict 是 pass / blocking / uncertain；非 pass 必须至少有一条 reviewShotIndices 内的待审镜头证据及最小修正要求，连续性问题可补充邻镜证据。blocking 必须说明具体矛盾。explanation 最多800字符，correction 最多1000字符，简洁陈述证据与修正，避免重复复述上下文。输出工具已按每个可见镜头列出合法fieldPath枚举，正文不重复这份选项表；evidence 中只提交0起始 shotIndex 与该镜头实际存在的 fieldPath。不要猜数字证据编号。程序会根据字段路径回填原文或实际数值，你无需复制原文，也不要拼接JSON。列表字段（例如 plan.eyelines）可引用完整列表，程序回填完整原值；具体条目也可使用工具列出的下标字段。只能选本段提供的镜头与字段。五类各一次，报告所有实质问题。uncertain 仅用于影响可执行性且无法从文字确定的实质风险，也会阻止自动采用；未实测本身无需标为 uncertain，不能声称影像质量通过。
 referenceIndex 把候选正式 ID 绑定到原始上下文的整数索引，必须据此核对发声对白、人物和空间目标。当前旧镜头仅是修改基线，不能当正式剧情真相；待采用完整镜头是本次审读对象。只把明确错误或明确未完成的用户要求列为 blocking，风格偏好不能阻止采用。
 字段职责与审读边界：
 1. anchors.scriptDialogueLineIds 是来源/覆盖锚点，sound.dialogueLineIds 与 spokenDialogue 才是本镜实际发声。两者不必相等，无声反应可以覆盖别人说的话；performanceActions 不必重复已经绑定的完整对白或额外写“说出”才算发声。仍须检查实际发声是否遗漏、重复或倒序，以及来源锚点是否确实相关。
@@ -465,12 +465,9 @@ function reviewEvidenceFields(value: unknown, path = ''): { path: string; value:
   // actual shot scale and an eyeline target ID says whom the actor looks at.
   if (value === null) return [{ path, value: 'null' }];
   if (Array.isArray(value) && value.length === 0) return [{ path, value: '[]' }];
-  if (
-    Array.isArray(value) &&
-    value.every((item) => item === null || ['string', 'number', 'boolean'].includes(typeof item))
-  ) {
-    // A complete list is evidence of coverage or absence just as an individual
-    // item is. Preserve exact contents and indexed paths; never truncate a quote.
+  if (Array.isArray(value)) {
+    // Complete lists also express relational facts (eyelines, subjects, dialogue).
+    // Preserve exact contents and indexed paths, including object lists; never truncate.
     const quote = JSON.stringify(value);
     return [
       ...(quote.length <= MAX_EVIDENCE_QUOTE_LENGTH ? [{ path, value: quote }] : []),

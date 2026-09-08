@@ -98,6 +98,7 @@ describe('Scene Shot semantic review', () => {
       },
       performanceActions: ['海生回到桌边坐下', '他把钥匙放在桌上'],
       notes: Array.from({ length: 9 }, () => '甲'.repeat(1000)),
+      largeObjectList: [{ note: '乙'.repeat(8001) }],
     });
     const selected = [
       'plan.anchors.scriptDialogueLineIds',
@@ -114,6 +115,8 @@ describe('Scene Shot semantic review', () => {
         for (const path of selected) expect(schema).toContain(JSON.stringify(path));
         expect(schema).not.toContain('"plan.notes"');
         expect(schema).toContain('"plan.notes.0"');
+        expect(schema).not.toContain('"plan.largeObjectList"');
+        expect(schema).toContain('"plan.largeObjectList.0.note"');
         return response({
           checks: report().checks.map((check) => ({
             ...check,
@@ -141,6 +144,7 @@ describe('Scene Shot semantic review', () => {
     });
     const selected = [
       'plan.camera.scaleConceptId',
+      'plan.eyelines',
       'plan.eyelines.0.targetStoryEntityId',
       'plan.eyelines.0.targetSpatialAnchorId',
       'plan.sound.dialogueLineIds',
@@ -168,6 +172,7 @@ describe('Scene Shot semantic review', () => {
     if (result.kind === 'completed')
       expect(result.value.checks[0]!.evidence.map((evidence) => evidence.quote)).toEqual([
         'nos.cinema.camera.shot_scale.close_up',
+        '[{"targetStoryEntityId":"haisheng","targetSpatialAnchorId":null}]',
         'haisheng',
         'null',
         '[]',
