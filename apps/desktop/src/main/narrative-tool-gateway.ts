@@ -1142,7 +1142,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'series.read_context',
       {
         description:
-          '读取项目概况、正式内容覆盖与来源状态。默认只返回摘要；仅需审查原文或精确字段编辑时使用 detail=true 获取完整文档。develop 创作工具会内部读取资料，无需在它们之前或成功后调用本工具。',
+          '读取项目概况、正式内容覆盖与来源状态。默认只返回摘要；只读审查可使用 detail=true。创作任务的正文由 develop 内部读取，本工具即使 detail=true 也返回摘要；只有先显式 tool.load(detail=true) 开启精确底层编辑后才读取全文。无需在 develop 之前或成功后调用。',
         inputSchema: {
           detail: z.boolean().default(false).describe('需要审查原文或精确字段编辑时才传 true。'),
         },
@@ -1159,6 +1159,18 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             capability.seriesWorldMissing = context.story?.current.content.world === null;
             for (const refresh of capability.toolScopeRefreshers) refresh();
           }
+          const orchestrationOnly =
+            capability.task &&
+            capability.creationToolsEnabled &&
+            capability.task.intent.writeDomains.length > 0 &&
+            capability.detailedToolDomains.size === 0;
+          if (orchestrationOnly && detail)
+            return {
+              ...createSeriesSummaryForAgent(context),
+              contextMode: 'orchestration_summary',
+              nextAction:
+                '直接调用当前已加载的 develop 工具，只传目标与修改字段；内部读取完整正式资料。此回执是摘要，未返回正文。需要精确底层编辑才显式 tool.load(detail=true)。',
+            };
           return capability.task && capability.creationToolsEnabled && !detail
             ? createSeriesSummaryForAgent(context)
             : createSeriesContextForAgent(context);

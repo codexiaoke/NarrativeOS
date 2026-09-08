@@ -401,14 +401,19 @@ describe('NarrativeToolGateway', () => {
     );
     expect(summary).toMatchObject({ view: 'summary', contentCounts: { characters: 0 } });
     expect(summary).not.toHaveProperty('screenplays');
-    const full = JSON.parse(
+    const guarded = JSON.parse(
       toolText(await client.callTool({ name: 'series.read_context', arguments: { detail: true } })),
     );
-    expect(full).toHaveProperty('screenplays');
+    expect(guarded).not.toHaveProperty('screenplays');
+    expect(guarded).toMatchObject({ contextMode: 'orchestration_summary' });
     await client.callTool({
       name: 'tool.load',
       arguments: { domains: ['characters', 'story'], detail: true },
     });
+    const full = JSON.parse(
+      toolText(await client.callTool({ name: 'series.read_context', arguments: { detail: true } })),
+    );
+    expect(full).toHaveProperty('screenplays');
     const expanded = (await client.listTools()).tools.map((t) => t.name);
     expect(expanded).toContain('characters.update_character');
     expect(expanded).not.toContain('story.develop');
@@ -653,7 +658,7 @@ describe('NarrativeToolGateway', () => {
     );
     const failure = await client.callTool({ name: 'character_visual.develop', arguments: args });
     expect(JSON.stringify(failure)).toContain('AGENT_OUTPUT_REJECTED');
-    expect(JSON.stringify(failure)).toContain('retryable\\\":false');
+    expect(JSON.stringify(failure)).toContain('retryable\\":false');
     binding.beginTurn?.({ allowWrites: false });
     expect(
       (await client.callTool({ name: 'character_visual.develop', arguments: args })).isError,
