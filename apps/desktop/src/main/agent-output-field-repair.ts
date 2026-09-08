@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
 const repairKey = '_outputRepair';
+export const OUTPUT_FIELD_REPAIR_TOOL = 'submit_output_field_repair';
 const envelopeSchema = z
   .object({
     _outputRepair: z
@@ -75,8 +76,9 @@ export class AgentOutputFieldRepair {
     return {
       candidateId,
       paths,
+      toolName: OUTPUT_FIELD_REPAIR_TOOL,
       instruction:
-        'Call the same tool with {_outputRepair:{candidateId,fields:[{path,value}]}}. Fill every listed missing field once, using its original schema. The host preserves every existing field and validates the full merged candidate. Prefer this repair over resending the full candidate.',
+        'Call submit_output_field_repair with {candidateId,fields:[{path,value}]}. Fill every listed missing field once, using its original schema. The host preserves every existing field and validates the full merged candidate. Prefer this repair over resending the full candidate.',
     };
   }
 
@@ -115,43 +117,25 @@ export class AgentOutputFieldRepair {
   }
 }
 
-export function withOutputFieldRepair(
-  parameters: Record<string, unknown>,
-): Record<string, unknown> {
-  // JSON transport constrains values; the original schema validates the merge.
-  // Avoid recursive JSON $refs in the model-facing tool dialect.
-  const repairSchema = {
+export function outputFieldRepairParameters(): Record<string, unknown> {
+  return {
     type: 'object',
     additionalProperties: false,
-    required: [repairKey],
+    required: ['candidateId', 'fields'],
     properties: {
-      [repairKey]: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['candidateId', 'fields'],
-        properties: {
-          candidateId: { type: 'string', format: 'uuid' },
-          fields: {
-            type: 'array',
-            minItems: 1,
-            maxItems: 32,
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              required: ['path', 'value'],
-              properties: { path: { type: 'string' }, value: {} },
-            },
-          },
+      candidateId: { type: 'string', format: 'uuid' },
+      fields: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 32,
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['path', 'value'],
+          properties: { path: { type: 'string' }, value: {} },
         },
       },
     },
-  };
-  return {
-    type: 'object',
-    ...(parameters.$schema ? { $schema: parameters.$schema } : {}),
-    ...(parameters.$defs ? { $defs: parameters.$defs } : {}),
-    ...(parameters.definitions ? { definitions: parameters.definitions } : {}),
-    oneOf: [parameters, repairSchema],
   };
 }
 

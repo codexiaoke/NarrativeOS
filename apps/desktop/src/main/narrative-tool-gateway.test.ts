@@ -1749,12 +1749,10 @@ describe('NarrativeToolGateway', () => {
     const client = await connect(binding);
     const repair = feedback.repair as { candidateId: string };
     const result = await client.callTool({
-      name: tool.name,
+      name: 'submit_output_field_repair',
       arguments: {
-        _outputRepair: {
-          candidateId: repair.candidateId,
-          fields: [{ path: '$/title', value: '雨停之前' }],
-        },
+        candidateId: repair.candidateId,
+        fields: [{ path: '$/title', value: '雨停之前' }],
       },
     });
     expect(result.isError).not.toBe(true);
@@ -1782,7 +1780,8 @@ describe('NarrativeToolGateway', () => {
     });
     const client = await connect(binding);
     const listed = await client.listTools();
-    expect(listed.tools[0]?.inputSchema.oneOf).toHaveLength(2);
+    expect(listed.tools[0]?.inputSchema.required).toEqual(['action', 'cut']);
+    expect(listed.tools[1]?.name).toBe('submit_output_field_repair');
     const failed = await client.callTool({
       name: 'submit_candidate',
       arguments: { action: '原动作' },
@@ -1791,12 +1790,10 @@ describe('NarrativeToolGateway', () => {
     expect(feedback.repair.paths).toEqual(['$/cut']);
     const another = await connect(binding);
     const invalid = await another.callTool({
-      name: 'submit_candidate',
+      name: 'submit_output_field_repair',
       arguments: {
-        _outputRepair: {
-          candidateId: feedback.repair.candidateId,
-          fields: [{ path: '$/cut', value: 2 }],
-        },
+        candidateId: feedback.repair.candidateId,
+        fields: [{ path: '$/cut', value: 2 }],
       },
     });
     expect(invalid.isError).toBe(true);
@@ -1807,12 +1804,10 @@ describe('NarrativeToolGateway', () => {
     });
     const next = JSON.parse((fresh.content as { text: string }[])[0]!.text);
     const accepted = await another.callTool({
-      name: 'submit_candidate',
+      name: 'submit_output_field_repair',
       arguments: {
-        _outputRepair: {
-          candidateId: next.repair.candidateId,
-          fields: [{ path: '$/cut', value: '跟随视线' }],
-        },
+        candidateId: next.repair.candidateId,
+        fields: [{ path: '$/cut', value: '跟随视线' }],
       },
     });
     expect(accepted.isError).not.toBe(true);
@@ -2055,7 +2050,7 @@ describe('NarrativeToolGateway', () => {
     expect(binding.readAgentOutput?.()).toEqual(repaired);
   });
 
-  it('exposes exactly one schema-bound output tool for an isolated Agent capability', async () => {
+  it('preserves the original output schema and exposes a separate repair tool', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({
       description: '提交创作候选。',
@@ -2071,12 +2066,9 @@ describe('NarrativeToolGateway', () => {
     const client = await connect(binding);
 
     const catalog = await client.listTools();
-    expect(catalog.tools).toHaveLength(1);
+    expect(catalog.tools).toHaveLength(2);
     expect(catalog.tools[0]).toMatchObject({
-      inputSchema: expect.objectContaining({
-        type: 'object',
-        oneOf: expect.arrayContaining([expect.objectContaining({ required: ['title'] })]),
-      }),
+      inputSchema: expect.objectContaining({ required: ['title'], type: 'object' }),
       name: 'submit_candidate',
       title: '创作候选',
     });

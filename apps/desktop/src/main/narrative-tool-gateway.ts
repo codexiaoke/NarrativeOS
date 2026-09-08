@@ -36,7 +36,8 @@ import { formatToolValidationIssues } from './tool-validation-errors';
 import {
   AgentOutputFieldRepair,
   supportsOutputFieldRepair,
-  withOutputFieldRepair,
+  outputFieldRepairParameters,
+  OUTPUT_FIELD_REPAIR_TOOL,
 } from './agent-output-field-repair';
 import {
   describeAgentOutputContainsError,
@@ -2944,21 +2945,29 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     server.setRequestHandler(ListToolsRequestSchema, () => ({
       tools: [
         {
-          description:
-            capability.outputTool.description +
-            (capability.fieldRepair
-              ? '\nIf validation offers _outputRepair, fill only those missing fields using its candidateId; the host preserves the rest and revalidates the complete candidate.'
-              : ''),
-          inputSchema: capability.fieldRepair
-            ? withOutputFieldRepair(capability.outputTool.parameters)
-            : capability.outputTool.parameters,
+          description: capability.outputTool.description,
+          inputSchema: capability.outputTool.parameters,
           name: capability.outputTool.name,
           title: capability.outputTool.label,
         },
+        ...(capability.fieldRepair
+          ? [
+              {
+                description:
+                  'Only after output validation offers a repair: fill every listed missing field using its candidateId. The host preserves all existing fields and validates the complete result. Do not use for the first submission.',
+                inputSchema: outputFieldRepairParameters(),
+                name: OUTPUT_FIELD_REPAIR_TOOL,
+                title: '补齐缺失字段',
+              },
+            ]
+          : []),
       ],
     }));
     server.setRequestHandler(CallToolRequestSchema, (request) => {
-      if (request.params.name !== capability.outputTool.name) {
+      if (
+        request.params.name !== capability.outputTool.name &&
+        !(capability.fieldRepair && request.params.name === OUTPUT_FIELD_REPAIR_TOOL)
+      ) {
         return {
           content: [{ type: 'text', text: JSON.stringify({ code: 'TOOL_NOT_ALLOWED' }) }],
           isError: true,
@@ -2975,7 +2984,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.outputTool.name,
       );
       try {
-        output = capability.fieldRepair?.apply(output) ?? output;
+        if (request.params.name === OUTPUT_FIELD_REPAIR_TOOL) {
+          output = capability.fieldRepair!.apply({ _outputRepair: request.params.arguments ?? {} });
+        } else {
+          capability.fieldRepair?.clear();
+        }
       } catch (error) {
         return {
           content: [

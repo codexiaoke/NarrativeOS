@@ -64,7 +64,7 @@ export async function evaluateStructuredReplay(
             userPrompt:
               replay.userPrompt +
               (seedFeedback
-                ? `\n<actual_output_validation>${JSON.stringify(seedFeedback)}</actual_output_validation>\n宿主已提交并保留该候选。现在仅按上述真实反馈补齐字段。`
+                ? `\n<actual_output_validation>${JSON.stringify(seedFeedback)}</actual_output_validation>\n宿主已提交并保留该候选。现在仅调用 submit_output_field_repair 按上述真实反馈补齐字段。`
                 : ''),
             outputTool,
           },

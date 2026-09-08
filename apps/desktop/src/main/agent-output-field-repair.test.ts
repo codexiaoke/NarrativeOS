@@ -3,33 +3,23 @@ import { describe, expect, it } from 'vitest';
 import {
   AgentOutputFieldRepair,
   supportsOutputFieldRepair,
-  withOutputFieldRepair,
+  outputFieldRepairParameters,
 } from './agent-output-field-repair';
 
 describe('output field repair', () => {
-  it('publishes a compilable tool schema accepting both full outputs and repairs', () => {
+  it('publishes a flat compilable repair tool schema', () => {
     const validate = new Ajv2020({ strict: false, validateFormats: false }).compile(
-      withOutputFieldRepair({
-        type: 'object',
-        required: ['title'],
-        properties: { title: { type: 'string' } },
-        additionalProperties: false,
-      }),
+      outputFieldRepairParameters(),
     );
-    expect(validate({ title: '原文' })).toBe(true);
     expect(
       validate({
-        _outputRepair: {
-          candidateId: '123',
-          fields: [{ path: '$/title', value: { arbitrary: [null, 2] } }],
-        },
+        candidateId: '123',
+        fields: [{ path: '$/title', value: { arbitrary: [null, 2] } }],
       }),
     ).toBe(true);
-    expect(validate({ _outputRepair: { candidateId: '123', fields: [{ path: '$/title' }] } })).toBe(
-      false,
-    );
+    expect(validate({ candidateId: '123', fields: [{ path: '$/title' }] })).toBe(false);
+    expect(validate({ title: '原文' })).toBe(false);
   });
-
   const source = { shots: [{ purpose: '保留原动作', editorial: {} }] };
   const path = '$/shots/0/editorial/cutOutMotivation';
   const issues = [{ keyword: 'required', path }];

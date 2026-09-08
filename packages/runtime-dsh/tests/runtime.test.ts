@@ -1949,6 +1949,32 @@ test.each([undefined, 'off', 'high'] as const)(
   },
 );
 
+test('accepts the gateway-validated merged output from the isolated repair tool', async () => {
+  const source = structuredRuntimeSource(`
+    const completionTools = JSON.parse(process.env.NARRATIVEOS_TASK_CONTROL_JSON).completionTools;
+    if (!completionTools.includes('mcp__narrativeos__submit_output_field_repair')) throw new Error('Repair completion missing');
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'repair-1', name: 'mcp__narrativeos__submit_output_field_repair', arguments: '{}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'repair-1' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'accepted' }] }] } } } });
+    notify('session.status', { sessionId, status: 'idle' });
+  `);
+  const fixture = await createStructuredAgentFixture(source);
+  try {
+    expect(
+      await fixture.runtime.handleAgentRuntimeRequest(
+        structuredAgentRequest(
+          '50000000-0000-4000-8000-000000000084',
+          '50000000-0000-4000-8000-000000000085',
+        ),
+      ),
+    ).toMatchObject({
+      ok: true,
+      result: { stopReason: 'completed', output: { title: 'fixture output' } },
+    });
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('rejects unsupported explicit structured reasoning before launching a child', async () => {
   const fixture = await createStructuredAgentFixture(reorderedOutputRuntimeSource);
   try {
