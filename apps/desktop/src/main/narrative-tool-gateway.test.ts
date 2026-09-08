@@ -4178,8 +4178,27 @@ describe('NarrativeToolGateway', () => {
     const forwarded = (start!.payload as { instruction: string }).instruction;
     expect(JSON.parse(forwarded.slice(forwarded.indexOf('\n') + 1))).toEqual({
       creatorRequest: original,
-      agentSuggestion: suggestion,
+      ...(name === 'storyboard.autonomously_remake_scene' ? {} : { agentSuggestion: suggestion }),
     });
+    if (name === 'storyboard.autonomously_remake_scene') {
+      const minimal = await client.callTool({
+        name,
+        arguments: { episodeNumber: 1, sceneNumber: 1 },
+      });
+      expect(minimal.isError).not.toBe(true);
+      const continued = request.mock.calls
+        .map(([input]) => input)
+        .filter((input) => input.operation === operation)
+        .at(-1);
+      expect(continued?.payload).toMatchObject({
+        directingScope: 'auto',
+        restartFromStageId: null,
+      });
+      const actual = (continued!.payload as { instruction: string }).instruction;
+      expect(JSON.parse(actual.slice(actual.indexOf('\n') + 1))).toEqual({
+        creatorRequest: original,
+      });
+    }
   });
 
   it('starts key-frame board design from an ordinary creator request', async () => {

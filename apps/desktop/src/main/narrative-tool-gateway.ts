@@ -244,12 +244,18 @@ const directingScopeArgument = z
     '导演修改范围：仅纠正现有走位文字且保留锚点、人物、动作引用与覆盖设计时必须选 staging_descriptions；新建或明确允许重做导演结构选 full；无需导演修改或继续旧任务选 auto。full 是范围上限，不强迫子 Agent 重建；用户只要求局部返修时仍必须保留其他正式设计与引用。局部模式不允许升级成整套重建。',
   );
 const storyboardAutonomousRemakeSceneArgumentsSchema = directingStartSceneArgumentsSchema.extend({
-  directingScope: directingScopeArgument,
+  instruction: directingStartSceneArgumentsSchema.shape.instruction
+    .optional()
+    .describe(
+      '通常省略：宿主直接注入用户原话，不需要改写委派正文。仅兼容旧会话无宿主任务记录时使用。',
+    ),
+  directingScope: directingScopeArgument.default('auto'),
   restartFrom: z
     .enum(['continue', 'directing', 'shots', 'storyboard_panels'])
     .describe(
       'continue：首次完成或接续原有未完成任务，复用有效成果，不会修改已完成方案。新返修按最上游修改选择：包含走位/场面调度/导演描述修改选 directing（即使还要改镜头）；仅镜头内容/数量/摄影/时长修改选 shots；仅文字关键画面选 storyboard_panels。所选阶段会接续更新下游。',
-    ),
+    )
+    .default('continue'),
 });
 const directingReviewSceneArgumentsSchema = directingSceneArgumentsSchema.extend({
   decision: z.enum(['adopt', 'reject']),
@@ -2310,7 +2316,10 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         runTool(async () =>
           directing.autonomouslyRemakeScene(
             { episodeNumber, sceneNumber },
-            productionCreatorInstruction(capability.task, instruction),
+            productionCreatorInstruction(
+              capability.task,
+              capability.task ? '' : (instruction ?? ''),
+            ),
             await this.#resolveStoryAgentProvider(capability),
             restartFrom === 'continue' ? null : restartFrom,
             AbortSignal.any([capability.abort.signal, requestSignal]),

@@ -9,7 +9,11 @@ export function productionCreatorInstruction(
   task: RuntimeTaskRecord | undefined,
   agentSuggestion: string,
 ): string {
-  if (task === undefined) return agentSuggestion;
+  if (task === undefined) {
+    if (!agentSuggestion.trim())
+      throw new ProjectAgentToolError('VALIDATION_ERROR', '缺少本次用户制作要求，未启动任务。');
+    return agentSuggestion;
+  }
   const creatorRequest =
     task.intent.continuesPrevious && task.authorizationSource.length > 0
       ? task.authorizationSource
@@ -26,7 +30,8 @@ export function productionCreatorInstruction(
       'PRODUCTION_INSTRUCTION_TOO_LONG',
       '用户原话超出单场制作请求容量，未启动任务、未截断要求。请按场拆分明确的用户任务后再委派，不能用概括替代保留限制。',
     );
-  const withSuggestion = header + JSON.stringify({ ...source, agentSuggestion });
+  const withSuggestion =
+    header + JSON.stringify({ ...source, ...(agentSuggestion.trim() ? { agentSuggestion } : {}) });
   // Optional execution advice may be omitted; authoritative source text may never be clipped.
   return withSuggestion.length <= MAX_INSTRUCTION_CHARACTERS ? withSuggestion : original;
 }

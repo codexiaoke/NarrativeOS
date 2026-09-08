@@ -63,4 +63,11 @@ it('omits only optional advice when it does not fit and rejects oversized origin
 
 it('retains existing callers without a host task', () => {
   expect(productionCreatorInstruction(undefined, '完成当前场。')).toBe('完成当前场。');
+  expect(() => productionCreatorInstruction(undefined, '')).toThrow('缺少本次用户制作要求');
+});
+
+it('forwards a host-owned request without requiring agent-authored delegation text', () => {
+  expect(
+    content(productionCreatorInstruction(task('继续，保留对白。', '完成第一场文字制作。'), '')),
+  ).toEqual({ creatorRequest: '完成第一场文字制作。', latestUserMessage: '继续，保留对白。' });
 });
