@@ -7,7 +7,7 @@ import { contextBudget } from '../src/context-budget.ts';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
-test('enables the same context protection for visible and isolated DSH agents', async () => {
+test('meters tokens and prunes oversized tool results in both DSH profiles', async () => {
   const profiles = await Promise.all(
     ['cordis.yml', 'agent-runtime.yml'].map((name) =>
       readFile(resolve(projectRoot, 'resources/dsh', name), 'utf8'),
@@ -29,6 +29,13 @@ test('enables the same context protection for visible and isolated DSH agents', 
       "JSON.parse(process.env.NARRATIVEOS_DSH_CONTEXT_BUDGET_JSON ?? '{}').summaryMaxTokens",
     );
   }
+});
+
+test('isolated creation preserves its formal snapshot without automatic summary calls', async () => {
+  const profile = await readFile(resolve(projectRoot, 'resources/dsh/agent-runtime.yml'), 'utf8');
+  expect(profile).toContain('auto: false');
+  expect(profile).toContain('compactionRetries: 0');
+  expect(profile).not.toContain("name: './plugins/context-control.mjs'");
 });
 
 test.each([262_144, 1_048_576])(

@@ -39,6 +39,10 @@
     - id: compaction-basic
       name: '@deepseek-ai/dsh-compaction-basic'
       config:
+        # Bounded creation receives an immutable source snapshot. Summarizing it
+        # adds an auxiliary model call and can lose exact source references.
+        auto: false
+        compactionRetries: 0
         thresholdRatio: !!js JSON.parse(process.env.NARRATIVEOS_DSH_CONTEXT_BUDGET_JSON ?? '{}').thresholdRatio ?? 0.8
         retainRatio: !!js JSON.parse(process.env.NARRATIVEOS_DSH_CONTEXT_BUDGET_JSON ?? '{}').retainRatio ?? 0.16
         maxTokens: !!js JSON.parse(process.env.NARRATIVEOS_DSH_CONTEXT_BUDGET_JSON ?? '{}').summaryMaxTokens ?? 8192

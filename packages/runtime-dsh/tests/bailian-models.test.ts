@@ -102,7 +102,7 @@ test('verified Qwen3.7 advertises real image input without changing unrelated mo
 const binary = resolve(
   `resources/dsh/bin/${process.platform}-${process.arch}/deepseek-harness-sdk-runtime-${process.platform === 'darwin' ? 'macos' : process.platform}-${process.arch}`,
 );
-const cases: [string, AiReasoningEffort, Record<string, unknown>][] = [
+const cases: [string, AiReasoningEffort, Record<string, unknown>, string?][] = [
   ['qwen3.7-plus', 'off', { enable_thinking: false }],
   ['qwen3.7-plus', 'high', { enable_thinking: true }],
   [
@@ -119,15 +119,17 @@ const cases: [string, AiReasoningEffort, Record<string, unknown>][] = [
   ['MiniMax/MiniMax-M3', 'high', {}],
   ['MiniMax-M3', 'off', { thinking: { type: 'disabled' } }],
   ['MiniMax-M3', 'medium', {}],
+  ['MiniMax-M3', 'off', { thinking: { type: 'disabled' } }, 'agent-runtime.yml'],
 ];
 
 test.skipIf(!existsSync(binary)).each(cases)(
   'the shipped DSH sends %s / %s with the provider dialect and preserves the tool round trip',
-  async (modelId, effort, expected) => {
+  async (modelId, effort, expected, configName = 'cordis.yml') => {
     const root = await mkdtemp(join(tmpdir(), 'nos-bailian-wire-'));
     const requests: Record<string, unknown>[] = [];
     const replayedReasoning: string[] = [];
     let ended = false;
+    const compactionEvents: string[] = [];
     const server = createServer((request, response) => {
       void (async () => {
         let raw = '';
@@ -221,7 +223,7 @@ test.skipIf(!existsSync(binary)).each(cases)(
     const client = new DshJsonRpcClient(
       {
         command: binary,
-        args: ['--profile', 'sdk-minimal', '--patch', resolve('resources/dsh/cordis.yml')],
+        args: ['--profile', 'sdk-minimal', '--patch', resolve('resources/dsh', configName)],
         cwd: root,
         env: {
           PATH: process.env.PATH,
@@ -236,11 +238,23 @@ test.skipIf(!existsSync(binary)).each(cases)(
           NARRATIVEOS_KERNEL_TOOL_AUTHORIZATION: 'Bearer test-only',
           NARRATIVEOS_DSH_PROVIDER_API_KEY: 'test-only',
           NARRATIVEOS_DSH_PI_PROVIDERS_JSON: JSON.stringify(compiled),
+          ...(configName === 'agent-runtime.yml'
+            ? {
+                // Even a threshold below the prompt size must not cause a
+                // second-purpose LLM request in the bounded creation profile.
+                NARRATIVEOS_DSH_CONTEXT_BUDGET_JSON: JSON.stringify({
+                  thresholdRatio: 0.00001,
+                  retainRatio: 0.000001,
+                  summaryMaxTokens: 32,
+                }),
+              }
+            : {}),
         },
       },
       (notification) => {
         const event = notification.params.event as { type?: string } | undefined;
         if (notification.method === 'session.event' && event?.type === 'turn/end') ended = true;
+        if (event?.type?.startsWith('compaction/')) compactionEvents.push(event.type);
       },
     );
     try {
@@ -248,6 +262,7 @@ test.skipIf(!existsSync(binary)).each(cases)(
       await client.prompt('wire-test', '调用工具并返回结果。');
       await vi.waitFor(() => expect(ended).toBe(true), { timeout: 15000 });
       expect(requests).toHaveLength(2);
+      if (configName === 'agent-runtime.yml') expect(compactionEvents).toEqual([]);
       for (const request of requests) {
         expect(request).toMatchObject({
           model: modelId,
