@@ -698,7 +698,7 @@ export class ProjectAgentQueryService {
     };
   }
 
-  public async getStoryboardScene(arguments_: StoryboardSceneArguments) {
+  public async getStoryboardScene(arguments_: StoryboardSceneArguments, summaryOnly = false) {
     const project = await this.#loadProject();
     const scene = await this.#resolveScriptScene(arguments_);
     const [shots, panels, release] = await Promise.all([
@@ -706,8 +706,18 @@ export class ProjectAgentQueryService {
       this.#loadStoryboardWorkspace(scene.scriptSceneId),
       this.#loadStoryboardReleaseWorkspace(scene.scriptSceneId),
     ]);
+    const shotView = compactShots(shots);
+    const panelView = compactPanels(panels);
     return {
       contractVersion: 1,
+      ...(summaryOnly
+        ? {
+            contextMode: 'orchestration_summary',
+            detailAvailable: true,
+            nextAction:
+              '创作与修改直接交给当前业务工具，由内部读取完整正式资料；本回执仅用于状态汇报，不代表已审查全部画面。需要精确制作检查时先 tool.load(domains=[production], detail=true)，再读取本场。',
+          }
+        : {}),
       continuity: compactContinuity(release),
       episode: {
         episodeNumber: scene.episodeNumber,
@@ -719,13 +729,27 @@ export class ProjectAgentQueryService {
         ...panels.issues,
         ...release.issues,
       ]),
-      panels: compactPanels(panels),
+      panels: summaryOnly
+        ? {
+            openDraft: panelView.openDraft,
+            state: panelView.state,
+            totalPanels: panelView.totalPanels,
+            totalSeconds: panelView.totalSeconds,
+          }
+        : panelView,
       projectName: project.name,
       scene: {
         heading: scene.heading,
         summary: clipText(scene.summary, 800),
       },
-      shots: compactShots(shots),
+      shots: summaryOnly
+        ? {
+            count: shotView.count,
+            frameRate: shotView.frameRate,
+            state: shotView.state,
+            totalDurationSeconds: shotView.totalDurationSeconds,
+          }
+        : shotView,
       state: storyboardOverallState(shots, panels, release),
     };
   }

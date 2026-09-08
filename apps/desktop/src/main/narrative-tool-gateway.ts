@@ -2273,11 +2273,19 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyboard.get_scene',
       {
         description:
-          '按普通集数和场次读取一场正式分镜。episodeNumber 可省略，此时 sceneNumber 表示全剧正式场景顺序；指定 episodeNumber 时 sceneNumber 表示该集内场次。返回镜头顺序、摄影/表演/声音/生成规格、关键面板、连续性与发布状态。',
+          '按普通集数和场次读取正式分镜。创作任务默认只返回数量、时长、连续性与发布状态摘要，业务工具内部读取完整作品，不要在自动制作前重复预读。只读审查或 tool.load(detail=true) 展开制作细节后返回镜头、表演、声音、关键画面等详情。episodeNumber 可省略，此时 sceneNumber 为全剧正式场景顺序；指定时为该集内场次。',
         inputSchema: storyboardGetSceneArgumentsSchema.shape,
       },
       async ({ episodeNumber, sceneNumber }) =>
-        runTool(() => queries.getStoryboardScene({ episodeNumber, sceneNumber })),
+        runTool(() =>
+          queries.getStoryboardScene(
+            { episodeNumber, sceneNumber },
+            capability.creationToolsEnabled &&
+              capability.task !== undefined &&
+              capability.task.intent.writeDomains.length > 0 &&
+              !capability.detailedToolDomains.has('production'),
+          ),
+        ),
     );
     server.registerTool(
       'storyboard.get_shot_candidate',
@@ -4073,4 +4081,22 @@ const INTERNAL_CREATION_TOOL_ENTRYPOINTS: Partial<Record<RuntimeTaskDomain, read
   characters: ['characters.develop'],
   storyline: ['storyline.develop_episode'],
   screenplay: ['screenplay.develop', 'screenplay.check_quality'],
+  production: [
+    'storyboard.autonomously_remake_scene',
+    'storyboard.get_scene_task',
+    'storyboard.cancel_scene_task',
+    'storyboard.get_scene',
+    'directing.start_scene_design',
+    'directing.get_scene',
+    'directing.review_scene_candidate',
+    'storyboard.start_scene_shots',
+    'storyboard.get_shot_candidate',
+    'storyboard.review_scene_shot_candidate',
+    'storyboard.start_scene_board',
+    'storyboard.get_panel_candidate',
+    'storyboard.review_scene_board_candidate',
+    'director.prepare_shot_prompt',
+    'director.confirm_shot',
+    'media_generation.prepare_image_prompt',
+  ],
 };

@@ -572,6 +572,10 @@ describe('NarrativeToolGateway', () => {
     expect(catalog).toContain('production_design.develop');
     expect(catalog).not.toContain('production_design.get_context');
     expect(catalog).not.toContain('production_design.save_prop');
+    expect(catalog).toContain('storyboard.autonomously_remake_scene');
+    expect(catalog).not.toContain('director.get_workspace');
+    expect(catalog).not.toContain('generation.read_scene_specifications');
+    expect(catalog).not.toContain('storyboard.get_status');
     const args = { kind: 'prop', name: '钥匙', fields: ['description'] };
     expect(
       (await client.callTool({ name: 'production_design.develop', arguments: args })).isError,
@@ -598,6 +602,103 @@ describe('NarrativeToolGateway', () => {
       (await client.callTool({ name: 'production_design.develop', arguments: args })).isError,
     ).toBe(true);
     expect(internalProductionDesign.develop).toHaveBeenCalledTimes(1);
+  });
+  it('keeps production orchestration reads compact and exposes full inspection only on demand', async () => {
+    const directing = directingRequest();
+    const production = screenplayReadRequest();
+    const request = vi.fn((input: InternalKernelRequest) =>
+      new Set<string>([
+        PRODUCTION_GET_SHOT_WORKSPACE_OPERATION,
+        PRODUCTION_GET_STORYBOARD_WORKSPACE_OPERATION,
+        PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION,
+        NARRATIVE_GET_PLOT_PLAN_OPERATION,
+      ]).has(input.operation)
+        ? production(input)
+        : directing(input),
+    );
+    const gateway = await startGateway(request, undefined, {
+      internalProductionDesign: {
+        develop: vi.fn(),
+      } as unknown as ProjectInternalProductionDesignService,
+    });
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'production-summary');
+    binding.beginTurn?.({ allowWrites: true });
+    const task = {
+      version: 1 as const,
+      runId: randomUUID(),
+      sessionId: 'production-summary',
+      projectId: PROJECT_ID,
+      userMessage: '完善第一场文字分镜',
+      authorizationSource: '完善第一场文字分镜',
+      intent: {
+        objective: '完善第一场文字分镜',
+        mode: 'edit' as const,
+        deliverable: 'production' as const,
+        writeDomains: ['production' as const],
+        authorizationQuote: '完善第一场文字分镜',
+        continuesPrevious: false,
+        constraints: [],
+      },
+      status: 'running' as const,
+      updatedAt: NOW,
+      detail: '',
+    };
+    binding.setTask?.(task);
+    const client = await connect(binding);
+    const read = () =>
+      client.callTool({
+        name: 'storyboard.get_scene',
+        arguments: { episodeNumber: 1, sceneNumber: 1 },
+      });
+    const summary = await read();
+    const summaryView = summary.structuredContent as Record<string, unknown>;
+    expect(summary.isError, toolText(summary)).not.toBe(true);
+    expect(summary.structuredContent).toMatchObject({
+      contextMode: 'orchestration_summary',
+      detailAvailable: true,
+    });
+    expect(summaryView.shots).not.toHaveProperty('items');
+    expect(summaryView.panels).not.toHaveProperty('shots');
+    const deferred = await client.callTool({
+      name: 'tool.describe',
+      arguments: { toolName: 'generation.read_scene_specifications' },
+    });
+    expect(JSON.parse(toolText(deferred))).toMatchObject({
+      available: false,
+      loadDomain: 'production',
+      loadDetail: true,
+    });
+    await client.callTool({
+      name: 'tool.load',
+      arguments: { domains: ['production'], detail: true },
+    });
+    const full = await read();
+    const fullView = full.structuredContent as Record<string, unknown>;
+    expect(fullView.shots).toHaveProperty('items');
+    expect(fullView.panels).toHaveProperty('shots');
+    expect(fullView.continuity).toEqual(summaryView.continuity);
+    expect(fullView.issues).toEqual(summaryView.issues);
+    expect((await client.listTools()).tools.map((tool) => tool.name)).not.toContain(
+      'media_generation.create_job',
+    );
+    binding.setTask?.({
+      ...task,
+      runId: randomUUID(),
+      intent: {
+        ...task.intent,
+        mode: 'answer',
+        deliverable: 'answer',
+        writeDomains: [],
+        authorizationQuote: '',
+      },
+    });
+    await client.callTool({ name: 'tool.load', arguments: { domains: ['production'] } });
+    const inspection = await read();
+    expect(inspection.structuredContent).toHaveProperty('shots.items');
+    expect(inspection.structuredContent).toHaveProperty('panels.shots');
+    expect((await client.listTools()).tools.map((tool) => tool.name)).not.toContain(
+      'storyboard.autonomously_remake_scene',
+    );
   });
   it('delegates character visual design with host-owned project and cancellation, while blocking read-only calls', async () => {
     const internalCharacterVisual = {
