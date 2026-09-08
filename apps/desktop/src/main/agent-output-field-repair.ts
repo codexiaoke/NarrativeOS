@@ -151,11 +151,17 @@ export function withOutputFieldRepair(
     ...(parameters.$schema ? { $schema: parameters.$schema } : {}),
     ...(parameters.$defs ? { $defs: parameters.$defs } : {}),
     ...(parameters.definitions ? { definitions: parameters.definitions } : {}),
-    anyOf: [parameters, repairSchema],
+    oneOf: [parameters, repairSchema],
   };
 }
 
 export function supportsOutputFieldRepair(parameters: Record<string, unknown>): boolean {
   // Keep reference-based contracts at their original root until that dialect is tested.
-  return !/"(?:\$ref|\$id|\$dynamicRef|_outputRepair)"\s*:/u.test(JSON.stringify(parameters));
+  return (
+    parameters.type === 'object' &&
+    parameters.additionalProperties === false &&
+    typeof parameters.properties === 'object' &&
+    parameters.properties !== null &&
+    !/"(?:\$ref|\$id|\$dynamicRef|_outputRepair)"\s*:/u.test(JSON.stringify(parameters))
+  );
 }

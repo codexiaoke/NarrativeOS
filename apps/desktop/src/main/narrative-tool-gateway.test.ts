@@ -1782,7 +1782,7 @@ describe('NarrativeToolGateway', () => {
     });
     const client = await connect(binding);
     const listed = await client.listTools();
-    expect(listed.tools[0]?.inputSchema.anyOf).toHaveLength(2);
+    expect(listed.tools[0]?.inputSchema.oneOf).toHaveLength(2);
     const failed = await client.callTool({
       name: 'submit_candidate',
       arguments: { action: '原动作' },
@@ -2075,7 +2075,7 @@ describe('NarrativeToolGateway', () => {
     expect(catalog.tools[0]).toMatchObject({
       inputSchema: expect.objectContaining({
         type: 'object',
-        anyOf: expect.arrayContaining([expect.objectContaining({ required: ['title'] })]),
+        oneOf: expect.arrayContaining([expect.objectContaining({ required: ['title'] })]),
       }),
       name: 'submit_candidate',
       title: '创作候选',

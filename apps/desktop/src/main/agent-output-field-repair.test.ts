@@ -85,7 +85,11 @@ describe('output field repair', () => {
       false,
     );
     expect(
-      supportsOutputFieldRepair({ type: 'object', properties: { value: { type: 'string' } } }),
+      supportsOutputFieldRepair({
+        type: 'object',
+        additionalProperties: false,
+        properties: { value: { type: 'string' } },
+      }),
     ).toBe(true);
   });
 });
