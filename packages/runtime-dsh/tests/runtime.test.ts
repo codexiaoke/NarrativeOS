@@ -2665,6 +2665,37 @@ function structuredAgentRequest(runId: string, requestId: string): AgentRuntimeE
   };
 }
 
+test.each([undefined, 2] as const)(
+  'bounds structured generation with default or explicit steps (%s)',
+  async (limit) => {
+    const fixture = await createStructuredAgentFixture(
+      structuredRuntimeSource(`
+    const config = JSON.parse(process.env.NARRATIVEOS_TASK_CONTROL_JSON);
+    if (config.maxModelSteps !== ${limit ?? 3}) throw new Error('Structured launch lost its step budget.');
+    for (let step = 1; step <= config.maxModelSteps; step++)
+      notify('session.event', { sessionId, event: { type: 'step/start', data: { turn: 1, step } } });
+    notify('session.event', { sessionId, event: { type: 'turn/end', data: { turn: 1, reason: { kind: 'aborted', reason: { kind: 'hook', reason: 'narrativeos-model-step-budget-exceeded' } } } } });
+  `),
+    );
+    try {
+      const request = structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000066',
+        '50000000-0000-4000-8000-000000000067',
+      );
+      const response = await fixture.runtime.handleAgentRuntimeRequest({
+        ...request,
+        payload: { ...request.payload, ...(limit === undefined ? {} : { maxModelSteps: limit }) },
+      });
+      expect(response).toMatchObject({
+        ok: false,
+        error: { code: 'AGENT_MODEL_STEP_BUDGET_EXCEEDED' },
+      });
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
 test.each(['visible', 'structured'] as const)(
   'observes each model step in %s runs without exposing model content',
   async (mode) => {

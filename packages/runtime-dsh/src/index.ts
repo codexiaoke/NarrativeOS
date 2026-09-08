@@ -77,6 +77,7 @@ import {
 
 const SESSION_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/u;
 const STRUCTURED_AGENT_REASONING_EFFORT: RuntimeReasoningEffort = 'off';
+const DEFAULT_STRUCTURED_AGENT_MAX_MODEL_STEPS = 3;
 // Structured production candidates can contain several thousand output tokens and may
 // need one or more schema-correction turns. The former 170-second wall clock routinely
 // cancelled a valid first submission while its correction turn was starting.
@@ -254,7 +255,7 @@ interface TrackedVisibleToolCall {
 }
 
 interface AgentExecutionSlot {
-  readonly maxModelSteps: number | undefined;
+  readonly maxModelSteps: number;
   modelSteps: number;
   readonly calls: Set<string>;
   readonly completion: Promise<AgentRuntimeExecuteResponse>;
@@ -687,7 +688,7 @@ export class DshRuntimeAdapter {
       return agentRuntimeError(request.requestId, 'AGENT_RUNTIME_FAILED');
     }
     const slot: AgentExecutionSlot = {
-      maxModelSteps: request.payload.maxModelSteps,
+      maxModelSteps: request.payload.maxModelSteps ?? DEFAULT_STRUCTURED_AGENT_MAX_MODEL_STEPS,
       modelSteps: 0,
       calls: new Set(),
       client: undefined,
@@ -733,9 +734,7 @@ export class DshRuntimeAdapter {
       phase = 'launch-spec';
       const launch = await this.#resolveLaunchSpec(configured.profile, selection, apiKey, binding, {
         configName: 'agent-runtime.yml',
-        ...(request.payload.maxModelSteps === undefined
-          ? {}
-          : { maxModelSteps: request.payload.maxModelSteps }),
+        maxModelSteps: slot.maxModelSteps,
         outputTool: request.payload.outputTool.name,
         sessionRoot: join(this.#options.dataRoot, '..', 'agent-runs'),
         systemPrompt: structuredAgentSystemPrompt(
@@ -823,7 +822,7 @@ export class DshRuntimeAdapter {
     const event = asRecord(notification.params.event);
     const data = asRecord(event?.data);
     if (typeof event?.type !== 'string' || data === undefined) return;
-    if (event.type === 'step/start' && slot.maxModelSteps !== undefined) {
+    if (event.type === 'step/start') {
       slot.modelSteps += 1;
       if (slot.modelSteps > slot.maxModelSteps) {
         settleAgentExecution(
@@ -873,6 +872,18 @@ export class DshRuntimeAdapter {
     }
     if (event.type === 'turn/end') {
       const reason = asRecord(data.reason);
+      const cancellation = asRecord(reason?.reason);
+      if (
+        reason?.kind === 'aborted' &&
+        cancellation?.kind === 'hook' &&
+        cancellation.reason === 'narrativeos-model-step-budget-exceeded'
+      ) {
+        settleAgentExecution(
+          slot,
+          agentRuntimeError(slot.requestId, 'AGENT_MODEL_STEP_BUDGET_EXCEEDED'),
+        );
+        return;
+      }
       if (reason?.kind === 'error') {
         const turnError = asRecord(reason.error);
         const turnErrorMessage =
@@ -1979,9 +1990,12 @@ function agentRuntimeError(requestId: string, code: string): AgentRuntimeExecute
   return agentRuntimeExecuteResponseSchema.parse({
     error: {
       code,
-      message: ['AI_CREDIT_EXHAUSTED', 'AI_MODEL_NOT_ACTIVATED'].includes(code)
-        ? presentRuntimeError(code)
-        : '结构化创作子 Agent 未能完成本次任务。',
+      message:
+        code === 'AGENT_MODEL_STEP_BUDGET_EXCEEDED'
+          ? '内部创作已达到本阶段的模型调用上限，停止继续纠错；本次未提交通过校验的候选。'
+          : ['AI_CREDIT_EXHAUSTED', 'AI_MODEL_NOT_ACTIVATED'].includes(code)
+            ? presentRuntimeError(code)
+            : '结构化创作子 Agent 未能完成本次任务。',
     },
     ok: false,
     operation: AGENT_RUNTIME_EXECUTE_OPERATION,

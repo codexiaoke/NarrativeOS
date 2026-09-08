@@ -9,29 +9,31 @@ const config = {
   maxRecoveries: 3,
 };
 
-test('the internal model budget rejects another step before invoking the model', async () => {
-  const previous = process.env.NARRATIVEOS_TASK_CONTROL_JSON;
-  process.env.NARRATIVEOS_TASK_CONTROL_JSON = JSON.stringify({ ...config, maxModelSteps: 2 });
-  try {
-    const hooks = new Map();
-    const { apply } = await import(pluginUrl.href);
-    apply({ on: (name: string, handler: unknown) => hooks.set(name, handler) });
-    const agent = { cancel: vi.fn() };
-    const next = vi.fn(async () => ({ kind: 'enter' }));
-    const step = hooks.get('agent/pre-step');
-    await step({ agent }, next);
-    await step({ agent }, next);
-    expect(await step({ agent }, next)).toEqual({ kind: 'reject' });
-    expect(next).toHaveBeenCalledTimes(2);
-    expect(agent.cancel).toHaveBeenCalledWith({
-      kind: 'hook',
-      reason: 'narrativeos-model-step-budget-exceeded',
-    });
-  } finally {
-    if (previous === undefined) delete process.env.NARRATIVEOS_TASK_CONTROL_JSON;
-    else process.env.NARRATIVEOS_TASK_CONTROL_JSON = previous;
-  }
-});
+test.each([2, 3])(
+  'the internal %s-step budget rejects another step before invoking the model',
+  async (limit) => {
+    const previous = process.env.NARRATIVEOS_TASK_CONTROL_JSON;
+    process.env.NARRATIVEOS_TASK_CONTROL_JSON = JSON.stringify({ ...config, maxModelSteps: limit });
+    try {
+      const hooks = new Map();
+      const { apply } = await import(pluginUrl.href);
+      apply({ on: (name: string, handler: unknown) => hooks.set(name, handler) });
+      const agent = { cancel: vi.fn() };
+      const next = vi.fn(async () => ({ kind: 'enter' }));
+      const step = hooks.get('agent/pre-step');
+      for (let i = 0; i < limit; i++) await step({ agent }, next);
+      expect(await step({ agent }, next)).toEqual({ kind: 'reject' });
+      expect(next).toHaveBeenCalledTimes(limit);
+      expect(agent.cancel).toHaveBeenCalledWith({
+        kind: 'hook',
+        reason: 'narrativeos-model-step-budget-exceeded',
+      });
+    } finally {
+      if (previous === undefined) delete process.env.NARRATIVEOS_TASK_CONTROL_JSON;
+      else process.env.NARRATIVEOS_TASK_CONTROL_JSON = previous;
+    }
+  },
+);
 
 test('identical failed arguments stop after two retries, while actual corrections and success reset the streak', () => {
   const failed = createFailureTracker();
