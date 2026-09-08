@@ -7,6 +7,51 @@ import {
 } from './agent-output-field-repair';
 
 describe('output field repair', () => {
+  it('repairs invalid scalar-reference arrays while preserving all other shot fields', () => {
+    const repair = new AgentOutputFieldRepair();
+    const candidate = {
+      shots: [
+        {
+          purpose: '原动作',
+          camera: { movementTechniqueIndices: [0], lensIntent: '原镜头' },
+          sound: { dialogueElementIndices: [0] },
+        },
+      ],
+    };
+    const offer = repair.offer(candidate, [
+      { keyword: 'maxItems', path: '$/shots/0/camera/movementTechniqueIndices' },
+      { keyword: 'enum', path: '$/shots/0/sound/dialogueElementIndices/0' },
+    ])!;
+    expect(offer.paths).toEqual([
+      '$/shots/0/camera/movementTechniqueIndices',
+      '$/shots/0/sound/dialogueElementIndices',
+    ]);
+    expect(
+      repair.apply({
+        _outputRepair: {
+          candidateId: offer.candidateId,
+          fields: offer.paths.map((path) => ({ path, value: [] })),
+        },
+      }),
+    ).toEqual({
+      shots: [
+        {
+          purpose: '原动作',
+          camera: { movementTechniqueIndices: [], lensIntent: '原镜头' },
+          sound: { dialogueElementIndices: [] },
+        },
+      ],
+    });
+    expect(candidate.shots[0]!.camera.movementTechniqueIndices).toEqual([0]);
+    expect(repair.offer(candidate, [{ keyword: 'type', path: '$/shots/0' }])).toBeUndefined();
+    expect(
+      repair.offer(candidate, [
+        { keyword: 'type', path: '$/shots/0/camera' },
+        { keyword: 'maxItems', path: '$/shots/0/camera/movementTechniqueIndices' },
+      ]),
+    ).toBeUndefined();
+  });
+
   it('publishes a flat compilable repair tool schema', () => {
     const validate = new Ajv2020({ strict: false, validateFormats: false }).compile(
       outputFieldRepairParameters(),

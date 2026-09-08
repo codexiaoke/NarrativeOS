@@ -2954,10 +2954,10 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           ? [
               {
                 description:
-                  'Only after output validation offers a repair: fill every listed missing field using its candidateId. The host preserves all existing fields and validates the complete result. Do not use for the first submission.',
+                  'Only after output validation offers a repair: correct every listed invalid or missing field using its candidateId. The host preserves all other fields and validates the complete result. Do not use for the first submission.',
                 inputSchema: outputFieldRepairParameters(),
                 name: OUTPUT_FIELD_REPAIR_TOOL,
-                title: '补齐缺失字段',
+                title: '局部修正字段',
               },
             ]
           : []),

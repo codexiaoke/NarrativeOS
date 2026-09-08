@@ -1436,10 +1436,37 @@ export function createSceneShotOutputParameters(
   currentShotCount = 1,
   allowExistingRevision = true,
   cameraTechniqueIndices?: ShotCameraTechniqueIndices,
+  scriptElements?: SceneShotReferenceContext['scriptElements'],
 ): Readonly<Record<string, unknown>> {
   const schema = z.toJSONSchema(
     allowExistingRevision ? sceneShotModelOutputSchema : fullSceneShotToolOutputSchema,
   );
+  if (scriptElements !== undefined) {
+    const dialogueIndices = scriptElements.flatMap((element, index) =>
+      element.kind === 'dialogue' ? [index] : [],
+    );
+    for (const name of ['shots', 'shotChanges']) {
+      const shotArray = schema.properties?.[name] as
+        { items?: { properties?: Record<string, unknown> } } | undefined;
+      const shotProperties = shotArray?.items?.properties;
+      const sound =
+        name === 'shots'
+          ? (shotProperties?.sound as { properties?: Record<string, unknown> } | undefined)
+              ?.properties
+          : shotProperties;
+      if (!sound || !Object.hasOwn(sound, 'dialogueElementIndices')) continue;
+      sound.dialogueElementIndices = {
+        type: 'array',
+        uniqueItems: true,
+        maxItems: dialogueIndices.length,
+        items: dialogueIndices.length
+          ? { type: 'integer', enum: dialogueIndices }
+          : { type: 'integer' },
+        description:
+          '本镜确实发声的正式对白下标；只表现动作或反应时填 []。不得填动作编号，不把相同对白重复分配给多个镜头。',
+      };
+    }
+  }
   if (cameraTechniqueIndices !== undefined) {
     const properties = schema.properties as Record<
       string,

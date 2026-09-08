@@ -33,7 +33,7 @@ function segments(path: string): string[] | undefined {
     : parts;
 }
 
-function missingParent(
+function fieldParent(
   output: Record<string, unknown>,
   path: string,
 ): Record<string, unknown> | undefined {
@@ -45,15 +45,58 @@ function missingParent(
       return undefined;
     parent = (parent as Record<string, unknown>)[part];
   }
-  return typeof parent === 'object' &&
-    parent !== null &&
-    !Array.isArray(parent) &&
-    !Object.hasOwn(parent, parts.at(-1)!)
+  return typeof parent === 'object' && parent !== null && !Array.isArray(parent)
     ? (parent as Record<string, unknown>)
     : undefined;
 }
 
-/** One rejected candidate, scoped to its output capability; never changes existing fields. */
+const repairableKeywords = new Set([
+  'required',
+  'type',
+  'enum',
+  'const',
+  'maxItems',
+  'minItems',
+  'uniqueItems',
+  'maxLength',
+  'minLength',
+  'pattern',
+  'format',
+  'minimum',
+  'maximum',
+  'exclusiveMinimum',
+  'exclusiveMaximum',
+  'multipleOf',
+]);
+
+function repairPath(output: Record<string, unknown>, issue: Issue): string | undefined {
+  if (!repairableKeywords.has(issue.keyword)) return undefined;
+  const parts = segments(issue.path);
+  if (!parts) return undefined;
+  while (parts.length) {
+    const path =
+      '$/' + parts.map((part) => part.replaceAll('~', '~0').replaceAll('/', '~1')).join('/');
+    const parent = fieldParent(output, path);
+    if (parent)
+      return Object.hasOwn(parent, parts.at(-1)!) === (issue.keyword !== 'required')
+        ? path
+        : undefined;
+    let array: unknown = output;
+    for (const part of parts.slice(0, -1)) {
+      if (typeof array !== 'object' || array === null || !Object.hasOwn(array, part))
+        return undefined;
+      array = (array as Record<string, unknown>)[part];
+    }
+    // Index errors in a scalar reference list can repair that list. Never
+    // broaden a bad shot object to permission to rewrite the complete sequence.
+    if (!Array.isArray(array) || !array.every((item) => item === null || typeof item !== 'object'))
+      return undefined;
+    parts.pop();
+  }
+  return undefined;
+}
+
+/** One rejected candidate; only validator-identified fields may change. */
 export class AgentOutputFieldRepair {
   #pending: { candidateId: string; output: Record<string, unknown>; paths: string[] } | undefined;
 
@@ -63,12 +106,13 @@ export class AgentOutputFieldRepair {
 
   public offer(output: Record<string, unknown>, issues: readonly Issue[]) {
     this.clear();
-    const paths = [...new Set(issues.map((issue) => issue.path))];
+    const resolved = issues.map((issue) => repairPath(output, issue));
+    const paths = [...new Set(resolved.filter((path): path is string => path !== undefined))];
     if (
       !issues.length ||
       paths.length > 32 ||
-      issues.some((issue) => issue.keyword !== 'required') ||
-      paths.some((path) => missingParent(output, path) === undefined)
+      resolved.some((path) => path === undefined) ||
+      paths.some((path) => paths.some((other) => other !== path && other.startsWith(path + '/')))
     )
       return undefined;
     const candidateId = randomUUID();
@@ -78,7 +122,7 @@ export class AgentOutputFieldRepair {
       paths,
       toolName: OUTPUT_FIELD_REPAIR_TOOL,
       instruction:
-        'Call submit_output_field_repair with {candidateId,fields:[{path,value}]}. Fill every listed missing field once, using its original schema. The host preserves every existing field and validates the full merged candidate. Prefer this repair over resending the full candidate.',
+        'Call submit_output_field_repair with {candidateId,fields:[{path,value}]}. Correct every listed field once, using its original schema and the supplied validation issues. The host preserves every other field and validates the full merged candidate. Prefer this repair over resending the full candidate.',
     };
   }
 
@@ -104,12 +148,12 @@ export class AgentOutputFieldRepair {
       fields.some((field) => !pending.paths.includes(field.path))
     )
       throw new Error(
-        'OUTPUT_REPAIR_INVALID: fill each listed missing field exactly once; existing fields cannot be changed.',
+        'OUTPUT_REPAIR_INVALID: correct each listed field exactly once; unlisted fields cannot be changed.',
       );
     const output = structuredClone(pending.output);
     for (const field of fields) {
-      const parent = missingParent(output, field.path);
-      if (!parent) throw new Error('OUTPUT_REPAIR_INVALID: missing field parent changed.');
+      const parent = fieldParent(output, field.path);
+      if (!parent) throw new Error('OUTPUT_REPAIR_INVALID: field parent changed.');
       parent[segments(field.path)!.at(-1)!] = field.value;
     }
     this.clear();

@@ -187,6 +187,46 @@ describe('scene Shot model output', () => {
     ).toBeNull();
   });
 
+  it('exposes only actual dialogue indices for sound in full and revision tools', () => {
+    const references = createReferences();
+    for (const allowRevision of [false, true]) {
+      const schema = createSceneShotOutputParameters(
+        2,
+        allowRevision,
+        references.cameraTechniqueIndices,
+        references.scriptElements,
+      ) as {
+        properties: Record<
+          string,
+          { items: { properties: { sound: { properties: { dialogueElementIndices: unknown } } } } }
+        >;
+      };
+      for (const name of allowRevision ? ['shots', 'shotChanges'] : ['shots']) {
+        expect(
+          name === 'shots'
+            ? schema.properties[name]!.items.properties.sound.properties.dialogueElementIndices
+            : (schema.properties[name]!.items.properties as { dialogueElementIndices?: unknown })
+                .dialogueElementIndices,
+        ).toMatchObject({
+          type: 'array',
+          items: { type: 'integer', enum: [1] },
+          uniqueItems: true,
+          maxItems: 1,
+        });
+      }
+    }
+    const silent = createSceneShotOutputParameters(2, false, undefined, []) as {
+      properties: {
+        shots: {
+          items: { properties: { sound: { properties: { dialogueElementIndices: unknown } } } };
+        };
+      };
+    };
+    expect(
+      silent.properties.shots.items.properties.sound.properties.dialogueElementIndices,
+    ).toMatchObject({ maxItems: 0 });
+  });
+
   it('constrains camera choices in full and revision tools and rejects cross-category submissions', () => {
     const references = createReferences();
     for (const allowRevision of [false, true]) {
