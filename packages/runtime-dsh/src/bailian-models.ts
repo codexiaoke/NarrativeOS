@@ -3,6 +3,8 @@ import type { AiProviderProfile, AiReasoningEffort } from '@narrativeos/contract
 /** Verified Model Studio contracts, not inferred from a provider's display name. */
 const MODELS = {
   'qwen3.7-plus': {
+    // https://help.aliyun.com/zh/model-studio/qwen3-7-plus
+    input: ['text', 'image'],
     contextWindow: 1_000_000,
     maxOutputTokens: 131_072,
     reasoningEfforts: ['off', 'high'],
@@ -56,6 +58,7 @@ export function prepareBailianEvaluationProfile(
         ? {
             ...model,
             ...definition,
+            input: [...('input' in definition ? definition.input : model.input)],
             // M3's maximum output is not published; retain the configured bound.
             reasoningEfforts: [...definition.reasoningEfforts],
           }
@@ -75,6 +78,7 @@ export function bailianModelWireContract(
     throw new Error(`当前百炼模型不支持 ${effort} 思考设置，请根据模型能力调整配置。`);
   const minimaxAdaptive = modelId === 'MiniMax/MiniMax-M3' && effort !== 'off';
   return {
+    ...('input' in definition ? { input: [...definition.input] } : {}),
     reasoningEfforts: [...definition.reasoningEfforts],
     compat: {
       supportsDeveloperRole: false,

@@ -1735,7 +1735,7 @@ export function compilePiAiProviders(
       {
         contextWindow: model.contextWindow,
         id: model.id,
-        input: [...model.input],
+        input: [...(wireContract?.input ?? model.input)],
         // This deployment value becomes the request limit, not just a catalog
         // capability. A 128K model limit otherwise permits minutes of repeated
         // reasoning in one step. The task can continue across as many useful

@@ -63,6 +63,23 @@ test('prepares verified evaluation capabilities without mutating stored profiles
   ).toThrow('不支持 off');
 });
 
+test('verified Qwen3.7 advertises real image input without changing unrelated models', () => {
+  const original = profile('qwen3.7-plus');
+  expect(prepareBailianEvaluationProfile(original, 'qwen3.7-plus').models[0]?.input).toEqual([
+    'text',
+    'image',
+  ]);
+  expect(
+    Object.values(
+      compilePiAiProviders(
+        { ...original, protocol: 'openai-completions' },
+        { provider: original.id, modelId: 'qwen3.7-plus', reasoningEffort: 'off' },
+      ),
+    )[0],
+  ).toMatchObject({ models: [expect.objectContaining({ input: ['text', 'image'] })] });
+  expect(original.models[0]?.input).toEqual(['text']);
+});
+
 const binary = resolve(
   `resources/dsh/bin/${process.platform}-${process.arch}/deepseek-harness-sdk-runtime-${process.platform === 'darwin' ? 'macos' : process.platform}-${process.arch}`,
 );

@@ -25,6 +25,9 @@
   disabled: true
 
 - insert:
+    - id: attachment-local
+      name: '@deepseek-ai/dsh-attachment-local'
+
     - id: narrativeos-task-control
       name: './plugins/task-control.mjs'
 
