@@ -17,6 +17,7 @@ import { draftFromPlan, ProductionShotError } from '../domain/shot-contracts';
 import { assertShotSplitConservation } from '../domain/shot-split-conservation';
 import {
   assertShotScreenplayCoverage,
+  ShotScreenplayCoverageError,
   type ShotCoverageReference,
 } from '../domain/shot-screenplay-coverage';
 
@@ -540,7 +541,30 @@ export function compileSceneShotModelOutput(
   if (output.proposalKind === 'revision') {
     return compileRevision(output, references);
   }
-  const continuityByShot = compileFullContinuity(output, references.requiredContinuityDimensions);
+  let continuityByShot: readonly ShotPlanDraft['continuityIntents'][];
+  try {
+    continuityByShot = compileFullContinuity(output, references.requiredContinuityDimensions);
+  } catch (error) {
+    if (!(error instanceof MissingShotContinuityError)) throw error;
+    // Coverage only depends on exact script anchors, not on completed state cells.
+    // Check it now so one bounded repair can address both independent failures.
+    try {
+      assertShotScreenplayCoverage(
+        output.shots.map((shot) => ({ anchors: compileShotAnchors(shot, references) })),
+        references.coverageUnits,
+        references.scriptElements,
+      );
+    } catch (coverageError) {
+      if (coverageError instanceof ShotScreenplayCoverageError)
+        throw new MissingShotContinuityError(
+          `${error.message}\n${coverageError.message}`,
+          error.targets,
+          { error: coverageError, unitCount: references.coverageUnits.length },
+        );
+      throw coverageError;
+    }
+    throw error;
+  }
   const shots = output.shots.map((shot, shotIndex) =>
     compileShot(shot, references, at(continuityByShot, shotIndex, '镜头连续性')),
   );
@@ -573,6 +597,10 @@ export class MissingShotContinuityError extends ProductionShotError {
   constructor(
     message: string,
     public readonly targets: readonly MissingShotContinuityTarget[],
+    public readonly coverage: {
+      readonly error: ShotScreenplayCoverageError;
+      readonly unitCount: number;
+    } | null = null,
   ) {
     super('VALIDATION_ERROR', message);
     this.name = 'MissingShotContinuityError';
@@ -1543,14 +1571,23 @@ function compileEyelines(
   }));
 }
 
+function compileShotAnchors(
+  output: SceneShotModelOutput['shots'][number],
+  references: SceneShotReferenceContext,
+): ShotPlanDraft['anchors'] {
+  return {
+    coverageUnitIds: output.coverageUnitIndices.map(
+      (selected) => at(references.coverageUnits, selected, '覆盖单元').coverageUnitId,
+    ),
+    ...compileScriptElements(output.scriptElementIndices, references),
+  };
+}
+
 function compileShot(
   output: SceneShotModelOutput['shots'][number],
   references: SceneShotReferenceContext,
   continuityIntents: ShotPlanDraft['continuityIntents'],
 ): ShotPlanDraft {
-  const coverage = output.coverageUnitIndices.map((selected) =>
-    at(references.coverageUnits, selected, '覆盖单元'),
-  );
   const subjects = output.subjectIndices.map((selected) =>
     at(references.subjects, selected, '人物或主体'),
   );
@@ -1561,14 +1598,10 @@ function compileShot(
     ]),
   );
   const shotId = randomUUID();
-  const scriptSelection = compileScriptElements(output.scriptElementIndices, references);
   const { dialogueElementIndices, ...sound } = output.sound;
   return {
     alternativeCoverageBoundary: output.alternativeCoverageBoundary,
-    anchors: {
-      coverageUnitIds: coverage.map((unit) => unit.coverageUnitId),
-      ...scriptSelection,
-    },
+    anchors: compileShotAnchors(output, references),
     attentionTargets: output.attentionTargets.map((target) =>
       compileAttentionTarget(target, references),
     ),

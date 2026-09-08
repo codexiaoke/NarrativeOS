@@ -104,6 +104,89 @@ describe('scene Shot model output', () => {
     ).toBeNull();
   });
 
+  it('collects independent coverage failures with missing states and repairs both in one bounded output', () => {
+    const references = createReferences();
+    references.coverageUnits.push({
+      ...references.coverageUnits[0]!,
+      coverageUnitId: randomUUID(),
+      required: false,
+    });
+    const complete = createTwoShotOutput();
+    complete.shots[0]!.scriptElementIndices = [0];
+    complete.shots[0]!.sound.dialogueElementIndices = [];
+    complete.shots[1]!.scriptElementIndices = [1];
+    complete.shots[1]!.sound.dialogueElementIndices = [1];
+    complete.shots[1]!.coverageUnitIndices = [1];
+    const candidate = compactFullOutput(complete);
+    const originalBoundaries = structuredClone(candidate.boundaries);
+    candidate.boundaries = [];
+    let failure: unknown;
+    try {
+      compileSceneShotModelOutput(parseSceneShotToolOutput(candidate, false), references);
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toBeInstanceOf(MissingShotContinuityError);
+    const issue = failure as MissingShotContinuityError;
+    expect(issue.coverage?.error.canRepairBindings).toBe(true);
+    const repair = createShotContinuityRepair({
+      candidate,
+      error: issue,
+      allowExistingRevision: false,
+      sourcePrompt: '正式原文',
+    });
+    const entries = issue.targets.map((target, targetIndex) => {
+      const value = originalBoundaries[target.afterShotIndex!]!.dimensions.find(
+        (s) => s.dimension === target.dimension,
+      )!;
+      return {
+        targetIndex,
+        state: value.state,
+        ...(value.nextState === undefined ? {} : { nextState: value.nextState }),
+      };
+    });
+    const output = {
+      entries,
+      coverage: { patches: [{ shotIndex: 1, coverageUnitIndices: [0, 1] }] },
+    };
+    const patched = repair!.apply(output) as typeof candidate;
+    const expected = structuredClone(candidate.shots);
+    expected[1]!.coverageUnitIndices = [0, 1];
+    expect(patched.shots).toEqual(expected);
+    expect(patched.sceneStartStates).toEqual(candidate.sceneStartStates);
+    expect(candidate.shots[1]!.coverageUnitIndices).toEqual([1]);
+    expect(() =>
+      compileSceneShotModelOutput(parseSceneShotToolOutput(patched, false), references),
+    ).not.toThrow();
+    expect(() => repair!.apply({ entries })).toThrow();
+    expect(() =>
+      compileSceneShotModelOutput(
+        parseSceneShotToolOutput(repair!.apply({ entries, coverage: { patches: [] } }), false),
+        references,
+      ),
+    ).toThrow(ShotScreenplayCoverageError);
+    const material = JSON.parse(
+      repair!.userPrompt.split('本次局部修复材料（位置与相邻镜头逐组对应）：\n')[1]!,
+    );
+    expect(material.missingGroups[0]).toMatchObject({
+      location: expect.stringContaining('第1镜全部动作完成 → 第2镜开始'),
+      leftShot: { shotNumber: 1, performanceActions: candidate.shots[0]!.performanceActions },
+      rightShot: { shotNumber: 2 },
+    });
+    expect(material.coverageIssue).toContain('unprotected');
+    expect(
+      createShotContinuityRepair({
+        candidate,
+        error: new MissingShotContinuityError('正文缺失', issue.targets, {
+          error: new ShotScreenplayCoverageError('正文并未被任何镜头呈现', false),
+          unitCount: 2,
+        }),
+        allowExistingRevision: false,
+        sourcePrompt: '正文',
+      }),
+    ).toBeNull();
+  });
+
   it('constrains camera choices in full and revision tools and rejects cross-category submissions', () => {
     const references = createReferences();
     for (const allowRevision of [false, true]) {
