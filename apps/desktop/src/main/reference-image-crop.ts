@@ -1,0 +1,116 @@
+import { nativeImage } from 'electron';
+import { createHash, randomUUID } from 'node:crypto';
+import { lstat, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import {
+  artifactImportResponseSchema,
+  artifactReadImagePreviewResponseSchema,
+  createArtifactReadImagePreviewRequest,
+  imageCropRegionSchema,
+  imageCropReceiptSchema,
+  type ImageCropReceipt,
+} from '@narrativeos/contracts';
+import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
+import type { KernelClient } from '@narrativeos/kernel-client';
+import type { z } from 'zod';
+
+export async function decodedImage(bytes: Uint8Array) {
+  const image = nativeImage.createFromBuffer(Buffer.from(bytes));
+  if (image.isEmpty()) throw new Error('REFERENCE_IMAGE_DECODE_FAILED');
+  return image;
+}
+export async function cropImageBytes(
+  bytes: Uint8Array,
+  region: z.infer<typeof imageCropRegionSchema>,
+) {
+  const r = imageCropRegionSchema.parse(region);
+  const source = await decodedImage(bytes);
+  const size = source.getSize();
+  if (size.width !== r.sourceWidth || size.height !== r.sourceHeight)
+    throw new Error('REFERENCE_IMAGE_DIMENSIONS_CHANGED');
+  const output = source.crop({ x: r.x, y: r.y, width: r.width, height: r.height }).toPNG();
+  if (output.length === 0) throw new Error('REFERENCE_IMAGE_CROP_FAILED');
+  return { bytes: output, sha256: createHash('sha256').update(output).digest('hex') };
+}
+async function read(kernel: KernelClient, projectId: string, artifactId: string, sha256: string) {
+  const response = artifactReadImagePreviewResponseSchema.parse(
+    await kernel.request(
+      createArtifactReadImagePreviewRequest(randomUUID(), { projectId, artifactId }),
+    ),
+  );
+  if (!response.ok) throw new Error(`REFERENCE_IMAGE_${response.error.code}`);
+  if (response.result.sha256 !== sha256) throw new Error('REFERENCE_IMAGE_HASH_MISMATCH');
+  return response.result;
+}
+export async function verifyImageCrop(
+  kernel: KernelClient,
+  projectId: string,
+  artifactId: string,
+  sha256: string,
+  receipt: ImageCropReceipt,
+) {
+  const {
+    artifactId: croppedId,
+    sha256: croppedSha,
+    ...region
+  } = imageCropReceiptSchema.parse(receipt);
+  const original = await read(kernel, projectId, artifactId, sha256);
+  const derived = await read(kernel, projectId, croppedId, croppedSha);
+  const actual = await cropImageBytes(original.bytes, region);
+  // Compare decoded pixels: PNG encoders may differ across devices after a job is resumed.
+  const [expectedImage, storedImage] = await Promise.all([
+    decodedImage(actual.bytes),
+    decodedImage(derived.bytes),
+  ]);
+  if (
+    storedImage.getSize().width !== region.width ||
+    storedImage.getSize().height !== region.height ||
+    !expectedImage.toBitmap().equals(storedImage.toBitmap())
+  )
+    throw new Error('REFERENCE_IMAGE_CROP_PROVENANCE_MISMATCH');
+  return derived;
+}
+export async function persistImageCrop(
+  kernel: KernelClient,
+  projectId: string,
+  artifactId: string,
+  expectedSha256: string,
+  region: z.infer<typeof imageCropRegionSchema>,
+) {
+  const original = await read(kernel, projectId, artifactId, expectedSha256);
+  const result = await cropImageBytes(original.bytes, region);
+  const directory = await mkdtemp(path.join(tmpdir(), 'narrativeos-reference-crop-'));
+  try {
+    const sourcePath = path.join(directory, 'reference-crop.png');
+    await writeFile(sourcePath, result.bytes, { mode: 0o600 });
+    const metadata = await lstat(sourcePath);
+    const grantId = randomUUID();
+    const response = artifactImportResponseSchema.parse(
+      await kernel.request(
+        createInternalArtifactImportRequest(randomUUID(), {
+          projectId,
+          idempotencyKey: randomUUID(),
+          fileGrantId: grantId,
+          grant: {
+            grantId,
+            sourcePath,
+            displayName: 'reference-crop.png',
+            byteSize: metadata.size,
+            modifiedAtMilliseconds: Math.trunc(metadata.mtimeMs),
+            expiresAt: new Date(Date.now() + 60000).toISOString(),
+          },
+        }),
+      ),
+    );
+    if (!response.ok) throw new Error(response.error.message);
+    return {
+      sourceArtifactId: artifactId,
+      sourceSha256: expectedSha256,
+      crop: { ...region, artifactId: response.result.artifactId, sha256: response.result.sha256 },
+      bytes: result.bytes,
+    };
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}

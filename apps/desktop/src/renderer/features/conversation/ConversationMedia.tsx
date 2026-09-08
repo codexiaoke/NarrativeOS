@@ -3,7 +3,12 @@ import type { MediaGenerationWorkspace } from '@narrativeos/contracts';
 import type { ProjectSpaceBridge } from '../project-space/project-space-model';
 import { useLiveMediaWorkspace } from '../project-space/use-live-media-workspace';
 import { GeneratedMediaPreview } from '../project-space/ProjectSpacePanel';
-import { conversationMediaJobs, type ConversationMediaItem } from './conversation-media';
+import {
+  conversationMediaJobs,
+  conversationMediaCrops,
+  conversationMediaReference,
+  type ConversationMediaItem,
+} from './conversation-media';
 import css from './ConversationMedia.module.css';
 
 const MediaContext = createContext<{
@@ -64,7 +69,15 @@ export function ConversationMediaResults({ items }: { items: readonly Conversati
   const jobs = conversationMediaJobs(items, context.workspace);
   const results = jobs.flatMap((job) => job.candidates.map((candidate) => ({ candidate, job })));
   const pendingJobs = jobs.filter((job) => job.candidates.length === 0);
-  if (jobs.length === 0) return null;
+  const comparedReferences = new Set(
+    jobs
+      .filter((job) => job.candidates.length > 0)
+      .map((job) => conversationMediaReference(job, context.workspace!)?.artifactId),
+  );
+  const crops = conversationMediaCrops(items).filter(
+    (crop) => !comparedReferences.has(crop.artifactId),
+  );
+  if (jobs.length === 0 && crops.length === 0) return null;
   return (
     <section aria-label="本轮图片与视频" className={css.results}>
       {pendingJobs.map((job) => (
@@ -82,24 +95,63 @@ export function ConversationMediaResults({ items }: { items: readonly Conversati
         </div>
       ))}
       <div className={css.grid}>
+        {crops.map((crop) => (
+          <figure className={css.card} key={crop.artifactId}>
+            <VisibleMedia>
+              <GeneratedMediaPreview
+                artifactId={crop.artifactId}
+                bridge={context.bridge}
+                expectedSha256={crop.sha256}
+                label="已准备的裁切参考图"
+                mediaKind="image"
+                projectId={context.projectId}
+              />
+            </VisibleMedia>
+            <figcaption>
+              <strong>已准备的裁切参考图</strong>
+              <span>从原图裁切，尚未生成新画面</span>
+            </figcaption>
+          </figure>
+        ))}
         {results.slice(0, limit).map(({ candidate, job }, index) => {
           const name =
             typeof job.contextSnapshot.characterName === 'string'
               ? `${job.contextSnapshot.characterName} · `
               : '';
+          const reference = conversationMediaReference(job, context.workspace!);
           const label = `${name}${job.role} · 候选 ${index + 1}`;
           return (
             <figure className={css.card} key={candidate.id}>
-              <VisibleMedia>
-                <GeneratedMediaPreview
-                  artifactId={candidate.artifactId}
-                  bridge={context.bridge}
-                  expectedSha256={candidate.sha256}
-                  label={label}
-                  mediaKind={candidate.mediaKind}
-                  projectId={context.projectId}
-                />
-              </VisibleMedia>
+              <div className={reference === null ? undefined : css.comparison}>
+                {reference !== null && (
+                  <div>
+                    <span className={css.comparisonLabel}>{reference.label}</span>
+                    <VisibleMedia>
+                      <GeneratedMediaPreview
+                        artifactId={reference.artifactId}
+                        bridge={context.bridge}
+                        expectedSha256={reference.sha256}
+                        label={reference.label}
+                        mediaKind="image"
+                        projectId={context.projectId}
+                      />
+                    </VisibleMedia>
+                  </div>
+                )}
+                <div>
+                  {reference !== null && <span className={css.comparisonLabel}>生成候选</span>}
+                  <VisibleMedia>
+                    <GeneratedMediaPreview
+                      artifactId={candidate.artifactId}
+                      bridge={context.bridge}
+                      expectedSha256={candidate.sha256}
+                      label={label}
+                      mediaKind={candidate.mediaKind}
+                      projectId={context.projectId}
+                    />
+                  </VisibleMedia>
+                </div>
+              </div>
               <figcaption>
                 <strong>{label}</strong>
                 <span>

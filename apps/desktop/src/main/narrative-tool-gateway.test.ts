@@ -192,7 +192,30 @@ describe('NarrativeToolGateway', () => {
   it('retains the reviewed visual snapshot across stateless MCP calls and clears it next turn', async () => {
     const context = {
       characterVisual: {
-        current: { versionId: CREATIVE_DOCUMENT_VERSION_ID, content: {}, versionNumber: 1 },
+        current: {
+          versionId: CREATIVE_DOCUMENT_VERSION_ID,
+          content: {
+            characters: [
+              {
+                characterKey: 'xiaolin',
+                name: '小林',
+                look: { lookId: 'base-look' },
+                prompts: [
+                  {
+                    view: 'face_closeup',
+                    assetKind: 'face_closeup',
+                    promptId: 'face-prompt',
+                    revision: 1,
+                    effectivePositivePrompt: 'A face close-up.',
+                    effectiveNegativePrompt: '',
+                    status: 'ready',
+                  },
+                ],
+              },
+            ],
+          },
+          versionNumber: 1,
+        },
       },
       characters: { current: { versionId: CHARACTER_DOCUMENT_ID, content: { characters: [] } } },
       story: { current: { versionId: STORY_DESIGN_VERSION_ID, content: { world: null } } },
@@ -230,9 +253,27 @@ describe('NarrativeToolGateway', () => {
         arguments: { changeKey: 'review', reviewSummary: '人物和世界视觉事实未变化。' },
       };
       expect(toolText(await writer.callTool(input))).toContain('CONTEXT_REQUIRED');
-      expect(
-        (await reader.callTool({ name: 'character_visual.get_context', arguments: {} })).isError,
-      ).not.toBe(true);
+      const visualContext = await reader.callTool({
+        name: 'character_visual.get_context',
+        arguments: {},
+      });
+      expect(visualContext.isError).not.toBe(true);
+      expect(JSON.parse(toolText(visualContext))).toMatchObject({
+        imageGenerationTargets: [
+          {
+            targetType: 'character',
+            targetId: 'xiaolin',
+            roles: [
+              {
+                role: '正面脸部近景',
+                visualVersionId: CREATIVE_DOCUMENT_VERSION_ID,
+                lookId: 'base-look',
+                promptId: 'face-prompt',
+              },
+            ],
+          },
+        ],
+      });
       expect(toolText(await writer.callTool(input))).toContain('Pinned snapshot reached kernel.');
       expect(read).toHaveBeenCalledTimes(1);
       expect(request).toHaveBeenCalledWith(
@@ -1998,6 +2039,7 @@ describe('NarrativeToolGateway', () => {
         'media_generation.list_artifacts',
         'media_generation.validate_workflow',
         'media_generation.inspect_image',
+        'media_generation.crop_reference_image',
         'media_generation.adopt_candidate',
         'media_generation.cancel_job',
         'media_generation.create_job',
@@ -2624,6 +2666,7 @@ describe('NarrativeToolGateway', () => {
         'media_generation.list_artifacts',
         'media_generation.validate_workflow',
         'media_generation.inspect_image',
+        'media_generation.crop_reference_image',
         'media_generation.adopt_candidate',
         'media_generation.cancel_job',
         'media_generation.create_job',

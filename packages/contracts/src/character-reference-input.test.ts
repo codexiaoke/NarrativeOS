@@ -166,3 +166,40 @@ describe('character reference input contract', () => {
     expect(characterReferenceInputIssue({ inputSlots: [] }, v)).toBeNull();
   });
 });
+
+const crop = {
+  x: 2,
+  y: 3,
+  width: 20,
+  height: 30,
+  sourceWidth: 100,
+  sourceHeight: 100,
+  purpose: 'face',
+  artifactId: id(20),
+  sha256: 'b'.repeat(64),
+};
+it('rejects a crop swapped or omitted from the actual reference input', () => {
+  const base = input();
+  const withCrop = {
+    ...base,
+    contextSnapshot: {
+      ...base.contextSnapshot,
+      characterReference: { ...source, crop },
+      workflowInputArtifacts: [{ ...base.contextSnapshot.workflowInputArtifacts[0]!, crop }],
+    },
+  };
+  expect(characterReferenceInputIssue(img2imgManifest, withCrop)).toBeNull();
+  for (const changed of [undefined, { ...crop, x: 5 }, { ...crop, width: 200 }]) {
+    expect(
+      characterReferenceInputIssue(img2imgManifest, {
+        ...withCrop,
+        contextSnapshot: {
+          ...withCrop.contextSnapshot,
+          workflowInputArtifacts: [
+            { ...base.contextSnapshot.workflowInputArtifacts[0]!, crop: changed },
+          ],
+        },
+      }),
+    ).not.toBeNull();
+  }
+});

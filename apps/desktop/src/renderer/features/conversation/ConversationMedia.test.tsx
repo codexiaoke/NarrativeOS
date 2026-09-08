@@ -4,7 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaGenerationJob, MediaGenerationWorkspace } from '@narrativeos/contracts';
 import type { ProjectSpaceBridge } from '../project-space/project-space-model';
 import { ConversationMediaProvider, ConversationMediaResults } from './ConversationMedia';
-import { conversationMediaJobs } from './conversation-media';
+import {
+  conversationMediaJobs,
+  conversationMediaReference,
+  conversationMediaCrops,
+  hasConversationMedia,
+} from './conversation-media';
 
 const now = '2026-09-08T03:00:00.000Z';
 function job(id: string, mediaKind: 'image' | 'video' = 'image'): MediaGenerationJob {
@@ -193,4 +198,101 @@ describe('conversation media', () => {
     );
     expect(createObjectURL).not.toHaveBeenCalled();
   });
+});
+
+it('compares the persisted cropped input and refuses unbound or foreign references', async () => {
+  const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const source = job(id(1));
+  source.candidates[0] = { ...source.candidates[0]!, id: id(2), artifactId: id(3) };
+  const result = { ...job(id(4)), targetType: 'character' as const, targetId: 'xiaolin' };
+  const crop = {
+    x: 0,
+    y: 0,
+    width: 30,
+    height: 30,
+    sourceWidth: 100,
+    sourceHeight: 100,
+    purpose: 'face',
+    artifactId: id(5),
+    sha256: 'b'.repeat(64),
+  };
+  const ref = {
+    candidateId: id(2),
+    sourceJobId: id(1),
+    artifactId: id(3),
+    sha256: 'a'.repeat(64),
+    targetId: 'xiaolin',
+    lookId: 'workwear',
+    visualVersionId: id(6),
+    crop,
+  };
+  result.contextSnapshot = {
+    characterReference: ref,
+    lookId: ref.lookId,
+    visualVersionId: ref.visualVersionId,
+    workflowInputArtifacts: [
+      { nodeId: '4', inputName: 'image', artifactId: id(3), expectedSha256: ref.sha256, crop },
+    ],
+  };
+  const ws = workspace([source, result]);
+  expect(conversationMediaReference(result, ws)).toMatchObject({
+    artifactId: id(5),
+    sha256: crop.sha256,
+  });
+  expect(conversationMediaReference(result, { ...ws, projectId: 'foreign' })).toBeNull();
+  expect(
+    conversationMediaReference(
+      { ...result, contextSnapshot: { ...result.contextSnapshot, workflowInputArtifacts: [] } },
+      ws,
+    ),
+  ).toBeNull();
+  expect(conversationMediaReference(result, workspace([result]))).toBeNull();
+  const readImagePreview = vi.fn(async (_project: string, artifactId: string) => ({
+    bytes: new Uint8Array([1]),
+    mediaType: 'image/png',
+    sha256: artifactId === crop.artifactId ? crop.sha256 : 'a'.repeat(64),
+  }));
+  const bridge = {
+    mediaGeneration: { getWorkspace: async () => ws },
+    artifacts: { readImagePreview },
+  } as unknown as ProjectSpaceBridge;
+  render(
+    <ConversationMediaProvider bridge={bridge} projectId="project" enabled>
+      <ConversationMediaResults items={[receipt(result.id)]} />
+    </ConversationMediaProvider>,
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('img', { name: '实际使用的裁切参考图' })).toBeTruthy(),
+  );
+  expect(screen.getByText('生成候选')).toBeTruthy();
+  expect(readImagePreview).toHaveBeenCalledWith('project', crop.artifactId);
+  expect(readImagePreview).not.toHaveBeenCalledWith('project', ref.artifactId);
+});
+
+it('recognizes persisted crop-only tool receipts using the truncated public name', () => {
+  const crop = {
+    x: 0,
+    y: 0,
+    width: 10,
+    height: 10,
+    sourceWidth: 20,
+    sourceHeight: 20,
+    purpose: 'face',
+    artifactId: '10000000-0000-4000-8000-000000000001',
+    sha256: 'a'.repeat(64),
+  };
+  const item = {
+    kind: 'tool',
+    name: 'mcp__narrativeos__media_generation_crop_reference_i_d33a7e634810',
+    input: { artifactId: 'original', expectedSha256: 'source-hash' },
+    output: JSON.stringify({ sourceArtifactId: 'original', sourceSha256: 'source-hash', crop }),
+  };
+  expect(hasConversationMedia([item])).toBe(true);
+  expect(conversationMediaCrops([item, item])).toEqual([
+    { artifactId: crop.artifactId, sha256: crop.sha256 },
+  ]);
+  expect(conversationMediaCrops([{ ...item, status: 'error' }])).toEqual([]);
+  expect(
+    conversationMediaCrops([{ ...item, input: { ...item.input, artifactId: 'other' } }]),
+  ).toEqual([]);
 });

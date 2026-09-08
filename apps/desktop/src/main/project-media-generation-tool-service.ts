@@ -1,5 +1,6 @@
 import {
   comfyUiImageBindingsSchema,
+  imageCropReceiptSchema,
   characterReferenceInputIssue,
   characterReferenceInputSlot,
   characterImageGenerationTargets,
@@ -10,6 +11,7 @@ import {
   creativeDocumentGetSeriesContextResponseSchema,
   type CharacterVisualCreativeDocument,
 } from '@narrativeos/contracts';
+import { verifyImageCrop } from './reference-image-crop';
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
@@ -48,11 +50,14 @@ export const mediaGenerationCreateJobArgumentsSchema = z
   .object({
     context: jsonObjectSchema.default({}),
     referenceImages: comfyUiImageBindingsSchema.optional(),
+    characterReferenceCrop: imageCropReceiptSchema
+      .optional()
+      .describe('crop_reference_image 返回的完整裁切记录；保留所选原始候选作为来源。'),
     characterReferenceCandidateId: z
       .uuid()
       .optional()
       .describe(
-        '已检查的同一人物参考图片候选。系统校验来源并自动绑定图生图原图或人物参考端口；不会自动采用。省略时仅使用已采用的主三视图。',
+        '已检查的同一人物参考图片候选的 candidateId（候选 id），不是 artifactId。可从 get_workspace 的 characterReferenceCandidates 获取。系统校验来源并自动绑定图生图原图或人物参考端口；不会自动采用。省略时仅使用已采用的主三视图。',
       ),
     characterGenerationMode: z
       .enum(['reference', 'initial_design'])
@@ -70,7 +75,14 @@ export const mediaGenerationCreateJobArgumentsSchema = z
       .min(1)
       .max(64)
       .regex(/^[a-z][a-z0-9._-]*$/u),
-    role: z.string().trim().min(1).max(120),
+    role: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .describe(
+        '人物任务必须原样使用 character_visual.get_context 返回的 imageGenerationTargets.roles，例如 正面脸部近景；不要拼接人物名或自行改成面部特写参考图。',
+      ),
     targetId: z.string().trim().min(1).max(240),
     targetType: mediaGenerationTargetTypeSchema,
   })
@@ -113,6 +125,24 @@ export class ProjectMediaGenerationToolService {
       connections: workspace.connections,
       contractVersion: 1,
       jobs,
+      characterReferenceCandidates: jobs
+        .filter((job) => job.targetType === 'character')
+        .flatMap((job) =>
+          job.candidates
+            .filter(
+              (candidate) => candidate.mediaKind === 'image' && candidate.status !== 'rejected',
+            )
+            .map((candidate) => ({
+              candidateId: candidate.id,
+              sourceJobId: job.id,
+              artifactId: candidate.artifactId,
+              sha256: candidate.sha256,
+              targetId: job.targetId,
+              role: job.role,
+              visualVersionId: job.contextSnapshot.visualVersionId,
+              lookId: job.contextSnapshot.lookId,
+            })),
+        ),
       jobsMayBeTruncated: input.jobId === undefined && workspace.jobs.length > jobs.length,
       presets: workspace.presets.map((preset) => ({
         ...preset,
@@ -127,6 +157,11 @@ export class ProjectMediaGenerationToolService {
 
   public async createJob(input: z.infer<typeof mediaGenerationCreateJobArgumentsSchema>) {
     const projectId = this.requireProject();
+    if (
+      input.characterReferenceCrop !== undefined &&
+      (input.targetType !== 'character' || input.characterGenerationMode === 'initial_design')
+    )
+      throw new ProjectAgentToolError('INVALID_ARGUMENT', '人物裁切参考只用于已有角色的派生图。');
     if (this.executor === undefined) {
       throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '桌面生成执行器尚未就绪。');
     }
@@ -231,7 +266,7 @@ export class ProjectMediaGenerationToolService {
         if (candidate === undefined || sourceJob === undefined)
           throw new ProjectAgentToolError(
             'CONFLICT',
-            '请先选择同一人物的参考图候选，或采用一张主三视图作为基准。',
+            `请选择同一人物的参考候选 candidateId，不是 artifactId；显式指定候选无需先采用。可选参考：${JSON.stringify(jobs.flatMap((job) => job.candidates.filter((entry) => entry.mediaKind === 'image' && entry.status !== 'rejected').map((entry) => ({ candidateId: entry.id, artifactId: entry.artifactId, role: job.role }))))}`,
           );
         if (
           sourceJob.contextSnapshot.visualVersionId !== characterTarget.context.visualVersionId ||
@@ -241,7 +276,18 @@ export class ProjectMediaGenerationToolService {
             'CONFLICT',
             '参考图不属于当前人物视觉与装造版本，请先复核来源。',
           );
+        if (input.characterReferenceCrop !== undefined)
+          await verifyImageCrop(
+            this.kernel,
+            projectId,
+            candidate.artifactId,
+            candidate.sha256,
+            input.characterReferenceCrop,
+          );
         context.characterReference = {
+          ...(input.characterReferenceCrop === undefined
+            ? {}
+            : { crop: input.characterReferenceCrop }),
           candidateId: candidate.id,
           sourceJobId: sourceJob.id,
           artifactId: candidate.artifactId,
@@ -263,11 +309,16 @@ export class ProjectMediaGenerationToolService {
             inputName: slot.inputName,
             artifactId: candidate.artifactId,
             expectedSha256: candidate.sha256,
+            ...(input.characterReferenceCrop === undefined
+              ? {}
+              : { crop: input.characterReferenceCrop }),
           },
         ];
         const issue = characterReferenceInputIssue(profile.manifest, {
           ...input,
-          contextSnapshot: { ...context, workflowInputArtifacts: referenceImages },
+          contextSnapshot: jsonObjectSchema.parse(
+            JSON.parse(JSON.stringify({ ...context, workflowInputArtifacts: referenceImages })),
+          ),
           parametersSnapshot: parameters,
           effectivePositivePrompt: input.positivePrompt,
           effectiveNegativePrompt: input.negativePrompt,
@@ -282,7 +333,11 @@ export class ProjectMediaGenerationToolService {
           contextSnapshot:
             referenceImages === undefined
               ? context
-              : { ...context, workflowInputArtifacts: referenceImages },
+              : jsonObjectSchema.parse(
+                  JSON.parse(
+                    JSON.stringify({ ...context, workflowInputArtifacts: referenceImages }),
+                  ),
+                ),
           effectiveNegativePrompt: input.negativePrompt,
           effectivePositivePrompt: input.positivePrompt,
           idempotencyKey: stableUuid(`${projectId}:media-generation:${input.requestKey}`),

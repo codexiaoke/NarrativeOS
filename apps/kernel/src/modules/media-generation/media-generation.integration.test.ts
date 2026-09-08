@@ -366,11 +366,23 @@ describe('media generation platform', () => {
           targetType: 'character',
         }),
       ]);
+      const crop = {
+        x: 0,
+        y: 0,
+        width: 1,
+        height: 1,
+        sourceWidth: 1,
+        sourceHeight: 1,
+        purpose: 'face',
+        artifactId: artifact.artifactId,
+        sha256: artifact.sha256,
+      };
       const referenceContext = {
         ...createInput.contextSnapshot,
         characterGenerationMode: 'reference',
         characterReference: {
           candidateId: candidate.id,
+          crop,
           sourceJobId: job.id,
           artifactId: artifact.artifactId,
           sha256: artifact.sha256,
@@ -384,6 +396,7 @@ describe('media generation platform', () => {
             inputName: 'image',
             artifactId: artifact.artifactId,
             expectedSha256: artifact.sha256,
+            crop,
           },
         ],
       };
@@ -439,6 +452,21 @@ describe('media generation platform', () => {
           }),
         ).rejects.toMatchObject({ code: expect.stringMatching(/CONFLICT|DEPENDENCY_ERROR/u) });
       }
+      const missingCrop = { ...crop, artifactId: randomUUID() };
+      await expect(
+        fixture.media.createJob({
+          ...createInput,
+          idempotencyKey: randomUUID(),
+          contextSnapshot: {
+            ...referenceContext,
+            characterReference: { ...referenceContext.characterReference, crop: missingCrop },
+            workflowInputArtifacts: referenceContext.workflowInputArtifacts.map((binding) => ({
+              ...binding,
+              crop: missingCrop,
+            })),
+          },
+        }),
+      ).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('裁切参考图') });
       expect((await fixture.media.getWorkspace(fixture.projectId)).jobs).toHaveLength(1);
       const revisionJob = await fixture.media.createJob({
         ...createInput,

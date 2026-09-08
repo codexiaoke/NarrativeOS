@@ -1354,6 +1354,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         runTool(async () => {
           const context = await mainAgentCharacterVisual.readContext();
           return {
+            imageGenerationTargets: context.imageGenerationTargets,
             characterVisual:
               context.characterVisual === null || context.characterVisual === undefined
                 ? null

@@ -12,12 +12,35 @@ const parameterBySlot = {
   width: 'width',
 } as const;
 
+/** Pixel coordinates on the decoded source image, never an inferred camera change. */
+export const imageCropRegionSchema = z
+  .object({
+    x: z.number().int().min(0).max(32768),
+    y: z.number().int().min(0).max(32768),
+    width: z.number().int().min(1).max(32768),
+    height: z.number().int().min(1).max(32768),
+    sourceWidth: z.number().int().min(1).max(32768),
+    sourceHeight: z.number().int().min(1).max(32768),
+    purpose: z.enum(['face', 'upper_body', 'full_body', 'detail']),
+  })
+  .strict()
+  .refine(
+    (r) => r.x + r.width <= r.sourceWidth && r.y + r.height <= r.sourceHeight,
+    'Crop must be fully inside the source image.',
+  );
+export const imageCropReceiptSchema = imageCropRegionSchema.safeExtend({
+  artifactId: z.uuid(),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/u),
+});
+export type ImageCropReceipt = z.infer<typeof imageCropReceiptSchema>;
+
 export const comfyUiImageBindingSchema = z
   .object({
     nodeId: z.string().regex(/^[A-Za-z0-9_.:-]{1,120}$/u),
     inputName: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,119}$/u),
     artifactId: z.uuid(),
     expectedSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+    crop: imageCropReceiptSchema.optional(),
   })
   .strict();
 export const comfyUiImageBindingsSchema = z

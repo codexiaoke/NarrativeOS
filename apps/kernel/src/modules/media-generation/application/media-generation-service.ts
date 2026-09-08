@@ -1120,6 +1120,13 @@ export class MediaGenerationService {
       .get(source.artifactId) as { sha256: string; state: string } | undefined;
     if (artifact?.state !== 'active' || artifact.sha256 !== source.sha256)
       conflict('人物参考图片已不可用或文件校验不匹配。');
+    if (source.crop !== undefined) {
+      const crop = project
+        .prepare(`SELECT sha256, state FROM artifacts WHERE artifact_id=?`)
+        .get(source.crop.artifactId) as { sha256: string; state: string } | undefined;
+      if (crop?.state !== 'active' || crop.sha256 !== source.crop.sha256)
+        conflict('人物裁切参考图已不可用或校验不匹配。');
+    }
   }
 
   #findTemplate(database: Database.Database, id: string): PromptTemplateRow | undefined {

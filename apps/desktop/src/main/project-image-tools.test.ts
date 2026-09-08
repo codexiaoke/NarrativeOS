@@ -4,6 +4,11 @@ import type { KernelClient } from '@narrativeos/kernel-client';
 import { describe, expect, it, vi } from 'vitest';
 import { registerProjectImageTools } from './project-image-tools';
 
+vi.mock('./reference-image-crop', () => ({
+  decodedImage: async () => ({ getSize: () => ({ width: 32, height: 24 }) }),
+  persistImageCrop: vi.fn(),
+}));
+
 function fixture(projectId: string | null = randomUUID()) {
   const handlers = new Map<string, (input: Record<string, unknown>) => Promise<unknown>>();
   const schemas = new Map<string, Record<string, unknown>>();

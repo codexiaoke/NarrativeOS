@@ -2,7 +2,10 @@ import type { Comfy } from '@comfyorg/sdk';
 import { PROTOCOL_VERSION } from '@narrativeos/contracts';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import { describe, expect, it, vi } from 'vitest';
+import { verifyImageCrop } from './reference-image-crop';
 import { bindComfyUiImages } from './comfyui-image-inputs';
+
+vi.mock('./reference-image-crop', () => ({ verifyImageCrop: vi.fn() }));
 
 const projectId = '91000000-0000-4000-8000-000000000001';
 const artifactId = '91000000-0000-4000-8000-000000000002';
@@ -67,4 +70,66 @@ describe('ComfyUI immutable image input binding', () => {
     expect(f.fromBytes).not.toHaveBeenCalled();
     expect(graph['1'].inputs.image).toBe('old.png');
   });
+});
+
+it('uploads the verified crop and records both immutable input hashes', async () => {
+  const f = fixture();
+  const crop = {
+    x: 0,
+    y: 0,
+    width: 10,
+    height: 10,
+    sourceWidth: 20,
+    sourceHeight: 20,
+    purpose: 'face',
+    artifactId: '91000000-0000-4000-8000-000000000003',
+    sha256: 'c'.repeat(64),
+  };
+  const croppedBytes = new Uint8Array([10, 20, 30]);
+  vi.mocked(verifyImageCrop).mockResolvedValue({
+    bytes: croppedBytes,
+    sha256: crop.sha256,
+    mediaType: 'image/png',
+  });
+  const input = {
+    ...values,
+    contextSnapshot: {
+      workflowInputArtifacts: [
+        {
+          ...values.contextSnapshot.workflowInputArtifacts[0]!,
+          crop,
+        },
+      ],
+    },
+  };
+  const evidence = await bindComfyUiImages({
+    ...f,
+    projectId,
+    values: input,
+    graph: { '1': { inputs: { image: 'old.png' } } },
+  });
+  expect(f.fromBytes).toHaveBeenCalledWith(croppedBytes, {
+    filename: `${crop.artifactId}.png`,
+    contentType: 'image/png',
+  });
+  expect(evidence[0]).toMatchObject({
+    artifactId: crop.artifactId,
+    sha256: crop.sha256,
+    sourceArtifactId: artifactId,
+    sourceSha256: sha256,
+    crop,
+  });
+  f.fromBytes.mockClear();
+  vi.mocked(verifyImageCrop).mockRejectedValue(
+    new Error('REFERENCE_IMAGE_CROP_PROVENANCE_MISMATCH'),
+  );
+  await expect(
+    bindComfyUiImages({
+      ...f,
+      projectId,
+      values: input,
+      graph: { '1': { inputs: { image: 'old.png' } } },
+    }),
+  ).rejects.toThrow('PROVENANCE_MISMATCH');
+  expect(f.fromBytes).not.toHaveBeenCalled();
 });

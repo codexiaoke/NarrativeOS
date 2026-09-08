@@ -1,8 +1,10 @@
 import { z } from 'zod';
+import { decodedImage, persistImageCrop } from './reference-image-crop';
 import { bundledImageWorkflows, importBundledImageWorkflow } from './bundled-image-workflows';
 import { randomUUID } from 'node:crypto';
 import {
   PROTOCOL_VERSION,
+  imageCropRegionSchema,
   executionGetWorkflowCatalogRequestSchema,
   executionGetWorkflowCatalogResponseSchema,
   executionAnalyzeComfyUiWorkflowRequestSchema,
@@ -167,6 +169,41 @@ export function registerProjectImageTools(
       }),
   );
   server.registerTool(
+    'media_generation.crop_reference_image',
+    {
+      description:
+        '按已查看原图的像素坐标裁切人物参考，保存可查看的 PNG 素材，返回原图哈希与裁切记录。此操作不调用生成模型，不改变人物姿态或机位。先 inspect_image 获取原图尺寸。生成时将返回的 crop 原样传入 characterReferenceCrop，仍选择原始人物候选。',
+      inputSchema: {
+        artifactId: z.uuid(),
+        expectedSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+        region: imageCropRegionSchema,
+      },
+    },
+    async ({ artifactId, expectedSha256, region }) => {
+      try {
+        const { bytes, ...receipt } = await persistImageCrop(
+          kernel,
+          requireProject(),
+          artifactId,
+          expectedSha256,
+          region,
+        );
+        return {
+          content: [
+            { type: 'text' as const, text: JSON.stringify(receipt) },
+            {
+              type: 'image' as const,
+              data: Buffer.from(bytes).toString('base64'),
+              mimeType: 'image/png',
+            },
+          ],
+        };
+      } catch (error) {
+        return imageToolFailure(error);
+      }
+    },
+  );
+  server.registerTool(
     'media_generation.inspect_image',
     {
       description:
@@ -192,7 +229,12 @@ export function registerProjectImageTools(
           content: [
             {
               type: 'text' as const,
-              text: JSON.stringify({ artifactId: input.artifactId, sha256, mediaType }),
+              text: JSON.stringify({
+                artifactId: input.artifactId,
+                sha256,
+                mediaType,
+                ...(await decodedImage(bytes)).getSize(),
+              }),
             },
             {
               type: 'image' as const,

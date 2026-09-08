@@ -78,6 +78,13 @@ describe('ProjectMediaGenerationToolService', () => {
     const executor = generationExecutor();
     const service = createService(request, executor);
 
+    expect((await service.getWorkspace({ waitSeconds: 0 })).characterReferenceCandidates).toEqual([
+      expect.objectContaining({
+        candidateId: CANDIDATE_ID,
+        artifactId: ARTIFACT_ID,
+        sourceJobId: JOB_ID,
+      }),
+    ]);
     const result = await service.createJob({
       context: { characterName: '林晚秋' },
       characterReferenceCandidateId: CANDIDATE_ID,
@@ -213,6 +220,7 @@ describe('ProjectMediaGenerationToolService', () => {
 
   it.each([
     'missing',
+    'artifact-instead-of-candidate',
     'other-character',
     'old-version',
     'rejected',
@@ -241,7 +249,12 @@ describe('ProjectMediaGenerationToolService', () => {
           characterGenerationMode: 'initial_design',
           characterReference: { candidateId: CANDIDATE_ID },
         },
-        ...(reason === 'missing' ? {} : { characterReferenceCandidateId: CANDIDATE_ID }),
+        ...(reason === 'missing'
+          ? {}
+          : {
+              characterReferenceCandidateId:
+                reason === 'artifact-instead-of-candidate' ? ARTIFACT_ID : CANDIDATE_ID,
+            }),
         ...(reason === 'bootstrap-bypass'
           ? { characterGenerationMode: 'initial_design' as const }
           : {}),

@@ -1,10 +1,15 @@
 import { z } from 'zod';
-import { comfyUiImageBindingsSchema, type ComfyUiWorkflowValues } from './comfyui-workflow-inputs';
+import {
+  comfyUiImageBindingsSchema,
+  imageCropReceiptSchema,
+  type ComfyUiWorkflowValues,
+} from './comfyui-workflow-inputs';
 import type { WorkflowManifest } from './workflow-catalog';
 
 export const characterReferenceSnapshotSchema = z
   .object({
     candidateId: z.uuid(),
+    crop: imageCropReceiptSchema.optional(),
     sourceJobId: z.uuid(),
     artifactId: z.uuid(),
     sha256: z.string().regex(/^[a-f0-9]{64}$/u),
@@ -70,7 +75,8 @@ export function characterReferenceInputIssue(
         binding.nodeId === slot.nodeId &&
         binding.inputName === slot.inputName &&
         binding.artifactId === source.data.artifactId &&
-        binding.expectedSha256 === source.data.sha256,
+        binding.expectedSha256 === source.data.sha256 &&
+        JSON.stringify(binding.crop) === JSON.stringify(source.data.crop),
     )
   )
     return '选定的人物参考图没有绑定到人物参考输入端口，禁止提交。';
