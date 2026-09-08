@@ -30,6 +30,12 @@ export const runtimeTaskIntentSchema = z
       .describe(
         '只填写实际完成本次委托必需的修改领域。answer 必须是 []；创建项目必须包含 project；修改领域必须包含 deliverable。',
       ),
+    adoptMediaCandidates: z
+      .boolean()
+      .optional()
+      .describe(
+        '只有用户本轮明确要求采用已有图片/视频候选或授权自动采用才为 true；仅生成、保留候选、先不要采用必须为 false。不能继承上一轮采用权限。',
+      ),
     authorizationQuote: z
       .string()
       .max(4000)

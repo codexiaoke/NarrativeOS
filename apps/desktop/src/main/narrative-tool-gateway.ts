@@ -3506,6 +3506,8 @@ function assertCapabilityActive(capability: ProjectCapability): void {
 }
 
 function taskAllowsTool(task: RuntimeTaskRecord, name: string): boolean {
+  if (name === 'media_generation.adopt_candidate' && task.intent.adoptMediaCandidates !== true)
+    return false;
   const writes = new Set<string>([
     ...NARRATIVE_WRITE_TOOL_NAMES,
     ...NARRATIVE_DRAFT_MUTATION_TOOL_NAMES,

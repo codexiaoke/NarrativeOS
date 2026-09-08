@@ -403,6 +403,44 @@ describe('NarrativeToolGateway', () => {
     expect(next.some((tool) => tool.name === 'story.commit_draft')).toBe(false);
   });
 
+  it.each([false, true])(
+    'enforces per-turn image adoption authority: %s',
+    async (adoptMediaCandidates) => {
+      const request = directingRequest();
+      const gateway = await startGateway(request);
+      const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'image-adoption-scope');
+      binding.beginTurn?.({ allowWrites: true });
+      binding.setTask?.({
+        version: 1,
+        runId: randomUUID(),
+        sessionId: 'image-adoption-scope',
+        projectId: PROJECT_ID,
+        userMessage: '生成候选，先不要采用',
+        authorizationSource: '生成候选，先不要采用',
+        intent: {
+          objective: '图片任务',
+          mode: 'edit',
+          deliverable: 'media_generation',
+          writeDomains: ['media_generation'],
+          authorizationQuote: '生成候选',
+          continuesPrevious: false,
+          constraints: [],
+          adoptMediaCandidates,
+        },
+        status: 'running',
+        updatedAt: NOW,
+        detail: '',
+      });
+      const client = await connect(binding);
+      await client.callTool({ name: 'tool.load', arguments: { domains: ['media_generation'] } });
+      const tools = (await client.listTools()).tools;
+      expect(tools.some((t) => t.name === 'media_generation.create_job')).toBe(true);
+      expect(tools.some((t) => t.name === 'media_generation.adopt_candidate')).toBe(
+        adoptMediaCandidates,
+      );
+    },
+  );
+
   it.each(['answer', 'edit'] as const)(
     'loads actual production definitions for a scoped %s task without media generation authority',
     async (mode) => {
