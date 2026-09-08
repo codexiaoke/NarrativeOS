@@ -86,7 +86,7 @@ export class ProjectInternalDirectorService {
         p.current.workflowProfileVersionId &&
         p.promptCapabilities.workflowName &&
         [
-          ['positive_prompt', 'string'],
+          ['positive_prompt', 'text'],
           ['duration_frames', 'number'],
           ['frame_rate', 'number'],
         ].every(

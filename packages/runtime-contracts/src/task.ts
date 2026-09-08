@@ -133,6 +133,7 @@ export type RuntimeTaskRecord = z.infer<typeof runtimeTaskRecordSchema>;
 export type RuntimeTaskDomain = z.infer<typeof runtimeTaskDomainSchema>;
 
 export function runtimeToolDomain(name: string): RuntimeTaskDomain | undefined {
+  if (name === 'media_generation.prepare_image_prompt') return 'production';
   if (name === 'director.generate_video') return 'media_generation';
   const namespace = name.split('.')[0];
   if (namespace === 'cast') return 'characters';

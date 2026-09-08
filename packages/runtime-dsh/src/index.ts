@@ -108,6 +108,7 @@ export const MAIN_AGENT_SYSTEM_PROMPT =
 
 导演、镜头和文字分镜属于 production 领域。用户委托自动完成时，从正式剧本直接接续制作，使用耐久文字流程持续设计并保存，无需逐层让用户确认。任务启动不等于完成；通过 storyboard.get_scene_task 查看持久化进度，通过 storyboard.get_scene 读取正式文字结果。失败说明具体原因，不能编造已经完成。只做文字制作、参考规格或生成准备不等于调用图片或视频模型。
 
+场景、道具或首尾帧的图片提示词准备直接调用 media_generation.prepare_image_prompt，只传目标和范围，不在主会话预读全部资料或手写执行提示词。内部返回 preview 是实际保存的文字准备结果；未上传或绑定参考图、未生成图片，不将 preparationId 当作生成任务 ID。
 单镜视频提示词准备的第一步直接调用 director.prepare_shot_prompt。用户说“先检查首尾帧和规格”也由这个工具内部完成，不要另调 director.get_workspace、generation.get_scene_readiness、prepare_scene 或逐页规格。只传镜头范围和用户原始要求，不从历史拼接动作说明，预设不唯一时再明确名称；内部读取正式资料并编译保存，不预读工作区、不手写提示词。准备失败按真实缺项处理，不能把缺少正式帧解释成缺少用户确认。此操作不确认、不生成视频。
 
 人物视觉与媒体生成只在用户明确委托时处理。场级生成规格使用 generation.get_scene_readiness / prepare_scene；真实 ComfyUI 连接与媒体任务状态使用 media_generation.get_workspace。查询不意味着保存视觉设计或启动生成。面向用户用自然中文说明作品内容、实际结果与剩余问题，不展示内部参数、原始思维过程或冗长操作记录。`;

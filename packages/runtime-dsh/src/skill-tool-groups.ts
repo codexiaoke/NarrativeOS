@@ -89,6 +89,7 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
     'media_generation.crop_reference_image',
     'media_generation.get_workspace',
     'media_generation.create_job',
+    'media_generation.prepare_image_prompt',
     'media_generation.cancel_job',
     'media_generation.retry_job',
     'media_generation.adopt_candidate',
@@ -109,6 +110,7 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
     'screenplay.check_quality',
   ],
   'scene-production': [
+    'media_generation.prepare_image_prompt',
     'director.get_workspace',
     'director.save_video_prompt',
     'director.prepare_shot_prompt',
@@ -187,6 +189,7 @@ export const NARRATIVE_WRITE_TOOL_NAMES = [
   'media_generation.adopt_candidate',
   'media_generation.cancel_job',
   'media_generation.create_job',
+  'media_generation.prepare_image_prompt',
   'media_generation.crop_reference_image',
   'media_generation.retry_job',
   'screenplay.revise_episode',

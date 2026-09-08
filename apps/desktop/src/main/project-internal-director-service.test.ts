@@ -72,7 +72,7 @@ async function fixture() {
         slotId,
         nodeId: String(i),
         inputName: 'value',
-        valueType: i < 2 ? 'artifact' : i === 2 ? 'string' : 'number',
+        valueType: i < 2 ? 'artifact' : i === 2 ? 'text' : 'number',
       })),
     },
   };

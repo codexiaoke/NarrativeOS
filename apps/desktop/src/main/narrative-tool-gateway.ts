@@ -1,4 +1,8 @@
 import {
+  prepareImagePromptSchema,
+  type ProjectImagePromptService,
+} from './project-image-prompt-service';
+import {
   prepareDirectorPromptSchema,
   type ProjectInternalDirectorService,
 } from './project-internal-director-service';
@@ -371,6 +375,7 @@ export interface ProjectModelConfigurationProvider {
 export interface NarrativeToolGatewayDependencies {
   readonly internalWriting?: ProjectInternalWritingService;
   readonly internalDirector?: ProjectInternalDirectorService;
+  readonly internalImagePrompt?: ProjectImagePromptService;
   readonly prepareCharacterPrompt?: (
     task: Omit<CharacterPromptTask, 'modelConfigurationKey'>,
   ) => Promise<Record<string, unknown>>;
@@ -394,6 +399,7 @@ export interface NarrativeToolGatewayDependencies {
 export class NarrativeToolGateway implements ProjectToolBindingProvider {
   readonly #internalWriting: ProjectInternalWritingService | undefined;
   readonly #internalDirector: ProjectInternalDirectorService | undefined;
+  readonly #internalImagePrompt: ProjectImagePromptService | undefined;
   readonly #prepareCharacterPrompt: NarrativeToolGatewayDependencies['prepareCharacterPrompt'];
   readonly #validateWorkflow: ComfyUiWorkflowValidator | undefined;
   readonly #reviewScreenplay: NarrativeToolGatewayDependencies['reviewScreenplay'];
@@ -415,6 +421,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
   ) {
     this.#internalWriting = dependencies.internalWriting;
     this.#internalDirector = dependencies.internalDirector;
+    this.#internalImagePrompt = dependencies.internalImagePrompt;
     this.#validateWorkflow = dependencies.validateWorkflow;
     this.#prepareCharacterPrompt = dependencies.prepareCharacterPrompt;
     this.#kernel = kernel;
@@ -1974,12 +1981,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       },
       async () => runTool(checkScreenplayQuality),
     );
-    const creationTask = (input: {
-      instruction: string;
-      regenerate: boolean;
-    }): InternalCreationTask => {
+    const creationTask = (input: { regenerate: boolean }): InternalCreationTask => {
       if (
-        (!this.#internalWriting && !this.#internalDirector) ||
+        (!this.#internalWriting && !this.#internalDirector && !this.#internalImagePrompt) ||
         !capability.task ||
         !capability.projectId
       )
@@ -1994,6 +1998,20 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         signal: AbortSignal.any([capability.abort.signal, requestSignal]),
       };
     };
+    server.registerTool(
+      'media_generation.prepare_image_prompt',
+      {
+        description:
+          '内部准备并保存场景、道具或指定首尾帧的英文图片提示词。只传目标、集场镜头范围或道具名称，可选现有图片预设名称；用户要求由系统注入。内部读取正式设计、版本和工作流能力，无需主 Agent 预读全文或编写提示词。缺少正式资料时返回具体缺项。只保存可追溯的文字准备记录，未绑定参考图、未生成图片；不能凭准备记录直接宣称已生成或已采用。',
+        inputSchema: prepareImagePromptSchema,
+      },
+      (input) =>
+        runTool(async () => {
+          if (!this.#internalImagePrompt)
+            throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '内部图片提示词服务尚未就绪。');
+          return this.#internalImagePrompt.prepare(creationTask(input), input);
+        }),
+    );
     server.registerTool(
       'director.prepare_shot_prompt',
       {

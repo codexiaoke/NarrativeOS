@@ -1,3 +1,4 @@
+import type { ProjectImagePromptService } from './project-image-prompt-service';
 import type { ProjectInternalWritingService } from './project-internal-writing-service';
 import type { ProjectInternalDirectorService } from './project-internal-director-service';
 import { sceneDirectingStagingRevisionOutputSchema } from '@narrativeos/contracts/internal';
@@ -465,6 +466,70 @@ describe('NarrativeToolGateway', () => {
       (await client.callTool({ name: 'director.prepare_shot_prompt', arguments: args })).isError,
     ).toBe(true);
     expect(internalDirector.prepare).toHaveBeenCalledTimes(1);
+  });
+  it('delegates image prompts with host-owned project and cancellation, while blocking read-only calls', async () => {
+    const internalImagePrompt = {
+      prepare: vi.fn().mockResolvedValue({ status: 'saved', videoGenerated: false }),
+    } as unknown as ProjectImagePromptService;
+    const gateway = await startGateway(kernelRequest(), undefined, { internalImagePrompt });
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'image-prompt-test');
+    binding.beginTurn?.({ allowWrites: true });
+    const runId = randomUUID();
+    binding.setTask?.({
+      version: 1,
+      runId,
+      sessionId: 'image-prompt-test',
+      projectId: PROJECT_ID,
+      userMessage: '准备第一场第一个镜头的首帧图片提示词',
+      authorizationSource: '准备第一场第一个镜头的首帧图片提示词',
+      intent: {
+        objective: '准备首帧图片提示词',
+        mode: 'edit',
+        deliverable: 'production',
+        writeDomains: ['production'],
+        authorizationQuote: '准备第一场第一个镜头的首帧图片提示词',
+        continuesPrevious: false,
+        constraints: [],
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const client = await connect(binding);
+    const args = {
+      target: 'frame',
+      episodeNumber: 1,
+      sceneNumber: 1,
+      shotCode: 'SH001',
+      frame: 'start',
+    };
+    expect(
+      (await client.callTool({ name: 'media_generation.prepare_image_prompt', arguments: args }))
+        .isError,
+    ).not.toBe(true);
+    expect(internalImagePrompt.prepare).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        projectId: PROJECT_ID,
+        parentTaskId: runId,
+        signal: expect.any(AbortSignal),
+        instruction: '准备第一场第一个镜头的首帧图片提示词',
+      }),
+      { ...args, regenerate: false },
+    );
+    expect(
+      (
+        await client.callTool({
+          name: 'media_generation.prepare_image_prompt',
+          arguments: { ...args, projectId: randomUUID() },
+        })
+      ).isError,
+    ).toBe(true);
+    binding.beginTurn?.({ allowWrites: false });
+    expect(
+      (await client.callTool({ name: 'media_generation.prepare_image_prompt', arguments: args }))
+        .isError,
+    ).toBe(true);
+    expect(internalImagePrompt.prepare).toHaveBeenCalledTimes(1);
   });
   it('delegates character prompts with host-bound task context and respects write scope', async () => {
     const prepareCharacterPrompt = vi.fn().mockResolvedValue({ status: 'saved', versionNumber: 6 });
@@ -2242,6 +2307,7 @@ describe('NarrativeToolGateway', () => {
         'media_generation.adopt_candidate',
         'media_generation.cancel_job',
         'media_generation.create_job',
+        'media_generation.prepare_image_prompt',
         'media_generation.get_workspace',
         'media_generation.retry_job',
         'plot.get_plan',
@@ -2876,6 +2942,7 @@ describe('NarrativeToolGateway', () => {
         'media_generation.adopt_candidate',
         'media_generation.cancel_job',
         'media_generation.create_job',
+        'media_generation.prepare_image_prompt',
         'media_generation.get_workspace',
         'media_generation.retry_job',
         'skill.activate',

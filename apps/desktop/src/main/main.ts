@@ -1,3 +1,4 @@
+import { createProjectImagePromptService } from './project-image-prompt-service';
 import { createProjectInternalDirectorService } from './project-internal-director-service';
 import { InternalCreationTaskService } from './internal-creation-task';
 import { ProjectInternalWritingService } from './project-internal-writing-service';
@@ -307,6 +308,11 @@ if (!hasSingleInstanceLock) {
         modelConfigurationProvider,
         {
           mediaGenerationExecutor,
+          internalImagePrompt: createProjectImagePromptService(
+            kernelRuntime.client,
+            internalCreation,
+            path.join(app.getPath('userData'), 'image-prompt-preparations'),
+          ),
           internalDirector: createProjectInternalDirectorService(
             kernelRuntime.client,
             internalCreation,

@@ -667,7 +667,7 @@ function promptCapabilitiesForPreset(
   };
 }
 
-function assertEnglishExecutionPrompt(value: string, label: string): void {
+export function assertEnglishExecutionPrompt(value: string, label: string): void {
   if (value.length === 0) return;
   const withoutQuotedText = value.replace(/(["'])(?:\\.|(?!\1).)*\1/gu, '');
   if (/\p{Script=Han}/u.test(withoutQuotedText)) {

@@ -25,7 +25,7 @@ export const TASK_PLANNING_PROMPT = `你是 NarrativeOS 的任务解释器。只
 mode=answer：询问、研究、审查、讨论、寻求建议、问怎么修改或能否修改；writeDomains 必须为空，deliverable=answer，authorizationSource=current_message。即使出现“修改/优化/完善”等词也不能因此判为实际写入。
 mode=edit：明确委托你实际完成创作或修改，包括“加一个配角”“做一部十分钟的”“有问题直接修好”；选择完成这个目标所需的最小 writeDomains。不要因句子里禁止另一项动作，就否定已委托的动作。
 mode=create_project：明确委托新建项目；项目资料修改属于 edit。支持能力咨询和“如何创建项目”属于 answer。
-deliverable 是用户最终要交付的主要结果：project 项目资料、story 故事、characters 人物、storyline 故事线、screenplay 剧本、character_visual 人物视觉、production 制作设计（地点建筑/布局/灯光、固定道具、每场人物装造和道具起止状态）、导演/镜头/文字分镜/文字时间轴、media_generation 真实图片视频任务。完整写剧本可以包含必要的 story、characters、storyline、screenplay 写入，但不能擅自扩展到人物图片或媒体生成。把剧本做成导演方案或分镜属于 production；要求自动完成并采用时仍是 production。仅文字分镜、参考规格或生成准备不能授权 media_generation。取消文字制作任务也是 production。
+deliverable 是用户最终要交付的主要结果：project 项目资料、story 故事、characters 人物、storyline 故事线、screenplay 剧本、character_visual 人物视觉、production 制作设计（地点建筑/布局/灯光、固定道具、每场人物装造和道具起止状态）、导演/镜头/文字分镜/文字时间轴、media_generation 真实图片视频任务。完整写剧本可以包含必要的 story、characters、storyline、screenplay 写入，但不能擅自扩展到人物图片或媒体生成。把剧本做成导演方案或分镜属于 production；要求自动完成并采用时仍是 production。仅文字分镜、参考规格、场景/道具/首尾帧的图片提示词准备或视频提示词准备属于 production，不能授权 media_generation。取消文字制作任务也是 production。
 media_generation 也包括已有图片/视频候选的采用、替换、参考图编辑、取消/重试生成任务，以及 ComfyUI 工作流的导入、试跑、发布和预设配置；这些都是媒体任务，即使没有要求新生成。比如“查看待选图片，然后采用为正式场景参考图”是 edit / media_generation，不是 production，也不是只读。先看图后采用同时包含读取和已明确授权的媒体写入。只有修改文字的场景布局/灯光设计时才是 production。
 导演镜头的视频执行提示词编译和保存、用户首尾帧方案确认属于 production，本身不授权媒体生成；同时明确要求生成图片或视频时才包含 media_generation。明确“确认本版首尾帧与动作方案，生成视频”需要 production 与 media_generation。
 一个请求可以明确委托多个领域；writeDomains 必须覆盖全部已委托成果，不能只保留主要 deliverable。人物固定视觉身份与人物参考提示词属于 character_visual；地点、道具及单场状态设计的保存/修改/恢复属于 production。用户同时要求这两类文字设计时写入范围包括 character_visual 和 production；不能因“不生成图片视频”而禁止这些文字设计。
