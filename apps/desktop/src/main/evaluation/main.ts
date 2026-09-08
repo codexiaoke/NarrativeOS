@@ -40,6 +40,7 @@ import { reviewScreenplay } from '../screenplay-editorial-review';
 import { evaluateIntentMatrix } from './intent-matrix';
 import { evaluateProjectCreation } from './project-creation';
 import { evaluateProseControl } from './prose-control';
+import { evaluateStructuredReplay } from './structured-replay';
 import { evaluateEditorialControls } from './editorial-controls';
 import { evaluateFactualFocus, expectedConstraintConflictsDetected } from './factual-focus';
 import { withFactReasoning } from './fact-reasoning-runtime';
@@ -57,6 +58,7 @@ import {
 } from './realistic-fixture';
 
 const configSchema = z.object({
+  structuredReplayFile: z.string().refine(path.isAbsolute).optional(),
   imageReplayProjectId: z.uuid().optional(),
   credentialRoot: z.string(),
   configuration: textModelConfigurationSchema,
@@ -76,6 +78,7 @@ const configSchema = z.object({
   cases: z.array(
     z.enum([
       'inspect',
+      'structured-replay',
       'advice',
       'settings-update',
       'character-add',
@@ -295,6 +298,14 @@ async function run() {
         }
         currentCase = { name, repeat: repeat + 1 };
         console.log(`[case] ${name} ${repeat + 1}`);
+        if (name === 'structured-replay') {
+          if (!config.structuredReplayFile) throw new Error('Structured replay input required.');
+          const input = JSON.parse(await readFile(config.structuredReplayFile, 'utf8'));
+          const result = await evaluateStructuredReplay(activeRuntime, settings, input);
+          reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...result });
+          await save();
+          continue;
+        }
         if (name === 'image-lifecycle') {
           if (!config.imageReplayProjectId) throw new Error('Image replay project required.');
           const result = await evaluateImageLifecycle({

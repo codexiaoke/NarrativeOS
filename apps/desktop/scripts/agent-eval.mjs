@@ -117,6 +117,7 @@ await writeFile(
   configPath,
   JSON.stringify({
     credentialRoot: sourceRoot,
+    structuredReplayFile: process.env.NARRATIVEOS_EVAL_STRUCTURED_REPLAY_FILE,
     configuration: {
       profiles: [profile],
       selection: { providerId: profile.id, modelId, reasoningEffort },
