@@ -1,0 +1,59 @@
+.results {
+  margin: 16px 0;
+  min-width: 0;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+}
+.card {
+  margin: 0;
+  min-width: 0;
+  border: 1px solid var(--nos-sys-color-border-default);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--nos-sys-color-surface-raised);
+}
+.preview {
+  min-height: 180px;
+}
+.preview img,
+.preview video {
+  max-height: 360px;
+  width: 100%;
+  object-fit: contain;
+}
+.preview > span {
+  display: block;
+  padding: 24px;
+  color: var(--nos-sys-color-text-muted);
+}
+.card figcaption {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.card figcaption span,
+.status span {
+  color: var(--nos-sys-color-text-muted);
+  font-size: 12px;
+}
+.status {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  margin: 8px 0;
+  border: 1px solid var(--nos-sys-color-border-default);
+  border-radius: 12px;
+}
+.results > button {
+  margin-top: 12px;
+  padding: 8px 12px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--nos-sys-color-border-default);
+  border-radius: 8px;
+  cursor: pointer;
+}

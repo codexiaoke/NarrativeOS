@@ -55,6 +55,11 @@ import {
 } from './features/settings/NarrativeSettingsCenter';
 import { ProjectSpacePanel } from './features/project-space/ProjectSpacePanel';
 import {
+  ConversationMediaProvider,
+  ConversationMediaResults,
+} from './features/conversation/ConversationMedia';
+import { hasConversationMedia } from './features/conversation/conversation-media';
+import {
   projectSpaceFocusFromTool,
   projectSpaceToolCallKey,
   type ProjectSpaceFocusRequest,
@@ -937,7 +942,19 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
                 </div>
               </div>
             </header>
-            <div className="workbench-conversation">{conversation}</div>
+            <div className="workbench-conversation">
+              <ConversationMediaProvider
+                bridge={bridge}
+                projectId={selectedSession?.projectId ?? null}
+                enabled={
+                  selectedSession?.messages.some((message) =>
+                    hasConversationMedia(message.items ?? []),
+                  ) ?? false
+                }
+              >
+                {conversation}
+              </ConversationMediaProvider>
+            </div>
           </section>
         }
         details={
@@ -1096,6 +1113,7 @@ function AssistantMessage({ message }: { readonly message: ConversationMessage }
           />
         );
       })}
+      <ConversationMediaResults items={items} />
       {message.status === 'running' && items.length === 0 && (
         <DshTurnStatus>正在组织创作路径…</DshTurnStatus>
       )}

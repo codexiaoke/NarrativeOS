@@ -8788,7 +8788,7 @@ function ManagedMediaPreview({
   );
 }
 
-function GeneratedMediaPreview({
+export function GeneratedMediaPreview({
   artifactId,
   bridge,
   expectedSha256,
@@ -8841,17 +8841,27 @@ function ManagedPlayablePreview({
   readonly mediaKind: 'audio' | 'video';
   readonly projectId: string;
 }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const preview = useVerifiedMediaPreview({ artifactId, bridge, expectedSha256, projectId });
   return (
     <div className={css.mediaResultPreview} data-preview-state={preview.status}>
-      {preview.url === null ? (
+      {preview.url === null || failedUrl === preview.url ? (
         <span>
-          {preview.status === 'error'
-            ? '媒体已安全归档，但文件过大或暂时无法预览。'
-            : '正在准备媒体预览…'}
+          {failedUrl !== null && failedUrl === preview.url
+            ? '媒体已归档，当前设备无法播放此格式。'
+            : preview.status === 'error'
+              ? '媒体已安全归档，但文件过大或暂时无法预览。'
+              : '正在准备媒体预览…'}
         </span>
       ) : mediaKind === 'video' ? (
-        <video aria-label={label} controls playsInline preload="metadata" src={preview.url} />
+        <video
+          aria-label={label}
+          controls
+          playsInline
+          preload="metadata"
+          src={preview.url}
+          onError={() => setFailedUrl(preview.url)}
+        />
       ) : (
         <audio aria-label={label} controls preload="metadata" src={preview.url} />
       )}

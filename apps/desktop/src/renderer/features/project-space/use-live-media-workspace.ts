@@ -34,6 +34,7 @@ export function useLiveMediaWorkspace(
       }
     };
     // Agent generation can start and finish while the visible page is idle.
+    if (initial === undefined) void poll();
     const timer = window.setInterval(() => void poll(), active ? 1_500 : 3_000);
     return () => {
       disposed = true;
