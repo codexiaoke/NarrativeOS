@@ -92,6 +92,14 @@ function fixture() {
   };
 }
 describe('ComfyUI formal storyboard binding', () => {
+  it('rejects a video candidate before changing the formal panel', async () => {
+    const f = fixture();
+    const ws = await f.media.getWorkspace();
+    ws.jobs[0].candidates[0].mediaKind = 'video';
+    await expect(f.service.adoptCandidate(f.adopt)).rejects.toThrow('只能采用图片');
+    expect(f.panels.bindGeneratedPanelArtifact).not.toHaveBeenCalled();
+    expect(f.media.adoptCandidate).not.toHaveBeenCalled();
+  });
   it('takes binding versions from current formal handoff rather than caller-supplied binding', async () => {
     const f = fixture();
     await f.service.createJob(f.input);

@@ -88,6 +88,33 @@ describe('ComfyUiMediaGenerationExecutor', () => {
     },
   );
 
+  it('rejects unsupported candidate batches before submitting instead of silently returning one image', async () => {
+    const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), 'nos-media-executor-'));
+    temporaryRoots.push(temporaryRoot);
+    const requests: Array<{ operation: string; payload: Record<string, unknown> }> = [];
+    const graph = workflowGraph();
+    for (const node of Object.values(graph))
+      delete (node as { inputs: Record<string, unknown> }).inputs.batch_size;
+    const kernelClient = createKernelClient(
+      requests,
+      true,
+      workspace({ ...job(), parametersSnapshot: { candidateCount: 2 } }),
+      { manifest: manifest(), graph },
+    );
+    const connector = { createClient: vi.fn() };
+    createExecutor({ connector, kernelClient, temporaryRoot }).execute(jobId, projectId);
+    await vi.waitFor(() =>
+      expect(
+        requests.find(
+          (r) =>
+            r.operation === 'internal.mediaGeneration.updateAttempt' &&
+            r.payload.status === 'failed',
+        )?.payload,
+      ).toMatchObject({ errorCode: 'CANDIDATE_BATCH_UNSUPPORTED' }),
+    );
+    expect(connector.createClient).not.toHaveBeenCalled();
+  });
+
   it('submits a published workflow, maps prompts and imports eligible outputs', async () => {
     const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), 'nos-media-executor-'));
     temporaryRoots.push(temporaryRoot);

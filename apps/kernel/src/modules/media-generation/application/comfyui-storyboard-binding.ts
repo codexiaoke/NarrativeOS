@@ -84,6 +84,8 @@ export class ComfyUiStoryboardBinding {
         throw new MediaGenerationError('CONFLICT', '候选与正式素材媒体类型不同。');
     }
     if (job.targetType === 'storyboard_panel') {
+      if (candidate.mediaKind !== 'image')
+        throw new MediaGenerationError('VALIDATION_ERROR', '分镜画面只能采用图片候选。');
       if (!input.isPrimary)
         throw new MediaGenerationError('VALIDATION_ERROR', '分镜采用需要明确设为当前画面。');
       if (candidate.status !== 'pending')

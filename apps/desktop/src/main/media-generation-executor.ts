@@ -597,11 +597,14 @@ function applyCandidateCount(graph: Record<string, unknown>, parameters: Record<
   const raw = parameters.candidateCount;
   if (typeof raw !== 'number' || !Number.isInteger(raw)) return;
   const count = Math.max(1, Math.min(8, raw));
+  let bound = false;
   for (const node of Object.values(graph)) {
     if (isRecord(node) && isRecord(node.inputs) && 'batch_size' in node.inputs) {
+      bound = true;
       node.inputs.batch_size = count;
     }
   }
+  if (count > 1 && !bound) throw new Error('CANDIDATE_BATCH_UNSUPPORTED');
 }
 
 function supportedMediaType(value: string) {
@@ -642,6 +645,8 @@ function executionErrorMessage(error: unknown): string {
   const code = error instanceof Error ? error.message : '';
   if (code === 'WORKFLOW_NOT_PUBLISHED') return '所选工作流尚未完成真实试跑并发布。';
   if (code === 'CONNECTION_NOT_FOUND') return '没有找到可用的 ComfyUI 连接。';
+  if (code === 'CANDIDATE_BATCH_UNSUPPORTED')
+    return '当前工作流没有批量输入，请每次生成一张候选，或选择支持批量的工作流。';
   if (code === 'NO_ELIGIBLE_OUTPUT') return 'ComfyUI 已完成，但工作流没有返回可采用的输出。';
   if (code === 'REQUIRED_INPUT_MISSING') return '工作流仍有必填输入没有映射。';
   if (code === 'WORKFLOW_INPUT_UNSUPPORTED')
