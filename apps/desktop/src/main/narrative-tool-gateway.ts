@@ -10,6 +10,7 @@ import {
   developScreenplaySchema,
   writingSourceFingerprint,
 } from './project-internal-writing-service';
+import { runInternalScreenplayWorkflow } from './internal-screenplay-workflow';
 import type { InternalCreationTask } from './internal-creation-task';
 import { registerDirectorWorkbenchTools } from './director-workbench-tools';
 import {
@@ -293,6 +294,7 @@ interface ProjectCapability {
   } | null;
   screenplayQualityCheckRequired: boolean;
   screenplaySourceBlocked: Set<number>;
+  screenplayRepairStopped: Set<number>;
   screenplayRevisionFailures: number;
   screenplayDrafts: Map<number, string>;
   seriesCastMissing: boolean | null;
@@ -503,6 +505,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       screenplayContext: null,
       screenplayQualityCheckRequired: false,
       screenplaySourceBlocked: new Set(),
+      screenplayRepairStopped: new Set(),
       screenplayRevisionFailures: 0,
       screenplayDrafts: new Map(),
       seriesCastMissing: null,
@@ -529,6 +532,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.loadedToolDomains.clear();
         capability.detailedToolDomains.clear();
         capability.screenplaySourceBlocked.clear();
+        capability.screenplayRepairStopped.clear();
         if (validated.intent.deliverable !== 'answer')
           capability.loadedToolDomains.add(validated.intent.deliverable);
         capability.allowWrites = validated.intent.mode !== 'answer';
@@ -542,6 +546,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.loadedToolDomains.clear();
         capability.detailedToolDomains.clear();
         capability.screenplaySourceBlocked.clear();
+        capability.screenplayRepairStopped.clear();
         capability.activeSkill = null;
         capability.allowWrites = access?.allowWrites ?? true;
         capability.allowProjectCreation = access?.allowProjectCreation ?? false;
@@ -1797,6 +1802,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         );
       }
       const context = await creativeDocuments.readSeriesContext();
+      const reviewedSources = writingSourceFingerprint(context);
       const allEvents = context.storylines
         .flatMap((document) => document.current.content.events)
         .toSorted(
@@ -1891,6 +1897,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         }
       }
       signal.throwIfAborted();
+      if (writingSourceFingerprint(await creativeDocuments.readSeriesContext()) !== reviewedSources)
+        throw new ProjectAgentToolError(
+          'CONFLICT',
+          '审读期间正式来源已变化，当前结果不能用于验收或自动返修。',
+        );
       capability.screenplayQualityCheckRequired = false;
       const editorialScores = editorial
         ? [
@@ -1912,6 +1923,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       return {
         ...(editorial ? { editorial } : {}),
         episodeNumber,
+        reviewedVersionId: current.current.versionId,
+        reviewedVersion: current.current.versionNumber,
         episodeAccepted:
           !repairRequired &&
           editorial?.accepted === true &&
@@ -2025,7 +2038,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.develop',
       {
         description:
-          '按集创作剧本或优化已有剧本；指定 sceneNumber 时仅改已有这一场。内部取齐正式故事、人物知情范围、故事线、原文和前后场衔接，创作、保存并检查正式版本。只传集号、可选场次、要求，无需 get_context、建草稿或手写正文。首次按集生成；不生成图片视频。',
+          '按集创作剧本或优化已有剧本；指定 sceneNumber 时仅改已有这一场。内部取齐正式故事、人物知情范围、故事线、原文和前后场衔接，创作、保存并检查正式版本；有可靠证据且范围允许时内部最多返修一次，再审读实际保存版本。自动返修停止时不要重启同一任务。只传集号、可选场次、要求，无需 get_context、建草稿或手写正文。首次按集生成；不生成图片视频。',
         inputSchema: developScreenplaySchema,
       },
       (input) =>
@@ -2036,6 +2049,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               'SOURCE_REVIEW_OUTSIDE_SCOPE',
               '本场已保存，上游来源待复核且超出本轮范围。不要再次生成；请报告已完成内容和待复核缺项。',
             );
+          if (capability.screenplayRepairStopped.has(input.episodeNumber))
+            throw new ProjectAgentToolError(
+              'REPAIR_LIMIT_REACHED',
+              '本集内部返修已停止，不能在同一任务重新生成；请报告已保存内容与具体待解决问题。',
+            );
           assertScreenplaySaveAvailable(capability.screenplayQualityCheckRequired);
           const writingContext = await loadScreenplayContext(
             capability,
@@ -2043,24 +2061,48 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             storyKnowledge,
             input.episodeNumber,
           );
-          const saved = await this.#internalWriting!.screenplay(task, input, writingContext);
-          capability.screenplayQualityCheckRequired = saved.changed !== false;
-          try {
-            await refreshScreenplayCapability(capability, creativeDocuments, input.episodeNumber);
-            const quality = await checkScreenplayQuality();
-            return { ...saved, ...compactInternalScreenplayQuality(quality) };
-          } catch (error) {
-            capability.screenplayQualityCheckRequired = true;
-            return {
-              ...saved,
-              qualityPending: true,
-              episodeAccepted: false,
-              recoveryWarning:
-                '剧本已保存，后续审读尚未完成；请继续检查正式版本，不要再次生成已保存内容。',
-              qualityError: error instanceof Error ? error.message.slice(0, 500) : '审读失败',
-              nextRequiredAction: 'screenplay.check_quality',
-            };
-          }
+          const sceneKey =
+            input.sceneNumber === undefined
+              ? undefined
+              : capability.screenplayContext?.editableContent?.scenes[input.sceneNumber - 1]
+                  ?.sceneKey;
+          if (input.sceneNumber !== undefined && !sceneKey)
+            throw new ProjectAgentToolError('NOT_FOUND', '指定场次不存在，未调用模型。');
+          const result = await runInternalScreenplayWorkflow({
+            ...(sceneKey ? { sceneKey } : {}),
+            create: async () => {
+              const saved = await this.#internalWriting!.screenplay(task, input, writingContext);
+              capability.screenplayQualityCheckRequired = saved.changed !== false;
+              return saved;
+            },
+            review: async () => {
+              try {
+                await refreshScreenplayCapability(
+                  capability,
+                  creativeDocuments,
+                  input.episodeNumber,
+                );
+                return compactInternalScreenplayQuality(await checkScreenplayQuality());
+              } catch (error) {
+                capability.screenplayQualityCheckRequired = true;
+                throw error;
+              }
+            },
+            repair: async (feedback) => {
+              const fresh = await loadScreenplayContext(
+                capability,
+                creativeDocuments,
+                storyKnowledge,
+                input.episodeNumber,
+              );
+              const saved = await this.#internalWriting!.screenplay(task, input, fresh, feedback);
+              capability.screenplayQualityCheckRequired = saved.changed !== false;
+              return saved;
+            },
+          });
+          if (result.automaticRepairStopped === true)
+            capability.screenplayRepairStopped.add(input.episodeNumber);
+          return result;
         }),
     );
     server.registerTool(
@@ -3881,6 +3923,8 @@ function toToolFailure(error: unknown): {
 
 function compactInternalScreenplayQuality(quality: Record<string, unknown>) {
   const {
+    reviewedVersionId,
+    reviewedVersion,
     episodeAccepted,
     acceptanceScope,
     performedDurationVerified,
@@ -3895,6 +3939,8 @@ function compactInternalScreenplayQuality(quality: Record<string, unknown>) {
     repairTargets,
   } = quality;
   return {
+    reviewedVersionId,
+    reviewedVersion,
     episodeAccepted,
     acceptanceScope,
     performedDurationVerified,

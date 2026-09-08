@@ -213,3 +213,33 @@ test('targeted character refinement excludes unrelated character dossiers and fi
     f.service.characters(f.task, { character: '不存在', instruction: '修改', regenerate: false }),
   ).rejects.toThrow('未唯一匹配');
 });
+
+test('internal repair binds the reviewed version and preserves the original scene scope', async () => {
+  const f = fixture();
+  const input = {
+    episodeNumber: 1,
+    sceneNumber: 2,
+    instruction: f.task.instruction,
+    regenerate: false,
+  };
+  const context = { sourceFingerprint: writingSourceFingerprint(f.context) };
+  await expect(
+    f.service.screenplay(f.task, input, context, {
+      reviewedVersionId: randomUUID(),
+      findings: [],
+      editorial: undefined,
+    }),
+  ).rejects.toThrow('审读后的正式剧本已变化');
+  expect(f.recipeCalls).toHaveLength(0);
+  const reviewedVersionId = f.context.screenplays[0]!.current.versionId;
+  await f.service.screenplay(f.task, input, context, {
+    reviewedVersionId,
+    findings: [{ sceneKey: 's2' }],
+    editorial: undefined,
+  });
+  expect(f.recipeCalls[0]!.scope).toMatchObject({ sceneNumber: 2, repairOf: reviewedVersionId });
+  expect(f.recipeCalls[0]!.context).toMatchObject({
+    currentScene: { sceneKey: 's2' },
+    internalRepairFeedback: { reviewedVersionId },
+  });
+});

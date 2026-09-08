@@ -1314,6 +1314,24 @@ export class DshRuntimeAdapter {
         type: 'tool.completed',
       });
       const failure = nonRetryableWriteFailure(result.output);
+      const creationReceipt =
+        !result.failed && toolCall && toolNameMatches(toolCall.name, 'screenplay.develop')
+          ? parseToolOutputRecord(result.output)
+          : undefined;
+      if (
+        creationReceipt?.automaticRepairStopped === true &&
+        creationReceipt.episodeAccepted === false
+      ) {
+        this.#stopRepeatedWriteFailure(
+          slot,
+          active,
+          typeof creationReceipt.nextRequiredAction === 'string'
+            ? creationReceipt.nextRequiredAction
+            : '剧本已保存，内部返修已停止，尚未通过质量验收。',
+        );
+        slot.pendingFormalWriteContinuation = false;
+        return;
+      }
       if (
         result.failed &&
         failure !== undefined &&

@@ -172,3 +172,22 @@ test('accepts quality evidence from an integrated screenplay creation tool witho
   });
   expect(tracker.reminder()).toBeUndefined();
 });
+
+test('host-bounded screenplay repair stops reminders without accepting the draft', () => {
+  const tracker = createCompletionTracker({
+    ...config,
+    completionTools: ['screenplay.develop'],
+    integratedQualityTools: ['screenplay.develop'],
+  });
+  const receipt = { episodeAccepted: false, automaticRepairStopped: true, repairAttempts: 1 };
+  tracker.observe('read', { isError: false, value: { structuredContent: receipt } });
+  expect(tracker.reminder()).toBeDefined();
+  tracker.observe('screenplay.develop', { isError: false, value: { structuredContent: receipt } });
+  expect(tracker.reminder()).toBeUndefined();
+  expect(receipt.episodeAccepted).toBe(false);
+  tracker.observe('screenplay.develop', {
+    isError: false,
+    value: { structuredContent: { episodeAccepted: false } },
+  });
+  expect(tracker.reminder()).toBeDefined();
+});

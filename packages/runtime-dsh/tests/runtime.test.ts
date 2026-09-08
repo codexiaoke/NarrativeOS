@@ -1051,6 +1051,71 @@ test('reports an incomplete turn when the child stops without a real save', asyn
   }
 });
 
+test('reports exhausted internal screenplay repair without accepting or retrying', async () => {
+  const toolName = narrativeCallableToolName('screenplay.develop');
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-screenplay-repair-exhausted-'));
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'cordis.yml',
+    structuredRuntimeSource(`
+      notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'production', name: '${toolName}', arguments: '{}' } } });
+      notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'production' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"automaticRepairStopped":true,"episodeAccepted":false,"repairAttempts":1,"nextRequiredAction":"剧本已保存，内部返修后仍有待解决问题。"}' }] }] } } } });
+      notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '不应显示的成功宣称。' }] } } } });
+      notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
+      notify('session.status', { sessionId, status: 'idle' });
+    `),
+  );
+  const runtime = new DshRuntimeAdapter({
+    taskPlanner: {
+      async plan({ text }) {
+        return {
+          objective: text,
+          mode: 'edit',
+          deliverable: 'screenplay',
+          writeDomains: ['screenplay'],
+          authorizationQuote: text,
+          continuesPrevious: false,
+          constraints: [],
+        };
+      },
+    },
+    credentialResolver: { resolve: async () => 'test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: toolBindingProvider(),
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('production-completion', PROJECT_ID);
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+    const accepted = await runtime.sendMessage(sessionId, '请优化第1集剧本');
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: 'run.failed',
+          runId: accepted.runId,
+          message: expect.stringContaining('内部返修后仍有待解决问题'),
+        }),
+      ),
+    );
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'run.completed' }));
+    expect(events.filter((event) => event.type === 'tool.started')).toHaveLength(1);
+    expect(events).not.toContainEqual(
+      expect.objectContaining({
+        type: 'message.completed',
+        text: '不应显示的成功宣称。',
+      }),
+    );
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
 test('stops on director prerequisite failure without accepting or continuing creation', async () => {
   const toolName = narrativeCallableToolName('director.prepare_shot_prompt');
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-director-prerequisite-'));

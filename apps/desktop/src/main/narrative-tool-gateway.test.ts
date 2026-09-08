@@ -4548,6 +4548,11 @@ describe('NarrativeToolGateway', () => {
     const { client, context, binding } = await prepareQualityTransport(undefined, {
       internalWriting,
     });
+    vi.mocked(internalWriting.screenplay).mockResolvedValue({
+      status: 'saved',
+      changed: true,
+      version: context.screenplays[0]!.current.versionNumber,
+    });
     context.screenplayQuality.findings.push({
       code: 'SCREENPLAY_UPSTREAM_DEPENDENCY_STALE',
       episodeNumber: 1,
@@ -4596,6 +4601,100 @@ describe('NarrativeToolGateway', () => {
     expect(retry.isError).toBe(true);
     expect(JSON.parse(toolText(retry)).code).toBe('SOURCE_REVIEW_OUTSIDE_SCOPE');
     expect(internalWriting.screenplay).toHaveBeenCalledTimes(1);
+  });
+
+  it('performs one internal screenplay repair and reviews the new formal version through one business call', async () => {
+    const internalWriting = { screenplay: vi.fn() } as unknown as ProjectInternalWritingService;
+    const review = vi
+      .fn()
+      .mockResolvedValueOnce({
+        accepted: false,
+        durationSupport: 'insufficient',
+        criticalProblems: ['关键选择未发生'],
+        canonConflicts: [],
+        recommendedEdits: ['补足选择的反作用'],
+        dramaticDrive: 2,
+        characterVoice: 4,
+        causality: 4,
+        endingPayoff: 2,
+        pacing: 4,
+        specificity: 4,
+      })
+      .mockResolvedValue({
+        accepted: true,
+        durationSupport: 'supported',
+        criticalProblems: [],
+        canonConflicts: [],
+        dramaticDrive: 4,
+        characterVoice: 4,
+        causality: 4,
+        endingPayoff: 4,
+        pacing: 4,
+        specificity: 4,
+      });
+    const { client, context, binding } = await prepareQualityTransport(review, { internalWriting });
+    const versions: string[] = [];
+    vi.mocked(internalWriting.screenplay).mockImplementation(async () => {
+      const current = context.screenplays[0]!.current;
+      current.versionId = randomUUID();
+      current.versionNumber += 1;
+      versions.push(current.versionId);
+      return { version: current.versionNumber, changed: true };
+    });
+    binding.beginTurn?.({ allowWrites: true });
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'quality-transport',
+      projectId: PROJECT_ID,
+      userMessage: '优化整集剧本',
+      authorizationSource: '优化整集剧本',
+      intent: {
+        objective: '优化整集剧本',
+        mode: 'edit',
+        deliverable: 'screenplay',
+        writeDomains: ['screenplay'],
+        authorizationQuote: '优化整集剧本',
+        continuesPrevious: false,
+        constraints: [],
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const result = await client.callTool({
+      name: 'screenplay.develop',
+      arguments: { episodeNumber: 1, rewriteWhole: true, instruction: '让核心选择真正发生' },
+    });
+    expect(result.isError, toolText(result)).not.toBe(true);
+    expect(JSON.parse(toolText(result))).toMatchObject({
+      episodeAccepted: true,
+      repairAttempts: 1,
+      reviewedVersionId: versions[1],
+    });
+    expect(internalWriting.screenplay).toHaveBeenCalledTimes(2);
+    expect(review).toHaveBeenCalledTimes(2);
+    const calls = vi.mocked(internalWriting.screenplay).mock.calls;
+    expect(calls[1]![1]).toEqual(calls[0]![1]);
+    expect(calls[1]![3]).toMatchObject({
+      reviewedVersionId: versions[0],
+      editorial: { criticalProblems: ['关键选择未发生'] },
+    });
+  });
+
+  it('rejects quality acceptance if formal references change during the review', async () => {
+    let change: () => void = () => undefined;
+    const review = vi.fn(async () => {
+      change();
+      return { accepted: true, durationSupport: 'supported' } as ScreenplayEditorialReview;
+    });
+    const { client, context } = await prepareQualityTransport(review);
+    change = () => {
+      context.story!.current.versionId = randomUUID();
+    };
+    const result = await client.callTool({ name: 'screenplay.check_quality', arguments: {} });
+    expect(result.isError).toBe(true);
+    expect(toolText(result)).toContain('审读期间正式来源已变化');
   });
 
   it('shares an in-flight review and invalidates its cache when formal references change', async () => {
