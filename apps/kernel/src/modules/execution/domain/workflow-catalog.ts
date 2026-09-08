@@ -525,27 +525,39 @@ function inferInputSlots(graph: Readonly<Record<string, unknown>>): WorkflowMani
         sourceId !== null &&
         isRecord(source) &&
         isRecord(source.inputs) &&
-        'text' in source.inputs
+        ('text' in source.inputs || 'prompt' in source.inputs)
       ) {
-        add({ inputName: 'text', nodeId: sourceId, required: true, slotId, valueType: 'text' });
+        add({
+          inputName: 'text' in source.inputs ? 'text' : 'prompt',
+          nodeId: sourceId,
+          required: true,
+          slotId,
+          valueType: 'text',
+        });
       }
     }
   }
   const textNodes = workflowNodes(graph).filter(
-    ({ node }) => /text.*encode|cliptext/iu.test(String(node.class_type)) && 'text' in node.inputs,
+    ({ node }) =>
+      /text.*encode|cliptext/iu.test(String(node.class_type)) &&
+      ('text' in node.inputs || 'prompt' in node.inputs),
   );
   if (!slots.some((slot) => slot.slotId === 'positive_prompt') && textNodes[0] !== undefined) {
     add({
-      inputName: 'text',
+      inputName: 'text' in textNodes[0].node.inputs ? 'text' : 'prompt',
       nodeId: textNodes[0].nodeId,
       required: true,
       slotId: 'positive_prompt',
       valueType: 'text',
     });
   }
-  if (!slots.some((slot) => slot.slotId === 'negative_prompt') && textNodes[1] !== undefined) {
+  if (
+    samplers.length === 0 &&
+    !slots.some((slot) => slot.slotId === 'negative_prompt') &&
+    textNodes[1] !== undefined
+  ) {
     add({
-      inputName: 'text',
+      inputName: 'text' in textNodes[1].node.inputs ? 'text' : 'prompt',
       nodeId: textNodes[1].nodeId,
       required: false,
       slotId: 'negative_prompt',
@@ -622,9 +634,10 @@ function inferModelRequirements(
     for (const [inputName, value] of Object.entries(node.inputs)) {
       if (
         typeof value === 'string' &&
-        /(?:ckpt|clip|diffusion|lora|model|unet|vae).*name|^(?:model|unet|vae)$/iu.test(
+        (/(?:ckpt|clip|diffusion|lora|model|unet|vae).*name|^(?:model|unet|vae)$/iu.test(
           inputName,
-        ) &&
+        ) ||
+          (inputName === 'name' && /loader/iu.test(node.class_type))) &&
         value.trim() !== ''
       ) {
         models.set(value, { fileName: value, nodeType: String(node.class_type) });

@@ -168,17 +168,18 @@ function readDeviceCount(value: Record<string, unknown> | null): number | null {
 
 function readAvailableModels(objectInfo: Record<string, unknown>): string[] {
   const values = new Set<string>();
-  for (const node of Object.values(objectInfo)) {
+  for (const [nodeType, node] of Object.entries(objectInfo)) {
     if (!isRecord(node) || !isRecord(node.input)) continue;
     for (const group of ['required', 'optional']) {
       const inputs = node.input[group];
       if (!isRecord(inputs)) continue;
       for (const [inputName, definition] of Object.entries(inputs)) {
-        if (
-          !/(?:ckpt|clip|diffusion|lora|model|unet|vae).*name|^(?:model|unet|vae)$/iu.test(
+        if (!(
+          /(?:ckpt|clip|diffusion|lora|model|unet|vae).*name|^(?:model|unet|vae)$/iu.test(
             inputName,
-          )
-        ) {
+          ) ||
+          (inputName === 'name' && /loader/iu.test(nodeType))
+        )) {
           continue;
         }
         if (!Array.isArray(definition) || !Array.isArray(definition[0])) continue;

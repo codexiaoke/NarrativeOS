@@ -64,6 +64,29 @@ describe('Workflow Catalog domain', () => {
     );
   });
 
+  it('maps multiple positive prompt encoders and loader name model inputs', () => {
+    const analysis = analyzeComfyUiWorkflow({
+      artifactId: randomUUID(),
+      artifactSha256: 'a'.repeat(64),
+      displayName: 'Multi-reference',
+      generateId: randomUUID,
+      mediaKind: 'image',
+      text: JSON.stringify({
+        1: { class_type: 'TextEncodeZImageOmni', inputs: { prompt: 'First' } },
+        2: { class_type: 'TextEncodeZImageOmni', inputs: { prompt: 'Second' } },
+        3: { class_type: 'KSampler', inputs: { positive: ['1', 0] } },
+        4: { class_type: 'KSampler', inputs: { positive: ['2', 0] } },
+        5: { class_type: 'SaveImage', inputs: { images: ['4', 0] } },
+        6: { class_type: 'ModelPatchLoader', inputs: { name: 'union.safetensors' } },
+      }),
+    });
+    expect(analysis.suggestedManifest?.inputSlots).toEqual([
+      expect.objectContaining({ nodeId: '1', inputName: 'prompt', slotId: 'positive_prompt' }),
+      expect.objectContaining({ nodeId: '2', inputName: 'prompt', slotId: 'positive_prompt' }),
+    ]);
+    expect(analysis.modelFiles).toContain('union.safetensors');
+  });
+
   it('拒绝把普通界面工作流伪装成可执行 API 工作流', () => {
     const analysis = analyzeComfyUiWorkflow({
       artifactId: randomUUID(),
