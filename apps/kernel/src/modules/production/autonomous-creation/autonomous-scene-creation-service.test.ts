@@ -115,6 +115,62 @@ describe('AutonomousSceneCreationService', () => {
     await service.close();
     await fixture.projects.close();
   });
+  it.each([
+    ['shots', 'MODEL_OUTPUT_GROUNDING_INVALID'],
+    ['shots', 'MODEL_OUTPUT_SCHEMA_INVALID'],
+    ['storyboard_panels', 'MODEL_OUTPUT_GROUNDING_INVALID'],
+    ['storyboard_panels', 'MODEL_OUTPUT_SCHEMA_INVALID'],
+  ] as const)('does not restart %s after the child exhausts %s repair', async (stageId, code) => {
+    const fixture = await createFixture();
+    const directing = new FakeStageAgent(fixture.projectId);
+    const shots = new FakeStageAgent(fixture.projectId);
+    const panels = new FakeStageAgent(fixture.projectId);
+    const children = { directing, shots, panels };
+    const releases = new FakeReleaseWorkflow(() => panels.adoptCount > 0);
+    const service = createService(fixture, children, releases);
+    const sceneId = randomUUID();
+    const started = await service.start({
+      idempotencyKey: randomUUID(),
+      instruction: '按正式剧本自动完成本场文字制作。',
+      projectId: fixture.projectId,
+      provider,
+      scriptSceneId: sceneId,
+      target: 'storyboard_formal',
+    });
+    await waitFor(() => directing.startCount === 1);
+    directing.makeReviewable();
+    await waitFor(() => shots.startCount === 1);
+    if (stageId === 'storyboard_panels') {
+      shots.makeReviewable();
+      await waitFor(() => panels.startCount === 1);
+    }
+    const child = stageId === 'shots' ? shots : panels;
+    const detail = '内部一次纠错后仍未满足正式镜头的引用与完整覆盖要求。';
+    child.makeFailed(detail, code);
+    const stopped = await waitForRun(service, fixture.projectId, sceneId, started.runId, 'blocked');
+    expect(stopped.blocked).toMatchObject({ code, message: detail, stageId });
+    expect(child.startCount).toBe(1);
+    expect(child.adoptCount).toBe(0);
+    expect(panels.startCount).toBe(stageId === 'storyboard_panels' ? 1 : 0);
+    expect(releases.publishCount).toBe(0);
+    await service.close();
+
+    // A new service instance must preserve this durable stop when queried or
+    // recovered; neither operation is a new user request to retry generation.
+    const resumed = createService(fixture, children, releases);
+    await resumed.recover([fixture.projectId]);
+    expect(
+      await resumed.get({
+        projectId: fixture.projectId,
+        runId: started.runId,
+        scriptSceneId: sceneId,
+      }),
+    ).toMatchObject({ status: 'blocked', blocked: { code, message: detail, stageId } });
+    expect(child.startCount).toBe(1);
+    await resumed.close();
+    await fixture.projects.close();
+  });
+
   it('runs directing, shots and complete storyboard Panels with gated auto-adoption', async () => {
     const fixture = await createFixture();
     const directing = new FakeStageAgent(fixture.projectId);
@@ -445,10 +501,10 @@ class FakeStageAgent {
     this.#readiness = readiness;
   }
 
-  public makeFailed(errorMessage: string) {
+  public makeFailed(errorMessage: string, errorCode = 'MODEL_OUTPUT_GROUNDING_INVALID') {
     if (!this.#run) throw new Error('Run is missing.');
     this.#run.status = 'failed';
-    this.#run.errorCode = 'MODEL_OUTPUT_GROUNDING_INVALID';
+    this.#run.errorCode = errorCode;
     this.#run.errorMessage = errorMessage;
   }
 
