@@ -196,3 +196,111 @@ test('cancellation during an issued save reports the committed outcome truthfull
     cancellationRequested: true,
   });
 });
+
+test('preserves the original request separately and does not reuse a receipt for a different user requirement', async () => {
+  const f = await fixture();
+  await f.service.run({ ...f.task, originalRequest: '只补衔接，不新增年份' }, f.recipe);
+  const request = f.generate.mock.calls[0] as unknown as [{ userPrompt: string }];
+  expect(JSON.parse(request[0].userPrompt)).toMatchObject({
+    userRequest: '只补衔接，不新增年份',
+    stageInstruction: f.task.instruction,
+  });
+  await f.service.run(
+    { ...f.task, originalRequest: '允许新增背景' },
+    { ...f.recipe, sourceKey: 'v2' },
+  );
+  expect(f.generate).toHaveBeenCalledTimes(2);
+});
+
+test('a reviewed prepared candidate resumes its failed save without repeating the critic', async () => {
+  const f = await fixture();
+  f.generate
+    .mockResolvedValueOnce({ text: 'A grounded scene.' })
+    .mockResolvedValueOnce({ issues: [], uncertainties: [] } as never);
+  f.save.mockRejectedValueOnce(
+    new ProjectAgentToolError('VALIDATION_ERROR', 'Definite save rejection'),
+  );
+  const recipe = {
+    ...f.recipe,
+    review: { policy: 'grounding-v1', systemPrompt: 'Review the facts.' },
+  };
+  await expect(f.service.run(f.task, recipe)).rejects.toThrow('Definite save rejection');
+  const result = await new InternalCreationTaskService(f.options).run(f.task, recipe);
+  expect(result).toMatchObject({
+    quality: { accepted: true, scope: 'facts_and_continuity' },
+    status: 'saved',
+  });
+  expect(f.generate).toHaveBeenCalledTimes(2);
+  expect(f.save).toHaveBeenCalledTimes(2);
+  const audit = JSON.parse(
+    await readFile(join(f.root, f.task.projectId, `${result.runId}.json`), 'utf8'),
+  );
+  expect(audit.phaseRunIds).toHaveLength(2);
+});
+
+test('an unaccepted review never saves and retains both candidate and critic evidence', async () => {
+  const f = await fixture();
+  const issue = {
+    path: ['text'],
+    kind: 'unsupported_fact',
+    candidateQuote: 'grounded',
+    reason: 'Unsupported detail',
+  };
+  f.generate
+    .mockResolvedValueOnce({ text: 'A grounded scene.' })
+    .mockResolvedValueOnce({ issues: [issue], uncertainties: [] } as never)
+    .mockResolvedValueOnce({ text: 'A grounded scene.' })
+    .mockResolvedValueOnce({ issues: [issue], uncertainties: [] } as never);
+  await expect(
+    f.service.run(f.task, { ...f.recipe, review: { policy: 'v1', systemPrompt: 'Review' } }),
+  ).rejects.toThrow('已完成一次内部返修');
+  expect(f.save).not.toHaveBeenCalled();
+  expect(f.generate).toHaveBeenCalledTimes(4);
+  const files = await readdir(join(f.root, f.task.projectId));
+  expect(files.some((p) => p.endsWith('.candidate-0.json'))).toBe(true);
+  expect(files.some((p) => p.endsWith('.review-1.json'))).toBe(true);
+});
+
+test('formal changes during review stop before a repair model is called', async () => {
+  const f = await fixture();
+  f.generate
+    .mockResolvedValueOnce({ text: 'A grounded scene.' })
+    .mockImplementationOnce(async () => {
+      f.setSource('changed');
+      return {
+        issues: [
+          {
+            path: ['text'],
+            kind: 'continuity',
+            candidateQuote: 'grounded',
+            reason: 'Needs repair',
+          },
+        ],
+        uncertainties: [],
+      } as never;
+    });
+  await expect(
+    f.service.run(f.task, { ...f.recipe, review: { policy: 'v1', systemPrompt: 'Review' } }),
+  ).rejects.toThrow('未调用下一阶段模型');
+  expect(f.save).not.toHaveBeenCalled();
+  expect(f.generate).toHaveBeenCalledTimes(2);
+});
+
+test('the aggregate generation and review deadline cannot be reset for the next model', async () => {
+  const f = await fixture();
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
+  try {
+    f.generate.mockImplementationOnce(async () => {
+      now.mockReturnValue(1200);
+      return { text: 'A grounded scene.' };
+    });
+    const service = new InternalCreationTaskService({ ...f.options, reviewedTaskTimeoutMs: 100 });
+    await expect(
+      service.run(f.task, { ...f.recipe, review: { policy: 'v1', systemPrompt: 'Review' } }),
+    ).rejects.toThrow('总时限');
+    expect(f.generate).toHaveBeenCalledTimes(1);
+    expect(f.save).not.toHaveBeenCalled();
+  } finally {
+    now.mockRestore();
+  }
+});

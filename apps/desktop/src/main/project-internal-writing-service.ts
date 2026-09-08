@@ -14,6 +14,7 @@ import {
 import type { KernelClient } from '@narrativeos/kernel-client';
 import { randomUUID } from 'node:crypto';
 import type { ScreenplayRepairFeedback } from './internal-screenplay-workflow';
+import { CREATION_GROUNDING_REVIEW } from './internal-creation-review';
 import { ProjectCreativeDocumentToolService } from './project-creative-document-tool-service';
 import { ProjectMainAgentScreenplayToolService } from './project-main-agent-screenplay-tool-service';
 import { createEditableCreativeScreenplayEpisode } from './project-main-agent-screenplay-context';
@@ -156,6 +157,7 @@ export class ProjectInternalWritingService {
     };
     const base = {
       kind: 'story.develop',
+      review: CREATION_GROUNDING_REVIEW,
       scope: { episodeNumber: input.episodeNumber ?? null, rewriteWhole: input.rewriteWhole },
       ...this.source(task, context),
       systemPrompt: `${COMMON}\n故事必须有清楚的欲望、阻力、选择、代价和结果，完整兑现正式结局。世界设定与项目时代地域一致。修改单集时保持其他集原文，遵守全剧因果与伏笔回收。`,
@@ -356,6 +358,7 @@ export class ProjectInternalWritingService {
     const events = context.storylines.flatMap((d) => d.current.content.events);
     return this.runner.run(task, {
       kind: 'storyline.develop_episode',
+      review: CREATION_GROUNDING_REVIEW,
       scope: { episodeNumber: input.episodeNumber },
       ...this.source(task, context),
       schema: z

@@ -385,7 +385,11 @@ describe('NarrativeToolGateway', () => {
       ).isError,
     ).not.toBe(true);
     expect(internalWriting.characters).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ projectId: PROJECT_ID, instruction: '说话更克制' }),
+      expect.objectContaining({
+        projectId: PROJECT_ID,
+        instruction: '说话更克制',
+        originalRequest: '完善小林的人物设定',
+      }),
       expect.objectContaining({ character: '小林' }),
     );
     const summary = JSON.parse(
