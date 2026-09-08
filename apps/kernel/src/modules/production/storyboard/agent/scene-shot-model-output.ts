@@ -563,6 +563,22 @@ export function compileSceneShotModelOutput(
   return proposal;
 }
 
+export interface MissingShotContinuityTarget {
+  readonly kind: 'scene_start' | 'scene_end' | 'boundary';
+  readonly afterShotIndex: number | null;
+  readonly dimension: ShotPlanDraft['continuityIntents'][number]['dimension'];
+}
+
+export class MissingShotContinuityError extends ProductionShotError {
+  constructor(
+    message: string,
+    public readonly targets: readonly MissingShotContinuityTarget[],
+  ) {
+    super('VALIDATION_ERROR', message);
+    this.name = 'MissingShotContinuityError';
+  }
+}
+
 function compileFullContinuity(
   output: SceneShotModelOutput,
   requiredDimensions: SceneShotReferenceContext['requiredContinuityDimensions'],
@@ -607,7 +623,12 @@ function compileFullContinuity(
       problems.push(
         `Full Shot proposal is missing canonical boundary ${afterShotIndex}→${afterShotIndex + 1}.`,
       );
-  for (const dimension of dimensions) {
+  const missingTargets: MissingShotContinuityTarget[] = [];
+  for (const dimension of [...new Set([...dimensions, ...missingRequested])]) {
+    if (!start.has(dimension))
+      missingTargets.push({ kind: 'scene_start', afterShotIndex: null, dimension });
+    if (!end.has(dimension))
+      missingTargets.push({ kind: 'scene_end', afterShotIndex: null, dimension });
     if (!start.has(dimension) || !end.has(dimension)) {
       problems.push(
         `Full Shot proposal must declare ${dimension} in both sceneStartStates and sceneEndStates.`,
@@ -618,6 +639,7 @@ function compileFullContinuity(
       const boundary = boundaries.get(afterShotIndex);
       if (!boundary?.dimensions.some((item) => item.dimension === dimension)) {
         missingAt.push(afterShotIndex);
+        missingTargets.push({ kind: 'boundary', afterShotIndex, dimension });
       }
     }
     if (missingAt.length)
@@ -625,11 +647,15 @@ function compileFullContinuity(
         `Missing continuity dimension ${dimension} at afterShotIndex: ${missingAt.join(', ')}.`,
       );
   }
-  if (problems.length)
-    throw new ProductionShotError(
-      'VALIDATION_ERROR',
-      `Each valid boundary and both scene endpoints must explicitly cover all dimensions: ${[...new Set([...dimensions, ...missingRequested])].join(', ')}. Fix all listed omissions together; do not infer missing states.\n${problems.join('\n')}`,
-    );
+  if (problems.length) {
+    const message = `Each valid boundary and both scene endpoints must explicitly cover all dimensions: ${[...new Set([...dimensions, ...missingRequested])].join(', ')}. Fix all listed omissions together; do not infer missing states.\n${problems.join('\n')}`;
+    if (
+      missingTargets.length > 0 &&
+      output.boundaries.every((boundary) => boundary.afterShotIndex < shotCount - 1)
+    )
+      throw new MissingShotContinuityError(message, missingTargets);
+    throw new ProductionShotError('VALIDATION_ERROR', message);
+  }
   return output.shots.map((_, shotIndex) =>
     dimensions.map((dimension) => {
       const previousBoundary = boundaries.get(shotIndex - 1);

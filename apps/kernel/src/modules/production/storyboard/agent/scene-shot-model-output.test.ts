@@ -6,8 +6,10 @@ import { sceneShotAgentCandidateSchema } from '@narrativeos/contracts';
 import { describeCurrentShotEyelines } from './scene-shot-context-compiler';
 import { buildShotPlanVersion } from '../domain/shot-contracts';
 import { ShotScreenplayCoverageError } from '../domain/shot-screenplay-coverage';
+import { createShotContinuityRepair } from './shot-continuity-repair';
 import { createShotCoverageBindingRepair } from './shot-coverage-binding-repair';
 import {
+  MissingShotContinuityError,
   compileSceneShotModelOutput,
   createSceneShotOutputParameters,
   canReviseCurrentShotSources,
@@ -18,6 +20,90 @@ import {
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it('repairs only missing continuity cells without changing shots or existing states', () => {
+    const original = compactFullOutput(createTwoShotOutput());
+    const missing = structuredClone(original);
+    missing.boundaries = [];
+    const first = missing.sceneStartStates.shift()!;
+    let issue: unknown;
+    try {
+      compileSceneShotModelOutput(parseSceneShotToolOutput(missing, false), createReferences());
+    } catch (error) {
+      issue = error;
+    }
+    expect(issue).toBeInstanceOf(MissingShotContinuityError);
+    const repair = createShotContinuityRepair({
+      candidate: missing,
+      error: issue,
+      allowExistingRevision: false,
+      sourcePrompt: '正式剧本与人物装造、场面调度',
+    });
+    expect(repair).not.toBeNull();
+    const targets = (issue as MissingShotContinuityError).targets;
+    const entries = targets.map((target, targetIndex) => {
+      const state =
+        target.kind === 'scene_start'
+          ? first
+          : original.boundaries[target.afterShotIndex!]!.dimensions.find(
+              (s) => s.dimension === target.dimension,
+            )!;
+      return {
+        targetIndex,
+        state: state.state,
+        ...('nextState' in state ? { nextState: state.nextState } : {}),
+      };
+    });
+    const before = structuredClone(missing);
+    const patched = repair!.apply({ entries }) as typeof original;
+    expect(missing).toEqual(before);
+    expect(patched.shots).toEqual(original.shots);
+    expect(patched.sceneEndStates).toEqual(original.sceneEndStates);
+    expect(patched.sceneStartStates).toEqual([...missing.sceneStartStates, first]);
+    expect(patched.boundaries[0]!.dimensions).toEqual(
+      expect.arrayContaining(original.boundaries[0]!.dimensions),
+    );
+    expect(() =>
+      compileSceneShotModelOutput(parseSceneShotToolOutput(patched, false), createReferences()),
+    ).not.toThrow();
+    for (const bad of [
+      { entries: entries.slice(1) },
+      { entries: [...entries.slice(1), entries[1]] },
+      {
+        entries: entries.map((entry, i) =>
+          i === 0 ? { ...entry, targetIndex: targets.length } : entry,
+        ),
+      },
+      {
+        entries: entries.map((entry, i) =>
+          i === 0 ? { ...entry, targetIndex: String(entry.targetIndex) } : entry,
+        ),
+      },
+      { entries, shots: [] },
+      {
+        entries: entries.map((entry, i) =>
+          targets[i]!.kind === 'scene_start' ? { ...entry, nextState: '不允许' } : entry,
+        ),
+      },
+    ])
+      expect(() => repair!.apply(bad)).toThrow();
+    expect(
+      createShotContinuityRepair({
+        candidate: original,
+        error: new Error('other'),
+        allowExistingRevision: false,
+        sourcePrompt: '正文',
+      }),
+    ).toBeNull();
+    expect(
+      createShotContinuityRepair({
+        candidate: original,
+        error: issue,
+        allowExistingRevision: true,
+        sourcePrompt: '正文',
+      }),
+    ).toBeNull();
+  });
+
   it('constrains camera choices in full and revision tools and rejects cross-category submissions', () => {
     const references = createReferences();
     for (const allowRevision of [false, true]) {

@@ -38,6 +38,7 @@ import type { ProjectScopeResolver } from '../../directing/application/ports';
 import type { ShotContractsService } from '../application/shot-contracts-service';
 import { ProductionShotError } from '../domain/shot-contracts';
 import { compileSceneShotContext } from './scene-shot-context-compiler';
+import { createShotContinuityRepair } from './shot-continuity-repair';
 import { createShotCoverageBindingRepair } from './shot-coverage-binding-repair';
 import {
   compileSceneShotModelOutput,
@@ -55,7 +56,7 @@ import {
 } from './scene-shot-quality-review';
 
 const AGENT_PRESET_VERSION = 'nos.agent.scene-shot-designer:v2';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v29';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v30';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-shot-designer:v1';
 const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-shot-candidate:v20';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
@@ -305,7 +306,9 @@ export class SceneShotAgentService {
       };
       const grounded = await executeReviewedShotProposal({
         propose: (feedback) => {
-          let coverageRepair: ReturnType<typeof createShotCoverageBindingRepair> = null;
+          let localRepair:
+            | ReturnType<typeof createShotCoverageBindingRepair>
+            | ReturnType<typeof createShotContinuityRepair> = null;
           return executeWithGroundingRepair({
             execute: (userPrompt) =>
               executeRuntime(
@@ -314,7 +317,7 @@ export class SceneShotAgentService {
                   payload: {
                     model,
                     outputTool:
-                      coverageRepair === null
+                      localRepair === null
                         ? {
                             description:
                               'Submit one grounded, reviewable full Shot proposal or explicit per-shot state revision.',
@@ -327,16 +330,15 @@ export class SceneShotAgentService {
                             ),
                           }
                         : {
-                            description:
-                              'Submit only coverage association corrections for existing Shots.',
-                            label: '修正镜头覆盖关联',
-                            name: 'submit_shot_coverage_bindings',
-                            parameters: coverageRepair.parameters,
+                            description: localRepair.description,
+                            label: localRepair.label,
+                            name: localRepair.name,
+                            parameters: localRepair.parameters,
                           },
-                    ...(coverageRepair === null ? {} : { maxModelSteps: 2 }),
+                    ...(localRepair === null ? {} : { maxModelSteps: 2 }),
                     runId,
-                    systemPrompt: coverageRepair?.systemPrompt ?? execution.systemPrompt,
-                    userPrompt: coverageRepair?.userPrompt ?? userPrompt,
+                    systemPrompt: localRepair?.systemPrompt ?? execution.systemPrompt,
+                    userPrompt: localRepair?.userPrompt ?? userPrompt,
                   },
                   requestId: randomUUID(),
                 }),
@@ -360,8 +362,8 @@ ${feedback}
 ${JSON.stringify(lastModelOutput)}`,
             validate: (output) => {
               try {
-                if (coverageRepair !== null) output = coverageRepair.apply(output);
-                coverageRepair = null;
+                if (localRepair !== null) output = localRepair.apply(output);
+                localRepair = null;
                 lastModelOutput = output;
                 lastProposal = compileSceneShotModelOutput(
                   parseSceneShotToolOutput(output, canReviseCurrentShotSources(references)),
@@ -380,13 +382,20 @@ ${JSON.stringify(lastModelOutput)}`,
                   };
                 }
                 if (error instanceof ProductionShotError) {
-                  coverageRepair = createShotCoverageBindingRepair({
-                    candidate: output,
-                    error,
-                    allowExistingRevision: canReviseCurrentShotSources(references),
-                    coverageUnitCount: references.coverageUnits.length,
-                    sourcePrompt: execution.userPrompt,
-                  });
+                  localRepair =
+                    createShotContinuityRepair({
+                      candidate: output,
+                      error,
+                      allowExistingRevision: canReviseCurrentShotSources(references),
+                      sourcePrompt: execution.userPrompt,
+                    }) ??
+                    createShotCoverageBindingRepair({
+                      candidate: output,
+                      error,
+                      allowExistingRevision: canReviseCurrentShotSources(references),
+                      coverageUnitCount: references.coverageUnits.length,
+                      sourcePrompt: execution.userPrompt,
+                    });
                   return {
                     detail: error.message,
                     errorCode: 'MODEL_OUTPUT_GROUNDING_INVALID',
