@@ -39,6 +39,10 @@ const checkpointSchema = z.object({
   runId: z.uuid(),
   parentTaskId: z.string().optional(),
   failureCode: z.string().optional(),
+  failedPhase: z.string().optional(),
+  reviewPolicy: z.string().optional(),
+  reviewAttempt: z.union([z.literal(0), z.literal(1)]).optional(),
+  originParentTaskId: z.string().optional(),
   sourceKey: z.string(),
   requestFingerprint: z.string().optional(),
   phaseRunIds: z.array(z.uuid()).optional(),
@@ -144,16 +148,32 @@ export class InternalCreationTaskService {
     )
       return { ...previous.receipt, reused: true };
 
-    const resumable =
+    const resumableReview =
       !task.regenerate &&
-      previous?.state === 'prepared' &&
+      previous?.state === 'failed' &&
+      previous.failureCode === 'AGENT_OUTPUT_REJECTED' &&
+      previous.failedPhase === 'submit_creation_review' &&
+      previous.parentTaskId !== task.parentTaskId &&
       previous.sourceKey === recipe.sourceKey &&
-      previous.requestFingerprint === requestFingerprint;
-    const runId = resumable ? previous.runId : randomUUID();
+      previous.requestFingerprint === requestFingerprint &&
+      recipe.review &&
+      previous.reviewPolicy === recipe.review.policy &&
+      previous.reviewAttempt !== undefined &&
+      previous.output !== undefined;
+    const resumable =
+      Boolean(resumableReview) ||
+      (!task.regenerate &&
+        previous?.state === 'prepared' &&
+        previous.sourceKey === recipe.sourceKey &&
+        previous.requestFingerprint === requestFingerprint);
+    const runId = resumable ? previous!.runId : randomUUID();
     const auditPath = join(this.options.root, task.projectId, `${runId}.json`);
     const metadata = {
       runId,
       parentTaskId: task.parentTaskId,
+      originParentTaskId: resumable
+        ? (previous!.originParentTaskId ?? previous!.parentTaskId ?? task.parentTaskId)
+        : task.parentTaskId,
       kind: recipe.kind,
       scope: recipe.scope,
       sourceKey: recipe.sourceKey,
@@ -178,8 +198,10 @@ export class InternalCreationTaskService {
     let output: T | undefined;
     let saved: Record<string, unknown> | undefined;
     let saving = false;
-    let quality = resumable ? previous.quality : undefined;
-    const phaseRunIds: string[] = resumable ? (previous.phaseRunIds ?? []) : [];
+    let quality = resumable ? previous!.quality : undefined;
+    let reviewAttempt: 0 | 1 = resumableReview ? previous!.reviewAttempt! : 0;
+    let failedPhase: string | undefined;
+    const phaseRunIds: string[] = resumable ? (previous!.phaseRunIds ?? []) : [];
     const generate = async (request: CharacterPromptModelRequest) => {
       task.signal.throwIfAborted();
       if ((await recipe.readSourceKey()) !== recipe.sourceKey)
@@ -195,6 +217,7 @@ export class InternalCreationTaskService {
           '内部创作与审读已达到总时限，未调用下一阶段模型。',
         );
       phaseRunIds.push(request.runId);
+      failedPhase = request.outputTool.name;
       await writeCheckpoint(auditPath, { ...metadata, state: 'generating', phaseRunIds });
       await writeCheckpoint(path, { ...metadata, state: 'generating', phaseRunIds, output });
       return this.generate(
@@ -210,7 +233,7 @@ export class InternalCreationTaskService {
         state: 'generating',
         inputCharacters: userPrompt.length,
       });
-      if (resumable) output = recipe.schema.parse(previous.output);
+      if (resumable) output = recipe.schema.parse(previous!.output);
       else {
         // Persist issuance before contacting the provider, including across process restarts.
         await writeCheckpoint(path, { ...metadata, state: 'generating' });
@@ -236,14 +259,23 @@ export class InternalCreationTaskService {
           source: { userRequest: source.userRequest, context: recipe.context },
           schema: recipe.schema,
           policy: recipe.review,
+          initialAttempt: reviewAttempt,
           ...(recipe.validate ? { validate: recipe.validate } : {}),
           generate,
-          record: (stage, value) =>
-            writeCheckpoint(join(this.options.root, task.projectId, `${runId}.${stage}.json`), {
-              ...metadata,
-              stage,
-              value,
-            }),
+          record: async (stage, value) => {
+            if (stage === 'candidate-0' || stage === 'candidate-1') {
+              output = recipe.schema.parse(value);
+              reviewAttempt = stage === 'candidate-1' ? 1 : 0;
+            }
+            await writeCheckpoint(
+              join(this.options.root, task.projectId, `${runId}.${stage}.json`),
+              {
+                ...metadata,
+                stage,
+                value,
+              },
+            );
+          },
         });
         output = reviewed.candidate;
         quality = reviewed.quality;
@@ -264,6 +296,7 @@ export class InternalCreationTaskService {
         ...saved,
         runId,
         reused: false,
+        ...(resumableReview ? { resumedReview: true } : {}),
         ...(quality ? { quality } : {}),
         ...(task.signal.aborted
           ? { cancellationRequested: true, message: '取消请求到达时保存已经开始，正式内容已保存。' }
@@ -307,6 +340,9 @@ export class InternalCreationTaskService {
           output,
           quality,
           phaseRunIds,
+          failedPhase,
+          reviewPolicy: recipe.review?.policy,
+          reviewAttempt,
           ...(error instanceof ProjectAgentToolError ? { failureCode: error.code } : {}),
         });
       // Keep the prepared output. Unknown writes must be reconciled, never blindly regenerated.

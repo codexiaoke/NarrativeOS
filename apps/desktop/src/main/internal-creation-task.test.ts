@@ -342,3 +342,114 @@ test('retains a created candidate when review output is rejected and blocks same
   expect(f.generate).toHaveBeenCalledTimes(2);
   expect(f.save).not.toHaveBeenCalled();
 });
+
+test('a new matching user task resumes only failed review without recreating an already validated candidate', async () => {
+  const f = await fixture();
+  f.generate
+    .mockResolvedValueOnce({ text: 'A grounded scene.' })
+    .mockRejectedValueOnce(new ProjectAgentToolError('AGENT_OUTPUT_REJECTED', 'review exhausted'))
+    .mockResolvedValueOnce({ issues: [], uncertainties: [] } as never);
+  const recipe = { ...f.recipe, review: { policy: 'review-v1', systemPrompt: 'Review' } };
+  await expect(f.service.run(f.task, recipe)).rejects.toMatchObject({
+    code: 'AGENT_OUTPUT_REJECTED',
+  });
+  const result = await new InternalCreationTaskService(f.options).run(
+    { ...f.task, parentTaskId: randomUUID() },
+    recipe,
+  );
+  expect(result).toMatchObject({
+    status: 'saved',
+    resumedReview: true,
+    quality: { accepted: true, repairAttempts: 0 },
+  });
+  expect(f.generate).toHaveBeenCalledTimes(3);
+  expect(
+    (f.generate.mock.calls as unknown as [{ outputTool: { name: string } }][]).map(
+      (c) => c[0].outputTool.name,
+    ),
+  ).toEqual(['submit_creation', 'submit_creation_review', 'submit_creation_review']);
+  expect(f.save).toHaveBeenCalledExactlyOnceWith({ text: 'A grounded scene.' }, expect.any(String));
+});
+
+test('resuming a failed second review keeps the repaired candidate and cannot replenish the repair allowance', async () => {
+  const f = await fixture();
+  const issue = {
+    path: ['text'],
+    kind: 'unsupported_fact',
+    candidateQuote: 'grounded',
+    reason: 'This word needs correction',
+  };
+  f.generate
+    .mockResolvedValueOnce({ text: 'A grounded scene.' })
+    .mockResolvedValueOnce({ issues: [issue], uncertainties: [] } as never)
+    .mockResolvedValueOnce({
+      replacements: [{ field: 'text_1', text: 'A corrected scene.' }],
+    } as never)
+    .mockRejectedValueOnce(
+      new ProjectAgentToolError('AGENT_OUTPUT_REJECTED', 'second review exhausted'),
+    );
+  const recipe = { ...f.recipe, review: { policy: 'review-v1', systemPrompt: 'Review' } };
+  await expect(f.service.run(f.task, recipe)).rejects.toMatchObject({
+    code: 'AGENT_OUTPUT_REJECTED',
+  });
+  f.generate.mockResolvedValueOnce({
+    issues: [{ ...issue, candidateQuote: 'corrected' }],
+    uncertainties: [],
+  } as never);
+  await expect(
+    new InternalCreationTaskService(f.options).run(
+      { ...f.task, parentTaskId: randomUUID() },
+      recipe,
+    ),
+  ).rejects.toMatchObject({ code: 'QUALITY_NOT_ACCEPTED' });
+  expect(f.generate).toHaveBeenCalledTimes(5);
+  const calls = f.generate.mock.calls as unknown as [
+    { outputTool: { name: string }; userPrompt: string },
+  ][];
+  expect(calls.at(-1)![0].outputTool.name).toBe('submit_creation_review');
+  expect(JSON.parse(calls.at(-1)![0].userPrompt).candidate).toEqual({ text: 'A corrected scene.' });
+  expect(f.save).not.toHaveBeenCalled();
+});
+
+test.each(['source', 'request', 'policy'])(
+  'does not resume rejected review after %s changes',
+  async (changed) => {
+    const f = await fixture();
+    f.generate
+      .mockResolvedValueOnce({ text: 'A grounded scene.' })
+      .mockRejectedValueOnce(
+        new ProjectAgentToolError('AGENT_OUTPUT_REJECTED', 'review exhausted'),
+      );
+    const recipe = { ...f.recipe, review: { policy: 'review-v1', systemPrompt: 'Review' } };
+    await expect(f.service.run(f.task, recipe)).rejects.toMatchObject({
+      code: 'AGENT_OUTPUT_REJECTED',
+    });
+    if (changed === 'source') f.setSource('v3');
+    f.generate
+      .mockResolvedValueOnce({ text: 'A new candidate.' })
+      .mockResolvedValueOnce({ issues: [], uncertainties: [] } as never);
+    const result = await new InternalCreationTaskService(f.options).run(
+      {
+        ...f.task,
+        parentTaskId: randomUUID(),
+        ...(changed === 'request' ? { originalRequest: 'A different requirement' } : {}),
+      },
+      {
+        ...recipe,
+        ...(changed === 'source' ? { sourceKey: 'v3' } : {}),
+        ...(changed === 'policy'
+          ? { review: { policy: 'review-v2', systemPrompt: 'New review' } }
+          : {}),
+      },
+    );
+    expect(result).not.toHaveProperty('resumedReview');
+    expect(
+      (f.generate.mock.calls[2] as unknown as [{ outputTool: { name: string } }])[0].outputTool
+        .name,
+    ).toBe('submit_creation');
+    expect(f.save).toHaveBeenCalledExactlyOnceWith(
+      { text: 'A new candidate.' },
+      expect.any(String),
+    );
+  },
+);

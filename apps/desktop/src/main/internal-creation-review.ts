@@ -45,12 +45,13 @@ export async function reviewCreationCandidate<T>(options: {
   source: unknown;
   schema: z.ZodType<T>;
   policy: CreationReviewPolicy;
+  initialAttempt?: 0 | 1;
   validate?(value: T): void;
   generate(request: CharacterPromptModelRequest): Promise<unknown>;
   record(stage: string, value: unknown): Promise<void>;
 }) {
   let candidate = options.candidate;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = options.initialAttempt ?? 0; attempt < 2; attempt++) {
     await options.record(`candidate-${attempt}`, candidate);
     const review = reviewSchema.parse(
       await options.generate({
