@@ -504,7 +504,12 @@ export function workflowIntentFingerprint(operation: string, payload: unknown): 
 function inferInputSlots(graph: Readonly<Record<string, unknown>>): WorkflowManifest['inputSlots'] {
   const slots: WorkflowManifest['inputSlots'][number][] = [];
   const add = (slot: WorkflowManifest['inputSlots'][number]): void => {
-    if (!slots.some((existing) => existing.slotId === slot.slotId)) slots.push(slot);
+    if (
+      !slots.some(
+        (existing) => existing.nodeId === slot.nodeId && existing.inputName === slot.inputName,
+      )
+    )
+      slots.push(slot);
   };
   const samplers = workflowNodes(graph).filter(({ node }) =>
     /sampler/iu.test(String(node.class_type)),
@@ -564,12 +569,20 @@ function inferInputSlots(graph: Readonly<Record<string, unknown>>): WorkflowMani
           slotId: 'duration_frames',
           valueType: 'integer',
         });
+      } else if (['denoise', 'steps', 'cfg'].includes(inputName) && typeof value === 'number') {
+        add({
+          inputName,
+          nodeId,
+          required: false,
+          slotId: inputName as 'denoise' | 'steps' | 'cfg',
+          valueType: 'number',
+        });
       } else if (inputName === 'image' && typeof value === 'string') {
         add({
           inputName,
           nodeId,
           required: true,
-          slotId: 'character_reference',
+          slotId: node.class_type === 'LoadImageMask' ? 'mask' : 'source_image',
           valueType: 'artifact',
         });
       }

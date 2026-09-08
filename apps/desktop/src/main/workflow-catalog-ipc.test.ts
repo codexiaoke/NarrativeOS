@@ -148,7 +148,9 @@ describe('workflow catalog IPC', () => {
     expect(submit).toHaveBeenCalledWith(
       expect.objectContaining({
         '1': expect.objectContaining({
-          inputs: expect.objectContaining({ text: '白色桌面上的红色杯子，主体清晰，光线自然' }),
+          inputs: expect.objectContaining({
+            text: 'A red cup on a white table, clear subject, natural light',
+          }),
         }),
       }),
       expect.objectContaining({ idempotencyKey: expect.any(String) }),

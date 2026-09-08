@@ -1,3 +1,4 @@
+import { bindComfyUiImages } from './comfyui-image-inputs';
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -7,6 +8,7 @@ import {
   artifactImportResponseSchema,
   comfyUiWorkflowInputIssue,
   comfyUiWorkflowInputValue,
+  isComfyUiImageSlot,
   createExecutionGetWorkflowCatalogRequest,
   createMediaGenerationGetWorkspaceRequest,
   createProjectListRequest,
@@ -39,6 +41,7 @@ import type { ComfyApiProxyManager } from './comfy-api-proxy-manager';
 type ExternalJob = Pick<Job, 'cancel' | 'id' | 'outputs' | 'result' | 'status'>;
 
 interface ActiveExecution {
+  readonly imageBindings?: Awaited<ReturnType<typeof bindComfyUiImages>>;
   readonly attemptId: string;
   readonly externalJob: ExternalJob;
   readonly projectId: string;
@@ -137,10 +140,21 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
         ? await this.options.credentialBroker.resolve(credentialRefFor(prepared.connection.id))
         : undefined;
       const client = this.options.connector.createClient(prepared.connection.proxyUrl, token);
+      const imageBindings = await bindComfyUiImages({
+        client,
+        kernelClient: this.options.kernelClient,
+        graph,
+        projectId,
+        values: prepared.job,
+      });
+      if (this.#canceled.has(jobId)) {
+        await this.#cancelBeforeSubmission(attemptId, projectId);
+        return;
+      }
       const externalJob = await client.submit(client.workflows.fromJson(graph), {
         idempotencyKey: prepared.job.id,
       });
-      const active = { attemptId, externalJob, projectId };
+      const active = { attemptId, externalJob, projectId, imageBindings };
       this.#active.set(jobId, active);
       if (this.#canceled.has(jobId)) {
         await this.#cancelActive(active);
@@ -208,12 +222,23 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
         ? await this.options.credentialBroker.resolve(credentialRefFor(prepared.connection.id))
         : undefined;
       const client = this.options.connector.createClient(prepared.connection.proxyUrl, token);
+      const imageBindings =
+        graph === undefined
+          ? undefined
+          : await bindComfyUiImages({
+              client,
+              kernelClient: this.options.kernelClient,
+              graph,
+              projectId: job.projectId,
+              values: job,
+            });
       const externalJob =
         latestAttempt.externalJobId === null
           ? await client.submit(client.workflows.fromJson(graph!), { idempotencyKey: job.id })
           : await client.jobs.get(latestAttempt.externalJobId);
       const active = {
         attemptId: latestAttempt.id,
+        ...(imageBindings === undefined ? {} : { imageBindings }),
         externalJob,
         projectId: job.projectId,
       };
@@ -440,6 +465,9 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
       status,
       progress,
       active.externalJob.id,
+      undefined,
+      undefined,
+      active.imageBindings,
     );
   }
 
@@ -451,6 +479,7 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
     externalJobId?: string,
     errorCode?: string,
     errorMessage?: string,
+    imageBindings?: Awaited<ReturnType<typeof bindComfyUiImages>>,
   ): Promise<void> {
     const response = internalMediaGenerationUpdateAttemptResponseSchema.parse(
       await this.options.kernelClient.request(
@@ -459,7 +488,10 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
           ...(errorCode === undefined ? {} : { errorCode }),
           ...(errorMessage === undefined ? {} : { errorMessage }),
           ...(externalJobId === undefined ? {} : { externalJobId }),
-          externalMetadata: { provider: 'comfyui' },
+          externalMetadata: {
+            provider: 'comfyui',
+            ...(imageBindings === undefined ? {} : { imageBindings }),
+          },
           progress,
           projectId,
           status,
@@ -536,6 +568,7 @@ function applyWorkflowInputs(
   job: MediaGenerationJob,
 ): void {
   for (const slot of manifest.inputSlots) {
+    if (isComfyUiImageSlot(slot)) continue;
     const node = graph[slot.nodeId];
     if (!isRecord(node) || !isRecord(node.inputs)) {
       throw new Error('WORKFLOW_INPUT_MISSING');

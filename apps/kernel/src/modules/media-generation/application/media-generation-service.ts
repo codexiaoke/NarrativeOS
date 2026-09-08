@@ -630,6 +630,7 @@ export class MediaGenerationService {
         effectivePositivePrompt: positive,
         effectiveNegativePrompt: negative,
         parametersSnapshot: parameters,
+        contextSnapshot: context,
       });
       return project.transaction(() => {
         const replay = project
@@ -745,7 +746,7 @@ export class MediaGenerationService {
       return project.transaction(() => {
         const current = project
           .prepare(
-            `SELECT a.attempt_id AS id, a.job_id AS jobId, a.status,
+            `SELECT a.attempt_id AS id, a.job_id AS jobId, a.status, a.external_metadata_json AS externalMetadataJson,
               j.project_id AS projectId
             FROM media_generation_attempts a
             JOIN media_generation_jobs j ON j.job_id = a.job_id
@@ -757,6 +758,7 @@ export class MediaGenerationService {
               readonly jobId: string;
               readonly projectId: string;
               readonly status: MediaGenerationJobStatus;
+              readonly externalMetadataJson: string;
             }
           | undefined;
         if (current?.projectId !== input.projectId) notFound('生成尝试不存在。');
@@ -776,7 +778,7 @@ export class MediaGenerationService {
             input.progress,
             nullableText(input.errorCode ?? null, 120, '错误代码'),
             nullableText(input.errorMessage ?? null, 2_000, '错误信息'),
-            canonicalJson(metadata),
+            canonicalJson({ ...parseJson<JsonObject>(current.externalMetadataJson), ...metadata }),
             finishedAt,
             input.attemptId,
           );

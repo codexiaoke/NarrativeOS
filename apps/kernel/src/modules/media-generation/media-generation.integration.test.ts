@@ -203,7 +203,7 @@ describe('media generation platform', () => {
       });
       await expect(fixture.media.createJob(createInput)).rejects.toMatchObject({
         code: 'DEPENDENCY_ERROR',
-        message: expect.stringContaining('尚不支持'),
+        message: expect.stringContaining('不能沿用模板中的旧素材'),
       });
       expect((await fixture.media.getWorkspace(fixture.projectId)).jobs).toEqual([]);
     }
@@ -244,7 +244,7 @@ describe('media generation platform', () => {
     });
     await expect(fixture.media.createJob(createInput)).rejects.toMatchObject({
       code: 'DEPENDENCY_ERROR',
-      message: expect.stringContaining('尚不支持'),
+      message: expect.stringContaining('不能沿用模板中的旧素材'),
     });
     expect((await fixture.media.getWorkspace(fixture.projectId)).jobs).toEqual([]);
     const job = await fixture.media.createJob(createInput);

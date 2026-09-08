@@ -29,6 +29,33 @@ describe('ComfyUI execution input compatibility', () => {
     expect(comfyUiWorkflowInputIssue({ inputSlots })).toContain('不能沿用模板中的旧素材');
   });
 
+  it('requires exact immutable bindings for every image port, including multiple references of one role', () => {
+    const inputSlots: WorkflowManifest['inputSlots'] = ['1', '2'].map((nodeId) => ({
+      nodeId,
+      inputName: 'image',
+      slotId: 'source_image',
+      required: true,
+      valueType: 'artifact',
+    }));
+    const bindings = inputSlots.map((slot) => ({
+      nodeId: slot.nodeId,
+      inputName: slot.inputName,
+      artifactId: '91000000-0000-4000-8000-000000000001',
+      expectedSha256: 'a'.repeat(64),
+    }));
+    const input = {
+      effectivePositivePrompt: 'same identity',
+      effectiveNegativePrompt: '',
+      parametersSnapshot: {},
+      contextSnapshot: { workflowInputArtifacts: bindings },
+    };
+    expect(comfyUiWorkflowInputIssue({ inputSlots }, input)).toBeNull();
+    bindings.pop();
+    expect(comfyUiWorkflowInputIssue({ inputSlots }, input)).toContain('全部图片');
+    bindings.push({ ...bindings[0]!, nodeId: '3' });
+    expect(comfyUiWorkflowInputIssue({ inputSlots }, input)).toContain('未声明');
+  });
+
   it('allows a text-only workflow and reports a missing declared scalar', () => {
     const inputSlots: WorkflowManifest['inputSlots'] = [
       {

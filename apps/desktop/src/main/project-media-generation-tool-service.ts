@@ -1,3 +1,4 @@
+import { comfyUiImageBindingsSchema } from '@narrativeos/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
@@ -35,6 +36,7 @@ export const mediaGenerationGetWorkspaceArgumentsSchema = z
 export const mediaGenerationCreateJobArgumentsSchema = z
   .object({
     context: jsonObjectSchema.default({}),
+    referenceImages: comfyUiImageBindingsSchema.optional(),
     negativePrompt: z.string().trim().max(100_000).default(''),
     parameters: jsonObjectSchema.default({}),
     positivePrompt: z.string().trim().min(1).max(100_000),
@@ -138,7 +140,10 @@ export class ProjectMediaGenerationToolService {
     const response = mediaGenerationCreateJobResponseSchema.parse(
       await this.kernel.request(
         createMediaGenerationCreateJobRequest(randomUUID(), {
-          contextSnapshot: input.context,
+          contextSnapshot:
+            input.referenceImages === undefined
+              ? input.context
+              : { ...input.context, workflowInputArtifacts: input.referenceImages },
           effectiveNegativePrompt: input.negativePrompt,
           effectivePositivePrompt: input.positivePrompt,
           idempotencyKey: stableUuid(`${projectId}:media-generation:${input.requestKey}`),
@@ -277,6 +282,7 @@ function promptCapabilitiesForPreset(
   const availableInputSlots = profile?.manifest.inputSlots.map((slot) => slot.slotId) ?? [];
   return {
     availableInputSlots,
+    inputSlots: profile?.manifest.inputSlots ?? [],
     knownLimitations: profile?.manifest.knownLimitations ?? [],
     modelDependencies:
       profile?.manifest.dependencies

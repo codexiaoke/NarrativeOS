@@ -1,3 +1,4 @@
+import { comfyUiImageBindingsSchema } from './comfyui-workflow-inputs';
 import { z } from 'zod';
 
 import { artifactIdSchema, artifactSha256Schema } from './artifact';
@@ -62,6 +63,11 @@ export const workflowScopeSchema = z.enum([
   'single_shot',
 ]);
 export const workflowInputSlotIdSchema = z.enum([
+  'source_image',
+  'mask',
+  'denoise',
+  'steps',
+  'cfg',
   'audio',
   'camera_path',
   'character_reference',
@@ -193,8 +199,9 @@ export const workflowManifestSchema = z
       .min(1)
       .max(100)
       .refine(
-        (items) => new Set(items.map((item) => item.slotId)).size === items.length,
-        'Input slot IDs must be unique.',
+        (items) =>
+          new Set(items.map((item) => `${item.nodeId}:${item.inputName}`)).size === items.length,
+        'Input node ports must be unique.',
       ),
     knownLimitations: z.array(boundedText(500)).max(50),
     outputSlots: z
@@ -454,6 +461,7 @@ export const executionValidateWorkflowCandidateRequestSchema = requestSchema(
 );
 export const executionValidateComfyUiWorkflowIpcPayloadSchema = z
   .object({
+    referenceImages: comfyUiImageBindingsSchema.optional(),
     candidateId: stableId,
     connectionId: stableId,
     projectId: projectIdSchema,

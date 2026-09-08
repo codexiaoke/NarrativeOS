@@ -1,3 +1,5 @@
+import { bindComfyUiImages } from './comfyui-image-inputs';
+import { comfyUiWorkflowInputIssue, type ComfyUiImageBinding } from '@narrativeos/contracts';
 import { randomUUID } from 'node:crypto';
 
 import { ipcMain } from 'electron';
@@ -188,6 +190,7 @@ export function registerWorkflowCatalogIpc(
           kernelClient,
           projectId: parsed.data.projectId,
           runtimeSnapshot,
+          referenceImages: parsed.data.referenceImages ?? [],
         })),
       };
       return executionValidateWorkflowCandidateResponseSchema.parse(
@@ -297,6 +300,7 @@ async function getWorkflowCandidate(
 }
 
 async function runTrialIfReady(input: {
+  readonly referenceImages: readonly ComfyUiImageBinding[];
   readonly apiToken: string | undefined;
   readonly candidate: WorkflowImportCandidate;
   readonly connection: MediaGenerationConnection;
@@ -334,11 +338,26 @@ async function runTrialIfReady(input: {
       throw new Error('WORKFLOW_HASH_MISMATCH');
     }
     const graph = structuredClone(artifact.result.json);
+    const values = {
+      effectivePositivePrompt: 'A red cup on a white table, natural light',
+      effectiveNegativePrompt: 'blurry, watermark',
+      parametersSnapshot: { width: 512, height: 512, seed: 1, durationFrames: 9 },
+      contextSnapshot: { workflowInputArtifacts: input.referenceImages },
+    };
+    const issue = comfyUiWorkflowInputIssue(input.candidate.manifest, values);
+    if (issue !== null) return { dryRunPassed: false, dryRunError: issue };
     applyTrialInputs(graph, input.candidate.manifest);
     const client = input.dependencies.connector.createClient(
       input.connection.proxyUrl,
       input.apiToken,
     );
+    await bindComfyUiImages({
+      client,
+      kernelClient: input.kernelClient,
+      graph,
+      projectId: input.projectId,
+      values,
+    });
     externalJob = await client.submit(client.workflows.fromJson(graph), {
       idempotencyKey: randomUUID(),
     });
@@ -391,8 +410,8 @@ function trialValue(slotId: string): number | string | undefined {
   return {
     duration_frames: 9,
     height: 512,
-    negative_prompt: '低清晰度，画面变形，多余物体，文字，水印',
-    positive_prompt: '白色桌面上的红色杯子，主体清晰，光线自然',
+    negative_prompt: 'blurry, deformed, extra objects, text, watermark',
+    positive_prompt: 'A red cup on a white table, clear subject, natural light',
     seed: 1,
     width: 512,
   }[slotId];
