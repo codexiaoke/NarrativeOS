@@ -1790,6 +1790,7 @@ function toolLabel(name: string): string {
     media_generation_get_workspace: '查看生成进度与素材',
     media_generation_save_preset: '准备生成方案',
     production_design_develop: '完善制作设计',
+    character_visual_develop: '完善人物视觉',
     media_generation_prepare_image_prompt: '准备图片提示词',
     media_generation_create_job: '提交图片或视频生成',
     media_generation_retry_job: '重试生成',

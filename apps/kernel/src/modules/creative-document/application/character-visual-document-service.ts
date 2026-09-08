@@ -164,11 +164,21 @@ export class CharacterVisualDocumentService {
     );
     const buildCurrentLook = (character: MainAgentCharacterDesignItem) => {
       const look = buildLook(input.projectId, character, directions.get(character.characterKey));
-      const oldLook = oldContent?.characters.find(
+      const oldCharacter = oldContent?.characters.find(
         (item) => item.characterKey === character.characterKey,
-      )?.look;
+      );
+      const oldLook = oldCharacter?.look;
       return selectedKeys && oldLook
-        ? { ...look, label: oldLook.label, lookId: oldLook.lookId }
+        ? {
+            ...look,
+            label: oldLook.label,
+            lookId: oldLook.lookId,
+            hair:
+              directions.get(character.characterKey)?.stableHair ===
+              oldCharacter.identity.stableHair
+                ? oldLook.hair
+                : look.hair,
+          }
         : look;
     };
     const pending = selectedCharacters.flatMap((character) => {

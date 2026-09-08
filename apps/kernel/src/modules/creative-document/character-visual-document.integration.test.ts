@@ -153,6 +153,7 @@ describe('character visual documents', () => {
     const initial = await f.visuals.write(input);
     const content = structuredClone(initial.document.current.content);
     content.characters[0]!.look.label = '已采用的工作装';
+    content.characters[0]!.look.hair = 'the approved hair tied back for this look';
     content.characters[0]!.look.lookId = randomUUID();
     content.characters[0]!.prompts[0]!.view = 'front_full_body';
     content.characters[0]!.prompts[0]!.effectivePositivePrompt =

@@ -1,4 +1,8 @@
 import {
+  developCharacterVisualSchema,
+  type ProjectInternalCharacterVisualService,
+} from './project-internal-character-visual-service';
+import {
   developProductionDesignSchema,
   type ProjectInternalProductionDesignService,
 } from './project-internal-production-design-service';
@@ -380,6 +384,7 @@ export interface NarrativeToolGatewayDependencies {
   readonly internalWriting?: ProjectInternalWritingService;
   readonly internalDirector?: ProjectInternalDirectorService;
   readonly internalProductionDesign?: ProjectInternalProductionDesignService;
+  readonly internalCharacterVisual?: ProjectInternalCharacterVisualService;
   readonly internalImagePrompt?: ProjectImagePromptService;
   readonly prepareCharacterPrompt?: (
     task: Omit<CharacterPromptTask, 'modelConfigurationKey'>,
@@ -405,6 +410,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
   readonly #internalWriting: ProjectInternalWritingService | undefined;
   readonly #internalDirector: ProjectInternalDirectorService | undefined;
   readonly #internalProductionDesign: ProjectInternalProductionDesignService | undefined;
+  readonly #internalCharacterVisual: ProjectInternalCharacterVisualService | undefined;
   readonly #internalImagePrompt: ProjectImagePromptService | undefined;
   readonly #prepareCharacterPrompt: NarrativeToolGatewayDependencies['prepareCharacterPrompt'];
   readonly #validateWorkflow: ComfyUiWorkflowValidator | undefined;
@@ -428,6 +434,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     this.#internalWriting = dependencies.internalWriting;
     this.#internalDirector = dependencies.internalDirector;
     this.#internalProductionDesign = dependencies.internalProductionDesign;
+    this.#internalCharacterVisual = dependencies.internalCharacterVisual;
     this.#internalImagePrompt = dependencies.internalImagePrompt;
     this.#validateWorkflow = dependencies.validateWorkflow;
     this.#prepareCharacterPrompt = dependencies.prepareCharacterPrompt;
@@ -502,7 +509,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         this.#internalWriting ||
         this.#internalDirector ||
         this.#internalImagePrompt ||
-        this.#internalProductionDesign,
+        this.#internalProductionDesign ||
+        this.#internalCharacterVisual,
       ),
       drafts,
       draftSessionId,
@@ -1998,7 +2006,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         (!this.#internalWriting &&
           !this.#internalDirector &&
           !this.#internalImagePrompt &&
-          !this.#internalProductionDesign) ||
+          !this.#internalProductionDesign &&
+          !this.#internalCharacterVisual) ||
         !capability.task ||
         !capability.projectId
       )
@@ -2013,6 +2022,20 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         signal: AbortSignal.any([capability.abort.signal, requestSignal]),
       };
     };
+    server.registerTool(
+      'character_visual.develop',
+      {
+        description:
+          '内部建立整套人物视觉或局部修改一个人物的身份、装造。用户原话由宿主注入，不传 instruction 或正文。已有设计传准确人物和 fields，明确完整复核才用 rewriteWhole；首次整套设计省略人物和字段，媒介继承项目。内部读取正式事实、创作审读、编译各图片用途并保存；无需预读全文或逐字段拼装。其他人物和手工提示词保留，受影响手工提示词标待复核。只写文字设计，不生成或确认图片。仅调整单张构图光线用 prepare_prompt。',
+        inputSchema: developCharacterVisualSchema,
+      },
+      (input) =>
+        runTool(async () => {
+          if (!this.#internalCharacterVisual)
+            throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '内部人物视觉服务尚未就绪。');
+          return this.#internalCharacterVisual.develop(creationTask(input), input);
+        }),
+    );
     server.registerTool(
       'production_design.develop',
       {
@@ -3689,6 +3712,17 @@ function scopedProjectToolNames(capability: ProjectCapability): Set<string> | un
             return ['production_design.develop', 'production_design.restore_version'].includes(
               name,
             );
+          if (
+            domain === 'character_visual' &&
+            capability.task!.intent.deliverable === 'character_visual' &&
+            capability.task!.intent.writeDomains.length > 0 &&
+            !capability.detailedToolDomains.has(domain)
+          )
+            return [
+              'character_visual.develop',
+              'character_visual.prepare_prompt',
+              'character_visual.restore_version',
+            ].includes(name);
           const entrypoints = INTERNAL_CREATION_TOOL_ENTRYPOINTS[domain];
           if (
             entrypoints &&

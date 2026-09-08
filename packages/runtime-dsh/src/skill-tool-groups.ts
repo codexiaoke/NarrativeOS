@@ -46,6 +46,7 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
     'character_visual.save_design',
     'character_visual.revise_prompt',
     'character_visual.prepare_prompt',
+    'character_visual.develop',
   ],
   'character-refinement': [
     'characters.develop',
@@ -168,6 +169,7 @@ export const NARRATIVE_WRITE_TOOL_NAMES = [
   'character_visual.save_design',
   'character_visual.revise_prompt',
   'character_visual.prepare_prompt',
+  'character_visual.develop',
   'characters.add_character',
   'characters.update_character',
   'characters.update_episode_state',

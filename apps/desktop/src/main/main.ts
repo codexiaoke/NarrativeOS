@@ -1,3 +1,4 @@
+import { createProjectInternalCharacterVisualService } from './project-internal-character-visual-service';
 import { createProjectInternalProductionDesignService } from './project-internal-production-design-service';
 import { createProjectImagePromptService } from './project-image-prompt-service';
 import { createProjectInternalDirectorService } from './project-internal-director-service';
@@ -309,6 +310,10 @@ if (!hasSingleInstanceLock) {
         modelConfigurationProvider,
         {
           mediaGenerationExecutor,
+          internalCharacterVisual: createProjectInternalCharacterVisualService(
+            kernelRuntime.client,
+            internalCreation,
+          ),
           internalProductionDesign: createProjectInternalProductionDesignService(
             kernelRuntime.client,
             internalCreation,
