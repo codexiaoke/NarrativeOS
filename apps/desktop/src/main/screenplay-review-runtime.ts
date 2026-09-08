@@ -5,6 +5,7 @@ import {
   agentRuntimeExecuteResponseSchema,
 } from '@narrativeos/contracts/internal';
 import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
+import { ProjectAgentToolError } from './project-agent-query-service';
 
 type ReviewRequest = {
   runId?: string;
@@ -61,9 +62,18 @@ export async function executeStructuredTextTask(
         }),
       ),
     );
-    if (!response.ok) throw new Error(`Structured task failed: ${response.error.code}`);
+    if (!response.ok)
+      throw new ProjectAgentToolError(
+        response.error.code,
+        response.error.code === 'AGENT_OUTPUT_REJECTED'
+          ? '内部创作或审读输出未通过结构校验，已达到本次修正上限；不是网络故障，请勿重复生成。'
+          : `内部文字任务失败：${response.error.code}。请核对任务记录，不自动重跑。`,
+      );
     if (response.result.stopReason !== 'completed')
-      throw new Error(`Structured task stopped: ${response.result.stopReason}`);
+      throw new ProjectAgentToolError(
+        'INTERNAL_CREATION_STOPPED',
+        `内部文字任务已停止：${response.result.stopReason}。未确认完成，不自动重跑。`,
+      );
     return response.result.output;
   } finally {
     signal?.removeEventListener('abort', cancel);

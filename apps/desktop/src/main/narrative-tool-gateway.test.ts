@@ -1,3 +1,4 @@
+import { ProjectAgentToolError } from './project-agent-query-service';
 import type { ProjectInternalCharacterVisualService } from './project-internal-character-visual-service';
 import type { ProjectInternalProductionDesignService } from './project-internal-production-design-service';
 import type { ProjectImagePromptService } from './project-image-prompt-service';
@@ -647,11 +648,17 @@ describe('NarrativeToolGateway', () => {
         })
       ).isError,
     ).toBe(true);
+    vi.mocked(internalCharacterVisual.develop).mockRejectedValueOnce(
+      new ProjectAgentToolError('AGENT_OUTPUT_REJECTED', '内部结构校验已耗尽，不重复生成。'),
+    );
+    const failure = await client.callTool({ name: 'character_visual.develop', arguments: args });
+    expect(JSON.stringify(failure)).toContain('AGENT_OUTPUT_REJECTED');
+    expect(JSON.stringify(failure)).toContain('retryable\\\":false');
     binding.beginTurn?.({ allowWrites: false });
     expect(
       (await client.callTool({ name: 'character_visual.develop', arguments: args })).isError,
     ).toBe(true);
-    expect(internalCharacterVisual.develop).toHaveBeenCalledTimes(1);
+    expect(internalCharacterVisual.develop).toHaveBeenCalledTimes(2);
   });
   it('delegates character prompts with host-bound task context and respects write scope', async () => {
     const prepareCharacterPrompt = vi.fn().mockResolvedValue({ status: 'saved', versionNumber: 6 });

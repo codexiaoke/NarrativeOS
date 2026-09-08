@@ -37,6 +37,8 @@ export interface InternalCreationRecipe<T> {
 
 const checkpointSchema = z.object({
   runId: z.uuid(),
+  parentTaskId: z.string().optional(),
+  failureCode: z.string().optional(),
   sourceKey: z.string(),
   requestFingerprint: z.string().optional(),
   phaseRunIds: z.array(z.uuid()).optional(),
@@ -109,6 +111,16 @@ export class InternalCreationTaskService {
       userRequest: task.originalRequest ?? task.instruction,
     });
     task.signal.throwIfAborted();
+    if (
+      previous?.state === 'failed' &&
+      previous.failureCode === 'AGENT_OUTPUT_REJECTED' &&
+      previous.parentTaskId === task.parentTaskId &&
+      previous.requestFingerprint === requestFingerprint
+    )
+      throw new ProjectAgentToolError(
+        'AGENT_OUTPUT_REJECTED',
+        '本任务内部输出已达到结构修正上限；已保留候选，不在同一任务重新生成。',
+      );
     if (previous?.state === 'saving')
       throw new ProjectAgentToolError(
         'SAVE_UNCONFIRMED',
@@ -289,7 +301,14 @@ export class InternalCreationTaskService {
         saving = false;
       }
       if (!saving && (await readCheckpoint(path))?.state === 'generating')
-        await writeCheckpoint(path, { ...metadata, state: 'failed' });
+        await writeCheckpoint(path, {
+          ...metadata,
+          state: 'failed',
+          output,
+          quality,
+          phaseRunIds,
+          ...(error instanceof ProjectAgentToolError ? { failureCode: error.code } : {}),
+        });
       // Keep the prepared output. Unknown writes must be reconciled, never blindly regenerated.
       await writeCheckpoint(auditPath, {
         ...metadata,

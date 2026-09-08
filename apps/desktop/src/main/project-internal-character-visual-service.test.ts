@@ -111,7 +111,7 @@ async function fixture() {
   const generate = vi.fn(async (request: { outputTool: { name: string }; userPrompt: string }) =>
     request.outputTool.name === 'submit_creation_review'
       ? { issues: [], uncertainties: [] }
-      : { characters: { lin: { wardrobe: ['dark gray cotton work jacket with worn cuffs'] } } },
+      : { wardrobe: ['dark gray cotton work jacket with worn cuffs'] },
   );
   const runner = new InternalCreationTaskService({
     root,
@@ -231,7 +231,7 @@ test('rejects model changes to another character or field and blocks writes afte
   expect(f.save).not.toHaveBeenCalled();
   f.generate.mockImplementationOnce(async () => {
     f.data.story!.current.versionId = randomUUID();
-    return { characters: { lin: { wardrobe: ['coat'] } } };
+    return { wardrobe: ['coat'] };
   });
   await expect(
     f.service.develop({ ...f.task, instruction: '换一种简化要求' }, input),

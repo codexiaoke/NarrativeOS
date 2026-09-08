@@ -308,3 +308,37 @@ test('the aggregate generation and review deadline cannot be reset for the next 
     now.mockRestore();
   }
 });
+
+test('retains a created candidate when review output is rejected and blocks same-task regeneration after restart', async () => {
+  const f = await fixture();
+  f.generate
+    .mockResolvedValueOnce({ text: 'A grounded scene.' })
+    .mockRejectedValueOnce(
+      new ProjectAgentToolError('AGENT_OUTPUT_REJECTED', 'review schema exhausted'),
+    );
+  const recipe = {
+    ...f.recipe,
+    review: { policy: 'bounded-review', systemPrompt: 'Review the candidate' },
+  };
+  await expect(f.service.run(f.task, recipe)).rejects.toMatchObject({
+    code: 'AGENT_OUTPUT_REJECTED',
+  });
+  const records = await Promise.all(
+    (await readdir(join(f.root, f.task.projectId))).map(async (name) =>
+      JSON.parse(await readFile(join(f.root, f.task.projectId, name), 'utf8')),
+    ),
+  );
+  expect(records).toContainEqual(
+    expect.objectContaining({
+      state: 'failed',
+      failureCode: 'AGENT_OUTPUT_REJECTED',
+      output: { text: 'A grounded scene.' },
+      parentTaskId: f.task.parentTaskId,
+    }),
+  );
+  await expect(
+    new InternalCreationTaskService(f.options).run({ ...f.task, regenerate: true }, recipe),
+  ).rejects.toMatchObject({ code: 'AGENT_OUTPUT_REJECTED' });
+  expect(f.generate).toHaveBeenCalledTimes(2);
+  expect(f.save).not.toHaveBeenCalled();
+});

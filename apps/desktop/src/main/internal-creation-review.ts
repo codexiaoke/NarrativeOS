@@ -55,7 +55,7 @@ export async function reviewCreationCandidate<T>(options: {
     const review = reviewSchema.parse(
       await options.generate({
         runId: randomUUID(),
-        systemPrompt: `${USER_REQUIREMENTS_POLICY}\n${options.policy.systemPrompt}`,
+        systemPrompt: `${USER_REQUIREMENTS_POLICY}\n${options.policy.systemPrompt}\n每次输出必须同时包含 issues 和 uncertainties 两个数组；无实质问题时 issues=[]，无不确定项时 uncertainties=[]。若反馈仅缺少字段，保留已完成的审读结论并补齐空数组，不能为了满足格式临时编造实质问题。`,
         userPrompt: JSON.stringify({ source: options.source, candidate }),
         outputTool: {
           name: 'submit_creation_review',
