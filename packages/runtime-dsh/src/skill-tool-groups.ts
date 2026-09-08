@@ -62,6 +62,8 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
   'continuity-audit': ['series.read_context', 'continuity.check'],
   'episode-storyline': ['storyline.get_context', ...NARRATIVE_DRAFT_TOOL_GROUPS.storyline],
   'media-generation': [
+    'media_generation.list_image_workflows',
+    'media_generation.import_image_workflow',
     'media_generation.get_workflows',
     'media_generation.analyze_workflow',
     'media_generation.import_workflow',
@@ -146,6 +148,7 @@ export const NARRATIVE_WRITE_TOOL_NAMES = [
   'characters.save_design',
   'characters.revise_design',
   'characters.write',
+  'media_generation.import_image_workflow',
   'media_generation.import_workflow',
   'media_generation.review_dependency',
   'media_generation.publish_workflow',

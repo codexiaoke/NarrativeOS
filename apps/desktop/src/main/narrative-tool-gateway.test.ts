@@ -1947,8 +1947,10 @@ describe('NarrativeToolGateway', () => {
         'generation.get_scene_readiness',
         'generation.read_scene_specifications',
         'generation.prepare_scene',
+        'media_generation.list_image_workflows',
         'media_generation.get_workflows',
         'media_generation.analyze_workflow',
+        'media_generation.import_image_workflow',
         'media_generation.import_workflow',
         'media_generation.review_dependency',
         'media_generation.publish_workflow',
@@ -2571,8 +2573,10 @@ describe('NarrativeToolGateway', () => {
     binding.activateSkill?.('media-generation');
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
       [
+        'media_generation.list_image_workflows',
         'media_generation.get_workflows',
         'media_generation.analyze_workflow',
+        'media_generation.import_image_workflow',
         'media_generation.import_workflow',
         'media_generation.review_dependency',
         'media_generation.publish_workflow',
@@ -2603,6 +2607,7 @@ describe('NarrativeToolGateway', () => {
       writeUnavailableReason: expect.stringContaining('重复激活不会改变权限'),
       activated: 'media-generation',
       tools: [
+        'media_generation.list_image_workflows',
         'media_generation.get_workflows',
         'media_generation.analyze_workflow',
         'media_generation.list_artifacts',
@@ -2612,6 +2617,7 @@ describe('NarrativeToolGateway', () => {
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
       [
+        'media_generation.list_image_workflows',
         'media_generation.get_workflows',
         'media_generation.analyze_workflow',
         'media_generation.list_artifacts',
@@ -2642,6 +2648,7 @@ describe('NarrativeToolGateway', () => {
     binding.activateSkill?.('character-visual-development');
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
       [
+        'media_generation.list_image_workflows',
         'media_generation.get_workflows',
         'media_generation.analyze_workflow',
         'media_generation.list_artifacts',

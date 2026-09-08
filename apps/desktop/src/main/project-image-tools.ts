@@ -1,4 +1,5 @@
-import type { z } from 'zod';
+import { z } from 'zod';
+import { bundledImageWorkflows, importBundledImageWorkflow } from './bundled-image-workflows';
 import { randomUUID } from 'node:crypto';
 import {
   PROTOCOL_VERSION,
@@ -89,6 +90,40 @@ export function registerProjectImageTools(
     if (projectId === null) throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先打开项目。');
     return projectId;
   };
+  server.registerTool(
+    'media_generation.list_image_workflows',
+    {
+      description:
+        '列出应用自带图片工作流和已知限制；未安装权重的流程仍需要检查，不能直接认为可用。',
+      inputSchema: {},
+    },
+    async () =>
+      imageToolResult(async () => {
+        requireProject();
+        return Object.entries(bundledImageWorkflows).map(([id, { name, limitations }]) => ({
+          id,
+          name,
+          limitations,
+        }));
+      }),
+  );
+  server.registerTool(
+    'media_generation.import_image_workflow',
+    {
+      description:
+        '将应用自带图片工作流导入本项目，返回真实候选和端口，不要求用户操作文件选择器。仍需检查依赖、试跑和发布。',
+      inputSchema: {
+        workflow: z.enum(
+          Object.keys(bundledImageWorkflows) as [
+            keyof typeof bundledImageWorkflows,
+            ...(keyof typeof bundledImageWorkflows)[],
+          ],
+        ),
+      },
+    },
+    async ({ workflow }) =>
+      imageToolResult(() => importBundledImageWorkflow(kernel, requireProject(), workflow)),
+  );
   for (const [name, definition] of Object.entries(imageConfigurationTools)) {
     const shape: Record<string, z.ZodType> = { ...definition.request.shape.payload.shape };
     delete shape.projectId;
