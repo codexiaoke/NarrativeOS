@@ -431,6 +431,65 @@ export const sceneShotModelOutputSchema = z
 
 export type SceneShotModelOutput = z.infer<typeof sceneShotModelOutputSchema>;
 
+// A full build never edits existing shot IDs or selects a revision/split branch.
+// Cut order is positional; only the two authored states determine continuity.
+const fullSceneShotToolOutputSchema = z
+  .object({
+    proposalKind: z.literal('full'),
+    summary: sceneShotModelOutputSchema.shape.summary,
+    openQuestions: sceneShotModelOutputSchema.shape.openQuestions,
+    shots: z.array(shotSchema).min(1).max(80),
+    sceneStartStates: sceneBoundaryStatesSchema,
+    sceneEndStates: sceneBoundaryStatesSchema,
+    boundaries: z
+      .array(
+        z
+          .object({
+            dimensions: z
+              .array(
+                z
+                  .object({
+                    dimension: continuitySchema.shape.dimension,
+                    state: text(240).describe('左镜全部动作完成后的出口状态；默认也是右镜入口。'),
+                    nextState: text(240)
+                      .optional()
+                      .describe(
+                        '仅切接确实跳变时填写右镜入口状态；连续承接时省略。不是左镜动作发生前的状态。',
+                      ),
+                  })
+                  .strict(),
+              )
+              .min(1)
+              .max(10),
+          })
+          .strict(),
+      )
+      .max(79)
+      .describe('按播放顺序列出全部 N-1 个相邻切点，不填写编号；第 1 项连接第 1、2 镜。'),
+  })
+  .strict();
+
+/** Normalize only host-owned structure, then apply the existing complete contract. */
+export function parseSceneShotToolOutput(
+  output: unknown,
+  allowExistingRevision: boolean,
+): SceneShotModelOutput {
+  if (allowExistingRevision) return sceneShotModelOutputSchema.parse(output);
+  const full = fullSceneShotToolOutputSchema.parse(output);
+  return sceneShotModelOutputSchema.parse({
+    ...full,
+    shotChanges: [],
+    boundaries: full.boundaries.map((boundary, afterShotIndex) => ({
+      afterShotIndex,
+      dimensions: boundary.dimensions.map(({ dimension, state, nextState }) =>
+        nextState === undefined
+          ? { dimension, transition: 'maintain', state }
+          : { dimension, transition: 'must_change', beforeState: state, afterState: nextState },
+      ),
+    })),
+  });
+}
+
 export type SceneShotCoverageReference = ShotCoverageReference;
 
 export interface SceneShotSubjectReference {
@@ -1321,8 +1380,11 @@ export function createSceneShotOutputParameters(
   currentShotCount = 1,
   allowExistingRevision = true,
 ): Readonly<Record<string, unknown>> {
+  if (!allowExistingRevision)
+    return constrain(z.toJSONSchema(fullSceneShotToolOutputSchema)) as Readonly<
+      Record<string, unknown>
+    >;
   const schema = z.toJSONSchema(sceneShotModelOutputSchema);
-  if (!allowExistingRevision) schema.properties!.proposalKind = { type: 'string', enum: ['full'] };
   const revisions = schema.properties!.shotChanges as {
     items: { properties: { continuityStates: { items: unknown } } };
   };

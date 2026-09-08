@@ -10,11 +10,92 @@ import {
   createSceneShotOutputParameters,
   canReviseCurrentShotSources,
   sceneShotModelOutputSchema,
+  parseSceneShotToolOutput,
   type SceneShotModelOutput,
   type SceneShotReferenceContext,
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it('compiles ordered full-scene cuts into the same complete formal continuity contract', () => {
+    const original = createTwoShotOutput();
+    original.sceneStartStates.push({ dimension: 'camera', state: '全景建立' });
+    original.sceneEndStates.push({ dimension: 'camera', state: '近景反应' });
+    original.boundaries[0]!.dimensions.push({
+      dimension: 'camera',
+      transition: 'must_change',
+      beforeState: '全景建立',
+      afterState: '近景反应',
+    });
+    const compact = compactFullOutput(original);
+    const normalized = parseSceneShotToolOutput(compact, false);
+    expect(normalized).toEqual(original);
+    const references = createReferences();
+    const expected = compileSceneShotModelOutput(original, references);
+    const actual = compileSceneShotModelOutput(normalized, references);
+    expect(actual.shots.map((shot) => shot.continuityIntents)).toEqual(
+      expected.shots.map((shot) => shot.continuityIntents),
+    );
+    expect(actual.shots.map((shot) => shot.anchors)).toEqual(
+      expected.shots.map((shot) => shot.anchors),
+    );
+    expect(actual.shots.map((shot) => shot.timing)).toEqual(
+      expected.shots.map((shot) => shot.timing),
+    );
+  });
+
+  it('keeps validation strict after removing host-owned full-scene structure', () => {
+    const compact = compactFullOutput(createTwoShotOutput());
+    expect(() => parseSceneShotToolOutput({ ...compact, shotChanges: [] }, false)).toThrow();
+    expect(() =>
+      parseSceneShotToolOutput(
+        { ...compact, boundaries: [{ ...compact.boundaries[0], afterShotIndex: 9 }] },
+        false,
+      ),
+    ).toThrow();
+    expect(() =>
+      parseSceneShotToolOutput(
+        { ...compact, shots: [{ ...compact.shots[0], subjectIndices: ['0'] }] },
+        false,
+      ),
+    ).toThrow();
+    const missing = parseSceneShotToolOutput({ ...compact, boundaries: [] }, false);
+    expect(() => compileSceneShotModelOutput(missing, createReferences())).toThrow(
+      'missing canonical boundary',
+    );
+    const duplicated = structuredClone(compact);
+    duplicated.boundaries[0]!.dimensions.push(duplicated.boundaries[0]!.dimensions[0]!);
+    expect(() => parseSceneShotToolOutput(duplicated, false)).toThrow('unique');
+    const falseChange = structuredClone(compact);
+    const state = falseChange.boundaries[0]!.dimensions[0]!;
+    state.nextState = state.state;
+    expect(() =>
+      compileSceneShotModelOutput(parseSceneShotToolOutput(falseChange, false), createReferences()),
+    ).toThrow();
+  });
+
+  it('loads only the full-build fields when existing references cannot be revised', () => {
+    const schema = createSceneShotOutputParameters(9, false) as {
+      properties: Record<string, unknown>;
+      allOf?: unknown;
+    };
+    expect(Object.keys(schema.properties).sort()).toEqual([
+      'boundaries',
+      'openQuestions',
+      'proposalKind',
+      'sceneEndStates',
+      'sceneStartStates',
+      'shots',
+      'summary',
+    ]);
+    expect(schema.allOf).toBeUndefined();
+    expect(JSON.stringify(schema)).not.toContain('afterShotIndex');
+    expect(JSON.stringify(schema)).not.toContain('cameraEntryState');
+    expect(JSON.stringify(schema).length).toBeLessThan(
+      JSON.stringify(createSceneShotOutputParameters(9, true)).length,
+    );
+    expect(parseSceneShotToolOutput(createTwoShotOutput(), true)).toEqual(createTwoShotOutput());
+  });
+
   it('locks a reviewed retained sequence to revised directing without rebinding changed creative sources', () => {
     const references = createReferences();
     makeCurrent(references, compileSceneShotModelOutput(createTwoShotOutput(), references).shots);
@@ -1665,3 +1746,26 @@ function createOutput(): SceneShotModelOutput {
 type Mutable<T> = {
   -readonly [K in keyof T]: T[K] extends readonly (infer Item)[] ? Item[] : T[K];
 };
+
+function compactFullOutput(output: SceneShotModelOutput) {
+  return {
+    proposalKind: 'full' as const,
+    summary: output.summary,
+    openQuestions: output.openQuestions,
+    shots: output.shots,
+    sceneStartStates: output.sceneStartStates,
+    sceneEndStates: output.sceneEndStates,
+    boundaries: output.boundaries.map((boundary) => ({
+      dimensions: boundary.dimensions.map(
+        (change): { dimension: typeof change.dimension; state: string; nextState?: string } =>
+          change.transition === 'maintain'
+            ? { dimension: change.dimension, state: change.state }
+            : {
+                dimension: change.dimension,
+                state: change.beforeState,
+                nextState: change.afterState,
+              },
+      ),
+    })),
+  };
+}
