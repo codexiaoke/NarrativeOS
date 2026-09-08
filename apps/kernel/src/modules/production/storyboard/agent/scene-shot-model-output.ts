@@ -11,6 +11,8 @@ import {
 } from '@narrativeos/contracts';
 import { z } from 'zod';
 
+import type { ShotCameraTechniqueIndices } from './shot-camera-techniques';
+
 import { draftFromPlan, ProductionShotError } from '../domain/shot-contracts';
 import { assertShotSplitConservation } from '../domain/shot-split-conservation';
 import {
@@ -511,6 +513,7 @@ export interface SceneShotReferenceContext {
   }[];
   readonly baseShotSequenceVersionId: string | null;
   readonly cinematicConceptIds: readonly string[];
+  readonly cameraTechniqueIndices: ShotCameraTechniqueIndices;
   readonly coverageUnits: readonly SceneShotCoverageReference[];
   readonly currentShots: readonly SceneShotCurrentReference[] | null;
   readonly frameRate: ShotPlanDraft['timing']['frameRate'];
@@ -1308,20 +1311,20 @@ function reviseCamera(
           angleConceptId:
             angleTechniqueIndex === null
               ? null
-              : at(references.cinematicConceptIds, angleTechniqueIndex, '机位技法'),
+              : cameraTechnique(references, 'angle', angleTechniqueIndex),
         }),
     ...(compositionTechniqueIndices === undefined
       ? {}
       : {
           compositionConceptIds: compositionTechniqueIndices.map((selected) =>
-            at(references.cinematicConceptIds, selected, '构图技法'),
+            cameraTechnique(references, 'composition', selected),
           ),
         }),
     ...(movementTechniqueIndices === undefined
       ? {}
       : {
           movementConceptIds: movementTechniqueIndices.map((selected) =>
-            at(references.cinematicConceptIds, selected, '运动技法'),
+            cameraTechnique(references, 'movement', selected),
           ),
         }),
     ...(focusTarget === undefined
@@ -1378,12 +1381,48 @@ function compileBoundaryStates(
 export function createSceneShotOutputParameters(
   currentShotCount = 1,
   allowExistingRevision = true,
+  cameraTechniqueIndices?: ShotCameraTechniqueIndices,
 ): Readonly<Record<string, unknown>> {
-  if (!allowExistingRevision)
-    return constrain(z.toJSONSchema(fullSceneShotToolOutputSchema)) as Readonly<
-      Record<string, unknown>
+  const schema = z.toJSONSchema(
+    allowExistingRevision ? sceneShotModelOutputSchema : fullSceneShotToolOutputSchema,
+  );
+  if (cameraTechniqueIndices !== undefined) {
+    const properties = schema.properties as Record<
+      string,
+      {
+        items: { properties: { camera: { properties: Record<string, unknown> } } };
+      }
     >;
-  const schema = z.toJSONSchema(sceneShotModelOutputSchema);
+    for (const name of ['shots', 'shotChanges']) {
+      const camera = properties[name]?.items.properties.camera.properties;
+      if (camera === undefined) continue;
+      camera.angleTechniqueIndex =
+        cameraTechniqueIndices.angle.length === 0
+          ? {
+              type: 'null',
+              description:
+                '本次词库没有机位角度选项，只能填写 null。角度意图用 cameraHeight 和 lensIntent 表达。',
+            }
+          : {
+              anyOf: [{ type: 'integer', enum: cameraTechniqueIndices.angle }, { type: 'null' }],
+              description: '只选机位角度整数 index；不适用时填 null。',
+            };
+      for (const kind of ['composition', 'movement'] as const) {
+        const allowed = cameraTechniqueIndices[kind];
+        camera[`${kind}TechniqueIndices`] = {
+          type: 'array',
+          uniqueItems: true,
+          maxItems: Math.min(10, allowed.length),
+          items: allowed.length === 0 ? { type: 'integer' } : { type: 'integer', enum: allowed },
+          description:
+            allowed.length === 0
+              ? '本次词库没有该类技法，只能填写 []。'
+              : '仅可填写该字段列出的整数 index；未采用时填写 []。',
+        };
+      }
+    }
+  }
+  if (!allowExistingRevision) return constrain(schema) as Readonly<Record<string, unknown>>;
   const revisions = schema.properties!.shotChanges as {
     items: { properties: { continuityStates: { items: unknown } } };
   };
@@ -1437,6 +1476,20 @@ export function createSceneShotOutputParameters(
     })),
   ];
   return constrain(schema) as Readonly<Record<string, unknown>>;
+}
+
+function cameraTechnique(
+  references: SceneShotReferenceContext,
+  kind: keyof ShotCameraTechniqueIndices,
+  selected: number,
+): string {
+  if (!references.cameraTechniqueIndices[kind].includes(selected)) {
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      `camera.${kind} 技法 index ${String(selected)} 不属于该字段的正式可选项；请使用 cameraTechniqueIndices.${kind}，无选项时 angle 填 null、其他填 []。`,
+    );
+  }
+  return at(references.cinematicConceptIds, selected, `camera.${kind}`);
 }
 
 function compileEyelines(
@@ -1498,17 +1551,17 @@ function compileShot(
       angleConceptId:
         output.camera.angleTechniqueIndex === null
           ? null
-          : at(references.cinematicConceptIds, output.camera.angleTechniqueIndex, '机位技法'),
+          : cameraTechnique(references, 'angle', output.camera.angleTechniqueIndex),
       axisStrategy: output.camera.axisStrategy,
       cameraHeight: output.camera.cameraHeight,
       compositionConceptIds: output.camera.compositionTechniqueIndices.map((selected) =>
-        at(references.cinematicConceptIds, selected, '构图技法'),
+        cameraTechnique(references, 'composition', selected),
       ),
       depthOfFieldIntent: output.camera.depthOfFieldIntent,
       focusTarget: compileAttentionTarget(output.camera.focusTarget, references),
       lensIntent: output.camera.lensIntent,
       movementConceptIds: output.camera.movementTechniqueIndices.map((selected) =>
-        at(references.cinematicConceptIds, selected, '运动技法'),
+        cameraTechnique(references, 'movement', selected),
       ),
       scaleConceptId: at(references.scaleConceptIds, output.camera.scaleIndex, '景别'),
       screenDirection: output.camera.screenDirection,

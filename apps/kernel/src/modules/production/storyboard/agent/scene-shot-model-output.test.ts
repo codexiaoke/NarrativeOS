@@ -18,6 +18,64 @@ import {
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it('constrains camera choices in full and revision tools and rejects cross-category submissions', () => {
+    const references = createReferences();
+    for (const allowRevision of [false, true]) {
+      const schema = createSceneShotOutputParameters(
+        2,
+        allowRevision,
+        references.cameraTechniqueIndices,
+      ) as {
+        properties: Record<
+          string,
+          { items: { properties: { camera: { properties: Record<string, unknown> } } } }
+        >;
+      };
+      for (const name of allowRevision ? ['shots', 'shotChanges'] : ['shots']) {
+        expect(schema.properties[name]!.items.properties.camera.properties).toMatchObject({
+          angleTechniqueIndex: { type: 'null' },
+          compositionTechniqueIndices: { items: { type: 'integer', enum: [1] }, maxItems: 1 },
+          movementTechniqueIndices: { maxItems: 0 },
+        });
+      }
+    }
+    const baseline = createTwoShotOutput();
+    makeCurrent(references, compileSceneShotModelOutput(baseline, references).shots);
+    for (const camera of [
+      { angleTechniqueIndex: 0 },
+      { compositionTechniqueIndices: [0] },
+      { movementTechniqueIndices: [1] },
+    ]) {
+      const full = structuredClone(baseline);
+      Object.assign(full.shots[0]!.camera, camera);
+      expect(() => compileSceneShotModelOutput(full, references)).toThrow('不属于该字段');
+      const revision = sceneShotModelOutputSchema.parse({
+        proposalKind: 'revision',
+        summary: '修改摄影',
+        openQuestions: [],
+        shots: [],
+        boundaries: [],
+        sceneStartStates: [],
+        sceneEndStates: [],
+        shotChanges: [{ shotIndex: 0, camera }],
+      });
+      expect(() => compileSceneShotModelOutput(revision, references)).toThrow('不属于该字段');
+    }
+    // Available angle/movement IDs must still compile to their exact vocabulary references.
+    references.cinematicConceptIds.push(
+      'nos.cinema.camera.angle.low',
+      'nos.cinema.camera.movement.dolly',
+    );
+    references.cameraTechniqueIndices = { angle: [2], composition: [1], movement: [3] };
+    const valid = structuredClone(baseline);
+    valid.shots[0]!.camera.angleTechniqueIndex = 2;
+    valid.shots[0]!.camera.movementTechniqueIndices = [3];
+    expect(compileSceneShotModelOutput(valid, references).shots[0]!.camera).toMatchObject({
+      angleConceptId: 'nos.cinema.camera.angle.low',
+      movementConceptIds: ['nos.cinema.camera.movement.dolly'],
+    });
+  });
+
   it('repairs coverage associations without rewriting an otherwise valid full-scene candidate', () => {
     const references = createReferences();
     references.coverageUnits.push({
@@ -1695,6 +1753,7 @@ function createReferences(): Mutable<SceneShotReferenceContext> {
     ],
     baseShotSequenceVersionId: null,
     cinematicConceptIds: ['nos.cinema.staging.axis', 'nos.cinema.composition.attention_target'],
+    cameraTechniqueIndices: { angle: [], composition: [1], movement: [] },
     coverageUnits: [
       {
         actionBlockIds: [actionId],
