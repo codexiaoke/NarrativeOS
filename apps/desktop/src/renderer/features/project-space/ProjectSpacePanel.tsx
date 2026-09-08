@@ -8954,13 +8954,8 @@ function SceneImageGenerationControl({
   error,
   handoff,
   onCancel,
-  onOpenModelSettings,
-  onRetry,
-  onStart,
   outdatedImageRun,
   run,
-  scriptSceneId,
-  workspaceState,
 }: {
   readonly action: SceneImageGenerationAction['kind'] | null;
   readonly error: string | null;
@@ -8974,112 +8969,33 @@ function SceneImageGenerationControl({
   readonly scriptSceneId: string | null;
   readonly workspaceState: SceneMediaGenerationWorkspace['state'];
 }) {
-  const active = run?.status === 'queued' || run?.status === 'running';
   const outdatedActive =
-    outdatedImageRun?.status === 'queued' ||
-    outdatedImageRun?.status === 'running' ||
-    outdatedImageRun?.status === 'blocked';
-  const retryableState = run?.status === 'blocked' || run?.status === 'failed';
-  const imageCount = handoff.units.filter((unit) => unit.kind === 'panel_image').length;
+    outdatedImageRun !== null && ['queued', 'running', 'blocked'].includes(outdatedImageRun.status);
   const displayedRun = outdatedActive ? outdatedImageRun : run;
-  const completed = displayedRun?.progress.completed ?? 0;
-  const total = displayedRun?.progress.total ?? imageCount;
-  const canStart =
-    workspaceState === 'ready' &&
-    handoff.readiness === 'ready' &&
-    scriptSceneId !== null &&
-    imageCount > 0 &&
-    !outdatedActive;
-  const showModelSettings =
-    onOpenModelSettings !== undefined && sceneImageGenerationNeedsModelSettings(run, error);
+  const canCancel =
+    displayedRun !== null && ['queued', 'running', 'blocked'].includes(displayedRun.status);
   return (
-    <article
-      aria-live="polite"
-      className={css.autonomousSceneControl}
-      data-status={outdatedActive ? 'blocked' : (run?.status ?? 'idle')}
+    <ContentCard
+      eyebrow="历史图片任务"
+      title={outdatedActive ? '先停止旧版画面任务' : '旧图片生成记录'}
     >
-      <div className={css.autonomousSceneHeader}>
-        <div>
-          <span>{outdatedActive ? '旧版分镜任务' : 'AI 关键画面'}</span>
-          <h3>{outdatedActive ? '先停止旧版画面任务' : sceneImageGenerationTitle(run)}</h3>
-        </div>
-        <strong>
-          {completed}/{total}
-        </strong>
-      </div>
+      <p>图片生成已统一使用 ComfyUI。请在对话中指定需要生成或修改的画面，选择候选后再采用。</p>
+      {outdatedActive && <p>旧任务不会绑定到当前版本。</p>}
       <p>
-        {outdatedActive
-          ? '这项任务属于已经更新前的分镜，不会绑定到当前版本；停止后才能为当前分镜重新生成。'
-          : sceneImageGenerationMessage(run, canStart)}
+        已保存 {displayedRun?.progress.completed ?? 0} /{' '}
+        {displayedRun?.progress.total ?? handoff.units.length} 张
       </p>
-      <div
-        aria-label={`图片生成进度 ${String(completed)}/${String(total)}`}
-        className={css.progressTrack}
-      >
-        <span style={{ width: `${String(total === 0 ? 0 : (completed / total) * 100)}%` }} />
-      </div>
-      <p>
-        {handoff.units.some(
-          (unit) =>
-            unit.kind === 'panel_image' && unit.capabilityRequirement.privacy === 'cloud_allowed',
-        )
-          ? '项目允许将本场画面提示发送给已配置的云端图片模型。'
-          : '本场画面只能交给本地图片模型处理。'}
-      </p>
-      {outdatedImageRun !== null && !outdatedActive && (
-        <p>上一次图片结果属于旧版分镜，系统没有把它套用到当前版本。</p>
+      {error !== null && <p role="alert">{error}</p>}
+      {canCancel && displayedRun !== null && (
+        <button
+          type="button"
+          disabled={action !== null}
+          onClick={() => void onCancel(displayedRun.runId)}
+        >
+          {outdatedActive ? '停止旧任务' : '停止生成'}
+        </button>
       )}
-      {error !== null && (
-        <div className={css.autonomousSceneError} role="alert">
-          {error}
-        </div>
-      )}
-      <div className={css.autonomousSceneActions}>
-        {showModelSettings && (
-          <button onClick={onOpenModelSettings} type="button">
-            配置图片模型
-          </button>
-        )}
-        {outdatedActive && outdatedImageRun !== null ? (
-          <button
-            data-primary
-            disabled={action !== null}
-            onClick={() => void onCancel(outdatedImageRun.runId)}
-            type="button"
-          >
-            {action === 'cancel' ? '正在停止…' : '停止旧任务'}
-          </button>
-        ) : active && run !== null ? (
-          <button disabled={action !== null} onClick={() => void onCancel(run.runId)} type="button">
-            {action === 'cancel' ? '正在停止…' : '停止生成'}
-          </button>
-        ) : retryableState && run !== null ? (
-          <button
-            data-primary
-            disabled={action !== null}
-            onClick={() => void onRetry(run.runId)}
-            type="button"
-          >
-            {action === 'retry' ? '正在重试…' : '修复后继续生成'}
-          </button>
-        ) : (
-          <button
-            data-primary
-            disabled={action !== null || !canStart}
-            onClick={() =>
-              scriptSceneId === null ? undefined : void onStart(handoff, scriptSceneId)
-            }
-            type="button"
-          >
-            {action === 'start'
-              ? '正在启动…'
-              : run?.status === 'completed'
-                ? '重新生成本场关键画面'
-                : 'AI 生成本场全部关键画面'}
-          </button>
-        )}
-      </div>
-    </article>
+    </ContentCard>
   );
 }
 
@@ -9205,33 +9121,6 @@ function MediaGenerationUnitCard({
   );
 }
 
-function sceneImageGenerationTitle(run: ScenePanelImageGenerationRun | null): string {
-  if (run === null) return '让 AI 一次生成整场画面';
-  if (run.status === 'queued') return '画面任务已排队';
-  if (run.status === 'running') return '正在生成并写入正式分镜';
-  if (run.status === 'completed') return '本场关键画面已完成';
-  if (run.status === 'cancelled') return '本次图片生成已停止';
-  if (run.status === 'blocked') return '需要处理后继续';
-  return '本次图片生成未完成';
-}
-
-function sceneImageGenerationMessage(
-  run: ScenePanelImageGenerationRun | null,
-  canStart: boolean,
-): string {
-  if (run === null) {
-    return canStart
-      ? '点击一次，AI 会按镜头顺序逐张生成、校验、保存，并自动绑定到正式分镜。'
-      : '需要先让 AI 完成并锁定正式分镜、节奏和连续性。';
-  }
-  if (run.status === 'queued' || run.status === 'running') {
-    return '任务会在后台逐张处理；离开当前页面不会丢失进度。';
-  }
-  if (run.status === 'completed') return '所有图片均已校验并绑定，可在“结果”或“分镜板”中直接查看。';
-  if (run.status === 'cancelled') return '已完成的正式画面会保留，未开始的画面不会继续生成。';
-  return sceneImageGenerationIssueMessage(run.blocked?.code ?? run.failure?.code ?? '');
-}
-
 function sceneImageGenerationIssueMessage(code: string): string {
   if (/PROVIDER_QUOTA|CREDIT|BALANCE|QUOTA/iu.test(code)) {
     return '图片模型额度不足；已完成内容保持不变，补充额度后可以继续。';
@@ -9247,17 +9136,6 @@ function sceneImageGenerationIssueMessage(code: string): string {
   }
   if (/BIND|CONFLICT/iu.test(code)) return '生成期间分镜发生了变化，图片已保留但没有覆盖新版本。';
   return '当前画面暂未完成，正式分镜与已经生成的图片都保持不变。';
-}
-
-function sceneImageGenerationNeedsModelSettings(
-  run: ScenePanelImageGenerationRun | null,
-  error: string | null,
-): boolean {
-  const code = run?.blocked?.code ?? run?.failure?.code ?? '';
-  return (
-    /PROVIDER|MODEL|CREDENTIAL|AUTH|CREDIT|BALANCE|QUOTA/iu.test(code) ||
-    (error !== null && /模型|凭证|API Key|额度/iu.test(error))
-  );
 }
 
 function sceneImageUnitStatusLabel(

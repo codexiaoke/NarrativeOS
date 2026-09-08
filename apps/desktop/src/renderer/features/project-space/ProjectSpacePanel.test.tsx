@@ -1434,7 +1434,7 @@ describe('ProjectSpacePanel', () => {
     expect(startScenePanelImageGeneration).not.toHaveBeenCalled();
   });
 
-  it('guides a creator to configure the image model and retry a blocked run', async () => {
+  it('keeps legacy image records readable without restarting the direct model', async () => {
     vi.useFakeTimers();
     const blocked = scenePanelImageGenerationRunFixture('blocked', 'PROVIDER_NOT_CONFIGURED');
     const getScenePanelImageGeneration = vi.fn(async () => blocked);
@@ -1460,23 +1460,11 @@ describe('ProjectSpacePanel', () => {
     selectModule('生成');
     await act(async () => Promise.resolve());
     await act(async () => Promise.resolve());
-    expect(screen.getByRole('heading', { name: '需要处理后继续' })).toBeTruthy();
-    expect(screen.getAllByText(/还没有可用的图片模型或凭证/u)).toHaveLength(2);
-    expect(screen.queryByText(/PROVIDER_NOT_CONFIGURED/u)).toBeNull();
-    const callsAfterLoad = getScenePanelImageGeneration.mock.calls.length;
-    await act(async () => vi.advanceTimersByTimeAsync(4_500));
-    expect(getScenePanelImageGeneration).toHaveBeenCalledTimes(callsAfterLoad);
-    expect(screen.getByRole('button', { name: '配置图片模型' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '配置图片模型' }));
-    expect(onOpenModelSettings).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole('button', { name: '修复后继续生成' }));
-    await act(async () => Promise.resolve());
-    expect(retryScenePanelImageGeneration).toHaveBeenCalledOnce();
-    expect(retryScenePanelImageGeneration).toHaveBeenCalledWith({
-      idempotencyKey: expect.any(String),
-      projectId: project.projectId,
-      runId: blocked.runId,
-    });
+    expect(screen.getByRole('heading', { name: '旧图片生成记录' })).toBeTruthy();
+    expect(screen.getByText(/图片生成已统一使用 ComfyUI/u)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '修复后继续生成' })).toBeNull();
+    expect(retryScenePanelImageGeneration).not.toHaveBeenCalled();
+    expect(onOpenModelSettings).not.toHaveBeenCalled();
   });
 
   it('renders and releases a verified storyboard image preview', async () => {

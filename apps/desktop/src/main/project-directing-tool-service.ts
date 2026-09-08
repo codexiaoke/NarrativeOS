@@ -605,6 +605,13 @@ export class ProjectDirectingToolService {
       total: selected.length,
       hasMore: offset + pageSize < selected.length,
       specifications: selected.slice(offset, offset + pageSize).map((unit) => ({
+        generationContext: {
+          scriptSceneId: scene.scriptSceneId,
+          generationHandoffVersionId: handoff!.generationHandoffVersionId,
+        },
+        targetId: unit.kind === 'panel_image' ? unit.panelVersionIds[0] : unit.unitId,
+        targetType: unit.kind === 'panel_image' ? 'storyboard_panel' : null,
+        unitId: unit.unitId,
         shotNumber: shotIds.indexOf(unit.sequenceItemId) + 1,
         kind: unit.kind,
         durationFrames: unit.durationFrames,

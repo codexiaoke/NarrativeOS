@@ -1,3 +1,4 @@
+import { ComfyUiStoryboardBinding } from './modules/media-generation/application/comfyui-storyboard-binding';
 import {
   CREATIVE_DOCUMENT_GET_PRODUCTION_DESIGN_OPERATION,
   CREATIVE_DOCUMENT_WRITE_PRODUCTION_DESIGN_OPERATION,
@@ -819,6 +820,11 @@ export async function createKernelService(options: {
     releases: storyboardRelease,
     shots: shotContracts,
   });
+  const comfyStoryboard = new ComfyUiStoryboardBinding(
+    mediaGeneration,
+    sceneMediaGenerationHandoffs,
+    storyboardPanels,
+  );
   const scenePanelImages = createScenePanelImageGenerationService({
     artifacts,
     handoffs: sceneMediaGenerationHandoffs,
@@ -1050,7 +1056,7 @@ export async function createKernelService(options: {
     );
   });
   commandBus.register(MEDIA_GENERATION_CREATE_JOB_OPERATION, async (payload) => {
-    return mediaGeneration.createJob(
+    return comfyStoryboard.createJob(
       mediaGenerationCreateJobRequestSchema.shape.payload.parse(payload),
     );
   });
@@ -1086,7 +1092,7 @@ export async function createKernelService(options: {
     return mediaGeneration.requestRetry(input.projectId, input.jobId);
   });
   commandBus.register(MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION, async (payload) => {
-    return mediaGeneration.adoptCandidate(
+    return comfyStoryboard.adoptCandidate(
       mediaGenerationAdoptCandidateRequestSchema.shape.payload.parse(payload),
     );
   });
@@ -1700,8 +1706,10 @@ export async function createKernelService(options: {
     );
   });
   commandBus.register(PRODUCTION_START_SCENE_PANEL_IMAGE_GENERATION_OPERATION, async (payload) => {
-    return scenePanelImages.start(
-      productionStartScenePanelImageGenerationRequestSchema.shape.payload.parse(payload),
+    productionStartScenePanelImageGenerationRequestSchema.shape.payload.parse(payload);
+    throw new MediaGenerationError(
+      'CONFLICT',
+      '图片生成已统一接入 ComfyUI，请通过 Agent 按当前分镜创建生成任务，再选择候选采用。',
     );
   });
   queryBus.register(PRODUCTION_GET_SCENE_PANEL_IMAGE_GENERATION_OPERATION, async (payload) => {
@@ -1710,8 +1718,10 @@ export async function createKernelService(options: {
     );
   });
   commandBus.register(PRODUCTION_RETRY_SCENE_PANEL_IMAGE_GENERATION_OPERATION, async (payload) => {
-    return scenePanelImages.retry(
-      productionRetryScenePanelImageGenerationRequestSchema.shape.payload.parse(payload),
+    productionRetryScenePanelImageGenerationRequestSchema.shape.payload.parse(payload);
+    throw new MediaGenerationError(
+      'CONFLICT',
+      '旧图片模型任务已停止新增执行，请基于当前分镜创建 ComfyUI 任务；已有图片仍可查看。',
     );
   });
   commandBus.register(PRODUCTION_CANCEL_SCENE_PANEL_IMAGE_GENERATION_OPERATION, async (payload) => {

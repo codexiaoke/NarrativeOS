@@ -148,7 +148,6 @@ import { FileCredentialBroker } from './credential-broker';
 import { createElectronSecretEncryption } from './electron-secret-encryption';
 import { registerDshIpc } from './dsh-ipc';
 import { startKernel, type KernelRuntime } from './kernel-runtime';
-import { ImageGenerationRuntimeService } from './image-generation-runtime-service';
 import { installSecurityPolicies } from './security';
 import { NarrativeToolGateway } from './narrative-tool-gateway';
 import { ComfyUiMediaGenerationExecutor } from './media-generation-executor';
@@ -162,7 +161,6 @@ let dshRuntime: DshRuntimeAdapter | undefined;
 let localWebService: LocalWebService | undefined;
 let disposeWebIpc: (() => void) | undefined;
 let narrativeToolGateway: NarrativeToolGateway | undefined;
-let imageGenerationRuntime: ImageGenerationRuntimeService | undefined;
 let comfyApiProxyManager: ComfyApiProxyManager | undefined;
 
 app.setPath('userData', resolveUserDataRoot());
@@ -292,13 +290,6 @@ if (!hasSingleInstanceLock) {
         (request) =>
           dshRuntime?.handleAgentRuntimeRequest(request) ??
           Promise.reject(new Error('DSH Runtime is unavailable.')),
-      );
-      imageGenerationRuntime = new ImageGenerationRuntimeService(
-        aiProviderService,
-        modelConfigurationProvider,
-      );
-      kernelRuntime.setImageGenerationRuntimeHandler((request) =>
-        imageGenerationRuntime!.handle(request),
       );
       disposeDshIpc = registerDshIpc(dshRuntime, kernelRuntime.client);
       disposeScreenplayIpc = registerScreenplayWorkspaceIpc(
@@ -2468,8 +2459,6 @@ function shutdown(): void {
   disposeDshIpc = undefined;
   kernelRuntime?.setAgentRuntimeHandler(undefined);
   kernelRuntime?.setImageGenerationRuntimeHandler(undefined);
-  imageGenerationRuntime?.close();
-  imageGenerationRuntime = undefined;
   void dshRuntime?.close();
   dshRuntime = undefined;
   void narrativeToolGateway?.close();
