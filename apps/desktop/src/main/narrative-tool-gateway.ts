@@ -6,7 +6,7 @@ import {
   type ProjectInternalWritingService,
   developStorySchema,
   developCharactersSchema,
-  developEpisodeSchema,
+  developStorylineSchema,
   developScreenplaySchema,
   writingSourceFingerprint,
 } from './project-internal-writing-service';
@@ -2030,8 +2030,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyline.develop_episode',
       {
         description:
-          '为指定集创建或优化正式故事线。内部一次读取本集故事、人物关系、前集衔接和当前事件，编写状态与知情变化并校验保存。只传集号与要求，不必逐条填写事件。',
-        inputSchema: developEpisodeSchema,
+          '为指定集创建或优化正式故事线。内部一次读取本集故事、人物关系、前集衔接和当前事件，编写状态与知情变化并校验保存。首次只传集号与要求；已有故事线局部修改使用 events（事件标题或键）和 fields，内部强制保留其他事件与字段。明确整集重写才用 rewriteWhole=true。不必预读全文或逐条填写事件。',
+        inputSchema: developStorylineSchema,
       },
       (input) => runTool(async () => this.#internalWriting!.storyline(creationTask(input), input)),
     );

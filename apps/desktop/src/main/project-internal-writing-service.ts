@@ -63,6 +63,29 @@ export const developEpisodeSchema = z
     regenerate: z.boolean().default(false),
   })
   .strict();
+export const developStorylineSchema = developEpisodeSchema
+  .extend({
+    events: z
+      .array(z.string().trim().min(1).max(160))
+      .min(1)
+      .max(100)
+      .optional()
+      .describe('局部修改的正式事件标题或键；内部定位，未匹配时返回候选，不必预读全文。'),
+    fields: z
+      .array(
+        mainAgentStorylineEventSchema
+          .keyof()
+          .exclude(['eventKey', 'episodeNumber', 'sequenceInEpisode']),
+      )
+      .min(1)
+      .optional()
+      .describe('局部修改必填，仅选择用户涉及的事件字段，例如 action、outcome、stateChanges。'),
+    rewriteWhole: z
+      .boolean()
+      .default(false)
+      .describe('已有故事线且用户明确要求整集重写时为 true；局部修改指定 events 和 fields。'),
+  })
+  .strict();
 export const developScreenplaySchema = developEpisodeSchema
   .extend({
     sceneNumber: z.number().int().min(1).max(200).optional(),
@@ -345,7 +368,7 @@ export class ProjectInternalWritingService {
     });
   }
 
-  async storyline(task: InternalCreationTask, input: z.infer<typeof developEpisodeSchema>) {
+  async storyline(task: InternalCreationTask, input: z.infer<typeof developStorylineSchema>) {
     const context = await this.documents(task).readSeriesContext();
     const episode = context.story?.current.content.completeStory.episodes.find(
       (e) => e.episodeNumber === input.episodeNumber,
@@ -355,23 +378,40 @@ export class ProjectInternalWritingService {
     const current = context.storylines.find(
       (d) => d.current.content.episodeNumber === input.episodeNumber,
     );
+    if (input.events && input.rewriteWhole)
+      throw new ProjectAgentToolError('SCOPE_CONFLICT', '局部事件修改与整集重写不能同时指定。');
+    if (input.events && !input.fields)
+      throw new ProjectAgentToolError('SCOPE_REQUIRED', '局部故事线修改需要 fields 限定修改字段。');
+    if (input.fields && !input.events)
+      throw new ProjectAgentToolError('SCOPE_REQUIRED', '指定 fields 时必须同时指定 events。');
+    if (current && !input.events && !input.rewriteWhole)
+      throw new ProjectAgentToolError(
+        'SCOPE_REQUIRED',
+        '已有故事线：局部修改指定 events 和 fields；仅明确整集重写时使用 rewriteWhole=true。',
+      );
+    const selected = input.events?.map((name) => {
+      const matches =
+        current?.current.content.events.filter((e) => e.eventKey === name || e.title === name) ??
+        [];
+      if (matches.length !== 1)
+        throw new ProjectAgentToolError(
+          'NOT_FOUND',
+          `事件“${name}”未唯一匹配。可选事件：${current?.current.content.events.map((e) => `${e.title} (${e.eventKey})`).join('；') ?? '本集尚无故事线'}。未调用创作模型。`,
+        );
+      return matches[0]!;
+    });
+    if (selected && new Set(selected.map((e) => e.eventKey)).size !== selected.length)
+      throw new ProjectAgentToolError('SCOPE_CONFLICT', '同一事件不能通过标题和键重复指定。');
     const events = context.storylines.flatMap((d) => d.current.content.events);
-    return this.runner.run(task, {
+    const base = {
       kind: 'storyline.develop_episode',
       review: CREATION_GROUNDING_REVIEW,
-      scope: { episodeNumber: input.episodeNumber },
+      scope: {
+        episodeNumber: input.episodeNumber,
+        events: selected?.map((e) => e.eventKey).toSorted() ?? null,
+        fields: input.fields?.toSorted() ?? null,
+      },
       ...this.source(task, context),
-      schema: z
-        .object({
-          summary: z.string().trim().min(1).max(2000),
-          events: z
-            .array(
-              mainAgentStorylineEventSchema.omit({ episodeNumber: true, sequenceInEpisode: true }),
-            )
-            .min(2)
-            .max(100),
-        })
-        .strict(),
       systemPrompt: `${COMMON}\n把本集故事拆成有明确前后状态变化、行动与反作用的因果事件。人物参与、道具转移、认知变化和保留信息必须对应实际发生的事；不用空泛概述代替事件。序号与集号由宿主添加。`,
       context: {
         project: context.project,
@@ -391,6 +431,8 @@ export class ProjectInternalWritingService {
         },
         relationships: context.characterRelationships.current.content,
         current: current?.current.content ?? null,
+        selectedEvents: selected ?? null,
+        editableFields: input.fields ?? null,
         previousEnd:
           events
             .filter((e) => e.episodeNumber < input.episodeNumber)
@@ -399,50 +441,121 @@ export class ProjectInternalWritingService {
                 b.episodeNumber - a.episodeNumber || b.sequenceInEpisode - a.sequenceInEpisode,
             )[0] ?? null,
       },
-      save: async (output, runId) => {
-        const response = creativeDocumentWriteStorylineResponseSchema.parse(
-          await this.kernel.request(
-            createCreativeDocumentWriteStorylineRequest(randomUUID(), {
-              projectId: task.projectId,
-              content: {
-                summary: output.summary,
-                events: output.events.map((e, i) => ({
-                  ...e,
-                  episodeNumber: input.episodeNumber,
-                  sequenceInEpisode: i + 1,
-                })),
+    };
+    const schema = z
+      .object({
+        summary: z.string().trim().min(1).max(2000),
+        events: z
+          .array(
+            mainAgentStorylineEventSchema.omit({ episodeNumber: true, sequenceInEpisode: true }),
+          )
+          .min(2)
+          .max(100),
+      })
+      .strict();
+    const save = async (output: z.infer<typeof schema>, runId: string) => {
+      const response = creativeDocumentWriteStorylineResponseSchema.parse(
+        await this.kernel.request(
+          createCreativeDocumentWriteStorylineRequest(randomUUID(), {
+            projectId: task.projectId,
+            content: {
+              summary: output.summary,
+              events: output.events.map((e, i) => ({
+                ...e,
+                episodeNumber: input.episodeNumber,
+                sequenceInEpisode: i + 1,
+              })),
+            },
+            expectedSourceVersions: writingSourceVersions(context),
+            episodeNumbers: [input.episodeNumber],
+            expectedEpisodes: [
+              {
+                episodeNumber: input.episodeNumber,
+                versionId: current?.current.versionId ?? null,
               },
-              expectedSourceVersions: writingSourceVersions(context),
-              episodeNumbers: [input.episodeNumber],
-              expectedEpisodes: [
-                {
-                  episodeNumber: input.episodeNumber,
-                  versionId: current?.current.versionId ?? null,
-                },
-              ],
-              mode: current ? 'revise' : 'append',
-              changeSummary: task.instruction.slice(0, 1000),
-              idempotencyKey: runId,
-              modelId: task.selection.modelId,
-              providerId: task.selection.provider,
-              skillName: 'episode-storyline',
-              skillVersion: '2',
-            }),
-          ),
-        );
-        if (!response.ok)
-          throw new ProjectAgentToolError(response.error.code, response.error.message);
-        return {
-          status: 'saved',
-          episodeNumber: input.episodeNumber,
-          versions: response.result.episodes.map((e) => ({
-            documentId: e.document.documentId,
-            versionId: e.document.current.versionId,
-            version: e.document.current.versionNumber,
-          })),
-          eventCount: output.events.length,
-        };
-      },
+            ],
+            mode: current ? 'revise' : 'append',
+            changeSummary: task.instruction.slice(0, 1000),
+            idempotencyKey: runId,
+            modelId: task.selection.modelId,
+            providerId: task.selection.provider,
+            skillName: 'episode-storyline',
+            skillVersion: '2',
+          }),
+        ),
+      );
+      if (!response.ok)
+        throw new ProjectAgentToolError(response.error.code, response.error.message);
+      return {
+        status: 'saved',
+        episodeNumber: input.episodeNumber,
+        versions: response.result.episodes.map((e) => ({
+          documentId: e.document.documentId,
+          versionId: e.document.current.versionId,
+          version: e.document.current.versionNumber,
+        })),
+        eventCount: output.events.length,
+      };
+    };
+    if (selected) {
+      const patchSchema = mainAgentStorylineEventSchema
+        .pick(
+          Object.fromEntries(input.fields!.map((field) => [field, true])) as Partial<
+            Record<keyof z.infer<typeof mainAgentStorylineEventSchema>, true>
+          >,
+        )
+        .partial()
+        .extend({ eventKey: z.enum(selected.map((e) => e.eventKey) as [string, ...string[]]) })
+        .strict();
+      return this.runner.run(task, {
+        ...base,
+        systemPrompt: `${base.systemPrompt}\n本次只修改 selectedEvents 的 editableFields。仅提交发生变化的字段，其他事件、字段、概要、编号和顺序由宿主保留。用 current 检查前后因果与道具衔接；发现范围外问题只在审读中说明，不扩大修改。`,
+        schema: z.object({ events: z.array(patchSchema).min(1).max(selected.length) }).strict(),
+        validate: (output) => {
+          if (new Set(output.events.map((e) => e.eventKey)).size !== output.events.length)
+            throw new ProjectAgentToolError('VALIDATION_ERROR', '事件补丁不能重复。');
+          if (
+            output.events.some(
+              (e) =>
+                !Object.entries(e).some(
+                  ([key, value]) => key !== 'eventKey' && value !== undefined,
+                ),
+            )
+          )
+            throw new ProjectAgentToolError('VALIDATION_ERROR', '事件补丁至少需要一个修改字段。');
+        },
+        save: async (output, runId) => {
+          const patches = new Map(output.events.map((e) => [e.eventKey, e]));
+          const receipt = await save(
+            {
+              summary: current!.current.content.summary,
+              events: current!.current.content.events.map((e) =>
+                mainAgentStorylineEventSchema.parse({
+                  ...e,
+                  ...Object.fromEntries(
+                    Object.entries(patches.get(e.eventKey) ?? {}).filter(
+                      ([, value]) => value !== undefined,
+                    ),
+                  ),
+                }),
+              ),
+            },
+            runId,
+          );
+          return {
+            ...receipt,
+            changedEvents: output.events.map((e) => ({
+              title: selected.find((original) => original.eventKey === e.eventKey)!.title,
+              fields: Object.keys(e).filter((key) => key !== 'eventKey'),
+            })),
+          };
+        },
+      });
+    }
+    return this.runner.run(task, {
+      ...base,
+      schema,
+      save,
     });
   }
 
