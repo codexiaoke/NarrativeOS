@@ -10,6 +10,21 @@ const ENTITY_ID = '735a49c2-fd8a-4648-b73d-5ce119086d95';
 
 describe('projectSpaceFocusFromTool', () => {
   it.each([
+    ['characters.develop', { character: '小林' }, 'story', 'characters', '完整人物设计'],
+    [
+      'character_visual.prepare_prompt',
+      { character: '小林' },
+      'story',
+      'characters',
+      '人物图片提示词',
+    ],
+    [
+      'director.prepare_shot_prompt',
+      { episodeNumber: 1, sceneNumber: 2, shotCode: 'SH001' },
+      'storyboard',
+      'board',
+      '第 1 集第 2 场视频提示词',
+    ],
     ['project.get_overview', undefined, 'story', 'overview', undefined],
     ['story.save_design', { changeKey: 'story-v2' }, 'story', 'overview', '完整故事设计'],
     ['story.revise_design', { changeKey: 'story-v3' }, 'story', 'overview', '完整故事设计'],

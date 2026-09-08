@@ -4,6 +4,7 @@
   "tools": [
     "director.get_workspace",
     "director.save_video_prompt",
+    "director.prepare_shot_prompt",
     "director.confirm_shot",
     "director.generate_video",
     "media_generation.list_image_workflows",

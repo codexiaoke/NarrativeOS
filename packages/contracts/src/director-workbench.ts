@@ -10,6 +10,9 @@ export const DIRECTOR_CONFIRM_SHOT_OPERATION = 'director.confirmShot' as const;
 export const DIRECTOR_GET_WORKSPACE_CHANNEL = 'narrativeos:director:get-workspace' as const;
 export const DIRECTOR_CONFIRM_SHOT_CHANNEL = 'narrativeos:director:confirm-shot' as const;
 const hash = z.string().regex(/^[a-f0-9]{64}$/u);
+const promptWorkflowSchema = z
+  .object({ presetVersionId: z.uuid(), workflowProfileVersionId: z.uuid() })
+  .strict();
 export const directorConfirmationSchema = z
   .object({
     id: z.uuid(),
@@ -28,6 +31,7 @@ export const directorVideoPromptSchema = z
     negative: z.string().trim().max(100000),
     baseSchemeHash: hash,
     updatedAt: z.iso.datetime(),
+    preparedFor: promptWorkflowSchema.optional(),
   })
   .strict();
 export const directorShotSchema = z
@@ -124,6 +128,8 @@ export const directorSaveVideoPromptRequestSchema = request(DIRECTOR_SAVE_VIDEO_
   projectId: z.uuid(),
   shotId: z.uuid(),
   expectedBaseSchemeHash: hash,
+  expectedPromptHash: hash.nullable().optional(),
+  preparedFor: promptWorkflowSchema.optional(),
   positive: z.string().trim().min(1).max(100000),
   negative: z.string().trim().max(100000),
 });

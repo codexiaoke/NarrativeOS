@@ -4,6 +4,7 @@
   "tools": [
     "director.get_workspace",
     "director.save_video_prompt",
+    "director.prepare_shot_prompt",
     "director.confirm_shot",
     "production_design.get_context",
     "production_design.save_location",

@@ -133,7 +133,13 @@ export class DirectorWorkbenchService {
                 ? digest({
                     baseSchemeHash,
                     prompt: videoPrompt
-                      ? { positive: videoPrompt.positive, negative: videoPrompt.negative }
+                      ? {
+                          positive: videoPrompt.positive,
+                          negative: videoPrompt.negative,
+                          ...(videoPrompt.preparedFor
+                            ? { preparedFor: videoPrompt.preparedFor }
+                            : {}),
+                        }
                       : null,
                   })
                 : null;
@@ -252,13 +258,24 @@ export class DirectorWorkbenchService {
       const previous = previousRow
         ? directorVideoPromptSchema.parse(JSON.parse(previousRow.snapshot_json))
         : null;
-      if (previous?.positive === input.positive && previous.negative === input.negative)
+      if (
+        previous?.positive === input.positive &&
+        previous.negative === input.negative &&
+        JSON.stringify(previous.preparedFor) === JSON.stringify(input.preparedFor)
+      )
         return previous;
+      if (
+        input.expectedPromptHash !== undefined &&
+        input.expectedPromptHash !==
+          (previous ? createHash('sha256').update(JSON.stringify(previous)).digest('hex') : null)
+      )
+        conflict('视频提示词在编写期间已被修改，请重新读取；不会覆盖新版本。');
       const result = directorVideoPromptSchema.parse({
         positive: input.positive,
         negative: input.negative,
         baseSchemeHash: input.expectedBaseSchemeHash,
         updatedAt: new Date().toISOString(),
+        ...(input.preparedFor ? { preparedFor: input.preparedFor } : {}),
       });
       db.transaction(() => {
         if (before !== this.stamp(db)) conflict('镜头方案刚刚更新，请重新读取。');
@@ -285,6 +302,7 @@ export class DirectorWorkbenchService {
     projectId: string,
     manifest: Pick<WorkflowManifest, 'inputSlots'>,
     input: ComfyUiWorkflowValues & { targetId?: string; targetType?: string },
+    workflowProfileVersionId?: string,
   ): Promise<void> {
     const snapshot = input.contextSnapshot?.directorConfirmation as
       { shotId?: string; schemeHash?: string; id?: string } | undefined;
@@ -310,6 +328,11 @@ export class DirectorWorkbenchService {
     if (!unit?.textSpecification) conflict('请先更新本场生成规格，核对视频动作提示词。');
     const prompts = shot.videoPrompt;
     if (!prompts) conflict('本镜尚未准备可执行视频提示词，请让 Agent 准备并展示后确认新版方案。');
+    if (
+      prompts.preparedFor &&
+      prompts.preparedFor.workflowProfileVersionId !== workflowProfileVersionId
+    )
+      conflict('当前视频提示词属于另一版工作流，请重新准备并确认方案。');
     if (
       input.effectivePositivePrompt !== prompts.positive ||
       input.effectiveNegativePrompt !== prompts.negative

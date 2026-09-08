@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -127,6 +127,52 @@ async function fixture() {
   return { service, root, workspace, shot, projectId, confirmInput, manifest, input, approve };
 }
 describe('director confirmation boundary', () => {
+  it('pins prompt edits and workflow provenance, while preserving exact save retries', async () => {
+    const f = await fixture();
+    const preparedFor = { presetVersionId: randomUUID(), workflowProfileVersionId: randomUUID() };
+    const input = {
+      projectId: f.projectId,
+      shotId: f.shot.plan.shotId,
+      expectedBaseSchemeHash: f.shot.baseSchemeHash!,
+      expectedPromptHash: null,
+      preparedFor,
+      positive: 'He puts down the key.',
+      negative: '',
+    };
+    const first = await f.service.saveVideoPrompt(input);
+    expect(first.preparedFor).toEqual(preparedFor);
+    expect(await f.service.saveVideoPrompt(input)).toEqual(first);
+    await expect(
+      f.service.saveVideoPrompt({ ...input, positive: 'An outdated replacement.' }),
+    ).rejects.toThrow('已被修改');
+    const hash = createHash('sha256').update(JSON.stringify(first)).digest('hex');
+    const next = await f.service.saveVideoPrompt({
+      ...input,
+      expectedPromptHash: hash,
+      preparedFor: { ...preparedFor, workflowProfileVersionId: randomUUID() },
+    });
+    expect(next.preparedFor).not.toEqual(first.preparedFor);
+    const db = new Database(path.join(f.root, 'project.sqlite'));
+    expect(db.prepare('SELECT * FROM director_video_prompt_versions').all()).toHaveLength(2);
+    expect(db.prepare('SELECT * FROM director_shot_confirmations').all()).toHaveLength(0);
+    db.close();
+  });
+
+  it('rejects a different executable workflow even with confirmed frames and identical text', async () => {
+    const f = await fixture();
+    await f.approve();
+    const workflowProfileVersionId = randomUUID();
+    f.shot.videoPrompt!.preparedFor = { workflowProfileVersionId, presetVersionId: randomUUID() };
+    await expect(
+      f.service.assertVideo(f.projectId, f.manifest, f.input, workflowProfileVersionId),
+    ).resolves.toBeUndefined();
+    await expect(
+      f.service.assertVideo(f.projectId, f.manifest, f.input, randomUUID()),
+    ).rejects.toThrow('另一版工作流');
+    await expect(f.service.assertVideo(f.projectId, f.manifest, f.input)).rejects.toThrow(
+      '另一版工作流',
+    );
+  });
   it('persists user receipt idempotently and rejects changed or incomplete schemes', async () => {
     const f = await fixture();
     const receipt = await f.approve();

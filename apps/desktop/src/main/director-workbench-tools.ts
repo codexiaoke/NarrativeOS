@@ -149,7 +149,7 @@ export function registerDirectorWorkbenchTools(
       description:
         '把当前正式中文镜头规格编译为适配已选工作流的英文视频执行提示词并保存，供用户在镜头弹框核对。先读取本镜完整规格，不得加入新动作或改动人物、空间、声音事实。工作流不支持负向输入时 negative 为空。保存不是确认，提示词变化会让已有确认失效，必须展示新版给用户。',
       inputSchema: directorSaveVideoPromptRequestSchema.shape.payload
-        .omit({ projectId: true, shotId: true })
+        .omit({ projectId: true, shotId: true, expectedPromptHash: true, preparedFor: true })
         .extend(locator).shape,
     },
     (input) =>
@@ -284,6 +284,15 @@ export function registerDirectorWorkbenchTools(
         if (!preset || !profile)
           throw new ProjectAgentToolError('CONFLICT', '请选择已发布的视频预设。');
         const { shot, scene } = entry;
+        if (
+          shot.videoPrompt?.preparedFor &&
+          (shot.videoPrompt.preparedFor.presetVersionId !== preset.current.versionId ||
+            shot.videoPrompt.preparedFor.workflowProfileVersionId !== profile.profileVersionId)
+        )
+          throw new ProjectAgentToolError(
+            'CONFLICT',
+            '当前提示词按另一版工作流编写，请重新准备提示词并由用户确认后生成。',
+          );
         const unit = shot.units.find((u) => u.kind === 'shot_video');
         if (!unit) throw new ProjectAgentToolError('CONFLICT', '请先更新本镜生成规格。');
         const referenceImages = (['start', 'end'] as const).map((kind) => {

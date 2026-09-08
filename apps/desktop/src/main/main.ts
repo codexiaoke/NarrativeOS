@@ -1,3 +1,4 @@
+import { createProjectInternalDirectorService } from './project-internal-director-service';
 import { InternalCreationTaskService } from './internal-creation-task';
 import { ProjectInternalWritingService } from './project-internal-writing-service';
 import { validateComfyUiWorkflow } from './workflow-validation';
@@ -306,6 +307,10 @@ if (!hasSingleInstanceLock) {
         modelConfigurationProvider,
         {
           mediaGenerationExecutor,
+          internalDirector: createProjectInternalDirectorService(
+            kernelRuntime.client,
+            internalCreation,
+          ),
           internalWriting: new ProjectInternalWritingService(
             kernelRuntime.client,
             internalCreation,

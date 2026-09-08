@@ -245,6 +245,7 @@ export class MediaGenerationService {
         projectId: string,
         manifest: Pick<WorkflowManifest, 'inputSlots'>,
         input: ComfyUiWorkflowValues & { targetType?: string; targetId?: string },
+        workflowProfileVersionId?: string,
       ) => Promise<void>;
       readonly projectScopes: ProjectScopeResolver;
       readonly workspaceRoot: string;
@@ -1084,7 +1085,7 @@ export class MediaGenerationService {
     if (forceVideo || videoPreset || profile.manifest.capability?.targetMedia.includes('video')) {
       if (!this.options.assertVideo)
         throw new MediaGenerationError('DEPENDENCY_ERROR', '视频生成需要用户确认首尾帧方案。');
-      await this.options.assertVideo(projectId, profile.manifest, input);
+      await this.options.assertVideo(projectId, profile.manifest, input, profileVersionId);
     }
     const issue = comfyUiWorkflowInputIssue(profile.manifest, input);
     if (issue !== null) throw new MediaGenerationError('DEPENDENCY_ERROR', issue);

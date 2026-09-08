@@ -1,4 +1,8 @@
 import {
+  prepareDirectorPromptSchema,
+  type ProjectInternalDirectorService,
+} from './project-internal-director-service';
+import {
   type ProjectInternalWritingService,
   developStorySchema,
   developCharactersSchema,
@@ -364,6 +368,7 @@ export interface ProjectModelConfigurationProvider {
 
 export interface NarrativeToolGatewayDependencies {
   readonly internalWriting?: ProjectInternalWritingService;
+  readonly internalDirector?: ProjectInternalDirectorService;
   readonly prepareCharacterPrompt?: (
     task: Omit<CharacterPromptTask, 'modelConfigurationKey'>,
   ) => Promise<Record<string, unknown>>;
@@ -386,6 +391,7 @@ export interface NarrativeToolGatewayDependencies {
  */
 export class NarrativeToolGateway implements ProjectToolBindingProvider {
   readonly #internalWriting: ProjectInternalWritingService | undefined;
+  readonly #internalDirector: ProjectInternalDirectorService | undefined;
   readonly #prepareCharacterPrompt: NarrativeToolGatewayDependencies['prepareCharacterPrompt'];
   readonly #validateWorkflow: ComfyUiWorkflowValidator | undefined;
   readonly #reviewScreenplay: NarrativeToolGatewayDependencies['reviewScreenplay'];
@@ -406,6 +412,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     dependencies: NarrativeToolGatewayDependencies = {},
   ) {
     this.#internalWriting = dependencies.internalWriting;
+    this.#internalDirector = dependencies.internalDirector;
     this.#validateWorkflow = dependencies.validateWorkflow;
     this.#prepareCharacterPrompt = dependencies.prepareCharacterPrompt;
     this.#kernel = kernel;
@@ -1958,7 +1965,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       instruction: string;
       regenerate: boolean;
     }): InternalCreationTask => {
-      if (!this.#internalWriting || !capability.task || !capability.projectId)
+      if (
+        (!this.#internalWriting && !this.#internalDirector) ||
+        !capability.task ||
+        !capability.projectId
+      )
         throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '内部创作服务尚未就绪。');
       return {
         projectId: capability.projectId,
@@ -1969,6 +1980,20 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         signal: AbortSignal.any([capability.abort.signal, requestSignal]),
       };
     };
+    server.registerTool(
+      'director.prepare_shot_prompt',
+      {
+        description:
+          '为一个正式镜头内部编写并保存英文视频提示词。只传集、场、镜头编号和要求，可选视频预设名称；内部读取本镜动作、首尾帧元数据和现有工作流能力，绑定版本，无需预读工作台或手写提示词。缺少正式帧或规格时先返回缺项，不循环生成。只保存文字，不确认、不生成视频。',
+        inputSchema: prepareDirectorPromptSchema,
+      },
+      (input) =>
+        runTool(async () => {
+          if (!this.#internalDirector)
+            throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '内部导演提示词服务尚未就绪。');
+          return this.#internalDirector.prepare(creationTask(input), input);
+        }),
+    );
     server.registerTool(
       'story.develop',
       {

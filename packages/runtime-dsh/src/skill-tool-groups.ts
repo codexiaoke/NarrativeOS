@@ -70,6 +70,7 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
   'media-generation': [
     'director.get_workspace',
     'director.save_video_prompt',
+    'director.prepare_shot_prompt',
     'director.confirm_shot',
     'director.generate_video',
     'media_generation.list_image_workflows',
@@ -110,6 +111,7 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
   'scene-production': [
     'director.get_workspace',
     'director.save_video_prompt',
+    'director.prepare_shot_prompt',
     'director.confirm_shot',
     'production_design.get_context',
     'production_design.save_location',
@@ -144,6 +146,7 @@ export const NARRATIVE_WRITE_TOOL_NAMES = [
   'storyline.develop_episode',
   'screenplay.develop',
   'director.save_video_prompt',
+  'director.prepare_shot_prompt',
   'director.confirm_shot',
   'director.generate_video',
   'production_design.save_location',

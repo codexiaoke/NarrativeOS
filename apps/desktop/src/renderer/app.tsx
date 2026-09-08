@@ -1779,6 +1779,12 @@ function activitySummary(
 
 function toolLabel(name: string): string {
   const mediaLabels = {
+    story_develop: '创作故事',
+    characters_develop: '完善人物',
+    storyline_develop_episode: '编写本集故事线',
+    screenplay_develop: '编写并检查剧本',
+    character_visual_prepare_prompt: '准备人物图片提示词',
+    director_prepare_shot_prompt: '准备镜头视频提示词',
     media_generation_inspect_image: '查看图片',
     media_generation_crop_reference_image: '裁切参考画面',
     media_generation_get_workspace: '查看生成进度与素材',

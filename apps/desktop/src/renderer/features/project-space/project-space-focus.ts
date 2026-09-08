@@ -11,6 +11,7 @@ const PROJECT_TOOL_NAMES = [
   'story.write',
   'story.patch',
   'characters.write',
+  'characters.develop',
   'characters.save_design',
   'characters.revise_design',
   'characters.add_character',
@@ -23,6 +24,7 @@ const PROJECT_TOOL_NAMES = [
   'characters.remove_character',
   'characters.remove_relationship',
   'character_visual.get_context',
+  'character_visual.prepare_prompt',
   'character_visual.save_design',
   'character_visual.revise_prompt',
   'narrative.list_storyline',
@@ -44,6 +46,7 @@ const PROJECT_TOOL_NAMES = [
   'storyboard.get_status',
   'production.prepare_directing_prerequisites',
   'directing.get_scene',
+  'director.prepare_shot_prompt',
   'directing.start_scene_design',
   'directing.review_scene_candidate',
   'generation.get_scene_readiness',
@@ -145,6 +148,7 @@ export function projectSpaceFocusFromTool(
   }
   if (
     toolName === 'character_visual.get_context' ||
+    toolName === 'character_visual.prepare_prompt' ||
     toolName === 'character_visual.save_design' ||
     toolName === 'character_visual.revise_prompt'
   ) {
@@ -153,7 +157,7 @@ export function projectSpaceFocusFromTool(
       moduleId: 'story',
       tabId: 'characters',
       target: {
-        label: toolName === 'character_visual.revise_prompt' ? '人物图片提示词' : '人物视觉设定',
+        label: toolName.endsWith('_prompt') ? '人物图片提示词' : '人物视觉设定',
       },
     };
   }
@@ -285,6 +289,16 @@ export function projectSpaceFocusFromTool(
           target: { label: target.label },
         }
       : { ...base, moduleId: 'production', tabId: 'pending', target };
+  }
+  if (toolName === 'director.prepare_shot_prompt') {
+    const scene = ordinarySceneInput(event.input);
+    if (scene === null) return null;
+    return {
+      ...base,
+      moduleId: 'storyboard',
+      tabId: 'board',
+      target: { label: productionSceneTarget(scene, '视频提示词', 'directing').label },
+    };
   }
   if (toolName === 'storyboard.check_scene_continuity') {
     const scene = ordinarySceneInput(event.input);

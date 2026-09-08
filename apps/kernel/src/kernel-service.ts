@@ -566,8 +566,8 @@ export async function createKernelService(options: {
     projectScopes: workspaceProjects,
   });
   const mediaGeneration = new MediaGenerationService({
-    assertVideo: (projectId, manifest, input) =>
-      directorWorkbench.assertVideo(projectId, manifest, input),
+    assertVideo: (projectId, manifest, input, workflowProfileVersionId) =>
+      directorWorkbench.assertVideo(projectId, manifest, input, workflowProfileVersionId),
     projectScopes: workspaceProjects,
     readWorkflowProfile: (projectId, versionId) => workflowCatalog.getProfile(projectId, versionId),
     workspaceRoot: options.workspaceRoot,
