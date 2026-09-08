@@ -285,6 +285,61 @@ describe('scene Shot model output', () => {
     });
   });
 
+  it('only removes unsupported coverage and adds uniquely forced evidence without changing creative fields', () => {
+    const candidate = compactFullOutput(createTwoShotOutput());
+    candidate.shots[0]!.coverageUnitIndices = [1, 0, 2];
+    candidate.shots[1]!.coverageUnitIndices = [0];
+    const evidence = {
+      shots: [
+        { shotIndex: 0, eligibleUnitIndices: [0, 1] },
+        { shotIndex: 1, eligibleUnitIndices: [0, 2] },
+      ],
+      requirements: [
+        { unitIndex: 2, kind: 'action' as const, elementIndex: 0, eligibleShotIndices: [1] },
+      ],
+    };
+    const create = (context = evidence, additionOnly = false) =>
+      createShotCoverageBindingRepair({
+        candidate,
+        error: new ShotScreenplayCoverageError(
+          'unsupported extra coverage',
+          true,
+          additionOnly,
+          context,
+        ),
+        allowExistingRevision: false,
+        coverageUnitCount: 3,
+        sourcePrompt: '正式资料',
+      })!;
+    const repair = create();
+    const expected = structuredClone(candidate);
+    expected.shots[0]!.coverageUnitIndices = [1, 0];
+    expected.shots[1]!.coverageUnitIndices = [0, 2];
+    expect(repair.forcedCorrections()).toEqual({
+      patches: [
+        { shotIndex: 0, coverageUnitIndices: [1, 0] },
+        { shotIndex: 1, coverageUnitIndices: [0, 2] },
+      ],
+    });
+    expect(repair.apply(repair.forcedCorrections())).toEqual(expected);
+    expect(candidate.shots[0]!.coverageUnitIndices).toEqual([1, 0, 2]);
+    expect(create(evidence, true).forcedCorrections()).toBeNull();
+    const ambiguous = structuredClone(evidence);
+    ambiguous.shots[0]!.eligibleUnitIndices = [0, 1, 2];
+    ambiguous.requirements[0]!.eligibleShotIndices = [0, 1];
+    // Both assignments remain supported, so there is no change to make.
+    expect(create(ambiguous).forcedCorrections()).toBeNull();
+    const empty = structuredClone(evidence);
+    empty.shots[1]!.eligibleUnitIndices = [1];
+    empty.requirements = [];
+    expect(create(empty).forcedCorrections()).toBeNull();
+    // Native tool rendering supports oneOf; the branches are disjoint by shotIndex.
+    const parameters = JSON.stringify(repair.parameters);
+    expect(parameters).toContain('"oneOf"');
+    expect(parameters).not.toContain('"anyOf"');
+    expect(parameters).toContain('"enum":[0,1]');
+  });
+
   it('repairs coverage associations without rewriting an otherwise valid full-scene candidate', () => {
     const references = createReferences();
     references.coverageUnits.push({
@@ -316,7 +371,7 @@ describe('scene Shot model output', () => {
     expect(repair).not.toBeNull();
     expect(repair!.userPrompt).toContain('完整正式剧本和导演覆盖目的');
     expect(repair!.evidence?.shots).toHaveLength(2);
-    expect(repair!.forcedAdditions()).toEqual({
+    expect(repair!.forcedCorrections()).toEqual({
       patches: [{ shotIndex: 1, coverageUnitIndices: [0] }],
     });
     const ambiguous = createShotCoverageBindingRepair({
@@ -334,7 +389,7 @@ describe('scene Shot model output', () => {
       coverageUnitCount: 3,
       sourcePrompt: '正式资料',
     });
-    expect(ambiguous!.forcedAdditions()).toBeNull();
+    expect(ambiguous!.forcedCorrections()).toBeNull();
 
     const restricted = createShotCoverageBindingRepair({
       candidate,
@@ -360,7 +415,7 @@ describe('scene Shot model output', () => {
     );
 
     expect(repair!.userPrompt).not.toContain('sceneStartStates');
-    expect(restricted!.forcedAdditions()).toBeNull();
+    expect(restricted!.forcedCorrections()).toBeNull();
     const unchanged = structuredClone(candidate);
     const patched = repair!.apply({ patches: [{ shotIndex: 1, coverageUnitIndices: [0, 1] }] });
     const expected = structuredClone(candidate);

@@ -387,7 +387,7 @@ ${JSON.stringify(lastModelOutput)}`,
                     coverageUnitCount: references.coverageUnits.length,
                     sourcePrompt: execution.userPrompt,
                   });
-                  const forced = repair?.forcedAdditions();
+                  const forced = repair?.forcedCorrections();
                   if (!forced || !repair) throw error;
                   output = repair.apply(forced);
                   lastModelOutput = output;
