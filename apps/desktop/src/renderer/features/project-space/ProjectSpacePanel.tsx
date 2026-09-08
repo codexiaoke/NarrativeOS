@@ -7236,21 +7236,19 @@ function MediaGenerationContent({
     // Poll the visible gallery even when idle; background execution outlives the Agent turn.
     let disposed = false;
     let pending = false;
-    const timer = window.setInterval(
-      async () => {
-        if (pending) return;
-        pending = true;
-        try {
-          const current = await bridge.mediaGeneration.getWorkspace(projectId);
-          if (!disposed) setLocalMediaWorkspace({ base: mediaWorkspace, current });
-        } catch {
-          // Preserve the last verified gallery during a transient kernel reconnect.
-        } finally {
-          pending = false;
-        }
-      },
-      hasActiveJobs ? 1_500 : 3_000,
-    );
+    const poll = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const current = await bridge.mediaGeneration.getWorkspace(projectId);
+        if (!disposed) setLocalMediaWorkspace({ base: mediaWorkspace, current });
+      } catch {
+        // Preserve the last verified gallery during a transient kernel reconnect.
+      } finally {
+        pending = false;
+      }
+    };
+    const timer = window.setInterval(() => void poll(), hasActiveJobs ? 1_500 : 3_000);
     return () => {
       disposed = true;
       window.clearInterval(timer);
