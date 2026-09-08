@@ -106,8 +106,8 @@ describe('Scene Shot semantic review', () => {
     const refs = {
       ...references,
       scriptElements: [
-        { elementId: 'action-a', kind: 'action' as const },
-        { elementId: 'action-b', kind: 'action' as const },
+        { elementId: 'action-a', kind: 'action' as const, scriptBeatId: 'beat-a' },
+        { elementId: 'action-b', kind: 'action' as const, scriptBeatId: 'beat-b' },
       ],
     };
     const execute = vi.fn(async (_system: string, user: string) => {
