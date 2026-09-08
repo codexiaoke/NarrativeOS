@@ -250,3 +250,5 @@ export {
 } from './web-access';
 
 export * from './character-image-targets';
+
+export * from './character-reference-input';

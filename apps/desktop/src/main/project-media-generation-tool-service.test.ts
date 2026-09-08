@@ -62,7 +62,7 @@ describe('ProjectMediaGenerationToolService', () => {
   });
 
   it('creates a durable job through the Kernel and starts the desktop executor', async () => {
-    const job = generationJob('preparing');
+    const job = generationJob('completed', true);
     const request = vi.fn(async (message: { readonly operation: string }) => {
       if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION) {
         return success(MEDIA_GENERATION_GET_WORKSPACE_OPERATION, workspace(job));
@@ -80,6 +80,7 @@ describe('ProjectMediaGenerationToolService', () => {
 
     const result = await service.createJob({
       context: { characterName: '林晚秋' },
+      characterReferenceCandidateId: CANDIDATE_ID,
       negativePrompt: '',
       parameters: { candidateCount: 2 },
       positivePrompt:
@@ -109,6 +110,81 @@ describe('ProjectMediaGenerationToolService', () => {
       }),
     );
     expect(executor.execute).toHaveBeenCalledWith(JOB_ID, PROJECT_ID);
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: MEDIA_GENERATION_CREATE_JOB_OPERATION,
+        payload: expect.objectContaining({
+          contextSnapshot: expect.objectContaining({
+            characterGenerationMode: 'reference',
+            characterReference: expect.objectContaining({
+              candidateId: CANDIDATE_ID,
+              sourceJobId: JOB_ID,
+              artifactId: ARTIFACT_ID,
+            }),
+            workflowInputArtifacts: [
+              {
+                nodeId: '3',
+                inputName: 'image',
+                artifactId: ARTIFACT_ID,
+                expectedSha256: 'a'.repeat(64),
+              },
+            ],
+          }),
+        }),
+      }),
+    );
+  });
+
+  it.each([
+    'missing',
+    'other-character',
+    'old-version',
+    'rejected',
+    'text-only',
+    'bootstrap-bypass',
+  ])('blocks invalid character references before GPU submission: %s', async (reason) => {
+    const job = generationJob('completed', true);
+    if (reason === 'other-character') job.targetId = 'other-character';
+    if (reason === 'old-version')
+      job.contextSnapshot = { ...job.contextSnapshot, visualVersionId: ARTIFACT_ID };
+    if (reason === 'rejected') job.candidates[0]!.status = 'rejected';
+    const catalog = workflowCatalog();
+    if (reason === 'text-only')
+      catalog.profiles[0]!.manifest.inputSlots = [catalog.profiles[0]!.manifest.inputSlots[0]!];
+    const request = vi.fn(async (message: { operation: string }) => {
+      if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION)
+        return success(message.operation, workspace(job));
+      if (message.operation === EXECUTION_GET_WORKFLOW_CATALOG_OPERATION)
+        return success(message.operation, catalog);
+      throw new Error('Must not submit');
+    });
+    const executor = generationExecutor();
+    await expect(
+      createService(request, executor).createJob({
+        context: {
+          characterGenerationMode: 'initial_design',
+          characterReference: { candidateId: CANDIDATE_ID },
+        },
+        ...(reason === 'missing' ? {} : { characterReferenceCandidateId: CANDIDATE_ID }),
+        ...(reason === 'bootstrap-bypass'
+          ? { characterGenerationMode: 'initial_design' as const }
+          : {}),
+        negativePrompt: '',
+        parameters: {},
+        positivePrompt: 'Close-up of the person in image 1.',
+        presetVersionId: PRESET_VERSION_ID,
+        requestKey: 'invalid-reference',
+        role: '正面全身标准图',
+        targetId: 'lin-wanqiu',
+        targetType: 'character',
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(executor.execute).not.toHaveBeenCalled();
+    expect(
+      request.mock.calls.some(
+        ([message]) => message.operation === MEDIA_GENERATION_CREATE_JOB_OPERATION,
+      ),
+    ).toBe(false);
   });
 
   it('submits a turnaround sheet as one candidate in one job and keeps legacy roles distinct', async () => {
@@ -116,8 +192,11 @@ describe('ProjectMediaGenerationToolService', () => {
     const request = vi.fn(async (message: { operation: string }) => {
       if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION)
         return success(message.operation, workspace(job));
-      if (message.operation === EXECUTION_GET_WORKFLOW_CATALOG_OPERATION)
-        return success(message.operation, workflowCatalog());
+      if (message.operation === EXECUTION_GET_WORKFLOW_CATALOG_OPERATION) {
+        const catalog = workflowCatalog();
+        catalog.profiles[0]!.manifest.inputSlots = [catalog.profiles[0]!.manifest.inputSlots[0]!];
+        return success(message.operation, catalog);
+      }
       if (message.operation === MEDIA_GENERATION_CREATE_JOB_OPERATION)
         return success(message.operation, job);
       throw new Error('Unexpected operation');
@@ -144,6 +223,7 @@ describe('ProjectMediaGenerationToolService', () => {
         'One landscape image, front, left-side profile and back views of the same person.',
       presetVersionId: PRESET_VERSION_ID,
       requestKey: 'lin-turnaround-sheet-v1',
+      characterGenerationMode: 'initial_design',
       role: '人物三视图合图',
       targetId: 'lin-wanqiu',
       targetType: 'character',
@@ -394,7 +474,12 @@ function generationJob(
         ]
       : [],
     connectorType: 'comfyui',
-    contextSnapshot: {},
+    contextSnapshot: {
+      visualVersionId: WORKFLOW_VERSION_ID,
+      lookId: 'base-look',
+      promptId: 'front-prompt',
+      promptRevision: 1,
+    },
     createdAt: NOW,
     effectiveNegativePrompt: '避免文字和水印',
     effectivePositivePrompt: '林晚秋正面全身图',
@@ -486,9 +571,9 @@ function workflowManifest(): WorkflowManifest {
     },
     capability: {
       cancellation: 'reliable',
-      controlCapabilities: [],
+      controlCapabilities: ['character_reference'],
       maximumHeightPixels: 2048,
-      maximumReferenceCount: 0,
+      maximumReferenceCount: 1,
       maximumWidthPixels: 2048,
       privacyModes: ['local_only'],
       scopes: ['single_shot'],
@@ -520,6 +605,13 @@ function workflowManifest(): WorkflowManifest {
         required: true,
         slotId: 'positive_prompt',
         valueType: 'text',
+      },
+      {
+        slotId: 'character_reference',
+        nodeId: '3',
+        inputName: 'image',
+        valueType: 'artifact',
+        required: true,
       },
     ],
     knownLimitations: ['Negative prompts are not supported.'],

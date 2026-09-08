@@ -180,6 +180,9 @@ describe('media generation platform', () => {
     const createInput = {
       contextSnapshot: {
         character: { identity: '林晚秋，25岁，低马尾' },
+        characterGenerationMode: 'initial_design',
+        visualVersionId: randomUUID(),
+        lookId: 'base-look',
         project: { country: '中国', era: '现代', visualMedium: '真人写实' },
       },
       effectiveNegativePrompt: template.current.negativeTemplate,
@@ -188,7 +191,7 @@ describe('media generation platform', () => {
       parametersSnapshot: preset.current.defaultParameters,
       presetVersionId: preset.current.versionId,
       projectId: fixture.projectId,
-      role: 'front_full_body',
+      role: '人物三视图合图',
       targetId: 'character:lin-wan-qiu',
       targetType: 'character' as const,
     };
@@ -293,6 +296,11 @@ describe('media generation platform', () => {
       sha256: artifact.sha256,
       width: 1024,
     });
+    // Replayed creation is stable even after the first design produced a candidate.
+    await expect(fixture.media.createJob(createInput)).resolves.toMatchObject({ id: job.id });
+    await expect(
+      fixture.media.createJob({ ...createInput, idempotencyKey: randomUUID() }),
+    ).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('已有图片') });
     await fixture.media.updateAttempt({
       attemptId: attempt.id,
       externalJobId: 'comfy-job-1',
@@ -315,7 +323,7 @@ describe('media generation platform', () => {
       candidateId: candidate.id,
       isPrimary: true,
       projectId: fixture.projectId,
-      role: 'front_full_body',
+      role: '人物三视图合图',
       targetId: 'character:lin-wan-qiu',
       targetType: 'character',
     });
@@ -343,13 +351,80 @@ describe('media generation platform', () => {
       expect.objectContaining({
         assetId: adopted.asset.id,
         isPrimary: true,
-        role: 'front_full_body',
+        role: '人物三视图合图',
         targetId: 'character:lin-wan-qiu',
         targetType: 'character',
       }),
     ]);
+    const referenceContext = {
+      ...createInput.contextSnapshot,
+      characterGenerationMode: 'reference',
+      characterReference: {
+        candidateId: candidate.id,
+        sourceJobId: job.id,
+        artifactId: artifact.artifactId,
+        sha256: artifact.sha256,
+        targetId: createInput.targetId,
+        visualVersionId: createInput.contextSnapshot.visualVersionId,
+        lookId: 'base-look',
+      },
+      workflowInputArtifacts: [
+        {
+          nodeId: '2',
+          inputName: 'image',
+          artifactId: artifact.artifactId,
+          expectedSha256: artifact.sha256,
+        },
+      ],
+    };
+    fixture.readWorkflowProfile.mockResolvedValue({
+      status: 'published',
+      manifest: {
+        capability: {
+          controlCapabilities: ['character_reference'],
+          cancellation: 'reliable',
+          maximumHeightPixels: 2048,
+          maximumWidthPixels: 2048,
+          maximumReferenceCount: 1,
+          privacyModes: ['local_only'],
+          scopes: ['single_shot'],
+          targetMedia: ['still_image'],
+        },
+        inputSlots: [
+          {
+            slotId: 'character_reference',
+            nodeId: '2',
+            inputName: 'image',
+            valueType: 'artifact',
+            required: true,
+          },
+        ],
+      },
+    });
+    for (const change of [
+      { candidateId: randomUUID() },
+      { sourceJobId: randomUUID() },
+      { artifactId: randomUUID() },
+      { sha256: 'b'.repeat(64) },
+      { targetId: 'another-character' },
+      { visualVersionId: randomUUID() },
+      { lookId: 'another-look' },
+    ]) {
+      await expect(
+        fixture.media.createJob({
+          ...createInput,
+          idempotencyKey: randomUUID(),
+          contextSnapshot: {
+            ...referenceContext,
+            characterReference: { ...referenceContext.characterReference, ...change },
+          },
+        }),
+      ).rejects.toMatchObject({ code: expect.stringMatching(/CONFLICT|DEPENDENCY_ERROR/u) });
+    }
+    expect((await fixture.media.getWorkspace(fixture.projectId)).jobs).toHaveLength(1);
     const revisionJob = await fixture.media.createJob({
       ...createInput,
+      contextSnapshot: referenceContext,
       effectivePositivePrompt: `${createInput.effectivePositivePrompt}, use soft rainy-night lighting`,
       idempotencyKey: randomUUID(),
     });
@@ -370,7 +445,7 @@ describe('media generation platform', () => {
       candidateId: revisionCandidate.id,
       isPrimary: true,
       projectId: fixture.projectId,
-      role: 'front_full_body',
+      role: '人物三视图合图',
       targetId: 'character:lin-wan-qiu',
       targetType: 'character',
     });
@@ -383,6 +458,7 @@ describe('media generation platform', () => {
     expect(versionedWorkspace.bindings).toHaveLength(1);
     const notSubmitted = await fixture.media.createJob({
       ...createInput,
+      contextSnapshot: referenceContext,
       idempotencyKey: randomUUID(),
       role: 'side_full_body',
     });
@@ -400,6 +476,7 @@ describe('media generation platform', () => {
     ).rejects.toMatchObject({ code: 'CONFLICT' });
     const failedJob = await fixture.media.createJob({
       ...createInput,
+      contextSnapshot: referenceContext,
       idempotencyKey: randomUUID(),
       role: 'back_full_body',
     });
@@ -437,6 +514,22 @@ describe('media generation platform', () => {
     await expect(
       fixture.media.requestRetry(fixture.projectId, failedJob.id),
     ).resolves.toMatchObject({ id: failedJob.id, status: 'failed' });
+    await fixture.artifacts.trashArtifact({
+      artifactId: artifact.artifactId,
+      projectId: fixture.projectId,
+      idempotencyKey: randomUUID(),
+    });
+    await expect(fixture.media.requestRetry(fixture.projectId, failedJob.id)).rejects.toMatchObject(
+      { code: 'CONFLICT', message: expect.stringContaining('不可用') },
+    );
+    await expect(
+      fixture.media.startAttempt({ jobId: failedJob.id, projectId: fixture.projectId }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    await fixture.artifacts.restoreArtifact({
+      artifactId: artifact.artifactId,
+      projectId: fixture.projectId,
+      idempotencyKey: randomUUID(),
+    });
     const retriedAttempt = await fixture.media.startAttempt({
       jobId: failedJob.id,
       projectId: fixture.projectId,
@@ -461,7 +554,8 @@ async function createFixture() {
   });
   const readWorkflowProfile = vi.fn(
     async (): Promise<{
-      manifest: Pick<WorkflowManifest, 'inputSlots'>;
+      manifest: Pick<WorkflowManifest, 'inputSlots'> &
+        Partial<Pick<WorkflowManifest, 'capability'>>;
       status: WorkflowProfileVersion['status'];
     }> => ({
       status: 'published',

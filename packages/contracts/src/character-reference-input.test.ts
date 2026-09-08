@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import { characterReferenceInputIssue } from './character-reference-input';
+import { comfyUiWorkflowInputIssue } from './comfyui-workflow-inputs';
+import type { WorkflowManifest } from './workflow-catalog';
+
+const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const source = {
+  candidateId: id(1),
+  sourceJobId: id(2),
+  artifactId: id(3),
+  sha256: 'a'.repeat(64),
+  targetId: 'xiaolin',
+  visualVersionId: id(4),
+  lookId: 'workwear',
+};
+const manifest: Pick<WorkflowManifest, 'capability' | 'inputSlots'> = {
+  capability: {
+    cancellation: 'reliable',
+    controlCapabilities: ['character_reference'],
+    maximumHeightPixels: 2048,
+    maximumWidthPixels: 2048,
+    maximumReferenceCount: 1,
+    privacyModes: ['local_only'],
+    scopes: ['single_shot'],
+    targetMedia: ['still_image'],
+  },
+  inputSlots: [
+    {
+      slotId: 'character_reference',
+      nodeId: '5',
+      inputName: 'image',
+      required: true,
+      valueType: 'artifact',
+    },
+  ],
+};
+function input() {
+  return {
+    targetType: 'character',
+    targetId: 'xiaolin',
+    effectivePositivePrompt: 'A close-up of the person in image 1.',
+    effectiveNegativePrompt: '',
+    parametersSnapshot: {},
+    contextSnapshot: {
+      characterGenerationMode: 'reference',
+      visualVersionId: id(4),
+      lookId: 'workwear',
+      characterReference: { ...source },
+      workflowInputArtifacts: [
+        { nodeId: '5', inputName: 'image', artifactId: id(3), expectedSha256: 'a'.repeat(64) },
+      ],
+    },
+  };
+}
+describe('character reference input contract', () => {
+  it('requires the selected immutable image on the declared character port', () => {
+    expect(characterReferenceInputIssue(manifest, input())).toBeNull();
+    expect(comfyUiWorkflowInputIssue(manifest, input())).toBeNull();
+  });
+  it.each(['source_image', 'pose', 'depth'] as const)(
+    'does not treat %s as identity reference',
+    (slotId) => {
+      expect(
+        characterReferenceInputIssue(
+          { ...manifest, inputSlots: [{ ...manifest.inputSlots[0]!, slotId }] },
+          input(),
+        ),
+      ).toContain('真实人物参考');
+    },
+  );
+  it.each([
+    [
+      'missing binding',
+      (v: ReturnType<typeof input>) => {
+        v.contextSnapshot.workflowInputArtifacts = [];
+      },
+    ],
+    [
+      'wrong port',
+      (v: ReturnType<typeof input>) => {
+        v.contextSnapshot.workflowInputArtifacts[0]!.nodeId = '6';
+      },
+    ],
+    [
+      'wrong image',
+      (v: ReturnType<typeof input>) => {
+        v.contextSnapshot.workflowInputArtifacts[0]!.artifactId = id(9);
+      },
+    ],
+    [
+      'wrong hash',
+      (v: ReturnType<typeof input>) => {
+        v.contextSnapshot.workflowInputArtifacts[0]!.expectedSha256 = 'b'.repeat(64);
+      },
+    ],
+    [
+      'other character',
+      (v: ReturnType<typeof input>) => {
+        v.contextSnapshot.characterReference.targetId = 'meiyi';
+      },
+    ],
+    [
+      'outdated visual',
+      (v: ReturnType<typeof input>) => {
+        v.contextSnapshot.visualVersionId = id(9);
+      },
+    ],
+    [
+      'other wardrobe',
+      (v: ReturnType<typeof input>) => {
+        v.contextSnapshot.lookId = 'evening';
+      },
+    ],
+  ])('rejects %s', (_name, change) => {
+    const v = input();
+    change(v);
+    expect(characterReferenceInputIssue(manifest, v)).not.toBeNull();
+  });
+  it('only allows text-only character input for explicit initial design', () => {
+    expect(characterReferenceInputIssue({ inputSlots: [] }, input())).not.toBeNull();
+    const v = input();
+    v.contextSnapshot.characterGenerationMode = 'initial_design';
+    expect(characterReferenceInputIssue({ inputSlots: [] }, v)).toBeNull();
+    v.targetType = 'location';
+    expect(characterReferenceInputIssue({ inputSlots: [] }, v)).toBeNull();
+  });
+});

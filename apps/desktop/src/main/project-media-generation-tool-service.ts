@@ -1,5 +1,6 @@
 import {
   comfyUiImageBindingsSchema,
+  characterReferenceInputIssue,
   characterImageGenerationTargets,
   characterImageRoleMatches,
   characterImagePromptGenerationRole,
@@ -46,6 +47,18 @@ export const mediaGenerationCreateJobArgumentsSchema = z
   .object({
     context: jsonObjectSchema.default({}),
     referenceImages: comfyUiImageBindingsSchema.optional(),
+    characterReferenceCandidateId: z
+      .uuid()
+      .optional()
+      .describe(
+        '已检查的同一人物参考图片候选。系统校验来源并自动绑定人物参考端口；不会自动采用。省略时仅使用已采用的主三视图。',
+      ),
+    characterGenerationMode: z
+      .enum(['reference', 'initial_design'])
+      .optional()
+      .describe(
+        '默认 reference。initial_design 只用于尚无图片的人物首次三视图设计；不能绕过已有角色的图片约束。',
+      ),
     negativePrompt: z.string().trim().max(100_000).default(''),
     parameters: jsonObjectSchema.default({}),
     positivePrompt: z.string().trim().min(1).max(100_000),
@@ -154,14 +167,122 @@ export class ProjectMediaGenerationToolService {
       input.targetType === 'character'
         ? await this.resolveCharacterTarget(input.targetId, input.role)
         : null;
-    const context = { ...input.context, ...characterTarget?.context };
+    const context: z.infer<typeof jsonObjectSchema> = {
+      ...input.context,
+      ...characterTarget?.context,
+    };
+    let referenceImages = input.referenceImages;
+    if (characterTarget !== null) {
+      delete context.characterReference;
+      delete context.workflowInputArtifacts;
+      context.characterGenerationMode = input.characterGenerationMode ?? 'reference';
+      const jobs = workspace.jobs.filter(
+        (job) => job.targetType === 'character' && characterTarget.targetIds.includes(job.targetId),
+      );
+      if (context.characterGenerationMode === 'initial_design') {
+        if (characterTarget.prompt.view !== 'turnaround_sheet')
+          throw new ProjectAgentToolError(
+            'CONFLICT',
+            '已有图片的人物必须使用参考图；首次设计只允许尚无图片的三视图。',
+          );
+      } else {
+        const profile = catalog.profiles.find(
+          (entry) =>
+            entry.profileVersionId === preset.current.workflowProfileVersionId &&
+            entry.status === 'published',
+        );
+        const slots =
+          profile?.manifest.inputSlots.filter(
+            (slot) => slot.slotId === 'character_reference' && slot.valueType === 'artifact',
+          ) ?? [];
+        if (
+          profile === undefined ||
+          slots.length !== 1 ||
+          !profile.capability.controlCapabilities.includes('character_reference')
+        )
+          throw new ProjectAgentToolError(
+            'CONFLICT',
+            '当前预设没有人物参考图条件输入，请先配置支持人物参考编辑的工作流；不能继续纯文生图。',
+          );
+        const primary = workspace.bindings
+          .filter(
+            (binding) =>
+              binding.isPrimary &&
+              binding.targetType === 'character' &&
+              characterTarget.targetIds.includes(binding.targetId) &&
+              binding.role === '人物三视图合图',
+          )
+          .map((binding) =>
+            workspace.assets.find(
+              (asset) =>
+                asset.id === binding.assetId &&
+                asset.state === 'active' &&
+                asset.mediaKind === 'image',
+            ),
+          )
+          .filter((asset) => asset !== undefined);
+        const candidateId =
+          input.characterReferenceCandidateId ??
+          (primary.length === 1 ? primary[0]!.current.candidateId : undefined);
+        const sourceJob = jobs.find((job) =>
+          job.candidates.some((candidate) => candidate.id === candidateId),
+        );
+        const candidate = sourceJob?.candidates.find(
+          (entry) =>
+            entry.id === candidateId && entry.mediaKind === 'image' && entry.status !== 'rejected',
+        );
+        if (candidate === undefined || sourceJob === undefined)
+          throw new ProjectAgentToolError(
+            'CONFLICT',
+            '请先选择同一人物的参考图候选，或采用一张主三视图作为基准。',
+          );
+        if (
+          sourceJob.contextSnapshot.visualVersionId !== characterTarget.context.visualVersionId ||
+          sourceJob.contextSnapshot.lookId !== characterTarget.context.lookId
+        )
+          throw new ProjectAgentToolError(
+            'CONFLICT',
+            '参考图不属于当前人物视觉与装造版本，请先复核来源。',
+          );
+        context.characterReference = {
+          candidateId: candidate.id,
+          sourceJobId: sourceJob.id,
+          artifactId: candidate.artifactId,
+          sha256: candidate.sha256,
+          targetId: characterTarget.targetId,
+          visualVersionId: characterTarget.context.visualVersionId,
+          lookId: characterTarget.context.lookId,
+        };
+        const slot = slots[0]!;
+        referenceImages = [
+          ...(referenceImages ?? []).filter(
+            (binding) => binding.nodeId !== slot.nodeId || binding.inputName !== slot.inputName,
+          ),
+          {
+            nodeId: slot.nodeId,
+            inputName: slot.inputName,
+            artifactId: candidate.artifactId,
+            expectedSha256: candidate.sha256,
+          },
+        ];
+        const issue = characterReferenceInputIssue(profile.manifest, {
+          ...input,
+          contextSnapshot: { ...context, workflowInputArtifacts: referenceImages },
+          parametersSnapshot: input.parameters,
+          effectivePositivePrompt: input.positivePrompt,
+          effectiveNegativePrompt: input.negativePrompt,
+          targetId: characterTarget.targetId,
+        });
+        if (issue !== null) throw new ProjectAgentToolError('CONFLICT', issue);
+      }
+    }
     const response = mediaGenerationCreateJobResponseSchema.parse(
       await this.kernel.request(
         createMediaGenerationCreateJobRequest(randomUUID(), {
           contextSnapshot:
-            input.referenceImages === undefined
+            referenceImages === undefined
               ? context
-              : { ...context, workflowInputArtifacts: input.referenceImages },
+              : { ...context, workflowInputArtifacts: referenceImages },
           effectiveNegativePrompt: input.negativePrompt,
           effectivePositivePrompt: input.positivePrompt,
           idempotencyKey: stableUuid(`${projectId}:media-generation:${input.requestKey}`),

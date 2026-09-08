@@ -7,6 +7,7 @@ import type { Job } from '@comfyorg/sdk';
 import {
   artifactImportResponseSchema,
   comfyUiWorkflowInputIssue,
+  characterReferenceInputIssue,
   comfyUiWorkflowInputValue,
   isComfyUiImageSlot,
   createExecutionGetWorkflowCatalogRequest,
@@ -584,7 +585,10 @@ function prepareGraph(
   manifest: WorkflowManifest,
   job: MediaGenerationJob,
 ): Record<string, unknown> {
-  if (comfyUiWorkflowInputIssue(manifest, job) !== null) {
+  if (
+    comfyUiWorkflowInputIssue(manifest, job) !== null ||
+    characterReferenceInputIssue(manifest, job) !== null
+  ) {
     throw new Error('WORKFLOW_INPUT_UNSUPPORTED');
   }
   const graph = structuredClone(source);

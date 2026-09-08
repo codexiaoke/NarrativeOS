@@ -466,7 +466,7 @@ function job(): MediaGenerationJob {
     attempts: [],
     candidates: [],
     connectorType: 'comfyui',
-    contextSnapshot: { characterId: 'lin-wanqiu' },
+    contextSnapshot: { characterId: 'lin-wanqiu', characterGenerationMode: 'initial_design' },
     createdAt: '2026-09-04T10:00:00.000Z',
     effectiveNegativePrompt: '低清晰度，人物变形',
     effectivePositivePrompt: '雨夜车站里的林晚秋，电影感写实摄影',

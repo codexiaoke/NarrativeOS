@@ -3,6 +3,9 @@ import path from 'node:path';
 
 import {
   comfyUiWorkflowInputIssue,
+  characterReferenceInputIssue,
+  characterReferenceSnapshotSchema,
+  characterVisualDocumentContentSchema,
   type ComfyUiWorkflowValues,
   type WorkflowManifest,
   type WorkflowProfileVersion,
@@ -243,7 +246,8 @@ export class MediaGenerationService {
         projectId: string,
         profileVersionId: string,
       ) => Promise<{
-        readonly manifest: Pick<WorkflowManifest, 'inputSlots'>;
+        readonly manifest: Pick<WorkflowManifest, 'inputSlots'> &
+          Partial<Pick<WorkflowManifest, 'capability'>>;
         readonly status: WorkflowProfileVersion['status'];
       }>;
     },
@@ -631,6 +635,8 @@ export class MediaGenerationService {
         effectiveNegativePrompt: negative,
         parametersSnapshot: parameters,
         contextSnapshot: context,
+        targetType: input.targetType,
+        targetId: input.targetId,
       });
       return project.transaction(() => {
         const replay = project
@@ -644,6 +650,7 @@ export class MediaGenerationService {
           if (replay.fingerprint !== fingerprint) conflict('生成任务幂等键已被其他请求使用。');
           return this.#requireJob(project, replay.id);
         }
+        this.#assertCharacterReference(project, { ...input, contextSnapshot: context });
         const id = randomUUID();
         const now = this.#now();
         project
@@ -687,6 +694,7 @@ export class MediaGenerationService {
     const project = await this.#openProject(input.projectId);
     try {
       const existingJob = this.#requireJob(project, input.jobId);
+      this.#assertCharacterReference(project, existingJob);
       await this.#assertExecutableWorkflow(
         input.projectId,
         existingJob.workflowProfileVersionId,
@@ -1011,6 +1019,7 @@ export class MediaGenerationService {
         conflict('当前生成任务不能重试。');
       }
       const result = this.#jobFromRow(project, job);
+      this.#assertCharacterReference(project, result);
       await this.#assertExecutableWorkflow(projectId, result.workflowProfileVersionId, result);
       return result;
     } finally {
@@ -1021,7 +1030,7 @@ export class MediaGenerationService {
   async #assertExecutableWorkflow(
     projectId: string,
     profileVersionId: string,
-    input: ComfyUiWorkflowValues,
+    input: ComfyUiWorkflowValues & { readonly targetType?: string; readonly targetId?: string },
   ): Promise<void> {
     const profile = await this.options.readWorkflowProfile(projectId, profileVersionId);
     if (profile.status !== 'published')
@@ -1031,6 +1040,86 @@ export class MediaGenerationService {
       );
     const issue = comfyUiWorkflowInputIssue(profile.manifest, input);
     if (issue !== null) throw new MediaGenerationError('DEPENDENCY_ERROR', issue);
+    const referenceIssue = characterReferenceInputIssue(profile.manifest, input);
+    if (referenceIssue !== null) throw new MediaGenerationError('DEPENDENCY_ERROR', referenceIssue);
+  }
+
+  #assertCharacterReference(
+    project: Database.Database,
+    input: {
+      readonly id?: string;
+      readonly targetType: string;
+      readonly targetId: string;
+      readonly role: string;
+      readonly contextSnapshot: Readonly<Record<string, unknown>>;
+    },
+  ): void {
+    if (input.targetType !== 'character') return;
+    const current = project
+      .prepare(
+        `SELECT d.current_version_id AS versionId, v.content_json AS contentJson
+       FROM creative_documents d JOIN creative_document_versions v ON v.version_id=d.current_version_id
+       WHERE d.document_type='character_visual' AND d.document_key='main'`,
+      )
+      .get() as { versionId: string; contentJson: string } | undefined;
+    let targetIds = [input.targetId];
+    if (current !== undefined) {
+      const visual = characterVisualDocumentContentSchema.parse(parseJson(current.contentJson));
+      const character = visual.characters.find((entry) => entry.characterKey === input.targetId);
+      if (
+        character === undefined ||
+        current.versionId !== input.contextSnapshot.visualVersionId ||
+        character.look.lookId !== input.contextSnapshot.lookId
+      )
+        conflict('人物视觉版本已变化或目标装造不匹配，请重新核对参考图。');
+      targetIds = [character.characterKey, character.characterId];
+      if (visual.characters.filter((entry) => entry.name === character.name).length === 1)
+        targetIds.push(character.name);
+    }
+    if (input.contextSnapshot.characterGenerationMode === 'initial_design') {
+      const existing = project
+        .prepare(
+          `SELECT 1 FROM media_generation_candidates c JOIN media_generation_jobs j ON j.job_id=c.job_id
+           WHERE j.target_type='character' AND j.target_id IN (${targetIds.map(() => '?').join(',')})
+           AND c.media_kind='image' AND j.job_id<>? LIMIT 1`,
+        )
+        .get(...targetIds, input.id ?? '');
+      if (input.role !== '人物三视图合图' || existing !== undefined)
+        conflict('首次设计只允许尚无图片的人物三视图；已有图片必须绑定人物参考。');
+      return;
+    }
+    const parsed = characterReferenceSnapshotSchema.safeParse(
+      input.contextSnapshot.characterReference,
+    );
+    if (!parsed.success) conflict('缺少可追溯的人物参考图片。');
+    const source = parsed.data;
+    const candidate = this.#findCandidate(project, source.candidateId);
+    const sourceJob = candidate === undefined ? undefined : this.#findJob(project, candidate.jobId);
+    if (
+      candidate === undefined ||
+      sourceJob === undefined ||
+      candidate.status === 'rejected' ||
+      candidate.mediaKind !== 'image' ||
+      sourceJob.targetType !== 'character' ||
+      !targetIds.includes(sourceJob.targetId) ||
+      sourceJob.id !== source.sourceJobId ||
+      candidate.artifactId !== source.artifactId ||
+      candidate.sha256 !== source.sha256
+    )
+      conflict('参考图来源与当前人物不匹配，不能使用其他人物或伪造的参考记录。');
+    const sourceContext = parseJson<JsonObject>(sourceJob.contextSnapshotJson);
+    if (
+      sourceContext.lookId !== source.lookId ||
+      sourceContext.visualVersionId !== source.visualVersionId ||
+      input.contextSnapshot.lookId !== source.lookId ||
+      input.contextSnapshot.visualVersionId !== source.visualVersionId
+    )
+      conflict('人物参考图的装造或视觉版本不匹配。');
+    const artifact = project
+      .prepare(`SELECT sha256, state FROM artifacts WHERE artifact_id=?`)
+      .get(source.artifactId) as { sha256: string; state: string } | undefined;
+    if (artifact?.state !== 'active' || artifact.sha256 !== source.sha256)
+      conflict('人物参考图片已不可用或文件校验不匹配。');
   }
 
   #findTemplate(database: Database.Database, id: string): PromptTemplateRow | undefined {

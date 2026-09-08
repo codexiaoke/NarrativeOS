@@ -27,3 +27,5 @@ description: 检查项目的 ComfyUI 连接、工作流、预设、提示词模�
 人物图片生成前读取 `character_visual.get_context` 的 `imageGenerationTargets`，选择对应人物及图片用途，create_job 的 targetId 和 role 必须使用返回值，不能使用姓名或自造名称；context 保留 promptId、visualVersionId、lookId。人物页按这些正式槽位显示候选与已采用图片。
 
 人物三视图默认一次生成一张横向合图：使用 turnaround_sheet 对应的正式 role，每位人物仅创建一个任务，批量大小为 1（仅传工作流实际支持的参数），不分别创建正面、侧面、背面任务。按工作流分辨率上限选择横向画布，提示词明确左正面、中严格侧面、右背面，同一人物同一装造。若当前视觉资料仍只有旧的三个单视角，用户授权合并或生成合图后先通过 character_visual.save_design 将其升级为正式合图提示词，再读取新的生成目标；不可将合图绑定到正面槽位。用户只要求合并三视图时，不附带生成脸部、表情、姿态或服装图。审图需检查三个角度是否正确，不能把三张正面人像当作三视图完成。
+
+人物派生图片默认使用 reference 模式。先 inspect_image 查看同一人物当前视觉／装造版本的参考候选，再传 characterReferenceCandidateId；系统会核实来源、自动绑定 character_reference 端口并记录上传证据，不会自动采用候选。省略候选时只使用已采用且唯一的主三视图。没有参考能力的工作流不得退回纯文生图，姿势／深度控制或原图重绘不能替代身份参考。只有完全没有图片的人物首次三视图允许显式 characterGenerationMode: initial_design；不能将此模式用于脸部、表情、姿态、服装等派生图。新工作流安装后需通过正式导入、依赖审核、真实验证和发布，才能绑定预设。生成成功后仍要检查脸、装造、配件和视角的一致性，不得声称图片输入保证了质量。
