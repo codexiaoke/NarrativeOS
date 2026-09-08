@@ -1,6 +1,7 @@
 import {
   comfyUiImageBindingsSchema,
   characterReferenceInputIssue,
+  characterReferenceInputSlot,
   characterImageGenerationTargets,
   characterImageRoleMatches,
   characterImagePromptGenerationRole,
@@ -51,7 +52,7 @@ export const mediaGenerationCreateJobArgumentsSchema = z
       .uuid()
       .optional()
       .describe(
-        '已检查的同一人物参考图片候选。系统校验来源并自动绑定人物参考端口；不会自动采用。省略时仅使用已采用的主三视图。',
+        '已检查的同一人物参考图片候选。系统校验来源并自动绑定图生图原图或人物参考端口；不会自动采用。省略时仅使用已采用的主三视图。',
       ),
     characterGenerationMode: z
       .enum(['reference', 'initial_design'])
@@ -163,6 +164,7 @@ export class ProjectMediaGenerationToolService {
     }
     assertEnglishExecutionPrompt(input.positivePrompt, '正向提示词');
     assertEnglishExecutionPrompt(input.negativePrompt, '负面提示词');
+    const parameters = { ...preset.current.defaultParameters, ...input.parameters };
     const characterTarget =
       input.targetType === 'character'
         ? await this.resolveCharacterTarget(input.targetId, input.role)
@@ -174,6 +176,7 @@ export class ProjectMediaGenerationToolService {
     let referenceImages = input.referenceImages;
     if (characterTarget !== null) {
       delete context.characterReference;
+      delete context.characterReferenceMethod;
       delete context.workflowInputArtifacts;
       context.characterGenerationMode = input.characterGenerationMode ?? 'reference';
       const jobs = workspace.jobs.filter(
@@ -191,18 +194,12 @@ export class ProjectMediaGenerationToolService {
             entry.profileVersionId === preset.current.workflowProfileVersionId &&
             entry.status === 'published',
         );
-        const slots =
-          profile?.manifest.inputSlots.filter(
-            (slot) => slot.slotId === 'character_reference' && slot.valueType === 'artifact',
-          ) ?? [];
-        if (
-          profile === undefined ||
-          slots.length !== 1 ||
-          !profile.capability.controlCapabilities.includes('character_reference')
-        )
+        const slot =
+          profile === undefined ? undefined : characterReferenceInputSlot(profile.manifest);
+        if (profile === undefined || slot === undefined)
           throw new ProjectAgentToolError(
             'CONFLICT',
-            '当前预设没有人物参考图条件输入，请先配置支持人物参考编辑的工作流；不能继续纯文生图。',
+            '当前预设没有可绑定的人物原图输入，请选择现有模型的图生图或参考编辑工作流；不能继续纯文生图。',
           );
         const primary = workspace.bindings
           .filter(
@@ -253,7 +250,10 @@ export class ProjectMediaGenerationToolService {
           visualVersionId: characterTarget.context.visualVersionId,
           lookId: characterTarget.context.lookId,
         };
-        const slot = slots[0]!;
+        context.characterReferenceMethod =
+          slot.slotId === 'source_image' ? 'img2img' : 'reference_conditioning';
+        if (slot.slotId === 'source_image' && parameters.denoise === undefined)
+          parameters.denoise = 0.3;
         referenceImages = [
           ...(referenceImages ?? []).filter(
             (binding) => binding.nodeId !== slot.nodeId || binding.inputName !== slot.inputName,
@@ -268,7 +268,7 @@ export class ProjectMediaGenerationToolService {
         const issue = characterReferenceInputIssue(profile.manifest, {
           ...input,
           contextSnapshot: { ...context, workflowInputArtifacts: referenceImages },
-          parametersSnapshot: input.parameters,
+          parametersSnapshot: parameters,
           effectivePositivePrompt: input.positivePrompt,
           effectiveNegativePrompt: input.negativePrompt,
           targetId: characterTarget.targetId,
@@ -288,8 +288,8 @@ export class ProjectMediaGenerationToolService {
           idempotencyKey: stableUuid(`${projectId}:media-generation:${input.requestKey}`),
           parametersSnapshot:
             characterTarget?.prompt.view === 'turnaround_sheet'
-              ? { candidateCount: 1, ...input.parameters }
-              : input.parameters,
+              ? { ...parameters, candidateCount: 1 }
+              : parameters,
           presetVersionId: input.presetVersionId,
           projectId,
           role: characterTarget?.role ?? input.role,
@@ -506,8 +506,16 @@ function promptCapabilitiesForPreset(
       candidate.profileVersionId === workflowProfileVersionId && candidate.status === 'published',
   );
   const availableInputSlots = profile?.manifest.inputSlots.map((slot) => slot.slotId) ?? [];
+  const referenceSlot =
+    profile === undefined ? undefined : characterReferenceInputSlot(profile.manifest);
   return {
     availableInputSlots,
+    characterReferenceMethod:
+      referenceSlot?.slotId === 'source_image'
+        ? 'img2img'
+        : referenceSlot === undefined
+          ? null
+          : 'reference_conditioning',
     inputSlots: profile?.manifest.inputSlots ?? [],
     knownLimitations: profile?.manifest.knownLimitations ?? [],
     modelDependencies:

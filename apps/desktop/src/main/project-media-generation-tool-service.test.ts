@@ -136,6 +136,82 @@ describe('ProjectMediaGenerationToolService', () => {
   });
 
   it.each([
+    { presetDenoise: undefined, requestedDenoise: undefined, expected: 0.3 },
+    { presetDenoise: 0.4, requestedDenoise: undefined, expected: 0.4 },
+    { presetDenoise: 0.4, requestedDenoise: 0.2, expected: 0.2 },
+  ])(
+    'submits existing-model img2img with verified source and resolved denoise $expected',
+    async ({ presetDenoise, requestedDenoise, expected }) => {
+      const job = generationJob('completed', true);
+      const catalog = workflowCatalog();
+      catalog.profiles[0]!.manifest.inputSlots = [
+        catalog.profiles[0]!.manifest.inputSlots[0]!,
+        {
+          slotId: 'source_image',
+          nodeId: '3',
+          inputName: 'image',
+          required: true,
+          valueType: 'artifact',
+        },
+        {
+          slotId: 'denoise',
+          nodeId: '10',
+          inputName: 'denoise',
+          required: false,
+          valueType: 'number',
+        },
+      ];
+      catalog.profiles[0]!.manifest.capability.controlCapabilities = [];
+      const state = workspace(job);
+      if (presetDenoise !== undefined)
+        state.presets[0]!.current.defaultParameters.denoise = presetDenoise;
+      const request = vi.fn(async (message: { operation: string }) => {
+        if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION)
+          return success(message.operation, state);
+        if (message.operation === EXECUTION_GET_WORKFLOW_CATALOG_OPERATION)
+          return success(message.operation, catalog);
+        if (message.operation === MEDIA_GENERATION_CREATE_JOB_OPERATION)
+          return success(message.operation, job);
+        throw new Error('Unexpected operation');
+      });
+      const executor = generationExecutor();
+      await createService(request, executor).createJob({
+        characterReferenceCandidateId: CANDIDATE_ID,
+        context: { characterReferenceMethod: 'reference_conditioning' },
+        parameters: requestedDenoise === undefined ? {} : { denoise: requestedDenoise },
+        negativePrompt: '',
+        positivePrompt: 'Preserve the portrait, add a slight smile.',
+        presetVersionId: PRESET_VERSION_ID,
+        requestKey: 'existing-model-img2img',
+        role: '正面全身标准图',
+        targetId: 'lin-wanqiu',
+        targetType: 'character',
+      });
+      expect(request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          operation: MEDIA_GENERATION_CREATE_JOB_OPERATION,
+          payload: expect.objectContaining({
+            parametersSnapshot: { candidateCount: 2, denoise: expected },
+            contextSnapshot: expect.objectContaining({
+              characterReferenceMethod: 'img2img',
+              characterReference: expect.objectContaining({ candidateId: CANDIDATE_ID }),
+              workflowInputArtifacts: [
+                {
+                  nodeId: '3',
+                  inputName: 'image',
+                  artifactId: ARTIFACT_ID,
+                  expectedSha256: 'a'.repeat(64),
+                },
+              ],
+            }),
+          }),
+        }),
+      );
+      expect(executor.execute).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
     'missing',
     'other-character',
     'old-version',

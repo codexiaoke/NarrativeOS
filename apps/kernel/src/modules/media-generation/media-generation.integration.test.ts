@@ -122,85 +122,134 @@ describe('media generation platform', () => {
     await fixture.projects.close();
   });
 
-  it('persists jobs and attempts, then adopts a candidate as a versioned bound asset', async () => {
-    const fixture = await createFixture();
-    const connection = fixture.media.saveConnection({
-      baseUrl: 'https://comfy.example.test/api',
-      credentialRef: `media-generation:${randomUUID()}`,
-      deploymentMode: 'remote_self_hosted',
-      expectedUpdatedAt: null,
-      isDefault: true,
-      name: '云电脑 ComfyUI',
-      proxyUrl: 'https://comfy.example.test/api',
-    });
-    const template = await fixture.media.savePromptTemplate({
-      changeSummary: '建立项目人物图片模板。',
-      expectedCurrentVersionId: null,
-      locale: 'zh-CN',
-      mediaKind: 'image',
-      name: '项目人物正面全身图',
-      negativeTemplate: 'inconsistent identity, extra limbs, text, watermark',
-      positiveTemplate:
-        'contemporary Chinese woman, live-action casting reference, strict front full-body view, natural standing pose',
-      projectId: fixture.projectId,
-      projectTypeConstraints: { visualMedium: 'live_action' },
-      scope: 'character',
-      variableSchema: { required: ['character.identity'] },
-    });
-    await expect(
-      fixture.media.savePreset({
-        changeSummary: '尝试保存无效候选数量。',
+  it.each(['character_reference', 'source_image'] as const)(
+    'persists %s jobs and attempts, then adopts a candidate as a versioned bound asset',
+    async (referenceSlot) => {
+      const fixture = await createFixture();
+      const connection = fixture.media.saveConnection({
+        baseUrl: 'https://comfy.example.test/api',
+        credentialRef: `media-generation:${randomUUID()}`,
+        deploymentMode: 'remote_self_hosted',
+        expectedUpdatedAt: null,
+        isDefault: true,
+        name: '云电脑 ComfyUI',
+        proxyUrl: 'https://comfy.example.test/api',
+      });
+      const template = await fixture.media.savePromptTemplate({
+        changeSummary: '建立项目人物图片模板。',
+        expectedCurrentVersionId: null,
+        locale: 'zh-CN',
+        mediaKind: 'image',
+        name: '项目人物正面全身图',
+        negativeTemplate: 'inconsistent identity, extra limbs, text, watermark',
+        positiveTemplate:
+          'contemporary Chinese woman, live-action casting reference, strict front full-body view, natural standing pose',
+        projectId: fixture.projectId,
+        projectTypeConstraints: { visualMedium: 'live_action' },
+        scope: 'character',
+        variableSchema: { required: ['character.identity'] },
+      });
+      await expect(
+        fixture.media.savePreset({
+          changeSummary: '尝试保存无效候选数量。',
+          connectionId: connection.id,
+          defaultParameters: { candidateCount: 0 },
+          expectedCurrentVersionId: null,
+          mediaKind: 'image',
+          name: '无效的人物图预设',
+          projectId: fixture.projectId,
+          promptTemplateVersionId: template.current.versionId,
+          supportedTargetTypes: ['character'],
+          workflowProfileVersionId: randomUUID(),
+        }),
+      ).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR',
+        message: '默认参数中的候选数量必须是 1 至 8 的整数。',
+      });
+      const preset = await fixture.media.savePreset({
+        changeSummary: '绑定用户 ComfyUI 工作流。',
         connectionId: connection.id,
-        defaultParameters: { candidateCount: 0 },
+        defaultParameters: { candidateCount: 4, height: 1536, width: 1024, denoise: 0.3 },
         expectedCurrentVersionId: null,
         mediaKind: 'image',
-        name: '无效的人物图预设',
+        name: '真人写实人物正面图',
         projectId: fixture.projectId,
         promptTemplateVersionId: template.current.versionId,
         supportedTargetTypes: ['character'],
         workflowProfileVersionId: randomUUID(),
-      }),
-    ).rejects.toMatchObject({
-      code: 'VALIDATION_ERROR',
-      message: '默认参数中的候选数量必须是 1 至 8 的整数。',
-    });
-    const preset = await fixture.media.savePreset({
-      changeSummary: '绑定用户 ComfyUI 工作流。',
-      connectionId: connection.id,
-      defaultParameters: { candidateCount: 4, height: 1536, width: 1024 },
-      expectedCurrentVersionId: null,
-      mediaKind: 'image',
-      name: '真人写实人物正面图',
-      projectId: fixture.projectId,
-      promptTemplateVersionId: template.current.versionId,
-      supportedTargetTypes: ['character'],
-      workflowProfileVersionId: randomUUID(),
-    });
-    const idempotencyKey = randomUUID();
-    const createInput = {
-      contextSnapshot: {
-        character: { identity: '林晚秋，25岁，低马尾' },
-        characterGenerationMode: 'initial_design',
-        visualVersionId: randomUUID(),
-        lookId: 'base-look',
-        project: { country: '中国', era: '现代', visualMedium: '真人写实' },
-      },
-      effectiveNegativePrompt: template.current.negativeTemplate,
-      effectivePositivePrompt: template.current.positiveTemplate,
-      idempotencyKey,
-      parametersSnapshot: preset.current.defaultParameters,
-      presetVersionId: preset.current.versionId,
-      projectId: fixture.projectId,
-      role: '人物三视图合图',
-      targetId: 'character:lin-wan-qiu',
-      targetType: 'character' as const,
-    };
-    for (const slotId of ['character_reference', 'start_frame', 'audio', 'depth'] as const) {
+      });
+      const idempotencyKey = randomUUID();
+      const createInput = {
+        contextSnapshot: {
+          character: { identity: '林晚秋，25岁，低马尾' },
+          characterGenerationMode: 'initial_design',
+          visualVersionId: randomUUID(),
+          lookId: 'base-look',
+          project: { country: '中国', era: '现代', visualMedium: '真人写实' },
+        },
+        effectiveNegativePrompt: template.current.negativeTemplate,
+        effectivePositivePrompt: template.current.positiveTemplate,
+        idempotencyKey,
+        parametersSnapshot: preset.current.defaultParameters,
+        presetVersionId: preset.current.versionId,
+        projectId: fixture.projectId,
+        role: '人物三视图合图',
+        targetId: 'character:lin-wan-qiu',
+        targetType: 'character' as const,
+      };
+      for (const slotId of ['character_reference', 'start_frame', 'audio', 'depth'] as const) {
+        fixture.readWorkflowProfile.mockResolvedValueOnce({
+          status: 'published',
+          manifest: {
+            inputSlots: [
+              { slotId, required: true, inputName: 'image', nodeId: '2', valueType: 'artifact' },
+            ],
+          },
+        });
+        await expect(fixture.media.createJob(createInput)).rejects.toMatchObject({
+          code: 'DEPENDENCY_ERROR',
+          message: expect.stringContaining('不能沿用模板中的旧素材'),
+        });
+        expect((await fixture.media.getWorkspace(fixture.projectId)).jobs).toEqual([]);
+      }
       fixture.readWorkflowProfile.mockResolvedValueOnce({
         status: 'published',
         manifest: {
           inputSlots: [
-            { slotId, required: true, inputName: 'image', nodeId: '2', valueType: 'artifact' },
+            {
+              slotId: 'seed',
+              required: true,
+              inputName: 'seed',
+              nodeId: '3',
+              valueType: 'integer',
+            },
+          ],
+        },
+      });
+      await expect(fixture.media.createJob(createInput)).rejects.toMatchObject({
+        code: 'DEPENDENCY_ERROR',
+        message: expect.stringContaining('随机种子'),
+      });
+      fixture.readWorkflowProfile.mockResolvedValueOnce({
+        status: 'revoked',
+        manifest: { inputSlots: [] },
+      });
+      await expect(fixture.media.createJob(createInput)).rejects.toMatchObject({
+        code: 'DEPENDENCY_ERROR',
+      });
+      expect((await fixture.media.getWorkspace(fixture.projectId)).jobs).toEqual([]);
+      // Optional reference slots also reject stale template assets without a binding.
+      fixture.readWorkflowProfile.mockResolvedValueOnce({
+        status: 'published',
+        manifest: {
+          inputSlots: [
+            {
+              slotId: 'character_reference',
+              required: false,
+              inputName: 'image',
+              nodeId: '2',
+              valueType: 'artifact',
+            },
           ],
         },
       });
@@ -209,337 +258,307 @@ describe('media generation platform', () => {
         message: expect.stringContaining('不能沿用模板中的旧素材'),
       });
       expect((await fixture.media.getWorkspace(fixture.projectId)).jobs).toEqual([]);
-    }
-    fixture.readWorkflowProfile.mockResolvedValueOnce({
-      status: 'published',
-      manifest: {
-        inputSlots: [
-          { slotId: 'seed', required: true, inputName: 'seed', nodeId: '3', valueType: 'integer' },
-        ],
-      },
-    });
-    await expect(fixture.media.createJob(createInput)).rejects.toMatchObject({
-      code: 'DEPENDENCY_ERROR',
-      message: expect.stringContaining('随机种子'),
-    });
-    fixture.readWorkflowProfile.mockResolvedValueOnce({
-      status: 'revoked',
-      manifest: { inputSlots: [] },
-    });
-    await expect(fixture.media.createJob(createInput)).rejects.toMatchObject({
-      code: 'DEPENDENCY_ERROR',
-    });
-    expect((await fixture.media.getWorkspace(fixture.projectId)).jobs).toEqual([]);
-    // Optional reference slots also reject stale template assets without a binding.
-    fixture.readWorkflowProfile.mockResolvedValueOnce({
-      status: 'published',
-      manifest: {
-        inputSlots: [
-          {
-            slotId: 'character_reference',
-            required: false,
-            inputName: 'image',
-            nodeId: '2',
-            valueType: 'artifact',
-          },
-        ],
-      },
-    });
-    await expect(fixture.media.createJob(createInput)).rejects.toMatchObject({
-      code: 'DEPENDENCY_ERROR',
-      message: expect.stringContaining('不能沿用模板中的旧素材'),
-    });
-    expect((await fixture.media.getWorkspace(fixture.projectId)).jobs).toEqual([]);
-    const job = await fixture.media.createJob(createInput);
-    const profileReadCount = fixture.readWorkflowProfile.mock.calls.length;
-    await expect(fixture.media.createJob(createInput)).resolves.toEqual(job);
-    expect(fixture.readWorkflowProfile).toHaveBeenCalledTimes(profileReadCount);
-    const attempt = await fixture.media.startAttempt({
-      jobId: job.id,
-      projectId: fixture.projectId,
-    });
-    await fixture.media.updateAttempt({
-      attemptId: attempt.id,
-      externalJobId: 'comfy-job-1',
-      externalMetadata: { queue: 1 },
-      progress: 0.5,
-      projectId: fixture.projectId,
-      status: 'running',
-    });
+      const job = await fixture.media.createJob(createInput);
+      const profileReadCount = fixture.readWorkflowProfile.mock.calls.length;
+      await expect(fixture.media.createJob(createInput)).resolves.toEqual(job);
+      expect(fixture.readWorkflowProfile).toHaveBeenCalledTimes(profileReadCount);
+      const attempt = await fixture.media.startAttempt({
+        jobId: job.id,
+        projectId: fixture.projectId,
+      });
+      await fixture.media.updateAttempt({
+        attemptId: attempt.id,
+        externalJobId: 'comfy-job-1',
+        externalMetadata: { queue: 1 },
+        progress: 0.5,
+        projectId: fixture.projectId,
+        status: 'running',
+      });
 
-    const bytes = Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-      'base64',
-    );
-    const artifact = await fixture.artifacts.persistGeneratedArtifact({
-      bytes,
-      displayName: '林晚秋-正面全身-候选1.png',
-      idempotencyKey: randomUUID(),
-      mediaType: 'image/png',
-      projectId: fixture.projectId,
-      provenance: {
-        modelId: 'comfy-workflow',
-        promptHash: createHash('sha256').update(createInput.effectivePositivePrompt).digest('hex'),
-        providerId: 'comfyui',
-        source: 'media_generation',
-        sourceRef: job.id,
-      },
-    });
-    const candidate = await fixture.media.addCandidate({
-      artifactId: artifact.artifactId,
-      height: 1536,
-      jobId: job.id,
-      mediaKind: 'image',
-      mediaType: artifact.mediaType,
-      ordinal: 0,
-      projectId: fixture.projectId,
-      sha256: artifact.sha256,
-      width: 1024,
-    });
-    // Replayed creation is stable even after the first design produced a candidate.
-    await expect(fixture.media.createJob(createInput)).resolves.toMatchObject({ id: job.id });
-    await expect(
-      fixture.media.createJob({ ...createInput, idempotencyKey: randomUUID() }),
-    ).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('已有图片') });
-    await fixture.media.updateAttempt({
-      attemptId: attempt.id,
-      externalJobId: 'comfy-job-1',
-      externalMetadata: { outputCount: 1 },
-      progress: 0.9,
-      projectId: fixture.projectId,
-      status: 'collecting',
-    });
-    await fixture.media.updateAttempt({
-      attemptId: attempt.id,
-      externalJobId: 'comfy-job-1',
-      externalMetadata: { outputCount: 1 },
-      progress: 1,
-      projectId: fixture.projectId,
-      status: 'completed',
-    });
-    const adopted = await fixture.media.adoptCandidate({
-      assetId: null,
-      assetName: '林晚秋正面全身标准图',
-      candidateId: candidate.id,
-      isPrimary: true,
-      projectId: fixture.projectId,
-      role: '人物三视图合图',
-      targetId: 'character:lin-wan-qiu',
-      targetType: 'character',
-    });
-    const workspace = await fixture.media.getWorkspace(fixture.projectId);
-    expect(workspace.jobs[0]).toMatchObject({
-      attempts: [{ externalJobId: 'comfy-job-1', progress: 1, status: 'completed' }],
-      candidates: [{ id: candidate.id, status: 'adopted' }],
-      status: 'completed',
-    });
-    expect(workspace.assets).toEqual([adopted.asset]);
-    expect(workspace.assets[0]).toMatchObject({
-      current: {
-        artifactId: artifact.artifactId,
-        candidateId: candidate.id,
-        generationSnapshot: {
-          effectivePositivePrompt: createInput.effectivePositivePrompt,
-          jobId: job.id,
+      const bytes = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        'base64',
+      );
+      const artifact = await fixture.artifacts.persistGeneratedArtifact({
+        bytes,
+        displayName: '林晚秋-正面全身-候选1.png',
+        idempotencyKey: randomUUID(),
+        mediaType: 'image/png',
+        projectId: fixture.projectId,
+        provenance: {
+          modelId: 'comfy-workflow',
+          promptHash: createHash('sha256')
+            .update(createInput.effectivePositivePrompt)
+            .digest('hex'),
+          providerId: 'comfyui',
+          source: 'media_generation',
+          sourceRef: job.id,
         },
-        version: 1,
-      },
-      mediaKind: 'image',
-      name: '林晚秋正面全身标准图',
-    });
-    expect(workspace.bindings).toEqual([
-      expect.objectContaining({
-        assetId: adopted.asset.id,
+      });
+      const candidate = await fixture.media.addCandidate({
+        artifactId: artifact.artifactId,
+        height: 1536,
+        jobId: job.id,
+        mediaKind: 'image',
+        mediaType: artifact.mediaType,
+        ordinal: 0,
+        projectId: fixture.projectId,
+        sha256: artifact.sha256,
+        width: 1024,
+      });
+      // Replayed creation is stable even after the first design produced a candidate.
+      await expect(fixture.media.createJob(createInput)).resolves.toMatchObject({ id: job.id });
+      await expect(
+        fixture.media.createJob({ ...createInput, idempotencyKey: randomUUID() }),
+      ).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('已有图片') });
+      await fixture.media.updateAttempt({
+        attemptId: attempt.id,
+        externalJobId: 'comfy-job-1',
+        externalMetadata: { outputCount: 1 },
+        progress: 0.9,
+        projectId: fixture.projectId,
+        status: 'collecting',
+      });
+      await fixture.media.updateAttempt({
+        attemptId: attempt.id,
+        externalJobId: 'comfy-job-1',
+        externalMetadata: { outputCount: 1 },
+        progress: 1,
+        projectId: fixture.projectId,
+        status: 'completed',
+      });
+      const adopted = await fixture.media.adoptCandidate({
+        assetId: null,
+        assetName: '林晚秋正面全身标准图',
+        candidateId: candidate.id,
         isPrimary: true,
+        projectId: fixture.projectId,
         role: '人物三视图合图',
         targetId: 'character:lin-wan-qiu',
         targetType: 'character',
-      }),
-    ]);
-    const referenceContext = {
-      ...createInput.contextSnapshot,
-      characterGenerationMode: 'reference',
-      characterReference: {
-        candidateId: candidate.id,
-        sourceJobId: job.id,
-        artifactId: artifact.artifactId,
-        sha256: artifact.sha256,
-        targetId: createInput.targetId,
-        visualVersionId: createInput.contextSnapshot.visualVersionId,
-        lookId: 'base-look',
-      },
-      workflowInputArtifacts: [
-        {
-          nodeId: '2',
-          inputName: 'image',
+      });
+      const workspace = await fixture.media.getWorkspace(fixture.projectId);
+      expect(workspace.jobs[0]).toMatchObject({
+        attempts: [{ externalJobId: 'comfy-job-1', progress: 1, status: 'completed' }],
+        candidates: [{ id: candidate.id, status: 'adopted' }],
+        status: 'completed',
+      });
+      expect(workspace.assets).toEqual([adopted.asset]);
+      expect(workspace.assets[0]).toMatchObject({
+        current: {
           artifactId: artifact.artifactId,
-          expectedSha256: artifact.sha256,
+          candidateId: candidate.id,
+          generationSnapshot: {
+            effectivePositivePrompt: createInput.effectivePositivePrompt,
+            jobId: job.id,
+          },
+          version: 1,
         },
-      ],
-    };
-    fixture.readWorkflowProfile.mockResolvedValue({
-      status: 'published',
-      manifest: {
-        capability: {
-          controlCapabilities: ['character_reference'],
-          cancellation: 'reliable',
-          maximumHeightPixels: 2048,
-          maximumWidthPixels: 2048,
-          maximumReferenceCount: 1,
-          privacyModes: ['local_only'],
-          scopes: ['single_shot'],
-          targetMedia: ['still_image'],
+        mediaKind: 'image',
+        name: '林晚秋正面全身标准图',
+      });
+      expect(workspace.bindings).toEqual([
+        expect.objectContaining({
+          assetId: adopted.asset.id,
+          isPrimary: true,
+          role: '人物三视图合图',
+          targetId: 'character:lin-wan-qiu',
+          targetType: 'character',
+        }),
+      ]);
+      const referenceContext = {
+        ...createInput.contextSnapshot,
+        characterGenerationMode: 'reference',
+        characterReference: {
+          candidateId: candidate.id,
+          sourceJobId: job.id,
+          artifactId: artifact.artifactId,
+          sha256: artifact.sha256,
+          targetId: createInput.targetId,
+          visualVersionId: createInput.contextSnapshot.visualVersionId,
+          lookId: 'base-look',
         },
-        inputSlots: [
+        workflowInputArtifacts: [
           {
-            slotId: 'character_reference',
             nodeId: '2',
             inputName: 'image',
-            valueType: 'artifact',
-            required: true,
+            artifactId: artifact.artifactId,
+            expectedSha256: artifact.sha256,
           },
         ],
-      },
-    });
-    for (const change of [
-      { candidateId: randomUUID() },
-      { sourceJobId: randomUUID() },
-      { artifactId: randomUUID() },
-      { sha256: 'b'.repeat(64) },
-      { targetId: 'another-character' },
-      { visualVersionId: randomUUID() },
-      { lookId: 'another-look' },
-    ]) {
-      await expect(
-        fixture.media.createJob({
-          ...createInput,
-          idempotencyKey: randomUUID(),
-          contextSnapshot: {
-            ...referenceContext,
-            characterReference: { ...referenceContext.characterReference, ...change },
+      };
+      fixture.readWorkflowProfile.mockResolvedValue({
+        status: 'published',
+        manifest: {
+          capability: {
+            controlCapabilities:
+              referenceSlot === 'character_reference' ? ['character_reference'] : [],
+            cancellation: 'reliable',
+            maximumHeightPixels: 2048,
+            maximumWidthPixels: 2048,
+            maximumReferenceCount: 1,
+            privacyModes: ['local_only'],
+            scopes: ['single_shot'],
+            targetMedia: ['still_image'],
           },
-        }),
-      ).rejects.toMatchObject({ code: expect.stringMatching(/CONFLICT|DEPENDENCY_ERROR/u) });
-    }
-    expect((await fixture.media.getWorkspace(fixture.projectId)).jobs).toHaveLength(1);
-    const revisionJob = await fixture.media.createJob({
-      ...createInput,
-      contextSnapshot: referenceContext,
-      effectivePositivePrompt: `${createInput.effectivePositivePrompt}, use soft rainy-night lighting`,
-      idempotencyKey: randomUUID(),
-    });
-    const revisionCandidate = await fixture.media.addCandidate({
-      artifactId: artifact.artifactId,
-      height: 1536,
-      jobId: revisionJob.id,
-      mediaKind: 'image',
-      mediaType: artifact.mediaType,
-      ordinal: 0,
-      projectId: fixture.projectId,
-      sha256: artifact.sha256,
-      width: 1024,
-    });
-    await fixture.media.adoptCandidate({
-      assetId: null,
-      assetName: '林晚秋正面全身标准图',
-      candidateId: revisionCandidate.id,
-      isPrimary: true,
-      projectId: fixture.projectId,
-      role: '人物三视图合图',
-      targetId: 'character:lin-wan-qiu',
-      targetType: 'character',
-    });
-    const versionedWorkspace = await fixture.media.getWorkspace(fixture.projectId);
-    expect(versionedWorkspace.assets[0]).toMatchObject({
-      current: { version: 2 },
-      versions: [{ version: 2 }, { version: 1 }],
-    });
-    expect(versionedWorkspace.assets).toHaveLength(1);
-    expect(versionedWorkspace.bindings).toHaveLength(1);
-    const notSubmitted = await fixture.media.createJob({
-      ...createInput,
-      contextSnapshot: referenceContext,
-      idempotencyKey: randomUUID(),
-      role: 'side_full_body',
-    });
-    const canceledBeforeSubmission = await fixture.media.requestCancel(
-      fixture.projectId,
-      notSubmitted.id,
-    );
-    expect(canceledBeforeSubmission).toMatchObject({
-      attempts: [],
-      finishedAt: expect.any(String),
-      status: 'canceled',
-    });
-    await expect(
-      fixture.media.startAttempt({ jobId: notSubmitted.id, projectId: fixture.projectId }),
-    ).rejects.toMatchObject({ code: 'CONFLICT' });
-    const failedJob = await fixture.media.createJob({
-      ...createInput,
-      contextSnapshot: referenceContext,
-      idempotencyKey: randomUUID(),
-      role: 'back_full_body',
-    });
-    const failedAttempt = await fixture.media.startAttempt({
-      jobId: failedJob.id,
-      projectId: fixture.projectId,
-    });
-    await fixture.media.updateAttempt({
-      attemptId: failedAttempt.id,
-      errorCode: 'WORKFLOW_DEPENDENCY_MISSING',
-      errorMessage: '工作流缺少模型文件。',
-      progress: 0,
-      projectId: fixture.projectId,
-      status: 'failed',
-    });
-    fixture.readWorkflowProfile.mockResolvedValueOnce({
-      status: 'revoked',
-      manifest: { inputSlots: [] },
-    });
-    await expect(fixture.media.requestRetry(fixture.projectId, failedJob.id)).rejects.toMatchObject(
-      { code: 'DEPENDENCY_ERROR' },
-    );
-    fixture.readWorkflowProfile.mockResolvedValueOnce({
-      status: 'revoked',
-      manifest: { inputSlots: [] },
-    });
-    await expect(
-      fixture.media.startAttempt({ jobId: failedJob.id, projectId: fixture.projectId }),
-    ).rejects.toMatchObject({ code: 'DEPENDENCY_ERROR' });
-    expect(
-      (await fixture.media.getWorkspace(fixture.projectId)).jobs.find(
-        (item) => item.id === failedJob.id,
-      )?.attempts,
-    ).toHaveLength(1);
-    await expect(
-      fixture.media.requestRetry(fixture.projectId, failedJob.id),
-    ).resolves.toMatchObject({ id: failedJob.id, status: 'failed' });
-    await fixture.artifacts.trashArtifact({
-      artifactId: artifact.artifactId,
-      projectId: fixture.projectId,
-      idempotencyKey: randomUUID(),
-    });
-    await expect(fixture.media.requestRetry(fixture.projectId, failedJob.id)).rejects.toMatchObject(
-      { code: 'CONFLICT', message: expect.stringContaining('不可用') },
-    );
-    await expect(
-      fixture.media.startAttempt({ jobId: failedJob.id, projectId: fixture.projectId }),
-    ).rejects.toMatchObject({ code: 'CONFLICT' });
-    await fixture.artifacts.restoreArtifact({
-      artifactId: artifact.artifactId,
-      projectId: fixture.projectId,
-      idempotencyKey: randomUUID(),
-    });
-    const retriedAttempt = await fixture.media.startAttempt({
-      jobId: failedJob.id,
-      projectId: fixture.projectId,
-    });
-    expect(retriedAttempt.attemptNumber).toBe(2);
-    await expect(fixture.media.requestRetry(fixture.projectId, job.id)).rejects.toMatchObject({
-      code: 'CONFLICT',
-    });
-    await fixture.projects.close();
-  });
+          inputSlots: [
+            {
+              slotId: referenceSlot,
+              nodeId: '2',
+              inputName: 'image',
+              valueType: 'artifact',
+              required: true,
+            },
+            {
+              slotId: 'denoise',
+              nodeId: '10',
+              inputName: 'denoise',
+              required: false,
+              valueType: 'number',
+            },
+          ],
+        },
+      });
+      for (const change of [
+        { candidateId: randomUUID() },
+        { sourceJobId: randomUUID() },
+        { artifactId: randomUUID() },
+        { sha256: 'b'.repeat(64) },
+        { targetId: 'another-character' },
+        { visualVersionId: randomUUID() },
+        { lookId: 'another-look' },
+      ]) {
+        await expect(
+          fixture.media.createJob({
+            ...createInput,
+            idempotencyKey: randomUUID(),
+            contextSnapshot: {
+              ...referenceContext,
+              characterReference: { ...referenceContext.characterReference, ...change },
+            },
+          }),
+        ).rejects.toMatchObject({ code: expect.stringMatching(/CONFLICT|DEPENDENCY_ERROR/u) });
+      }
+      expect((await fixture.media.getWorkspace(fixture.projectId)).jobs).toHaveLength(1);
+      const revisionJob = await fixture.media.createJob({
+        ...createInput,
+        contextSnapshot: referenceContext,
+        effectivePositivePrompt: `${createInput.effectivePositivePrompt}, use soft rainy-night lighting`,
+        idempotencyKey: randomUUID(),
+      });
+      const revisionCandidate = await fixture.media.addCandidate({
+        artifactId: artifact.artifactId,
+        height: 1536,
+        jobId: revisionJob.id,
+        mediaKind: 'image',
+        mediaType: artifact.mediaType,
+        ordinal: 0,
+        projectId: fixture.projectId,
+        sha256: artifact.sha256,
+        width: 1024,
+      });
+      await fixture.media.adoptCandidate({
+        assetId: null,
+        assetName: '林晚秋正面全身标准图',
+        candidateId: revisionCandidate.id,
+        isPrimary: true,
+        projectId: fixture.projectId,
+        role: '人物三视图合图',
+        targetId: 'character:lin-wan-qiu',
+        targetType: 'character',
+      });
+      const versionedWorkspace = await fixture.media.getWorkspace(fixture.projectId);
+      expect(versionedWorkspace.assets[0]).toMatchObject({
+        current: { version: 2 },
+        versions: [{ version: 2 }, { version: 1 }],
+      });
+      expect(versionedWorkspace.assets).toHaveLength(1);
+      expect(versionedWorkspace.bindings).toHaveLength(1);
+      const notSubmitted = await fixture.media.createJob({
+        ...createInput,
+        contextSnapshot: referenceContext,
+        idempotencyKey: randomUUID(),
+        role: 'side_full_body',
+      });
+      const canceledBeforeSubmission = await fixture.media.requestCancel(
+        fixture.projectId,
+        notSubmitted.id,
+      );
+      expect(canceledBeforeSubmission).toMatchObject({
+        attempts: [],
+        finishedAt: expect.any(String),
+        status: 'canceled',
+      });
+      await expect(
+        fixture.media.startAttempt({ jobId: notSubmitted.id, projectId: fixture.projectId }),
+      ).rejects.toMatchObject({ code: 'CONFLICT' });
+      const failedJob = await fixture.media.createJob({
+        ...createInput,
+        contextSnapshot: referenceContext,
+        idempotencyKey: randomUUID(),
+        role: 'back_full_body',
+      });
+      const failedAttempt = await fixture.media.startAttempt({
+        jobId: failedJob.id,
+        projectId: fixture.projectId,
+      });
+      await fixture.media.updateAttempt({
+        attemptId: failedAttempt.id,
+        errorCode: 'WORKFLOW_DEPENDENCY_MISSING',
+        errorMessage: '工作流缺少模型文件。',
+        progress: 0,
+        projectId: fixture.projectId,
+        status: 'failed',
+      });
+      fixture.readWorkflowProfile.mockResolvedValueOnce({
+        status: 'revoked',
+        manifest: { inputSlots: [] },
+      });
+      await expect(
+        fixture.media.requestRetry(fixture.projectId, failedJob.id),
+      ).rejects.toMatchObject({ code: 'DEPENDENCY_ERROR' });
+      fixture.readWorkflowProfile.mockResolvedValueOnce({
+        status: 'revoked',
+        manifest: { inputSlots: [] },
+      });
+      await expect(
+        fixture.media.startAttempt({ jobId: failedJob.id, projectId: fixture.projectId }),
+      ).rejects.toMatchObject({ code: 'DEPENDENCY_ERROR' });
+      expect(
+        (await fixture.media.getWorkspace(fixture.projectId)).jobs.find(
+          (item) => item.id === failedJob.id,
+        )?.attempts,
+      ).toHaveLength(1);
+      await expect(
+        fixture.media.requestRetry(fixture.projectId, failedJob.id),
+      ).resolves.toMatchObject({ id: failedJob.id, status: 'failed' });
+      await fixture.artifacts.trashArtifact({
+        artifactId: artifact.artifactId,
+        projectId: fixture.projectId,
+        idempotencyKey: randomUUID(),
+      });
+      await expect(
+        fixture.media.requestRetry(fixture.projectId, failedJob.id),
+      ).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('不可用') });
+      await expect(
+        fixture.media.startAttempt({ jobId: failedJob.id, projectId: fixture.projectId }),
+      ).rejects.toMatchObject({ code: 'CONFLICT' });
+      await fixture.artifacts.restoreArtifact({
+        artifactId: artifact.artifactId,
+        projectId: fixture.projectId,
+        idempotencyKey: randomUUID(),
+      });
+      const retriedAttempt = await fixture.media.startAttempt({
+        jobId: failedJob.id,
+        projectId: fixture.projectId,
+      });
+      expect(retriedAttempt.attemptNumber).toBe(2);
+      await expect(fixture.media.requestRetry(fixture.projectId, job.id)).rejects.toMatchObject({
+        code: 'CONFLICT',
+      });
+      await fixture.projects.close();
+    },
+  );
 });
 
 async function createFixture() {

@@ -25,6 +25,7 @@ import graph8 from '../../../../workflows/comfyui/z-image-int8-depth-control.api
 import graph9 from '../../../../workflows/comfyui/z-image-int8-reference-canny.api.json';
 import qwenQuality from '../../../../workflows/comfyui/qwen-image-edit-2511-character-quality-bf16.api.json';
 import qwenPreview from '../../../../workflows/comfyui/qwen-image-edit-2511-character-preview-int8.api.json';
+import characterImg2img from '../../../../workflows/comfyui/z-image-int8-character-img2img.api.json';
 export const bundledImageWorkflows = {
   text: {
     name: '文生图',
@@ -32,6 +33,12 @@ export const bundledImageWorkflows = {
     graph: graph0,
   },
   reference: { name: '参考图重绘', limitations: '潜变量重绘，人物身份可能改变。', graph: graph1 },
+  'character-img2img': {
+    name: '人物图生图 · 现有 Z-Image',
+    limitations:
+      '当前人物派生图优先方案，复用已有模型；默认重绘强度 0.30，保留原图构图。三视图裁近景需另有明确裁切步骤，不能只靠提示词。发型、服装、表情仍需逐张检查。',
+    graph: characterImg2img,
+  },
   'local-edit': {
     name: '局部编辑',
     limitations: '需要同尺寸白改黑留遮罩；边缘质量需检查。',

@@ -34,13 +34,21 @@ const manifest: Pick<WorkflowManifest, 'capability' | 'inputSlots'> = {
     },
   ],
 };
+const img2imgManifest: typeof manifest = {
+  ...manifest,
+  capability: { ...manifest.capability, controlCapabilities: [] },
+  inputSlots: [
+    { ...manifest.inputSlots[0]!, slotId: 'source_image' },
+    { slotId: 'denoise', nodeId: '10', inputName: 'denoise', valueType: 'number', required: false },
+  ],
+};
 function input() {
   return {
     targetType: 'character',
     targetId: 'xiaolin',
     effectivePositivePrompt: 'A close-up of the person in image 1.',
     effectiveNegativePrompt: '',
-    parametersSnapshot: {},
+    parametersSnapshot: { denoise: 0.3 },
     contextSnapshot: {
       characterGenerationMode: 'reference',
       visualVersionId: id(4),
@@ -57,17 +65,49 @@ describe('character reference input contract', () => {
     expect(characterReferenceInputIssue(manifest, input())).toBeNull();
     expect(comfyUiWorkflowInputIssue(manifest, input())).toBeNull();
   });
-  it.each(['source_image', 'pose', 'depth'] as const)(
-    'does not treat %s as identity reference',
-    (slotId) => {
+  it('allows an original image and explicit denoise without claiming identity conditioning', () => {
+    expect(characterReferenceInputIssue(img2imgManifest, input())).toBeNull();
+    expect(comfyUiWorkflowInputIssue(img2imgManifest, input())).toBeNull();
+  });
+  it.each([undefined, NaN, Infinity, -0.1, 1, 2])(
+    'rejects img2img without effective reference preservation: %s',
+    (denoise) => {
       expect(
-        characterReferenceInputIssue(
-          { ...manifest, inputSlots: [{ ...manifest.inputSlots[0]!, slotId }] },
-          input(),
-        ),
-      ).toContain('真实人物参考');
+        characterReferenceInputIssue(img2imgManifest, {
+          ...input(),
+          parametersSnapshot: { denoise },
+        }),
+      ).toContain('重绘强度');
     },
   );
+  it('rejects an ambiguous source or a graph with no exposed denoise control', () => {
+    expect(
+      characterReferenceInputIssue(
+        { ...img2imgManifest, inputSlots: [img2imgManifest.inputSlots[0]!] },
+        input(),
+      ),
+    ).not.toBeNull();
+    expect(
+      characterReferenceInputIssue(
+        {
+          ...img2imgManifest,
+          inputSlots: [
+            ...img2imgManifest.inputSlots,
+            { ...img2imgManifest.inputSlots[0]!, nodeId: '99' },
+          ],
+        },
+        input(),
+      ),
+    ).not.toBeNull();
+  });
+  it.each(['pose', 'depth'] as const)('does not treat %s as identity reference', (slotId) => {
+    expect(
+      characterReferenceInputIssue(
+        { ...manifest, inputSlots: [{ ...manifest.inputSlots[0]!, slotId }] },
+        input(),
+      ),
+    ).toContain('真实人物参考');
+  });
   it.each([
     [
       'missing binding',
@@ -115,6 +155,7 @@ describe('character reference input contract', () => {
     const v = input();
     change(v);
     expect(characterReferenceInputIssue(manifest, v)).not.toBeNull();
+    expect(characterReferenceInputIssue(img2imgManifest, v)).not.toBeNull();
   });
   it('only allows text-only character input for explicit initial design', () => {
     expect(characterReferenceInputIssue({ inputSlots: [] }, input())).not.toBeNull();

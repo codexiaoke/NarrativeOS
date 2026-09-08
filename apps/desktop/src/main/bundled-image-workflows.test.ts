@@ -107,4 +107,56 @@ describe('bundled Qwen character reference workflows', () => {
       bundledImageWorkflowManifest('character-reference-quality', { ...manifest, inputSlots: [] }),
     ).toThrow('真实图片输入');
   });
+
+  it('offers the existing-model img2img workflow with preserved source path and low denoise', () => {
+    const item = bundledImageWorkflows['character-img2img'];
+    const text = JSON.stringify(item.graph);
+    const analysis = analyzeComfyUiWorkflow({
+      artifactId: randomUUID(),
+      artifactSha256: 'a'.repeat(64),
+      displayName: item.name,
+      generateId: randomUUID,
+      mediaKind: 'image',
+      text,
+    });
+    const manifest = bundledImageWorkflowManifest('character-img2img', analysis.suggestedManifest!);
+    expect(
+      validateWorkflowManifest(manifest, parseWorkflowGraphs({ apiText: text, authorText: text })),
+    ).toEqual([]);
+    expect(item.graph['1'].inputs.unet_name).toBe('z_image_turbo_int8_convrot.safetensors');
+    expect(item.graph['5'].inputs.image).toEqual(['4', 0]);
+    expect(item.graph['8'].inputs.pixels).toEqual(['5', 0]);
+    expect(item.graph['10'].inputs).toMatchObject({ denoise: 0.3, latent_image: ['8', 0] });
+    expect(manifest.inputSlots.some((slot) => slot.slotId === 'character_reference')).toBe(false);
+    const artifactId = randomUUID();
+    const visualVersionId = randomUUID();
+    const values = {
+      targetType: 'character',
+      targetId: 'xiaolin',
+      effectivePositivePrompt: 'Preserve the portrait with a slight smile.',
+      effectiveNegativePrompt: '',
+      parametersSnapshot: { denoise: 0.3 },
+      contextSnapshot: {
+        visualVersionId,
+        lookId: 'base',
+        characterReference: {
+          candidateId: randomUUID(),
+          sourceJobId: randomUUID(),
+          artifactId,
+          sha256: 'b'.repeat(64),
+          targetId: 'xiaolin',
+          visualVersionId,
+          lookId: 'base',
+        },
+        workflowInputArtifacts: [
+          { nodeId: '4', inputName: 'image', artifactId, expectedSha256: 'b'.repeat(64) },
+        ],
+      },
+    };
+    expect(characterReferenceInputIssue(manifest, values)).toBeNull();
+    expect(comfyUiWorkflowInputIssue(manifest, values)).toBeNull();
+    expect(
+      characterReferenceInputIssue(manifest, { ...values, contextSnapshot: {} }),
+    ).not.toBeNull();
+  });
 });
