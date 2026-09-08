@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import type { AiProviderProfile, AiReasoningEffort } from '@narrativeos/contracts';
-import { compilePiAiProviders } from '../src/index.ts';
+import { compilePiAiProviders, currentModelInputContext } from '../src/index.ts';
 import { prepareBailianEvaluationProfile } from '../src/bailian-models.ts';
 import { DshJsonRpcClient } from '../src/json-rpc-client.ts';
 
@@ -32,6 +32,24 @@ function profile(modelId: string): AiProviderProfile {
     ],
   };
 }
+
+test('describes the current configured image capability rather than inferring it from a model name', () => {
+  const original = { ...profile('MiniMax-M3'), id: 'minimaxi', baseUrl: 'https://gateway.test/v1' };
+  const selection = {
+    provider: 'minimaxi',
+    modelId: 'MiniMax-M3',
+    reasoningEffort: 'off' as const,
+  };
+  expect(currentModelInputContext(original, selection)).toContain('"input":["text"]');
+  const updated: AiProviderProfile = {
+    ...original,
+    models: original.models.map((model) => ({ ...model, input: ['text', 'image'] })),
+  };
+  expect(currentModelInputContext(updated, selection)).toContain('"input":["text","image"]');
+  expect(compilePiAiProviders(updated, selection).minimaxi).toMatchObject({
+    models: [expect.objectContaining({ input: ['text', 'image'] })],
+  });
+});
 
 test('prepares verified evaluation capabilities without mutating stored profiles or guessing unrelated gateways', () => {
   const original = profile('ZHIPU/GLM-5.3-Flash');

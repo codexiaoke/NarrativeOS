@@ -68,7 +68,8 @@ export const imageConfigurationTools = {
   save_preset: {
     request: mediaGenerationSavePresetRequestSchema,
     response: mediaGenerationSavePresetResponseSchema,
-    description: '保存关联已发布工作流、连接和提示词模板的版本化生成预设。',
+    description:
+      '保存关联已发布工作流、连接和提示词模板的版本化生成预设。新建时省略 id 和 expectedCurrentVersionId，由宿主创建标识和空的前一版本。修改已有预设必须传其 id 和当前 versionId；不得使用其他预设、模板或工作流的版本 ID。',
   },
   save_prompt_template: {
     request: mediaGenerationSavePromptTemplateRequestSchema,
@@ -129,6 +130,14 @@ export function registerProjectImageTools(
   for (const [name, definition] of Object.entries(imageConfigurationTools)) {
     const shape: Record<string, z.ZodType> = { ...definition.request.shape.payload.shape };
     delete shape.projectId;
+    if (name === 'save_preset' || name === 'save_prompt_template') {
+      shape.expectedCurrentVersionId = z
+        .uuid()
+        .nullable()
+        .default(null)
+        .describe('新建时省略或传 null；修改时必须传这个对象当前的 versionId。');
+    }
+    const argumentsSchema = z.object(shape).strict();
     server.registerTool(
       `media_generation.${name}`,
       {
@@ -141,7 +150,7 @@ export function registerProjectImageTools(
             operation: definition.request.shape.operation.value,
             protocolVersion: PROTOCOL_VERSION,
             requestId: randomUUID(),
-            payload: { ...input, projectId: requireProject() },
+            payload: { ...argumentsSchema.parse(input), projectId: requireProject() },
           });
           const response = definition.response.parse(await kernel.request(request));
           if (!response.ok)

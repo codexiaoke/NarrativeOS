@@ -221,6 +221,7 @@ interface VisibleChatExecution {
   failedWriteAttemptCount: number;
   failedWriteToolName: string | undefined;
   failedWriteFingerprint: string | undefined;
+  failedWriteBudgets: Map<string, number>;
   unavailableToolName: string | undefined;
   formalWriteConstraintsSatisfied: boolean;
   inventedDateFacts: readonly string[];
@@ -409,6 +410,7 @@ export class DshRuntimeAdapter {
       failedWriteAttemptCount: 0,
       failedWriteToolName: undefined,
       failedWriteFingerprint: undefined,
+      failedWriteBudgets: new Map(),
       unavailableToolName: undefined,
       formalWriteConstraintsSatisfied: true,
       inventedDateFacts: [],
@@ -960,7 +962,7 @@ export class DshRuntimeAdapter {
         {
           ...(slot.active?.task ? { task: slot.active.task } : {}),
           systemPrompt: slot.active?.task
-            ? `${MAIN_AGENT_SYSTEM_PROMPT}\n\n<current_task>\n以下是宿主从真实用户消息解释的当前任务。原始消息是目标依据，禁止用历史自动提醒替代它。只完成此目标；发现范围外问题先提出建议。\n${JSON.stringify(slot.active.task)}\n</current_task>`
+            ? `${MAIN_AGENT_SYSTEM_PROMPT}\n\n${currentModelInputContext(configured.profile, configured.selection)}\n\n<current_task>\n以下是宿主从真实用户消息解释的当前任务。原始消息是目标依据，禁止用历史自动提醒替代它。只完成此目标；发现范围外问题先提出建议。\n${JSON.stringify(slot.active.task)}\n</current_task>`
             : MAIN_AGENT_SYSTEM_PROMPT,
         },
       );
@@ -1185,6 +1187,10 @@ export class DshRuntimeAdapter {
         result.failed && /^(?:Error:\s*)?unknown tool\s+["']/iu.test(result.output.trim());
       if (unavailable) active.unavailableToolName = toolCall?.name;
       if (result.failed && !unavailable && writeToolName !== undefined) {
+        active.failedWriteBudgets.set(
+          writeToolName,
+          (active.failedWriteBudgets.get(writeToolName) ?? 0) + 1,
+        );
         const fingerprint = JSON.stringify({
           name: writeToolName,
           input: Object.fromEntries(
@@ -1210,6 +1216,9 @@ export class DshRuntimeAdapter {
           captureStorylineRevisionContext(active, result.output);
         }
         if (writeToolName !== undefined) {
+          // Real mutations can repair a later save. Reads and changing guessed
+          // arguments cannot replenish the budget for a failing operation.
+          active.failedWriteBudgets.clear();
           active.unavailableToolName = undefined;
           if (!active.task || runtimeToolDomain(writeToolName) === active.task.intent.deliverable)
             active.successfulWrite = true;
@@ -1291,7 +1300,13 @@ export class DshRuntimeAdapter {
         slot.pendingFormalWriteContinuation = false;
         return;
       }
-      if (active.failedWriteAttemptCount >= 3) this.#stopRepeatedWriteFailure(slot, active);
+      if (writeToolName && (active.failedWriteBudgets.get(writeToolName) ?? 0) >= 4) {
+        this.#stopRepeatedWriteFailure(
+          slot,
+          active,
+          '同一操作已失败 4 次，暂时停止重复尝试。此前保存的内容保留；请查看执行过程中的具体错误，修正后再继续。',
+        );
+      } else if (active.failedWriteAttemptCount >= 3) this.#stopRepeatedWriteFailure(slot, active);
       return;
     }
     if (event.type === 'tool-workflow/run-start') {
@@ -1752,6 +1767,15 @@ export function compilePiAiProviders(
     timeoutMs: profile.requestTimeoutMs,
   };
   return { [runtimeProviderRoute(profile)]: provider };
+}
+
+export function currentModelInputContext(
+  profile: AiProviderProfile,
+  selection: RuntimeModelSelection,
+): string {
+  const provider = compilePiAiProviders(profile, selection)[runtimeProviderRoute(profile)]!;
+  const model = (provider.models as readonly { input: readonly string[] }[])[0]!;
+  return `<current_model_input>\n${JSON.stringify({ modelId: selection.modelId, input: model.input })}\n这是本轮实际加载的模型输入配置。若包含 image，可通过 inspect_image 读取现有图片交给当前模型；以本轮工具实际返回的图片为依据。历史“不能看图”的回答不代表当前能力，上一任务的临时约束也不能覆盖最新用户要求。配置声明不能替代本轮读取证据；未收到图片时说明实际错误，不编造画面。\n</current_model_input>`;
 }
 
 function compileReasoningEfforts(

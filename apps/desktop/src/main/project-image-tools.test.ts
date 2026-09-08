@@ -29,6 +29,42 @@ function fixture(projectId: string | null = randomUUID()) {
 }
 
 describe('project image tools', () => {
+  it('defaults new preset version to null and preserves explicit update version checks', async () => {
+    const f = fixture();
+    f.request.mockImplementation(async (request) => ({
+      operation: request.operation,
+      protocolVersion: request.protocolVersion,
+      requestId: request.requestId,
+      ok: false,
+      error: { code: 'CONFLICT', message: '生成预设已经变化，请刷新后重试。' },
+    }));
+    const input = {
+      name: '场景图生图',
+      changeSummary: '准备现有工作流',
+      connectionId: randomUUID(),
+      defaultParameters: { denoise: 0.5 },
+      mediaKind: 'image',
+      promptTemplateVersionId: randomUUID(),
+      supportedTargetTypes: ['scene'],
+      workflowProfileVersionId: randomUUID(),
+    };
+    await f.handlers.get('media_generation.save_preset')!(input);
+    expect(f.request.mock.calls[0]?.[0].payload).toEqual({
+      ...input,
+      expectedCurrentVersionId: null,
+      projectId: f.projectId,
+    });
+    const update = { ...input, id: randomUUID(), expectedCurrentVersionId: randomUUID() };
+    await f.handlers.get('media_generation.save_preset')!(update);
+    expect(f.request.mock.calls[1]?.[0].payload.expectedCurrentVersionId).toBe(
+      update.expectedCurrentVersionId,
+    );
+    // Omitting a version for an existing id remains a create-only request:
+    // the Kernel's null/current-version conflict check cannot be bypassed.
+    await f.handlers.get('media_generation.save_preset')!({ ...input, id: update.id });
+    expect(f.request.mock.calls[2]?.[0].payload.expectedCurrentVersionId).toBeNull();
+  });
+
   it('returns verified pixels as MCP image content and overrides supplied project identity', async () => {
     const f = fixture();
     f.request.mockImplementation(async (request) => ({ ...request, payload: undefined, ok: true }));

@@ -1255,6 +1255,50 @@ test('stops repeated failed writes and lets a short continuation inherit write a
   }
 });
 
+test('bounds failed writes even when the model guesses new arguments and rereads between attempts', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-changing-failed-write-'));
+  const source = structuredRuntimeSource(`
+    notify('session.status', { sessionId, status: 'running' });
+    for (let i = 0; i < 4; i++) {
+      const readId = 'read-' + i;
+      notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: readId, name: 'mcp__narrativeos__media_generation_get_workspace_fixture', arguments: '{}' } } });
+      notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: readId }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{}' }] }] } } } });
+      const callId = 'write-' + i;
+      notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId, name: 'mcp__narrativeos__media_generation_save_preset_fixture', arguments: JSON.stringify({ expectedCurrentVersionId: 'guessed-' + i }) } } });
+      notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId }, content: [{ type: 'tool-result', isError: true, content: [{ type: 'text', text: 'CONFLICT: current preset changed' }] }] } } } });
+    }
+  `);
+  const { executable, resources } = await installFakeDshRuntime(root, 'cordis.yml', source);
+  const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
+    credentialResolver: { resolve: async () => 'test-key' },
+    dataRoot: join(root, 'sessions'),
+    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: toolBindingProvider(),
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('changing-failed-write', PROJECT_ID);
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+    await runtime.sendMessage(sessionId, '请生成一张场景图');
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: 'run.failed',
+          message: expect.stringContaining('同一操作已失败 4 次'),
+        }),
+      ),
+    );
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
 test.each(['repeated-save', 'plugin-abort'] as const)(
   'drains pending tools before reporting %s or starting a new turn',
   async (cause) => {

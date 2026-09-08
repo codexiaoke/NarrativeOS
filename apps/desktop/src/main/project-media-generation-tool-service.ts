@@ -49,7 +49,11 @@ export const mediaGenerationGetWorkspaceArgumentsSchema = z
 
 export const mediaGenerationCreateJobArgumentsSchema = z
   .object({
-    context: jsonObjectSchema.default({}),
+    context: jsonObjectSchema
+      .default({})
+      .describe(
+        '分镜图片必须把 generation.read_scene_specifications 对应条目的 generationContext 原样传到这里，包含 scriptSceneId 和 generationHandoffVersionId；targetId 同时使用该条目的 targetId。人物图片的视觉版本由宿主补齐。',
+      ),
     referenceImages: comfyUiImageBindingsSchema.optional(),
     characterReferenceCrop: imageCropReceiptSchema
       .optional()

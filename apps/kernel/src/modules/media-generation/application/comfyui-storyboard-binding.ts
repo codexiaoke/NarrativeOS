@@ -32,7 +32,7 @@ export class ComfyUiStoryboardBinding {
     if (!source.success)
       throw new MediaGenerationError(
         'VALIDATION_ERROR',
-        '分镜生成需要当前场景与生成规格版本，请先读取场景生成规格。',
+        '分镜生成需要当前场景与生成规格版本。请读取 generation.read_scene_specifications，将对应条目的 generationContext 原样传入 create_job 的 context，并使用该条目的 targetId；不要只在提示词中描述镜头。',
       );
     const workspace = await this.handoffs.getWorkspace({
       projectId: input.projectId,
