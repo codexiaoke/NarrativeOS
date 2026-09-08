@@ -8,6 +8,7 @@ import {
   executionAnalyzeComfyUiWorkflowResponseSchema,
   createExecutionImportWorkflowCandidateRequest,
   executionImportWorkflowCandidateResponseSchema,
+  type WorkflowManifest,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import type { KernelClient } from '@narrativeos/kernel-client';
@@ -22,6 +23,8 @@ import graph6 from '../../../../workflows/comfyui/z-image-int8-strength-grid.api
 import graph7 from '../../../../workflows/comfyui/z-image-int8-pose-control.api.json';
 import graph8 from '../../../../workflows/comfyui/z-image-int8-depth-control.api.json';
 import graph9 from '../../../../workflows/comfyui/z-image-int8-reference-canny.api.json';
+import qwenQuality from '../../../../workflows/comfyui/qwen-image-edit-2511-character-quality-bf16.api.json';
+import qwenPreview from '../../../../workflows/comfyui/qwen-image-edit-2511-character-preview-int8.api.json';
 export const bundledImageWorkflows = {
   text: {
     name: '文生图',
@@ -53,7 +56,52 @@ export const bundledImageWorkflows = {
   pose: { name: '姿态控制', limitations: '需要 SDPose 与 Union 模型权重。', graph: graph7 },
   depth: { name: '深度控制', limitations: '需要 MoGe 与 Union 模型权重。', graph: graph8 },
   canny: { name: '边缘控制', limitations: '需要 Union 模型权重。', graph: graph9 },
+  'character-reference-quality': {
+    name: '人物参考编辑 · Qwen 2511 BF16',
+    limitations:
+      'BF16 主模型和完整 Qwen VL 编码器，40步、无加速 LoRA。需安装大模型；运行兼容性与人物一致性尚未实测。',
+    characterReferenceNodeId: '4',
+    graph: qwenQuality,
+  },
+  'character-reference-preview': {
+    name: '人物参考编辑 · Qwen 2511 INT8 预览',
+    limitations:
+      'INT8 主模型、FP8 编码器，40步、无加速 LoRA。仅为低内存预览候选配置；Intel XPU 兼容性及人物一致性尚未实测，不能作为最终质量结论。',
+    characterReferenceNodeId: '4',
+    graph: qwenPreview,
+  },
 } as const;
+
+export function bundledImageWorkflowManifest(
+  workflow: keyof typeof bundledImageWorkflows,
+  analyzed: WorkflowManifest,
+): WorkflowManifest {
+  const item = bundledImageWorkflows[workflow];
+  const manifest = {
+    ...analyzed,
+    knownLimitations: [...analyzed.knownLimitations, item.limitations],
+  };
+  if (!('characterReferenceNodeId' in item)) return manifest;
+  const slot = manifest.inputSlots.find(
+    (entry) =>
+      entry.nodeId === item.characterReferenceNodeId &&
+      entry.inputName === 'image' &&
+      entry.valueType === 'artifact',
+  );
+  if (slot === undefined)
+    throw new ProjectAgentToolError('VALIDATION_ERROR', '人物参考工作流缺少真实图片输入端口。');
+  return {
+    ...manifest,
+    inputSlots: manifest.inputSlots.map((entry) =>
+      entry === slot ? { ...entry, slotId: 'character_reference', required: true } : entry,
+    ),
+    capability: {
+      ...manifest.capability,
+      maximumReferenceCount: 1,
+      controlCapabilities: ['character_reference'],
+    },
+  };
+}
 export async function importBundledImageWorkflow(
   kernel: KernelClient,
   projectId: string,
@@ -100,10 +148,7 @@ export async function importBundledImageWorkflow(
     if (!analysis.ok) throw new ProjectAgentToolError(analysis.error.code, analysis.error.message);
     if (!analysis.result.suggestedManifest)
       throw new ProjectAgentToolError('VALIDATION_ERROR', '内置工作流无法识别。');
-    const manifest = {
-      ...analysis.result.suggestedManifest,
-      knownLimitations: [...analysis.result.suggestedManifest.knownLimitations, item.limitations],
-    };
+    const manifest = bundledImageWorkflowManifest(workflow, analysis.result.suggestedManifest);
     const candidate = executionImportWorkflowCandidateResponseSchema.parse(
       await kernel.request(
         createExecutionImportWorkflowCandidateRequest(randomUUID(), {

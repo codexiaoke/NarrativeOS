@@ -1,5 +1,7 @@
 # Z-Image Turbo INT8 参考图工作流
 
+新增：[Qwen Image Edit 2511 人物参考编辑安装包与接入说明](qwen-character-reference-README.md)。提供 BF16 和 INT8 预览两套原生工作流，参考图片进入 Qwen 图像条件；与下述 Z-Image 普通重绘区分。尚未安装或通过人物一致性实测。
+
 提示词库新增实测：[单幅关键帧 + 纪实／复古／黑白／动画的两轮结果](library-template-test-results.md)。
 已保存参考图重绘和文生图两个英文四风格工作流，共实际生成8张；黑白和动画风格在本次文生图测试中更明确。
 
