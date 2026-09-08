@@ -1,3 +1,5 @@
+import { InternalCreationTaskService } from './internal-creation-task';
+import { ProjectInternalWritingService } from './project-internal-writing-service';
 import { validateComfyUiWorkflow } from './workflow-validation';
 import { CharacterPromptPreparationService } from './character-prompt-preparation';
 import { executeStructuredTextTask } from './screenplay-review-runtime';
@@ -264,12 +266,50 @@ if (!hasSingleInstanceLock) {
           );
         },
       });
+      const internalCreation = new InternalCreationTaskService({
+        root: path.join(app.getPath('userData'), 'internal-creation-tasks'),
+        modelConfigurationKey: async (task) => {
+          const settings = await modelConfigurationProvider.get();
+          return JSON.stringify({
+            revision: settings.revision,
+            profile: settings.profiles.find((p) => p.id === task.selection.provider),
+          });
+        },
+        generate: async (request, task, configurationKey) => {
+          if (!dshRuntime) throw new Error('内部创作模型服务尚未就绪。');
+          const settings = await modelConfigurationProvider.get();
+          if (
+            JSON.stringify({
+              revision: settings.revision,
+              profile: settings.profiles.find((p) => p.id === task.selection.provider),
+            }) !== configurationKey
+          )
+            throw new Error('模型配置已变化，请重新准备创作任务。');
+          return executeStructuredTextTask(
+            dshRuntime,
+            {
+              ...settings,
+              selection: {
+                providerId: task.selection.provider,
+                modelId: task.selection.modelId,
+                reasoningEffort: task.selection.reasoningEffort,
+              },
+            },
+            { ...request, maxModelSteps: 2 },
+            task.signal,
+          );
+        },
+      });
       narrativeToolGateway = new NarrativeToolGateway(
         kernelRuntime.client,
         logger,
         modelConfigurationProvider,
         {
           mediaGenerationExecutor,
+          internalWriting: new ProjectInternalWritingService(
+            kernelRuntime.client,
+            internalCreation,
+          ),
           prepareCharacterPrompt: async (task) => {
             const settings = await modelConfigurationProvider.get();
             return characterPrompts.prepare({

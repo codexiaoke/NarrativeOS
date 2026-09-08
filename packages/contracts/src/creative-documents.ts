@@ -1,3 +1,4 @@
+import { creativeSourceVersionsSchema } from './creative-source-versions';
 import { projectCreativeBriefVersionSchema } from './project-creative-brief';
 import { z } from 'zod';
 import { characterRevisionIntentSchema } from './character-revision';
@@ -525,6 +526,7 @@ export const creativeDocumentWriteStoryRequestSchema = z
     operation: z.literal(CREATIVE_DOCUMENT_WRITE_STORY_OPERATION),
     payload: z
       .object({
+        expectedSourceVersions: creativeSourceVersionsSchema.optional(),
         ...storyWriteMetadataShape,
         content: storyDocumentWriteContentSchema,
         expectedCurrentVersionId: z.uuid().nullable(),
@@ -554,6 +556,7 @@ export const creativeDocumentWriteCharactersRequestSchema = z
     operation: z.literal(CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION),
     payload: z
       .object({
+        expectedSourceVersions: creativeSourceVersionsSchema.optional(),
         changeSummary: z.string().trim().min(1).max(1_000),
         content: mainAgentCharacterDesignContentSchema.optional(),
         changes: characterRevisionIntentSchema.optional(),
@@ -579,6 +582,7 @@ export const creativeDocumentWriteStorylineRequestSchema = z
     operation: z.literal(CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION),
     payload: z
       .object({
+        expectedSourceVersions: creativeSourceVersionsSchema.optional(),
         changeSummary: z.string().trim().min(1).max(1_000),
         content: mainAgentStorylineDesignContentSchema,
         episodeNumbers: z.array(z.number().int().min(1).max(1_000)).min(1).max(1_000),

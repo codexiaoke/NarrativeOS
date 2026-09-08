@@ -1,0 +1,270 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { z } from 'zod';
+import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
+import type { CharacterPromptModelRequest } from './character-prompt-preparation';
+import { ProjectAgentToolError } from './project-agent-query-service';
+
+export interface InternalCreationTask {
+  projectId: string;
+  parentTaskId: string;
+  selection: RuntimeModelSelection;
+  instruction: string;
+  regenerate?: boolean;
+  signal: AbortSignal;
+}
+
+export interface InternalCreationRecipe<T> {
+  kind: string;
+  scope: Record<string, unknown>;
+  context: unknown;
+  sourceKey: string;
+  readSourceKey(): Promise<string>;
+  schema: z.ZodType<T>;
+  systemPrompt: string;
+  validate?(output: T): void;
+  canReuse?(receipt: Record<string, unknown>): Promise<boolean>;
+  save(output: T, runId: string): Promise<Record<string, unknown>>;
+}
+
+const checkpointSchema = z.object({
+  runId: z.uuid(),
+  sourceKey: z.string(),
+  state: z.enum(['generating', 'failed', 'prepared', 'saving', 'saved']),
+  output: z.unknown().optional(),
+  afterSourceKey: z.string().optional(),
+  receipt: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const creationFingerprint = (value: unknown) =>
+  createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+/** Domain recipes own context and writes; this runner owns bounded creation and recovery. */
+export class InternalCreationTaskService {
+  private readonly active = new Set<string>();
+  constructor(
+    private readonly options: {
+      root: string;
+      modelConfigurationKey(task: InternalCreationTask): Promise<string>;
+      generate(
+        request: CharacterPromptModelRequest,
+        task: InternalCreationTask,
+        configurationKey: string,
+      ): Promise<unknown>;
+      timeoutMs?: number;
+    },
+  ) {}
+
+  async run<T>(
+    task: InternalCreationTask,
+    recipe: InternalCreationRecipe<T>,
+  ): Promise<Record<string, unknown>> {
+    task.signal.throwIfAborted();
+    if (this.active.has(task.projectId))
+      throw new ProjectAgentToolError('CONFLICT', '本项目已有内部创作任务正在执行，请等待完成。');
+    this.active.add(task.projectId);
+    try {
+      return await this.execute(task, recipe);
+    } finally {
+      this.active.delete(task.projectId);
+    }
+  }
+
+  private async execute<T>(task: InternalCreationTask, recipe: InternalCreationRecipe<T>) {
+    const configurationKey = await this.options.modelConfigurationKey(task);
+    const key = creationFingerprint({
+      policy: 1,
+      kind: recipe.kind,
+      scope: recipe.scope,
+      instruction: task.instruction,
+      selection: task.selection,
+      configurationKey,
+    });
+    const path = join(this.options.root, task.projectId, `${key}.json`);
+    const previous = await readCheckpoint(path);
+    task.signal.throwIfAborted();
+    if (previous?.state === 'saving')
+      throw new ProjectAgentToolError(
+        'SAVE_UNCONFIRMED',
+        '上次创作的保存结果尚未核对，已保留生成内容；请先核对正式版本，不要重复生成。',
+      );
+    if (previous?.state === 'generating')
+      throw new ProjectAgentToolError(
+        'GENERATION_UNCONFIRMED',
+        `上次内部创作 ${previous.runId} 在生成期间中断，执行结果尚未核对；不会自动再次调用模型。`,
+      );
+    if ((await recipe.readSourceKey()) !== recipe.sourceKey)
+      throw new ProjectAgentToolError('CONFLICT', '正式来源已变化，请重新准备上下文；未调用模型。');
+    if (
+      !task.regenerate &&
+      previous?.state === 'saved' &&
+      previous.afterSourceKey === recipe.sourceKey &&
+      previous.receipt &&
+      (await recipe.canReuse?.(previous.receipt))
+    )
+      return { ...previous.receipt, reused: true };
+
+    const resumable =
+      !task.regenerate && previous?.state === 'prepared' && previous.sourceKey === recipe.sourceKey;
+    const runId = resumable ? previous.runId : randomUUID();
+    const auditPath = join(this.options.root, task.projectId, `${runId}.json`);
+    const metadata = {
+      runId,
+      parentTaskId: task.parentTaskId,
+      kind: recipe.kind,
+      scope: recipe.scope,
+      sourceKey: recipe.sourceKey,
+      selection: task.selection,
+    };
+    const userPrompt = JSON.stringify({ instruction: task.instruction, context: recipe.context });
+    if (userPrompt.length > 120_000)
+      throw new ProjectAgentToolError(
+        'SCOPE_TOO_LARGE',
+        '本次创作资料超过单次预算，请按集、场或人物缩小范围；未截断正式资料，未调用模型。',
+      );
+    let output: T | undefined;
+    let saved: Record<string, unknown> | undefined;
+    let saving = false;
+    try {
+      await writeCheckpoint(auditPath, {
+        ...metadata,
+        state: 'generating',
+        inputCharacters: userPrompt.length,
+      });
+      if (resumable) output = recipe.schema.parse(previous.output);
+      else {
+        // Persist issuance before contacting the provider, including across process restarts.
+        await writeCheckpoint(path, { ...metadata, state: 'generating' });
+        const raw = await this.generate(
+          {
+            runId,
+            systemPrompt: recipe.systemPrompt,
+            userPrompt,
+            outputTool: {
+              name: 'submit_creation',
+              label: '提交创作结果',
+              description: '提交本次指定范围的完整创作结果，保留正式事实与用户约束。',
+              parameters: z.toJSONSchema(recipe.schema),
+            },
+          },
+          task,
+          configurationKey,
+        );
+        output = recipe.schema.parse(raw);
+      }
+      recipe.validate?.(output);
+      task.signal.throwIfAborted();
+      if ((await recipe.readSourceKey()) !== recipe.sourceKey)
+        throw new ProjectAgentToolError(
+          'CONFLICT',
+          '创作期间正式来源已变化，生成结果未覆盖新版本。',
+        );
+      await writeCheckpoint(path, { ...metadata, state: 'prepared', output });
+      task.signal.throwIfAborted();
+      await writeCheckpoint(path, { ...metadata, state: 'saving', output });
+      saving = true;
+      saved = await recipe.save(output, runId);
+      saving = false;
+      const receipt = {
+        ...saved,
+        runId,
+        reused: false,
+        ...(task.signal.aborted
+          ? { cancellationRequested: true, message: '取消请求到达时保存已经开始，正式内容已保存。' }
+          : {}),
+      };
+      await writeCheckpoint(auditPath, { ...metadata, state: 'saved', receipt });
+      const afterSourceKey = await recipe.readSourceKey();
+      await writeCheckpoint(path, { ...metadata, state: 'saved', output, receipt, afterSourceKey });
+      return receipt;
+    } catch (error) {
+      if (saved)
+        return {
+          ...saved,
+          runId,
+          reused: false,
+          recoveryWarning: '正式内容已保存，任务回执未完整记录，请以正式版本为准。',
+        };
+      // A typed domain rejection is definite; transport/schema failures may have committed.
+      if (saving && error instanceof ProjectAgentToolError && error.code !== 'SAVE_UNCONFIRMED') {
+        await writeCheckpoint(path, { ...metadata, state: 'prepared', output });
+        saving = false;
+      }
+      if (!saving && (await readCheckpoint(path))?.state === 'generating')
+        await writeCheckpoint(path, { ...metadata, state: 'failed' });
+      // Keep the prepared output. Unknown writes must be reconciled, never blindly regenerated.
+      await writeCheckpoint(auditPath, {
+        ...metadata,
+        state: saving ? 'save_unconfirmed' : task.signal.aborted ? 'cancelled' : 'failed',
+        error:
+          error instanceof z.ZodError
+            ? error.issues.slice(0, 8).map((i) => ({ path: i.path, message: i.message }))
+            : error instanceof Error
+              ? error.message
+              : String(error),
+      }).catch(() => undefined);
+      if (saving)
+        throw new ProjectAgentToolError(
+          'SAVE_UNCONFIRMED',
+          '创作结果已保留，但正式保存尚未确认；请核对版本，不要自动重新生成。',
+        );
+      throw error;
+    }
+  }
+
+  private async generate(
+    request: CharacterPromptModelRequest,
+    task: InternalCreationTask,
+    key: string,
+  ) {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([task.signal, controller.signal]);
+    const timer = setTimeout(
+      () => controller.abort(new ProjectAgentToolError('TIMEOUT', '内部创作超时，未保存。')),
+      this.options.timeoutMs ?? 180_000,
+    );
+    timer.unref();
+    let abort: (() => void) | undefined;
+    try {
+      signal.throwIfAborted();
+      return await new Promise<unknown>((resolve, reject) => {
+        abort = () => reject(signal.reason);
+        signal.addEventListener('abort', abort, { once: true });
+        Promise.resolve()
+          .then(() => {
+            signal.throwIfAborted();
+            return this.options.generate(request, { ...task, signal }, key);
+          })
+          .then(resolve, reject);
+      });
+    } finally {
+      clearTimeout(timer);
+      if (abort) signal.removeEventListener('abort', abort);
+    }
+  }
+}
+
+async function readCheckpoint(path: string) {
+  try {
+    return checkpointSchema.parse(JSON.parse(await readFile(path, 'utf8')));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    // An unreadable checkpoint may represent an already-issued save. Fail closed.
+    throw new ProjectAgentToolError(
+      'CHECKPOINT_UNAVAILABLE',
+      '内部任务记录无法校验，请先恢复记录；不会自动再次调用模型。',
+    );
+  }
+}
+
+async function writeCheckpoint(path: string, value: unknown) {
+  await mkdir(dirname(path), { recursive: true });
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, JSON.stringify(value), { mode: 0o600 });
+    await rename(temporary, path);
+  } finally {
+    await rm(temporary, { force: true }).catch(() => undefined);
+  }
+}

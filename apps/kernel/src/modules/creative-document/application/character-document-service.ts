@@ -108,6 +108,7 @@ export class CharacterDocumentService {
     } as const;
     const common = {
       authorType: 'agent' as const,
+      requireCurrentDependencies: true,
       changeSet:
         input.changes === undefined ? { kind: 'replace' } : { kind: 'patch', ...input.changes },
       changeSummary: input.changeSummary,
@@ -121,6 +122,7 @@ export class CharacterDocumentService {
     return [
       {
         ...common,
+        expectedSourceVersions: input.expectedSourceVersions,
         content: characterDocumentContentSchema.parse({
           characters: content.characters,
           summary: content.summary,

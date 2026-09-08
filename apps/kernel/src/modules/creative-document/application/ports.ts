@@ -1,3 +1,4 @@
+import type { CreativeSourceVersions } from '@narrativeos/contracts';
 import type {
   CreativeDocument,
   CreativeDocumentAuthorType,
@@ -41,6 +42,7 @@ export interface CommitCreativeDocumentRecordInput {
   readonly requestedDocumentId: string | null;
   readonly skillName: string | null;
   readonly skillVersion: string | null;
+  readonly expectedSourceVersions?: CreativeSourceVersions | undefined;
   readonly requireCurrentDependencies?: boolean;
   readonly skipIfUnchanged?: boolean;
   readonly versionId: string;

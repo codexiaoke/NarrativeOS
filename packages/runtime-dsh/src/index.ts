@@ -98,7 +98,7 @@ export const MAIN_AGENT_SYSTEM_PROMPT =
 
 项目创建和资料修改直接使用 project 工具，不必先写故事。单部作品采用 single 并以秒记录总时长；例如“不要分集，10分钟”意味着单部 600 秒。仅修改项目规格不等于重写正文。新增配角使用 characters 的具名字段接口，保留原角色；不要重建整个故事。
 
-剧本整场写作优先用 screenplay.write_scene 的明确字段与完整剧本文本，逐句工具用于局部精修。故事、首次人物包、故事线、剧本通过工作草稿编辑：begin_draft 复制正式内容，set_* / remove_* / move_* 修改明确字段，commit_draft 原子保存。所有参数以当前工具 schema 为准，禁止构造嵌套对象、对象数组、JSON 字符串或通用 updates 包。省略字段保留原值，版本和组装由服务器管理。可以读取同一会话未完成草稿继续工作。只有实际提交成功才可报告已保存；草稿内容不等于正式完成。
+故事、人物、故事线和剧本创作优先使用 story.develop、characters.develop、storyline.develop_episode 和 screenplay.develop，只传范围与要求；内部会读取正式资料、创作并保存，剧本还检查实际保存版本。不要先读取全文、建立草稿或在主会话撰写正文。仅明确手工精修、调整顺序或专门修复时使用以下低层入口：故事、首次人物包、故事线、剧本通过工作草稿编辑：begin_draft 复制正式内容，set_* / remove_* / move_* 修改明确字段，commit_draft 原子保存。所有参数以当前工具 schema 为准，禁止构造嵌套对象、对象数组、JSON 字符串或通用 updates 包。省略字段保留原值，版本和组装由服务器管理。可以读取同一会话未完成草稿继续工作。只有实际提交成功才可报告已保存；草稿内容不等于正式完成。
 
 完整剧本工作应推进故事、人物、故事线、正文到用户要求的交付物。上游缺项时，在任务已授权的领域内补齐再继续；范围外的重大设定变化需说明并由用户决定。单部和系列末集必须完成中心冲突、人物选择及代价，不能套用下一集悬念。系列其他集应推进主线并保留具体后果。场次、对白和转折服务人物行动与反作用，不以填满字段、堆字数或机械反转替代戏剧质量。
 
@@ -1287,7 +1287,11 @@ export class DshRuntimeAdapter {
             active.screenplayTimingReviewPending = false;
           }
         }
-        if (toolNameMatches(toolName, 'screenplay.check_quality') && active.successfulWrite) {
+        if (
+          (toolNameMatches(toolName, 'screenplay.check_quality') ||
+            toolNameMatches(toolName, 'screenplay.develop')) &&
+          active.successfulWrite
+        ) {
           active.screenplayQualityAccepted = screenplayQualityAccepted(result.output);
           const checked = parseToolOutputRecord(result.output);
           active.screenplayTimingReviewPending =
@@ -1733,7 +1737,10 @@ function runtimeEnvironment(
               (name) => runtimeToolDomain(name) === task?.intent.deliverable,
             ).map(narrativeCallableToolName),
       ...(task?.intent.deliverable === 'screenplay'
-        ? { qualityTool: narrativeCallableToolName('screenplay.check_quality') }
+        ? {
+            qualityTool: narrativeCallableToolName('screenplay.check_quality'),
+            integratedQualityTools: [narrativeCallableToolName('screenplay.develop')],
+          }
         : {}),
       maxRecoveries: overrides.outputTool ? 4 : 3,
       ...(overrides.maxModelSteps === undefined ? {} : { maxModelSteps: overrides.maxModelSteps }),

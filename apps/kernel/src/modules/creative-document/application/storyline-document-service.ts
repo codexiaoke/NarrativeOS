@@ -112,9 +112,11 @@ export class StorylineDocumentService {
         targetVersionId: relationships.current.versionId,
       },
     ] as const;
-    return episodeNumbers.map((episodeNumber) => {
+    return episodeNumbers.map((episodeNumber, index) => {
       return {
         authorType: 'agent' as const,
+        requireCurrentDependencies: true,
+        ...(index === 0 ? { expectedSourceVersions: input.expectedSourceVersions } : {}),
         changeSet: {
           affectedEpisodeNumbers,
           episodeNumber,

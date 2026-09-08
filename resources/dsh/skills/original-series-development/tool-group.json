@@ -2,6 +2,8 @@
   "name": "original-series-development",
   "version": 2,
   "tools": [
+    "story.develop",
+    "characters.develop",
     "series.read_context",
     "story.begin_draft",
     "story.read_draft",

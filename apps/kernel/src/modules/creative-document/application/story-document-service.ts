@@ -86,6 +86,7 @@ export class StoryDocumentService {
     return this.documents.commit({
       authorType: 'agent',
       changeSet: { kind: 'replace' },
+      expectedSourceVersions: input.expectedSourceVersions,
       changeSummary: input.changeSummary,
       content,
       documentKey: 'main',

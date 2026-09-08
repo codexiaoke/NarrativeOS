@@ -138,3 +138,24 @@ test('a plain in-range or legacy acceptance cannot satisfy the screenplay gate',
   });
   expect(tracker.reminder()).toBeDefined();
 });
+
+test('accepts quality evidence from an integrated screenplay creation tool without another check call', () => {
+  const tracker = createCompletionTracker({
+    completionTools: ['screenplay.develop'],
+    qualityTool: 'screenplay.check_quality',
+    integratedQualityTools: ['screenplay.develop'],
+    objective: '写剧本',
+    maxRecoveries: 3,
+  });
+  tracker.observe('screenplay.develop', {
+    isError: false,
+    value: {
+      structuredContent: {
+        episodeAccepted: true,
+        acceptanceScope: 'literary_draft',
+        editorial: { durationSupport: 'supported' },
+      },
+    },
+  });
+  expect(tracker.reminder()).toBeUndefined();
+});

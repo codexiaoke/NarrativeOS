@@ -2,6 +2,7 @@
   "name": "screenplay-writing",
   "version": 2,
   "tools": [
+    "screenplay.develop",
     "screenplay.get_context",
     "screenplay.begin_draft",
     "screenplay.read_draft",

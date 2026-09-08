@@ -1,3 +1,4 @@
+import type { CreativeSourceVersions } from '@narrativeos/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
@@ -176,12 +177,19 @@ export class ProjectMainAgentScreenplayToolService {
   public async saveEpisode(
     input: z.infer<typeof screenplaySaveEpisodeArgumentsSchema>,
     expectedCurrentVersionId: string | null,
+    expectedSourceVersions?: CreativeSourceVersions,
   ) {
     const content = mainAgentScreenplayEpisodeDraftSchema.parse({
       episodeNumber: input.episodeNumber,
       scenes: input.scenes,
     });
-    return this.#commit(content, input.changeKey, input.instruction, expectedCurrentVersionId);
+    return this.#commit(
+      content,
+      input.changeKey,
+      input.instruction,
+      expectedCurrentVersionId,
+      expectedSourceVersions,
+    );
   }
 
   public async reviseEpisode(
@@ -203,6 +211,7 @@ export class ProjectMainAgentScreenplayToolService {
     changeKey: string,
     instruction: string,
     expectedCurrentVersionId: string | null,
+    expectedSourceVersions?: CreativeSourceVersions,
   ) {
     const projectId = this.#requireProject();
     const response = narrativeCommitMainAgentScreenplayEpisodeResponseSchema.parse(
@@ -210,6 +219,7 @@ export class ProjectMainAgentScreenplayToolService {
         createNarrativeCommitMainAgentScreenplayEpisodeRequest(randomUUID(), {
           content,
           expectedCurrentVersionId,
+          expectedSourceVersions,
           idempotencyKey: screenplayCommitIdempotencyKey(
             projectId,
             content.episodeNumber,

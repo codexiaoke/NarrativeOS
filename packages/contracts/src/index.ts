@@ -254,3 +254,8 @@ export * from './character-image-targets';
 export * from './character-reference-input';
 
 export * from './director-workbench';
+
+export {
+  creativeSourceVersionsSchema,
+  type CreativeSourceVersions,
+} from './creative-source-versions';

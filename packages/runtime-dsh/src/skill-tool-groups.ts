@@ -48,6 +48,7 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
     'character_visual.prepare_prompt',
   ],
   'character-refinement': [
+    'characters.develop',
     'series.read_context',
     'characters.add_character',
     'characters.update_character',
@@ -61,7 +62,11 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
     'continuity.check',
   ],
   'continuity-audit': ['series.read_context', 'continuity.check'],
-  'episode-storyline': ['storyline.get_context', ...NARRATIVE_DRAFT_TOOL_GROUPS.storyline],
+  'episode-storyline': [
+    'storyline.develop_episode',
+    'storyline.get_context',
+    ...NARRATIVE_DRAFT_TOOL_GROUPS.storyline,
+  ],
   'media-generation': [
     'director.get_workspace',
     'director.save_video_prompt',
@@ -88,6 +93,8 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
     'media_generation.adopt_candidate',
   ],
   'original-series-development': [
+    'story.develop',
+    'characters.develop',
     'series.read_context',
     ...NARRATIVE_DRAFT_TOOL_GROUPS.story,
     'world.save',
@@ -95,6 +102,7 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
     'continuity.check',
   ],
   'screenplay-writing': [
+    'screenplay.develop',
     'screenplay.get_context',
     ...NARRATIVE_DRAFT_TOOL_GROUPS.screenplay,
     'screenplay.check_quality',
@@ -131,6 +139,10 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
 export const NARRATIVE_WRITE_TOOL_NAMES = [
+  'story.develop',
+  'characters.develop',
+  'storyline.develop_episode',
+  'screenplay.develop',
   'director.save_video_prompt',
   'director.confirm_shot',
   'director.generate_video',

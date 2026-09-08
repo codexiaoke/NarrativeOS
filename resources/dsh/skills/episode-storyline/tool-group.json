@@ -2,6 +2,7 @@
   "name": "episode-storyline",
   "version": 2,
   "tools": [
+    "storyline.develop_episode",
     "storyline.get_context",
     "storyline.begin_draft",
     "storyline.read_draft",

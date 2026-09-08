@@ -319,6 +319,21 @@ class SqliteCreativeDocumentRepository implements CreativeDocumentRepository {
       throw new CreativeDocumentError('CONFLICT', 'Creative document ID does not match its key.');
     }
 
+    if (input.expectedSourceVersions) {
+      const head = this.database.prepare(
+        'SELECT current_version_id AS versionId FROM creative_documents WHERE project_id = ? AND document_id = ?',
+      );
+      for (const expected of input.expectedSourceVersions) {
+        const actual = head.get(input.projectId, expected.documentId) as
+          { versionId: string } | undefined;
+        if (actual?.versionId !== expected.versionId)
+          throw new CreativeDocumentError(
+            'CONFLICT',
+            '生成使用的正式来源已变化，未保存旧结果；请重新准备上下文。',
+          );
+      }
+    }
+
     this.validateDependencies(input.dependencies);
     if (input.requireCurrentDependencies) {
       const head = this.database.prepare(

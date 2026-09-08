@@ -56,7 +56,10 @@ export function createCompletionTracker(config) {
           timingReviewPending = false;
         }
       }
-      if (toolName === config.qualityTool && !result.isError) {
+      if (
+        (toolName === config.qualityTool || config.integratedQualityTools?.includes(toolName)) &&
+        !result.isError
+      ) {
         const value = result.value?.structuredContent;
         checked =
           saved &&

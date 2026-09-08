@@ -1,3 +1,12 @@
+import {
+  type ProjectInternalWritingService,
+  developStorySchema,
+  developCharactersSchema,
+  developEpisodeSchema,
+  developScreenplaySchema,
+  writingSourceFingerprint,
+} from './project-internal-writing-service';
+import type { InternalCreationTask } from './internal-creation-task';
 import { registerDirectorWorkbenchTools } from './director-workbench-tools';
 import {
   prepareCharacterPromptSchema,
@@ -253,6 +262,8 @@ interface ProjectCapability {
   readonly inFlight: Set<Promise<unknown>>;
   task: RuntimeTaskRecord | undefined;
   readonly loadedToolDomains: Set<RuntimeTaskDomain>;
+  readonly detailedToolDomains: Set<RuntimeTaskDomain>;
+  readonly creationToolsEnabled: boolean;
   readonly drafts: DocumentDraftStore;
   readonly draftSessionId: string;
   activeSkill: NarrativeSkillName | null | undefined;
@@ -351,6 +362,7 @@ export interface ProjectModelConfigurationProvider {
 }
 
 export interface NarrativeToolGatewayDependencies {
+  readonly internalWriting?: ProjectInternalWritingService;
   readonly prepareCharacterPrompt?: (
     task: Omit<CharacterPromptTask, 'modelConfigurationKey'>,
   ) => Promise<Record<string, unknown>>;
@@ -372,6 +384,7 @@ export interface NarrativeToolGatewayDependencies {
  * creation; model arguments cannot choose a project ID.
  */
 export class NarrativeToolGateway implements ProjectToolBindingProvider {
+  readonly #internalWriting: ProjectInternalWritingService | undefined;
   readonly #prepareCharacterPrompt: NarrativeToolGatewayDependencies['prepareCharacterPrompt'];
   readonly #validateWorkflow: ComfyUiWorkflowValidator | undefined;
   readonly #reviewScreenplay: NarrativeToolGatewayDependencies['reviewScreenplay'];
@@ -391,6 +404,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     modelConfigurationProvider?: ProjectModelConfigurationProvider,
     dependencies: NarrativeToolGatewayDependencies = {},
   ) {
+    this.#internalWriting = dependencies.internalWriting;
     this.#validateWorkflow = dependencies.validateWorkflow;
     this.#prepareCharacterPrompt = dependencies.prepareCharacterPrompt;
     this.#kernel = kernel;
@@ -459,6 +473,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       inFlight: new Set(),
       task: undefined,
       loadedToolDomains: new Set(),
+      detailedToolDomains: new Set(),
+      creationToolsEnabled: this.#internalWriting !== undefined,
       drafts,
       draftSessionId,
       activeSkill: undefined,
@@ -502,6 +518,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           throw new Error('Task scope does not belong to this project session.');
         capability.task = validated;
         capability.loadedToolDomains.clear();
+        capability.detailedToolDomains.clear();
         if (validated.intent.deliverable !== 'answer')
           capability.loadedToolDomains.add(validated.intent.deliverable);
         capability.allowWrites = validated.intent.mode !== 'answer';
@@ -513,6 +530,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       beginTurn: (access) => {
         capability.task = undefined;
         capability.loadedToolDomains.clear();
+        capability.detailedToolDomains.clear();
         capability.activeSkill = null;
         capability.allowWrites = access?.allowWrites ?? true;
         capability.allowProjectCreation = access?.allowProjectCreation ?? false;
@@ -734,6 +752,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             '按需加载完成当前委托所需领域的真实 MCP 工具定义。当前交付领域已加载；需要补齐上游故事、人物或故事线时，先传 domains 加载对应能力，再从返回且已进入调用列表的准确工具选择。只改变工具可见性，不修改作品、不扩大用户授权，已加载工具保持可用。',
           inputSchema: z
             .object({
+              detail: z
+                .boolean()
+                .default(false)
+                .describe(
+                  '只有精确字段编辑、删除、重排或特殊修复才设 true，展开该领域的低层工具；常规创作使用业务入口。',
+                ),
               domains: z
                 .array(runtimeTaskDomainSchema)
                 .min(1)
@@ -742,10 +766,13 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             .strict(),
           annotations: { readOnlyHint: true },
         },
-        async ({ domains }) =>
+        async ({ domains, detail }) =>
           runTool(async () => {
             assertCapabilityActive(capability);
-            for (const domain of domains) capability.loadedToolDomains.add(domain);
+            for (const domain of domains) {
+              capability.loadedToolDomains.add(domain);
+              if (detail) capability.detailedToolDomains.add(domain);
+            }
             for (const refresh of capability.toolScopeRefreshers) refresh();
             return {
               loadedDomains: [...capability.loadedToolDomains],
@@ -833,13 +860,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             available: false,
             activeSkill: capability.activeSkill ?? null,
             message: deferred
-              ? '该领域尚未加载。先调用 tool.load 加载对应领域，再从模型调用列表使用完整定义。'
+              ? '该工具尚未展开。常规创作使用业务入口；精确编辑需要 tool.load 加载领域并设 detail=true，再从调用列表使用完整定义。'
               : '该工具不在当前任务目录中。请使用准确目录，不沿用旧名、猜测别名或扩大当前任务。',
             ...(capability.task
               ? {
                   loadCallableName: narrativeCallableToolName('tool.load'),
                   loadableWriteDomains: capability.task.intent.writeDomains,
-                  ...(deferred ? { loadDomain: runtimeToolDomain(deferred[0]) } : {}),
+                  ...(deferred
+                    ? { loadDomain: runtimeToolDomain(deferred[0]), loadDetail: true }
+                    : {}),
                 }
               : { activationCallableName: narrativeCallableToolName('skill.activate') }),
             callableTools: [...registeredTools]
@@ -1740,6 +1769,160 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           };
         }),
     );
+    const checkScreenplayQuality = async () => {
+      // SDK extra.signal also aborts on transport close. Only an explicit
+      // cancellation or stopping the user task should cancel shared work.
+      const signal = AbortSignal.any([capability.abort.signal, requestSignal]);
+      signal.throwIfAborted();
+      const episodeNumber = capability.screenplayContext?.episodeNumber;
+      if (episodeNumber === undefined) {
+        throw new ProjectAgentToolError(
+          'SCREENPLAY_CONTEXT_REQUIRED',
+          '请先读取本集上下文并保存正式剧本，再执行质量检查。',
+        );
+      }
+      const context = await creativeDocuments.readSeriesContext();
+      const allEvents = context.storylines
+        .flatMap((document) => document.current.content.events)
+        .toSorted(
+          (left, right) =>
+            left.episodeNumber - right.episodeNumber ||
+            left.sequenceInEpisode - right.sequenceInEpisode,
+        );
+      const episodeWorldOrdinal = Math.max(
+        0,
+        allEvents.filter((event) => event.episodeNumber <= episodeNumber).length - 1,
+      );
+      const knowledge = await storyKnowledge.getSnapshot({
+        worldOrdinal: episodeWorldOrdinal,
+      });
+      const current = context.screenplays.find(
+        (document) => document.current.content.episodeNumber === episodeNumber,
+      );
+      if (current === undefined) {
+        throw new ProjectAgentToolError(
+          'SCREENPLAY_EPISODE_REQUIRED',
+          `第 ${String(episodeNumber)} 集还没有正式剧本，无法检查。`,
+        );
+      }
+      const editable = createEditableCreativeScreenplayEpisode(current);
+      capability.screenplayContext = {
+        editableContent: editable.editableContent,
+        episodeNumber,
+        expectedCurrentVersionId: editable.versionId ?? null,
+        revisionTargets: editable.revisionTargets,
+      };
+      const episodeFindings = context.screenplayQuality.findings.filter(
+        (finding) => finding.episodeNumber === episodeNumber,
+      );
+      const episodeReport = context.screenplayQuality.episodeReports.find(
+        (report) => report.episodeNumber === episodeNumber,
+      );
+      const sourceReviewRequired = episodeFindings.some((finding) =>
+        ['SCREENPLAY_DEPENDENCY_STALE', 'SCREENPLAY_UPSTREAM_DEPENDENCY_STALE'].includes(
+          finding.code,
+        ),
+      );
+      const repairRequired =
+        episodeFindings.some((finding) => finding.severity !== 'P2') ||
+        episodeReport?.status !== 'ready';
+      let editorial: ScreenplayEditorialReview | undefined;
+      if (!repairRequired && this.#reviewScreenplay) {
+        // Review the actual saved version in a fresh model context. Re-reading
+        // the same version reuses its review; every edit requires a new one.
+        const reviewKey = JSON.stringify([
+          context.project,
+          current.current.versionId,
+          context.story?.current.versionId,
+          context.characters?.current.versionId,
+          context.characterRelationships?.current.versionId,
+          context.storylines.map((document) => document.current.versionId),
+          capability.modelSelection,
+          capability.task?.userMessage,
+        ]);
+        editorial = capability.editorialReviews.get(reviewKey);
+        if (!editorial) {
+          let pending = capability.pendingEditorialReviews.get(reviewKey);
+          if (!pending) {
+            pending = this.#reviewScreenplay({
+              context,
+              request: capability.task?.userMessage ?? '审读当前正式剧本，保持上游设定与作品形态。',
+              episodeNumber,
+              selection: capability.modelSelection,
+              signal,
+            })
+              .then((review) => {
+                signal.throwIfAborted();
+                capability.editorialReviews.set(reviewKey, review);
+                return review;
+              })
+              .finally(() => {
+                capability.pendingEditorialReviews.delete(reviewKey);
+              });
+            capability.pendingEditorialReviews.set(reviewKey, pending);
+          }
+          editorial = await pending;
+        }
+      }
+      signal.throwIfAborted();
+      capability.screenplayQualityCheckRequired = false;
+      const editorialScores = editorial
+        ? [
+            editorial.dramaticDrive,
+            editorial.characterVoice,
+            editorial.causality,
+            editorial.endingPayoff,
+            editorial.pacing,
+            editorial.specificity,
+          ]
+        : [];
+      const timingReviewPending =
+        !repairRequired &&
+        editorial?.durationSupport === 'uncertain' &&
+        editorial.criticalProblems.length === 0 &&
+        editorial.canonConflicts.length === 0 &&
+        editorialScores.every((score) => score >= 3) &&
+        editorialScores.reduce((sum, score) => sum + score, 0) >= 24;
+      return {
+        ...(editorial ? { editorial } : {}),
+        episodeNumber,
+        episodeAccepted:
+          !repairRequired &&
+          editorial?.accepted === true &&
+          editorial.durationSupport === 'supported',
+        acceptanceScope: 'literary_draft',
+        performedDurationVerified: false,
+        timingReviewPending,
+        repairRequired: repairRequired || (editorial?.accepted === false && !timingReviewPending),
+        structuralAccepted: !repairRequired,
+        sourceReviewRequired,
+        episodeReport,
+        episodeFindings,
+        currentEpisode: summarizeEditableScreenplayEpisode(editable),
+        repairTargets: summarizeEditableScreenplayEpisode(editable).scenes,
+        nextRequiredAction: sourceReviewRequired
+          ? '先核对来源链：按故事→人物及关系→故事线→剧本修复已报告的过期环节。正文一致时保留草稿全文并保存有依据的来源复核版本，不要为清除来源问题重写正文；之后重新检查。实际内容矛盾仍须在授权范围内修正。'
+          : repairRequired || editorial?.accepted === false
+            ? timingReviewPending
+              ? '已保存初稿，但目标时长的内容依据尚不确定。明确报告需试读或分镜计时；不要为得到通过反复重跑审读、添加停顿或声明秒数。'
+              : '根据问题证据合并返修实际正文；begin_draft 复制当前正式版本并返回准确原文，read_draft 可读取草稿全文。不要为了时长标签反复扩写。'
+            : editorial?.accepted === true && editorial.durationSupport === 'supported'
+              ? '交付已保存的文学初稿，说明内容容量经过审读，但实际全片时长尚未通过试读或分镜计时验证，不承诺精确成片秒数。'
+              : '已保存初稿，但缺少独立的剧情容量审读，不能宣布质量或目标时长达标。准确说明尚待审读，不反复保存相同内容。',
+        globalFindings: context.screenplayQuality.findings.filter(
+          (finding) => finding.episodeNumber === null,
+        ),
+        canon: compactStoryKnowledgeForScreenplay(knowledge.snapshot),
+        coverage: context.screenplayQuality.coverage,
+        status: context.screenplayQuality.status,
+        // Ledger evidence repeats entire scenes for each state change.
+        // Keep the transitions; exact repair evidence is already in findings
+        // and the full saved text is available from the resumable draft.
+        ledgers: context.screenplayQuality.ledgers
+          .filter((ledger) => ledger.episodeNumber === episodeNumber)
+          .map(({ sceneKey, kind, before, after }) => ({ sceneKey, kind, before, after })),
+      };
+    };
     server.registerTool(
       'screenplay.check_quality',
       {
@@ -1747,162 +1930,85 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           '审查刚刚保存的正式剧本版本，而不是保存前草稿。返回当前集的对白粗估范围、未计时部分、剧情容量审读、问题证据和 repairTargets 场景索引。需要返修时 begin_draft 会复制这份正式正文并返回准确原文；read_draft 可按需读取全文，质检不重复回传整篇剧本。当前集 P0/P1 必须修复并重检；P2 线索交由独立审稿核实，确认实质问题才返修。episodeReport.status=ready 只代表结构检查通过，仍需独立审稿接受。全剧未写完是全局覆盖问题，不阻止单集验收。只有 episodeAccepted=true 才能报告文学初稿通过，不能据此宣称全片分钟数已验证。timingReviewPending=true 时交付已有稿并说明待试读或分镜计时，不反复扩写或重跑审读。',
         inputSchema: {},
       },
-      async () =>
+      async () => runTool(checkScreenplayQuality),
+    );
+    const creationTask = (input: {
+      instruction: string;
+      regenerate: boolean;
+    }): InternalCreationTask => {
+      if (!this.#internalWriting || !capability.task || !capability.projectId)
+        throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '内部创作服务尚未就绪。');
+      return {
+        projectId: capability.projectId,
+        parentTaskId: capability.task.runId,
+        selection: capability.modelSelection,
+        instruction: input.instruction,
+        regenerate: input.regenerate,
+        signal: AbortSignal.any([capability.abort.signal, requestSignal]),
+      };
+    };
+    server.registerTool(
+      'story.develop',
+      {
+        description:
+          '按用户要求创建或优化正式故事。只传要求；指定 episodeNumber 时只改该集大纲，保留其他集与全局设定。内部读取正式资料、受控创作、校验和保存，无需先读全文或逐字段建草稿。',
+        inputSchema: developStorySchema,
+      },
+      (input) => runTool(async () => this.#internalWriting!.story(creationTask(input), input)),
+    );
+    server.registerTool(
+      'characters.develop',
+      {
+        description:
+          '内部读取正式故事，为人物与关系建立或优化完整设计。只传要求；指定 character 名称时只改该人物档案，关系及其他人物保留。首次整套设计不填 character。无需先读人物包或逐字段写入，不生成图片。',
+        inputSchema: developCharactersSchema,
+      },
+      (input) => runTool(async () => this.#internalWriting!.characters(creationTask(input), input)),
+    );
+    server.registerTool(
+      'storyline.develop_episode',
+      {
+        description:
+          '为指定集创建或优化正式故事线。内部一次读取本集故事、人物关系、前集衔接和当前事件，编写状态与知情变化并校验保存。只传集号与要求，不必逐条填写事件。',
+        inputSchema: developEpisodeSchema,
+      },
+      (input) => runTool(async () => this.#internalWriting!.storyline(creationTask(input), input)),
+    );
+    server.registerTool(
+      'screenplay.develop',
+      {
+        description:
+          '按集创作剧本或优化已有剧本；指定 sceneNumber 时仅改已有这一场。内部取齐正式故事、人物知情范围、故事线、原文和前后场衔接，创作、保存并检查正式版本。只传集号、可选场次、要求，无需 get_context、建草稿或手写正文。首次按集生成；不生成图片视频。',
+        inputSchema: developScreenplaySchema,
+      },
+      (input) =>
         runTool(async () => {
-          // SDK extra.signal also aborts on transport close. Only an explicit
-          // cancellation or stopping the user task should cancel shared work.
-          const signal = AbortSignal.any([capability.abort.signal, requestSignal]);
-          signal.throwIfAborted();
-          const episodeNumber = capability.screenplayContext?.episodeNumber;
-          if (episodeNumber === undefined) {
-            throw new ProjectAgentToolError(
-              'SCREENPLAY_CONTEXT_REQUIRED',
-              '请先读取本集上下文并保存正式剧本，再执行质量检查。',
-            );
+          const task = creationTask(input);
+          assertScreenplaySaveAvailable(capability.screenplayQualityCheckRequired);
+          const writingContext = await loadScreenplayContext(
+            capability,
+            creativeDocuments,
+            storyKnowledge,
+            input.episodeNumber,
+          );
+          const saved = await this.#internalWriting!.screenplay(task, input, writingContext);
+          capability.screenplayQualityCheckRequired = saved.changed !== false;
+          try {
+            await refreshScreenplayCapability(capability, creativeDocuments, input.episodeNumber);
+            const quality = await checkScreenplayQuality();
+            return { ...saved, ...compactInternalScreenplayQuality(quality) };
+          } catch (error) {
+            capability.screenplayQualityCheckRequired = true;
+            return {
+              ...saved,
+              qualityPending: true,
+              episodeAccepted: false,
+              recoveryWarning:
+                '剧本已保存，后续审读尚未完成；请继续检查正式版本，不要再次生成已保存内容。',
+              qualityError: error instanceof Error ? error.message.slice(0, 500) : '审读失败',
+              nextRequiredAction: 'screenplay.check_quality',
+            };
           }
-          const context = await creativeDocuments.readSeriesContext();
-          const allEvents = context.storylines
-            .flatMap((document) => document.current.content.events)
-            .toSorted(
-              (left, right) =>
-                left.episodeNumber - right.episodeNumber ||
-                left.sequenceInEpisode - right.sequenceInEpisode,
-            );
-          const episodeWorldOrdinal = Math.max(
-            0,
-            allEvents.filter((event) => event.episodeNumber <= episodeNumber).length - 1,
-          );
-          const knowledge = await storyKnowledge.getSnapshot({
-            worldOrdinal: episodeWorldOrdinal,
-          });
-          const current = context.screenplays.find(
-            (document) => document.current.content.episodeNumber === episodeNumber,
-          );
-          if (current === undefined) {
-            throw new ProjectAgentToolError(
-              'SCREENPLAY_EPISODE_REQUIRED',
-              `第 ${String(episodeNumber)} 集还没有正式剧本，无法检查。`,
-            );
-          }
-          const editable = createEditableCreativeScreenplayEpisode(current);
-          capability.screenplayContext = {
-            editableContent: editable.editableContent,
-            episodeNumber,
-            expectedCurrentVersionId: editable.versionId ?? null,
-            revisionTargets: editable.revisionTargets,
-          };
-          const episodeFindings = context.screenplayQuality.findings.filter(
-            (finding) => finding.episodeNumber === episodeNumber,
-          );
-          const episodeReport = context.screenplayQuality.episodeReports.find(
-            (report) => report.episodeNumber === episodeNumber,
-          );
-          const sourceReviewRequired = episodeFindings.some((finding) =>
-            ['SCREENPLAY_DEPENDENCY_STALE', 'SCREENPLAY_UPSTREAM_DEPENDENCY_STALE'].includes(
-              finding.code,
-            ),
-          );
-          const repairRequired =
-            episodeFindings.some((finding) => finding.severity !== 'P2') ||
-            episodeReport?.status !== 'ready';
-          let editorial: ScreenplayEditorialReview | undefined;
-          if (!repairRequired && this.#reviewScreenplay) {
-            // Review the actual saved version in a fresh model context. Re-reading
-            // the same version reuses its review; every edit requires a new one.
-            const reviewKey = JSON.stringify([
-              context.project,
-              current.current.versionId,
-              context.story?.current.versionId,
-              context.characters?.current.versionId,
-              context.characterRelationships?.current.versionId,
-              context.storylines.map((document) => document.current.versionId),
-              capability.modelSelection,
-              capability.task?.userMessage,
-            ]);
-            editorial = capability.editorialReviews.get(reviewKey);
-            if (!editorial) {
-              let pending = capability.pendingEditorialReviews.get(reviewKey);
-              if (!pending) {
-                pending = this.#reviewScreenplay({
-                  context,
-                  request:
-                    capability.task?.userMessage ?? '审读当前正式剧本，保持上游设定与作品形态。',
-                  episodeNumber,
-                  selection: capability.modelSelection,
-                  signal,
-                })
-                  .then((review) => {
-                    signal.throwIfAborted();
-                    capability.editorialReviews.set(reviewKey, review);
-                    return review;
-                  })
-                  .finally(() => {
-                    capability.pendingEditorialReviews.delete(reviewKey);
-                  });
-                capability.pendingEditorialReviews.set(reviewKey, pending);
-              }
-              editorial = await pending;
-            }
-          }
-          signal.throwIfAborted();
-          capability.screenplayQualityCheckRequired = false;
-          const editorialScores = editorial
-            ? [
-                editorial.dramaticDrive,
-                editorial.characterVoice,
-                editorial.causality,
-                editorial.endingPayoff,
-                editorial.pacing,
-                editorial.specificity,
-              ]
-            : [];
-          const timingReviewPending =
-            !repairRequired &&
-            editorial?.durationSupport === 'uncertain' &&
-            editorial.criticalProblems.length === 0 &&
-            editorial.canonConflicts.length === 0 &&
-            editorialScores.every((score) => score >= 3) &&
-            editorialScores.reduce((sum, score) => sum + score, 0) >= 24;
-          return {
-            ...(editorial ? { editorial } : {}),
-            episodeNumber,
-            episodeAccepted:
-              !repairRequired &&
-              editorial?.accepted === true &&
-              editorial.durationSupport === 'supported',
-            acceptanceScope: 'literary_draft',
-            performedDurationVerified: false,
-            timingReviewPending,
-            repairRequired:
-              repairRequired || (editorial?.accepted === false && !timingReviewPending),
-            structuralAccepted: !repairRequired,
-            sourceReviewRequired,
-            episodeReport,
-            episodeFindings,
-            currentEpisode: summarizeEditableScreenplayEpisode(editable),
-            repairTargets: summarizeEditableScreenplayEpisode(editable).scenes,
-            nextRequiredAction: sourceReviewRequired
-              ? '先核对来源链：按故事→人物及关系→故事线→剧本修复已报告的过期环节。正文一致时保留草稿全文并保存有依据的来源复核版本，不要为清除来源问题重写正文；之后重新检查。实际内容矛盾仍须在授权范围内修正。'
-              : repairRequired || editorial?.accepted === false
-                ? timingReviewPending
-                  ? '已保存初稿，但目标时长的内容依据尚不确定。明确报告需试读或分镜计时；不要为得到通过反复重跑审读、添加停顿或声明秒数。'
-                  : '根据问题证据合并返修实际正文；begin_draft 复制当前正式版本并返回准确原文，read_draft 可读取草稿全文。不要为了时长标签反复扩写。'
-                : editorial?.accepted === true && editorial.durationSupport === 'supported'
-                  ? '交付已保存的文学初稿，说明内容容量经过审读，但实际全片时长尚未通过试读或分镜计时验证，不承诺精确成片秒数。'
-                  : '已保存初稿，但缺少独立的剧情容量审读，不能宣布质量或目标时长达标。准确说明尚待审读，不反复保存相同内容。',
-            globalFindings: context.screenplayQuality.findings.filter(
-              (finding) => finding.episodeNumber === null,
-            ),
-            canon: compactStoryKnowledgeForScreenplay(knowledge.snapshot),
-            coverage: context.screenplayQuality.coverage,
-            status: context.screenplayQuality.status,
-            // Ledger evidence repeats entire scenes for each state change.
-            // Keep the transitions; exact repair evidence is already in findings
-            // and the full saved text is available from the resumable draft.
-            ledgers: context.screenplayQuality.ledgers
-              .filter((ledger) => ledger.episodeNumber === episodeNumber)
-              .map(({ sceneKey, kind, before, after }) => ({ sceneKey, kind, before, after })),
-          };
         }),
     );
     server.registerTool(
@@ -2995,6 +3101,7 @@ async function loadScreenplayContext(
       policy:
         '保留正式规则的适用对象、频率、持续时间、条件与代价，不能用临时新能力、新关系或新规则解决冲突。对白中的谎言可被后文揭穿；事实是否改变以实际动作和结果为准。普通生活细节与场内行动可自由创作。',
     },
+    sourceFingerprint: writingSourceFingerprint(context),
     currentEpisode,
     contractVersion: 1,
     episodeGate: {
@@ -3398,6 +3505,13 @@ function scopedProjectToolNames(capability: ProjectCapability): Set<string> | un
       modern.filter((name) => {
         if (!taskAllowsTool(capability.task!, name)) return false;
         const domain = runtimeToolDomain(name);
+        if (capability.creationToolsEnabled) {
+          if (name === 'series.read_context' || name === 'continuity.check') return true;
+          if (domain === undefined || !capability.loadedToolDomains.has(domain)) return false;
+          const entrypoints = INTERNAL_CREATION_TOOL_ENTRYPOINTS[domain];
+          if (entrypoints && !capability.detailedToolDomains.has(domain))
+            return entrypoints.includes(name);
+        }
         return (
           !writes.has(name) || (domain !== undefined && capability.loadedToolDomains.has(domain))
         );
@@ -3678,3 +3792,39 @@ function toToolFailure(error: unknown): {
     retryable: true,
   };
 }
+
+function compactInternalScreenplayQuality(quality: Record<string, unknown>) {
+  const {
+    episodeAccepted,
+    acceptanceScope,
+    performedDurationVerified,
+    timingReviewPending,
+    repairRequired,
+    structuralAccepted,
+    sourceReviewRequired,
+    episodeFindings,
+    editorial,
+    nextRequiredAction,
+    repairTargets,
+  } = quality;
+  return {
+    episodeAccepted,
+    acceptanceScope,
+    performedDurationVerified,
+    timingReviewPending,
+    repairRequired,
+    structuralAccepted,
+    sourceReviewRequired,
+    episodeFindings,
+    editorial,
+    nextRequiredAction,
+    repairTargets,
+  };
+}
+
+const INTERNAL_CREATION_TOOL_ENTRYPOINTS: Partial<Record<RuntimeTaskDomain, readonly string[]>> = {
+  story: ['story.develop'],
+  characters: ['characters.develop'],
+  storyline: ['storyline.develop_episode', 'storyline.get_context'],
+  screenplay: ['screenplay.develop', 'screenplay.get_context', 'screenplay.check_quality'],
+};

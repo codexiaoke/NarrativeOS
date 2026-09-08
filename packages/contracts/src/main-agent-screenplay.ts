@@ -1,3 +1,4 @@
+import { creativeSourceVersionsSchema } from './creative-source-versions';
 import { z } from 'zod';
 
 import { aiProviderProfileIdSchema, textModelIdSchema } from './ai-provider';
@@ -144,6 +145,7 @@ export const narrativeCommitMainAgentScreenplayEpisodeRequestSchema = z
       .object({
         content: mainAgentScreenplayEpisodeDraftSchema,
         expectedCurrentVersionId: z.uuid().nullable().optional(),
+        expectedSourceVersions: creativeSourceVersionsSchema.optional(),
         idempotencyKey: idempotencyKeySchema,
         instruction: z.string().trim().min(1).max(4_000),
         modelId: textModelIdSchema,

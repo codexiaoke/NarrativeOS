@@ -44,6 +44,7 @@ const charactersWriteContentSchema = mainAgentCharacterDesignContentSchema
 
 export const storyWriteArgumentsSchema = creativeDocumentWriteStoryRequestSchema.shape.payload
   .omit({
+    expectedSourceVersions: true,
     idempotencyKey: true,
     modelId: true,
     projectId: true,
@@ -87,6 +88,7 @@ export const charactersWriteArgumentsSchema =
   creativeDocumentWriteCharactersRequestSchema.shape.payload
     .omit({
       changes: true,
+      expectedSourceVersions: true,
       idempotencyKey: true,
       modelId: true,
       projectId: true,
@@ -119,13 +121,17 @@ export class ProjectCreativeDocumentToolService {
     return unwrap(response);
   }
 
-  public async writeStory(input: z.infer<typeof storyWriteArgumentsSchema>) {
+  public async writeStory(
+    input: z.infer<typeof storyWriteArgumentsSchema>,
+    expectedSourceVersions?: CreativeDocumentWriteCharactersRequest['payload']['expectedSourceVersions'],
+  ) {
     const projectId = this.#requiredProjectId();
     const { changeKey, expectedCurrentVersionId, ...story } = input;
     const response = creativeDocumentWriteStoryResponseSchema.parse(
       await this.kernel.request(
         createCreativeDocumentWriteStoryRequest(randomUUID(), {
           ...story,
+          expectedSourceVersions,
           expectedCurrentVersionId:
             expectedCurrentVersionId === 'null' ? null : expectedCurrentVersionId,
           idempotencyKey: stableUuid(`${projectId}:story.write:${changeKey}`),
@@ -172,7 +178,7 @@ export class ProjectCreativeDocumentToolService {
   public async writeCharacters(
     input: Pick<
       CreativeDocumentWriteCharactersRequest['payload'],
-      'content' | 'changes' | 'changeSummary'
+      'content' | 'changes' | 'changeSummary' | 'expectedSourceVersions'
     > & {
       readonly changeKey: string;
       readonly expectedCharacterVersionId?: string | null;

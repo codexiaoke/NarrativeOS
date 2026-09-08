@@ -336,6 +336,8 @@ export class ScreenplayDocumentService {
     assertNoHardScreenplayDefects(content);
     return {
       authorType: 'agent',
+      expectedSourceVersions: input.expectedSourceVersions,
+      requireCurrentDependencies: true,
       changeSet: {
         episodeNumber: draft.episodeNumber,
         kind: current === undefined ? 'create' : 'replace',

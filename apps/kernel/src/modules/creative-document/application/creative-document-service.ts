@@ -1,5 +1,9 @@
 import { createHash } from 'node:crypto';
-import { textModelIdSchema } from '@narrativeos/contracts';
+import {
+  creativeSourceVersionsSchema,
+  type CreativeSourceVersions,
+  textModelIdSchema,
+} from '@narrativeos/contracts';
 
 import {
   CreativeDocumentError,
@@ -45,6 +49,7 @@ export interface WriteCreativeDocumentInput {
   readonly providerId?: string;
   readonly skillName?: string;
   readonly skillVersion?: string;
+  readonly expectedSourceVersions?: CreativeSourceVersions | undefined;
   readonly requireCurrentDependencies?: boolean;
   readonly skipIfUnchanged?: boolean;
 }
@@ -271,6 +276,7 @@ function normalizeWriteInput(input: WriteCreativeDocumentInput): {
   readonly providerId: string | null;
   readonly skillName: string | null;
   readonly skillVersion: string | null;
+  readonly expectedSourceVersions?: CreativeSourceVersions | undefined;
   readonly requireCurrentDependencies?: boolean;
   readonly skipIfUnchanged?: boolean;
 } {
@@ -334,6 +340,9 @@ function normalizeWriteInput(input: WriteCreativeDocumentInput): {
     providerId,
     skillName,
     skillVersion,
+    ...(input.expectedSourceVersions
+      ? { expectedSourceVersions: creativeSourceVersionsSchema.parse(input.expectedSourceVersions) }
+      : {}),
     ...(input.requireCurrentDependencies ? { requireCurrentDependencies: true } : {}),
     ...(input.skipIfUnchanged ? { skipIfUnchanged: true } : {}),
   };
@@ -375,6 +384,13 @@ function hashWriteInput(input: ReturnType<typeof normalizeWriteInput>): string {
             providerId: input.providerId,
             skillName: input.skillName,
             skillVersion: input.skillVersion,
+            ...(input.expectedSourceVersions
+              ? {
+                  expectedSourceVersions: creativeSourceVersionsSchema.parse(
+                    input.expectedSourceVersions,
+                  ),
+                }
+              : {}),
             ...(input.requireCurrentDependencies ? { requireCurrentDependencies: true } : {}),
             ...(input.skipIfUnchanged ? { skipIfUnchanged: true } : {}),
           },

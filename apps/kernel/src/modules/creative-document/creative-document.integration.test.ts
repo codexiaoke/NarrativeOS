@@ -48,6 +48,59 @@ afterEach(async () => {
 });
 
 describe('creative documents', () => {
+  it('checks the generation read set inside the save transaction while preserving exact replay', async () => {
+    const fixture = await createFixture();
+    const sourceInput = {
+      authorType: 'user' as const,
+      changeSet: {},
+      changeSummary: '正式来源',
+      content: { fact: 'old' },
+      documentKey: 'main',
+      documentType: 'story_design' as const,
+      expectedCurrentVersionId: null,
+      idempotencyKey: 'source-v1',
+      projectId: fixture.projectId,
+    };
+    const source = await fixture.service.write(sourceInput);
+    const generated = {
+      ...sourceInput,
+      documentType: 'character_design' as const,
+      idempotencyKey: 'generated-v1',
+      expectedSourceVersions: [
+        { documentId: source.documentId, versionId: source.current.versionId },
+      ],
+    };
+    const saved = await fixture.service.commit(generated);
+    await fixture.service.write({
+      ...sourceInput,
+      idempotencyKey: 'source-v2',
+      expectedCurrentVersionId: source.current.versionId,
+      content: { fact: 'new' },
+    });
+    expect(await fixture.service.commit(generated)).toMatchObject({
+      replayed: true,
+      document: { documentId: saved.document.documentId },
+    });
+    await expect(
+      fixture.service.commit({
+        ...generated,
+        idempotencyKey: 'stale-generation',
+        documentType: 'character_relationships',
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(
+      await fixture.service.getCurrentByKey(fixture.projectId, 'character_relationships', 'main'),
+    ).toBeUndefined();
+    await expect(
+      fixture.service.commit({
+        ...generated,
+        idempotencyKey: 'foreign-source',
+        documentType: 'character_relationships',
+        expectedSourceVersions: [{ documentId: randomUUID(), versionId: randomUUID() }],
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
   it('edits only the selected screenplay text, preserves provenance and dependencies, and replays safely after restart', async () => {
     const fixture = await createFixture();
     const projects = {

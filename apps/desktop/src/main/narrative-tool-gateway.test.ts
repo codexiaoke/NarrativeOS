@@ -1,3 +1,4 @@
+import type { ProjectInternalWritingService } from './project-internal-writing-service';
 import { sceneDirectingStagingRevisionOutputSchema } from '@narrativeos/contracts/internal';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -333,6 +334,67 @@ describe('NarrativeToolGateway', () => {
       ).isError,
     ).not.toBe(true);
     expect(binding.readAgentOutput()).toMatchObject({ writeDomains: ['project'] });
+  });
+  it('keeps internal creation tools compact and expands exact editing only on demand without granting writes', async () => {
+    const internalWriting = {
+      characters: vi.fn().mockResolvedValue({ status: 'saved' }),
+    } as unknown as ProjectInternalWritingService;
+    const gateway = await startGateway(kernelRequest(), undefined, { internalWriting });
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'internal-tools');
+    binding.beginTurn?.({ allowWrites: true });
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'internal-tools',
+      projectId: PROJECT_ID,
+      userMessage: '完善小林的人物设定',
+      authorizationSource: '完善小林的人物设定',
+      intent: {
+        objective: '完善人物',
+        mode: 'edit',
+        deliverable: 'characters',
+        writeDomains: ['characters'],
+        authorizationQuote: '完善小林的人物设定',
+        continuesPrevious: false,
+        constraints: [],
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const client = await connect(binding);
+    const catalog = await client.listTools();
+    expect(catalog.tools.map((t) => t.name).toSorted()).toEqual(
+      [
+        'characters.develop',
+        'continuity.check',
+        'project.get_settings',
+        'series.read_context',
+        'skill.activate',
+        'tool.describe',
+        'tool.load',
+      ].toSorted(),
+    );
+    expect(
+      (
+        await client.callTool({
+          name: 'characters.develop',
+          arguments: { character: '小林', instruction: '说话更克制' },
+        })
+      ).isError,
+    ).not.toBe(true);
+    expect(internalWriting.characters).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ projectId: PROJECT_ID, instruction: '说话更克制' }),
+      expect.objectContaining({ character: '小林' }),
+    );
+    await client.callTool({
+      name: 'tool.load',
+      arguments: { domains: ['characters', 'story'], detail: true },
+    });
+    const expanded = (await client.listTools()).tools.map((t) => t.name);
+    expect(expanded).toContain('characters.update_character');
+    expect(expanded).not.toContain('story.develop');
+    expect(expanded).not.toContain('story.commit_draft');
   });
   it('delegates character prompts with host-bound task context and respects write scope', async () => {
     const prepareCharacterPrompt = vi.fn().mockResolvedValue({ status: 'saved', versionNumber: 6 });
@@ -2055,6 +2117,10 @@ describe('NarrativeToolGateway', () => {
     const catalog = await client.listTools();
     expect(catalog.tools.map((tool) => tool.name).toSorted()).toEqual(
       [
+        'story.develop',
+        'characters.develop',
+        'storyline.develop_episode',
+        'screenplay.develop',
         'director.get_workspace',
         'director.save_video_prompt',
         'director.confirm_shot',
@@ -2682,6 +2748,7 @@ describe('NarrativeToolGateway', () => {
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
       [
         ...FLAT_CHARACTER_TOOLS.map((tool) => tool.name),
+        'characters.develop',
         'continuity.check',
         'series.read_context',
         'skill.activate',
@@ -4357,6 +4424,55 @@ describe('NarrativeToolGateway', () => {
     expect(JSON.parse(toolText(drafts)).drafts).toEqual([]);
   });
 
+  it('keeps the saved receipt when the integrated post-save review fails', async () => {
+    const internalWriting = { screenplay: vi.fn() } as unknown as ProjectInternalWritingService;
+    const { client, context, binding } = await prepareQualityTransport(undefined, {
+      internalWriting,
+    });
+    vi.mocked(internalWriting.screenplay).mockImplementation(async () => {
+      Object.defineProperty(context, 'screenplays', {
+        get() {
+          throw new Error('Refresh transport failed');
+        },
+      });
+      return { status: 'saved', changed: true, version: 2, runId: 'saved-run' };
+    });
+    binding.beginTurn?.({ allowWrites: true });
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'quality-transport',
+      projectId: PROJECT_ID,
+      userMessage: '优化第一集剧本',
+      authorizationSource: '优化第一集剧本',
+      intent: {
+        objective: '优化第一集剧本',
+        mode: 'edit',
+        deliverable: 'screenplay',
+        writeDomains: ['screenplay'],
+        authorizationQuote: '优化第一集剧本',
+        continuesPrevious: false,
+        constraints: [],
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const result = await client.callTool({
+      name: 'screenplay.develop',
+      arguments: { episodeNumber: 1, instruction: '让对白更克制' },
+    });
+    expect(result.isError, toolText(result)).not.toBe(true);
+    expect(JSON.parse(toolText(result))).toMatchObject({
+      status: 'saved',
+      version: 2,
+      qualityPending: true,
+      episodeAccepted: false,
+      nextRequiredAction: 'screenplay.check_quality',
+    });
+    expect(internalWriting.screenplay).toHaveBeenCalledTimes(1);
+  });
+
   it('shares an in-flight review and invalidates its cache when formal references change', async () => {
     let finish!: (result: ScreenplayEditorialReview) => void;
     let entered!: () => void;
@@ -4618,6 +4734,7 @@ async function startGateway(
 
 async function prepareQualityTransport(
   reviewScreenplay?: NonNullable<NarrativeToolGatewayDependencies['reviewScreenplay']>,
+  dependencies: NarrativeToolGatewayDependencies = {},
 ) {
   const raw = JSON.parse(
     await readFile(
@@ -4646,12 +4763,11 @@ async function prepareQualityTransport(
     }
     return original(input);
   });
-  const gateway = await startGateway(
-    request,
-    undefined,
-    reviewScreenplay ? { reviewScreenplay } : {},
-  );
-  const binding = gateway.issue(PROJECT_ID);
+  const gateway = await startGateway(request, undefined, {
+    ...dependencies,
+    ...(reviewScreenplay ? { reviewScreenplay } : {}),
+  });
+  const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'quality-transport');
   const client = await connect(binding);
   await client.callTool({ name: 'skill.activate', arguments: { name: 'screenplay-writing' } });
   const loaded = await client.callTool({
