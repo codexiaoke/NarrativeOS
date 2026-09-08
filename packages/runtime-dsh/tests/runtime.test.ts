@@ -2673,6 +2673,7 @@ test.each(['visible', 'structured'] as const)(
       root,
       mode === 'visible' ? 'cordis.yml' : 'agent-runtime.yml',
       structuredRuntimeSource(`
+    require('node:fs').writeFileSync('context-budget.json', process.env.NARRATIVEOS_DSH_CONTEXT_BUDGET_JSON);
     notify('session.event', { sessionId, event: { type: 'step/start', data: { turn: 1, step: 1 } } });
     notify('session.event', { sessionId, event: { type: 'step/start', data: { turn: 1, step: 2 } } });
     ${
@@ -2713,6 +2714,9 @@ test.each(['visible', 'structured'] as const)(
         ).toMatchObject({ ok: true });
       const observedSteps = mode === 'structured' ? 3 : 2;
       await vi.waitFor(() => expect(onModelStepStarted).toHaveBeenCalledTimes(observedSteps));
+      const budget = JSON.parse(await readFile(join(root, 'context-budget.json'), 'utf8'));
+      expect(budget.summaryMaxTokens).toBe(mode === 'visible' ? 4096 : 8192);
+      expect(budget.retainRatio).toBeLessThan(budget.thresholdRatio);
       expect(onModelStepStarted.mock.calls).toEqual(
         Array.from({ length: observedSteps }, () => []),
       );

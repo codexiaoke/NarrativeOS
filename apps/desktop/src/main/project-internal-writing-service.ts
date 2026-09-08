@@ -30,7 +30,8 @@ const instruction = z
   .trim()
   .min(1)
   .max(4000)
-  .describe('本次创作或修改要求；保留明确指定的原句、事实和未涉及内容。');
+  .default('按用户原话完成当前工具范围')
+  .describe('通常省略，宿主直接传入用户原话。只需用其他参数定位范围，不在此编写或转述正文。');
 export const developStorySchema = z
   .object({
     instruction,
@@ -544,10 +545,19 @@ export class ProjectInternalWritingService {
           );
           return {
             ...receipt,
-            changedEvents: output.events.map((e) => ({
-              title: selected.find((original) => original.eventKey === e.eventKey)!.title,
-              fields: Object.keys(e).filter((key) => key !== 'eventKey'),
-            })),
+            changedEvents: output.events.map((e) => {
+              const original = selected.find((candidate) => candidate.eventKey === e.eventKey)!;
+              const before = original as unknown as Record<string, unknown>;
+              const preview = Object.fromEntries(
+                Object.entries(e).filter(
+                  ([key, value]) =>
+                    key !== 'eventKey' &&
+                    value !== undefined &&
+                    creationFingerprint(before[key]) !== creationFingerprint(value),
+                ),
+              );
+              return { title: original.title, fields: Object.keys(preview), preview };
+            }),
           };
         },
       });

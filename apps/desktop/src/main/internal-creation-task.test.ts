@@ -199,12 +199,14 @@ test('cancellation during an issued save reports the committed outcome truthfull
 
 test('preserves the original request separately and does not reuse a receipt for a different user requirement', async () => {
   const f = await fixture();
+  f.task.instruction = '新增三年背景并让人物握拳';
   await f.service.run({ ...f.task, originalRequest: '只补衔接，不新增年份' }, f.recipe);
   const request = f.generate.mock.calls[0] as unknown as [{ userPrompt: string }];
   expect(JSON.parse(request[0].userPrompt)).toMatchObject({
     userRequest: '只补衔接，不新增年份',
-    stageInstruction: f.task.instruction,
   });
+  expect(request[0].userPrompt).not.toContain('stageInstruction');
+  expect(request[0].userPrompt).not.toContain('握拳');
   await f.service.run(
     { ...f.task, originalRequest: '允许新增背景' },
     { ...f.recipe, sourceKey: 'v2' },

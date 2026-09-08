@@ -387,7 +387,7 @@ describe('NarrativeToolGateway', () => {
     expect(internalWriting.characters).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         projectId: PROJECT_ID,
-        instruction: '说话更克制',
+        instruction: '完善小林的人物设定',
         originalRequest: '完善小林的人物设定',
       }),
       expect.objectContaining({ character: '小林' }),
@@ -448,7 +448,7 @@ describe('NarrativeToolGateway', () => {
         projectId: PROJECT_ID,
         parentTaskId: runId,
         signal: expect.any(AbortSignal),
-        instruction: args.instruction,
+        instruction: '准备第一场第一个镜头的视频提示词',
       }),
       { ...args, regenerate: false },
     );

@@ -104,7 +104,10 @@ export class InternalCreationTaskService {
     });
     const path = join(this.options.root, task.projectId, `${key}.json`);
     const previous = await readCheckpoint(path);
-    const requestFingerprint = creationFingerprint(task.originalRequest ?? task.instruction);
+    const requestFingerprint = creationFingerprint({
+      inputPolicy: 2,
+      userRequest: task.originalRequest ?? task.instruction,
+    });
     task.signal.throwIfAborted();
     if (previous?.state === 'saving')
       throw new ProjectAgentToolError(
@@ -147,7 +150,6 @@ export class InternalCreationTaskService {
     };
     const source = {
       userRequest: task.originalRequest ?? task.instruction,
-      stageInstruction: task.instruction,
       context: recipe.context,
     };
     const userPrompt = JSON.stringify(source);

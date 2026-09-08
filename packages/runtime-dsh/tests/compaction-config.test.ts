@@ -25,7 +25,9 @@ test('enables the same context protection for visible and isolated DSH agents', 
     expect(profile).toContain(
       "JSON.parse(process.env.NARRATIVEOS_DSH_CONTEXT_BUDGET_JSON ?? '{}').retainRatio",
     );
-    expect(profile).toContain('maxTokens: 8192');
+    expect(profile).toContain(
+      "JSON.parse(process.env.NARRATIVEOS_DSH_CONTEXT_BUDGET_JSON ?? '{}').summaryMaxTokens",
+    );
   }
 });
 
@@ -39,6 +41,27 @@ test.each([262_144, 1_048_576])(
 );
 
 test('preserves smaller models safety margins and rejects unavailable capacity', () => {
-  expect(contextBudget(32_768)).toEqual({ thresholdRatio: 0.8, retainRatio: 0.16 });
+  expect(contextBudget(32_768)).toEqual({
+    thresholdRatio: 0.8,
+    retainRatio: 0.16,
+    summaryMaxTokens: 8192,
+  });
   expect(() => contextBudget(0)).toThrow();
+});
+
+test.each([32_768, 262_144, 1_048_576])(
+  'orchestration on a %i-token model compacts history before it dominates repeated calls',
+  (window) => {
+    const budget = contextBudget(window, 'orchestration');
+    expect(window * budget.thresholdRatio).toBe(24_576);
+    expect(window * budget.retainRatio).toBe(4_096);
+    expect(budget.summaryMaxTokens).toBe(4096);
+    expect(contextBudget(window, 'creation').summaryMaxTokens).toBe(8192);
+  },
+);
+
+test('small orchestration models retain capacity safety margins', () => {
+  const budget = contextBudget(8192, 'orchestration');
+  expect(budget.thresholdRatio).toBe(0.8);
+  expect(budget.retainRatio).toBe(0.16);
 });
