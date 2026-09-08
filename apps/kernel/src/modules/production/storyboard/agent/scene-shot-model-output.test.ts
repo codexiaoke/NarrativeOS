@@ -275,7 +275,52 @@ describe('scene Shot model output', () => {
     });
     expect(repair).not.toBeNull();
     expect(repair!.userPrompt).toContain('完整正式剧本和导演覆盖目的');
+    expect(repair!.evidence?.shots).toHaveLength(2);
+    expect(repair!.forcedAdditions()).toEqual({
+      patches: [{ shotIndex: 1, coverageUnitIndices: [0] }],
+    });
+    const ambiguous = createShotCoverageBindingRepair({
+      candidate,
+      error: new ShotScreenplayCoverageError('存在多个可选镜头', true, true, {
+        shots: [
+          { shotIndex: 0, eligibleUnitIndices: [0, 1, 2] },
+          { shotIndex: 1, eligibleUnitIndices: [0, 1, 2] },
+        ],
+        requirements: [
+          { unitIndex: 2, kind: 'action', elementIndex: 0, eligibleShotIndices: [0, 1] },
+        ],
+      }),
+      allowExistingRevision: false,
+      coverageUnitCount: 3,
+      sourcePrompt: '正式资料',
+    });
+    expect(ambiguous!.forcedAdditions()).toBeNull();
+
+    const restricted = createShotCoverageBindingRepair({
+      candidate,
+      error: new ShotScreenplayCoverageError('只允许有依据的关联', true, false, {
+        shots: [
+          { shotIndex: 0, eligibleUnitIndices: [0] },
+          { shotIndex: 1, eligibleUnitIndices: [1] },
+        ],
+        requirements: [],
+      }),
+      allowExistingRevision: false,
+      coverageUnitCount: 2,
+      sourcePrompt: '正式资料',
+    });
+    expect(() =>
+      restricted!.apply({ patches: [{ shotIndex: 0, coverageUnitIndices: [1] }] }),
+    ).toThrow();
+    expect(() =>
+      restricted!.apply({ patches: [{ shotIndex: 1, coverageUnitIndices: [0] }] }),
+    ).toThrow();
+    expect(restricted!.apply({ patches: [{ shotIndex: 0, coverageUnitIndices: [0] }] })).toEqual(
+      candidate,
+    );
+
     expect(repair!.userPrompt).not.toContain('sceneStartStates');
+    expect(restricted!.forcedAdditions()).toBeNull();
     const unchanged = structuredClone(candidate);
     const patched = repair!.apply({ patches: [{ shotIndex: 1, coverageUnitIndices: [0, 1] }] });
     const expected = structuredClone(candidate);

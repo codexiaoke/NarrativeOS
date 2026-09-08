@@ -133,6 +133,9 @@ export function createShotContinuityRepair(options: {
           ? {}
           : {
               coverageIssue: options.error.coverage!.error.message,
+              coverageBindingEvidence: coverageRepair.evidence,
+              coverageBindingRule:
+                'eligibleUnitIndices 是有正式依据的可选范围；每条 requirements 必须由 eligibleShotIndices 中实际承担相应导演目的的镜头关联该 unitIndex。不是把所有可选单元都关联。',
               coveragePatchMode: coverageRepair.additionOnly
                 ? '只追加：每个patch的coverageUnitIndices列出新增单元，程序保留该镜原有关联。'
                 : '替换：每个patch列出该镜修复后的完整关联，未列出镜头保持。',

@@ -10,11 +10,36 @@ export interface ShotCoverageReference {
   readonly scriptBeatIds: readonly string[];
 }
 
+export interface ShotCoverageRepairContext {
+  readonly shots: readonly {
+    readonly shotIndex: number;
+    readonly eligibleUnitIndices: readonly number[];
+  }[];
+  readonly requirements: readonly {
+    readonly unitIndex: number;
+    readonly kind: 'action' | 'dialogue' | 'beat';
+    readonly elementIndex: number | null;
+    readonly eligibleShotIndices: readonly number[];
+  }[];
+}
+
+function supportsCoverage(
+  shot: Pick<ShotPlanDraft, 'anchors'>,
+  unit: ShotCoverageReference,
+): boolean {
+  return (
+    unit.scriptBeatIds.some((id) => shot.anchors.scriptBeatIds.includes(id)) ||
+    unit.actionBlockIds.some((id) => shot.anchors.scriptActionBlockIds.includes(id)) ||
+    unit.dialogueLineIds.some((id) => shot.anchors.scriptDialogueLineIds.includes(id))
+  );
+}
+
 export class ShotScreenplayCoverageError extends ProductionShotError {
   public constructor(
     message: string,
     public readonly canRepairBindings: boolean,
     public readonly canRepairByAddingBindings = false,
+    public readonly repairContext: ShotCoverageRepairContext | null = null,
   ) {
     super('VALIDATION_ERROR', message);
     this.name = 'ShotScreenplayCoverageError';
@@ -37,10 +62,7 @@ export function assertShotScreenplayCoverage(
     const requiredElementIds = [...unit.actionBlockIds, ...unit.dialogueLineIds];
     const protectors = shots.flatMap((shot, shotIndex) => {
       if (!shot.anchors.coverageUnitIds.includes(unit.coverageUnitId)) return [];
-      const supports =
-        unit.scriptBeatIds.some((id) => shot.anchors.scriptBeatIds.includes(id)) ||
-        unit.actionBlockIds.some((id) => shot.anchors.scriptActionBlockIds.includes(id)) ||
-        unit.dialogueLineIds.some((id) => shot.anchors.scriptDialogueLineIds.includes(id));
+      const supports = supportsCoverage(shot, unit);
       if (!supports) {
         hasUnsupportedClaim = true;
         issues.push(
@@ -98,6 +120,44 @@ export function assertShotScreenplayCoverage(
       issues.slice(0, 12).join('\n'),
       canRepairBindings,
       canRepairBindings && !hasUnsupportedClaim,
+      {
+        shots: shots.map((shot, shotIndex) => ({
+          shotIndex,
+          eligibleUnitIndices: units.flatMap((unit, index) =>
+            supportsCoverage(shot, unit) ? [index] : [],
+          ),
+        })),
+        requirements: units.flatMap((unit, unitIndex) =>
+          !unit.required
+            ? []
+            : [
+                ...unit.actionBlockIds.map((id) => ({
+                  kind: 'action' as const,
+                  id,
+                  field: 'scriptActionBlockIds' as const,
+                })),
+                ...unit.dialogueLineIds.map((id) => ({
+                  kind: 'dialogue' as const,
+                  id,
+                  field: 'scriptDialogueLineIds' as const,
+                })),
+                ...unit.scriptBeatIds.map((id) => ({
+                  kind: 'beat' as const,
+                  id,
+                  field: 'scriptBeatIds' as const,
+                })),
+              ].map(({ kind, id, field }) => ({
+                unitIndex,
+                kind,
+                elementIndex: scriptElements?.some((element) => element.elementId === id)
+                  ? scriptElements.findIndex((element) => element.elementId === id)
+                  : null,
+                eligibleShotIndices: shots.flatMap((shot, index) =>
+                  shot.anchors[field].includes(id) ? [index] : [],
+                ),
+              })),
+        ),
+      },
     );
   }
 }

@@ -93,3 +93,62 @@ it('locates existing screenplay evidence without silently changing its coverage 
     expect((error as ShotScreenplayCoverageError).canRepairByAddingBindings).toBe(false);
   }
 });
+
+it('derives eligible coverage associations and exact protectors from stable references', () => {
+  const shots: Pick<ShotPlanDraft, 'anchors'>[] = [
+    {
+      anchors: {
+        coverageUnitIds: ['dialogue-unit'],
+        scriptActionBlockIds: ['a'],
+        scriptDialogueLineIds: [],
+        scriptBeatIds: ['beat-a'],
+      },
+    },
+    {
+      anchors: {
+        coverageUnitIds: ['action-unit'],
+        scriptActionBlockIds: [],
+        scriptDialogueLineIds: ['d'],
+        scriptBeatIds: ['beat-d'],
+      },
+    },
+  ];
+  const units = [
+    {
+      coverageUnitId: 'action-unit',
+      actionBlockIds: ['a'],
+      dialogueLineIds: [],
+      scriptBeatIds: ['beat-a'],
+      required: true,
+    },
+    {
+      coverageUnitId: 'dialogue-unit',
+      actionBlockIds: [],
+      dialogueLineIds: ['d'],
+      scriptBeatIds: ['beat-d'],
+      required: true,
+    },
+  ];
+  let failure: unknown;
+  try {
+    assertShotScreenplayCoverage(shots, units, [{ elementId: 'a' }, { elementId: 'd' }]);
+  } catch (error) {
+    failure = error;
+  }
+  expect(failure).toMatchObject({
+    canRepairBindings: true,
+    repairContext: {
+      shots: [
+        { shotIndex: 0, eligibleUnitIndices: [0] },
+        { shotIndex: 1, eligibleUnitIndices: [1] },
+      ],
+      requirements: [
+        { unitIndex: 0, kind: 'action', elementIndex: 0, eligibleShotIndices: [0] },
+        { unitIndex: 0, kind: 'beat', elementIndex: null, eligibleShotIndices: [0] },
+        { unitIndex: 1, kind: 'dialogue', elementIndex: 1, eligibleShotIndices: [1] },
+        { unitIndex: 1, kind: 'beat', elementIndex: null, eligibleShotIndices: [1] },
+      ],
+    },
+  });
+  expect(shots[0]!.anchors.coverageUnitIds).toEqual(['dialogue-unit']);
+});

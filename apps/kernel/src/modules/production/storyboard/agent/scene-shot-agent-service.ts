@@ -46,6 +46,7 @@ import {
   canReviseCurrentShotSources,
   createSceneShotOutputParameters,
   parseSceneShotToolOutput,
+  MissingShotContinuityError,
   type SceneShotReferenceContext,
 } from './scene-shot-model-output';
 import { SqliteSceneShotAgentRepository } from './sqlite-scene-shot-agent-repository';
@@ -57,7 +58,7 @@ import {
 } from './scene-shot-quality-review';
 
 const AGENT_PRESET_VERSION = 'nos.agent.scene-shot-designer:v2';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v32';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v33';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-shot-designer:v1';
 const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-shot-candidate:v20';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
@@ -369,10 +370,34 @@ ${JSON.stringify(lastModelOutput)}`,
                 if (localRepair !== null) output = localRepair.apply(output);
                 localRepair = null;
                 lastModelOutput = output;
-                lastProposal = compileSceneShotModelOutput(
-                  parseSceneShotToolOutput(output, canReviseCurrentShotSources(references)),
-                  references,
-                );
+                const compile = (candidate: unknown) =>
+                  compileSceneShotModelOutput(
+                    parseSceneShotToolOutput(candidate, canReviseCurrentShotSources(references)),
+                    references,
+                  );
+                try {
+                  lastProposal = compile(output);
+                } catch (error) {
+                  const repair = createShotCoverageBindingRepair({
+                    candidate: output,
+                    error:
+                      error instanceof MissingShotContinuityError ? error.coverage?.error : error,
+                    allowExistingRevision: canReviseCurrentShotSources(references),
+                    coverageUnitCount: references.coverageUnits.length,
+                    sourcePrompt: execution.userPrompt,
+                  });
+                  const forced = repair?.forcedAdditions();
+                  if (!forced || !repair) throw error;
+                  output = repair.apply(forced);
+                  lastModelOutput = output;
+                  this.options.logger.info('production.scene-shot-coverage-forced-bindings', {
+                    runId,
+                    projectId,
+                    patchesJson: JSON.stringify(forced.patches),
+                  });
+                  // Metadata completion does not waive continuity or semantic review.
+                  lastProposal = compile(output);
+                }
                 return {
                   ok: true as const,
                   value: lastProposal,
