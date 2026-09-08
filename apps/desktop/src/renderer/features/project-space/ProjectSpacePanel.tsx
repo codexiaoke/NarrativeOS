@@ -7232,10 +7232,30 @@ function MediaGenerationContent({
     const hasActiveJobs = currentMediaWorkspace.jobs.some(
       (job) => !['canceled', 'completed', 'failed'].includes(job.status),
     );
-    if (!hasActiveJobs) return;
-    const timer = window.setInterval(() => void refreshMediaWorkspace(), 1_500);
-    return () => window.clearInterval(timer);
-  }, [currentMediaWorkspace.jobs, refreshMediaWorkspace]);
+    // Agent jobs can appear while this panel is already open with an empty workspace.
+    // Poll the visible gallery even when idle; background execution outlives the Agent turn.
+    let disposed = false;
+    let pending = false;
+    const timer = window.setInterval(
+      async () => {
+        if (pending) return;
+        pending = true;
+        try {
+          const current = await bridge.mediaGeneration.getWorkspace(projectId);
+          if (!disposed) setLocalMediaWorkspace({ base: mediaWorkspace, current });
+        } catch {
+          // Preserve the last verified gallery during a transient kernel reconnect.
+        } finally {
+          pending = false;
+        }
+      },
+      hasActiveJobs ? 1_500 : 3_000,
+    );
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [bridge.mediaGeneration, projectId, mediaWorkspace, currentMediaWorkspace.jobs]);
   const handoff = workspace.currentHandoff;
   if (tabId === 'prompt-templates') {
     return (
@@ -8930,7 +8950,9 @@ function mediaTargetEmptyLabel(type: MediaGenerationWorkspace['jobs'][number]['t
 
 function mediaGenerationJobTargetName(job: MediaGenerationWorkspace['jobs'][number]): string {
   const targetName = job.contextSnapshot.targetName;
-  return typeof targetName === 'string' && targetName.trim() !== '' ? targetName : job.targetId;
+  return typeof targetName === 'string' && targetName.trim() !== ''
+    ? targetName
+    : `${mediaTargetTypeLabel(job.targetType)}参考图`;
 }
 
 function mediaGenerationJobStatusLabel(status: MediaGenerationWorkspace['jobs'][number]['status']) {
