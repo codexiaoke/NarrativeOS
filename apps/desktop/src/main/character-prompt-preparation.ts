@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import {
@@ -87,6 +87,7 @@ export class CharacterPromptPreparationService {
         request: CharacterPromptModelRequest,
         task: CharacterPromptTask,
       ) => Promise<unknown>;
+      modelTimeoutMs?: number;
       loadContext?: (task: CharacterPromptTask) => Promise<SeriesCreativeDocumentContext>;
     },
   ) {}
@@ -118,6 +119,43 @@ export class CharacterPromptPreparationService {
     );
   }
 
+  private async generateWithinDeadline(
+    request: CharacterPromptModelRequest,
+    task: CharacterPromptTask,
+  ) {
+    const timeout = new AbortController();
+    const signal = AbortSignal.any([task.signal, timeout.signal]);
+    const timer = setTimeout(
+      () =>
+        timeout.abort(
+          new ProjectAgentToolError(
+            'TIMEOUT',
+            '人物提示词生成超时，已停止等待且未保存；请稍后重试。',
+          ),
+        ),
+      this.options.modelTimeoutMs ?? 180_000,
+    );
+    timer.unref();
+    let onAbort: (() => void) | undefined;
+    try {
+      signal.throwIfAborted();
+      return await new Promise<unknown>((resolve, reject) => {
+        onAbort = () => reject(signal.reason);
+        signal.addEventListener('abort', onAbort, { once: true });
+        // Handle late completion/rejection even if a provider ignores cancellation.
+        Promise.resolve()
+          .then(() => {
+            signal.throwIfAborted();
+            return this.options.generate(request, { ...task, signal });
+          })
+          .then(resolve, reject);
+      });
+    } finally {
+      clearTimeout(timer);
+      if (onAbort) signal.removeEventListener('abort', onAbort);
+    }
+  }
+
   private async execute(task: CharacterPromptTask) {
     const { input, signal } = task;
     signal.throwIfAborted();
@@ -138,7 +176,16 @@ export class CharacterPromptPreparationService {
     const cachePath = join(directory, `${key}.json`);
     const cached = await readRecord(cachePath);
     signal.throwIfAborted();
-    if (!input.regenerate && cached?.sourceKey === sourceKey && cached.receipt)
+    if (
+      !input.regenerate &&
+      cached?.sourceKey === sourceKey &&
+      cached.receipt.documentId === context.characterVisual!.documentId &&
+      cached.receipt.versionId === context.characterVisual!.current.versionId &&
+      cached.receipt.versionNumber === context.characterVisual!.current.versionNumber &&
+      cached.receipt.character === selected.character.name &&
+      cached.receipt.view === input.view &&
+      cached.receipt.side === input.side
+    )
       return { ...cached.receipt, reused: true };
 
     const runId = randomUUID();
@@ -173,7 +220,7 @@ export class CharacterPromptPreparationService {
     try {
       signal.throwIfAborted();
       const output = promptOutput.parse(
-        await this.options.generate(
+        await this.generateWithinDeadline(
           {
             runId,
             systemPrompt: SYSTEM,
@@ -317,7 +364,22 @@ export function selectCharacterPrompt(
   return { character, prompt: prompts[0]! };
 }
 
-const cacheSchema = z.object({ sourceKey: z.string(), receipt: z.record(z.string(), z.json()) });
+const receiptSchema = z.object({
+  status: z.literal('saved'),
+  character: z.string().min(1).max(120),
+  view: characterImageViewSchema,
+  side: z.enum(['positive', 'negative']),
+  runId: z.uuid(),
+  documentId: z.uuid(),
+  versionId: z.uuid(),
+  versionNumber: z.number().int().positive(),
+  reused: z.boolean(),
+  message: z.string().max(500),
+});
+const cacheSchema = z.object({
+  sourceKey: z.string().regex(/^[a-f0-9]{64}$/),
+  receipt: receiptSchema,
+});
 async function readRecord(path: string) {
   try {
     return cacheSchema.parse(JSON.parse(await readFile(path, 'utf8')));
@@ -334,6 +396,10 @@ async function readRecord(path: string) {
 async function writeRecord(path: string, value: unknown) {
   await mkdir(dirname(path), { recursive: true });
   const temporary = `${path}.${randomUUID()}.tmp`;
-  await writeFile(temporary, JSON.stringify(value), { mode: 0o600 });
-  await rename(temporary, path);
+  try {
+    await writeFile(temporary, JSON.stringify(value), { mode: 0o600 });
+    await rename(temporary, path);
+  } finally {
+    await rm(temporary, { force: true }).catch(() => undefined);
+  }
 }

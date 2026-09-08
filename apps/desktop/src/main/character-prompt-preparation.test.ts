@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm, readdir, readFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -18,7 +18,7 @@ afterEach(async () => {
   );
 });
 
-async function fixture() {
+async function fixture(modelTimeoutMs?: number) {
   const root = await mkdtemp(join(tmpdir(), 'nos-prompt-preparation-'));
   directories.push(root);
   const projectId = randomUUID();
@@ -164,6 +164,7 @@ async function fixture() {
       'A young man with an oval face and short black hair, navy jacket, face close-up in soft light.',
   }));
   const service = new CharacterPromptPreparationService({
+    ...(modelTimeoutMs === undefined ? {} : { modelTimeoutMs }),
     root,
     kernel: { request } as unknown as KernelClient,
     generate,
@@ -254,4 +255,101 @@ test('invalid output fails once without a blind creative retry', async () => {
   await expect(f.service.prepare(f.task)).rejects.toThrow();
   expect(f.generate).toHaveBeenCalledTimes(1);
   expect(f.request).not.toHaveBeenCalled();
+});
+
+test('a hung model times out, receives cancellation, releases the lock, and cannot save a late result', async () => {
+  const f = await fixture(50);
+  let late!: (value: { prompt: string }) => void;
+  const pending = new Promise<{ prompt: string }>((resolve) => {
+    late = resolve;
+  });
+  f.generate.mockImplementationOnce(() => pending);
+  await expect(f.service.prepare(f.task)).rejects.toThrow('超时');
+  const modelTask = (f.generate.mock.calls[0] as unknown as [unknown, CharacterPromptTask])[1];
+  expect(modelTask.signal.aborted).toBe(true);
+  expect(f.request).not.toHaveBeenCalled();
+  const saved = await f.service.prepare(f.task);
+  expect(saved).toMatchObject({ status: 'saved', versionNumber: 2 });
+  late({ prompt: 'A late portrait that must never replace the newer result.' });
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(f.request).toHaveBeenCalledTimes(1);
+  const records = await readdir(join(f.root, f.task.projectId));
+  const audits = await Promise.all(
+    records.map(async (p) => JSON.parse(await readFile(join(f.root, f.task.projectId, p), 'utf8'))),
+  );
+  expect(audits).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ status: 'failed', error: expect.stringContaining('超时') }),
+    ]),
+  );
+});
+
+test('cancellation stops waiting for an unresponsive model and concurrent requests do not start another call', async () => {
+  const f = await fixture();
+  const abort = new AbortController();
+  let started!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let rejectLate!: (error: Error) => void;
+  f.generate.mockImplementationOnce(() => {
+    started();
+    return new Promise((_, reject) => {
+      rejectLate = reject;
+    });
+  });
+  const run = f.service.prepare({ ...f.task, signal: abort.signal });
+  const rejected = expect(run).rejects.toThrow('cancelled test');
+  await entered;
+  await expect(f.service.prepare(f.task)).rejects.toThrow('已有');
+  expect(f.generate).toHaveBeenCalledTimes(1);
+  abort.abort(new Error('cancelled test'));
+  await rejected;
+  expect(f.request).not.toHaveBeenCalled();
+  rejectLate(new Error('late provider failure'));
+  expect(await f.service.prepare(f.task)).toMatchObject({ status: 'saved' });
+});
+
+test('cache receipts must match the current document, target and shape before reuse', async () => {
+  const f = await fixture();
+  const saved = await f.service.prepare(f.task);
+  const directory = join(f.root, f.task.projectId);
+  const path = join(
+    directory,
+    (await readdir(directory)).find((p) => p !== `${saved.runId}.json`)!,
+  );
+  const cached = JSON.parse(await readFile(path, 'utf8'));
+  await writeFile(
+    path,
+    JSON.stringify({ ...cached, receipt: { ...cached.receipt, versionId: randomUUID() } }),
+  );
+  expect(await f.service.prepare(f.task)).toMatchObject({ reused: false, versionNumber: 3 });
+  const current = JSON.parse(await readFile(path, 'utf8'));
+  await writeFile(path, JSON.stringify({ ...current, receipt: { status: 'saved' } }));
+  expect(await f.service.prepare(f.task)).toMatchObject({ reused: false, versionNumber: 4 });
+  expect(f.generate).toHaveBeenCalledTimes(3);
+});
+
+test('a cache write failure after saving reports the saved version and removes temporary files', async () => {
+  const f = await fixture();
+  const first = await f.service.prepare(f.task);
+  const directory = join(f.root, f.task.projectId);
+  const path = join(
+    directory,
+    (await readdir(directory)).find((p) => p !== `${first.runId}.json`)!,
+  );
+  f.generate.mockImplementationOnce(async () => {
+    await rm(path);
+    await mkdir(path);
+    return { prompt: 'A revised portrait in warm, soft light.' };
+  });
+  expect(
+    await f.service.prepare({ ...f.task, input: { ...f.task.input, regenerate: true } }),
+  ).toMatchObject({
+    status: 'saved',
+    versionNumber: 3,
+    cacheWarning: expect.any(String),
+  });
+  expect(f.request).toHaveBeenCalledTimes(2);
+  expect((await readdir(directory)).some((p) => p.endsWith('.tmp'))).toBe(false);
 });
