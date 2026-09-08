@@ -1,3 +1,4 @@
+import { ConversationExecution } from './features/conversation/ConversationExecution';
 import type { WebAccessBridge } from '@narrativeos/contracts';
 import type { RuntimeWebResult } from '@narrativeos/runtime-contracts';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -1058,67 +1059,75 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
 
 function AssistantMessage({ message }: { readonly message: ConversationMessage }) {
   const items = message.items ?? [];
+  const renderItem = (item: AssistantItem, index: number) => {
+    if (item.kind === 'content') {
+      return (
+        <AssistantMarkdown
+          blocks={[{ kind: item.contentKind, text: item.text }]}
+          key={item.id}
+          renderMessageImages={() => null}
+          streaming={message.status === 'running' && index === items.length - 1}
+          t={translator}
+        />
+      );
+    }
+    if (item.kind === 'tool') {
+      return (
+        <DshActivityCard
+          details={toolDetails(item)}
+          key={item.id}
+          status={item.status}
+          summary={activitySummary(item.status, '正在调用工具')}
+          title={toolLabel(item.name)}
+        />
+      );
+    }
+    if (item.kind === 'workflow') {
+      const settled = item.agents.filter((agent) => agent.outcome !== undefined).length;
+      return (
+        <DshActivityCard
+          details={[
+            {
+              label: 'Agents',
+              value: item.agents
+                .map(
+                  (agent) =>
+                    `${agent.sequence}. ${agent.phase === undefined ? '' : `${agent.phase} · `}${agent.label} · ${agent.outcome ?? '运行中'}`,
+                )
+                .join('\n'),
+            },
+          ]}
+          key={item.id}
+          status={item.status}
+          summary={
+            item.status === 'running'
+              ? `${settled}/${item.agents.length} 个 Agent 已完成`
+              : activitySummary(item.status, '正在运行工作流')
+          }
+          title={`工作流 · ${item.name}`}
+        />
+      );
+    }
+    return (
+      <DshActivityCard
+        details={[{ label: 'Result', value: item.output ?? '' }]}
+        key={item.id}
+        status={item.status}
+        summary={activitySummary(item.status, '正在委派任务')}
+        title="子 Agent"
+      />
+    );
+  };
   return (
     <div className="assistant-message" data-status={message.status} data-time-hover-root>
-      {items.map((item, index) => {
-        if (item.kind === 'content') {
-          return (
-            <AssistantMarkdown
-              blocks={[{ kind: item.contentKind, text: item.text }]}
-              key={item.id}
-              renderMessageImages={() => null}
-              streaming={message.status === 'running' && index === items.length - 1}
-              t={translator}
-            />
-          );
+      <ConversationExecution
+        items={items}
+        running={message.status === 'running'}
+        renderItem={renderItem}
+        operationLabel={(item) =>
+          item.kind === 'tool' ? toolLabel(item.name) : '正在处理创作任务'
         }
-        if (item.kind === 'tool') {
-          return (
-            <DshActivityCard
-              details={toolDetails(item)}
-              key={item.id}
-              status={item.status}
-              summary={activitySummary(item.status, '正在调用工具')}
-              title={toolLabel(item.name)}
-            />
-          );
-        }
-        if (item.kind === 'workflow') {
-          const settled = item.agents.filter((agent) => agent.outcome !== undefined).length;
-          return (
-            <DshActivityCard
-              details={[
-                {
-                  label: 'Agents',
-                  value: item.agents
-                    .map(
-                      (agent) =>
-                        `${agent.sequence}. ${agent.phase === undefined ? '' : `${agent.phase} · `}${agent.label} · ${agent.outcome ?? '运行中'}`,
-                    )
-                    .join('\n'),
-                },
-              ]}
-              key={item.id}
-              status={item.status}
-              summary={
-                item.status === 'running'
-                  ? `${settled}/${item.agents.length} 个 Agent 已完成`
-                  : activitySummary(item.status, '正在运行工作流')
-              }
-              title={`工作流 · ${item.name}`}
-            />
-          );
-        }
-        return (
-          <DshActivityCard
-            details={[{ label: 'Result', value: item.output ?? '' }]}
-            key={item.id}
-            status={item.status}
-            summary={activitySummary(item.status, '正在委派任务')}
-            title="子 Agent"
-          />
-        );
-      })}
+      />
       <ConversationMediaResults items={items} />
       {message.status === 'running' && items.length === 0 && (
         <DshTurnStatus>正在组织创作路径…</DshTurnStatus>
@@ -1725,8 +1734,7 @@ function projectAssistantEvent(
   if (event.type === 'run.failed') {
     return {
       ...message,
-      items:
-        (message.items ?? []).length === 0 ? [contentItem('text', event.message)] : message.items,
+      items: [...(message.items ?? []), contentItem('text', event.message)],
       runId: event.runId,
       status: 'error',
       text: '',
@@ -1770,6 +1778,23 @@ function activitySummary(
 }
 
 function toolLabel(name: string): string {
+  const mediaLabels = {
+    media_generation_inspect_image: '查看图片',
+    media_generation_crop_reference_image: '裁切参考画面',
+    media_generation_get_workspace: '查看生成进度与素材',
+    media_generation_save_preset: '准备生成方案',
+    media_generation_create_job: '提交图片或视频生成',
+    media_generation_retry_job: '重试生成',
+    media_generation_adopt_candidate: '采用生成结果',
+    director_get_workspace: '查看导演方案',
+    generation_prepare_scene: '整理场景生成规格',
+    generation_read_scene_specifications: '读取镜头生成规格',
+  };
+  const normalized = name.replaceAll('.', '_');
+  for (const [operation, label] of Object.entries(mediaLabels)) {
+    if (normalized === operation || normalized.startsWith(`mcp__narrativeos__${operation}_`))
+      return label;
+  }
   if (name === 'web_search') return '联网搜索';
   if (name === 'web_fetch') return '读取网页';
   if (
@@ -1861,6 +1886,7 @@ function toolLabel(name: string): string {
 function toolDetails(
   item: AssistantToolItem,
 ): readonly { readonly label: string; readonly value: string }[] {
+  if (item.status === 'error' && item.output) return [{ label: '失败原因', value: item.output }];
   if (item.name === 'skill') {
     const skillName = item.input?.name;
     return typeof skillName === 'string' ? [{ label: '技能', value: skillName }] : [];
@@ -1876,7 +1902,7 @@ function toolDetails(
 function isNarrativeProjectTool(name: string): boolean {
   return (
     name.startsWith('mcp__narrativeos__') ||
-    /^(?:character_visual|characters|directing|generation|narrative|plot|production|project|screenplay|shot|story|storyboard|storyline)\./u.test(
+    /^(?:character_visual|characters|director|directing|generation|media_generation|narrative|plot|production|project|screenplay|shot|story|storyboard|storyline)\./u.test(
       name,
     )
   );
