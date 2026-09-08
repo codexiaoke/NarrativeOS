@@ -34,6 +34,7 @@ const resolvedCredentialSchema = z.discriminatedUnion('kind', [
     .strict(),
 ]);
 const agentExecutionPayloadShape = {
+  maxModelSteps: z.number().int().min(1).max(20).optional(),
   outputTool: z
     .object({
       description: z.string().min(1).max(1_000),

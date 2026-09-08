@@ -334,6 +334,63 @@ describe('NarrativeToolGateway', () => {
     ).not.toBe(true);
     expect(binding.readAgentOutput()).toMatchObject({ writeDomains: ['project'] });
   });
+  it('delegates character prompts with host-bound task context and respects write scope', async () => {
+    const prepareCharacterPrompt = vi.fn().mockResolvedValue({ status: 'saved', versionNumber: 6 });
+    const gateway = await startGateway(kernelRequest(), undefined, { prepareCharacterPrompt });
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'prompt-test');
+    binding.beginTurn?.({ allowWrites: true });
+    const runId = randomUUID();
+    binding.setTask?.({
+      version: 1,
+      runId,
+      sessionId: 'prompt-test',
+      projectId: PROJECT_ID,
+      userMessage: '整理小林脸部近景提示词',
+      authorizationSource: '整理小林脸部近景提示词',
+      intent: {
+        objective: '整理提示词',
+        mode: 'edit',
+        deliverable: 'character_visual',
+        writeDomains: ['character_visual'],
+        authorizationQuote: '整理小林脸部近景提示词',
+        continuesPrevious: false,
+        constraints: [],
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const client = await connect(binding);
+    const result = await client.callTool({
+      name: 'character_visual.prepare_prompt',
+      arguments: { character: '小林', view: 'face_closeup', instruction: '正面柔光' },
+    });
+    expect(result.isError).not.toBe(true);
+    expect(prepareCharacterPrompt).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        projectId: PROJECT_ID,
+        parentTaskId: runId,
+        signal: expect.any(AbortSignal),
+        input: {
+          character: '小林',
+          view: 'face_closeup',
+          instruction: '正面柔光',
+          side: 'positive',
+          regenerate: false,
+        },
+      }),
+    );
+    binding.beginTurn?.({ allowWrites: false });
+    expect(
+      (
+        await client.callTool({
+          name: 'character_visual.prepare_prompt',
+          arguments: { character: '小林', view: 'face_closeup', instruction: '正面柔光' },
+        })
+      ).isError,
+    ).toBe(true);
+    expect(prepareCharacterPrompt).toHaveBeenCalledTimes(1);
+  });
   it('keeps task write domains host-owned when skills are loaded', async () => {
     const request = kernelRequest();
     const gateway = await startGateway(request);
@@ -2011,6 +2068,7 @@ describe('NarrativeToolGateway', () => {
         'character_visual.review_sources',
         'character_visual.restore_version',
         'character_visual.revise_prompt',
+        'character_visual.prepare_prompt',
         'character_visual.save_design',
         ...FLAT_CHARACTER_TOOLS.map((tool) => tool.name),
         ...FLAT_DOCUMENT_TOOLS.map((tool) => tool.name),
@@ -2646,6 +2704,7 @@ describe('NarrativeToolGateway', () => {
         'character_visual.review_sources',
         'character_visual.restore_version',
         'character_visual.revise_prompt',
+        'character_visual.prepare_prompt',
         'character_visual.save_design',
         'skill.activate',
         'tool.describe',

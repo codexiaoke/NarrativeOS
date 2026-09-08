@@ -1,4 +1,8 @@
 import { registerDirectorWorkbenchTools } from './director-workbench-tools';
+import {
+  prepareCharacterPromptSchema,
+  type CharacterPromptTask,
+} from './character-prompt-preparation';
 import { registerProjectImageTools } from './project-image-tools';
 import type { ComfyUiWorkflowValidator } from './workflow-validation';
 import { createSourceReviewSummary } from './project-main-agent-source-review';
@@ -347,6 +351,9 @@ export interface ProjectModelConfigurationProvider {
 }
 
 export interface NarrativeToolGatewayDependencies {
+  readonly prepareCharacterPrompt?: (
+    task: Omit<CharacterPromptTask, 'modelConfigurationKey'>,
+  ) => Promise<Record<string, unknown>>;
   readonly validateWorkflow?: ComfyUiWorkflowValidator;
   readonly mediaGenerationExecutor?: MediaGenerationJobExecutor;
   readonly draftRoot?: string;
@@ -365,6 +372,7 @@ export interface NarrativeToolGatewayDependencies {
  * creation; model arguments cannot choose a project ID.
  */
 export class NarrativeToolGateway implements ProjectToolBindingProvider {
+  readonly #prepareCharacterPrompt: NarrativeToolGatewayDependencies['prepareCharacterPrompt'];
   readonly #validateWorkflow: ComfyUiWorkflowValidator | undefined;
   readonly #reviewScreenplay: NarrativeToolGatewayDependencies['reviewScreenplay'];
   readonly #draftStores = new Map<string, DocumentDraftStore>();
@@ -384,6 +392,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     dependencies: NarrativeToolGatewayDependencies = {},
   ) {
     this.#validateWorkflow = dependencies.validateWorkflow;
+    this.#prepareCharacterPrompt = dependencies.prepareCharacterPrompt;
     this.#kernel = kernel;
     this.#logger = logger;
     this.#mediaGenerationExecutor = dependencies.mediaGenerationExecutor;
@@ -1355,7 +1364,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'character_visual.get_context',
       {
         description:
-          '读取人物视觉设计所需的正式项目体量、故事世界、全部人物外观档案，以及当前已保存的人物视觉设定和图片提示词。开始建立或修改人物图片提示词前必须先调用。',
+          '读取完整人物视觉设定及提示词，供身份设计或详细审查。单张图片提示词准备／修改直接用 prepare_prompt，无需先调用此工具。',
         inputSchema: {},
       },
       async () =>
@@ -1381,6 +1390,26 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             project: context.project,
             world: context.story?.current.content.world ?? null,
           };
+        }),
+    );
+    server.registerTool(
+      'character_visual.prepare_prompt',
+      {
+        description:
+          '为已有正式人物准备或修改一种图片用途的英文提示词并保存。只传人物名称、view 与要求，内部自动读取身份装造、调用当前模型并校验版本；无需先 get_context 或手写提示词。默认只改正向，反向用 side=negative。重复同一要求自动复用，明确再写一版用 regenerate=true。此工具不创建人物身份，不修改身份装造，不生成图片。',
+        inputSchema: prepareCharacterPromptSchema.shape,
+      },
+      (input) =>
+        runTool(async () => {
+          if (!this.#prepareCharacterPrompt || !capability.projectId || !capability.task)
+            throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '人物提示词准备服务尚未就绪。');
+          return this.#prepareCharacterPrompt({
+            input,
+            projectId: capability.projectId,
+            parentTaskId: capability.task.runId,
+            selection: capability.modelSelection,
+            signal: AbortSignal.any([capability.abort.signal, requestSignal]),
+          });
         }),
     );
     server.registerTool(

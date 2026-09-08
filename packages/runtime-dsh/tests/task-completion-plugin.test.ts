@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 const pluginUrl = new URL('../../../resources/dsh/plugins/task-control.mjs', import.meta.url);
 const { createCompletionTracker, createFailureTracker } = await import(pluginUrl.href);
@@ -8,6 +8,30 @@ const config = {
   qualityTool: 'check',
   maxRecoveries: 3,
 };
+
+test('the internal model budget rejects another step before invoking the model', async () => {
+  const previous = process.env.NARRATIVEOS_TASK_CONTROL_JSON;
+  process.env.NARRATIVEOS_TASK_CONTROL_JSON = JSON.stringify({ ...config, maxModelSteps: 2 });
+  try {
+    const hooks = new Map();
+    const { apply } = await import(pluginUrl.href);
+    apply({ on: (name: string, handler: unknown) => hooks.set(name, handler) });
+    const agent = { cancel: vi.fn() };
+    const next = vi.fn(async () => ({ kind: 'enter' }));
+    const step = hooks.get('agent/pre-step');
+    await step({ agent }, next);
+    await step({ agent }, next);
+    expect(await step({ agent }, next)).toEqual({ kind: 'reject' });
+    expect(next).toHaveBeenCalledTimes(2);
+    expect(agent.cancel).toHaveBeenCalledWith({
+      kind: 'hook',
+      reason: 'narrativeos-model-step-budget-exceeded',
+    });
+  } finally {
+    if (previous === undefined) delete process.env.NARRATIVEOS_TASK_CONTROL_JSON;
+    else process.env.NARRATIVEOS_TASK_CONTROL_JSON = previous;
+  }
+});
 
 test('identical failed arguments stop after two retries, while actual corrections and success reset the streak', () => {
   const failed = createFailureTracker();

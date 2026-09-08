@@ -1,4 +1,6 @@
 import { validateComfyUiWorkflow } from './workflow-validation';
+import { CharacterPromptPreparationService } from './character-prompt-preparation';
+import { executeStructuredTextTask } from './screenplay-review-runtime';
 import { smokeShippedDshWeb } from './dsh-web-smoke';
 import { LocalWebService } from './local-web-service';
 import { reviewScreenplay } from './screenplay-editorial-review';
@@ -234,12 +236,52 @@ if (!hasSingleInstanceLock) {
             errorKind: error instanceof Error ? error.name : 'UnknownError',
           }),
       );
+      const characterPrompts = new CharacterPromptPreparationService({
+        root: path.join(app.getPath('userData'), 'character-prompt-tasks'),
+        kernel: kernelRuntime.client,
+        generate: async (request, task) => {
+          if (!dshRuntime) throw new Error('图片提示词模型服务尚未就绪。');
+          const settings = await modelConfigurationProvider.get();
+          if (
+            JSON.stringify({
+              revision: settings.revision,
+              profile: settings.profiles.find((profile) => profile.id === task.selection.provider),
+            }) !== task.modelConfigurationKey
+          )
+            throw new Error('模型配置已变化，请按当前配置重新准备提示词。');
+          return executeStructuredTextTask(
+            dshRuntime,
+            {
+              ...settings,
+              selection: {
+                providerId: task.selection.provider,
+                modelId: task.selection.modelId,
+                reasoningEffort: task.selection.reasoningEffort,
+              },
+            },
+            { ...request, maxModelSteps: 2 },
+            task.signal,
+          );
+        },
+      });
       narrativeToolGateway = new NarrativeToolGateway(
         kernelRuntime.client,
         logger,
         modelConfigurationProvider,
         {
           mediaGenerationExecutor,
+          prepareCharacterPrompt: async (task) => {
+            const settings = await modelConfigurationProvider.get();
+            return characterPrompts.prepare({
+              ...task,
+              modelConfigurationKey: JSON.stringify({
+                revision: settings.revision,
+                profile: settings.profiles.find(
+                  (profile) => profile.id === task.selection.provider,
+                ),
+              }),
+            });
+          },
           validateWorkflow: (input) =>
             validateComfyUiWorkflow(kernelRuntime!.client, input, {
               connector: comfyUiConnector,

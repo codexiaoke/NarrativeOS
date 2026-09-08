@@ -107,6 +107,18 @@ export function apply(ctx) {
   if (!Array.isArray(config.completionTools) || typeof config.objective !== 'string')
     throw new Error('Invalid NarrativeOS task completion contract.');
   const trackers = new WeakMap();
+  const steps = new WeakMap();
+  if (Number.isInteger(config.maxModelSteps) && config.maxModelSteps > 0) {
+    ctx.on('agent/pre-step', async ({ agent }, next) => {
+      const count = (steps.get(agent) ?? 0) + 1;
+      steps.set(agent, count);
+      if (count > config.maxModelSteps) {
+        agent.cancel({ kind: 'hook', reason: 'narrativeos-model-step-budget-exceeded' });
+        return { kind: 'reject' };
+      }
+      return next();
+    });
+  }
   const failures = new WeakMap();
   const tracker = (agent) => {
     let value = trackers.get(agent);

@@ -7,6 +7,8 @@ import {
 import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
 
 type ReviewRequest = {
+  runId?: string;
+  maxModelSteps?: number;
   systemPrompt: string;
   userPrompt: string;
   outputTool: {
@@ -17,14 +19,14 @@ type ReviewRequest = {
   };
 };
 
-export async function executeScreenplayReview(
+export async function executeStructuredTextTask(
   runtime: Pick<DshRuntimeAdapter, 'handleAgentRuntimeRequest'>,
   settings: TextModelSettings,
   request: ReviewRequest,
   signal?: AbortSignal,
 ) {
   const profile = settings.profiles.find((item) => item.id === settings.selection.providerId)!;
-  const runId = randomUUID();
+  const runId = request.runId ?? randomUUID();
   const cancel = () => {
     void runtime
       .handleAgentRuntimeRequest({
@@ -59,11 +61,13 @@ export async function executeScreenplayReview(
         }),
       ),
     );
-    if (!response.ok) throw new Error(`Independent review failed: ${response.error.code}`);
+    if (!response.ok) throw new Error(`Structured task failed: ${response.error.code}`);
     if (response.result.stopReason !== 'completed')
-      throw new Error(`Independent review stopped: ${response.result.stopReason}`);
+      throw new Error(`Structured task stopped: ${response.result.stopReason}`);
     return response.result.output;
   } finally {
     signal?.removeEventListener('abort', cancel);
   }
 }
+
+export const executeScreenplayReview = executeStructuredTextTask;
