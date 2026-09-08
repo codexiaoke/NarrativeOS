@@ -218,6 +218,71 @@ describe('ProjectMediaGenerationToolService', () => {
     },
   );
 
+  it('rejects a turnaround-to-face img2img retry that omits its crop before queueing', async () => {
+    const job = generationJob('completed', true);
+    job.role = '人物三视图合图';
+    const catalog = workflowCatalog();
+    catalog.profiles[0]!.manifest.inputSlots = [
+      catalog.profiles[0]!.manifest.inputSlots[0]!,
+      {
+        slotId: 'source_image',
+        nodeId: '3',
+        inputName: 'image',
+        required: true,
+        valueType: 'artifact',
+      },
+      {
+        slotId: 'denoise',
+        nodeId: '10',
+        inputName: 'denoise',
+        required: false,
+        valueType: 'number',
+      },
+    ];
+    catalog.profiles[0]!.manifest.capability.controlCapabilities = [];
+    const request = vi.fn(async (message: { operation: string }) => {
+      if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION)
+        return success(message.operation, workspace(job));
+      if (message.operation === EXECUTION_GET_WORKFLOW_CATALOG_OPERATION)
+        return success(message.operation, catalog);
+      throw new Error('A missing crop must not create a job');
+    });
+    const visual = characterVisualFixture();
+    const prompt = visual.current.content.characters[0]!.prompts[0]!;
+    prompt.view = 'face_closeup';
+    prompt.assetKind = 'face_closeup';
+    const executor = generationExecutor();
+    const service = new ProjectMediaGenerationToolService(
+      { request } as unknown as KernelClient,
+      PROJECT_ID,
+      executor,
+      async () => visual,
+    );
+    await expect(
+      service.createJob({
+        characterReferenceCandidateId: CANDIDATE_ID,
+        context: {},
+        parameters: { denoise: 0.3 },
+        negativePrompt: '',
+        positivePrompt: 'A face closeup with a relaxed expression.',
+        presetVersionId: PRESET_VERSION_ID,
+        requestKey: 'missing-crop-retry',
+        role: '正面脸部近景',
+        targetId: 'lin-wanqiu',
+        targetType: 'character',
+      }),
+    ).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: expect.stringContaining('characterReferenceCrop'),
+    });
+    expect(executor.execute).not.toHaveBeenCalled();
+    expect(
+      request.mock.calls.some(
+        ([message]) => message.operation === MEDIA_GENERATION_CREATE_JOB_OPERATION,
+      ),
+    ).toBe(false);
+  });
+
   it.each([
     'missing',
     'artifact-instead-of-candidate',

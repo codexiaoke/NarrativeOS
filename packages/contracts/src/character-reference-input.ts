@@ -82,3 +82,20 @@ export function characterReferenceInputIssue(
     return '选定的人物参考图没有绑定到人物参考输入端口，禁止提交。';
   return null;
 }
+
+/** Plain img2img preserves framing; a turnaround sheet is not a face crop. */
+export function characterReferenceFramingIssue(
+  manifest: CharacterReferenceManifest,
+  sourceRole: string,
+  targetRole: string,
+  hasCrop: boolean,
+): string | null {
+  if (
+    characterReferenceInputSlot(manifest)?.slotId === 'source_image' &&
+    sourceRole === '人物三视图合图' &&
+    targetRole === '正面脸部近景' &&
+    !hasCrop
+  )
+    return '三视图不能整张作为脸部近景的图生图输入。请将 crop_reference_image 返回的完整 crop 记录传入 characterReferenceCrop，并保留原始 characterReferenceCandidateId；若已裁切，重试时也不能漏带该记录。也可选择已有的同人物脸部近景候选。';
+  return null;
+}

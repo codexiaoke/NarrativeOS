@@ -452,6 +452,23 @@ describe('media generation platform', () => {
           }),
         ).rejects.toMatchObject({ code: expect.stringMatching(/CONFLICT|DEPENDENCY_ERROR/u) });
       }
+      if (referenceSlot === 'source_image') {
+        const uncroppedContext = structuredClone(referenceContext);
+        Reflect.deleteProperty(uncroppedContext.characterReference, 'crop');
+        for (const binding of uncroppedContext.workflowInputArtifacts)
+          Reflect.deleteProperty(binding, 'crop');
+        await expect(
+          fixture.media.createJob({
+            ...createInput,
+            role: '正面脸部近景',
+            idempotencyKey: randomUUID(),
+            contextSnapshot: uncroppedContext,
+          }),
+        ).rejects.toMatchObject({
+          code: 'DEPENDENCY_ERROR',
+          message: expect.stringContaining('characterReferenceCrop'),
+        });
+      }
       const missingCrop = { ...crop, artifactId: randomUUID() };
       await expect(
         fixture.media.createJob({

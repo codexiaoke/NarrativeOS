@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   comfyUiWorkflowInputIssue,
   characterReferenceInputIssue,
+  characterReferenceFramingIssue,
   characterReferenceSnapshotSchema,
   characterVisualDocumentContentSchema,
   type ComfyUiWorkflowValues,
@@ -630,13 +631,14 @@ export class MediaGenerationService {
         if (existingJob.fingerprint !== fingerprint) conflict('生成任务幂等键已被其他请求使用。');
         return this.#requireJob(project, existingJob.id);
       }
-      await this.#assertExecutableWorkflow(input.projectId, preset.workflowVersionId, {
+      await this.#assertExecutableWorkflow(project, input.projectId, preset.workflowVersionId, {
         effectivePositivePrompt: positive,
         effectiveNegativePrompt: negative,
         parametersSnapshot: parameters,
         contextSnapshot: context,
         targetType: input.targetType,
         targetId: input.targetId,
+        role: input.role,
       });
       return project.transaction(() => {
         const replay = project
@@ -696,6 +698,7 @@ export class MediaGenerationService {
       const existingJob = this.#requireJob(project, input.jobId);
       this.#assertCharacterReference(project, existingJob);
       await this.#assertExecutableWorkflow(
+        project,
         input.projectId,
         existingJob.workflowProfileVersionId,
         existingJob,
@@ -1020,7 +1023,12 @@ export class MediaGenerationService {
       }
       const result = this.#jobFromRow(project, job);
       this.#assertCharacterReference(project, result);
-      await this.#assertExecutableWorkflow(projectId, result.workflowProfileVersionId, result);
+      await this.#assertExecutableWorkflow(
+        project,
+        projectId,
+        result.workflowProfileVersionId,
+        result,
+      );
       return result;
     } finally {
       project.close();
@@ -1028,9 +1036,14 @@ export class MediaGenerationService {
   }
 
   async #assertExecutableWorkflow(
+    project: Database.Database,
     projectId: string,
     profileVersionId: string,
-    input: ComfyUiWorkflowValues & { readonly targetType?: string; readonly targetId?: string },
+    input: ComfyUiWorkflowValues & {
+      readonly targetType?: string;
+      readonly targetId?: string;
+      readonly role?: string;
+    },
   ): Promise<void> {
     const profile = await this.options.readWorkflowProfile(projectId, profileVersionId);
     if (profile.status !== 'published')
@@ -1042,6 +1055,21 @@ export class MediaGenerationService {
     if (issue !== null) throw new MediaGenerationError('DEPENDENCY_ERROR', issue);
     const referenceIssue = characterReferenceInputIssue(profile.manifest, input);
     if (referenceIssue !== null) throw new MediaGenerationError('DEPENDENCY_ERROR', referenceIssue);
+    if (input.targetType === 'character') {
+      const ref = characterReferenceSnapshotSchema.safeParse(
+        input.contextSnapshot?.characterReference,
+      );
+      if (ref.success) {
+        const sourceJob = this.#findJob(project, ref.data.sourceJobId);
+        const framingIssue = characterReferenceFramingIssue(
+          profile.manifest,
+          sourceJob?.role ?? '',
+          input.role ?? '',
+          ref.data.crop !== undefined,
+        );
+        if (framingIssue !== null) throw new MediaGenerationError('DEPENDENCY_ERROR', framingIssue);
+      }
+    }
   }
 
   #assertCharacterReference(

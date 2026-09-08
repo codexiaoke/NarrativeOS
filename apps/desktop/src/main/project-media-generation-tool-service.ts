@@ -2,6 +2,7 @@ import {
   comfyUiImageBindingsSchema,
   imageCropReceiptSchema,
   characterReferenceInputIssue,
+  characterReferenceFramingIssue,
   characterReferenceInputSlot,
   characterImageGenerationTargets,
   characterImageRoleMatches,
@@ -276,6 +277,13 @@ export class ProjectMediaGenerationToolService {
             'CONFLICT',
             '参考图不属于当前人物视觉与装造版本，请先复核来源。',
           );
+        const framingIssue = characterReferenceFramingIssue(
+          profile.manifest,
+          sourceJob.role,
+          characterTarget.role,
+          input.characterReferenceCrop !== undefined,
+        );
+        if (framingIssue !== null) throw new ProjectAgentToolError('CONFLICT', framingIssue);
         if (input.characterReferenceCrop !== undefined)
           await verifyImageCrop(
             this.kernel,

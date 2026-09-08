@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { characterReferenceInputIssue } from './character-reference-input';
+import {
+  characterReferenceInputIssue,
+  characterReferenceFramingIssue,
+} from './character-reference-input';
 import { comfyUiWorkflowInputIssue } from './comfyui-workflow-inputs';
 import type { WorkflowManifest } from './workflow-catalog';
 
@@ -202,4 +205,19 @@ it('rejects a crop swapped or omitted from the actual reference input', () => {
       }),
     ).not.toBeNull();
   }
+});
+
+it('requires an explicit crop when img2img turns a turnaround into a face closeup', () => {
+  expect(
+    characterReferenceFramingIssue(img2imgManifest, '人物三视图合图', '正面脸部近景', false),
+  ).toContain('characterReferenceCrop');
+  expect(
+    characterReferenceFramingIssue(img2imgManifest, '人物三视图合图', '正面脸部近景', true),
+  ).toBeNull();
+  expect(
+    characterReferenceFramingIssue(manifest, '人物三视图合图', '正面脸部近景', false),
+  ).toBeNull();
+  expect(
+    characterReferenceFramingIssue(img2imgManifest, '正面脸部近景', '正面脸部近景', false),
+  ).toBeNull();
 });
