@@ -1949,6 +1949,25 @@ test.each([undefined, 'off', 'high'] as const)(
   },
 );
 
+test('settles a structured terminal event even when the prompt RPC never acknowledges', async () => {
+  const source = structuredRuntimeSource(`
+    notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'aborted', reason: { kind: 'hook', reason: 'narrativeos-model-step-budget-exceeded' } } } } });
+  `).replace("send({ id: frame.id, jsonrpc: '2.0', result: { messageId: 'message-1' } });", '');
+  const fixture = await createStructuredAgentFixture(source);
+  try {
+    expect(
+      await fixture.runtime.handleAgentRuntimeRequest(
+        structuredAgentRequest(
+          '50000000-0000-4000-8000-000000000086',
+          '50000000-0000-4000-8000-000000000087',
+        ),
+      ),
+    ).toMatchObject({ ok: false, error: { code: 'AGENT_MODEL_STEP_BUDGET_EXCEEDED' } });
+  } finally {
+    await fixture.close();
+  }
+}, 5000);
+
 test('accepts the gateway-validated merged output from the isolated repair tool', async () => {
   const source = structuredRuntimeSource(`
     const completionTools = JSON.parse(process.env.NARRATIVEOS_TASK_CONTROL_JSON).completionTools;

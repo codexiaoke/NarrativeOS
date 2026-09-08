@@ -761,7 +761,12 @@ export class DshRuntimeAdapter {
         });
         if (slot.settled) return await slot.completion;
         phase = 'prompt';
-        await client.prompt(slot.sessionId, request.payload.userPrompt);
+        // A terminal event, cancellation or deadline can precede the prompt
+        // RPC acknowledgement. Do not let that acknowledgement block cleanup.
+        await Promise.race([
+          client.prompt(slot.sessionId, request.payload.userPrompt),
+          slot.completion,
+        ]);
         phase = 'agent-turn';
       }
       return await slot.completion;
