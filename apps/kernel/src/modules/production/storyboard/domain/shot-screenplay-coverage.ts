@@ -10,6 +10,16 @@ export interface ShotCoverageReference {
   readonly scriptBeatIds: readonly string[];
 }
 
+export class ShotScreenplayCoverageError extends ProductionShotError {
+  public constructor(
+    message: string,
+    public readonly canRepairBindings: boolean,
+  ) {
+    super('VALIDATION_ERROR', message);
+    this.name = 'ShotScreenplayCoverageError';
+  }
+}
+
 /** The candidate and the final write must apply the same coverage rules. */
 export function assertShotScreenplayCoverage(
   shots: readonly Pick<ShotPlanDraft, 'anchors'>[],
@@ -63,6 +73,23 @@ export function assertShotScreenplayCoverage(
     } else if (unit.scriptBeatIds.some((id) => !beatIds.has(id)))
       issues.push(`Required coverageUnit index ${unitIndex} leaves screenplay Beats unprotected.`);
   }
-  if (issues.length > 0)
-    throw new ProductionShotError('VALIDATION_ERROR', issues.slice(0, 12).join('\n'));
+  if (issues.length > 0) {
+    // This indicates that changing associations may suffice. It does not infer
+    // which shots fulfill a director's intent or waive the final coverage check.
+    const canRepairBindings = units
+      .filter((unit) => unit.required)
+      .every(
+        (unit) =>
+          unit.actionBlockIds.every((id) =>
+            shots.some((shot) => shot.anchors.scriptActionBlockIds.includes(id)),
+          ) &&
+          unit.dialogueLineIds.every((id) =>
+            shots.some((shot) => shot.anchors.scriptDialogueLineIds.includes(id)),
+          ) &&
+          unit.scriptBeatIds.every((id) =>
+            shots.some((shot) => shot.anchors.scriptBeatIds.includes(id)),
+          ),
+      );
+    throw new ShotScreenplayCoverageError(issues.slice(0, 12).join('\n'), canRepairBindings);
+  }
 }

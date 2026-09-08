@@ -1,7 +1,10 @@
 import { expect, it } from 'vitest';
 import type { ShotPlanDraft } from '@narrativeos/contracts';
 
-import { assertShotScreenplayCoverage } from './shot-screenplay-coverage';
+import {
+  assertShotScreenplayCoverage,
+  ShotScreenplayCoverageError,
+} from './shot-screenplay-coverage';
 
 it('locates existing screenplay evidence without silently changing its coverage assignment', () => {
   const shots: Pick<ShotPlanDraft, 'anchors'>[] = [
@@ -44,10 +47,21 @@ it('locates existing screenplay evidence without silently changing its coverage 
     /element indices \[1\] unprotected.*unit requires \[0, 1\].*Shot indices \[1\] already reference/,
   );
   expect(shots).toEqual(original);
+  try {
+    assertShotScreenplayCoverage(shots, units, elements);
+  } catch (error) {
+    expect(error).toBeInstanceOf(ShotScreenplayCoverageError);
+    expect((error as ShotScreenplayCoverageError).canRepairBindings).toBe(true);
+  }
   const corrected = structuredClone(shots);
   corrected[1]!.anchors.coverageUnitIds.push('offer');
   expect(() => assertShotScreenplayCoverage(corrected, units, elements)).not.toThrow();
   expect(() => assertShotScreenplayCoverage(shots.slice(0, 1), units, elements)).toThrow(
     'No Shot currently references the missing elements',
   );
+  try {
+    assertShotScreenplayCoverage(shots.slice(0, 1), units, elements);
+  } catch (error) {
+    expect((error as ShotScreenplayCoverageError).canRepairBindings).toBe(false);
+  }
 });

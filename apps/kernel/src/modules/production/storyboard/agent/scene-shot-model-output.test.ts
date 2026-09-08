@@ -5,6 +5,8 @@ import { sceneShotAgentCandidateSchema } from '@narrativeos/contracts';
 
 import { describeCurrentShotEyelines } from './scene-shot-context-compiler';
 import { buildShotPlanVersion } from '../domain/shot-contracts';
+import { ShotScreenplayCoverageError } from '../domain/shot-screenplay-coverage';
+import { createShotCoverageBindingRepair } from './shot-coverage-binding-repair';
 import {
   compileSceneShotModelOutput,
   createSceneShotOutputParameters,
@@ -16,6 +18,82 @@ import {
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it('repairs coverage associations without rewriting an otherwise valid full-scene candidate', () => {
+    const references = createReferences();
+    references.coverageUnits.push({
+      ...references.coverageUnits[0]!,
+      coverageUnitId: randomUUID(),
+      required: false,
+    });
+    const original = createTwoShotOutput();
+    original.shots[0]!.scriptElementIndices = [0];
+    original.shots[0]!.sound.dialogueElementIndices = [];
+    original.shots[1]!.scriptElementIndices = [1];
+    original.shots[1]!.sound.dialogueElementIndices = [1];
+    original.shots[1]!.coverageUnitIndices = [1];
+    const candidate = compactFullOutput(original);
+    let issue: unknown;
+    try {
+      compileSceneShotModelOutput(original, references);
+    } catch (error) {
+      issue = error;
+    }
+    expect(issue).toBeInstanceOf(ShotScreenplayCoverageError);
+    const repair = createShotCoverageBindingRepair({
+      candidate,
+      error: issue,
+      allowExistingRevision: false,
+      coverageUnitCount: 2,
+      sourcePrompt: '完整正式剧本和导演覆盖目的',
+    });
+    expect(repair).not.toBeNull();
+    expect(repair!.userPrompt).toContain('完整正式剧本和导演覆盖目的');
+    expect(repair!.userPrompt).not.toContain('sceneStartStates');
+    const unchanged = structuredClone(candidate);
+    const patched = repair!.apply({ patches: [{ shotIndex: 1, coverageUnitIndices: [0, 1] }] });
+    const expected = structuredClone(candidate);
+    expected.shots[1]!.coverageUnitIndices = [0, 1];
+    expect(patched).toEqual(expected);
+    expect(candidate).toEqual(unchanged);
+    // A required unit with no selected shot must use the same typed coverage gate.
+    const unassigned = structuredClone(candidate);
+    unassigned.shots[0]!.coverageUnitIndices = [1];
+    expect(() =>
+      compileSceneShotModelOutput(parseSceneShotToolOutput(unassigned, false), references),
+    ).toThrowError(
+      expect.objectContaining({ name: 'ShotScreenplayCoverageError', canRepairBindings: true }),
+    );
+    expect(() =>
+      compileSceneShotModelOutput(parseSceneShotToolOutput(patched, false), references),
+    ).not.toThrow();
+    expect(() =>
+      compileSceneShotModelOutput(
+        parseSceneShotToolOutput(repair!.apply({ patches: [] }), false),
+        references,
+      ),
+    ).toThrow(ShotScreenplayCoverageError);
+    for (const patches of [
+      [{ shotIndex: 2, coverageUnitIndices: [0] }],
+      [{ shotIndex: 1, coverageUnitIndices: [2] }],
+      [{ shotIndex: '1', coverageUnitIndices: [0] }],
+      [{ shotIndex: 1, coverageUnitIndices: [0, 0] }],
+      [{ shotIndex: 1, coverageUnitIndices: [0], purpose: '擅自重写' }],
+      [
+        { shotIndex: 1, coverageUnitIndices: [0] },
+        { shotIndex: 1, coverageUnitIndices: [1] },
+      ],
+    ])
+      expect(() => repair!.apply({ patches })).toThrow();
+    expect(
+      createShotCoverageBindingRepair({
+        candidate,
+        error: new ShotScreenplayCoverageError('真正缺少剧本内容', false),
+        allowExistingRevision: false,
+        coverageUnitCount: 2,
+        sourcePrompt: '',
+      }),
+    ).toBeNull();
+  });
   it('compiles ordered full-scene cuts into the same complete formal continuity contract', () => {
     const original = createTwoShotOutput();
     original.sceneStartStates.push({ dimension: 'camera', state: '全景建立' });

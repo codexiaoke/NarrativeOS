@@ -38,6 +38,7 @@ import type { ProjectScopeResolver } from '../../directing/application/ports';
 import type { ShotContractsService } from '../application/shot-contracts-service';
 import { ProductionShotError } from '../domain/shot-contracts';
 import { compileSceneShotContext } from './scene-shot-context-compiler';
+import { createShotCoverageBindingRepair } from './shot-coverage-binding-repair';
 import {
   compileSceneShotModelOutput,
   canReviseCurrentShotSources,
@@ -54,7 +55,7 @@ import {
 } from './scene-shot-quality-review';
 
 const AGENT_PRESET_VERSION = 'nos.agent.scene-shot-designer:v2';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v26';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v27';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-shot-designer:v1';
 const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-shot-candidate:v20';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
@@ -303,27 +304,38 @@ export class SceneShotAgentService {
           : this.options.runtime.execute(request);
       };
       const grounded = await executeReviewedShotProposal({
-        propose: (feedback) =>
-          executeWithGroundingRepair({
+        propose: (feedback) => {
+          let coverageRepair: ReturnType<typeof createShotCoverageBindingRepair> = null;
+          return executeWithGroundingRepair({
             execute: (userPrompt) =>
               executeRuntime(
                 agentRuntimeExecuteRequestSchema.parse({
                   operation: AGENT_RUNTIME_EXECUTE_OPERATION,
                   payload: {
                     model,
-                    outputTool: {
-                      description:
-                        'Submit one grounded, reviewable full Shot proposal or explicit per-shot state revision.',
-                      label: '提交场景分镜候选',
-                      name: 'submit_scene_shot_candidate',
-                      parameters: createSceneShotOutputParameters(
-                        references.currentShots?.length ?? 0,
-                        canReviseCurrentShotSources(references),
-                      ),
-                    },
+                    outputTool:
+                      coverageRepair === null
+                        ? {
+                            description:
+                              'Submit one grounded, reviewable full Shot proposal or explicit per-shot state revision.',
+                            label: '提交场景分镜候选',
+                            name: 'submit_scene_shot_candidate',
+                            parameters: createSceneShotOutputParameters(
+                              references.currentShots?.length ?? 0,
+                              canReviseCurrentShotSources(references),
+                            ),
+                          }
+                        : {
+                            description:
+                              'Submit only coverage association corrections for existing Shots.',
+                            label: '修正镜头覆盖关联',
+                            name: 'submit_shot_coverage_bindings',
+                            parameters: coverageRepair.parameters,
+                          },
+                    ...(coverageRepair === null ? {} : { maxModelSteps: 2 }),
                     runId,
-                    systemPrompt: execution.systemPrompt,
-                    userPrompt,
+                    systemPrompt: coverageRepair?.systemPrompt ?? execution.systemPrompt,
+                    userPrompt: coverageRepair?.userPrompt ?? userPrompt,
                   },
                   requestId: randomUUID(),
                 }),
@@ -347,6 +359,8 @@ ${feedback}
 ${JSON.stringify(lastModelOutput)}`,
             validate: (output) => {
               try {
+                if (coverageRepair !== null) output = coverageRepair.apply(output);
+                coverageRepair = null;
                 lastModelOutput = output;
                 lastProposal = compileSceneShotModelOutput(
                   parseSceneShotToolOutput(output, canReviseCurrentShotSources(references)),
@@ -365,6 +379,13 @@ ${JSON.stringify(lastModelOutput)}`,
                   };
                 }
                 if (error instanceof ProductionShotError) {
+                  coverageRepair = createShotCoverageBindingRepair({
+                    candidate: output,
+                    error,
+                    allowExistingRevision: canReviseCurrentShotSources(references),
+                    coverageUnitCount: references.coverageUnits.length,
+                    sourcePrompt: execution.userPrompt,
+                  });
                   return {
                     detail: error.message,
                     errorCode: 'MODEL_OUTPUT_GROUNDING_INVALID',
@@ -374,7 +395,8 @@ ${JSON.stringify(lastModelOutput)}`,
                 throw error;
               }
             },
-          }),
+          });
+        },
         review: (proposal) =>
           reviewSceneShotQuality({
             proposal,

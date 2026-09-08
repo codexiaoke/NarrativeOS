@@ -537,7 +537,6 @@ export function compileSceneShotModelOutput(
   if (output.proposalKind === 'revision') {
     return compileRevision(output, references);
   }
-  assertRequiredCoverage(output, references.coverageUnits);
   const continuityByShot = compileFullContinuity(output, references.requiredContinuityDimensions);
   const shots = output.shots.map((shot, shotIndex) =>
     compileShot(shot, references, at(continuityByShot, shotIndex, '镜头连续性')),
@@ -1694,22 +1693,6 @@ function compileAttentionTarget(
         : at(references.propositionIds, target.index, '注意故事命题'),
     targetKind: target.kind,
   };
-}
-
-function assertRequiredCoverage(
-  output: SceneShotModelOutput,
-  coverageUnits: readonly SceneShotCoverageReference[],
-): void {
-  const selected = new Set(output.shots.flatMap((shot) => shot.coverageUnitIndices));
-  const missing = coverageUnits.findIndex(
-    (unit, position) => unit.required && !selected.has(position),
-  );
-  if (missing >= 0) {
-    throw new ProductionShotError(
-      'VALIDATION_ERROR',
-      `Scene Shot output omitted required coverage-unit index ${String(missing)}.`,
-    );
-  }
 }
 
 function assertRequestedTotalDuration(
