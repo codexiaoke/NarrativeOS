@@ -76,7 +76,6 @@ const ASSET_VIEWS = {
   costume_reference: ['costume_reference'],
 } as const;
 
-type AssetKind = keyof typeof ASSET_VIEWS;
 type AssetView = CharacterVisualDocumentContent['characters'][number]['prompts'][number]['view'];
 
 interface CharacterDocumentReader {
