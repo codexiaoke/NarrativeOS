@@ -1,3 +1,4 @@
+import { createProjectInternalProductionDesignService } from './project-internal-production-design-service';
 import { createProjectImagePromptService } from './project-image-prompt-service';
 import { createProjectInternalDirectorService } from './project-internal-director-service';
 import { InternalCreationTaskService } from './internal-creation-task';
@@ -308,6 +309,10 @@ if (!hasSingleInstanceLock) {
         modelConfigurationProvider,
         {
           mediaGenerationExecutor,
+          internalProductionDesign: createProjectInternalProductionDesignService(
+            kernelRuntime.client,
+            internalCreation,
+          ),
           internalImagePrompt: createProjectImagePromptService(
             kernelRuntime.client,
             internalCreation,

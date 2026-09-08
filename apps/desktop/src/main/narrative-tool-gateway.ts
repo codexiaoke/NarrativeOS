@@ -1,4 +1,8 @@
 import {
+  developProductionDesignSchema,
+  type ProjectInternalProductionDesignService,
+} from './project-internal-production-design-service';
+import {
   prepareImagePromptSchema,
   type ProjectImagePromptService,
 } from './project-image-prompt-service';
@@ -375,6 +379,7 @@ export interface ProjectModelConfigurationProvider {
 export interface NarrativeToolGatewayDependencies {
   readonly internalWriting?: ProjectInternalWritingService;
   readonly internalDirector?: ProjectInternalDirectorService;
+  readonly internalProductionDesign?: ProjectInternalProductionDesignService;
   readonly internalImagePrompt?: ProjectImagePromptService;
   readonly prepareCharacterPrompt?: (
     task: Omit<CharacterPromptTask, 'modelConfigurationKey'>,
@@ -399,6 +404,7 @@ export interface NarrativeToolGatewayDependencies {
 export class NarrativeToolGateway implements ProjectToolBindingProvider {
   readonly #internalWriting: ProjectInternalWritingService | undefined;
   readonly #internalDirector: ProjectInternalDirectorService | undefined;
+  readonly #internalProductionDesign: ProjectInternalProductionDesignService | undefined;
   readonly #internalImagePrompt: ProjectImagePromptService | undefined;
   readonly #prepareCharacterPrompt: NarrativeToolGatewayDependencies['prepareCharacterPrompt'];
   readonly #validateWorkflow: ComfyUiWorkflowValidator | undefined;
@@ -421,6 +427,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
   ) {
     this.#internalWriting = dependencies.internalWriting;
     this.#internalDirector = dependencies.internalDirector;
+    this.#internalProductionDesign = dependencies.internalProductionDesign;
     this.#internalImagePrompt = dependencies.internalImagePrompt;
     this.#validateWorkflow = dependencies.validateWorkflow;
     this.#prepareCharacterPrompt = dependencies.prepareCharacterPrompt;
@@ -491,7 +498,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       task: undefined,
       loadedToolDomains: new Set(),
       detailedToolDomains: new Set(),
-      creationToolsEnabled: this.#internalWriting !== undefined,
+      creationToolsEnabled: Boolean(
+        this.#internalWriting ||
+        this.#internalDirector ||
+        this.#internalImagePrompt ||
+        this.#internalProductionDesign,
+      ),
       drafts,
       draftSessionId,
       activeSkill: undefined,
@@ -1983,7 +1995,10 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     );
     const creationTask = (input: { regenerate: boolean }): InternalCreationTask => {
       if (
-        (!this.#internalWriting && !this.#internalDirector && !this.#internalImagePrompt) ||
+        (!this.#internalWriting &&
+          !this.#internalDirector &&
+          !this.#internalImagePrompt &&
+          !this.#internalProductionDesign) ||
         !capability.task ||
         !capability.projectId
       )
@@ -1998,6 +2013,20 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         signal: AbortSignal.any([capability.abort.signal, requestSignal]),
       };
     };
+    server.registerTool(
+      'production_design.develop',
+      {
+        description:
+          '内部创建或修改一个地点、道具或单场制作状态。只传 kind、准确名称或集场号；已有设计局部修改指定 fields，局部人物/道具状态指定 subject；完整复核一个对象使用 rewriteWhole。用户要求由宿主注入，不传 instruction 或正文参数；内部一次读取正式资料、受控创作、事实审读及保存，不必预读全文或拼装字段。其他对象、字段及主体由代码保留。只写正式文字设计，不生成媒体。',
+        inputSchema: developProductionDesignSchema,
+      },
+      (input) =>
+        runTool(async () => {
+          if (!this.#internalProductionDesign)
+            throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '内部制作设计服务尚未就绪。');
+          return this.#internalProductionDesign.develop(creationTask(input), input);
+        }),
+    );
     server.registerTool(
       'media_generation.prepare_image_prompt',
       {
@@ -3651,6 +3680,15 @@ function scopedProjectToolNames(capability: ProjectCapability): Set<string> | un
         if (capability.creationToolsEnabled) {
           if (name === 'series.read_context' || name === 'continuity.check') return true;
           if (domain === undefined || !capability.loadedToolDomains.has(domain)) return false;
+          if (
+            domain === 'production' &&
+            name.startsWith('production_design.') &&
+            capability.task!.intent.writeDomains.length > 0 &&
+            !capability.detailedToolDomains.has(domain)
+          )
+            return ['production_design.develop', 'production_design.restore_version'].includes(
+              name,
+            );
           const entrypoints = INTERNAL_CREATION_TOOL_ENTRYPOINTS[domain];
           if (
             entrypoints &&

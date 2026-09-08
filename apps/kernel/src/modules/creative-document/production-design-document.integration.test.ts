@@ -22,6 +22,33 @@ afterEach(async () => {
 });
 
 describe('formal production design', () => {
+  it('rejects a production write whose formal screenplay read set has changed', async () => {
+    const { designs, documents, projectId, screenplay } = await createFixture();
+    const original = screenplay;
+    await documents.write({
+      authorType: 'user',
+      changeSet: {},
+      changeSummary: '更新剧本',
+      content: { ...original.current.content, title: '新标题' },
+      documentType: 'episode_screenplay',
+      documentKey: 'episode:0001',
+      expectedCurrentVersionId: original.current.versionId,
+      idempotencyKey: randomUUID(),
+      projectId,
+    });
+    await expect(
+      designs.write({
+        ...metadata(projectId, null),
+        ...locationFields(),
+        kind: 'location',
+        expectedSourceVersions: [
+          { documentId: original.documentId, versionId: original.current.versionId },
+        ],
+      }),
+    ).rejects.toThrow('正式来源已变化');
+    expect((await designs.getContext(projectId)).document).toBeNull();
+  });
+
   it('preserves existing document identities, versions, dependency links and receipts during migration', () => {
     const db = new Database(':memory:');
     try {

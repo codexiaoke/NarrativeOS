@@ -1,3 +1,4 @@
+import type { ProjectInternalProductionDesignService } from './project-internal-production-design-service';
 import type { ProjectImagePromptService } from './project-image-prompt-service';
 import type { ProjectInternalWritingService } from './project-internal-writing-service';
 import type { ProjectInternalDirectorService } from './project-internal-director-service';
@@ -530,6 +531,66 @@ describe('NarrativeToolGateway', () => {
         .isError,
     ).toBe(true);
     expect(internalImagePrompt.prepare).toHaveBeenCalledTimes(1);
+  });
+  it('delegates production designs with host-owned project and cancellation, while blocking read-only calls', async () => {
+    const internalProductionDesign = {
+      develop: vi.fn().mockResolvedValue({ status: 'saved', videoGenerated: false }),
+    } as unknown as ProjectInternalProductionDesignService;
+    const gateway = await startGateway(kernelRequest(), undefined, { internalProductionDesign });
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'production-design-test');
+    binding.beginTurn?.({ allowWrites: true });
+    const runId = randomUUID();
+    binding.setTask?.({
+      version: 1,
+      runId,
+      sessionId: 'production-design-test',
+      projectId: PROJECT_ID,
+      userMessage: '精简钥匙的制作描述',
+      authorizationSource: '精简钥匙的制作描述',
+      intent: {
+        objective: '准备首帧图片提示词',
+        mode: 'edit',
+        deliverable: 'production',
+        writeDomains: ['production'],
+        authorizationQuote: '精简钥匙的制作描述',
+        continuesPrevious: false,
+        constraints: [],
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const client = await connect(binding);
+    const catalog = (await client.listTools()).tools.map((t) => t.name);
+    expect(catalog).toContain('production_design.develop');
+    expect(catalog).not.toContain('production_design.get_context');
+    expect(catalog).not.toContain('production_design.save_prop');
+    const args = { kind: 'prop', name: '钥匙', fields: ['description'] };
+    expect(
+      (await client.callTool({ name: 'production_design.develop', arguments: args })).isError,
+    ).not.toBe(true);
+    expect(internalProductionDesign.develop).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        projectId: PROJECT_ID,
+        parentTaskId: runId,
+        signal: expect.any(AbortSignal),
+        instruction: '精简钥匙的制作描述',
+      }),
+      { ...args, regenerate: false, rewriteWhole: false },
+    );
+    expect(
+      (
+        await client.callTool({
+          name: 'production_design.develop',
+          arguments: { ...args, projectId: randomUUID() },
+        })
+      ).isError,
+    ).toBe(true);
+    binding.beginTurn?.({ allowWrites: false });
+    expect(
+      (await client.callTool({ name: 'production_design.develop', arguments: args })).isError,
+    ).toBe(true);
+    expect(internalProductionDesign.develop).toHaveBeenCalledTimes(1);
   });
   it('delegates character prompts with host-bound task context and respects write scope', async () => {
     const prepareCharacterPrompt = vi.fn().mockResolvedValue({ status: 'saved', versionNumber: 6 });
@@ -2261,6 +2322,7 @@ describe('NarrativeToolGateway', () => {
         'director.prepare_shot_prompt',
         'director.confirm_shot',
         'director.generate_video',
+        'production_design.develop',
         'production_design.get_context',
         'production_design.save_location',
         'production_design.save_prop',

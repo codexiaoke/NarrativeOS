@@ -288,6 +288,7 @@ function writeMetadata(input: ProductionDesignWriteInput | ProductionDesignResto
     documentKey: 'main',
     documentType: 'production_design' as const,
     expectedCurrentVersionId: input.expectedCurrentVersionId,
+    expectedSourceVersions: input.expectedSourceVersions,
     idempotencyKey: input.idempotencyKey,
     projectId: input.projectId,
     changeSummary: input.changeSummary,

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { creativeSourceVersionsSchema } from './creative-source-versions';
 import { aiProviderProfileIdSchema, textModelIdSchema } from './ai-provider';
 import { projectIdSchema } from './project';
 import {
@@ -224,6 +225,7 @@ export const CREATIVE_DOCUMENT_GET_PRODUCTION_DESIGN_OPERATION =
 const metadata = {
   projectId: projectIdSchema,
   expectedCurrentVersionId: z.uuid().nullable(),
+  expectedSourceVersions: creativeSourceVersionsSchema.optional(),
   idempotencyKey: idempotencyKeySchema,
   changeSummary: text(1_000),
   modelId: textModelIdSchema,
