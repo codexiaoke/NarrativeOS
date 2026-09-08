@@ -30,7 +30,7 @@ describe('output field repair', () => {
       repair.apply({
         _outputRepair: {
           candidateId: offer.candidateId,
-          fields: offer.paths.map((path) => ({ path, value: [] })),
+          fields: offer.paths.map((path) => ({ path, arrayValue: [] })),
         },
       }),
     ).toEqual({
@@ -62,7 +62,12 @@ describe('output field repair', () => {
         fields: [{ path: '$/title', value: { arbitrary: [null, 2] } }],
       }),
     ).toBe(true);
-    expect(validate({ candidateId: '123', fields: [{ path: '$/title' }] })).toBe(false);
+    expect(validate({ candidateId: '123', fields: [{ path: '$/title', arrayValue: '[]' }] })).toBe(
+      false,
+    );
+    expect(validate({ candidateId: '123', fields: [{ path: '$/title', arrayValue: [] }] })).toBe(
+      true,
+    );
     expect(validate({ title: '原文' })).toBe(false);
   });
   const source = { shots: [{ purpose: '保留原动作', editorial: {} }] };

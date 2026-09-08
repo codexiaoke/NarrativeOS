@@ -9,7 +9,29 @@ const envelopeSchema = z
       .object({
         candidateId: z.uuid(),
         fields: z
-          .array(z.object({ path: z.string(), value: z.json() }).strict())
+          .array(
+            z
+              .object({
+                path: z.string(),
+                value: z
+                  .union([
+                    z.string(),
+                    z.number(),
+                    z.boolean(),
+                    z.record(z.string(), z.json()),
+                    z.null(),
+                  ])
+                  .optional(),
+                arrayValue: z.array(z.json()).optional(),
+              })
+              .strict()
+              .refine(
+                (field) =>
+                  Number(Object.hasOwn(field, 'value')) +
+                    Number(Object.hasOwn(field, 'arrayValue')) ===
+                  1,
+              ),
+          )
           .min(1)
           .max(32),
       })
@@ -122,7 +144,7 @@ export class AgentOutputFieldRepair {
       paths,
       toolName: OUTPUT_FIELD_REPAIR_TOOL,
       instruction:
-        'Call submit_output_field_repair with {candidateId,fields:[{path,value}]}. Correct every listed field once, using its original schema and the supplied validation issues. The host preserves every other field and validates the full merged candidate. Prefer this repair over resending the full candidate.',
+        'Call submit_output_field_repair with {candidateId,fields:[{path,value} or {path,arrayValue}]}. For arrays use arrayValue as a native JSON array, never a quoted JSON string. Use value only for scalars or objects. Correct every listed field once, using its original schema and the supplied validation issues. The host preserves every other field and validates the full merged candidate. Prefer this repair over resending the full candidate.',
     };
   }
 
@@ -154,7 +176,9 @@ export class AgentOutputFieldRepair {
     for (const field of fields) {
       const parent = fieldParent(output, field.path);
       if (!parent) throw new Error('OUTPUT_REPAIR_INVALID: field parent changed.');
-      parent[segments(field.path)!.at(-1)!] = field.value;
+      parent[segments(field.path)!.at(-1)!] = Object.hasOwn(field, 'arrayValue')
+        ? field.arrayValue
+        : field.value;
     }
     this.clear();
     return output;
@@ -175,8 +199,14 @@ export function outputFieldRepairParameters(): Record<string, unknown> {
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['path', 'value'],
-          properties: { path: { type: 'string' }, value: {} },
+          required: ['path'],
+          description:
+            'Provide exactly one of value (scalar/object) or arrayValue (native JSON array). Never encode an array as a string.',
+          properties: {
+            path: { type: 'string' },
+            value: { description: 'Scalar or object replacement. For arrays use arrayValue.' },
+            arrayValue: { type: 'array', items: {} },
+          },
         },
       },
     },
