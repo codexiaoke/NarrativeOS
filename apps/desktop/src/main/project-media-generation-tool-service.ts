@@ -43,6 +43,12 @@ const stableIdSchema = z.uuid();
 export const mediaGenerationGetWorkspaceArgumentsSchema = z
   .object({
     jobId: stableIdSchema.optional(),
+    includeDetails: z
+      .boolean()
+      .optional()
+      .describe(
+        '仅在提供 jobId 时使用。核对该任务的完整提示词、来源快照和执行证据时设为 true；日常查询状态省略。',
+      ),
     waitSeconds: z.number().int().min(0).max(45).default(0),
   })
   .strict();
@@ -158,6 +164,65 @@ export class ProjectMediaGenerationToolService {
       })),
       promptTemplates: workspace.promptTemplates,
     };
+  }
+
+  /** Agent projection only: evaluation and domain callers retain full evidence. */
+  public async getAgentWorkspace(
+    input: z.infer<typeof mediaGenerationGetWorkspaceArgumentsSchema>,
+  ) {
+    if (input.includeDetails && !input.jobId)
+      throw new ProjectAgentToolError('INVALID_ARGUMENT', '读取完整生成细节必须提供 jobId。');
+    const workspace = await this.getWorkspace(input);
+    const result = {
+      ...workspace,
+      scope: input.jobId ? 'job' : 'workspace',
+      detailLookup:
+        '核对提示词、参考图绑定或失败执行证据：传 jobId 和 includeDetails=true。状态查询省略 includeDetails。',
+      assets: workspace.assets.map((asset) => ({
+        id: asset.id,
+        name: asset.name,
+        mediaKind: asset.mediaKind,
+        state: asset.state,
+        current: {
+          id: asset.current.id,
+          version: asset.current.version,
+          artifactId: asset.current.artifactId,
+          candidateId: asset.current.candidateId,
+        },
+      })),
+      jobs: workspace.jobs.map((job) =>
+        input.includeDetails
+          ? job
+          : {
+              id: job.id,
+              targetId: job.targetId,
+              targetType: job.targetType,
+              role: job.role,
+              status: job.status,
+              presetVersionId: job.presetVersionId,
+              workflowProfileVersionId: job.workflowProfileVersionId,
+              createdAt: job.createdAt,
+              updatedAt: job.updatedAt,
+              finishedAt: job.finishedAt,
+              candidates: job.candidates,
+              attempts: job.attempts.slice(-1).map((attempt) => ({
+                id: attempt.id,
+                attemptNumber: attempt.attemptNumber,
+                status: attempt.status,
+                progress: attempt.progress,
+                externalJobId: attempt.externalJobId,
+                errorCode: attempt.errorCode,
+                errorMessage: attempt.errorMessage,
+              })),
+              attemptCount: job.attempts.length,
+              detailsOmitted: true,
+            },
+      ),
+    };
+    // Polling one job does not need the workspace's setup or asset history.
+    return input.jobId
+      ? { ...result, assets: [], bindings: [], connections: [], presets: [], promptTemplates: [] }
+      : result;
   }
 
   public async createJob(input: z.infer<typeof mediaGenerationCreateJobArgumentsSchema>) {

@@ -29,6 +29,44 @@ const BINDING_ID = '10000000-0000-4000-8000-000000000008';
 const NOW = '2026-09-04T03:00:00.000Z';
 
 describe('ProjectMediaGenerationToolService', () => {
+  it('keeps polling compact while preserving exact generation evidence on explicit job lookup', async () => {
+    const job = generationJob('completed', true);
+    job.effectivePositivePrompt = '完整生成提示词'.repeat(8_000);
+    job.contextSnapshot = {
+      ...job.contextSnapshot,
+      sourceText: '正式人物与场景依据'.repeat(8_000),
+    };
+    const original = structuredClone(job);
+    const request = vi.fn(async (message: { readonly operation: string }) =>
+      message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION
+        ? success(MEDIA_GENERATION_GET_WORKSPACE_OPERATION, workspace(job))
+        : success(EXECUTION_GET_WORKFLOW_CATALOG_OPERATION, workflowCatalog()),
+    );
+    const service = createService(request, generationExecutor());
+    const summary = await service.getAgentWorkspace({ jobId: JOB_ID, waitSeconds: 0 });
+    expect(summary.jobs[0]).toMatchObject({
+      id: JOB_ID,
+      status: 'completed',
+      detailsOmitted: true,
+      candidates: [
+        { id: CANDIDATE_ID, artifactId: ARTIFACT_ID, sha256: 'a'.repeat(64), status: 'pending' },
+      ],
+    });
+    expect(summary.jobs[0]).not.toHaveProperty('contextSnapshot');
+    expect(summary.jobs[0]).not.toHaveProperty('effectivePositivePrompt');
+    const detail = await service.getAgentWorkspace({
+      jobId: JOB_ID,
+      waitSeconds: 0,
+      includeDetails: true,
+    });
+    expect(detail.jobs[0]).toEqual(original);
+    expect(job).toEqual(original);
+    expect(JSON.stringify(summary).length).toBeLessThan(JSON.stringify(detail).length / 10);
+    await expect(
+      service.getAgentWorkspace({ waitSeconds: 0, includeDetails: true }),
+    ).rejects.toThrow('jobId');
+  });
+
   it.each(['scene', 'storyboard_panel'] as const)(
     'rejects character-only reference arguments on %s instead of silently dropping them',
     async (targetType) => {
