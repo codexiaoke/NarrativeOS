@@ -1302,8 +1302,8 @@
 
 .characterMediaSlot[data-has-media='true'] .mediaResultPreview img,
 .characterMediaSlot[data-has-media='true'] .mediaResultPreview video {
-  height: 168px;
-  object-fit: cover;
+  height: 224px;
+  object-fit: contain;
 }
 
 .characterMediaSlot[data-has-media='true'] > span,
@@ -2194,4 +2194,11 @@
   max-width: 86vw;
   max-height: 78vh;
   object-fit: contain;
+}
+
+.characterCandidate > small {
+  display: block;
+  padding: 0 9px;
+  color: var(--nos-sys-color-text-muted);
+  font: var(--nos-font-ui-micro);
 }

@@ -1896,7 +1896,11 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText(/不要改变右眉骨旧伤/u)).toBeTruthy();
   });
 
-  it('shows the adopted character image in its matching visual slot', async () => {
+  it.each([
+    ['林舟', '正面全身标准图'],
+    ['son', '正面全身标准图'],
+    ['son', '林舟正面全身参考图'],
+  ])('shows adopted character image for target %s and role %s', async (targetId, role) => {
     const createObjectURL = vi.fn(() => 'blob:narrativeos-character-visual');
     const revokeObjectURL = vi.fn();
     class TestUrl extends URL {}
@@ -1937,8 +1941,8 @@ describe('ProjectSpacePanel', () => {
           id: 'af8c8ca0-4161-4c39-b4e6-17ddd5da725f',
           isPrimary: true,
           projectId: project.projectId,
-          role: '正面全身标准图',
-          targetId: '林舟',
+          role,
+          targetId,
           targetType: 'character',
         },
       ],
@@ -1972,6 +1976,113 @@ describe('ProjectSpacePanel', () => {
 
     view.unmount();
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:narrativeos-character-visual');
+  });
+
+  it('refreshes a visible character slot from idle to running to a pending image without adoption', async () => {
+    vi.useFakeTimers();
+    const createObjectURL = vi.fn(() => 'blob:pending-character');
+    class TestUrl extends URL {}
+    Object.assign(TestUrl, { createObjectURL, revokeObjectURL: vi.fn() });
+    vi.stubGlobal('URL', TestUrl);
+    const artifactId = 'aa8c8ca0-4161-4c39-b4e6-17ddd5da725f';
+    const job: MediaGenerationWorkspace['jobs'][number] = {
+      attempts: [],
+      candidates: [],
+      connectorType: 'comfyui',
+      contextSnapshot: {},
+      createdAt: NOW,
+      updatedAt: NOW,
+      finishedAt: null,
+      id: 'pending-job',
+      effectiveNegativePrompt: '',
+      effectivePositivePrompt: 'Full body portrait',
+      parametersSnapshot: {},
+      presetVersionId: 'preset',
+      projectId: project.projectId,
+      role: '林舟正面全身参考图',
+      status: 'running',
+      targetId: 'son',
+      targetType: 'character',
+      workflowProfileVersionId: 'profile',
+    };
+    let workspace: MediaGenerationWorkspace = {
+      assets: [],
+      bindings: [],
+      connections: [],
+      jobs: [],
+      presets: [],
+      promptTemplates: [],
+      projectId: project.projectId,
+    };
+    const adopt = vi.fn();
+    const bridge = projectSpaceBridge({
+      getMediaGenerationWorkspace: async () => workspace,
+      getSeriesContext: async () => ({
+        ...versionedCharacterContext(),
+        characterVisual: characterVisualDocument,
+      }),
+      readImagePreview: async () => ({
+        bytes: new Uint8Array([137, 80, 78, 71]),
+        mediaType: 'image/png',
+        sha256: 'a'.repeat(64),
+      }),
+    });
+    const view = render(
+      <ProjectSpacePanel
+        bridge={{
+          ...bridge,
+          mediaGeneration: { ...bridge.mediaGeneration, adoptCandidate: adopt },
+        }}
+        focusRequest={focusRequest('story', 'characters', { label: '人物视觉设定' })}
+        project={project}
+      />,
+    );
+    try {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByText('尚未生成图片，可让 Agent 生成')).toBeTruthy();
+      workspace = { ...workspace, jobs: [job] };
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000);
+      });
+      expect(screen.getByText('生成中')).toBeTruthy();
+      const completed = {
+        ...job,
+        status: 'completed' as const,
+        candidates: [
+          {
+            artifactId,
+            createdAt: NOW,
+            height: 1024,
+            width: 768,
+            id: 'candidate',
+            jobId: job.id,
+            mediaKind: 'image' as const,
+            mediaType: 'image/png' as const,
+            ordinal: 0,
+            sha256: 'a'.repeat(64),
+            status: 'pending' as const,
+          },
+        ],
+      };
+      workspace = {
+        ...workspace,
+        jobs: [completed, { ...completed, id: 'other-job', targetId: 'father' }],
+      };
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_500);
+      });
+      expect(
+        screen.getByRole('img', { name: '林舟 · 三视图 · 正面全身 · 待选 1' }).getAttribute('src'),
+      ).toBe('blob:pending-character');
+      expect(screen.getByText('1 张候选 · 待选择')).toBeTruthy();
+      expect(screen.queryByText('其他人物图片')).toBeNull();
+      expect(adopt).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      vi.useRealTimers();
+    }
   });
 
   it('does not replay a consumed focus after switching projects and returning', async () => {

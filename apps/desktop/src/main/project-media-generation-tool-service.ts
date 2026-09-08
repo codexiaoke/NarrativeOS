@@ -1,4 +1,13 @@
-import { comfyUiImageBindingsSchema } from '@narrativeos/contracts';
+import {
+  comfyUiImageBindingsSchema,
+  characterImageGenerationTargets,
+  characterImageRoleMatches,
+  characterImagePromptGenerationRole,
+  characterImageSourceStatus,
+  createCreativeDocumentGetSeriesContextRequest,
+  creativeDocumentGetSeriesContextResponseSchema,
+  type CharacterVisualCreativeDocument,
+} from '@narrativeos/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
@@ -69,6 +78,7 @@ export class ProjectMediaGenerationToolService {
     private readonly kernel: KernelClient,
     private readonly projectId: string | null,
     private readonly executor: MediaGenerationJobExecutor | undefined,
+    private readonly loadCharacterVisual?: () => Promise<CharacterVisualCreativeDocument | null>,
   ) {}
 
   public async getWorkspace(input: z.infer<typeof mediaGenerationGetWorkspaceArgumentsSchema>) {
@@ -116,6 +126,9 @@ export class ProjectMediaGenerationToolService {
     if (preset === undefined) {
       throw new ProjectAgentToolError('NOT_FOUND', '生成预设不存在。');
     }
+    if (input.targetType === 'character' && preset.mediaKind !== 'image') {
+      throw new ProjectAgentToolError('CONFLICT', '人物图片槽位必须使用图片预设。');
+    }
     const capabilities = promptCapabilitiesForPreset(
       catalog,
       preset.current.workflowProfileVersionId,
@@ -137,21 +150,26 @@ export class ProjectMediaGenerationToolService {
     }
     assertEnglishExecutionPrompt(input.positivePrompt, '正向提示词');
     assertEnglishExecutionPrompt(input.negativePrompt, '负面提示词');
+    const characterTarget =
+      input.targetType === 'character'
+        ? await this.resolveCharacterTarget(input.targetId, input.role)
+        : null;
+    const context = { ...input.context, ...characterTarget?.context };
     const response = mediaGenerationCreateJobResponseSchema.parse(
       await this.kernel.request(
         createMediaGenerationCreateJobRequest(randomUUID(), {
           contextSnapshot:
             input.referenceImages === undefined
-              ? input.context
-              : { ...input.context, workflowInputArtifacts: input.referenceImages },
+              ? context
+              : { ...context, workflowInputArtifacts: input.referenceImages },
           effectiveNegativePrompt: input.negativePrompt,
           effectivePositivePrompt: input.positivePrompt,
           idempotencyKey: stableUuid(`${projectId}:media-generation:${input.requestKey}`),
           parametersSnapshot: input.parameters,
           presetVersionId: input.presetVersionId,
           projectId,
-          role: input.role,
-          targetId: input.targetId,
+          role: characterTarget?.role ?? input.role,
+          targetId: characterTarget?.targetId ?? input.targetId,
           targetType: input.targetType,
         }),
       ),
@@ -162,6 +180,58 @@ export class ProjectMediaGenerationToolService {
       contractVersion: 1,
       job: response.result,
       message: '生成任务已提交到 ComfyUI，可按任务编号查询真实进度和候选结果。',
+    };
+  }
+
+  private async resolveCharacterTarget(targetId: string, role: string) {
+    let document: CharacterVisualCreativeDocument | null;
+    if (this.loadCharacterVisual !== undefined) {
+      document = await this.loadCharacterVisual();
+    } else {
+      const response = creativeDocumentGetSeriesContextResponseSchema.parse(
+        await this.kernel.request(
+          createCreativeDocumentGetSeriesContextRequest(randomUUID(), {
+            projectId: this.requireProject(),
+          }),
+        ),
+      );
+      if (!response.ok)
+        throw new ProjectAgentToolError(response.error.code, response.error.message);
+      document = response.result.characterVisual ?? null;
+    }
+    const characters = document?.current.content.characters ?? [];
+    const matches = characters.filter((character) =>
+      [character.characterKey, character.characterId, character.name].includes(targetId),
+    );
+    const character = matches.length === 1 ? matches[0] : undefined;
+    const prompt = character?.prompts.find((entry) =>
+      characterImageRoleMatches(role, entry, character.name),
+    );
+    if (character === undefined || prompt === undefined || document === null) {
+      throw new ProjectAgentToolError(
+        'INVALID_ARGUMENT',
+        `人物或图片用途不存在。请读取 character_visual.get_context 的 imageGenerationTargets，使用其中的 targetId 与 role。可用目标：${JSON.stringify(characterImageGenerationTargets(document).map((target) => ({ targetId: target.targetId, roles: target.roles.map((entry) => entry.role) })))}`,
+      );
+    }
+    if (prompt.status === 'review_required') {
+      throw new ProjectAgentToolError(
+        'CONFLICT',
+        '该人物图片提示词受上游修改影响，请先复核人物视觉设定再生成。',
+      );
+    }
+    return {
+      prompt,
+      name: character.name,
+      targetIds: [character.characterKey, character.characterId, character.name],
+      targetId: character.characterKey,
+      role: characterImagePromptGenerationRole(prompt.view),
+      context: {
+        characterName: character.name,
+        promptId: prompt.promptId,
+        promptRevision: prompt.revision,
+        visualVersionId: document.current.versionId,
+        lookId: character.look.lookId,
+      },
     };
   }
 
@@ -208,10 +278,42 @@ export class ProjectMediaGenerationToolService {
       candidate.candidates.some((item) => item.id === input.candidateId),
     );
     if (job === undefined) throw new ProjectAgentToolError('NOT_FOUND', '生成候选不存在。');
+    let characterTarget: Awaited<ReturnType<typeof this.resolveCharacterTarget>> | null = null;
+    if (job.targetType === 'character') {
+      const candidate = job.candidates.find((entry) => entry.id === input.candidateId)!;
+      if (candidate.mediaKind !== 'image') {
+        throw new ProjectAgentToolError('CONFLICT', '人物图片槽位不能采用视频或其他非图片结果。');
+      }
+      const target = await this.resolveCharacterTarget(job.targetId, job.role);
+      characterTarget = target;
+      if (characterImageSourceStatus(job.contextSnapshot, target.context) === 'outdated') {
+        throw new ProjectAgentToolError(
+          'CONFLICT',
+          '人物视觉设定或图片提示词已经更新，这张候选来源已过期，请按当前设定重新生成。',
+        );
+      }
+    }
+    const existingCharacterBinding =
+      characterTarget === null
+        ? undefined
+        : workspace.bindings
+            .filter(
+              (binding) =>
+                binding.isPrimary &&
+                binding.targetType === 'character' &&
+                characterTarget.targetIds.includes(binding.targetId) &&
+                characterImageRoleMatches(
+                  binding.role,
+                  characterTarget.prompt,
+                  characterTarget.name,
+                ),
+            )
+            .sort((a, b) => b.boundAt.localeCompare(a.boundAt))[0];
     const response = mediaGenerationAdoptCandidateResponseSchema.parse(
       await this.kernel.request(
         createMediaGenerationAdoptCandidateRequest(randomUUID(), {
-          assetId: input.assetId,
+          assetId:
+            input.assetId ?? (input.isPrimary ? (existingCharacterBinding?.assetId ?? null) : null),
           assetName: input.assetName,
           candidateId: input.candidateId,
           isPrimary: input.isPrimary,

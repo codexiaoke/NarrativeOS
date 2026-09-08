@@ -2140,7 +2140,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'media_generation.create_job',
       {
         description:
-          '仅当用户明确要求实际生成图片或视频时调用。必须使用工作区中已发布且适配当前对象的 presetVersionId，并提交经过该工作流能力检查、可直接执行的完整英文提示词。工作流不支持 negative_prompt 时 negativePrompt 必须为空。参考图或编辑必须按 get_workspace 返回的 inputSlots 为每个图片端口提供 referenceImages，使用同项目素材 artifactId 和真实 sha256；不得复用模板文件名。成功后会由桌面执行器真实提交到 ComfyUI，不是只保存数据。requestKey 在同一用户意图内保持稳定，重试已有失败任务应改用 media_generation.retry_job。',
+          '仅当用户明确要求实际生成图片或视频时调用。必须使用工作区中已发布且适配当前对象的 presetVersionId，并提交经过该工作流能力检查、可直接执行的完整英文提示词。人物图先读取 character_visual.get_context 的 imageGenerationTargets，使用其中的 targetId 和 role，不得自行起名；context 中保留 promptId、visualVersionId 和 lookId。工作流不支持 negative_prompt 时 negativePrompt 必须为空。参考图或编辑必须按 get_workspace 返回的 inputSlots 为每个图片端口提供 referenceImages，使用同项目素材 artifactId 和真实 sha256；不得复用模板文件名。成功后会由桌面执行器真实提交到 ComfyUI，不是只保存数据。requestKey 在同一用户意图内保持稳定，重试已有失败任务应改用 media_generation.retry_job。',
         inputSchema: mediaGenerationCreateJobArgumentsSchema.shape,
       },
       async (input) => runTool(() => mediaGeneration.createJob(input)),

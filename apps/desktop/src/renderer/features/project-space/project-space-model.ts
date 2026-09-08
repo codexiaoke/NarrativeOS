@@ -1,3 +1,7 @@
+import {
+  characterImagePromptLabel,
+  characterImagePromptGenerationRole,
+} from '@narrativeos/contracts';
 import type {
   ScreenplayWorkspaceBridge,
   ProjectSettings,
@@ -1122,41 +1126,7 @@ function mediaGenerationTargetOptions(
   return [...characters, ...sceneTargets, ...panelTargets];
 }
 
-export function characterImagePromptLabel(
-  assetKind: CharacterVisualCreativeDocument['current']['content']['characters'][number]['prompts'][number]['assetKind'],
-  view: CharacterVisualCreativeDocument['current']['content']['characters'][number]['prompts'][number]['view'],
-): string {
-  const asset = {
-    costume_reference: '服装参考',
-    expression_sheet: '表情表',
-    face_closeup: '脸部近景',
-    pose_sheet: '姿态表',
-    turnaround: '三视图',
-  }[assetKind];
-  const angle = {
-    back_full_body: '背面全身',
-    costume_reference: '服装拆解',
-    expression_sheet: '六宫格表情',
-    face_closeup: '正面脸部',
-    front_full_body: '正面全身',
-    pose_sheet: '动作姿态',
-    side_full_body: '侧面全身',
-    three_quarter: '四分之三全身',
-  }[view];
-  return `${asset} · ${angle}`;
-}
-
-export function characterImagePromptGenerationRole(
-  view: CharacterVisualCreativeDocument['current']['content']['characters'][number]['prompts'][number]['view'],
-): string {
-  return {
-    back_full_body: '背面全身标准图',
-    costume_reference: '服装拆解参考图',
-    expression_sheet: '六宫格表情表',
-    face_closeup: '正面脸部近景',
-    front_full_body: '正面全身标准图',
-    pose_sheet: '动作姿态表',
-    side_full_body: '侧面全身标准图',
-    three_quarter: '四分之三全身标准图',
-  }[view];
-}
+export {
+  characterImagePromptLabel,
+  characterImagePromptGenerationRole,
+} from '@narrativeos/contracts';

@@ -23,3 +23,5 @@ description: 检查项目的 ComfyUI 连接、工作流、预设、提示词模�
 用户明确要求接入或配置时，使用 get_workflows、list_artifacts、analyze_workflow、import_workflow 取得真实候选；检查依赖来源后记录 review_dependency，validate_workflow 会真实试跑，全部通过后 publish_workflow，再 save_prompt_template 和 save_preset。不得伪造试跑结果或绕过发布门禁。仅查看状态时不能试跑或发布。
 
 参考图、遮罩、首尾帧必须是本项目已导入或生成的图片。先 inspect_image 查看实际画面并取得 SHA256，按照预设 inputSlots 对每个图片端口提供 referenceImages，含 nodeId、inputName、artifactId、expectedSha256。禁止沿用模板中的示例文件名。局部编辑需要正确同尺寸遮罩；多图输入有效不代表人物身份一致性已通过。生成后 inspect_image 审读候选，用户选择后才采用；修改已有素材时使用同一 assetId 保留版本。
+
+人物图片生成前读取 `character_visual.get_context` 的 `imageGenerationTargets`，选择对应人物及图片用途，create_job 的 targetId 和 role 必须使用返回值，不能使用姓名或自造名称；context 保留 promptId、visualVersionId、lookId。人物页按这些正式槽位显示候选与已采用图片。

@@ -6,6 +6,7 @@ import {
   MEDIA_GENERATION_GET_WORKSPACE_OPERATION,
   MEDIA_GENERATION_RETRY_JOB_OPERATION,
   PROTOCOL_VERSION,
+  type CharacterVisualCreativeDocument,
   type MediaGenerationJob,
   type MediaGenerationWorkspace,
   type WorkflowCatalog,
@@ -85,7 +86,7 @@ describe('ProjectMediaGenerationToolService', () => {
         'Production-ready 2D animation character reference, strict front full-body view, natural stance, contemporary Chinese urban setting.',
       presetVersionId: PRESET_VERSION_ID,
       requestKey: 'lin-wanqiu-front-v1',
-      role: '人物正面全身图',
+      role: '林晚秋正面全身参考图',
       targetId: 'lin-wanqiu',
       targetType: 'character',
     });
@@ -96,12 +97,55 @@ describe('ProjectMediaGenerationToolService', () => {
         operation: MEDIA_GENERATION_CREATE_JOB_OPERATION,
         payload: expect.objectContaining({
           effectivePositivePrompt: expect.stringContaining('2D animation character reference'),
+          role: '正面全身标准图',
+          targetId: 'lin-wanqiu',
+          contextSnapshot: expect.objectContaining({
+            promptId: 'front-prompt',
+            visualVersionId: WORKFLOW_VERSION_ID,
+            lookId: 'base-look',
+          }),
           projectId: PROJECT_ID,
         }),
       }),
     );
     expect(executor.execute).toHaveBeenCalledWith(JOB_ID, PROJECT_ID);
   });
+
+  it.each([
+    ['unknown-character', '正面全身标准图'],
+    ['lin-wanqiu', '随便一张'],
+  ])(
+    'rejects unknown character bindings before creating a GPU job: %s / %s',
+    async (targetId, role) => {
+      const request = vi.fn(async (message: { operation: string }) => {
+        if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION)
+          return success(message.operation, workspace(generationJob('preparing')));
+        if (message.operation === EXECUTION_GET_WORKFLOW_CATALOG_OPERATION)
+          return success(message.operation, workflowCatalog());
+        throw new Error('Must not submit an invalid binding');
+      });
+      const executor = generationExecutor();
+      await expect(
+        createService(request, executor).createJob({
+          context: {},
+          negativePrompt: '',
+          parameters: {},
+          positivePrompt: 'A full body character reference',
+          presetVersionId: PRESET_VERSION_ID,
+          requestKey: 'invalid-character',
+          role,
+          targetId,
+          targetType: 'character',
+        }),
+      ).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+      expect(executor.execute).not.toHaveBeenCalled();
+      expect(
+        request.mock.calls.some(
+          ([message]) => message.operation === MEDIA_GENERATION_CREATE_JOB_OPERATION,
+        ),
+      ).toBe(false);
+    },
+  );
 
   it('retries the same failed job without creating a duplicate job', async () => {
     const request = vi.fn(async (message: { readonly operation: string }) => {
@@ -155,8 +199,31 @@ describe('ProjectMediaGenerationToolService', () => {
     expect(executor.cancel).toHaveBeenCalledWith(JOB_ID);
   });
 
+  it.each(['outdated', 'video'] as const)(
+    'rejects %s character candidates before adoption',
+    async (mode) => {
+      const job = generationJob('completed', true);
+      if (mode === 'outdated') job.contextSnapshot.promptRevision = 99;
+      else job.candidates[0]!.mediaKind = 'video';
+      const request = vi.fn(async (message: { operation: string }) => {
+        if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION)
+          return success(message.operation, workspace(job));
+        throw new Error('Must not adopt an invalid character image');
+      });
+      await expect(
+        createService(request, generationExecutor()).adoptCandidate({
+          assetId: null,
+          assetName: '人物正面全身',
+          candidateId: CANDIDATE_ID,
+          isPrimary: true,
+        }),
+      ).rejects.toMatchObject({ code: 'CONFLICT' });
+      expect(request).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('derives the original target binding when a user adopts a real candidate', async () => {
-    const completed = generationJob('completed', true);
+    const completed = { ...generationJob('completed', true), role: '林晚秋正面全身参考图' };
     const request = vi.fn(async (message: { readonly operation: string }) => {
       if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION) {
         return success(MEDIA_GENERATION_GET_WORKSPACE_OPERATION, workspace(completed));
@@ -199,7 +266,7 @@ describe('ProjectMediaGenerationToolService', () => {
       expect.objectContaining({
         operation: MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION,
         payload: expect.objectContaining({
-          role: '人物正面全身图',
+          role: '林晚秋正面全身参考图',
           targetId: 'lin-wanqiu',
           targetType: 'character',
         }),
@@ -213,7 +280,35 @@ function createService(request: ReturnType<typeof vi.fn>, executor: MediaGenerat
     { request } as unknown as KernelClient,
     PROJECT_ID,
     executor,
+    async () => characterVisualFixture(),
   );
+}
+
+function characterVisualFixture(): CharacterVisualCreativeDocument {
+  return {
+    current: {
+      versionId: WORKFLOW_VERSION_ID,
+      content: {
+        characters: [
+          {
+            characterKey: 'lin-wanqiu',
+            characterId: ASSET_ID,
+            name: '林晚秋',
+            look: { lookId: 'base-look' },
+            prompts: [
+              {
+                promptId: 'front-prompt',
+                view: 'front_full_body',
+                assetKind: 'turnaround',
+                revision: 1,
+                status: 'confirmed',
+              },
+            ],
+          },
+        ],
+      },
+    },
+  } as unknown as CharacterVisualCreativeDocument;
 }
 
 function generationExecutor(): MediaGenerationJobExecutor {
@@ -257,7 +352,7 @@ function generationJob(
     parametersSnapshot: {},
     presetVersionId: PRESET_VERSION_ID,
     projectId: PROJECT_ID,
-    role: '人物正面全身图',
+    role: '正面全身标准图',
     status,
     targetId: 'lin-wanqiu',
     targetType: 'character',

@@ -6,7 +6,11 @@ import { ScreenplayQualityWorkspace } from './ScreenplayQualityWorkspace';
 import { ScreenplayExportControls } from './ScreenplayExportControls';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
-import { comfyUiWorkflowInputIssue } from '@narrativeos/contracts';
+import {
+  characterImageRoleMatches,
+  characterImageSourceStatus,
+  comfyUiWorkflowInputIssue,
+} from '@narrativeos/contracts';
 
 import type {
   ArtifactRecord,
@@ -55,7 +59,6 @@ import type {
 } from '@narrativeos/contracts';
 
 import {
-  characterImagePromptGenerationRole,
   characterImagePromptLabel,
   getDefaultProjectSpaceTab,
   getProjectSpaceModule,
@@ -69,6 +72,7 @@ import {
 } from './project-space-model';
 import type { ProjectSpaceFocusRequest } from './project-space-focus';
 import css from './ProjectSpacePanel.module.css';
+import { useLiveMediaWorkspace } from './use-live-media-workspace';
 import {
   WORKBENCH_VIEWS,
   activeWorkbenchView,
@@ -2366,6 +2370,11 @@ function FormalCharacterDesignContent({
   readonly relationshipVersion?: number | null;
   readonly visualDocument?: CharacterVisualCreativeDocument | null;
 }) {
+  const { current: currentMediaWorkspace } = useLiveMediaWorkspace(
+    bridge,
+    projectId,
+    mediaWorkspace,
+  );
   const names = new Map(
     design.content.characters.map((character) => [character.characterKey, character.name]),
   );
@@ -2398,25 +2407,28 @@ function FormalCharacterDesignContent({
   )?.key;
   return (
     <>
-      <div className={css.storyOverviewNotice}>
-        <strong>
-          完整人物设计 · 第 {design.version} 版
-          {relationshipVersion === null
-            ? ' · 关系待补全'
-            : relationshipVersion === undefined || relationshipVersion === design.version
-              ? ''
-              : ` · 关系第 ${String(relationshipVersion)} 版`}
-        </strong>
-        <span>
-          {relationshipVersion === null
-            ? '人物档案已正式保存，人物关系尚待补全。'
-            : '以下人物档案、逐集状态和关系变化均为正式内容，可直接在对话中让 AI 修改。'}
-        </span>
-      </div>
-      <ContentCard eyebrow="人物设计总纲 · AI 可修改" title="人物共同支撑的戏剧引擎">
-        <p>{design.content.summary}</p>
-      </ContentCard>
-      <FormalCharacterVisualOverview visualDocument={visualDocument ?? null} />
+      <details className={css.characterPrompt}>
+        <summary>人物设计与项目画面风格</summary>
+        <div className={css.storyOverviewNotice}>
+          <strong>
+            完整人物设计 · 第 {design.version} 版
+            {relationshipVersion === null
+              ? ' · 关系待补全'
+              : relationshipVersion === undefined || relationshipVersion === design.version
+                ? ''
+                : ` · 关系第 ${String(relationshipVersion)} 版`}
+          </strong>
+          <span>
+            {relationshipVersion === null
+              ? '人物档案已正式保存，人物关系尚待补全。'
+              : '以下人物档案、逐集状态和关系变化均为正式内容，可直接在对话中让 AI 修改。'}
+          </span>
+        </div>
+        <ContentCard eyebrow="人物设计总纲 · AI 可修改" title="人物共同支撑的戏剧引擎">
+          <p>{design.content.summary}</p>
+        </ContentCard>
+        <FormalCharacterVisualOverview visualDocument={visualDocument ?? null} />
+      </details>
       <CollectionExplorer
         emptyDescription="当前筛选条件下没有人物。"
         initialSelectedKey={initialCharacterKey}
@@ -2435,61 +2447,65 @@ function FormalCharacterDesignContent({
                 title={character.name}
               >
                 <p>{character.description}</p>
-                <div className={css.characterSection}>
-                  <strong>目标、需要与人物弧</strong>
-                  <p>故事功能：{character.storyFunction}</p>
-                  <p>外在目标：{character.externalGoal}</p>
-                  <p>内在需要：{character.internalNeed}</p>
-                  <p>中心冲突：{character.centralConflict}</p>
-                  <p>人物弧：{character.arcDirection}</p>
-                </div>
-                <div className={css.characterSection}>
-                  <strong>人物内核</strong>
-                  <p>欲望：{character.desire}</p>
-                  <p>恐惧：{character.fear}</p>
-                  <p>盲点：{character.blindSpot}</p>
-                  <p>底线：{character.bottomLine}</p>
-                  <p>资源：{character.resources.join('；')}</p>
-                  <p>限制：{character.limitations.join('；')}</p>
-                  <p>不可失真：{character.prohibitedBehaviors.join('；')}</p>
-                </div>
-                <div className={css.characterSection}>
-                  <strong>语言与稳定辨识</strong>
-                  <p>{character.speechStyle}</p>
-                  <p>日常状态：{character.appearance.everydayStyle}</p>
-                  <div className={css.inlineStats}>
-                    {[...character.personalityTraits, ...character.appearance.identityMarkers].map(
-                      (marker) => (
-                        <span key={marker}>{marker}</span>
-                      ),
-                    )}
-                  </div>
-                </div>
                 <FormalCharacterVisualDetails
                   bridge={bridge}
                   characterKey={character.characterKey}
                   characterName={character.name}
-                  mediaWorkspace={mediaWorkspace}
+                  mediaWorkspace={currentMediaWorkspace}
                   projectId={projectId}
                   visualDocument={visualDocument ?? null}
                 />
-                <div className={css.characterSection}>
-                  <strong>逐集认知、关系与行动状态</strong>
-                  {character.episodeStates.map((state) => (
-                    <div className={css.characterState} key={state.episodeNumber}>
-                      <strong>第 {state.episodeNumber} 集</strong>
-                      <span>{state.relationshipPosition}</span>
-                      <p>触发：{state.trigger}</p>
-                      <p>抵抗：{state.resistance}</p>
-                      <p>行动：{state.action}</p>
-                      <p>后果：{state.consequence}</p>
-                      <small>已知：{state.knownFacts.join('；')}</small>
-                      {state.mistakenBeliefs.length > 0 && (
-                        <small>误判：{state.mistakenBeliefs.join('；')}</small>
-                      )}
+                <details className={css.characterPrompt}>
+                  <summary>人物档案、动机与逐集状态</summary>
+                  <div className={css.characterSection}>
+                    <strong>目标、需要与人物弧</strong>
+                    <p>故事功能：{character.storyFunction}</p>
+                    <p>外在目标：{character.externalGoal}</p>
+                    <p>内在需要：{character.internalNeed}</p>
+                    <p>中心冲突：{character.centralConflict}</p>
+                    <p>人物弧：{character.arcDirection}</p>
+                  </div>
+                  <div className={css.characterSection}>
+                    <strong>人物内核</strong>
+                    <p>欲望：{character.desire}</p>
+                    <p>恐惧：{character.fear}</p>
+                    <p>盲点：{character.blindSpot}</p>
+                    <p>底线：{character.bottomLine}</p>
+                    <p>资源：{character.resources.join('；')}</p>
+                    <p>限制：{character.limitations.join('；')}</p>
+                    <p>不可失真：{character.prohibitedBehaviors.join('；')}</p>
+                  </div>
+                  <div className={css.characterSection}>
+                    <strong>语言与稳定辨识</strong>
+                    <p>{character.speechStyle}</p>
+                    <p>日常状态：{character.appearance.everydayStyle}</p>
+                    <div className={css.inlineStats}>
+                      {[
+                        ...character.personalityTraits,
+                        ...character.appearance.identityMarkers,
+                      ].map((marker) => (
+                        <span key={marker}>{marker}</span>
+                      ))}
                     </div>
-                  ))}
-                </div>
+                  </div>
+                  <div className={css.characterSection}>
+                    <strong>逐集认知、关系与行动状态</strong>
+                    {character.episodeStates.map((state) => (
+                      <div className={css.characterState} key={state.episodeNumber}>
+                        <strong>第 {state.episodeNumber} 集</strong>
+                        <span>{state.relationshipPosition}</span>
+                        <p>触发：{state.trigger}</p>
+                        <p>抵抗：{state.resistance}</p>
+                        <p>行动：{state.action}</p>
+                        <p>后果：{state.consequence}</p>
+                        <small>已知：{state.knownFacts.join('；')}</small>
+                        {state.mistakenBeliefs.length > 0 && (
+                          <small>误判：{state.mistakenBeliefs.join('；')}</small>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </details>
               </ContentCard>
               <ContentCard eyebrow="相关关系 · AI 可修改" title={`${character.name}的人物关系`}>
                 {relationships.length === 0 && (
@@ -2598,45 +2614,63 @@ function FormalCharacterVisualDetails({
     (character) => character.characterKey === characterKey,
   );
   if (visual === undefined) return null;
+  const characterJobs = (mediaWorkspace?.jobs ?? [])
+    .filter(
+      (job) =>
+        job.targetType === 'character' &&
+        (job.targetId === characterKey ||
+          job.targetId === characterName ||
+          job.targetId === visual.characterId),
+    )
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const matchesPrompt = (
+    job: MediaGenerationWorkspace['jobs'][number],
+    prompt: (typeof visual.prompts)[number],
+  ) =>
+    job.contextSnapshot.promptId === prompt.promptId ||
+    characterImageRoleMatches(job.role, prompt, characterName);
+  const extraJobs = characterJobs.filter(
+    (job) => !visual.prompts.some((prompt) => matchesPrompt(job, prompt)),
+  );
+
   return (
     <div className={css.characterSection}>
-      <strong>视觉身份与基础装造</strong>
-      <p>
-        年龄感：{visual.identity.ageAppearance}；体型比例：{visual.identity.bodyProportions}
-      </p>
-      <p>
-        面部：{visual.identity.facialStructure}；肤色质感：{visual.identity.complexion}
-      </p>
-      <p>固定发型：{visual.identity.stableHair}</p>
-      <p>
-        {visual.look.label}：{visual.look.wardrobe.join('；')}
-      </p>
-      <p className={css.secondaryText}>
-        发妆：{visual.look.hair}；{visual.look.makeup}；状态：{visual.look.condition}
-      </p>
-      <div className={css.inlineStats}>
-        {[...visual.identity.identityMarkers, ...visual.identity.immutableConstraints].map(
-          (marker, index) => (
-            <span key={`${String(index)}:${marker}`}>{marker}</span>
-          ),
-        )}
-      </div>
       <div aria-label="人物图片素材位" className={css.characterMediaGrid}>
         {visual.prompts.map((prompt) => {
           const promptLabel = characterImagePromptLabel(prompt.assetKind, prompt.view);
-          const expectedRole = characterImagePromptGenerationRole(prompt.view);
-          const binding = mediaWorkspace?.bindings.find(
-            (entry) =>
-              entry.isPrimary &&
-              entry.targetType === 'character' &&
-              (entry.targetId === characterKey || entry.targetId === characterName) &&
-              (entry.role === expectedRole || entry.role === promptLabel),
+          const binding = mediaWorkspace?.bindings
+            .slice()
+            .sort((a, b) => b.boundAt.localeCompare(a.boundAt))
+            .find(
+              (entry) =>
+                entry.isPrimary &&
+                entry.targetType === 'character' &&
+                (entry.targetId === characterKey ||
+                  entry.targetId === characterName ||
+                  entry.targetId === visual.characterId) &&
+                characterImageRoleMatches(entry.role, prompt, characterName),
+            );
+          const asset = mediaWorkspace?.assets.find(
+            (entry) => entry.id === binding?.assetId && entry.mediaKind === 'image',
           );
-          const asset = mediaWorkspace?.assets.find((entry) => entry.id === binding?.assetId);
+          const jobs = characterJobs.filter((job) => matchesPrompt(job, prompt));
+          const pending = jobs.flatMap((job) =>
+            job.candidates.filter(
+              (candidate) => candidate.status === 'pending' && candidate.mediaKind === 'image',
+            ),
+          );
+          const latestJob = jobs[0];
+          const sourceStatus = (job: MediaGenerationWorkspace['jobs'][number]) =>
+            characterImageSourceStatus(job.contextSnapshot, {
+              promptId: prompt.promptId,
+              promptRevision: prompt.revision,
+              visualVersionId: visualDocument!.current.versionId,
+              lookId: visual.look.lookId,
+            });
           return (
             <div
               className={css.characterMediaSlot}
-              data-has-media={asset === undefined ? undefined : 'true'}
+              data-has-media={asset !== undefined || pending.length > 0 ? 'true' : undefined}
               data-status={prompt.status}
               key={prompt.promptId}
             >
@@ -2650,21 +2684,120 @@ function FormalCharacterVisualDetails({
                   projectId={projectId}
                 />
               )}
+              {pending.map(
+                (candidate, candidateIndex) =>
+                  bridge !== undefined &&
+                  projectId !== undefined && (
+                    <div className={css.characterCandidate} key={candidate.id}>
+                      <GeneratedMediaPreview
+                        artifactId={candidate.artifactId}
+                        bridge={bridge}
+                        expectedSha256={candidate.sha256}
+                        label={`${characterName} · ${promptLabel} · 待选 ${candidateIndex + 1}`}
+                        mediaKind="image"
+                        projectId={projectId}
+                      />
+                      <small>待选择 · 在对话中告诉 Agent 采用或修改</small>
+                      {jobs.some(
+                        (job) => job.id === candidate.jobId && sourceStatus(job) === 'outdated',
+                      ) && <small>来源已更新 · 需按当前设定重新生成</small>}
+                    </div>
+                  ),
+              )}
               <span>{promptLabel}</span>
               <strong>
                 {asset === undefined
-                  ? prompt.status === 'review_required'
-                    ? '提示词待复核'
-                    : '提示词已就绪'
+                  ? pending.length > 0
+                    ? `${pending.length} 张候选 · 待选择`
+                    : latestJob !== undefined
+                      ? mediaGenerationJobStatusLabel(latestJob.status)
+                      : prompt.status === 'review_required'
+                        ? '提示词待复核'
+                        : '提示词已就绪'
                   : `正式素材 · 第 ${String(asset.current.version)} 版`}
               </strong>
               <small>
-                {asset === undefined ? '尚未采用生成结果' : `${asset.name} · 已绑定当前人物`}
+                {asset === undefined
+                  ? pending.length > 0
+                    ? '尚未采用为正式人物素材'
+                    : latestJob === undefined
+                      ? '尚未生成图片，可让 Agent 生成'
+                      : latestJob.status === 'failed'
+                        ? '可让 Agent 查看原因并重试'
+                        : '进度与图片会自动更新'
+                  : `${asset.name} · 已绑定当前人物`}
               </small>
+              {asset !== undefined &&
+                latestJob !== undefined &&
+                !['completed', 'failed', 'canceled'].includes(latestJob.status) && (
+                  <small>新版本：{mediaGenerationJobStatusLabel(latestJob.status)}</small>
+                )}
             </div>
           );
         })}
       </div>
+      {extraJobs.length > 0 && (
+        <div className={css.characterSection}>
+          <strong>其他人物图片</strong>
+          <small>这些历史任务尚未对应到上面的标准视图。</small>
+          <div className={css.characterMediaGrid}>
+            {extraJobs.map((job) => (
+              <div
+                className={css.characterMediaSlot}
+                data-has-media={job.candidates.length > 0 ? 'true' : undefined}
+                key={job.id}
+              >
+                {job.candidates
+                  .filter((candidate) => candidate.mediaKind === 'image')
+                  .map(
+                    (candidate) =>
+                      bridge !== undefined &&
+                      projectId !== undefined && (
+                        <GeneratedMediaPreview
+                          artifactId={candidate.artifactId}
+                          bridge={bridge}
+                          expectedSha256={candidate.sha256}
+                          label={`${characterName} · ${job.role}`}
+                          mediaKind="image"
+                          projectId={projectId}
+                          key={candidate.id}
+                        />
+                      ),
+                  )}
+                <span>{job.role}</span>
+                <strong>
+                  {job.candidates.some((candidate) => candidate.status === 'pending')
+                    ? '候选待选择'
+                    : mediaGenerationJobStatusLabel(job.status)}
+                </strong>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      <details className={css.characterPrompt}>
+        <summary>视觉身份与基础装造</summary>
+        <p>
+          年龄感：{visual.identity.ageAppearance}；体型比例：{visual.identity.bodyProportions}
+        </p>
+        <p>
+          面部：{visual.identity.facialStructure}；肤色质感：{visual.identity.complexion}
+        </p>
+        <p>固定发型：{visual.identity.stableHair}</p>
+        <p>
+          {visual.look.label}：{visual.look.wardrobe.join('；')}
+        </p>
+        <p className={css.secondaryText}>
+          发妆：{visual.look.hair}；{visual.look.makeup}；状态：{visual.look.condition}
+        </p>
+        <div className={css.inlineStats}>
+          {[...visual.identity.identityMarkers, ...visual.identity.immutableConstraints].map(
+            (marker, index) => (
+              <span key={`${String(index)}:${marker}`}>{marker}</span>
+            ),
+          )}
+        </div>
+      </details>
       <strong>人物图片提示词 · 可分别修改</strong>
       {visual.prompts.map((prompt) => (
         <details className={css.characterPrompt} key={prompt.promptId}>
@@ -7218,42 +7351,12 @@ function MediaGenerationContent({
   readonly targets: readonly ProjectSpaceMediaTargetOption[];
   readonly workspace: SceneMediaGenerationWorkspace;
 }) {
-  const [localMediaWorkspace, setLocalMediaWorkspace] = useState({
-    base: mediaWorkspace,
-    current: mediaWorkspace,
-  });
-  const currentMediaWorkspace =
-    localMediaWorkspace.base === mediaWorkspace ? localMediaWorkspace.current : mediaWorkspace;
-  const refreshMediaWorkspace = useCallback(async (): Promise<void> => {
-    const current = await bridge.mediaGeneration.getWorkspace(projectId);
-    setLocalMediaWorkspace({ base: mediaWorkspace, current });
-  }, [bridge.mediaGeneration, mediaWorkspace, projectId]);
-  useEffect(() => {
-    const hasActiveJobs = currentMediaWorkspace.jobs.some(
-      (job) => !['canceled', 'completed', 'failed'].includes(job.status),
-    );
-    // Agent jobs can appear while this panel is already open with an empty workspace.
-    // Poll the visible gallery even when idle; background execution outlives the Agent turn.
-    let disposed = false;
-    let pending = false;
-    const poll = async () => {
-      if (pending) return;
-      pending = true;
-      try {
-        const current = await bridge.mediaGeneration.getWorkspace(projectId);
-        if (!disposed) setLocalMediaWorkspace({ base: mediaWorkspace, current });
-      } catch {
-        // Preserve the last verified gallery during a transient kernel reconnect.
-      } finally {
-        pending = false;
-      }
-    };
-    const timer = window.setInterval(() => void poll(), hasActiveJobs ? 1_500 : 3_000);
-    return () => {
-      disposed = true;
-      window.clearInterval(timer);
-    };
-  }, [bridge.mediaGeneration, projectId, mediaWorkspace, currentMediaWorkspace.jobs]);
+  const { current, refresh: refreshMediaWorkspace } = useLiveMediaWorkspace(
+    bridge,
+    projectId,
+    mediaWorkspace,
+  );
+  const currentMediaWorkspace = current ?? mediaWorkspace;
   const handoff = workspace.currentHandoff;
   if (tabId === 'prompt-templates') {
     return (

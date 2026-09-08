@@ -4,6 +4,7 @@ import {
   createCreativeDocumentReviewCharacterVisualSourcesRequest,
   creativeDocumentReviewCharacterVisualSourcesResponseSchema,
   characterImageAssetKindSchema,
+  characterImageGenerationTargets,
   characterImageViewSchema,
   characterPromptEditScopeSchema,
   characterVisualDirectionSchema,
@@ -123,7 +124,10 @@ export class ProjectMainAgentCharacterVisualToolService {
   public async readContext() {
     const context = await this.loadContext();
     this.reviewState.context = context;
-    return context;
+    return {
+      ...context,
+      imageGenerationTargets: characterImageGenerationTargets(context.characterVisual ?? null),
+    };
   }
   public async reviewSources(input: z.infer<typeof characterVisualReviewSourcesArgumentsSchema>) {
     const projectId = this.requireProject();

@@ -248,3 +248,5 @@ export {
   type WebAccessTest,
   type WebAccessBridge,
 } from './web-access';
+
+export * from './character-image-targets';

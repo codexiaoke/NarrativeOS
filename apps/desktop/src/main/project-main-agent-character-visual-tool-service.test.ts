@@ -247,7 +247,7 @@ function context(): SeriesCreativeDocumentContext {
   return {
     characterRelationships: null,
     characterVisual: {
-      current: { versionId: '20000000-0000-4000-8000-000000000001' },
+      current: { versionId: '20000000-0000-4000-8000-000000000001', content: { characters: [] } },
     },
     characters: {
       current: { versionId: '20000000-0000-4000-8000-000000000002', content: { characters: [] } },
