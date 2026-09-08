@@ -1727,6 +1727,70 @@ describe('NarrativeToolGateway', () => {
     expect(binding.readAgentOutput?.()).toEqual(repaired);
   });
 
+  it('merges missing output fields across MCP clients and still enforces the full schema', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      description: '提交候选',
+      label: '候选',
+      name: 'submit_candidate',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['action', 'cut'],
+        properties: {
+          action: { type: 'string' },
+          cut: { type: 'string', minLength: 2 },
+        },
+      },
+    });
+    const client = await connect(binding);
+    const listed = await client.listTools();
+    expect(listed.tools[0]?.inputSchema.anyOf).toHaveLength(2);
+    const failed = await client.callTool({
+      name: 'submit_candidate',
+      arguments: { action: '原动作' },
+    });
+    const feedback = JSON.parse((failed.content as { text: string }[])[0]!.text);
+    expect(feedback.repair.paths).toEqual(['$/cut']);
+    const another = await connect(binding);
+    const invalid = await another.callTool({
+      name: 'submit_candidate',
+      arguments: {
+        _outputRepair: {
+          candidateId: feedback.repair.candidateId,
+          fields: [{ path: '$/cut', value: 2 }],
+        },
+      },
+    });
+    expect(invalid.isError).toBe(true);
+    expect(binding.readAgentOutput()).toBeUndefined();
+    const fresh = await client.callTool({
+      name: 'submit_candidate',
+      arguments: { action: '原动作' },
+    });
+    const next = JSON.parse((fresh.content as { text: string }[])[0]!.text);
+    const accepted = await another.callTool({
+      name: 'submit_candidate',
+      arguments: {
+        _outputRepair: {
+          candidateId: next.repair.candidateId,
+          fields: [{ path: '$/cut', value: '跟随视线' }],
+        },
+      },
+    });
+    expect(accepted.isError).not.toBe(true);
+    expect(binding.readAgentOutput()).toEqual({ action: '原动作', cut: '跟随视线' });
+    expect(accepted.structuredContent).toEqual(binding.readAgentOutput());
+    expect(
+      (
+        await client.callTool({
+          name: 'submit_candidate',
+          arguments: { action: '另一次', cut: '切走' },
+        })
+      ).isError,
+    ).toBe(true);
+  });
+
   it('accepts an explicit directing movement patch without requiring a rewritten full plan', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({
@@ -1972,7 +2036,10 @@ describe('NarrativeToolGateway', () => {
     const catalog = await client.listTools();
     expect(catalog.tools).toHaveLength(1);
     expect(catalog.tools[0]).toMatchObject({
-      inputSchema: expect.objectContaining({ required: ['title'], type: 'object' }),
+      inputSchema: expect.objectContaining({
+        type: 'object',
+        anyOf: expect.arrayContaining([expect.objectContaining({ required: ['title'] })]),
+      }),
       name: 'submit_candidate',
       title: '创作候选',
     });

@@ -34,6 +34,11 @@ import type { ComfyUiWorkflowValidator } from './workflow-validation';
 import { createSourceReviewSummary } from './project-main-agent-source-review';
 import { formatToolValidationIssues } from './tool-validation-errors';
 import {
+  AgentOutputFieldRepair,
+  supportsOutputFieldRepair,
+  withOutputFieldRepair,
+} from './agent-output-field-repair';
+import {
   describeAgentOutputContainsError,
   describeAgentOutputEnumError,
   selectAgentOutputErrors,
@@ -335,6 +340,7 @@ interface ProjectMcpServerSession {
 }
 
 interface AgentOutputCapability {
+  readonly fieldRepair: AgentOutputFieldRepair | undefined;
   readonly capture: {
     output: Readonly<Record<string, unknown>> | undefined;
     submitted: boolean;
@@ -616,6 +622,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     };
     const binding = this.#issueCapability({
       capture,
+      fieldRepair: supportsOutputFieldRepair(outputTool.parameters)
+        ? new AgentOutputFieldRepair()
+        : undefined,
       expiresAt: Date.now() + CAPABILITY_LIFETIME_MILLISECONDS,
       kind: 'agent-output',
       outputTool,
@@ -2935,8 +2944,14 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     server.setRequestHandler(ListToolsRequestSchema, () => ({
       tools: [
         {
-          description: capability.outputTool.description,
-          inputSchema: capability.outputTool.parameters,
+          description:
+            capability.outputTool.description +
+            (capability.fieldRepair
+              ? '\nIf validation offers _outputRepair, fill only those missing fields using its candidateId; the host preserves the rest and revalidates the complete candidate.'
+              : ''),
+          inputSchema: capability.fieldRepair
+            ? withOutputFieldRepair(capability.outputTool.parameters)
+            : capability.outputTool.parameters,
           name: capability.outputTool.name,
           title: capability.outputTool.label,
         },
@@ -2955,28 +2970,42 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           isError: true,
         };
       }
-      const output = normalizeAgentOutputArguments(
+      let output = normalizeAgentOutputArguments(
         request.params.arguments ?? {},
         capability.outputTool.name,
       );
-      if (!capability.validateOutput(output)) {
+      try {
+        output = capability.fieldRepair?.apply(output) ?? output;
+      } catch (error) {
         return {
           content: [
             {
               type: 'text',
-              text: JSON.stringify(
-                agentOutputValidationFailure(
-                  ajvOutputIssues(
-                    selectAgentOutputErrors(
-                      capability.validateOutput.errors ?? [],
-                      capability.outputTool.parameters,
-                      output,
-                    ),
-                    output,
-                    capability.outputTool.parameters,
-                  ),
-                ),
-              ),
+              text: error instanceof Error ? error.message : 'OUTPUT_REPAIR_INVALID',
+            },
+          ],
+          isError: true,
+        };
+      }
+      if (!capability.validateOutput(output)) {
+        const issues = ajvOutputIssues(
+          selectAgentOutputErrors(
+            capability.validateOutput.errors ?? [],
+            capability.outputTool.parameters,
+            output,
+          ),
+          output,
+          capability.outputTool.parameters,
+        );
+        const repair = capability.fieldRepair?.offer(output, issues);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                ...agentOutputValidationFailure(issues),
+                ...(repair ? { repair, message: repair.instruction } : {}),
+              }),
             },
           ],
           isError: true,
@@ -3003,6 +3032,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         };
       }
       capability.capture.submitted = true;
+      capability.fieldRepair?.clear();
       // Validation must never invent, delete or reassign creative decisions.
       capability.capture.output = structuredClone(output);
       return {
