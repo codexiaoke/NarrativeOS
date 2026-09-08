@@ -14,6 +14,7 @@ export class ShotScreenplayCoverageError extends ProductionShotError {
   public constructor(
     message: string,
     public readonly canRepairBindings: boolean,
+    public readonly canRepairByAddingBindings = false,
   ) {
     super('VALIDATION_ERROR', message);
     this.name = 'ShotScreenplayCoverageError';
@@ -27,6 +28,7 @@ export function assertShotScreenplayCoverage(
   scriptElements?: readonly { readonly elementId: string }[],
 ): void {
   const issues: string[] = [];
+  let hasUnsupportedClaim = false;
   const elementLabel = (id: string): string =>
     scriptElements === undefined
       ? id
@@ -39,10 +41,12 @@ export function assertShotScreenplayCoverage(
         unit.scriptBeatIds.some((id) => shot.anchors.scriptBeatIds.includes(id)) ||
         unit.actionBlockIds.some((id) => shot.anchors.scriptActionBlockIds.includes(id)) ||
         unit.dialogueLineIds.some((id) => shot.anchors.scriptDialogueLineIds.includes(id));
-      if (!supports)
+      if (!supports) {
+        hasUnsupportedClaim = true;
         issues.push(
           `Shot index ${shotIndex} claims coverageUnit index ${unitIndex} without any of its screenplay evidence. Correct coverageUnitIndices or scriptElementIndices. This unit's screenplay element indices are [${requiredElementIds.map(elementLabel).join(', ')}].`,
         );
+      }
       return [shot];
     });
     if (!unit.required) continue;
@@ -90,6 +94,10 @@ export function assertShotScreenplayCoverage(
             shots.some((shot) => shot.anchors.scriptBeatIds.includes(id)),
           ),
       );
-    throw new ShotScreenplayCoverageError(issues.slice(0, 12).join('\n'), canRepairBindings);
+    throw new ShotScreenplayCoverageError(
+      issues.slice(0, 12).join('\n'),
+      canRepairBindings,
+      canRepairBindings && !hasUnsupportedClaim,
+    );
   }
 }

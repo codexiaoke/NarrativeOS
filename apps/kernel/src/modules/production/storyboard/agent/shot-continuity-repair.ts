@@ -133,6 +133,9 @@ export function createShotContinuityRepair(options: {
           ? {}
           : {
               coverageIssue: options.error.coverage!.error.message,
+              coveragePatchMode: coverageRepair.additionOnly
+                ? '只追加：每个patch的coverageUnitIndices列出新增单元，程序保留该镜原有关联。'
+                : '替换：每个patch列出该镜修复后的完整关联，未列出镜头保持。',
               coverageShots: parsed.shots.map((shot, shotIndex) => ({
                 shotIndex,
                 coverageUnitIndices: shot.coverageUnitIndices,

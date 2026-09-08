@@ -147,7 +147,7 @@ describe('scene Shot model output', () => {
     });
     const output = {
       entries,
-      coverage: { patches: [{ shotIndex: 1, coverageUnitIndices: [0, 1] }] },
+      coverage: { patches: [{ shotIndex: 1, coverageUnitIndices: [0] }] },
     };
     const patched = repair!.apply(output) as typeof candidate;
     const expected = structuredClone(candidate.shots);
