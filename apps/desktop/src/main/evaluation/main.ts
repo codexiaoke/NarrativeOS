@@ -41,6 +41,7 @@ import { evaluateIntentMatrix } from './intent-matrix';
 import { evaluateProjectCreation } from './project-creation';
 import { evaluateProseControl } from './prose-control';
 import { evaluateStructuredReplay } from './structured-replay';
+import { SeededOutputReplay } from './seeded-output-replay';
 import { evaluateEditorialControls } from './editorial-controls';
 import { evaluateFactualFocus, expectedConstraintConflictsDetected } from './factual-focus';
 import { withFactReasoning } from './fact-reasoning-runtime';
@@ -243,6 +244,7 @@ async function run() {
       },
     });
     await gateway.start();
+    const replayTools = new SeededOutputReplay(gateway);
     runtime = new DshRuntimeAdapter({
       onModelStepStarted: () => budget.observeModelStep(),
       onAgentRuntimeFailure: (failure) => {
@@ -257,7 +259,7 @@ async function run() {
       modelConfigurationProvider: modelProvider,
       resourceRoot,
       sourceRoot: path.join(config.projectRoot, 'third_party/deepseek-harness'),
-      toolBindingProvider: gateway,
+      toolBindingProvider: replayTools,
       workspaceRoot: path.join(root, 'workspace'),
       webAccess: web.binding,
     });
@@ -301,7 +303,12 @@ async function run() {
         if (name === 'structured-replay') {
           if (!config.structuredReplayFile) throw new Error('Structured replay input required.');
           const input = JSON.parse(await readFile(config.structuredReplayFile, 'utf8'));
-          const result = await evaluateStructuredReplay(activeRuntime, settings, input);
+          const result = await evaluateStructuredReplay(
+            activeRuntime,
+            settings,
+            input,
+            replayTools,
+          );
           reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...result });
           await save();
           continue;

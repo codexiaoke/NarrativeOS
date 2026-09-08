@@ -47,3 +47,35 @@ it('rejects extra input fields before any model execution', async () => {
   ).rejects.toThrow();
   expect(handleAgentRuntimeRequest).not.toHaveBeenCalled();
 });
+
+it('prepares a real rejected candidate before execution and always releases the seed', async () => {
+  const seed = {
+    prepare: vi.fn(async () => ({ repair: { candidateId: 'fixture', paths: ['$/title'] } })),
+    clear: vi.fn(),
+  };
+  const runtime = {
+    handleAgentRuntimeRequest: vi.fn(async () => {
+      throw new Error('provider failed');
+    }),
+  };
+  await expect(
+    evaluateStructuredReplay(
+      runtime,
+      settings,
+      { ...input, rejectedCandidate: { patches: [] } },
+      seed,
+    ),
+  ).rejects.toThrow('provider failed');
+  expect(seed.prepare).toHaveBeenCalledWith(
+    expect.objectContaining({ name: input.outputToolName }),
+    { patches: [] },
+  );
+  expect(runtime.handleAgentRuntimeRequest).toHaveBeenCalledWith(
+    expect.objectContaining({
+      payload: expect.objectContaining({
+        userPrompt: expect.stringContaining('actual_output_validation'),
+      }),
+    }),
+  );
+  expect(seed.clear).toHaveBeenCalledTimes(1);
+});

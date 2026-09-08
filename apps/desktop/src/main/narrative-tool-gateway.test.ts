@@ -1,3 +1,4 @@
+import { SeededOutputReplay } from './evaluation/seeded-output-replay';
 import { ProjectAgentToolError } from './project-agent-query-service';
 import type { ProjectInternalCharacterVisualService } from './project-internal-character-visual-service';
 import type { ProjectInternalProductionDesignService } from './project-internal-production-design-service';
@@ -1725,6 +1726,42 @@ describe('NarrativeToolGateway', () => {
       (await client.callTool({ name: 'submit_candidate', arguments: repaired })).isError,
     ).not.toBe(true);
     expect(binding.readAgentOutput?.()).toEqual(repaired);
+  });
+
+  it('seeds an evaluation candidate through the real gateway before the model starts', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const seed = new SeededOutputReplay(gateway);
+    const tool = {
+      name: 'submit_seed',
+      label: 'test',
+      description: 'test',
+      parameters: {
+        type: 'object' as const,
+        required: ['title'],
+        properties: { title: { type: 'string' } },
+        additionalProperties: false,
+      },
+    };
+    const feedback = await seed.prepare(tool, {});
+    expect(feedback).toMatchObject({ repair: { paths: ['$/title'] } });
+    expect(() => seed.issueAgent({ ...tool, name: 'submit_wrong' })).toThrow('mismatch');
+    const binding = seed.issueAgent(tool);
+    const client = await connect(binding);
+    const repair = feedback.repair as { candidateId: string };
+    const result = await client.callTool({
+      name: tool.name,
+      arguments: {
+        _outputRepair: {
+          candidateId: repair.candidateId,
+          fields: [{ path: '$/title', value: '雨停之前' }],
+        },
+      },
+    });
+    expect(result.isError).not.toBe(true);
+    expect(binding.readAgentOutput()).toEqual({ title: '雨停之前' });
+    binding.release();
+    await expect(seed.prepare(tool, { title: 'already valid' })).rejects.toThrow('did not produce');
+    seed.clear();
   });
 
   it('merges missing output fields across MCP clients and still enforces the full schema', async () => {
