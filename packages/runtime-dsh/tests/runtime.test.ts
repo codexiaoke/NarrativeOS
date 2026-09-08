@@ -2772,7 +2772,9 @@ test.each(['visible', 'structured'] as const)(
             ),
           ),
         ).toMatchObject({ ok: true });
-      const observedSteps = mode === 'structured' ? 3 : 2;
+      // The structured runtime emits a late third step after accepting the
+      // output. A completed execution must not spend another task's budget.
+      const observedSteps = 2;
       await vi.waitFor(() => expect(onModelStepStarted).toHaveBeenCalledTimes(observedSteps));
       const budget = JSON.parse(await readFile(join(root, 'context-budget.json'), 'utf8'));
       expect(budget.summaryMaxTokens).toBe(mode === 'visible' ? 4096 : 8192);

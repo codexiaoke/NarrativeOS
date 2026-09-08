@@ -796,8 +796,8 @@ export class DshRuntimeAdapter {
   }
 
   #handleAgentNotification(slot: AgentExecutionSlot, notification: DshNotification): void {
-    this.#observeModelStep(slot.sessionId, notification);
     if (slot.settled) return;
+    this.#observeModelStep(slot.sessionId, notification);
     if (notification.method === 'runtime.closed') {
       this.#reportAgentRuntimeFailure(
         slot.runId,
