@@ -2109,3 +2109,89 @@
 
 @media (max-width: 780px) {
 }
+
+.imageGalleryHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.imageGalleryHeader h3 {
+  margin: 0;
+  font-size: 18px;
+}
+.imageGalleryHeader p,
+.imageGalleryHeader small {
+  color: var(--nos-sys-color-text-muted);
+  font-size: 12px;
+}
+.imageGalleryFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.imageGalleryFilters button {
+  padding: 6px 14px;
+  border: 1px solid var(--nos-sys-color-border-default);
+  border-radius: 20px;
+  color: var(--nos-sys-color-text-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.imageGalleryFilters button[aria-pressed='true'] {
+  color: var(--nos-sys-color-text-primary);
+  background: var(--nos-sys-color-surface-raised);
+  border-color: #b8e94d;
+}
+.imagePreviewButton {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+.imageHistoryItem {
+  display: inline-block;
+  width: min(100%, 180px);
+  margin: 8px 8px 0 0;
+  vertical-align: top;
+}
+.imageHistoryItem .mediaResultPreview {
+  min-height: 100px;
+}
+.imageLightbox {
+  position: fixed;
+  margin: auto;
+  max-width: 92vw;
+  max-height: 92vh;
+  padding: 16px;
+  border: 1px solid var(--nos-sys-color-border-default);
+  border-radius: 16px;
+  background: var(--nos-sys-color-surface-raised);
+  color: var(--nos-sys-color-text-primary);
+}
+.imageLightbox::backdrop {
+  background: rgb(0 0 0 / 78%);
+}
+.imageLightbox header {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 12px;
+}
+.imageLightbox header button {
+  cursor: pointer;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 4px 12px;
+}
+.mediaResultPreview .imageLightbox img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 86vw;
+  max-height: 78vh;
+  object-fit: contain;
+}

@@ -1213,7 +1213,7 @@ describe('ProjectSpacePanel', () => {
           await screen.findByText(
             requiredInput === 'seed'
               ? /请补齐工作流必需的参数：随机种子/u
-              : /尚不支持此工作流必需的输入：人物参考图/u,
+              : /请绑定全部图片与遮罩输入/u,
           ),
         ).toBeTruthy();
         expect(createMediaGenerationJob).not.toHaveBeenCalled();
@@ -1407,7 +1407,7 @@ describe('ProjectSpacePanel', () => {
     });
   });
 
-  it('starts the whole scene image run once and refreshes its durable progress', async () => {
+  it('shows the image gallery without offering whole-scene automatic generation', async () => {
     const running = scenePanelImageGenerationRunFixture('running');
     const getScenePanelImageGeneration = vi
       .fn<NonNullable<ProjectSpaceBridge['production']['getScenePanelImageGeneration']>>()
@@ -1429,25 +1429,9 @@ describe('ProjectSpacePanel', () => {
     );
     await screen.findByRole('heading', { name: '工作台' });
 
-    const start = await screen.findByRole('button', { name: 'AI 生成本场全部关键画面' });
-    fireEvent.click(start);
-    fireEvent.click(start);
-
-    await waitFor(() => expect(startScenePanelImageGeneration).toHaveBeenCalledOnce());
-    expect(startScenePanelImageGeneration).toHaveBeenCalledWith({
-      generationHandoffContentHash: formalMediaGenerationHandoff.contentHash,
-      generationHandoffVersionId: formalMediaGenerationHandoff.generationHandoffVersionId,
-      idempotencyKey: expect.any(String),
-      projectId: project.projectId,
-      scriptSceneId: SCRIPT_SCENE_ID,
-    });
-    expect(await screen.findByRole('heading', { name: '正在生成并写入正式分镜' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '停止生成' })).toBeTruthy();
-    expect(getScenePanelImageGeneration).toHaveBeenLastCalledWith({
-      projectId: project.projectId,
-      runId: null,
-      scriptSceneId: SCRIPT_SCENE_ID,
-    });
+    expect(screen.queryByRole('button', { name: 'AI 生成本场全部关键画面' })).toBeNull();
+    expect(await screen.findByRole('heading', { name: '图片与素材' })).toBeTruthy();
+    expect(startScenePanelImageGeneration).not.toHaveBeenCalled();
   });
 
   it('guides a creator to configure the image model and retry a blocked run', async () => {

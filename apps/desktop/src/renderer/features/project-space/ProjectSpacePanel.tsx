@@ -7271,14 +7271,24 @@ function MediaGenerationContent({
   if (handoff === null) {
     return (
       <div className={css.stack}>
-        <MediaGenerationWorkbench
+        <VersionedMediaLibrary
           bridge={bridge}
+          currentHandoffVersionId={null}
           onWorkspaceChanged={refreshMediaWorkspace}
           projectId={projectId}
-          sourceHandoff={null}
-          targets={targets}
           workspace={currentMediaWorkspace}
         />
+        <details className={css.characterPrompt}>
+          <summary>生成参数（辅助）</summary>
+          <MediaGenerationWorkbench
+            bridge={bridge}
+            onWorkspaceChanged={refreshMediaWorkspace}
+            projectId={projectId}
+            sourceHandoff={null}
+            targets={targets}
+            workspace={currentMediaWorkspace}
+          />
+        </details>
         <EmptyState description="在中间告诉 AI 想准备哪一场的关键画面或镜头视频，这里会显示生成前还缺什么。" />
         <IssueList issues={workspace.issues} />
       </div>
@@ -7287,14 +7297,24 @@ function MediaGenerationContent({
   const imageUnits = handoff.units.filter((unit) => unit.kind === 'panel_image');
   return (
     <div className={css.stack}>
-      <MediaGenerationWorkbench
+      <VersionedMediaLibrary
         bridge={bridge}
+        currentHandoffVersionId={handoff?.generationHandoffVersionId ?? null}
         onWorkspaceChanged={refreshMediaWorkspace}
         projectId={projectId}
-        sourceHandoff={handoff}
-        targets={targets}
         workspace={currentMediaWorkspace}
       />
+      <details className={css.characterPrompt}>
+        <summary>生成参数（辅助）</summary>
+        <MediaGenerationWorkbench
+          bridge={bridge}
+          onWorkspaceChanged={refreshMediaWorkspace}
+          projectId={projectId}
+          sourceHandoff={handoff}
+          targets={targets}
+          workspace={currentMediaWorkspace}
+        />
+      </details>
       <MetricGrid
         items={[
           { label: '准备状态', value: mediaReadinessLabel(workspace.state) },
@@ -7305,19 +7325,21 @@ function MediaGenerationContent({
           },
         ]}
       />
-      <SceneImageGenerationControl
-        action={action}
-        error={error}
-        handoff={handoff}
-        onCancel={onCancel}
-        onOpenModelSettings={onOpenModelSettings}
-        onRetry={onRetry}
-        onStart={onStart}
-        outdatedImageRun={outdatedImageRun}
-        run={imageRun}
-        scriptSceneId={selectedSceneId}
-        workspaceState={workspace.state}
-      />
+      {(imageRun !== null || outdatedImageRun !== null) && (
+        <SceneImageGenerationControl
+          action={action}
+          error={error}
+          handoff={handoff}
+          onCancel={onCancel}
+          onOpenModelSettings={onOpenModelSettings}
+          onRetry={onRetry}
+          onStart={onStart}
+          outdatedImageRun={outdatedImageRun}
+          run={imageRun}
+          scriptSceneId={selectedSceneId}
+          workspaceState={workspace.state}
+        />
+      )}
       <WorkspaceState state={workspace.state} />
       <ContentCard eyebrow={`第 ${String(handoff.version)} 版`} title={handoff.reason}>
         <p>
@@ -8378,19 +8400,32 @@ function VersionedMediaLibrary({
   readonly projectId: string;
   readonly workspace: MediaGenerationWorkspace;
 }) {
+  const [filter, setFilter] = useState<'all' | 'character' | 'scene' | 'storyboard_panel' | 'prop'>(
+    'all',
+  );
+  const filteredAssets = workspace.assets.filter(
+    (asset) =>
+      filter === 'all' ||
+      workspace.bindings.some(
+        (binding) => binding.assetId === asset.id && binding.targetType === filter,
+      ),
+  );
   const [page, setPage] = useState(0);
   const [candidatePage, setCandidatePage] = useState(0);
   const [adoptingCandidateId, setAdoptingCandidateId] = useState<string | null>(null);
   const [adoptError, setAdoptError] = useState<string | null>(null);
-  const pageCount = Math.max(1, Math.ceil(workspace.assets.length / MEDIA_CATALOG_PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(filteredAssets.length / MEDIA_CATALOG_PAGE_SIZE));
   const visiblePage = Math.min(page, pageCount - 1);
-  const assets = workspace.assets.slice(
+  const assets = filteredAssets.slice(
     visiblePage * MEDIA_CATALOG_PAGE_SIZE,
     (visiblePage + 1) * MEDIA_CATALOG_PAGE_SIZE,
   );
   const pendingCandidates = workspace.jobs.flatMap((job) =>
     job.candidates
-      .filter((candidate) => candidate.status === 'pending')
+      .filter(
+        (candidate) =>
+          candidate.status === 'pending' && (filter === 'all' || job.targetType === filter),
+      )
       .map((candidate) => ({ candidate, job })),
   );
   const candidatePageCount = Math.max(
@@ -8423,15 +8458,41 @@ function VersionedMediaLibrary({
   };
   return (
     <div className={css.stack}>
-      <MetricGrid
-        items={[
-          { label: '正式素材', value: String(workspace.assets.length) },
-          { label: '待选择候选', value: String(pendingCandidates.length) },
-          { label: '业务绑定', value: String(workspace.bindings.length) },
-        ]}
-      />
+      <div className={css.imageGalleryHeader}>
+        <div>
+          <h3>图片与素材</h3>
+          <p>
+            {filteredAssets.length} 份已采用 · {pendingCandidates.length} 个待选择
+          </p>
+        </div>
+        <small>在对话中描述生成或修改要求</small>
+      </div>
+      <nav className={css.imageGalleryFilters} aria-label="图片分类">
+        {(['all', 'character', 'scene', 'storyboard_panel', 'prop'] as const).map((value) => (
+          <button
+            type="button"
+            key={value}
+            aria-pressed={filter === value}
+            onClick={() => {
+              setFilter(value);
+              setPage(0);
+              setCandidatePage(0);
+            }}
+          >
+            {
+              {
+                all: '全部',
+                character: '人物',
+                scene: '场景',
+                storyboard_panel: '分镜',
+                prop: '道具',
+              }[value]
+            }
+          </button>
+        ))}
+      </nav>
       {assets.length === 0 ? (
-        <EmptyState description="生成结果采用后会成为有版本、可回退的正式素材。" />
+        <EmptyState description="告诉 Agent 想生成什么。图片会显示在这里，选定后保留全部版本。" />
       ) : (
         <div className={css.mediaCatalogGrid}>
           {assets.map((asset) => {
@@ -8470,10 +8531,20 @@ function VersionedMediaLibrary({
                 <details className={css.characterPrompt}>
                   <summary>版本历史（{String(asset.versions?.length ?? 1)}）</summary>
                   {(asset.versions ?? [asset.current]).map((version) => (
-                    <p key={version.id}>
-                      第 {String(version.version)} 版
-                      {version.id === asset.current.id ? ' · 当前使用' : ''}
-                    </p>
+                    <div key={version.id} className={css.imageHistoryItem}>
+                      <GeneratedMediaPreview
+                        artifactId={version.artifactId}
+                        bridge={bridge}
+                        expectedSha256={null}
+                        label={`${asset.name} · 第 ${version.version} 版`}
+                        mediaKind={asset.mediaKind}
+                        projectId={projectId}
+                      />
+                      <small>
+                        第 {String(version.version)} 版
+                        {version.id === asset.current.id ? ' · 当前使用' : ''}
+                      </small>
+                    </div>
                   ))}
                 </details>
               </article>
@@ -8558,6 +8629,7 @@ function ManagedMediaPreview({
   readonly label: string;
   readonly projectId: string;
 }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const preview = useVerifiedArtifactPreview({
     artifactId,
     bridge,
@@ -8571,7 +8643,25 @@ function ManagedMediaPreview({
           {preview.status === 'error' ? '图片已安全归档，但暂时无法预览。' : '正在准备图片预览…'}
         </span>
       ) : (
-        <img alt={label} src={preview.url} />
+        <>
+          <button
+            className={css.imagePreviewButton}
+            type="button"
+            aria-label={`放大查看${label}`}
+            onClick={() => dialogRef.current?.showModal()}
+          >
+            <img alt={label} loading="lazy" src={preview.url} />
+          </button>
+          <dialog ref={dialogRef} className={css.imageLightbox}>
+            <header>
+              <span>{label}</span>
+              <button type="button" onClick={() => dialogRef.current?.close()}>
+                关闭
+              </button>
+            </header>
+            <img alt={`${label}大图`} src={preview.url} />
+          </dialog>
+        </>
       )}
     </div>
   );
