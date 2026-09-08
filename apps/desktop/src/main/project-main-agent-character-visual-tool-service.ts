@@ -42,7 +42,10 @@ export const characterVisualSaveArgumentsSchema = z
         'expression_sheet',
         'pose_sheet',
         'costume_reference',
-      ]),
+      ])
+      .describe(
+        '完整保留的图片用途列表，省略则默认五类；turnaround 生成一张 turnaround_sheet 三视图合图。turnaround_sheet 是 view，不是 assetKind。只调整三视图时保留其余既有用途。',
+      ),
     changeKey: changeKeySchema,
     characterDirections: z.array(characterVisualDirectionSchema).max(200).default([]),
     instruction: z.string().trim().min(1).max(4_000),

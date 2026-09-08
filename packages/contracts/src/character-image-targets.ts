@@ -12,6 +12,7 @@ export function characterImagePromptLabel(
     turnaround: '三视图',
   }[assetKind];
   const angle = {
+    turnaround_sheet: '正面／侧面／背面合图',
     back_full_body: '背面全身',
     costume_reference: '服装拆解',
     expression_sheet: '六宫格表情',
@@ -28,6 +29,7 @@ export function characterImagePromptGenerationRole(
   view: CharacterVisualCreativeDocument['current']['content']['characters'][number]['prompts'][number]['view'],
 ): string {
   return {
+    turnaround_sheet: '人物三视图合图',
     back_full_body: '背面全身标准图',
     costume_reference: '服装拆解参考图',
     expression_sheet: '六宫格表情表',

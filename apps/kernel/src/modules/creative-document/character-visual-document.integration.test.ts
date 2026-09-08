@@ -132,6 +132,83 @@ describe('character visual documents', () => {
     await fixture.projects.close();
   });
 
+  it('upgrades legacy separate views to a sheet while preserving identity, other prompts and restorable history', async () => {
+    const fixture = await createFixture();
+    const input = {
+      assetKinds: ['turnaround', 'face_closeup'] as ('turnaround' | 'face_closeup')[],
+      changeSummary: '合并三视图',
+      characterDirections: [characterVisualDirection('lin'), characterVisualDirection('zhou')],
+      expectedCurrentVersionId: null,
+      idempotencyKey: randomUUID(),
+      modelId: 'test',
+      projectId: fixture.projectId,
+      projectProfile: projectVisualProfile(),
+      providerId: 'xiaomi' as const,
+      skillName: 'character-visual-development' as const,
+      skillVersion: '1',
+    };
+    const initial = await fixture.visuals.write(input);
+    const legacyContent = {
+      ...initial.document.current.content,
+      characters: initial.document.current.content.characters.map((character) => ({
+        ...character,
+        prompts: character.prompts.flatMap((prompt) =>
+          prompt.assetKind === 'turnaround'
+            ? (['front_full_body', 'side_full_body', 'back_full_body'] as const).map((view) => ({
+                ...prompt,
+                view,
+                promptId: randomUUID(),
+              }))
+            : [
+                {
+                  ...prompt,
+                  effectivePositivePrompt: 'Approved custom face close-up with soft light.',
+                  revision: 2,
+                },
+              ],
+        ),
+      })),
+    };
+    const legacy = await fixture.documents.commit({
+      ...input,
+      authorType: 'agent',
+      documentKey: 'main',
+      documentType: 'character_visual',
+      content: legacyContent,
+      changeSet: { kind: 'legacy-fixture' },
+      dependencies: initial.document.current.dependencies,
+      expectedCurrentVersionId: initial.document.current.versionId,
+      idempotencyKey: randomUUID(),
+    });
+    const combined = await fixture.visuals.write({
+      ...input,
+      expectedCurrentVersionId: legacy.document.current.versionId,
+      idempotencyKey: randomUUID(),
+    });
+    expect(combined.promptCount).toBe(4);
+    for (const [index, character] of combined.document.current.content.characters.entries()) {
+      expect(character.identity).toEqual(legacyContent.characters[index]!.identity);
+      expect(character.look).toEqual(legacyContent.characters[index]!.look);
+      expect(character.prompts.map((prompt) => prompt.view)).toEqual([
+        'turnaround_sheet',
+        'face_closeup',
+      ]);
+      expect(character.prompts[1]).toEqual({
+        ...legacyContent.characters[index]!.prompts[3],
+        positiveCompilationId: expect.any(String),
+        negativeCompilationId: expect.any(String),
+      });
+    }
+    const restored = await fixture.visuals.restoreVersion({
+      ...input,
+      expectedCurrentVersionId: combined.document.current.versionId,
+      idempotencyKey: randomUUID(),
+      sourceVersionNumber: legacy.document.current.versionNumber,
+    });
+    expect(restored.document.current.content).toEqual(legacyContent);
+    await fixture.projects.close();
+  });
+
   it('builds medium-locked identities and editable English prompt pairs', async () => {
     const fixture = await createFixture();
     const written = await fixture.visuals.write({
@@ -148,7 +225,7 @@ describe('character visual documents', () => {
       skillVersion: '1',
     });
 
-    expect(written).toMatchObject({ characterCount: 2, promptCount: 8, replayed: false });
+    expect(written).toMatchObject({ characterCount: 2, promptCount: 4, replayed: false });
     const lin = written.document.current.content.characters.find(
       (character) => character.characterKey === 'lin',
     );
@@ -158,12 +235,7 @@ describe('character visual documents', () => {
         wardrobe: ['worn dark-gray watchmaker work jacket with elbow-length rolled sleeves'],
       },
     });
-    expect(lin?.prompts.map((prompt) => prompt.view)).toEqual([
-      'front_full_body',
-      'side_full_body',
-      'back_full_body',
-      'face_closeup',
-    ]);
+    expect(lin?.prompts.map((prompt) => prompt.view)).toEqual(['turnaround_sheet', 'face_closeup']);
     expect(lin?.prompts[0]).toMatchObject({
       editScope: 'one_image',
       revision: 1,
@@ -173,32 +245,37 @@ describe('character visual documents', () => {
       'Production-ready 2D animation character design reference',
     );
     expect(lin?.prompts[0]?.effectivePositivePrompt).toContain('contemporary China');
+    expect(lin?.prompts[0]?.effectivePositivePrompt).toContain('one landscape image');
+    expect(lin?.prompts[0]?.effectivePositivePrompt).toContain(
+      'center panel strict left-side profile',
+    );
+    expect(lin?.prompts[0]?.effectivePositivePrompt).toContain('right panel strict back view');
     expect(lin?.prompts[0]?.effectivePositivePrompt).not.toMatch(/\p{Script=Han}/u);
     expect(lin?.prompts[0]?.effectiveNegativePrompt).toContain('inconsistent facial identity');
 
     const revised = await fixture.visuals.revisePrompt({
       assetKind: 'turnaround',
-      changeSummary: '把林钟正面图调整得更克制。',
+      changeSummary: '把林钟三视图合图调整得更克制。',
       characterKey: 'lin',
-      editNote: '只修改这张正面图，不影响人物身份。',
+      editNote: '只修改这张三视图合图，不影响人物身份。',
       editScope: 'one_image',
       expectedCurrentVersionId: written.document.current.versionId,
       idempotencyKey: randomUUID(),
       modelId: 'mimo-v2.5-pro',
       positivePrompt:
-        'Production-ready 2D animation character reference, strict front orthographic full-body view, restrained neutral stance, fixed approved facial identity, worn dark-gray watchmaker work jacket, plain neutral studio background.',
+        'Production-ready 2D animation character reference, one landscape turnaround sheet, front, left-side profile and back full-body views of the same person, restrained neutral stance, fixed approved facial identity, worn dark-gray watchmaker work jacket, plain neutral studio background.',
       projectId: fixture.projectId,
       providerId: 'xiaomi',
       skillName: 'character-visual-development',
       skillVersion: '1',
-      view: 'front_full_body',
+      view: 'turnaround_sheet',
     });
     const revisedPrompt = revised.document.current.content.characters
       .find((character) => character.characterKey === 'lin')
-      ?.prompts.find((prompt) => prompt.view === 'front_full_body');
+      ?.prompts.find((prompt) => prompt.view === 'turnaround_sheet');
     expect(revisedPrompt).toMatchObject({
       effectivePositivePrompt:
-        'Production-ready 2D animation character reference, strict front orthographic full-body view, restrained neutral stance, fixed approved facial identity, worn dark-gray watchmaker work jacket, plain neutral studio background.',
+        'Production-ready 2D animation character reference, one landscape turnaround sheet, front, left-side profile and back full-body views of the same person, restrained neutral stance, fixed approved facial identity, worn dark-gray watchmaker work jacket, plain neutral studio background.',
       revision: 2,
     });
     expect(revisedPrompt?.basePositivePrompt).toContain(

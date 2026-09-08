@@ -165,7 +165,10 @@ export class ProjectMediaGenerationToolService {
           effectiveNegativePrompt: input.negativePrompt,
           effectivePositivePrompt: input.positivePrompt,
           idempotencyKey: stableUuid(`${projectId}:media-generation:${input.requestKey}`),
-          parametersSnapshot: input.parameters,
+          parametersSnapshot:
+            characterTarget?.prompt.view === 'turnaround_sheet'
+              ? { candidateCount: 1, ...input.parameters }
+              : input.parameters,
           presetVersionId: input.presetVersionId,
           projectId,
           role: characterTarget?.role ?? input.role,

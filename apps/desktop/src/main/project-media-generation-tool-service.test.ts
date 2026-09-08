@@ -111,6 +111,57 @@ describe('ProjectMediaGenerationToolService', () => {
     expect(executor.execute).toHaveBeenCalledWith(JOB_ID, PROJECT_ID);
   });
 
+  it('submits a turnaround sheet as one candidate in one job and keeps legacy roles distinct', async () => {
+    const job = generationJob('preparing');
+    const request = vi.fn(async (message: { operation: string }) => {
+      if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION)
+        return success(message.operation, workspace(job));
+      if (message.operation === EXECUTION_GET_WORKFLOW_CATALOG_OPERATION)
+        return success(message.operation, workflowCatalog());
+      if (message.operation === MEDIA_GENERATION_CREATE_JOB_OPERATION)
+        return success(message.operation, job);
+      throw new Error('Unexpected operation');
+    });
+    const visual = characterVisualFixture();
+    const character = visual.current.content.characters[0]!;
+    character.prompts.push({
+      ...character.prompts[0]!,
+      promptId: 'sheet-prompt',
+      view: 'turnaround_sheet',
+    });
+    const executor = generationExecutor();
+    const service = new ProjectMediaGenerationToolService(
+      { request } as unknown as KernelClient,
+      PROJECT_ID,
+      executor,
+      async () => visual,
+    );
+    await service.createJob({
+      context: {},
+      negativePrompt: '',
+      parameters: { width: 1536, height: 1024 },
+      positivePrompt:
+        'One landscape image, front, left-side profile and back views of the same person.',
+      presetVersionId: PRESET_VERSION_ID,
+      requestKey: 'lin-turnaround-sheet-v1',
+      role: '人物三视图合图',
+      targetId: 'lin-wanqiu',
+      targetType: 'character',
+    });
+    const submissions = request.mock.calls.filter(
+      ([message]) => message.operation === MEDIA_GENERATION_CREATE_JOB_OPERATION,
+    );
+    expect(submissions).toHaveLength(1);
+    expect(submissions[0]?.[0]).toMatchObject({
+      payload: {
+        role: '人物三视图合图',
+        parametersSnapshot: { candidateCount: 1, width: 1536, height: 1024 },
+        contextSnapshot: { promptId: 'sheet-prompt' },
+      },
+    });
+    expect(executor.execute).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['unknown-character', '正面全身标准图'],
     ['lin-wanqiu', '随便一张'],

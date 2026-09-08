@@ -68,7 +68,7 @@ const NEGATIVE_TEMPLATE_BODIES = {
 } as const;
 
 const ASSET_VIEWS = {
-  turnaround: ['front_full_body', 'side_full_body', 'back_full_body'],
+  turnaround: ['turnaround_sheet'],
   face_closeup: ['face_closeup'],
   expression_sheet: ['expression_sheet'],
   pose_sheet: ['pose_sheet'],
@@ -660,6 +660,8 @@ function promptVariables(
 
 function assetInstruction(view: AssetView): string {
   return {
+    turnaround_sheet:
+      'one landscape image containing exactly three evenly spaced full-body views of the same person in a single horizontal row: left panel strict front view, center panel strict left-side profile facing left, right panel strict back view facing away. Orthographic turnaround sheet, identical identity, hairstyle, costume, accessories and body proportions in all three views; equal figure scale, aligned heads and feet, neutral standing poses with arms slightly separated from the torso, complete heads and footwear visible, uniform plain neutral background and soft even lighting, no overlap, no extra figures, no text or labels',
     back_full_body:
       'strict back orthographic full-body view, neutral standing pose, complete hairstyle, rear garment construction, and footwear visible',
     costume_reference:

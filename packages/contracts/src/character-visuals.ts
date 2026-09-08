@@ -36,6 +36,7 @@ export const characterImageAssetKindSchema = z.enum([
   'costume_reference',
 ]);
 export const characterImageViewSchema = z.enum([
+  'turnaround_sheet',
   'front_full_body',
   'side_full_body',
   'back_full_body',

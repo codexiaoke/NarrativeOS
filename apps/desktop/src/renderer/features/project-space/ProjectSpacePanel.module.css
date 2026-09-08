@@ -1279,6 +1279,10 @@
     var(--nos-sys-color-surface-raised);
 }
 
+.characterMediaSlot[data-view='turnaround_sheet'] {
+  grid-column: 1 / -1;
+}
+
 .characterMediaSlot[data-status='review_required'] {
   border-color: var(--nos-sys-color-status-warning-border);
   background: var(--nos-sys-color-status-warning-soft);

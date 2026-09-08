@@ -2672,6 +2672,7 @@ function FormalCharacterVisualDetails({
               className={css.characterMediaSlot}
               data-has-media={asset !== undefined || pending.length > 0 ? 'true' : undefined}
               data-status={prompt.status}
+              data-view={prompt.view}
               key={prompt.promptId}
             >
               {asset !== undefined && bridge !== undefined && projectId !== undefined && (

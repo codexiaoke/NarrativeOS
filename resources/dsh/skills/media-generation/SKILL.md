@@ -25,3 +25,5 @@ description: 检查项目的 ComfyUI 连接、工作流、预设、提示词模�
 参考图、遮罩、首尾帧必须是本项目已导入或生成的图片。先 inspect_image 查看实际画面并取得 SHA256，按照预设 inputSlots 对每个图片端口提供 referenceImages，含 nodeId、inputName、artifactId、expectedSha256。禁止沿用模板中的示例文件名。局部编辑需要正确同尺寸遮罩；多图输入有效不代表人物身份一致性已通过。生成后 inspect_image 审读候选，用户选择后才采用；修改已有素材时使用同一 assetId 保留版本。
 
 人物图片生成前读取 `character_visual.get_context` 的 `imageGenerationTargets`，选择对应人物及图片用途，create_job 的 targetId 和 role 必须使用返回值，不能使用姓名或自造名称；context 保留 promptId、visualVersionId、lookId。人物页按这些正式槽位显示候选与已采用图片。
+
+人物三视图默认一次生成一张横向合图：使用 turnaround_sheet 对应的正式 role，每位人物仅创建一个任务，批量大小为 1（仅传工作流实际支持的参数），不分别创建正面、侧面、背面任务。按工作流分辨率上限选择横向画布，提示词明确左正面、中严格侧面、右背面，同一人物同一装造。若当前视觉资料仍只有旧的三个单视角，用户授权合并或生成合图后先通过 character_visual.save_design 将其升级为正式合图提示词，再读取新的生成目标；不可将合图绑定到正面槽位。用户只要求合并三视图时，不附带生成脸部、表情、姿态或服装图。审图需检查三个角度是否正确，不能把三张正面人像当作三视图完成。
