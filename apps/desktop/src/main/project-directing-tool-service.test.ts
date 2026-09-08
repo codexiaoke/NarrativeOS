@@ -163,7 +163,14 @@ it.each([false, true])(
       null,
       new AbortController().signal,
     );
-    expect(continued).toMatchObject({ status: 'completed', waitExpired: false });
+    expect(continued).toMatchObject({
+      status: 'completed',
+      waitExpired: false,
+      remainingStages: [],
+      completedOrReusedStages: ['场面导演', '镜头设计', '文字分镜、连续性与文字时间轴'],
+      issue: null,
+      issueCode: null,
+    });
     // The fake rejects any start operation; continuing must only read this exact run.
     expect(taskReads).toBe(2);
   },
