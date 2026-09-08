@@ -170,12 +170,21 @@ test('an outdated writing context or nonexistent scene fails before creating a m
     ),
   ).rejects.toThrow('场次');
   expect(f.runner.run).not.toHaveBeenCalled();
+  await expect(
+    f.service.screenplay(
+      f.task,
+      { episodeNumber: 1, instruction: '只刷新来源不要修改正文', regenerate: false },
+      { sourceFingerprint: writingSourceFingerprint(f.context) },
+    ),
+  ).rejects.toThrow('仅刷新来源不应重新调用模型');
+  expect(f.runner.run).not.toHaveBeenCalled();
 });
 
 test('targeted character refinement excludes unrelated character dossiers and fixes its stable key at save time', async () => {
   const f = fixture();
   await f.service.characters(f.task, {
     character: '小林',
+    fields: ['speechStyle'],
     instruction: '说话更克制',
     regenerate: false,
   });
@@ -183,6 +192,23 @@ test('targeted character refinement excludes unrelated character dossiers and fi
   expect(recipe.context).toMatchObject({ character: { characterKey: 'lin' } });
   expect(JSON.stringify(recipe.context)).not.toContain('梅姨');
   expect(recipe.schema.safeParse({ characterKey: 'new-key' }).success).toBe(false);
+  expect(
+    recipe.schema.safeParse({ speechStyle: '新声线', storyFunction: '不允许修改' }).success,
+  ).toBe(false);
+  const captured = vi
+    .spyOn(ProjectCreativeDocumentToolService.prototype, 'writeCharacters')
+    .mockResolvedValue({ versions: {} } as never);
+  const patch = recipe.schema.parse({ speechStyle: '告别时用短句，想说舍不得时停顿。' });
+  const receipt = await recipe.save(patch, randomUUID());
+  expect(captured.mock.calls[0]![0].content?.characters[0]).toEqual({
+    ...f.context.characters!.current.content.characters[0],
+    speechStyle: '告别时用短句，想说舍不得时停顿。',
+  });
+  expect(receipt).toMatchObject({
+    changedCharacter: '小林',
+    changedFields: ['speechStyle'],
+    preview: { speechStyle: '告别时用短句，想说舍不得时停顿。' },
+  });
   await expect(
     f.service.characters(f.task, { character: '不存在', instruction: '修改', regenerate: false }),
   ).rejects.toThrow('未唯一匹配');

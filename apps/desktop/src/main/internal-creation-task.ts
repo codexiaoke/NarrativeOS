@@ -38,7 +38,9 @@ const checkpointSchema = z.object({
 });
 
 export const creationFingerprint = (value: unknown) =>
-  createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  createHash('sha256')
+    .update(JSON.stringify(value) ?? 'undefined')
+    .digest('hex');
 
 /** Domain recipes own context and writes; this runner owns bounded creation and recovery. */
 export class InternalCreationTaskService {

@@ -288,6 +288,7 @@ interface ProjectCapability {
     readonly revisionTargets: ScreenplayRevisionTargets;
   } | null;
   screenplayQualityCheckRequired: boolean;
+  screenplaySourceBlocked: Set<number>;
   screenplayRevisionFailures: number;
   screenplayDrafts: Map<number, string>;
   seriesCastMissing: boolean | null;
@@ -494,6 +495,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       projectId,
       screenplayContext: null,
       screenplayQualityCheckRequired: false,
+      screenplaySourceBlocked: new Set(),
       screenplayRevisionFailures: 0,
       screenplayDrafts: new Map(),
       seriesCastMissing: null,
@@ -519,6 +521,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.task = validated;
         capability.loadedToolDomains.clear();
         capability.detailedToolDomains.clear();
+        capability.screenplaySourceBlocked.clear();
         if (validated.intent.deliverable !== 'answer')
           capability.loadedToolDomains.add(validated.intent.deliverable);
         capability.allowWrites = validated.intent.mode !== 'answer';
@@ -531,6 +534,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.task = undefined;
         capability.loadedToolDomains.clear();
         capability.detailedToolDomains.clear();
+        capability.screenplaySourceBlocked.clear();
         capability.activeSkill = null;
         capability.allowWrites = access?.allowWrites ?? true;
         capability.allowProjectCreation = access?.allowProjectCreation ?? false;
@@ -1099,10 +1103,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'series.read_context',
       {
         description:
-          '读取项目结构与最新正式故事文档。编写、修改或检查故事前先调用一次；结果最前面的 revisionTargets 是后续写入必须使用的精确版本定位，contentCounts 用于确认长篇内容覆盖，完整正式文档随后返回。',
-        inputSchema: {},
+          '读取项目概况、正式内容覆盖与来源状态。默认只返回摘要；仅需审查原文或精确字段编辑时使用 detail=true 获取完整文档。develop 创作工具会内部读取资料，无需在它们之前或成功后调用本工具。',
+        inputSchema: {
+          detail: z.boolean().default(false).describe('需要审查原文或精确字段编辑时才传 true。'),
+        },
       },
-      async () =>
+      async ({ detail }) =>
         runTool(async () => {
           assertOriginalSeriesStage(capability, ['read_context']);
           const context = await creativeDocuments.readSeriesContext();
@@ -1114,7 +1120,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             capability.seriesWorldMissing = context.story?.current.content.world === null;
             for (const refresh of capability.toolScopeRefreshers) refresh();
           }
-          return createSeriesContextForAgent(context);
+          return capability.task && capability.creationToolsEnabled && !detail
+            ? createSeriesSummaryForAgent(context)
+            : createSeriesContextForAgent(context);
         }),
     );
     server.registerTool(
@@ -1656,7 +1664,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.get_context',
       {
         description:
-          '一次读取当前可见主 Agent 写作或修改某一集完整文学剧本所需的精简上下文：项目时长、只供防矛盾使用的全剧真相与结局、该集大纲、该集人物状态、关系、该集正式故事线事件，以及现有正式分集剧本。正文只能使用 informationBoundary.allowedSources 中当前集已经成立的信息，严禁把后续集的首次揭示、证据、道具或关系变化提前写入。已有剧本通过 currentEpisode.editableContent 返回完整底稿，并通过 currentEpisode.revisionTargets 为每个现有动作、对白和表演直接给出数据库中的精确 elementId、kind 与 currentText；修改前使用 screenplay.begin_draft，它会自动复制底稿并返回准确场景键和元素位置，不要猜测位置或组装元素对象。可随时按需重读。screenplay.begin_draft 在尚未读取目标集时会自动返回同一份 writingContext，读完后再写场景；无需为了创建草稿重复调用本工具。',
+          '仅在用户要求审查原文或使用详细字段编辑时读取；screenplay.develop 会内部读取，无需预先调用。本工具返回某一集完整文学剧本所需上下文：项目时长、只供防矛盾使用的全剧真相与结局、该集大纲、该集人物状态、关系、该集正式故事线事件，以及现有正式分集剧本。正文只能使用 informationBoundary.allowedSources 中当前集已经成立的信息，严禁把后续集的首次揭示、证据、道具或关系变化提前写入。已有剧本通过 currentEpisode.editableContent 返回完整底稿，并通过 currentEpisode.revisionTargets 为每个现有动作、对白和表演直接给出数据库中的精确 elementId、kind 与 currentText；修改前使用 screenplay.begin_draft，它会自动复制底稿并返回准确场景键和元素位置，不要猜测位置或组装元素对象。可随时按需重读。screenplay.begin_draft 在尚未读取目标集时会自动返回同一份 writingContext，读完后再写场景；无需为了创建草稿重复调用本工具。',
         inputSchema: scriptGetEpisodeArgumentsSchema.shape,
       },
       async ({ episodeNumber }) =>
@@ -1823,9 +1831,20 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           finding.code,
         ),
       );
+      const blockedByScope =
+        episodeFindings.some(
+          (finding) => finding.code === 'SCREENPLAY_UPSTREAM_DEPENDENCY_STALE',
+        ) &&
+        capability.task !== undefined &&
+        capability.task !== null &&
+        !['story', 'characters', 'storyline'].some((domain) =>
+          capability.task!.intent.writeDomains.includes(domain as RuntimeTaskDomain),
+        );
       const repairRequired =
         episodeFindings.some((finding) => finding.severity !== 'P2') ||
         episodeReport?.status !== 'ready';
+      if (blockedByScope) capability.screenplaySourceBlocked.add(episodeNumber);
+      else capability.screenplaySourceBlocked.delete(episodeNumber);
       let editorial: ScreenplayEditorialReview | undefined;
       if (!repairRequired && this.#reviewScreenplay) {
         // Review the actual saved version in a fresh model context. Re-reading
@@ -1896,19 +1915,22 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         repairRequired: repairRequired || (editorial?.accepted === false && !timingReviewPending),
         structuralAccepted: !repairRequired,
         sourceReviewRequired,
+        blockedByScope,
         episodeReport,
         episodeFindings,
         currentEpisode: summarizeEditableScreenplayEpisode(editable),
         repairTargets: summarizeEditableScreenplayEpisode(editable).scenes,
-        nextRequiredAction: sourceReviewRequired
-          ? '先核对来源链：按故事→人物及关系→故事线→剧本修复已报告的过期环节。正文一致时保留草稿全文并保存有依据的来源复核版本，不要为清除来源问题重写正文；之后重新检查。实际内容矛盾仍须在授权范围内修正。'
-          : repairRequired || editorial?.accepted === false
-            ? timingReviewPending
-              ? '已保存初稿，但目标时长的内容依据尚不确定。明确报告需试读或分镜计时；不要为得到通过反复重跑审读、添加停顿或声明秒数。'
-              : '根据问题证据合并返修实际正文；begin_draft 复制当前正式版本并返回准确原文，read_draft 可读取草稿全文。不要为了时长标签反复扩写。'
-            : editorial?.accepted === true && editorial.durationSupport === 'supported'
-              ? '交付已保存的文学初稿，说明内容容量经过审读，但实际全片时长尚未通过试读或分镜计时验证，不承诺精确成片秒数。'
-              : '已保存初稿，但缺少独立的剧情容量审读，不能宣布质量或目标时长达标。准确说明尚待审读，不反复保存相同内容。',
+        nextRequiredAction: blockedByScope
+          ? '本次正文已保存并完成可执行的检查，但上游来源待复核且超出本轮写入范围。报告实际修改与待复核缺项，不宣称质量通过；不要继续读取或改写上游，不重复生成、保存或审读同一版本。'
+          : sourceReviewRequired
+            ? '先核对来源链：按故事→人物及关系→故事线→剧本修复已报告的过期环节。正文一致时保留草稿全文并保存有依据的来源复核版本，不要为清除来源问题重写正文；之后重新检查。实际内容矛盾仍须在授权范围内修正。'
+            : repairRequired || editorial?.accepted === false
+              ? timingReviewPending
+                ? '已保存初稿，但目标时长的内容依据尚不确定。明确报告需试读或分镜计时；不要为得到通过反复重跑审读、添加停顿或声明秒数。'
+                : '根据问题证据合并返修实际正文；begin_draft 复制当前正式版本并返回准确原文，read_draft 可读取草稿全文。不要为了时长标签反复扩写。'
+              : editorial?.accepted === true && editorial.durationSupport === 'supported'
+                ? '交付已保存的文学初稿，说明内容容量经过审读，但实际全片时长尚未通过试读或分镜计时验证，不承诺精确成片秒数。'
+                : '已保存初稿，但缺少独立的剧情容量审读，不能宣布质量或目标时长达标。准确说明尚待审读，不反复保存相同内容。',
         globalFindings: context.screenplayQuality.findings.filter(
           (finding) => finding.episodeNumber === null,
         ),
@@ -1960,7 +1982,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'characters.develop',
       {
         description:
-          '内部读取正式故事，为人物与关系建立或优化完整设计。只传要求；指定 character 名称时只改该人物档案，关系及其他人物保留。首次整套设计不填 character。无需先读人物包或逐字段写入，不生成图片。',
+          '内部读取正式故事，为人物与关系建立或优化完整设计。只传要求；指定 character 名称时必须用 fields 明确用户要求修改的字段，内部输出只能包含这些字段，关系及其他人物保留。首次整套设计不填 character。无需先读人物包或逐字段写入，不生成图片。',
         inputSchema: developCharactersSchema,
       },
       (input) => runTool(async () => this.#internalWriting!.characters(creationTask(input), input)),
@@ -1984,6 +2006,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       (input) =>
         runTool(async () => {
           const task = creationTask(input);
+          if (capability.screenplaySourceBlocked.has(input.episodeNumber))
+            throw new ProjectAgentToolError(
+              'SOURCE_REVIEW_OUTSIDE_SCOPE',
+              '本场已保存，上游来源待复核且超出本轮范围。不要再次生成；请报告已完成内容和待复核缺项。',
+            );
           assertScreenplaySaveAvailable(capability.screenplayQualityCheckRequired);
           const writingContext = await loadScreenplayContext(
             capability,
@@ -3444,6 +3471,36 @@ export function createSeriesContextForAgent(context: SeriesCreativeDocumentConte
   };
 }
 
+export function createSeriesSummaryForAgent(context: SeriesCreativeDocumentContext) {
+  const envelope = createSeriesContextForAgent(context);
+  return {
+    view: 'summary',
+    project: context.project,
+    revisionTargets: envelope.revisionTargets,
+    contentCounts: envelope.contentCounts,
+    sourceReview: envelope.sourceReview,
+    ...seriesContextNextRequirement(context),
+    story:
+      context.story === null
+        ? null
+        : {
+            title: context.story.current.content.title,
+            logline: context.story.current.content.logline,
+            version: context.story.current.versionNumber,
+            worldEstablished: context.story.current.content.world !== null,
+          },
+    characters:
+      context.characters?.current.content.characters
+        .slice(0, 30)
+        .map((c) => ({ name: c.name, role: c.role })) ?? [],
+    characterListLimit: 30,
+    screenplayEpisodes: context.screenplays.map((d) => d.current.content.episodeNumber),
+    storylineEpisodes: context.storylines.map((d) => d.current.content.episodeNumber),
+    nextStep:
+      '创作或修改直接调用对应 develop 工具，内部会读取完整正式资料。摘要不是原文审查证据；确需原文时使用 detail=true 或目标集上下文。',
+  };
+}
+
 type OriginalSeriesNextRequiredAction =
   'audit_continuity' | 'create_story' | 'read_context' | 'save_cast' | 'save_world';
 
@@ -3509,7 +3566,11 @@ function scopedProjectToolNames(capability: ProjectCapability): Set<string> | un
           if (name === 'series.read_context' || name === 'continuity.check') return true;
           if (domain === undefined || !capability.loadedToolDomains.has(domain)) return false;
           const entrypoints = INTERNAL_CREATION_TOOL_ENTRYPOINTS[domain];
-          if (entrypoints && !capability.detailedToolDomains.has(domain))
+          if (
+            entrypoints &&
+            capability.task!.intent.writeDomains.length > 0 &&
+            !capability.detailedToolDomains.has(domain)
+          )
             return entrypoints.includes(name);
         }
         return (
@@ -3802,6 +3863,7 @@ function compactInternalScreenplayQuality(quality: Record<string, unknown>) {
     repairRequired,
     structuralAccepted,
     sourceReviewRequired,
+    blockedByScope,
     episodeFindings,
     editorial,
     nextRequiredAction,
@@ -3815,6 +3877,7 @@ function compactInternalScreenplayQuality(quality: Record<string, unknown>) {
     repairRequired,
     structuralAccepted,
     sourceReviewRequired,
+    blockedByScope,
     episodeFindings,
     editorial,
     nextRequiredAction,
@@ -3825,6 +3888,6 @@ function compactInternalScreenplayQuality(quality: Record<string, unknown>) {
 const INTERNAL_CREATION_TOOL_ENTRYPOINTS: Partial<Record<RuntimeTaskDomain, readonly string[]>> = {
   story: ['story.develop'],
   characters: ['characters.develop'],
-  storyline: ['storyline.develop_episode', 'storyline.get_context'],
-  screenplay: ['screenplay.develop', 'screenplay.get_context', 'screenplay.check_quality'],
+  storyline: ['storyline.develop_episode'],
+  screenplay: ['screenplay.develop', 'screenplay.check_quality'],
 };

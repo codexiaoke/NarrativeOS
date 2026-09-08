@@ -44,6 +44,7 @@ export function createCompletionTracker(config) {
   let saved = false;
   let checked = false;
   let timingReviewPending = false;
+  let blockedByScope = false;
   let pendingFailure = false;
   let reminders = 0;
   return {
@@ -54,6 +55,7 @@ export function createCompletionTracker(config) {
           saved = true;
           checked = false;
           timingReviewPending = false;
+          blockedByScope = false;
         }
       }
       if (
@@ -61,6 +63,11 @@ export function createCompletionTracker(config) {
         !result.isError
       ) {
         const value = result.value?.structuredContent;
+        blockedByScope =
+          saved &&
+          value?.blockedByScope === true &&
+          value?.sourceReviewRequired === true &&
+          value?.episodeAccepted === false;
         checked =
           saved &&
           value?.episodeAccepted === true &&
@@ -78,7 +85,9 @@ export function createCompletionTracker(config) {
     reminder() {
       if (
         expected.size === 0 ||
-        (saved && !pendingFailure && (!config.qualityTool || checked || timingReviewPending))
+        (saved &&
+          !pendingFailure &&
+          (!config.qualityTool || checked || timingReviewPending || blockedByScope))
       )
         return undefined;
       if (reminders >= config.maxRecoveries) return undefined;

@@ -387,6 +387,15 @@ describe('NarrativeToolGateway', () => {
       expect.objectContaining({ projectId: PROJECT_ID, instruction: '说话更克制' }),
       expect.objectContaining({ character: '小林' }),
     );
+    const summary = JSON.parse(
+      toolText(await client.callTool({ name: 'series.read_context', arguments: {} })),
+    );
+    expect(summary).toMatchObject({ view: 'summary', contentCounts: { characters: 0 } });
+    expect(summary).not.toHaveProperty('screenplays');
+    const full = JSON.parse(
+      toolText(await client.callTool({ name: 'series.read_context', arguments: { detail: true } })),
+    );
+    expect(full).toHaveProperty('screenplays');
     await client.callTool({
       name: 'tool.load',
       arguments: { domains: ['characters', 'story'], detail: true },
@@ -4470,6 +4479,63 @@ describe('NarrativeToolGateway', () => {
       episodeAccepted: false,
       nextRequiredAction: 'screenplay.check_quality',
     });
+    expect(internalWriting.screenplay).toHaveBeenCalledTimes(1);
+  });
+
+  it('blocks repeated internal writing after an upstream review exceeds the authorized scope', async () => {
+    const internalWriting = {
+      screenplay: vi.fn().mockResolvedValue({ status: 'saved', changed: true, version: 2 }),
+    } as unknown as ProjectInternalWritingService;
+    const { client, context, binding } = await prepareQualityTransport(undefined, {
+      internalWriting,
+    });
+    context.screenplayQuality.findings.push({
+      code: 'SCREENPLAY_UPSTREAM_DEPENDENCY_STALE',
+      episodeNumber: 1,
+      sceneKey: null,
+      severity: 'P0',
+      evidence: '故事线引用旧人物版本',
+      message: '上游来源待复核',
+      recommendation: '先复核故事线',
+    });
+    binding.beginTurn?.({ allowWrites: true });
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'quality-transport',
+      projectId: PROJECT_ID,
+      userMessage: '只修改第一场',
+      authorizationSource: '只修改第一场',
+      intent: {
+        objective: '只修改第一场',
+        mode: 'edit',
+        deliverable: 'screenplay',
+        writeDomains: ['screenplay'],
+        authorizationQuote: '只修改第一场',
+        continuesPrevious: false,
+        constraints: [],
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const first = await client.callTool({
+      name: 'screenplay.develop',
+      arguments: { episodeNumber: 1, sceneNumber: 1, instruction: '细化动作' },
+    });
+    expect(first.isError, toolText(first)).not.toBe(true);
+    expect(JSON.parse(toolText(first))).toMatchObject({
+      status: 'saved',
+      blockedByScope: true,
+      sourceReviewRequired: true,
+      episodeAccepted: false,
+    });
+    const retry = await client.callTool({
+      name: 'screenplay.develop',
+      arguments: { episodeNumber: 1, instruction: '只刷新来源，重新保存' },
+    });
+    expect(retry.isError).toBe(true);
+    expect(JSON.parse(toolText(retry)).code).toBe('SOURCE_REVIEW_OUTSIDE_SCOPE');
     expect(internalWriting.screenplay).toHaveBeenCalledTimes(1);
   });
 

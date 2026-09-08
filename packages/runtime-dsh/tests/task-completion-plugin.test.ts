@@ -58,6 +58,19 @@ test('read-only tasks never receive a save reminder', () => {
   expect(tracker.reminder()).toBeUndefined();
 });
 
+test('an explicit host scope blocker stops futile recovery without turning it into acceptance', () => {
+  const tracker = createCompletionTracker(config);
+  const evidence = { episodeAccepted: false, sourceReviewRequired: true, blockedByScope: true };
+  tracker.observe('check', { isError: false, value: { structuredContent: evidence } });
+  expect(tracker.reminder()).toBeDefined();
+  tracker.observe('save_script', { isError: false });
+  tracker.observe('check', { isError: false, value: { structuredContent: evidence } });
+  expect(tracker.reminder()).toBeUndefined();
+  expect(evidence.episodeAccepted).toBe(false);
+  tracker.observe('save_script', { isError: false });
+  expect(tracker.reminder()).toBeDefined();
+});
+
 test('recovery is bounded and preserves plugin provenance and the original objective', () => {
   const tracker = createCompletionTracker(config);
   const first = tracker.reminder();
