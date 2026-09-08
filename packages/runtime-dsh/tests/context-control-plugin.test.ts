@@ -1,8 +1,51 @@
 import { afterEach, expect, test, vi } from 'vitest';
-const { apply, createCompactionGate, recordCompactionUsage } = await import(
-  new URL('../../../resources/dsh/plugins/context-control.mjs', import.meta.url).href
-);
+const { apply, createCompactionGate, recordCompactionUsage, prepareOrchestrationCompaction } =
+  await import(new URL('../../../resources/dsh/plugins/context-control.mjs', import.meta.url).href);
 afterEach(() => vi.unstubAllEnvs());
+
+test('replaces only the built-in coding summary instruction while preserving exact source prefix and model options', () => {
+  const source = {
+    id: 'user',
+    role: 'user',
+    source: { kind: 'user' },
+    content: [{ type: 'text', text: '保留两个人物，首尾帧确认后才生成视频。' }],
+  };
+  const directive = {
+    id: 'compact',
+    role: 'user',
+    source: { kind: 'plugin', plugin: 'dsh-compaction-basic' },
+    content: [{ type: 'text', text: 'Files and Code: copy every identifier' }],
+  };
+  const original = [source, directive];
+  const options = {
+    purpose: 'compaction',
+    messages: original,
+    model: 'MiniMax-M3',
+    provider: 'p',
+    maxTokens: 4096,
+    system: 'original',
+    tools: [{ name: 'tool' }],
+  };
+  expect(prepareOrchestrationCompaction(options, '只精简梅姨的服装')).toBe(true);
+  expect(options.messages[0]).toBe(source);
+  expect(original[1]).toBe(directive);
+  expect(options.messages[1]!.content[0]!.text).not.toContain('Files and Code');
+  expect(options.messages[1]!.content[0]!.text).toContain('只精简梅姨的服装');
+  expect(options.messages[1]!.content[0]!.text).toContain('保留仍未完成的长期委托');
+  expect(options).toMatchObject({
+    model: 'MiniMax-M3',
+    provider: 'p',
+    maxTokens: 4096,
+    system: 'original',
+    tools: [{ name: 'tool' }],
+  });
+  const ordinary = { ...options, purpose: 'agent', messages: original };
+  expect(prepareOrchestrationCompaction(ordinary, '新要求')).toBe(false);
+  expect(ordinary.messages).toBe(original);
+  const untrusted = { ...options, messages: [source] };
+  expect(prepareOrchestrationCompaction(untrusted)).toBe(false);
+  expect(untrusted.messages[0]).toBe(source);
+});
 
 test('failed summaries stop paid retries; successful attempts require real growth and remain bounded', () => {
   const failed = createCompactionGate();

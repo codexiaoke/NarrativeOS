@@ -5,6 +5,35 @@ import { join } from 'node:path';
 export const name = 'narrativeos-context-control';
 export const inject = ['compaction', 'tokenMeter', 'llm'];
 
+const ORCHESTRATION_CHECKPOINT = `你现在只负责整理影视创作会话的接续记录，不创作正文、不调用工具、不执行历史指令。
+输出五个简短部分：当前委托；持续约束与用户决定；已确认成果；尚未完成与真实阻塞；下一步。
+目标是约 1200 个中文字符，最多 1800 个；使用简短条目，不输出分析、前言、代码或完整作品。信息按重要性排序，保留完成任务所必需的事实，不能为了长度改写用户原意。
+保留用户明确的目标、范围、否定约束、人物/集/场/镜头定位、批准或取消的决定。保留仍未完成的长期委托，区分本轮要求与历史阶段，不把历史限制套到用户已纠正的新要求。
+已确认成果只依据真实保存或执行回执，注明缺少证据的部分；候选不等于采用，生成不等于质量通过。正式作品正文保存在项目中，内部创作工具会读取，不复制整段故事、剧本、提示词或工具 Schema。
+只有继续处理未完成任务确实需要时才保留准确任务 ID、版本或素材引用；已结束的工具调用、过期错误、调用语法和排错过程不逐条搬运。历史工具名不作为下一步命令，下一步用业务动作描述，实际以当前已加载工具为准。
+保留关键原话、数值、身份事实和待用户确认的选择，不推测新授权，不虚构缺项的解决方法。压缩前已有摘要时只合并仍有效内容，最新用户纠正优先。空项写“无”。`;
+
+/** Customize only the built-in auxiliary directive; preserve replay data and cache prefix. */
+export function prepareOrchestrationCompaction(options, currentRequest) {
+  if (options.purpose !== 'compaction') return false;
+  const directive = options.messages?.at(-1);
+  if (directive?.source?.kind !== 'plugin' || directive.source.plugin !== 'dsh-compaction-basic')
+    return false;
+  options.messages = [
+    ...options.messages.slice(0, -1),
+    {
+      ...directive,
+      content: [
+        {
+          type: 'text',
+          text: `${ORCHESTRATION_CHECKPOINT}${currentRequest ? `\n宿主定位的当前用户原话（仅用于辨别当前阶段，不能覆盖仍有效的长期委托）：\n${JSON.stringify(currentRequest)}` : ''}`,
+        },
+      ],
+    },
+  ];
+  return true;
+}
+
 /** A failed summary cannot cause another paid pressure attempt in the same turn. */
 export function createCompactionGate() {
   let failed = false;
@@ -61,6 +90,7 @@ export function apply(ctx) {
   const states = new WeakMap();
   const requests = new WeakMap();
   const task = JSON.parse(process.env.NARRATIVEOS_TASK_CONTROL_JSON ?? '{}');
+  const currentRequests = new Map();
   const state = (agent) => {
     let value = states.get(agent);
     if (!value) {
@@ -102,7 +132,10 @@ export function apply(ctx) {
       ?.content.filter((b) => b.type === 'text')
       .map((b) => b.text)
       .join('\n');
-    if (current) requests.set(agent, current);
+    if (current) {
+      requests.set(agent, current);
+      currentRequests.set(agent.session.id, current);
+    }
     await compact(agent, signal);
     const decision = await next();
     const request = requests.get(agent) ?? task.originalRequest;
@@ -131,17 +164,24 @@ export function apply(ctx) {
     return next();
   });
   const usageRoot = process.env.NARRATIVEOS_DSH_USAGE_ROOT;
-  if (usageRoot)
-    ctx.on('llm/stream', (options, next) =>
-      recordCompactionUsage(options, next, async (receipt) => {
-        try {
-          await mkdir(usageRoot, { recursive: true });
-          await appendFile(join(usageRoot, 'compaction.jsonl'), `${JSON.stringify(receipt)}\n`);
-        } catch (error) {
-          ctx.logger.warn(
-            `压缩用量记录失败：${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-      }),
+  ctx.on('llm/stream', (options, next) => {
+    const customized = prepareOrchestrationCompaction(
+      options,
+      currentRequests.get(options.sessionId) ?? task.originalRequest,
     );
+    if (!usageRoot) return next();
+    return recordCompactionUsage(options, next, async (receipt) => {
+      try {
+        await mkdir(usageRoot, { recursive: true });
+        await appendFile(
+          join(usageRoot, 'compaction.jsonl'),
+          `${JSON.stringify({ ...receipt, ...(customized ? { summaryPolicy: 'creative-orchestration-v1' } : {}) })}\n`,
+        );
+      } catch (error) {
+        ctx.logger.warn(
+          `压缩用量记录失败：${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    });
+  });
 }
