@@ -2725,6 +2725,39 @@ test.each([undefined, 2] as const)(
   },
 );
 
+test('retains the latest schema failure when structured correction exhausts its budget', async () => {
+  const failure = JSON.stringify({
+    code: 'OUTPUT_SCHEMA_INVALID',
+    issues: [{ path: '$/shots/0/camera/angleTechniqueIndex', message: 'must be integer' }],
+    candidate: 'private candidate body',
+  });
+  const fixture = await createStructuredAgentFixture(
+    structuredRuntimeSource(`
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'invalid-output', name: 'submit_candidate', arguments: '{}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'invalid-output' }, content: [{ type: 'tool-result', isError: true, content: [{ type: 'text', text: ${JSON.stringify('Error: ' + failure)} }] }] } } } });
+    notify('session.event', { sessionId, event: { type: 'turn/end', data: { turn: 1, reason: { kind: 'aborted', reason: { kind: 'hook', reason: 'narrativeos-model-step-budget-exceeded' } } } } });
+  `),
+  );
+  try {
+    const result = await fixture.runtime.handleAgentRuntimeRequest(
+      structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000070',
+        '50000000-0000-4000-8000-000000000071',
+      ),
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: 'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+        message: expect.stringContaining('$/shots/0/camera/angleTechniqueIndex: must be integer'),
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain('private candidate body');
+  } finally {
+    await fixture.close();
+  }
+});
+
 test.each(['visible', 'structured'] as const)(
   'observes each model step in %s runs without exposing model content',
   async (mode) => {

@@ -269,6 +269,7 @@ interface AgentExecutionSlot {
   idleObserved: boolean;
   idleTimer: ReturnType<typeof setTimeout> | undefined;
   outputRejected: boolean;
+  outputValidationIssues?: string;
   settled: boolean;
   toolBinding: RuntimeAgentToolBinding | undefined;
 }
@@ -829,7 +830,11 @@ export class DshRuntimeAdapter {
       if (slot.modelSteps > slot.maxModelSteps) {
         settleAgentExecution(
           slot,
-          agentRuntimeError(slot.requestId, 'AGENT_MODEL_STEP_BUDGET_EXCEEDED'),
+          agentRuntimeError(
+            slot.requestId,
+            'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+            slot.outputValidationIssues,
+          ),
         );
         void slot.client?.cancel(slot.sessionId).catch(() => undefined);
       }
@@ -854,6 +859,8 @@ export class DshRuntimeAdapter {
       slot.calls.delete(result.callId);
       if (result.failed) {
         slot.outputRejected = true;
+        const validationIssues = outputSchemaFailureDetail(result.output);
+        if (validationIssues !== undefined) slot.outputValidationIssues = validationIssues;
         // A tool rejection is new turn activity. An idle notification observed before
         // the tool result belongs to the rejected attempt and must not settle the run
         // while the model is consuming the validation feedback and preparing a retry.
@@ -882,7 +889,11 @@ export class DshRuntimeAdapter {
       ) {
         settleAgentExecution(
           slot,
-          agentRuntimeError(slot.requestId, 'AGENT_MODEL_STEP_BUDGET_EXCEEDED'),
+          agentRuntimeError(
+            slot.requestId,
+            'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+            slot.outputValidationIssues,
+          ),
         );
         return;
       }
@@ -922,6 +933,7 @@ export class DshRuntimeAdapter {
           ? agentRuntimeError(
               slot.requestId,
               slot.outputRejected ? 'AGENT_OUTPUT_REJECTED' : 'AGENT_OUTPUT_MISSING',
+              slot.outputValidationIssues,
             )
           : completedAgentRuntimeResponse(slot.requestId, output),
       );
@@ -1988,16 +2000,37 @@ function validateToolBinding<T extends RuntimeProjectToolBinding>(binding: T): T
   return binding;
 }
 
-function agentRuntimeError(requestId: string, code: string): AgentRuntimeExecuteResponse {
+function outputSchemaFailureDetail(output: string): string | undefined {
+  try {
+    const parsed = asRecord(JSON.parse(output.startsWith('Error: ') ? output.slice(7) : output));
+    if (parsed?.code !== 'OUTPUT_SCHEMA_INVALID' || !Array.isArray(parsed.issues)) return undefined;
+    const issues = parsed.issues.slice(0, 12).flatMap((value) => {
+      const issue = asRecord(value);
+      return typeof issue?.path === 'string' && typeof issue.message === 'string'
+        ? [`${issue.path}: ${issue.message}`.replaceAll(/[\r\n\t]/gu, ' ').slice(0, 220)]
+        : [];
+    });
+    return issues.length === 0 ? undefined : [...new Set(issues)].join('; ').slice(0, 2000);
+  } catch {
+    return undefined;
+  }
+}
+
+function agentRuntimeError(
+  requestId: string,
+  code: string,
+  validationDetail?: string,
+): AgentRuntimeExecuteResponse {
   return agentRuntimeExecuteResponseSchema.parse({
     error: {
       code,
       message:
-        code === 'AGENT_MODEL_STEP_BUDGET_EXCEEDED'
+        (code === 'AGENT_MODEL_STEP_BUDGET_EXCEEDED'
           ? '内部创作已达到本阶段的模型调用上限，停止继续纠错；本次未提交通过校验的候选。'
           : ['AI_CREDIT_EXHAUSTED', 'AI_MODEL_NOT_ACTIVATED'].includes(code)
             ? presentRuntimeError(code)
-            : '结构化创作子 Agent 未能完成本次任务。',
+            : '结构化创作子 Agent 未能完成本次任务。') +
+        (validationDetail === undefined ? '' : ` 最近一次输出结构校验问题：${validationDetail}`),
     },
     ok: false,
     operation: AGENT_RUNTIME_EXECUTE_OPERATION,
