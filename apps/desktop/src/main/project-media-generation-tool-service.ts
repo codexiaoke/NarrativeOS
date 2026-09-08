@@ -58,7 +58,7 @@ export const mediaGenerationCreateJobArgumentsSchema = z
       .uuid()
       .optional()
       .describe(
-        '已检查的同一人物参考图片候选的 candidateId（候选 id），不是 artifactId。可从 get_workspace 的 characterReferenceCandidates 获取。系统校验来源并自动绑定图生图原图或人物参考端口；不会自动采用。省略时仅使用已采用的主三视图。',
+        '仅适用于 targetType=character。已检查的同一人物参考图片候选的 candidateId（候选 id），不是 artifactId。可从 get_workspace 的 characterReferenceCandidates 获取。系统校验来源并自动绑定图生图原图或人物参考端口；不会自动采用。场景和分镜必须使用 referenceImages 显式绑定真实图片端口。省略时仅使用已采用的主三视图。',
       ),
     characterGenerationMode: z
       .enum(['reference', 'initial_design'])
@@ -158,6 +158,15 @@ export class ProjectMediaGenerationToolService {
 
   public async createJob(input: z.infer<typeof mediaGenerationCreateJobArgumentsSchema>) {
     const projectId = this.requireProject();
+    if (
+      input.targetType !== 'character' &&
+      (input.characterReferenceCandidateId !== undefined ||
+        input.characterGenerationMode !== undefined)
+    )
+      throw new ProjectAgentToolError(
+        'INVALID_ARGUMENT',
+        'characterReferenceCandidateId 和 characterGenerationMode 只适用于人物目标。场景和分镜必须选择有图片输入的工作流，并使用 referenceImages 绑定真实 artifactId、expectedSha256、nodeId 和 inputName；不能把人物候选参数当作已绑定的参考图。',
+      );
     if (
       input.characterReferenceCrop !== undefined &&
       (input.targetType !== 'character' || input.characterGenerationMode === 'initial_design')

@@ -29,6 +29,36 @@ const BINDING_ID = '10000000-0000-4000-8000-000000000008';
 const NOW = '2026-09-04T03:00:00.000Z';
 
 describe('ProjectMediaGenerationToolService', () => {
+  it.each(['scene', 'storyboard_panel'] as const)(
+    'rejects character-only reference arguments on %s instead of silently dropping them',
+    async (targetType) => {
+      const request = vi.fn();
+      const executor = generationExecutor();
+      const service = createService(request, executor);
+      const input = {
+        context: {},
+        negativePrompt: '',
+        parameters: {},
+        positivePrompt: 'A young man entering an umbrella repair shop.',
+        presetVersionId: PRESET_VERSION_ID,
+        requestKey: 'shot-start-reference',
+        role: '首帧',
+        targetId: 'shot-start',
+        targetType,
+      };
+      for (const reference of [
+        { characterReferenceCandidateId: CANDIDATE_ID },
+        { characterGenerationMode: 'reference' as const },
+      ]) {
+        await expect(service.createJob({ ...input, ...reference })).rejects.toThrow(
+          '场景和分镜必须选择有图片输入的工作流',
+        );
+      }
+      expect(request).not.toHaveBeenCalled();
+      expect(executor.execute).not.toHaveBeenCalled();
+    },
+  );
+
   it('waits once for a requested active job to reach a durable terminal state', async () => {
     vi.useFakeTimers();
     try {
