@@ -279,6 +279,7 @@ interface ProjectCapability {
   readonly characterVisualReviewState: { context: SeriesCreativeDocumentContext | undefined };
   readonly abort: AbortController;
   readonly editorialReviews: Map<string, ScreenplayEditorialReview>;
+  readonly sceneTaskDispatches: Set<string>;
   readonly pendingEditorialReviews: Map<string, Promise<ScreenplayEditorialReview>>;
   readonly requestControllers: Map<string | number, AbortController>;
   revoked: boolean;
@@ -504,6 +505,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       characterVisualReviewState: { context: undefined },
       abort: new AbortController(),
       editorialReviews: new Map(),
+      sceneTaskDispatches: new Set(),
       pendingEditorialReviews: new Map(),
       requestControllers: new Map(),
       revoked: false,
@@ -576,6 +578,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       },
       beginTurn: (access) => {
         capability.task = undefined;
+        capability.sceneTaskDispatches.clear();
         capability.loadedToolDomains.clear();
         capability.detailedToolDomains.clear();
         capability.screenplaySourceBlocked.clear();
@@ -2321,8 +2324,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         inputSchema: storyboardAutonomousRemakeSceneArgumentsSchema.shape,
       },
       async ({ episodeNumber, instruction, restartFrom, sceneNumber, directingScope }) =>
-        runTool(async () =>
-          directing.autonomouslyRemakeScene(
+        runTool(async () => {
+          const taskRunId = capability.task?.runId;
+          return directing.autonomouslyRemakeScene(
             { episodeNumber, sceneNumber },
             productionCreatorInstruction(
               capability.task,
@@ -2332,8 +2336,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             restartFrom === 'continue' ? null : restartFrom,
             AbortSignal.any([capability.abort.signal, requestSignal]),
             directingScope,
-          ),
-        ),
+            (scriptSceneId) => {
+              if (taskRunId === undefined) return true;
+              const key = `${taskRunId}:${scriptSceneId}`;
+              if (capability.sceneTaskDispatches.has(key)) return false;
+              capability.sceneTaskDispatches.add(key);
+              return true;
+            },
+          );
+        }),
     );
     server.registerTool(
       'storyboard.get_scene_task',

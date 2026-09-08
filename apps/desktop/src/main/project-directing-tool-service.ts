@@ -133,11 +133,20 @@ export class ProjectDirectingToolService {
     restartFromStageId: AutonomousSceneCreationStageId | null,
     signal: AbortSignal,
     directingScope: 'auto' | 'full' | 'staging_descriptions' = 'auto',
+    claimSceneDispatch?: (scriptSceneId: string) => boolean,
   ) {
     signal.throwIfAborted();
     const projectId = this.#requireProjectId();
     const scene = await this.#resolveScene(locator);
     signal.throwIfAborted();
+    if (claimSceneDispatch !== undefined && !claimSceneDispatch(scene.scriptSceneId)) {
+      const receipt = await this.getSceneTask(locator, signal);
+      return {
+        ...receipt,
+        repeatedDispatch: true,
+        message: `${receipt.message} 同一用户请求已调度本场，本次只读取或等待现有任务，未新增生成。`,
+      };
+    }
     const initial = await (async () => {
       if (restartFromStageId === null) {
         const existing = productionGetAutonomousSceneCreationResponseSchema.parse(

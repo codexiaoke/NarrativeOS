@@ -4168,6 +4168,92 @@ describe('NarrativeToolGateway', () => {
     expect(startRequest?.payload).toMatchObject({ instruction, scriptSceneId: SCRIPT_SCENE_ID });
   });
 
+  it('reuses a stopped scene dispatch across stateless calls and permits a later user request', async () => {
+    const base = directingRequest();
+    const request = vi.fn(async (input: InternalKernelRequest): Promise<InternalKernelResponse> => {
+      const response = await base(input);
+      if (
+        response.ok &&
+        response.operation === PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_OPERATION
+      ) {
+        return {
+          ...response,
+          result: {
+            ...response.result,
+            activeStageId: 'shots',
+            completedAt: null,
+            completedStageIds: ['directing'],
+            progress: { completed: 1, total: 3 },
+            status: 'blocked',
+            blocked: {
+              code: 'AGENT_REQUEST_SCHEMA_INVALID',
+              message: '本次返修上下文过长',
+              stageId: 'shots',
+            },
+          },
+        };
+      }
+      return response;
+    });
+    const gateway = await startGateway(request);
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'scene-dispatch-scope');
+    const startUserTurn = () => {
+      binding.beginTurn?.({ allowWrites: true });
+      binding.setTask?.({
+        version: 1,
+        runId: randomUUID(),
+        sessionId: 'scene-dispatch-scope',
+        projectId: PROJECT_ID,
+        userMessage: '重新设计第一场镜头并自动采用文字成果，不重复重跑。',
+        authorizationSource: '重新设计第一场镜头并自动采用文字成果，不重复重跑。',
+        intent: {
+          objective: '第一场文字制作',
+          mode: 'edit',
+          deliverable: 'production',
+          writeDomains: ['production'],
+          authorizationQuote: '自动采用文字成果',
+          continuesPrevious: false,
+          constraints: [],
+        },
+        status: 'running',
+        updatedAt: NOW,
+        detail: '',
+      });
+    };
+    startUserTurn();
+    const firstClient = await connect(binding);
+    const call = (client: Client, extra: Record<string, unknown> = {}) =>
+      client.callTool({
+        name: 'storyboard.autonomously_remake_scene',
+        arguments: { sceneNumber: 1, restartFrom: 'shots', ...extra },
+      });
+    expect((await call(firstClient, { episodeNumber: 1 })).structuredContent).toMatchObject({
+      status: 'blocked',
+    });
+    const secondClient = await connect(binding);
+    const repeated = await call(secondClient, {
+      restartFrom: 'directing',
+      instruction: '改写措辞再次尝试',
+    });
+    expect(repeated.structuredContent).toMatchObject({
+      status: 'blocked',
+      repeatedDispatch: true,
+      issue: '本次返修上下文过长',
+    });
+    expect(
+      request.mock.calls.filter(
+        ([r]) => r.operation === PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION,
+      ),
+    ).toHaveLength(1);
+    startUserTurn();
+    expect((await call(secondClient)).structuredContent).toMatchObject({ status: 'blocked' });
+    expect(
+      request.mock.calls.filter(
+        ([r]) => r.operation === PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION,
+      ),
+    ).toHaveLength(2);
+  });
+
   it.each(['shots', 'continue'] as const)(
     'hands an authorized scene request to the durable pipeline (restart=%s)',
     async (restartFrom) => {
@@ -4197,7 +4283,7 @@ describe('NarrativeToolGateway', () => {
       expect(result.isError).not.toBe(true);
       expect(result.structuredContent).toMatchObject({
         currentStage: null,
-        message: expect.stringContaining('文字时间轴已按需更新'),
+        message: expect.stringContaining('本次文字流程已完成'),
         progress: { completed: 3, total: 3 },
         scene: { episodeNumber: 1, heading: '内·旧灯塔一层·夜', sceneNumber: 1 },
         status: 'completed',
@@ -4235,26 +4321,28 @@ describe('NarrativeToolGateway', () => {
     const gateway = await startGateway(request);
     const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'production-original');
     const original = '只改窗边到门口的走位描述，保留锚点。镜头时长不要固定为7秒。';
-    binding.setTask?.({
-      version: 1,
-      runId: randomUUID(),
-      sessionId: 'production-original',
-      projectId: PROJECT_ID,
-      userMessage: original,
-      authorizationSource: original,
-      intent: {
-        objective: '完成文字返修',
-        mode: 'edit',
-        deliverable: 'production',
-        writeDomains: ['production'],
-        authorizationQuote: original,
-        continuesPrevious: false,
-        constraints: [],
-      },
-      status: 'running',
-      updatedAt: NOW,
-      detail: '',
-    });
+    const setTask = () =>
+      binding.setTask?.({
+        version: 1,
+        runId: randomUUID(),
+        sessionId: 'production-original',
+        projectId: PROJECT_ID,
+        userMessage: original,
+        authorizationSource: original,
+        intent: {
+          objective: '完成文字返修',
+          mode: 'edit',
+          deliverable: 'production',
+          writeDomains: ['production'],
+          authorizationQuote: original,
+          continuesPrevious: false,
+          constraints: [],
+        },
+        status: 'running',
+        updatedAt: NOW,
+        detail: '',
+      });
+    setTask();
     const client = await connect(binding);
     const suggestion = '从课桌开始，镜头固定7秒。';
     const result = await client.callTool({
@@ -4282,6 +4370,8 @@ describe('NarrativeToolGateway', () => {
       ...(name === 'storyboard.autonomously_remake_scene' ? {} : { agentSuggestion: suggestion }),
     });
     if (name === 'storyboard.autonomously_remake_scene') {
+      // A new user request may use the minimal/default continuation arguments.
+      setTask();
       const minimal = await client.callTool({
         name,
         arguments: { episodeNumber: 1, sceneNumber: 1 },
