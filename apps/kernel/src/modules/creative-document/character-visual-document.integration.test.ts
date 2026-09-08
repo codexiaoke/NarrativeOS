@@ -135,6 +135,114 @@ describe('character visual documents', () => {
     await fixture.projects.close();
   });
 
+  it('scopes design changes to one character, preserves exact views and custom prompts, and pins source versions', async () => {
+    const f = await createFixture();
+    const input = {
+      assetKinds: ['turnaround', 'face_closeup'] as ('turnaround' | 'face_closeup')[],
+      changeSummary: '调整小林服装',
+      characterDirections: [characterVisualDirection('lin'), characterVisualDirection('zhou')],
+      expectedCurrentVersionId: null,
+      idempotencyKey: randomUUID(),
+      modelId: 'test',
+      projectId: f.projectId,
+      projectProfile: projectVisualProfile(),
+      providerId: 'xiaomi' as const,
+      skillName: 'character-visual-development' as const,
+      skillVersion: '2',
+    };
+    const initial = await f.visuals.write(input);
+    const content = structuredClone(initial.document.current.content);
+    content.characters[0]!.look.label = '已采用的工作装';
+    content.characters[0]!.look.lookId = randomUUID();
+    content.characters[0]!.prompts[0]!.view = 'front_full_body';
+    content.characters[0]!.prompts[0]!.effectivePositivePrompt =
+      'Approved manually edited portrait.';
+    const custom = await f.documents.commit({
+      ...input,
+      authorType: 'agent',
+      documentKey: 'main',
+      documentType: 'character_visual',
+      content,
+      changeSet: { kind: 'fixture' },
+      dependencies: initial.document.current.dependencies,
+      expectedCurrentVersionId: initial.document.current.versionId,
+      idempotencyKey: randomUUID(),
+    });
+    const sourceVersions = initial.document.current.dependencies.map((d) => ({
+      documentId: d.targetDocumentId,
+      versionId: d.targetVersionId,
+    }));
+    const scoped = {
+      ...input,
+      idempotencyKey: randomUUID(),
+      expectedCurrentVersionId: custom.document.current.versionId,
+      expectedSourceVersions: sourceVersions,
+      targetCharacterKeys: ['lin'],
+      characterDirections: [
+        { ...characterVisualDirection('lin'), wardrobe: ['plain dark gray cotton work jacket'] },
+      ],
+    };
+    await expect(
+      f.visuals.write({
+        ...scoped,
+        projectProfile: { ...scoped.projectProfile, paletteMood: 'red' },
+      }),
+    ).rejects.toThrow('不能改变项目视觉配置');
+    await expect(
+      f.visuals.write({ ...scoped, targetCharacterKeys: ['lin', 'lin'] }),
+    ).rejects.toThrow('准确对应');
+    const result = await f.visuals.write(scoped);
+    const changed = result.document.current.content.characters[0]!;
+    expect(result.document.current.content.characters[1]).toEqual(content.characters[1]);
+    expect(result.document.current.content.summary).toEqual(content.summary);
+    expect(changed.identity).toEqual(content.characters[0]!.identity);
+    expect(changed.look).toEqual({
+      ...content.characters[0]!.look,
+      wardrobe: ['plain dark gray cotton work jacket'],
+    });
+    expect(changed.prompts.map((p) => [p.promptId, p.view])).toEqual(
+      content.characters[0]!.prompts.map((p) => [p.promptId, p.view]),
+    );
+    expect(changed.prompts[0]).toMatchObject({
+      effectivePositivePrompt: 'Approved manually edited portrait.',
+      status: 'review_required',
+    });
+    expect(changed.prompts[1]!.effectivePositivePrompt).toContain(
+      'plain dark gray cotton work jacket',
+    );
+    const story = (await f.documents.getCurrentByKey(f.projectId, 'story_design', 'main'))!;
+    await f.documents.write({
+      ...input,
+      idempotencyKey: randomUUID(),
+      authorType: 'agent',
+      documentKey: 'main',
+      documentType: 'story_design',
+      changeSet: { kind: 'fixture' },
+      content: { ...story.current.content, title: 'changed' },
+      expectedCurrentVersionId: story.current.versionId,
+    });
+    await expect(
+      f.visuals.write({
+        ...scoped,
+        idempotencyKey: randomUUID(),
+        expectedCurrentVersionId: result.document.current.versionId,
+      }),
+    ).rejects.toThrow('来源已变化');
+    await expect(
+      f.visuals.write({
+        ...input,
+        idempotencyKey: randomUUID(),
+        expectedCurrentVersionId: result.document.current.versionId,
+        expectedSourceVersions: sourceVersions,
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(
+      (await f.documents.getCurrentByKey(f.projectId, 'character_visual', 'main'))!.current
+        .versionId,
+    ).toBe(result.document.current.versionId);
+    await f.projects.close();
+  });
+
   it('upgrades legacy separate views to a sheet while preserving identity, other prompts and restorable history', async () => {
     const fixture = await createFixture();
     const input = {

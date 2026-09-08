@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { aiProviderProfileIdSchema, textModelIdSchema } from './ai-provider';
 import { characterDesignKeySchema } from './main-agent-character';
+import { creativeSourceVersionsSchema } from './creative-source-versions';
 import { projectIdSchema } from './project';
 import {
   PROTOCOL_VERSION,
@@ -220,7 +221,9 @@ export const creativeDocumentWriteCharacterVisualsRequestSchema = z
         ...writeMetadataShape,
         assetKinds: z.array(characterImageAssetKindSchema).min(1).max(5),
         characterDirections: z.array(characterVisualDirectionSchema).max(200),
+        targetCharacterKeys: z.array(characterDesignKeySchema).min(1).max(200).optional(),
         expectedCurrentVersionId: z.uuid().nullable(),
+        expectedSourceVersions: creativeSourceVersionsSchema.optional(),
         projectProfile: projectVisualProfileSchema,
       })
       .strict(),
