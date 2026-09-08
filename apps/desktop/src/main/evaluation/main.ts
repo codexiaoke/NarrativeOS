@@ -1,3 +1,10 @@
+import { evaluateImageLifecycle } from './image-lifecycle';
+import { evaluateImageFollowup } from './image-followup';
+import { evaluateImageWorkflows } from './image-workflows';
+import { ComfyUiConnector } from '../comfyui-connector';
+import { ComfyApiProxyManager } from '../comfy-api-proxy-manager';
+import { ComfyUiMediaGenerationExecutor } from '../media-generation-executor';
+import { validateComfyUiWorkflow } from '../workflow-validation';
 import { app, session } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
@@ -48,6 +55,7 @@ import {
 } from './realistic-fixture';
 
 const configSchema = z.object({
+  imageReplayProjectId: z.uuid().optional(),
   credentialRoot: z.string(),
   configuration: textModelConfigurationSchema,
   projectRoot: z.string(),
@@ -79,6 +87,9 @@ const configSchema = z.object({
       'factual-focus',
       'text-production',
       'text-workflow',
+      'image-workflows',
+      'image-followup',
+      'image-lifecycle',
     ]),
   ),
   repetitions: z.number().int().min(1).max(20),
@@ -118,6 +129,22 @@ async function run() {
     throw new Error('Evaluation roots must be absolute.');
   const kernel = startKernel(logger, path.join(root, 'workspace'));
   const broker = new FileCredentialBroker(config.credentialRoot, createElectronSecretEncryption());
+  const imageProxy = new ComfyApiProxyManager(path.join(root, 'comfy-api-proxy'), logger);
+  const imageConnector = new ComfyUiConnector();
+  const imageExecutor = new ComfyUiMediaGenerationExecutor({
+    connector: imageConnector,
+    credentialBroker: broker,
+    kernelClient: kernel.client,
+    logger,
+    proxyManager: imageProxy,
+    temporaryRoot: path.join(root, 'image-tmp'),
+  });
+  const imageDependencies = {
+    connector: imageConnector,
+    credentialBroker: broker,
+    proxyManager: imageProxy,
+    jobExecutor: imageExecutor,
+  };
   const invoke = async (
     request: Parameters<typeof kernel.client.request>[0],
   ): Promise<Record<string, unknown>> => {
@@ -187,6 +214,8 @@ async function run() {
     });
     await web.start();
     gateway = new NarrativeToolGateway(kernel.client, logger, modelProvider, {
+      mediaGenerationExecutor: imageExecutor,
+      validateWorkflow: (input) => validateComfyUiWorkflow(kernel.client, input, imageDependencies),
       draftRoot: path.join(root, 'drafts'),
       reviewScreenplay: async ({ context, request, episodeNumber, selection, signal }) => {
         if (!reviewRuntime) throw new Error('Evaluation runtime not ready.');
@@ -262,6 +291,57 @@ async function run() {
         }
         currentCase = { name, repeat: repeat + 1 };
         console.log(`[case] ${name} ${repeat + 1}`);
+        if (name === 'image-lifecycle') {
+          if (!config.imageReplayProjectId) throw new Error('Image replay project required.');
+          const result = await evaluateImageLifecycle({
+            kernel: kernel.client,
+            projectId: config.imageReplayProjectId,
+            dependencies: imageDependencies,
+            logger,
+            evidenceRoot: root,
+            assertAvailable: () => budget.assertAvailable(),
+          });
+          reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...result });
+          await save();
+          continue;
+        }
+        if (name === 'image-followup') {
+          if (!config.imageReplayProjectId) throw new Error('Image replay project required.');
+          const result = await evaluateImageFollowup({
+            kernel: kernel.client,
+            executor: imageExecutor,
+            projectId: config.imageReplayProjectId,
+            evidenceRoot: root,
+            runtime: activeRuntime,
+            events,
+            assertAvailable: () => budget.assertAvailable(),
+          });
+          reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...result });
+          await save();
+          continue;
+        }
+        if (name === 'image-workflows') {
+          const endpoint = process.env.NARRATIVEOS_EVAL_COMFY_ENDPOINT;
+          const referenceRoot = process.env.NARRATIVEOS_EVAL_IMAGE_REFERENCE_ROOT;
+          if (!endpoint || !referenceRoot)
+            throw new Error(
+              'Explicit local Comfy endpoint and image fixture directory are required.',
+            );
+          const result = await evaluateImageWorkflows({
+            kernel: kernel.client,
+            dependencies: imageDependencies,
+            projectRoot: config.projectRoot,
+            evidenceRoot: root,
+            referenceRoot,
+            endpoint,
+            runtime: activeRuntime,
+            events,
+            assertAvailable: () => budget.assertAvailable(),
+          });
+          reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...result });
+          await save();
+          continue;
+        }
         if (name === 'text-workflow') {
           const result = await evaluateTextWorkflow({
             runtime: activeRuntime,
@@ -698,6 +778,7 @@ async function run() {
   } finally {
     await budget.dispose();
     await runtime?.close();
+    imageProxy.dispose();
     await gateway?.close();
     web?.close();
     kernel.stop();

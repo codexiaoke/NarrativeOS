@@ -90,6 +90,22 @@ const textProductionMessage =
   process.env.NARRATIVEOS_EVAL_TEXT_MESSAGE_FILE === undefined
     ? undefined
     : await readFile(process.env.NARRATIVEOS_EVAL_TEXT_MESSAGE_FILE, 'utf8');
+let imageReplayProjectId;
+const imageReplayRoot = process.env.NARRATIVEOS_EVAL_IMAGE_REPLAY_ROOT;
+if (imageReplayRoot !== undefined) {
+  if (
+    !path.isAbsolute(imageReplayRoot) ||
+    !path.basename(imageReplayRoot).startsWith('narrativeos-agent-eval-')
+  )
+    throw new Error('Image replay requires an isolated evaluation root.');
+  const checkpoint = JSON.parse(
+    await readFile(path.join(imageReplayRoot, 'image-workflows.json'), 'utf8'),
+  );
+  imageReplayProjectId = checkpoint.projectId;
+  await cp(path.join(imageReplayRoot, 'workspace'), path.join(root, 'workspace'), {
+    recursive: true,
+  });
+}
 const resourceRoot = path.join(root, 'resources/dsh');
 await cp(path.join(projectRoot, 'resources/dsh'), resourceRoot, {
   recursive: true,
@@ -125,6 +141,7 @@ await writeFile(
       .filter(Boolean),
     projectRoot,
     resourceRoot,
+    imageReplayProjectId,
     textProductionProjectId,
     textProductionMessage,
     textProductionDirectorChange: process.env.NARRATIVEOS_EVAL_TEXT_DIRECTOR_CHANGE ?? 'preserve',
