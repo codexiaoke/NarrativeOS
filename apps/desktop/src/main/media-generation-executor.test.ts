@@ -88,6 +88,61 @@ describe('ComfyUiMediaGenerationExecutor', () => {
     },
   );
 
+  it.each(['new', 'recovery'] as const)(
+    'rechecks director confirmation immediately before %s video submission',
+    async (mode) => {
+      const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), 'nos-director-executor-'));
+      temporaryRoots.push(temporaryRoot);
+      const requests: Array<{ operation: string; payload: Record<string, unknown> }> = [];
+      const persistedJob = {
+        ...job(),
+        contextSnapshot: {
+          ...job().contextSnapshot,
+          directorConfirmation: { shotId: id(9), schemeHash: sha256, id: id(10) },
+        },
+        ...(mode === 'recovery'
+          ? {
+              status: 'submitted' as const,
+              attempts: [{ ...attempt('submitted'), externalJobId: null }],
+            }
+          : {}),
+      };
+      const kernel = createKernelClient(requests, true, workspace(persistedJob));
+      const original = kernel.request.bind(kernel);
+      kernel.request = vi.fn(async (message) =>
+        message.operation === 'director.getWorkspace'
+          ? {
+              ok: true,
+              operation: message.operation,
+              protocolVersion: PROTOCOL_VERSION,
+              requestId: message.requestId,
+              result: { projectId, scenes: [] },
+            }
+          : original(message),
+      ) as KernelClient['request'];
+      const submit = vi.fn();
+      const connector = {
+        createClient: vi.fn(() => ({
+          submit,
+          workflows: { fromJson: (graph: Record<string, unknown>) => graph },
+        })),
+      };
+      const executor = createExecutor({ connector, kernelClient: kernel, temporaryRoot });
+      if (mode === 'recovery') await executor.recover();
+      else executor.execute(jobId, projectId);
+      await vi.waitFor(() =>
+        expect(
+          requests.find(
+            (r) =>
+              r.operation === 'internal.mediaGeneration.updateAttempt' &&
+              r.payload.errorCode === 'DIRECTOR_CONFIRMATION_CHANGED',
+          )?.payload.status,
+        ).toBe('failed'),
+      );
+      expect(submit).not.toHaveBeenCalled();
+    },
+  );
+
   it('rejects unsupported candidate batches before submitting instead of silently returning one image', async () => {
     const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), 'nos-media-executor-'));
     temporaryRoots.push(temporaryRoot);

@@ -1,3 +1,4 @@
+import type { DirectorBridge, DirectorWorkspace } from '@narrativeos/contracts';
 import {
   characterImagePromptLabel,
   characterImagePromptGenerationRole,
@@ -122,6 +123,7 @@ export type ProjectSpaceModuleId =
   'assets' | 'generation' | 'production' | 'script' | 'story' | 'storyboard';
 
 export type ProjectSpaceTabId =
+  | 'director'
   | 'all-assets'
   | 'audio-assets'
   | 'board'
@@ -210,6 +212,7 @@ export const PROJECT_SPACE_MODULES: readonly ProjectSpaceModuleDefinition[] = [
     id: 'storyboard',
     label: '分镜',
     tabs: [
+      { id: 'director', label: '场景与分镜' },
       { id: 'board', label: '分镜板' },
       { id: 'shots', label: '镜头' },
       { id: 'continuity', label: '连续性' },
@@ -254,6 +257,7 @@ export const PROJECT_SPACE_MODULES: readonly ProjectSpaceModuleDefinition[] = [
 ] as const;
 
 export interface ProjectSpaceBridge {
+  readonly director?: DirectorBridge;
   readonly screenplay?: ScreenplayWorkspaceBridge;
   readonly aiProviders: {
     getTextModelSettings(): Promise<TextModelSettings>;
@@ -466,6 +470,11 @@ export interface ProjectSpaceBridge {
 }
 
 export type ProjectSpaceViewData =
+  | {
+      readonly kind: 'director';
+      readonly workspace: DirectorWorkspace;
+      readonly mediaWorkspace: MediaGenerationWorkspace;
+    }
   | { readonly kind: 'artifacts'; readonly items: readonly ArtifactRecord[] }
   | {
       readonly design: MainAgentCharacterDesignSnapshot;
@@ -725,6 +734,14 @@ export async function loadProjectSpaceView(input: {
     };
   }
 
+  if (moduleId === 'storyboard' && tabId === 'director') {
+    if (!bridge.director) throw new Error('请重启开发版以加载导演工作台。');
+    const [workspace, mediaWorkspace] = await Promise.all([
+      bridge.director.getWorkspace(project.projectId),
+      bridge.mediaGeneration.getWorkspace(project.projectId),
+    ]);
+    return { kind: 'director', workspace, mediaWorkspace };
+  }
   if (moduleId === 'storyboard') {
     const scenes = await getProductionSceneOptions(bridge, project.projectId);
     const selectedSceneId =

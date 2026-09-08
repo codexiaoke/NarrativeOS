@@ -62,6 +62,10 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
   'continuity-audit': ['series.read_context', 'continuity.check'],
   'episode-storyline': ['storyline.get_context', ...NARRATIVE_DRAFT_TOOL_GROUPS.storyline],
   'media-generation': [
+    'director.get_workspace',
+    'director.save_video_prompt',
+    'director.confirm_shot',
+    'director.generate_video',
     'media_generation.list_image_workflows',
     'media_generation.import_image_workflow',
     'media_generation.get_workflows',
@@ -95,6 +99,9 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
     'screenplay.check_quality',
   ],
   'scene-production': [
+    'director.get_workspace',
+    'director.save_video_prompt',
+    'director.confirm_shot',
     'production_design.get_context',
     'production_design.save_location',
     'production_design.save_prop',
@@ -123,6 +130,9 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
 export const NARRATIVE_WRITE_TOOL_NAMES = [
+  'director.save_video_prompt',
+  'director.confirm_shot',
+  'director.generate_video',
   'production_design.save_location',
   'production_design.save_prop',
   'production_design.save_scene_state',

@@ -2,6 +2,9 @@
   "name": "scene-production",
   "version": 1,
   "tools": [
+    "director.get_workspace",
+    "director.save_video_prompt",
+    "director.confirm_shot",
     "production_design.get_context",
     "production_design.save_location",
     "production_design.save_prop",

@@ -1,0 +1,173 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  DirectorWorkspace,
+  DirectorShot,
+  MediaGenerationWorkspace,
+} from '@narrativeos/contracts';
+import { DirectorWorkbench } from './DirectorWorkbench';
+import type { ProjectSpaceBridge } from './project-space-model';
+beforeEach(() => {
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  HTMLDialogElement.prototype.showModal = function () {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.removeAttribute('open');
+  };
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+function fixture() {
+  const projectId = crypto.randomUUID();
+  const shots = [1, 2].map((n) => ({
+    plan: {
+      shotId: crypto.randomUUID(),
+      shotPlanVersionId: crypto.randomUUID(),
+      version: 1,
+      purpose: `第${n}镜动作`,
+      performanceActions: ['慢慢转身'],
+      timing: { frameRate: { numerator: 24, denominator: 1 } },
+      camera: { lensIntent: '固定中景' },
+      sound: { ambienceIntent: '雨声', soundIntents: [] },
+      emotionalTarget: '犹豫',
+      scriptSceneRef: { version: 1 },
+    },
+    item: {
+      sequenceItemId: crypto.randomUUID(),
+      productionCode: `SH00${n}`,
+      targetDurationFrames: 120,
+    },
+    start: null,
+    end: null,
+    units: [],
+    baseSchemeHash: null,
+    videoPrompt: null,
+    schemeHash: null,
+    confirmation: null,
+    confirmationValid: false,
+    issues: ['需要当前首帧和尾帧的真实图片。'],
+  })) as unknown as DirectorShot[];
+  const workspace = {
+    projectId,
+    scenes: [
+      {
+        directing: {
+          scene: {
+            scriptSceneId: crypto.randomUUID(),
+            episodeNumber: 1,
+            sceneNumber: 1,
+            order: 0,
+            heading: '雨夜车站',
+            summary: '两人在站台告别',
+          },
+          dramaticAnalysis: null,
+        },
+        shots,
+        issues: [],
+        generationHandoffVersionId: null,
+      },
+    ],
+  } as unknown as DirectorWorkspace;
+  const bridge = {
+    artifacts: { readImagePreview: vi.fn() },
+    director: { getWorkspace: vi.fn(), confirmShot: vi.fn().mockResolvedValue({}) },
+  } as unknown as ProjectSpaceBridge;
+  const props = {
+    bridge,
+    workspace,
+    mediaWorkspace: {
+      projectId,
+      jobs: [],
+      assets: [],
+      presets: [],
+      connections: [],
+      bindings: [],
+      promptTemplates: [],
+    } as MediaGenerationWorkspace,
+    onRefresh: vi.fn(),
+    onRequestAgent: vi.fn(),
+  };
+  return { props, shots };
+}
+describe('director frame review flow', () => {
+  it('opens the same shot from scene and aggregate views, blocks empty frames, and pages without leaving the dialog', () => {
+    const f = fixture();
+    render(<DirectorWorkbench {...f.props} />);
+    fireEvent.click(screen.getByRole('button', { name: /查看 第 1 集 · 第 1 场 SH001/ }));
+    let dialog = screen.getByRole('dialog');
+    expect(
+      (within(dialog).getByRole('button', { name: '确认本版首尾帧与动作' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    expect(within(dialog).getByText('第1镜动作')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: '下一镜 →' }));
+    dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('第2镜动作')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭镜头详情' }));
+    fireEvent.click(screen.getByRole('button', { name: '整集总览' }));
+    expect(screen.getAllByRole('button', { name: /首尾帧与详情/ })).toHaveLength(2);
+    expect(
+      (screen.getByRole('button', { name: '生成所选镜头视频' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(f.props.onRequestAgent).not.toHaveBeenCalled();
+  });
+  it('confirms an exact displayed hash without triggering generation', async () => {
+    const f = fixture();
+    const shot = f.shots[0]!;
+    shot.schemeHash = 'a'.repeat(64);
+    shot.issues = [];
+    render(<DirectorWorkbench {...f.props} />);
+    fireEvent.click(screen.getByRole('button', { name: /查看 第 1 集 · 第 1 场 SH001/ }));
+    fireEvent.click(screen.getByRole('button', { name: '确认本版首尾帧与动作' }));
+    await waitFor(() =>
+      expect(f.props.bridge.director!.confirmShot).toHaveBeenCalledWith({
+        projectId: f.props.workspace.projectId,
+        shotId: shot.plan.shotId,
+        expectedSchemeHash: 'a'.repeat(64),
+      }),
+    );
+    expect(f.props.onRequestAgent).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole('button', { name: '生成本镜视频' })).toBeTruthy());
+  });
+  it('batch confirmation saves only selected displayed versions and never generates', async () => {
+    const f = fixture();
+    for (const [index, shot] of f.shots.entries()) {
+      shot.schemeHash = String(index + 1).repeat(64);
+      shot.issues = [];
+    }
+    render(<DirectorWorkbench {...f.props} />);
+    fireEvent.click(screen.getByRole('button', { name: '整集总览' }));
+    fireEvent.click(screen.getAllByRole('checkbox')[1]!);
+    fireEvent.click(screen.getByRole('button', { name: '确认所选 1 镜首尾帧与动作' }));
+    await waitFor(() => expect(f.props.bridge.director!.confirmShot).toHaveBeenCalledOnce());
+    expect(f.props.bridge.director!.confirmShot).toHaveBeenCalledWith({
+      projectId: f.props.workspace.projectId,
+      shotId: f.shots[0]!.plan.shotId,
+      expectedSchemeHash: '1'.repeat(64),
+    });
+    expect(f.props.onRequestAgent).not.toHaveBeenCalled();
+  });
+  it('sends only selected confirmed shots to the existing Agent and retains selection after refresh', () => {
+    const f = fixture();
+    f.shots[0]!.confirmationValid = true;
+    const view = render(<DirectorWorkbench {...f.props} />);
+    fireEvent.click(screen.getByRole('button', { name: '整集总览' }));
+    view.rerender(
+      <DirectorWorkbench {...f.props} workspace={structuredClone(f.props.workspace)} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '生成所选镜头视频' }));
+    expect(f.props.onRequestAgent).toHaveBeenCalledOnce();
+    expect(f.props.onRequestAgent.mock.calls[0]![0]).toContain('SH001');
+    expect(f.props.onRequestAgent.mock.calls[0]![0]).not.toContain('SH002');
+  });
+});

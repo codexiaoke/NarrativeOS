@@ -1,3 +1,14 @@
+import {
+  DIRECTOR_SAVE_VIDEO_PROMPT_OPERATION,
+  directorSaveVideoPromptRequestSchema,
+} from '@narrativeos/contracts';
+import { DirectorWorkbenchService } from './modules/media-generation/application/director-workbench-service';
+import {
+  DIRECTOR_GET_WORKSPACE_OPERATION,
+  DIRECTOR_CONFIRM_SHOT_OPERATION,
+  directorGetWorkspaceRequestSchema,
+  directorConfirmShotRequestSchema,
+} from '@narrativeos/contracts';
 import { ComfyUiStoryboardBinding } from './modules/media-generation/application/comfyui-storyboard-binding';
 import {
   CREATIVE_DOCUMENT_GET_PRODUCTION_DESIGN_OPERATION,
@@ -555,6 +566,8 @@ export async function createKernelService(options: {
     projectScopes: workspaceProjects,
   });
   const mediaGeneration = new MediaGenerationService({
+    assertVideo: (projectId, manifest, input) =>
+      directorWorkbench.assertVideo(projectId, manifest, input),
     projectScopes: workspaceProjects,
     readWorkflowProfile: (projectId, versionId) => workflowCatalog.getProfile(projectId, versionId),
     workspaceRoot: options.workspaceRoot,
@@ -820,6 +833,26 @@ export async function createKernelService(options: {
     releases: storyboardRelease,
     shots: shotContracts,
   });
+  const directorWorkbench = new DirectorWorkbenchService({
+    projectScopes: workspaceProjects,
+    directing: directingPlans,
+    shots: shotContracts,
+    panels: storyboardPanels,
+    handoffs: sceneMediaGenerationHandoffs,
+  });
+  queryBus.register(DIRECTOR_GET_WORKSPACE_OPERATION, async (payload) =>
+    directorWorkbench.getWorkspace(
+      directorGetWorkspaceRequestSchema.shape.payload.parse(payload).projectId,
+    ),
+  );
+  commandBus.register(DIRECTOR_SAVE_VIDEO_PROMPT_OPERATION, async (payload) =>
+    directorWorkbench.saveVideoPrompt(
+      directorSaveVideoPromptRequestSchema.shape.payload.parse(payload),
+    ),
+  );
+  commandBus.register(DIRECTOR_CONFIRM_SHOT_OPERATION, async (payload) =>
+    directorWorkbench.confirm(directorConfirmShotRequestSchema.shape.payload.parse(payload)),
+  );
   const comfyStoryboard = new ComfyUiStoryboardBinding(
     mediaGeneration,
     sceneMediaGenerationHandoffs,

@@ -1,3 +1,8 @@
+import {
+  PROTOCOL_VERSION,
+  directorGetWorkspaceRequestSchema,
+  directorGetWorkspaceResponseSchema,
+} from '@narrativeos/contracts';
 import { bindComfyUiImages } from './comfyui-image-inputs';
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, rm } from 'node:fs/promises';
@@ -152,6 +157,7 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
         await this.#cancelBeforeSubmission(attemptId, projectId);
         return;
       }
+      await this.#assertCurrentDirectorConfirmation(prepared.job, prepared.preset);
       const externalJob = await client.submit(client.workflows.fromJson(graph), {
         idempotencyKey: prepared.job.id,
       });
@@ -233,6 +239,8 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
               projectId: job.projectId,
               values: job,
             });
+      if (latestAttempt.externalJobId === null)
+        await this.#assertCurrentDirectorConfirmation(job, prepared.preset);
       const externalJob =
         latestAttempt.externalJobId === null
           ? await client.submit(client.workflows.fromJson(graph!), { idempotencyKey: job.id })
@@ -301,7 +309,12 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
       )
         ? 'reconnect_required'
         : 'unknown';
-      if (phase === 'connect' && executionErrorCode(error) !== 'WORKFLOW_INPUT_UNSUPPORTED') {
+      if (
+        phase === 'connect' &&
+        !['WORKFLOW_INPUT_UNSUPPORTED', 'DIRECTOR_CONFIRMATION_CHANGED'].includes(
+          executionErrorCode(error),
+        )
+      ) {
         await this.#updateAttemptStateSafely(
           latestAttempt.id,
           job.projectId,
@@ -398,6 +411,34 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
       await rm(executionRoot, { force: true, recursive: true });
     }
     await this.#updateAttempt(active, 'completed', 1);
+  }
+
+  async #assertCurrentDirectorConfirmation(job: MediaGenerationJob, preset: MediaGenerationPreset) {
+    if (preset.mediaKind !== 'video' && !job.contextSnapshot.directorConfirmation) return;
+    const reference = job.contextSnapshot.directorConfirmation as
+      { shotId?: string; id?: string; schemeHash?: string } | undefined;
+    if (!reference?.shotId) throw new Error('DIRECTOR_CONFIRMATION_CHANGED');
+    const response = directorGetWorkspaceResponseSchema.parse(
+      await this.options.kernelClient.request(
+        directorGetWorkspaceRequestSchema.parse({
+          operation: 'director.getWorkspace',
+          protocolVersion: PROTOCOL_VERSION,
+          requestId: randomUUID(),
+          payload: { projectId: job.projectId },
+        }),
+      ),
+    );
+    if (!response.ok) throw new Error(response.error.message);
+    const shot = response.result.scenes
+      .flatMap((s) => s.shots)
+      .find((s) => s.plan.shotId === reference.shotId && s.schemeHash === reference.schemeHash);
+    if (
+      !shot?.confirmationValid ||
+      shot.confirmation?.id !== reference.id ||
+      shot.videoPrompt?.positive !== job.effectivePositivePrompt ||
+      shot.videoPrompt?.negative !== job.effectiveNegativePrompt
+    )
+      throw new Error('DIRECTOR_CONFIRMATION_CHANGED');
   }
 
   async #prepare(jobId: string, projectId: string) {
@@ -647,6 +688,8 @@ function executionErrorCode(error: unknown): string {
 
 function executionErrorMessage(error: unknown): string {
   const code = error instanceof Error ? error.message : '';
+  if (code === 'DIRECTOR_CONFIRMATION_CHANGED')
+    return '本镜尚未确认或上传期间方案已变化，视频未提交。请查看当前首尾帧与动作方案后重新确认。';
   if (code === 'WORKFLOW_NOT_PUBLISHED') return '所选工作流尚未完成真实试跑并发布。';
   if (code === 'CONNECTION_NOT_FOUND') return '没有找到可用的 ComfyUI 连接。';
   if (code === 'CANDIDATE_BATCH_UNSUPPORTED')

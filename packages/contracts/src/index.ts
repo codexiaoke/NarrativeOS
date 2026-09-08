@@ -252,3 +252,5 @@ export {
 export * from './character-image-targets';
 
 export * from './character-reference-input';
+
+export * from './director-workbench';

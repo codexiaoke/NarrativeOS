@@ -1,3 +1,4 @@
+import { registerDirectorWorkbenchTools } from './director-workbench-tools';
 import { registerProjectImageTools } from './project-image-tools';
 import type { ComfyUiWorkflowValidator } from './workflow-validation';
 import { createSourceReviewSummary } from './project-main-agent-source-review';
@@ -1013,6 +1014,13 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       this.#kernel,
       capability.projectId,
       this.#mediaGenerationExecutor,
+    );
+    registerDirectorWorkbenchTools(
+      server,
+      this.#kernel,
+      capability.projectId,
+      mediaGeneration,
+      () => capability.task?.userMessage,
     );
     registerProjectImageTools(server, this.#kernel, capability.projectId, this.#validateWorkflow);
     const productionPreparation = new ProjectProductionPreparationService(

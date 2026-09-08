@@ -241,6 +241,11 @@ export class MediaGenerationService {
   public constructor(
     private readonly options: {
       readonly now?: () => string;
+      readonly assertVideo?: (
+        projectId: string,
+        manifest: Pick<WorkflowManifest, 'inputSlots'>,
+        input: ComfyUiWorkflowValues & { targetType?: string; targetId?: string },
+      ) => Promise<void>;
       readonly projectScopes: ProjectScopeResolver;
       readonly workspaceRoot: string;
       readonly readWorkflowProfile: (
@@ -863,6 +868,23 @@ export class MediaGenerationService {
   }): Promise<{ readonly asset: MediaAsset; readonly bindingId: string }> {
     const project = await this.#openProject(input.projectId);
     try {
+      const pendingCandidate = this.#findCandidate(project, input.candidateId);
+      if (pendingCandidate?.mediaKind === 'video') {
+        const videoJob = this.#requireJob(project, pendingCandidate.jobId);
+        if (
+          videoJob.targetId !== input.targetId ||
+          videoJob.targetType !== input.targetType ||
+          videoJob.role !== input.role
+        )
+          conflict('视频只能采用到生成时的镜头。');
+        await this.#assertExecutableWorkflow(
+          project,
+          input.projectId,
+          videoJob.workflowProfileVersionId,
+          videoJob,
+          true,
+        );
+      }
       return project.transaction(() => {
         const candidate = this.#findCandidate(project, input.candidateId);
         if (candidate === undefined) notFound('生成候选不存在。');
@@ -1044,6 +1066,7 @@ export class MediaGenerationService {
       readonly targetId?: string;
       readonly role?: string;
     },
+    forceVideo = false,
   ): Promise<void> {
     const profile = await this.options.readWorkflowProfile(projectId, profileVersionId);
     if (profile.status !== 'published')
@@ -1051,6 +1074,18 @@ export class MediaGenerationService {
         'DEPENDENCY_ERROR',
         '工作流已撤销，请选择仍在发布状态的工作流。',
       );
+    const videoPreset = project
+      .prepare(
+        `SELECT 1 FROM media_generation_presets p
+      JOIN media_generation_preset_versions pv ON p.preset_id = pv.preset_id
+      WHERE pv.workflow_profile_version_id = ? AND p.media_kind = 'video' LIMIT 1`,
+      )
+      .get(profileVersionId);
+    if (forceVideo || videoPreset || profile.manifest.capability?.targetMedia.includes('video')) {
+      if (!this.options.assertVideo)
+        throw new MediaGenerationError('DEPENDENCY_ERROR', '视频生成需要用户确认首尾帧方案。');
+      await this.options.assertVideo(projectId, profile.manifest, input);
+    }
     const issue = comfyUiWorkflowInputIssue(profile.manifest, input);
     if (issue !== null) throw new MediaGenerationError('DEPENDENCY_ERROR', issue);
     const referenceIssue = characterReferenceInputIssue(profile.manifest, input);

@@ -1,3 +1,13 @@
+import {
+  directorSaveVideoPromptRequestSchema,
+  directorSaveVideoPromptResponseSchema,
+} from './director-workbench';
+import {
+  directorGetWorkspaceRequestSchema,
+  directorGetWorkspaceResponseSchema,
+  directorConfirmShotRequestSchema,
+  directorConfirmShotResponseSchema,
+} from './director-workbench';
 import { z } from 'zod';
 import {
   creativeDocumentGetProductionDesignRequestSchema,
@@ -467,6 +477,9 @@ import {
 } from './workflow-catalog';
 
 export const kernelRequestSchema = z.union([
+  directorGetWorkspaceRequestSchema,
+  directorConfirmShotRequestSchema,
+  directorSaveVideoPromptRequestSchema,
   systemHealthRequestSchema,
   aiProviderGetTextModelSettingsRequestSchema,
   aiProviderSetTextModelSettingsRequestSchema,
@@ -657,6 +670,9 @@ export const kernelRequestSchema = z.union([
 ]);
 
 export const kernelResponseSchema = z.union([
+  directorGetWorkspaceResponseSchema,
+  directorConfirmShotResponseSchema,
+  directorSaveVideoPromptResponseSchema,
   systemHealthResponseSchema,
   aiProviderGetTextModelSettingsResponseSchema,
   aiProviderSetTextModelSettingsResponseSchema,

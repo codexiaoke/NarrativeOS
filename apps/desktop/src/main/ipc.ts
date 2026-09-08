@@ -1,3 +1,4 @@
+import { registerDirectorWorkbenchIpc } from './director-workbench-ipc';
 import {
   PROJECT_GET_SETTINGS_CHANNEL,
   PROJECT_GET_SETTINGS_OPERATION,
@@ -856,6 +857,7 @@ export function registerDesktopIpc(
   aiProviderService?: AiProviderService,
   mediaGenerationDependencies?: MediaGenerationIpcDependencies,
 ): () => void {
+  const disposeDirector = registerDirectorWorkbenchIpc(kernelClient);
   const fileGrants = new Map<string, PrivateFileGrant>();
   const disposeAiProviderIpc =
     aiProviderService === undefined
@@ -3159,6 +3161,7 @@ export function registerDesktopIpc(
   });
 
   return () => {
+    disposeDirector();
     disposeAiProviderIpc?.();
     disposeMediaGenerationIpc();
     disposeWorkflowCatalogIpc();

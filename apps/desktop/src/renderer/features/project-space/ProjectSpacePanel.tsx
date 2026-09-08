@@ -1,3 +1,4 @@
+import { DirectorWorkbench } from './DirectorWorkbench';
 import { ProjectSettingsCard } from '../projects/ProjectSettingsCard';
 import { ProjectCreativeBriefCard } from '../projects/ProjectCreativeBriefCard';
 import { ScreenplayTextEditor } from './ScreenplayTextEditor';
@@ -80,6 +81,7 @@ import {
 } from './workbench-navigation';
 
 export interface ProjectSpacePanelProps {
+  readonly onRequestAgent?: (text: string) => void;
   readonly bridge: ProjectSpaceBridge;
   readonly contentRevision?: number;
   readonly navigationRequest?: {
@@ -141,6 +143,7 @@ type ViewState =
 
 export function ProjectSpacePanel({
   bridge,
+  onRequestAgent,
   contentRevision = 0,
   focusRequest = null,
   navigationRequest = null,
@@ -358,6 +361,22 @@ export function ProjectSpacePanel({
     }, 1_500);
     return () => window.clearInterval(timer);
   }, [moduleId, tabId, viewKey, viewState]);
+
+  useEffect(() => {
+    if (
+      viewState.status !== 'ready' ||
+      viewState.data.kind !== 'director' ||
+      !viewState.data.mediaWorkspace.jobs.some(
+        (job) => !['completed', 'failed', 'canceled'].includes(job.status),
+      )
+    )
+      return;
+    const timer = window.setInterval(() => {
+      cache.current.delete(viewKey);
+      setReloadRevision((value) => value + 1);
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [viewKey, viewState]);
 
   useEffect(() => {
     if (
@@ -712,17 +731,42 @@ export function ProjectSpacePanel({
 
       <div className={css.navigation}>
         <nav aria-label={`${activeGroup.label}内容`} className={css.tabs}>
-          {navigationTabs.map((tab) => (
-            <button
-              aria-current={tab.moduleId === moduleId && tab.tabId === tabId ? 'page' : undefined}
-              className={css.tab}
-              key={`${tab.moduleId}:${tab.tabId}`}
-              onClick={() => selectView(tab.moduleId, tab.tabId)}
-              type="button"
-            >
-              {tab.label}
-            </button>
-          ))}
+          {navigationTabs
+            .filter((tab) => activeGroupId !== 'director' || tab.tabId === 'director')
+            .map((tab) => (
+              <button
+                aria-current={tab.moduleId === moduleId && tab.tabId === tabId ? 'page' : undefined}
+                className={css.tab}
+                key={`${tab.moduleId}:${tab.tabId}`}
+                onClick={() => selectView(tab.moduleId, tab.tabId)}
+                type="button"
+              >
+                {tab.label}
+              </button>
+            ))}
+          {activeGroupId === 'director' && (
+            <details>
+              <summary>
+                制作详情{tabId !== 'director' ? ` · ${currentTab?.label ?? ''}` : ''}
+              </summary>
+              <div className={css.tabs}>
+                {navigationTabs
+                  .filter((tab) => tab.tabId !== 'director')
+                  .map((tab) => (
+                    <button
+                      key={`${tab.moduleId}:${tab.tabId}`}
+                      className={css.tab}
+                      aria-current={
+                        tab.moduleId === moduleId && tab.tabId === tabId ? 'page' : undefined
+                      }
+                      onClick={() => selectView(tab.moduleId, tab.tabId)}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+              </div>
+            </details>
+          )}
         </nav>
       </div>
 
@@ -824,35 +868,47 @@ export function ProjectSpacePanel({
                   run={viewState.data.autonomousRun}
                 />
               )}
-            <ProjectSpaceContent
-              bridge={bridge}
-              onSaved={refresh}
-              data={viewState.data}
-              focusTargetKey={activeFocus?.target?.key}
-              onOpenModelSettings={onOpenModelSettings}
-              onCancelSceneImageGeneration={cancelSceneImageGeneration}
-              onRetrySceneImageGeneration={retrySceneImageGeneration}
-              onStartSceneImageGeneration={startSceneImageGeneration}
-              onReviewCandidate={reviewCandidate}
-              projectId={project.projectId}
-              reviewInProgress={candidateReview !== null}
-              reviewingCandidateId={
-                candidateReview?.projectId === project.projectId
-                  ? candidateReview.candidateId
-                  : null
-              }
-              sceneImageGenerationAction={
-                sceneImageGenerationAction?.viewKey === viewKey
-                  ? sceneImageGenerationAction.kind
-                  : null
-              }
-              sceneImageGenerationError={
-                sceneImageGenerationError?.viewKey === viewKey
-                  ? sceneImageGenerationError.message
-                  : null
-              }
-              tabId={tabId}
-            />
+            {viewState.data.kind === 'director' ? (
+              <DirectorWorkbench
+                key={project.projectId}
+                bridge={bridge}
+                workspace={viewState.data.workspace}
+                mediaWorkspace={viewState.data.mediaWorkspace}
+                onRefresh={refresh}
+                onRequestAgent={onRequestAgent}
+                focusTargetKey={activeFocus?.target?.key}
+              />
+            ) : (
+              <ProjectSpaceContent
+                bridge={bridge}
+                onSaved={refresh}
+                data={viewState.data}
+                focusTargetKey={activeFocus?.target?.key}
+                onOpenModelSettings={onOpenModelSettings}
+                onCancelSceneImageGeneration={cancelSceneImageGeneration}
+                onRetrySceneImageGeneration={retrySceneImageGeneration}
+                onStartSceneImageGeneration={startSceneImageGeneration}
+                onReviewCandidate={reviewCandidate}
+                projectId={project.projectId}
+                reviewInProgress={candidateReview !== null}
+                reviewingCandidateId={
+                  candidateReview?.projectId === project.projectId
+                    ? candidateReview.candidateId
+                    : null
+                }
+                sceneImageGenerationAction={
+                  sceneImageGenerationAction?.viewKey === viewKey
+                    ? sceneImageGenerationAction.kind
+                    : null
+                }
+                sceneImageGenerationError={
+                  sceneImageGenerationError?.viewKey === viewKey
+                    ? sceneImageGenerationError.message
+                    : null
+                }
+                tabId={tabId}
+              />
+            )}
           </>
         )}
       </section>
@@ -1115,6 +1171,7 @@ function ProjectSpaceContent({
   readonly sceneImageGenerationError: string | null;
   readonly tabId: ProjectSpaceTabId;
 }) {
+  if (data.kind === 'director') return null;
   if (data.kind === 'overview') {
     const design =
       data.storyDocument === null || data.storyDocument === undefined

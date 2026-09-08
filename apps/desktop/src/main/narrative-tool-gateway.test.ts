@@ -1998,6 +1998,10 @@ describe('NarrativeToolGateway', () => {
     const catalog = await client.listTools();
     expect(catalog.tools.map((tool) => tool.name).toSorted()).toEqual(
       [
+        'director.get_workspace',
+        'director.save_video_prompt',
+        'director.confirm_shot',
+        'director.generate_video',
         'production_design.get_context',
         'production_design.save_location',
         'production_design.save_prop',
@@ -2653,6 +2657,10 @@ describe('NarrativeToolGateway', () => {
     binding.activateSkill?.('media-generation');
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
       [
+        'director.get_workspace',
+        'director.save_video_prompt',
+        'director.confirm_shot',
+        'director.generate_video',
         'media_generation.list_image_workflows',
         'media_generation.get_workflows',
         'media_generation.analyze_workflow',
@@ -2688,6 +2696,7 @@ describe('NarrativeToolGateway', () => {
       writeUnavailableReason: expect.stringContaining('重复激活不会改变权限'),
       activated: 'media-generation',
       tools: [
+        'director.get_workspace',
         'media_generation.list_image_workflows',
         'media_generation.get_workflows',
         'media_generation.analyze_workflow',
@@ -2698,6 +2707,7 @@ describe('NarrativeToolGateway', () => {
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
       [
+        'director.get_workspace',
         'media_generation.list_image_workflows',
         'media_generation.get_workflows',
         'media_generation.analyze_workflow',
@@ -2729,6 +2739,7 @@ describe('NarrativeToolGateway', () => {
     binding.activateSkill?.('character-visual-development');
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
       [
+        'director.get_workspace',
         'media_generation.list_image_workflows',
         'media_generation.get_workflows',
         'media_generation.analyze_workflow',

@@ -15,7 +15,7 @@ export interface WorkbenchDestination {
 export const WORKBENCH_VIEWS = [
   { id: 'overview', label: '概览', moduleId: 'production', tabId: 'progress' },
   { id: 'writing', label: '剧本', moduleId: 'script', tabId: 'episodes' },
-  { id: 'director', label: '导演', moduleId: 'storyboard', tabId: 'shots' },
+  { id: 'director', label: '导演', moduleId: 'storyboard', tabId: 'director' },
   { id: 'assets', label: '素材', moduleId: 'assets', tabId: 'all-assets' },
 ] as const satisfies readonly (WorkbenchDestination & { id: WorkbenchGroupId })[];
 
@@ -55,6 +55,7 @@ const order: readonly ProjectSpaceTabId[] = [
   'world',
   'script-quality',
   'script-versions',
+  'director',
   'scenes',
   'shots',
   'board',

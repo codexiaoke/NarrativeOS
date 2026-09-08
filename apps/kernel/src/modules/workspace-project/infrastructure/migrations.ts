@@ -1560,6 +1560,43 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
       ADD COLUMN directing_scope TEXT NOT NULL DEFAULT 'auto'
       CHECK (directing_scope IN ('auto', 'full', 'staging_descriptions'));`,
   },
+  {
+    id: '0076_project_director_confirmations',
+    sql: `
+    CREATE TABLE director_video_prompts (
+      project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+      shot_id TEXT NOT NULL,
+      base_scheme_hash TEXT NOT NULL,
+      snapshot_json TEXT NOT NULL CHECK(json_valid(snapshot_json)),
+      PRIMARY KEY(project_id, shot_id, base_scheme_hash)
+    ) STRICT;
+    CREATE TABLE director_shot_confirmations (
+      confirmation_id TEXT PRIMARY KEY NOT NULL,
+      project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+      shot_id TEXT NOT NULL,
+      scheme_hash TEXT NOT NULL,
+      snapshot_json TEXT NOT NULL CHECK (json_valid(snapshot_json)),
+      confirmed_at TEXT NOT NULL,
+      UNIQUE(project_id, shot_id, scheme_hash)
+    ) STRICT;
+  `,
+  },
+
+  {
+    id: '0077_project_director_prompt_history',
+    sql: `
+    CREATE TABLE director_video_prompt_versions (
+      version_id INTEGER PRIMARY KEY AUTOINCREMENT,
+      project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+      shot_id TEXT NOT NULL,
+      base_scheme_hash TEXT NOT NULL,
+      snapshot_json TEXT NOT NULL CHECK(json_valid(snapshot_json)),
+      created_at TEXT NOT NULL
+    ) STRICT;
+    INSERT INTO director_video_prompt_versions(project_id,shot_id,base_scheme_hash,snapshot_json,created_at)
+      SELECT project_id,shot_id,base_scheme_hash,snapshot_json,json_extract(snapshot_json,'$.updatedAt') FROM director_video_prompts;
+  `,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';

@@ -1,4 +1,11 @@
 import {
+  type DirectorBridge,
+  DIRECTOR_GET_WORKSPACE_CHANNEL,
+  DIRECTOR_CONFIRM_SHOT_CHANNEL,
+  directorGetWorkspaceResponseSchema,
+  directorConfirmShotResponseSchema,
+} from '@narrativeos/contracts';
+import {
   SCREENPLAY_WORKSPACE_CHANNELS,
   screenplayEditTextPayloadSchema,
   screenplayRewriteInputSchema,
@@ -1103,6 +1110,7 @@ export interface NarrativeOSBridge {
       input: ProjectStartAutonomousCreationRequest['payload'],
     ): Promise<AutonomousProjectCreationRun>;
   };
+  readonly director: DirectorBridge;
   readonly production: {
     startAutonomousSceneCreation(
       input: ProductionStartAutonomousSceneCreationRequest['payload'],
@@ -2730,6 +2738,22 @@ const bridge: NarrativeOSBridge = Object.freeze({
       );
       const response = projectStartAutonomousCreationResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+  }),
+  director: Object.freeze({
+    getWorkspace: async (projectId: string) => {
+      const response = directorGetWorkspaceResponseSchema.parse(
+        await ipcRenderer.invoke(DIRECTOR_GET_WORKSPACE_CHANNEL, { projectId }),
+      );
+      if (!response.ok) throw new Error(response.error.message);
+      return response.result;
+    },
+    confirmShot: async (input: Parameters<DirectorBridge['confirmShot']>[0]) => {
+      const response = directorConfirmShotResponseSchema.parse(
+        await ipcRenderer.invoke(DIRECTOR_CONFIRM_SHOT_CHANNEL, input),
+      );
+      if (!response.ok) throw new Error(response.error.message);
       return response.result;
     },
   }),

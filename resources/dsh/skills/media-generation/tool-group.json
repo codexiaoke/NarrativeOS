@@ -2,6 +2,10 @@
   "name": "media-generation",
   "version": 1,
   "tools": [
+    "director.get_workspace",
+    "director.save_video_prompt",
+    "director.confirm_shot",
+    "director.generate_video",
     "media_generation.list_image_workflows",
     "media_generation.import_image_workflow",
     "media_generation.get_workflows",

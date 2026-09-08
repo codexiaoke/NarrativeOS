@@ -147,6 +147,10 @@ function dropSceneTreatmentSchema(database: Database.Database): void {
 }
 
 export function dropStoryKnowledgeSchema(database: Database.Database): void {
+  database.exec(`DROP TABLE IF EXISTS director_video_prompt_versions;
+    DROP TABLE IF EXISTS director_video_prompts;
+    DROP TABLE IF EXISTS director_shot_confirmations;
+    DELETE FROM schema_migrations WHERE migration_id IN ('0076_project_director_confirmations','0077_project_director_prompt_history');`);
   const scopeColumn = database
     .prepare(
       "SELECT 1 FROM pragma_table_info('production_autonomous_scene_creation_runs') WHERE name = 'directing_scope'",

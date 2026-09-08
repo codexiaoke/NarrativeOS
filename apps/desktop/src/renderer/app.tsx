@@ -775,37 +775,42 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     [bridge],
   );
 
-  const submit = useCallback(() => {
-    const text = draft.trim();
-    if (text === '' || selectedSession === undefined || !selectedSession.hydrated) {
-      return;
-    }
-    if (selectedSession.projectId !== selectedProjectId) {
-      setRuntimeError('项目正在切换，请稍后再发送。');
-      return;
-    }
-    if (credentialConfigured !== true) {
-      setSettingsSection('models');
-      setSettingsOpen(true);
-      return;
-    }
-    if (runtimeStatus?.availability !== 'ready') {
-      setRuntimeError(runtimeStatus?.detail ?? '本地 DSH Runtime 尚未就绪。');
-      return;
-    }
+  const sendToAgent = useCallback(
+    (requestedText: string, clearDraft = false) => {
+      const text = requestedText.trim();
+      if (text === '' || selectedSession === undefined || !selectedSession.hydrated) {
+        return false;
+      }
+      if (selectedSession.projectId !== selectedProjectId) {
+        setRuntimeError('项目正在切换，请稍后再发送。');
+        return false;
+      }
+      if (credentialConfigured !== true) {
+        setSettingsSection('models');
+        setSettingsOpen(true);
+        return false;
+      }
+      if (runtimeStatus?.availability !== 'ready') {
+        setRuntimeError(runtimeStatus?.detail ?? '本地 DSH Runtime 尚未就绪。');
+        return false;
+      }
 
-    const message = { id: crypto.randomUUID(), sessionId: selectedSession.id, text };
-    setDraft('');
-    messageQueue.enqueue(message, () => dispatchMessage(message));
-  }, [
-    dispatchMessage,
-    messageQueue,
-    credentialConfigured,
-    draft,
-    runtimeStatus,
-    selectedProjectId,
-    selectedSession,
-  ]);
+      const message = { id: crypto.randomUUID(), sessionId: selectedSession.id, text };
+      if (clearDraft) setDraft('');
+      messageQueue.enqueue(message, () => dispatchMessage(message));
+      return true;
+    },
+    [
+      dispatchMessage,
+      messageQueue,
+      credentialConfigured,
+      runtimeStatus,
+      selectedProjectId,
+      selectedSession,
+    ],
+  );
+
+  const submit = useCallback(() => sendToAgent(draft, true), [draft, sendToAgent]);
 
   const stop = useCallback(() => {
     if (!selectedSessionRunning || selectedSession === undefined) return;
@@ -960,6 +965,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
         details={
           selectedProject === undefined ? null : (
             <ProjectSpacePanel
+              onRequestAgent={sendToAgent}
               onProjectUpdated={(project) => {
                 projectLoadSequence.current += 1;
                 setProjectList((current) =>
