@@ -1,0 +1,197 @@
+import type { z } from 'zod';
+import { randomUUID } from 'node:crypto';
+import {
+  PROTOCOL_VERSION,
+  executionGetWorkflowCatalogRequestSchema,
+  executionGetWorkflowCatalogResponseSchema,
+  executionAnalyzeComfyUiWorkflowRequestSchema,
+  executionAnalyzeComfyUiWorkflowResponseSchema,
+  executionImportWorkflowCandidateRequestSchema,
+  executionImportWorkflowCandidateResponseSchema,
+  executionReviewWorkflowDependencyRequestSchema,
+  executionReviewWorkflowDependencyResponseSchema,
+  executionPublishWorkflowProfileRequestSchema,
+  executionPublishWorkflowProfileResponseSchema,
+  executionRevokeWorkflowProfileRequestSchema,
+  executionRevokeWorkflowProfileResponseSchema,
+  mediaGenerationSavePresetRequestSchema,
+  mediaGenerationSavePresetResponseSchema,
+  mediaGenerationSavePromptTemplateRequestSchema,
+  mediaGenerationSavePromptTemplateResponseSchema,
+  artifactListRequestSchema,
+  artifactListResponseSchema,
+  executionValidateComfyUiWorkflowIpcPayloadSchema,
+  artifactReadImagePreviewRequestSchema,
+  artifactReadImagePreviewResponseSchema,
+} from '@narrativeos/contracts';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { KernelClient } from '@narrativeos/kernel-client';
+import { ProjectAgentToolError } from './project-agent-query-service';
+import type { ComfyUiWorkflowValidator } from './workflow-validation';
+
+// Explicit operation allowlist. Project identity always comes from the active session.
+export const imageConfigurationTools = {
+  get_workflows: {
+    request: executionGetWorkflowCatalogRequestSchema,
+    response: executionGetWorkflowCatalogResponseSchema,
+    description: '读取工作流候选、检查结果和已发布版本。',
+  },
+  analyze_workflow: {
+    request: executionAnalyzeComfyUiWorkflowRequestSchema,
+    response: executionAnalyzeComfyUiWorkflowResponseSchema,
+    description:
+      '分析已导入项目的 ComfyUI API JSON 素材，返回建议 manifest 与真实节点端口；不要自行猜测端口。',
+  },
+  import_workflow: {
+    request: executionImportWorkflowCandidateRequestSchema,
+    response: executionImportWorkflowCandidateResponseSchema,
+    description: '保存分析后的版本化工作流候选；尚未发布，不能直接执行生产任务。',
+  },
+  review_dependency: {
+    request: executionReviewWorkflowDependencyRequestSchema,
+    response: executionReviewWorkflowDependencyResponseSchema,
+    description: '根据依赖的来源和已有审核证据记录决定及理由；未知来源不能自动批准。',
+  },
+  publish_workflow: {
+    request: executionPublishWorkflowProfileRequestSchema,
+    response: executionPublishWorkflowProfileResponseSchema,
+    description: '发布已通过静态检查、依赖审核和真实试跑的候选，缺失检查会被拒绝。',
+  },
+  revoke_workflow: {
+    request: executionRevokeWorkflowProfileRequestSchema,
+    response: executionRevokeWorkflowProfileResponseSchema,
+    description: '按用户要求撤销工作流版本并记录原因。',
+  },
+  save_preset: {
+    request: mediaGenerationSavePresetRequestSchema,
+    response: mediaGenerationSavePresetResponseSchema,
+    description: '保存关联已发布工作流、连接和提示词模板的版本化生成预设。',
+  },
+  save_prompt_template: {
+    request: mediaGenerationSavePromptTemplateRequestSchema,
+    response: mediaGenerationSavePromptTemplateResponseSchema,
+    description: '保存可复用的版本化提示词模板，保留剧情事实和中文导演意图。',
+  },
+  list_artifacts: {
+    request: artifactListRequestSchema,
+    response: artifactListResponseSchema,
+    description: '列出项目素材及真实哈希，用于选择工作流和图片输入。',
+  },
+} as const;
+
+export function registerProjectImageTools(
+  server: McpServer,
+  kernel: KernelClient,
+  projectId: string | null,
+  validateWorkflow?: ComfyUiWorkflowValidator,
+) {
+  const requireProject = () => {
+    if (projectId === null) throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先打开项目。');
+    return projectId;
+  };
+  for (const [name, definition] of Object.entries(imageConfigurationTools)) {
+    const shape: Record<string, z.ZodType> = { ...definition.request.shape.payload.shape };
+    delete shape.projectId;
+    server.registerTool(
+      `media_generation.${name}`,
+      {
+        description: definition.description,
+        inputSchema: shape,
+      },
+      async (input) =>
+        imageToolResult(async () => {
+          const request = definition.request.parse({
+            operation: definition.request.shape.operation.value,
+            protocolVersion: PROTOCOL_VERSION,
+            requestId: randomUUID(),
+            payload: { ...input, projectId: requireProject() },
+          });
+          const response = definition.response.parse(await kernel.request(request));
+          if (!response.ok)
+            throw new ProjectAgentToolError(response.error.code, response.error.message);
+          return response.result;
+        }),
+    );
+  }
+  server.registerTool(
+    'media_generation.validate_workflow',
+    {
+      description:
+        '检查当前 ComfyUI 的节点与模型并真实试跑候选工作流。用户已授权接入或生成测试后执行；图片工作流须绑定全部图片端口。试跑成功只证明能够生成，不代表作品质量通过。',
+      inputSchema: executionValidateComfyUiWorkflowIpcPayloadSchema.omit({ projectId: true }).shape,
+    },
+    async (input) =>
+      imageToolResult(async () => {
+        const scopedProjectId = requireProject();
+        if (!validateWorkflow)
+          throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '工作流试跑执行器尚未就绪。');
+        const response = await validateWorkflow({ ...input, projectId: scopedProjectId });
+        if (!response.ok)
+          throw new ProjectAgentToolError(response.error.code, response.error.message);
+        return response.result;
+      }),
+  );
+  server.registerTool(
+    'media_generation.inspect_image',
+    {
+      description:
+        '查看同项目图片的实际像素和 SHA256；用于视觉审读、候选比较以及取得参考图绑定哈希。应查看图片后再评价内容与质量。',
+      inputSchema: artifactReadImagePreviewRequestSchema.shape.payload.omit({ projectId: true })
+        .shape,
+    },
+    async (input) => {
+      try {
+        const request = artifactReadImagePreviewRequestSchema.parse({
+          operation: artifactReadImagePreviewRequestSchema.shape.operation.value,
+          protocolVersion: PROTOCOL_VERSION,
+          requestId: randomUUID(),
+          payload: { ...input, projectId: requireProject() },
+        });
+        const response = artifactReadImagePreviewResponseSchema.parse(
+          await kernel.request(request),
+        );
+        if (!response.ok)
+          throw new ProjectAgentToolError(response.error.code, response.error.message);
+        const { bytes, mediaType, sha256 } = response.result;
+        return {
+          content: [
+            {
+              type: 'text' as const,
+              text: JSON.stringify({ artifactId: input.artifactId, sha256, mediaType }),
+            },
+            {
+              type: 'image' as const,
+              data: Buffer.from(bytes).toString('base64'),
+              mimeType: mediaType,
+            },
+          ],
+        };
+      } catch (error) {
+        return imageToolFailure(error);
+      }
+    },
+  );
+}
+
+async function imageToolResult(operation: () => Promise<unknown>) {
+  try {
+    const result = await operation();
+    return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
+  } catch (error) {
+    return imageToolFailure(error);
+  }
+}
+function imageToolFailure(error: unknown) {
+  return {
+    isError: true,
+    content: [
+      {
+        type: 'text' as const,
+        text: JSON.stringify({
+          code: error instanceof ProjectAgentToolError ? error.code : 'SERVICE_UNAVAILABLE',
+          message: error instanceof Error ? error.message : '图片工具执行失败。',
+        }),
+      },
+    ],
+  };
+}

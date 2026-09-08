@@ -1947,6 +1947,17 @@ describe('NarrativeToolGateway', () => {
         'generation.get_scene_readiness',
         'generation.read_scene_specifications',
         'generation.prepare_scene',
+        'media_generation.get_workflows',
+        'media_generation.analyze_workflow',
+        'media_generation.import_workflow',
+        'media_generation.review_dependency',
+        'media_generation.publish_workflow',
+        'media_generation.revoke_workflow',
+        'media_generation.save_preset',
+        'media_generation.save_prompt_template',
+        'media_generation.list_artifacts',
+        'media_generation.validate_workflow',
+        'media_generation.inspect_image',
         'media_generation.adopt_candidate',
         'media_generation.cancel_job',
         'media_generation.create_job',
@@ -2560,6 +2571,17 @@ describe('NarrativeToolGateway', () => {
     binding.activateSkill?.('media-generation');
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
       [
+        'media_generation.get_workflows',
+        'media_generation.analyze_workflow',
+        'media_generation.import_workflow',
+        'media_generation.review_dependency',
+        'media_generation.publish_workflow',
+        'media_generation.revoke_workflow',
+        'media_generation.save_preset',
+        'media_generation.save_prompt_template',
+        'media_generation.list_artifacts',
+        'media_generation.validate_workflow',
+        'media_generation.inspect_image',
         'media_generation.adopt_candidate',
         'media_generation.cancel_job',
         'media_generation.create_job',
@@ -2580,10 +2602,20 @@ describe('NarrativeToolGateway', () => {
       accessMode: 'read_only',
       writeUnavailableReason: expect.stringContaining('重复激活不会改变权限'),
       activated: 'media-generation',
-      tools: ['media_generation.get_workspace'],
+      tools: [
+        'media_generation.get_workflows',
+        'media_generation.analyze_workflow',
+        'media_generation.list_artifacts',
+        'media_generation.inspect_image',
+        'media_generation.get_workspace',
+      ],
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
       [
+        'media_generation.get_workflows',
+        'media_generation.analyze_workflow',
+        'media_generation.list_artifacts',
+        'media_generation.inspect_image',
         'media_generation.get_workspace',
         'skill.activate',
         'tool.describe',
@@ -2610,6 +2642,10 @@ describe('NarrativeToolGateway', () => {
     binding.activateSkill?.('character-visual-development');
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
       [
+        'media_generation.get_workflows',
+        'media_generation.analyze_workflow',
+        'media_generation.list_artifacts',
+        'media_generation.inspect_image',
         'media_generation.get_workspace',
         'skill.activate',
         'tool.describe',

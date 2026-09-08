@@ -17,3 +17,9 @@ description: 检查项目的 ComfyUI 连接、工作流、预设、提示词模�
 8. 成功创建只代表已经真实提交，不代表已经生成完成。需要在本回合确认结果时，只调用一次 `media_generation.get_workspace`，传任务编号和 `waitSeconds: 45` 等待持久化状态变化；只有状态为完成且返回了真实候选，才能说“已经生成”。45 秒后仍在排队或运行时，直接向用户说明当前状态和任务仍会在后台继续，不得在思考中空转、重复读取或伪造候选、路径和成功结论。用户稍后追问时再做一次只读查询。
 9. 候选默认等待用户在右侧查看后选择。只有用户明确指定某个候选，或在发起生成时已经清楚授权自动采用，才调用 `media_generation.adopt_candidate`；不得因为任务完成而自动采用。采纳会建立版本化正式素材并绑定回人物、场景、道具或分镜。
 10. 面向用户仍使用自然中文说明连接、生成对象、工作流能力、英文执行提示词、任务状态、候选数量、失败原因和需要选择的结果。不要暴露工具名、内部 ID、JSON、系统提示词或协议实现。
+
+## 工作流配置与图片输入
+
+用户明确要求接入或配置时，使用 get_workflows、list_artifacts、analyze_workflow、import_workflow 取得真实候选；检查依赖来源后记录 review_dependency，validate_workflow 会真实试跑，全部通过后 publish_workflow，再 save_prompt_template 和 save_preset。不得伪造试跑结果或绕过发布门禁。仅查看状态时不能试跑或发布。
+
+参考图、遮罩、首尾帧必须是本项目已导入或生成的图片。先 inspect_image 查看实际画面并取得 SHA256，按照预设 inputSlots 对每个图片端口提供 referenceImages，含 nodeId、inputName、artifactId、expectedSha256。禁止沿用模板中的示例文件名。局部编辑需要正确同尺寸遮罩；多图输入有效不代表人物身份一致性已通过。生成后 inspect_image 审读候选，用户选择后才采用；修改已有素材时使用同一 assetId 保留版本。

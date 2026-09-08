@@ -1,3 +1,4 @@
+import { validateComfyUiWorkflow } from './workflow-validation';
 import { smokeShippedDshWeb } from './dsh-web-smoke';
 import { LocalWebService } from './local-web-service';
 import { reviewScreenplay } from './screenplay-editorial-review';
@@ -241,6 +242,12 @@ if (!hasSingleInstanceLock) {
         modelConfigurationProvider,
         {
           mediaGenerationExecutor,
+          validateWorkflow: (input) =>
+            validateComfyUiWorkflow(kernelRuntime!.client, input, {
+              connector: comfyUiConnector,
+              credentialBroker,
+              proxyManager: comfyApiProxyManager!,
+            }),
           draftRoot: path.join(app.getPath('userData'), 'agent-drafts'),
           reviewScreenplay: async ({ context, request, episodeNumber, selection, signal }) => {
             if (!dshRuntime) throw new Error('剧本审读服务尚未就绪。');

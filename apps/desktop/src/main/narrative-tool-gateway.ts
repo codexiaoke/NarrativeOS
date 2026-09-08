@@ -1,3 +1,5 @@
+import { registerProjectImageTools } from './project-image-tools';
+import type { ComfyUiWorkflowValidator } from './workflow-validation';
 import { createSourceReviewSummary } from './project-main-agent-source-review';
 import { formatToolValidationIssues } from './tool-validation-errors';
 import {
@@ -344,6 +346,7 @@ export interface ProjectModelConfigurationProvider {
 }
 
 export interface NarrativeToolGatewayDependencies {
+  readonly validateWorkflow?: ComfyUiWorkflowValidator;
   readonly mediaGenerationExecutor?: MediaGenerationJobExecutor;
   readonly draftRoot?: string;
   readonly reviewScreenplay?: (input: {
@@ -361,6 +364,7 @@ export interface NarrativeToolGatewayDependencies {
  * creation; model arguments cannot choose a project ID.
  */
 export class NarrativeToolGateway implements ProjectToolBindingProvider {
+  readonly #validateWorkflow: ComfyUiWorkflowValidator | undefined;
   readonly #reviewScreenplay: NarrativeToolGatewayDependencies['reviewScreenplay'];
   readonly #draftStores = new Map<string, DocumentDraftStore>();
   readonly #capabilities = new Map<string, ToolCapability>();
@@ -378,6 +382,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     modelConfigurationProvider?: ProjectModelConfigurationProvider,
     dependencies: NarrativeToolGatewayDependencies = {},
   ) {
+    this.#validateWorkflow = dependencies.validateWorkflow;
     this.#kernel = kernel;
     this.#logger = logger;
     this.#mediaGenerationExecutor = dependencies.mediaGenerationExecutor;
@@ -1009,6 +1014,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       capability.projectId,
       this.#mediaGenerationExecutor,
     );
+    registerProjectImageTools(server, this.#kernel, capability.projectId, this.#validateWorkflow);
     const productionPreparation = new ProjectProductionPreparationService(
       this.#kernel,
       capability.projectId,
