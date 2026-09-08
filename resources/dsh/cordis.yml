@@ -62,13 +62,13 @@
       config:
         thresholdChars: 8192
 
-    # Keep the harness defaults: the fixed tool catalog and a full screenplay
-    # need room. A 5% threshold caused repeated summaries of tiny history spans.
+    # Trigger at a 64K working-context budget even for 262K/1M models. Keep a
+    # 12K recent tail plus the summary; this is not a limit on model capability.
     - id: compaction-basic
       name: '@deepseek-ai/dsh-compaction-basic'
       config:
-        thresholdRatio: 0.8
-        retainRatio: 0.16
+        thresholdRatio: !!js JSON.parse(process.env.NARRATIVEOS_DSH_CONTEXT_BUDGET_JSON ?? '{}').thresholdRatio ?? 0.8
+        retainRatio: !!js JSON.parse(process.env.NARRATIVEOS_DSH_CONTEXT_BUDGET_JSON ?? '{}').retainRatio ?? 0.16
         maxTokens: 8192
 
     - id: skill

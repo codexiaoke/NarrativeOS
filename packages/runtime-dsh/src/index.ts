@@ -1,4 +1,5 @@
 import { projectWebResult } from './web-result.ts';
+import { contextBudget } from './context-budget.ts';
 import { randomUUID } from 'node:crypto';
 import { access, mkdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
@@ -1694,6 +1695,9 @@ function runtimeEnvironment(
   environment.DSH_REASONING_EFFORT = selection.reasoningEffort;
   environment.NARRATIVEOS_DSH_PI_PROVIDERS_JSON = JSON.stringify(
     compilePiAiProviders(profile, selection),
+  );
+  environment.NARRATIVEOS_DSH_CONTEXT_BUDGET_JSON = JSON.stringify(
+    contextBudget(profile.models.find((model) => model.id === selection.modelId)!.contextWindow),
   );
   environment.DSH_SYSTEM_PROMPT = overrides.systemPrompt ?? MAIN_AGENT_SYSTEM_PROMPT;
   const task = overrides.task;

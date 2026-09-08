@@ -39,8 +39,8 @@
     - id: compaction-basic
       name: '@deepseek-ai/dsh-compaction-basic'
       config:
-        thresholdRatio: 0.8
-        retainRatio: 0.16
+        thresholdRatio: !!js JSON.parse(process.env.NARRATIVEOS_DSH_CONTEXT_BUDGET_JSON ?? '{}').thresholdRatio ?? 0.8
+        retainRatio: !!js JSON.parse(process.env.NARRATIVEOS_DSH_CONTEXT_BUDGET_JSON ?? '{}').retainRatio ?? 0.16
         maxTokens: 8192
 
     - id: narrativeos-output-tool
