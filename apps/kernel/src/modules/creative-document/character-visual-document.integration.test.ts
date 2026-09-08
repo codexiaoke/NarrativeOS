@@ -4,7 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
-import type { ProjectVisualProfile } from '@narrativeos/contracts';
+import type {
+  ProjectVisualProfile,
+  CreativeDocumentReviseCharacterVisualPromptRequest,
+} from '@narrativeos/contracts';
 
 import { PromptAssetService } from '../prompt-asset';
 import { createWorkspaceProjectService } from '../workspace-project';
@@ -253,7 +256,7 @@ describe('character visual documents', () => {
     expect(lin?.prompts[0]?.effectivePositivePrompt).not.toMatch(/\p{Script=Han}/u);
     expect(lin?.prompts[0]?.effectiveNegativePrompt).toContain('inconsistent facial identity');
 
-    const revised = await fixture.visuals.revisePrompt({
+    const revisionInput: CreativeDocumentReviseCharacterVisualPromptRequest['payload'] = {
       assetKind: 'turnaround',
       changeSummary: '把林钟三视图合图调整得更克制。',
       characterKey: 'lin',
@@ -269,7 +272,22 @@ describe('character visual documents', () => {
       skillName: 'character-visual-development',
       skillVersion: '1',
       view: 'turnaround_sheet',
-    });
+    };
+    const revised = await fixture.visuals.revisePrompt(revisionInput);
+    const replay = await fixture.visuals.revisePrompt(revisionInput);
+    expect(replay).toMatchObject({ replayed: true, document: revised.document });
+    await expect(
+      fixture.visuals.revisePrompt({
+        ...revisionInput,
+        positivePrompt: 'A different portrait with a changed instruction.',
+      }),
+    ).rejects.toThrow();
+    await expect(
+      fixture.visuals.revisePrompt({
+        ...revisionInput,
+        idempotencyKey: randomUUID(),
+      }),
+    ).rejects.toThrow();
     const revisedPrompt = revised.document.current.content.characters
       .find((character) => character.characterKey === 'lin')
       ?.prompts.find((prompt) => prompt.view === 'turnaround_sheet');
@@ -303,6 +321,11 @@ describe('character visual documents', () => {
       versionNumber: 3,
     });
 
+    // A delayed retry returns its original receipt without restoring an old current version.
+    expect(await fixture.visuals.revisePrompt(revisionInput)).toMatchObject({
+      replayed: true,
+      document: revised.document,
+    });
     await expect(fixture.stories.readContext(fixture.projectId)).resolves.toMatchObject({
       characterVisual: { current: { versionNumber: 3 } },
     });

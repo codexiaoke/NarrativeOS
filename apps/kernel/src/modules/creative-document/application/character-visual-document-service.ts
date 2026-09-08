@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import {
   CREATIVE_DOCUMENT_REVIEW_CHARACTER_VISUAL_SOURCES_OPERATION,
+  CREATIVE_DOCUMENT_REVISE_CHARACTER_VISUAL_PROMPT_OPERATION,
   type CreativeDocumentReviewCharacterVisualSourcesRequest,
   characterVisualCreativeDocumentSchema,
   characterVisualDocumentContentSchema,
@@ -373,70 +374,84 @@ export class CharacterVisualDocumentService {
   }
 
   public async revisePrompt(input: CreativeDocumentReviseCharacterVisualPromptRequest['payload']) {
-    const current = await this.documents.getCurrentByKey(
-      input.projectId,
-      'character_visual',
-      'main',
-    );
-    if (current === undefined) {
-      throw new CreativeDocumentError(
-        'DEPENDENCY_ERROR',
-        '当前项目还没有人物图片提示词，请先完成整套人物视觉设计。',
-      );
-    }
-    assertExpectedVersion(current, input.expectedCurrentVersionId);
-    if (input.positivePrompt !== undefined) assertEnglishPrompt(input.positivePrompt, '正向');
-    if (input.negativePrompt !== undefined) assertEnglishPrompt(input.negativePrompt, '反向');
-    const typed = parseCharacterVisualDocument(current);
-    let found = false;
-    const content = characterVisualDocumentContentSchema.parse({
-      ...typed.current.content,
-      characters: typed.current.content.characters.map((character) => {
-        if (character.characterKey !== input.characterKey) return character;
-        return {
-          ...character,
-          prompts: character.prompts.map((prompt) => {
-            if (prompt.assetKind !== input.assetKind || prompt.view !== input.view) return prompt;
-            found = true;
+    const commits = await this.documents.executeCommand(
+      {
+        projectId: input.projectId,
+        operation: CREATIVE_DOCUMENT_REVISE_CHARACTER_VISUAL_PROMPT_OPERATION,
+        idempotencyKey: input.idempotencyKey,
+        intent: input,
+      },
+      async () => {
+        const current = await this.documents.getCurrentByKey(
+          input.projectId,
+          'character_visual',
+          'main',
+        );
+        if (current === undefined) {
+          throw new CreativeDocumentError(
+            'DEPENDENCY_ERROR',
+            '当前项目还没有人物图片提示词，请先完成整套人物视觉设计。',
+          );
+        }
+        assertExpectedVersion(current, input.expectedCurrentVersionId);
+        if (input.positivePrompt !== undefined) assertEnglishPrompt(input.positivePrompt, '正向');
+        if (input.negativePrompt !== undefined) assertEnglishPrompt(input.negativePrompt, '反向');
+        const typed = parseCharacterVisualDocument(current);
+        let found = false;
+        const content = characterVisualDocumentContentSchema.parse({
+          ...typed.current.content,
+          characters: typed.current.content.characters.map((character) => {
+            if (character.characterKey !== input.characterKey) return character;
             return {
-              ...prompt,
-              editNote: input.editNote,
-              editScope: input.editScope,
-              effectiveNegativePrompt: input.negativePrompt ?? prompt.effectiveNegativePrompt,
-              effectivePositivePrompt: input.positivePrompt ?? prompt.effectivePositivePrompt,
-              revision: prompt.revision + 1,
-              status: 'confirmed',
+              ...character,
+              prompts: character.prompts.map((prompt) => {
+                if (prompt.assetKind !== input.assetKind || prompt.view !== input.view)
+                  return prompt;
+                found = true;
+                return {
+                  ...prompt,
+                  editNote: input.editNote,
+                  editScope: input.editScope,
+                  effectiveNegativePrompt: input.negativePrompt ?? prompt.effectiveNegativePrompt,
+                  effectivePositivePrompt: input.positivePrompt ?? prompt.effectivePositivePrompt,
+                  revision: prompt.revision + 1,
+                  status: 'confirmed',
+                };
+              }),
             };
           }),
-        };
-      }),
-    });
-    if (!found) {
-      throw new CreativeDocumentError('NOT_FOUND', '没有找到要修改的人物图片提示词。');
-    }
-    const result = await this.documents.commit({
-      authorType: 'agent',
-      changeSet: {
-        assetKind: input.assetKind,
-        characterKey: input.characterKey,
-        editScope: input.editScope,
-        kind: 'prompt-edit',
-        view: input.view,
+        });
+        if (!found) {
+          throw new CreativeDocumentError('NOT_FOUND', '没有找到要修改的人物图片提示词。');
+        }
+        return [
+          {
+            authorType: 'agent' as const,
+            changeSet: {
+              assetKind: input.assetKind,
+              characterKey: input.characterKey,
+              editScope: input.editScope,
+              kind: 'prompt-edit',
+              view: input.view,
+            },
+            changeSummary: input.changeSummary,
+            content,
+            dependencies: typed.current.dependencies,
+            documentId: typed.documentId,
+            documentKey: 'main',
+            documentType: 'character_visual' as const,
+            expectedCurrentVersionId: input.expectedCurrentVersionId,
+            idempotencyKey: input.idempotencyKey,
+            modelId: input.modelId,
+            projectId: input.projectId,
+            providerId: input.providerId,
+            skillName: input.skillName,
+            skillVersion: input.skillVersion,
+          },
+        ];
       },
-      changeSummary: input.changeSummary,
-      content,
-      dependencies: typed.current.dependencies,
-      documentId: typed.documentId,
-      documentKey: 'main',
-      documentType: 'character_visual',
-      expectedCurrentVersionId: input.expectedCurrentVersionId,
-      idempotencyKey: input.idempotencyKey,
-      modelId: input.modelId,
-      projectId: input.projectId,
-      providerId: input.providerId,
-      skillName: input.skillName,
-      skillVersion: input.skillVersion,
-    });
+    );
+    const result = commits[0]!;
     return commitResult(
       characterVisualCreativeDocumentSchema.parse(result.document),
       result.replayed,

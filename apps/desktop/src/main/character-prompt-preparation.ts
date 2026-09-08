@@ -8,7 +8,7 @@ import {
   creativeDocumentReviseCharacterVisualPromptResponseSchema,
   type SeriesCreativeDocumentContext,
 } from '@narrativeos/contracts';
-import type { KernelClient } from '@narrativeos/kernel-client';
+import { KernelClientError, type KernelClient } from '@narrativeos/kernel-client';
 import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
 import { ProjectCreativeDocumentToolService } from './project-creative-document-tool-service';
 import { ProjectAgentToolError } from './project-agent-query-service';
@@ -217,6 +217,9 @@ export class CharacterPromptPreparationService {
     };
     await writeRecord(join(directory, `${runId}.json`), { ...record, status: 'running' });
     let savedReceipt: Record<string, unknown> | undefined;
+    let saveUnconfirmed = false;
+    let saveCommand:
+      ReturnType<typeof createCreativeDocumentReviseCharacterVisualPromptRequest> | undefined;
     try {
       signal.throwIfAborted();
       const output = promptOutput.parse(
@@ -249,28 +252,43 @@ export class CharacterPromptPreparationService {
           'CONFLICT',
           '准备期间正式人物或视觉来源已变化，结果未覆盖新版本。',
         );
-      const response = creativeDocumentReviseCharacterVisualPromptResponseSchema.parse(
-        await this.options.kernel.request(
-          createCreativeDocumentReviseCharacterVisualPromptRequest(randomUUID(), {
-            projectId: task.projectId,
-            characterKey: selected.character.characterKey,
-            assetKind: selected.prompt.assetKind,
-            view: input.view,
-            editScope: 'one_image',
-            editNote: input.instruction.slice(0, 1000),
-            changeSummary: input.instruction.slice(0, 1000),
-            expectedCurrentVersionId: context.characterVisual!.current.versionId,
-            idempotencyKey: runId,
-            modelId: task.selection.modelId,
-            providerId: task.selection.provider,
-            skillName: 'character-visual-development',
-            skillVersion: '1',
-            ...(input.side === 'positive'
-              ? { positivePrompt: output.prompt }
-              : { negativePrompt: output.prompt }),
-          }),
-        ),
-      );
+      const command = createCreativeDocumentReviseCharacterVisualPromptRequest(randomUUID(), {
+        projectId: task.projectId,
+        characterKey: selected.character.characterKey,
+        assetKind: selected.prompt.assetKind,
+        view: input.view,
+        editScope: 'one_image',
+        editNote: input.instruction.slice(0, 1000),
+        changeSummary: input.instruction.slice(0, 1000),
+        expectedCurrentVersionId: context.characterVisual!.current.versionId,
+        idempotencyKey: runId,
+        modelId: task.selection.modelId,
+        providerId: task.selection.provider,
+        skillName: 'character-visual-development',
+        skillVersion: '1',
+        ...(input.side === 'positive'
+          ? { positivePrompt: output.prompt }
+          : { negativePrompt: output.prompt }),
+      });
+      saveCommand = command;
+      await writeRecord(join(directory, `${runId}.json`), { ...record, status: 'saving', command });
+      signal.throwIfAborted();
+      let rawResponse;
+      saveUnconfirmed = true;
+      try {
+        rawResponse = await this.options.kernel.request(command);
+      } catch (error) {
+        if (
+          !(error instanceof KernelClientError) ||
+          error.code !== 'KERNEL_TIMEOUT' ||
+          signal.aborted
+        )
+          throw error;
+        // The first save may have committed. Replay its exact intent, never regenerate.
+        rawResponse = await this.options.kernel.request({ ...command, requestId: randomUUID() });
+      }
+      const response = creativeDocumentReviseCharacterVisualPromptResponseSchema.parse(rawResponse);
+      saveUnconfirmed = false;
       if (!response.ok)
         throw new ProjectAgentToolError(response.error.code, response.error.message);
       const receipt = {
@@ -311,6 +329,22 @@ export class CharacterPromptPreparationService {
           ...savedReceipt,
           cacheWarning: '提示词已保存，但复用记录未完成；请以正式版本为准。',
         };
+      const failure = saveUnconfirmed
+        ? new ProjectAgentToolError(
+            'SAVE_UNCONFIRMED',
+            '保存结果尚未确认，请先核对正式版本；不要自动再次生成。',
+          )
+        : error;
+      // Keep the saving record and exact command for reconciliation if the reply was lost.
+      if (saveUnconfirmed) {
+        await writeRecord(join(directory, `${runId}.json`), {
+          ...record,
+          status: 'save_unconfirmed',
+          command: saveCommand,
+          finishedAt: new Date().toISOString(),
+        }).catch(() => undefined);
+        throw failure;
+      }
       await writeRecord(join(directory, `${runId}.json`), {
         ...record,
         status: signal.aborted ? 'cancelled' : 'failed',

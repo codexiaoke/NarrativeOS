@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { PROTOCOL_VERSION, type SeriesCreativeDocumentContext } from '@narrativeos/contracts';
-import type { KernelClient } from '@narrativeos/kernel-client';
+import { KernelClientError, type KernelClient } from '@narrativeos/kernel-client';
 import {
   CharacterPromptPreparationService,
   prepareCharacterPromptSchema,
@@ -352,4 +352,49 @@ test('a cache write failure after saving reports the saved version and removes t
   });
   expect(f.request).toHaveBeenCalledTimes(2);
   expect((await readdir(directory)).some((p) => p.endsWith('.tmp'))).toBe(false);
+});
+
+test.each(['before-save', 'after-save'] as const)(
+  'replays only the save after a transport timeout %s without another model call',
+  async (phase) => {
+    const f = await fixture();
+    const save = f.request.getMockImplementation()!;
+    f.request.mockImplementationOnce(async (command) => {
+      if (phase === 'after-save') {
+        const receipt = await save(command);
+        f.request.mockImplementationOnce(async (retry) => {
+          expect(retry.payload).toEqual(command.payload);
+          return {
+            ...receipt,
+            requestId: retry.requestId,
+            result: { ...receipt.result, replayed: true },
+          };
+        });
+      }
+      throw new KernelClientError('KERNEL_TIMEOUT', 'Lost save acknowledgement');
+    });
+    expect(await f.service.prepare(f.task)).toMatchObject({ status: 'saved', versionNumber: 2 });
+    expect(f.generate).toHaveBeenCalledTimes(1);
+    expect(f.request).toHaveBeenCalledTimes(2);
+    expect(f.request.mock.calls[0]![0].payload).toEqual(f.request.mock.calls[1]![0].payload);
+    expect(f.request.mock.calls[0]![0].requestId).not.toEqual(
+      f.request.mock.calls[1]![0].requestId,
+    );
+  },
+);
+
+test('a repeated save timeout is bounded, and a definite failure is never automatically retried', async () => {
+  const f = await fixture();
+  f.request.mockRejectedValue(new KernelClientError('KERNEL_TIMEOUT', 'Save timeout'));
+  await expect(f.service.prepare(f.task)).rejects.toThrow('保存结果尚未确认');
+  expect(f.generate).toHaveBeenCalledTimes(1);
+  expect(f.request).toHaveBeenCalledTimes(2);
+  const directory = join(f.root, f.task.projectId);
+  const audit = JSON.parse(await readFile(join(directory, (await readdir(directory))[0]!), 'utf8'));
+  expect(audit).toMatchObject({ status: 'save_unconfirmed', command: f.request.mock.calls[0]![0] });
+  f.request
+    .mockClear()
+    .mockRejectedValue(new KernelClientError('KERNEL_UNAVAILABLE', 'Kernel unavailable'));
+  await expect(f.service.prepare(f.task)).rejects.toThrow('保存结果尚未确认');
+  expect(f.request).toHaveBeenCalledTimes(1);
 });
