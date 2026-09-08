@@ -251,7 +251,9 @@ test('an unaccepted review never saves and retains both candidate and critic evi
   f.generate
     .mockResolvedValueOnce({ text: 'A grounded scene.' })
     .mockResolvedValueOnce({ issues: [issue], uncertainties: [] } as never)
-    .mockResolvedValueOnce({ text: 'A grounded scene.' })
+    .mockResolvedValueOnce({
+      replacements: [{ field: 'text_1', text: 'A grounded scene.' }],
+    } as never)
     .mockResolvedValueOnce({ issues: [issue], uncertainties: [] } as never);
   await expect(
     f.service.run(f.task, { ...f.recipe, review: { policy: 'v1', systemPrompt: 'Review' } }),
