@@ -176,7 +176,7 @@ export function compileSceneShotContext(input: {
               shotNumber: position + 1,
               purpose: plan === undefined ? '现有镜头' : limit(plan.purpose, 800),
               camera: plan?.camera ?? null,
-              continuityStates: plan?.continuityIntents ?? [],
+              continuityStates: compactShotContinuityStates(plan?.continuityIntents ?? []),
               eyelines:
                 plan === undefined ? [] : describeCurrentShotEyelines(plan.eyelines, references),
               performanceActions: plan?.performanceActions ?? [],
@@ -607,6 +607,20 @@ function limit(value: string, maximum: number): string {
 
 function hash(value: string): string {
   return createHash('sha256').update(value).digest('hex');
+}
+
+/** Drop only the exact generated restatement; independently authored notes remain evidence. */
+export function compactShotContinuityStates(
+  states: NonNullable<
+    SceneShotReferenceContext['currentShots']
+  >[number]['plan']['continuityIntents'],
+) {
+  return states.map(({ note, ...state }) =>
+    note ===
+    limit(`AI 场景连续性 ${state.dimension}：${state.entryState} → ${state.exitState}`, 500)
+      ? state
+      : { ...state, note },
+  );
 }
 
 /** Expose saved gaze bindings in the same index space accepted by revision tools. */

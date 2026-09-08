@@ -2,10 +2,34 @@ import { collectSceneShotSubjectEntityIds } from '../domain/shot-subjects';
 import { describe, expect, it } from 'vitest';
 
 import {
+  compactShotContinuityStates,
   extractRequestedContinuityDimensions,
   extractRequestedTotalDurationFrames,
   resolveSceneTargetDurationFrames,
 } from './scene-shot-context-compiler';
+
+describe('current Shot continuity context', () => {
+  it('removes only exact generated repetition and preserves all state facts and independent notes', () => {
+    const state = {
+      dimension: 'prop' as const,
+      entryState: '钥匙握在手中',
+      exitState: '钥匙静置柜台',
+      transition: 'maintain' as const,
+    };
+    const generated = { ...state, note: 'AI 场景连续性 prop：钥匙握在手中 → 钥匙静置柜台' };
+    const authored = { ...state, note: '钥匙放下时须避开柜台上的黄色伞柄。' };
+    const staleNote = { ...generated, exitState: '钥匙仍握在手中' };
+    const inputs = [generated, authored, staleNote];
+    const before = structuredClone(inputs);
+    expect(compactShotContinuityStates(inputs)).toEqual([state, authored, staleNote]);
+    expect(inputs).toEqual(before);
+    const longState = { ...state, entryState: '非常长但必须保留的正式进入状态'.repeat(40) };
+    const longNote = `AI 场景连续性 prop：${longState.entryState} → ${longState.exitState}`;
+    expect(
+      compactShotContinuityStates([{ ...longState, note: `${longNote.slice(0, 499)}…` }]),
+    ).toEqual([longState]);
+  });
+});
 
 describe('Scene Shot requested duration', () => {
   it('derives hard timing only from host-owned user wording, never delegation or retry suggestions', () => {
