@@ -452,10 +452,12 @@ function mapMediaGenerationError(error: unknown, traceId: string): ProtocolError
     const notInstalled = error.code === 'PROXY_NOT_INSTALLED';
     return {
       code: 'DEPENDENCY_ERROR',
-      details: { reason: notInstalled ? 'proxy_not_installed' : 'proxy_start_failed' },
+      details: { reason: error.code.toLowerCase() },
       message: notInstalled
         ? '本机尚未安装 ComfyUI 官方代理，请先安装 comfy-api-proxy。'
-        : '本机 ComfyUI 代理启动失败，请检查地址和端口是否可用。',
+        : error.code === 'PROXY_UPSTREAM_MISMATCH'
+          ? '这个代理端口连接的是另一台 ComfyUI，请停止旧代理或换一个本机代理端口后重试。'
+          : '本机 ComfyUI 代理启动失败，请检查地址和端口是否可用。',
       retryable: true,
       traceId,
     };

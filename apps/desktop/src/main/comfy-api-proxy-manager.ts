@@ -8,7 +8,10 @@ import type { Logger } from '@narrativeos/diagnostics';
 const START_TIMEOUT_MS = 20_000;
 
 export type ComfyApiProxyManagerErrorCode =
-  'INVALID_LOCAL_ENDPOINT' | 'PROXY_NOT_INSTALLED' | 'PROXY_START_FAILED';
+  | 'INVALID_LOCAL_ENDPOINT'
+  | 'PROXY_NOT_INSTALLED'
+  | 'PROXY_START_FAILED'
+  | 'PROXY_UPSTREAM_MISMATCH';
 
 export class ComfyApiProxyManagerError extends Error {
   public constructor(public readonly code: ComfyApiProxyManagerErrorCode) {
@@ -28,14 +31,22 @@ export class ComfyApiProxyManager {
   ) {}
 
   public async ensureLocalProxy(connection: MediaGenerationConnection): Promise<void> {
-    if (connection.deploymentMode !== 'local') return;
+    const address = new URL(connection.proxyUrl);
+    const localProxy =
+      address.protocol === 'http:' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(address.hostname);
+    if (connection.deploymentMode !== 'local' && !localProxy) return;
     const proxy = assertLoopbackHttp(connection.proxyUrl);
-    if (await this.#healthy(connection.proxyUrl)) return;
+    if (await this.#healthy(connection.proxyUrl, connection.baseUrl)) return;
     const existing = this.#children.get(connection.id);
     if (existing !== undefined && existing.exitCode === null) {
-      await this.#waitUntilHealthy(connection.proxyUrl, existing);
-      return;
+      await new Promise<void>((resolve) => {
+        existing.once('exit', () => resolve());
+        existing.kill('SIGTERM');
+      });
     }
+    if (await this.#healthy(connection.proxyUrl))
+      throw new ComfyApiProxyManagerError('PROXY_UPSTREAM_MISMATCH');
     const stateDirectory = path.join(this.stateRoot, connection.id);
     await mkdir(stateDirectory, { mode: 0o700, recursive: true });
     const child = spawn(
@@ -60,7 +71,7 @@ export class ComfyApiProxyManager {
         connectionId: connection.id,
       });
     });
-    await this.#waitUntilHealthy(connection.proxyUrl, child);
+    await this.#waitUntilHealthy(connection.proxyUrl, child, connection.baseUrl);
   }
 
   public dispose(): void {
@@ -70,7 +81,7 @@ export class ComfyApiProxyManager {
     this.#children.clear();
   }
 
-  async #waitUntilHealthy(url: string, child: ChildProcess): Promise<void> {
+  async #waitUntilHealthy(url: string, child: ChildProcess, upstream: string): Promise<void> {
     const startedAt = Date.now();
     let spawnError: NodeJS.ErrnoException | undefined;
     child.once('error', (error: NodeJS.ErrnoException) => {
@@ -83,20 +94,28 @@ export class ComfyApiProxyManager {
       if (spawnError !== undefined || child.exitCode !== null) {
         throw new ComfyApiProxyManagerError('PROXY_START_FAILED');
       }
-      if (await this.#healthy(url)) return;
+      if (await this.#healthy(url, upstream)) return;
       await pause(250);
     }
     child.kill('SIGTERM');
     throw new ComfyApiProxyManagerError('PROXY_START_FAILED');
   }
 
-  async #healthy(baseUrl: string): Promise<boolean> {
+  async #healthy(baseUrl: string, upstream?: string): Promise<boolean> {
     try {
       const response = await this.fetchImpl(`${baseUrl}/api/v2/health`, {
         signal: AbortSignal.timeout(1_000),
       });
-      await response.body?.cancel();
-      return response.ok;
+      if (!response.ok) {
+        await response.body?.cancel();
+        return false;
+      }
+      if (upstream === undefined) {
+        await response.body?.cancel();
+        return true;
+      }
+      const health = (await response.json()) as { upstream?: string };
+      return health.upstream?.replace(/\/$/u, '') === upstream.replace(/\/$/u, '');
     } catch {
       return false;
     }

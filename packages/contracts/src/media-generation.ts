@@ -44,18 +44,6 @@ export const MEDIA_GENERATION_ADOPT_CANDIDATE_CHANNEL =
 const stableIdSchema = z.uuid();
 const boundedText = (maximum: number) => z.string().trim().min(1).max(maximum);
 
-function isPrivateNetworkHost(hostname: string): boolean {
-  if (['127.0.0.1', '::1', 'localhost'].includes(hostname)) return true;
-  const octets = hostname.split('.').map(Number);
-  if (octets.length !== 4 || octets.some((octet) => !Number.isInteger(octet))) return false;
-  const [first, second] = octets;
-  return (
-    first === 10 ||
-    (first === 172 && second !== undefined && second >= 16 && second <= 31) ||
-    (first === 192 && second === 168)
-  );
-}
-
 function parseHttpEndpoint(value: string): {
   readonly hasCredentials: boolean;
   readonly hasFragment: boolean;
@@ -89,15 +77,14 @@ export const comfyUiUpstreamEndpointSchema = z
   .max(2_048)
   .transform((value, context) => {
     const endpoint = parseHttpEndpoint(value);
-    const localNetwork = isPrivateNetworkHost(endpoint.hostname);
     if (endpoint.hasCredentials || endpoint.hasFragment) {
       context.addIssue({ code: 'custom', message: '连接地址不能包含凭据或片段。' });
       return z.NEVER;
     }
-    if (endpoint.protocol !== 'https:' && !(endpoint.protocol === 'http:' && localNetwork)) {
+    if (endpoint.protocol !== 'https:' && endpoint.protocol !== 'http:') {
       context.addIssue({
         code: 'custom',
-        message: '远程生成服务必须使用 HTTPS，只有本机或局域网地址可使用 HTTP。',
+        message: '生成服务地址必须使用 HTTP 或 HTTPS。',
       });
       return z.NEVER;
     }

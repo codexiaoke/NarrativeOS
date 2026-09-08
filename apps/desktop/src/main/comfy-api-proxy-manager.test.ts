@@ -9,7 +9,9 @@ import { ComfyApiProxyManager, ComfyApiProxyManagerError } from './comfy-api-pro
 
 describe('ComfyApiProxyManager', () => {
   it('reuses an already healthy loopback proxy', async () => {
-    const fetchImpl = vi.fn(async () => new Response(null, { status: 200 }));
+    const fetchImpl = vi.fn(async () =>
+      Response.json({ status: 'healthy', upstream: 'http://192.168.1.100:8288' }),
+    );
     const manager = new ComfyApiProxyManager(
       path.join(os.tmpdir(), 'narrativeos-comfy-test'),
       logger(),
@@ -20,6 +22,22 @@ describe('ComfyApiProxyManager', () => {
     expect(fetchImpl).toHaveBeenCalledWith('http://127.0.0.1:8189/api/v2/health', {
       signal: expect.any(AbortSignal),
     });
+  });
+
+  it('does not send jobs through an existing proxy connected to another upstream', async () => {
+    const manager = new ComfyApiProxyManager(
+      path.join(os.tmpdir(), 'narrativeos-comfy-test'),
+      logger(),
+      vi.fn(async () => Response.json({ status: 'healthy', upstream: 'http://192.168.1.100:8288' })),
+    );
+    await expect(
+      manager.ensureLocalProxy(
+        connectionRecord({
+          deploymentMode: 'remote_self_hosted',
+          baseUrl: 'http://203.0.113.42:8188',
+        }),
+      ),
+    ).rejects.toEqual(new ComfyApiProxyManagerError('PROXY_UPSTREAM_MISMATCH'));
   });
 
   it('rejects a local deployment that would expose its proxy beyond loopback', async () => {
