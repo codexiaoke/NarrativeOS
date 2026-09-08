@@ -89,6 +89,60 @@ function fieldResponse(
 }
 
 describe('Scene Shot semantic review', () => {
+  it('binds formal action text to each reviewed shot without importing neighbor actions', async () => {
+    const referenced = structuredClone(proposal);
+    Object.assign(referenced.shots[0]!, { anchors: { scriptActionBlockIds: ['action-a'] } });
+    const sourcePrompt =
+      '<scene_context>' +
+      JSON.stringify({
+        scene: {
+          scriptElements: [
+            { index: 0, kind: 'action', text: '海生回到桌边坐下。' },
+            { index: 1, kind: 'action', text: '下一镜才把钥匙放上桌。' },
+          ],
+        },
+      }) +
+      '</scene_context>只核对本镜实际动作。';
+    const refs = {
+      ...references,
+      scriptElements: [
+        { elementId: 'action-a', kind: 'action' as const },
+        { elementId: 'action-b', kind: 'action' as const },
+      ],
+    };
+    const execute = vi.fn(async (_system: string, user: string) => {
+      const shot = JSON.parse(user).proposedSequence[0];
+      expect(shot.reviewRole).toBe('target');
+      expect(shot.sourceActions).toEqual([{ scriptElementIndex: 0, text: '海生回到桌边坐下。' }]);
+      return response({
+        checks: report().checks.map((check) => ({
+          ...check,
+          evidence: [{ shotIndex: 0, fieldPath: 'sourceActions' }],
+        })),
+      });
+    });
+    const result = await reviewSceneShotQuality({
+      proposal: referenced,
+      references: refs,
+      sourcePrompt,
+      execute,
+    });
+    expect(result.kind).toBe('completed');
+    if (result.kind === 'completed')
+      expect(result.value.checks[0]!.evidence[0]!.quote).toBe(
+        '[{"scriptElementIndex":0,"text":"海生回到桌边坐下。"}]',
+      );
+    await expect(
+      reviewSceneShotQuality({
+        proposal: referenced,
+        references: { ...refs, scriptElements: [] },
+        sourcePrompt,
+        execute,
+      }),
+    ).rejects.toThrow('source action cannot be resolved');
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
   it('resolves complete scalar lists and individual items to exact evidence without truncation', async () => {
     const referenced = structuredClone(proposal);
     Object.assign(referenced.shots[0]!, {
