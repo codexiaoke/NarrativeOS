@@ -2665,6 +2665,35 @@ function structuredAgentRequest(runId: string, requestId: string): AgentRuntimeE
   };
 }
 
+test('sequential executions of one logical run do not reopen prior candidate history', async () => {
+  const fixture = await createStructuredAgentFixture(
+    structuredRuntimeSource(`
+    require('node:fs').appendFileSync('execution-sessions.jsonl', JSON.stringify({ sessionId, prompt: frame.params }) + '\\n');
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-1', name: 'submit_candidate', arguments: '{"title":"candidate"}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-1' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'accepted' }] }] } } } });
+  `),
+  );
+  try {
+    const request = structuredAgentRequest(
+      '50000000-0000-4000-8000-000000000068',
+      '50000000-0000-4000-8000-000000000069',
+    );
+    // Even reuse of a transport request ID must not reconnect to old history.
+    for (let attempt = 0; attempt < 2; attempt += 1)
+      expect(await fixture.runtime.handleAgentRuntimeRequest(request)).toMatchObject({ ok: true });
+    const sessions = (await readFile(join(fixture.root, 'execution-sessions.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as { sessionId: string });
+    expect(sessions).toHaveLength(2);
+    expect(new Set(sessions.map((row) => row.sessionId)).size).toBe(2);
+    for (const row of sessions)
+      expect(row.sessionId).toMatch(/^agent-50000000000040008000000000000068-[a-f0-9]{32}$/u);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test.each([undefined, 2] as const)(
   'bounds structured generation with default or explicit steps (%s)',
   async (limit) => {
@@ -2795,6 +2824,7 @@ async function createStructuredAgentFixture(
       await rm(root, { force: true, recursive: true });
     },
     projectTools,
+    root,
     runtime,
   };
 }

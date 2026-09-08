@@ -259,7 +259,12 @@ test.skipIf(!existsSync(binary)).each(cases)(
     );
     try {
       await client.initialize({ cwd: root, provider: 'bailian', model: modelId });
-      await client.prompt('wire-test', '调用工具并返回结果。');
+      await client.prompt(
+        configName === 'agent-runtime.yml'
+          ? 'agent-50000000000040008000000000000068-50000000000040008000000000000069'
+          : 'wire-test',
+        '调用工具并返回结果。',
+      );
       await vi.waitFor(() => expect(ended).toBe(true), { timeout: 15000 });
       expect(requests).toHaveLength(2);
       if (configName === 'agent-runtime.yml') expect(compactionEvents).toEqual([]);

@@ -701,7 +701,9 @@ export class DshRuntimeAdapter {
       requestId: request.requestId,
       resolve: resolveCompletion,
       runId: request.payload.runId,
-      sessionId: `agent-${request.payload.runId.replaceAll('-', '')}`,
+      // runId owns cancellation and task identity, not conversation history.
+      // Each execution supplies its own formal context and explicit repair input.
+      sessionId: `agent-${request.payload.runId.replaceAll('-', '')}-${randomUUID().replaceAll('-', '')}`,
       settled: false,
       toolBinding: undefined,
     };
