@@ -67,6 +67,7 @@ import { DshSessionModelSelectionStore } from './session-model-selection-store.t
 import { NARRATIVE_TOOL_DISCOVERY_PROMPT } from './tool-names.ts';
 import { narrativeCallableToolName } from './tool-names.ts';
 import { bailianModelWireContract } from './bailian-models.ts';
+import { minimaxModelWireContract } from './minimax-models.ts';
 export { narrativeCallableToolName } from './tool-names.ts';
 import {
   isNarrativeSkillName,
@@ -1799,7 +1800,9 @@ export function compilePiAiProviders(
   if (model === undefined || !model.reasoningEfforts.includes(selection.reasoningEffort)) {
     throw new Error('Runtime model selection is not available in the Provider Profile.');
   }
-  const wireContract = bailianModelWireContract(profile, model.id, selection.reasoningEffort);
+  const wireContract =
+    bailianModelWireContract(profile, model.id, selection.reasoningEffort) ??
+    minimaxModelWireContract(profile, model.id, selection.reasoningEffort);
   const provider = {
     ...(profile.authentication.kind === 'api-key' ? { apiKeyEnv: PROVIDER_API_KEY_ENV } : {}),
     ...(profile.source === 'custom' ? { api: profile.protocol } : {}),

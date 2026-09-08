@@ -7,6 +7,7 @@ import { expect, test, vi } from 'vitest';
 import type { AiProviderProfile, AiReasoningEffort } from '@narrativeos/contracts';
 import { compilePiAiProviders, currentModelInputContext } from '../src/index.ts';
 import { prepareBailianEvaluationProfile } from '../src/bailian-models.ts';
+import { minimaxModelWireContract } from '../src/minimax-models.ts';
 import { DshJsonRpcClient } from '../src/json-rpc-client.ts';
 
 function profile(modelId: string): AiProviderProfile {
@@ -116,6 +117,8 @@ const cases: [string, AiReasoningEffort, Record<string, unknown>][] = [
   ],
   ['MiniMax/MiniMax-M3', 'off', { thinking: { type: 'disabled' } }],
   ['MiniMax/MiniMax-M3', 'high', {}],
+  ['MiniMax-M3', 'off', { thinking: { type: 'disabled' } }],
+  ['MiniMax-M3', 'medium', {}],
 ];
 
 test.skipIf(!existsSync(binary)).each(cases)(
@@ -197,7 +200,18 @@ test.skipIf(!existsSync(binary)).each(cases)(
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('Missing local test address');
     const baseUrl = `http://127.0.0.1:${address.port}`;
-    const prepared = prepareBailianEvaluationProfile(profile(modelId), modelId);
+    const prepared: AiProviderProfile =
+      modelId === 'MiniMax-M3'
+        ? {
+            ...profile(modelId),
+            protocol: 'openai-completions',
+            baseUrl: 'https://api.minimax.cn/v1',
+            models: profile(modelId).models.map((model) => ({
+              ...model,
+              reasoningEfforts: ['off', 'medium', 'high'],
+            })),
+          }
+        : prepareBailianEvaluationProfile(profile(modelId), modelId);
     const providers = compilePiAiProviders(prepared, {
       provider: prepared.id,
       modelId,
@@ -244,7 +258,7 @@ test.skipIf(!existsSync(binary)).each(cases)(
         expect(request).not.toHaveProperty('max_completion_tokens');
         if (modelId !== 'ZHIPU/GLM-5.3-Flash')
           expect(request).not.toHaveProperty('reasoning_effort');
-        if (modelId === 'MiniMax/MiniMax-M3') {
+        if (modelId === 'MiniMax/MiniMax-M3' || modelId === 'MiniMax-M3') {
           expect(request).not.toHaveProperty('enable_thinking');
           if (effort !== 'off') expect(request).not.toHaveProperty('thinking');
         }
@@ -262,3 +276,32 @@ test.skipIf(!existsSync(binary)).each(cases)(
   },
   30000,
 );
+
+test('applies native M3 thinking control only to its verified Chat Completions endpoint', () => {
+  const native: AiProviderProfile = {
+    ...profile('MiniMax-M3'),
+    protocol: 'openai-completions',
+    baseUrl: 'https://api.minimax.io/v1/',
+  };
+  for (const hostname of ['api.minimax.cn', 'api.minimaxi.com', 'api.minimax.io'])
+    expect(
+      minimaxModelWireContract(
+        { ...native, baseUrl: `https://${hostname}/v1/` },
+        'MiniMax-M3',
+        'off',
+      ),
+    ).toMatchObject({
+      compat: { thinkingFormat: 'deepseek', supportsReasoningEffort: false },
+    });
+  for (const baseUrl of [
+    'https://api.minimax.io.unrelated.test/v1',
+    'https://gateway.test/v1',
+    'https://api.minimax.io/anthropic',
+    'http://api.minimax.io/v1',
+  ])
+    expect(minimaxModelWireContract({ ...native, baseUrl }, 'MiniMax-M3', 'off')).toBeUndefined();
+  expect(minimaxModelWireContract(native, 'MiniMax-M2.7', 'off')).toBeUndefined();
+  expect(
+    minimaxModelWireContract({ ...native, protocol: 'openai-responses' }, 'MiniMax-M3', 'off'),
+  ).toBeUndefined();
+});
