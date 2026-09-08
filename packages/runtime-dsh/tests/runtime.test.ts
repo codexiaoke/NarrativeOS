@@ -1051,6 +1051,74 @@ test('reports an incomplete turn when the child stops without a real save', asyn
   }
 });
 
+test('stops on director prerequisite failure without accepting or continuing creation', async () => {
+  const toolName = narrativeCallableToolName('director.prepare_shot_prompt');
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-director-prerequisite-'));
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'cordis.yml',
+    structuredRuntimeSource(`
+      notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'production', name: '${toolName}', arguments: '{}' } } });
+      notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'production' }, content: [{ type: 'tool-result', isError: true, content: [{ type: 'text', text: '{"code":"DEPENDENCY_ERROR","retryable":false,"message":"缺少正式首尾帧图片，未调用模型。"}' }] }] } } } });
+      notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '不应显示的成功宣称。' }] } } } });
+      notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
+      notify('session.status', { sessionId, status: 'idle' });
+    `),
+  );
+  const runtime = new DshRuntimeAdapter({
+    taskPlanner: {
+      async plan({ text }) {
+        return {
+          objective: text,
+          mode: 'edit',
+          deliverable: 'production',
+          writeDomains: ['production'],
+          authorizationQuote: text,
+          continuesPrevious: false,
+          constraints: [],
+        };
+      },
+    },
+    credentialResolver: { resolve: async () => 'test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: toolBindingProvider(),
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('production-completion', PROJECT_ID);
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+    const accepted = await runtime.sendMessage(
+      sessionId,
+      '请为第1集第1场 SH001 准备视频提示词，缺条件就停止',
+    );
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: 'run.failed',
+          runId: accepted.runId,
+          message: expect.stringContaining('缺少正式首尾帧图片'),
+        }),
+      ),
+    );
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'run.completed' }));
+    expect(events.filter((event) => event.type === 'tool.started')).toHaveLength(1);
+    expect(events).not.toContainEqual(
+      expect.objectContaining({
+        type: 'message.completed',
+        text: '不应显示的成功宣称。',
+      }),
+    );
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
 test('recognizes a successful production task started through a truncated hashed tool name', async () => {
   const toolName = narrativeCallableToolName('storyboard.autonomously_remake_scene');
   expect(toolName).toBe('mcp__narrativeos__storyboard_autonomously_remake_sc_76434df9eb8b');

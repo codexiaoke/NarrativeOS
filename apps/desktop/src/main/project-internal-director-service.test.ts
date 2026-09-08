@@ -150,8 +150,11 @@ test('one internal call compiles formal shot and workflow context, pins the save
 test('missing frames or video specification returns a concrete prerequisite before spending tokens', async () => {
   const f = await fixture();
   f.shot.baseSchemeHash = null;
+  f.workspace.scenes[0]!.issues = ['Current directing, delivery and visual releases are required.'];
+  await expect(f.service.prepare(f.task, f.input)).rejects.toThrow('导演、交付与视觉方案需要更新');
   await expect(f.service.prepare(f.task, f.input)).rejects.toThrow('不是缺少用户确认');
   f.shot.baseSchemeHash = 'a'.repeat(64);
+  f.workspace.scenes[0]!.issues = [];
   f.shot.units = [];
   await expect(f.service.prepare(f.task, f.input)).rejects.toThrow('视频文字规格');
   expect(f.generate).not.toHaveBeenCalled();

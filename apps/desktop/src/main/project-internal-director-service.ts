@@ -70,7 +70,7 @@ export class ProjectInternalDirectorService {
     if (!shot.baseSchemeHash || shot.issues.length || scene.issues.length)
       throw new ProjectAgentToolError(
         'DEPENDENCY_ERROR',
-        `本镜尚无可编译的正式首尾帧方案：${[...scene.issues, ...shot.issues].join('；') || '需要当前首尾帧真实图片'}。未调用模型；这不是缺少用户确认。`,
+        `本镜暂不能准备视频提示词：${formatPrerequisites([...scene.issues, ...shot.issues])}。未调用模型；这不是缺少用户确认。`,
       );
     const unit = shot.units.find((u) => u.kind === 'shot_video');
     if (!unit?.textSpecification)
@@ -223,6 +223,18 @@ function frameContext(frame: DirectorShot['start']) {
         panelVersionId: frame.panelVersionId,
       }
     : null;
+}
+
+function formatPrerequisites(issues: string[]) {
+  const labels: Record<string, string> = {
+    'Current directing, delivery and visual releases are required.': '导演、交付与视觉方案需要更新',
+    'A fresh and ready current Shot Sequence is required.': '当前镜头顺序尚未就绪',
+  };
+  return (
+    [...new Set(issues.map((issue) => (labels[issue] ?? issue).replace(/[。；.]+$/u, '')))].join(
+      '；',
+    ) || '需要当前首帧和尾帧的真实图片'
+  );
 }
 
 export function createProjectInternalDirectorService(
