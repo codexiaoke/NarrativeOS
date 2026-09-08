@@ -1,3 +1,4 @@
+import { evaluateCharacterImg2img } from './character-img2img';
 import { evaluateCharacterImages } from './character-images';
 import { evaluateImageLifecycle } from './image-lifecycle';
 import { evaluateImageFollowup } from './image-followup';
@@ -91,6 +92,7 @@ const configSchema = z.object({
       'image-workflows',
       'image-followup',
       'character-images',
+      'character-img2img',
       'image-lifecycle',
     ]),
   ),
@@ -307,10 +309,18 @@ async function run() {
           await save();
           continue;
         }
-        if (name === 'image-followup' || name === 'character-images') {
+        if (
+          name === 'image-followup' ||
+          name === 'character-images' ||
+          name === 'character-img2img'
+        ) {
           if (!config.imageReplayProjectId) throw new Error('Image replay project required.');
           const evaluate =
-            name === 'character-images' ? evaluateCharacterImages : evaluateImageFollowup;
+            name === 'character-img2img'
+              ? evaluateCharacterImg2img
+              : name === 'character-images'
+                ? evaluateCharacterImages
+                : evaluateImageFollowup;
           const result = await evaluate({
             kernel: kernel.client,
             executor: imageExecutor,
