@@ -23,6 +23,7 @@
     "media_generation.crop_reference_image",
     "media_generation.get_workspace",
     "media_generation.create_job",
+    "media_generation.prepare_image_prompt",
     "media_generation.cancel_job",
     "media_generation.retry_job",
     "media_generation.adopt_candidate"

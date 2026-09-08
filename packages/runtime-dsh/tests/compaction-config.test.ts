@@ -65,3 +65,12 @@ test('small orchestration models retain capacity safety margins', () => {
   expect(budget.thresholdRatio).toBe(0.8);
   expect(budget.retainRatio).toBe(0.16);
 });
+
+test('the visible profile uses optional methods and bounded automatic compaction', async () => {
+  const profile = await readFile(resolve(projectRoot, 'resources/dsh/cordis.yml'), 'utf8');
+  expect(profile).toContain("name: './plugins/optional-skills.mjs'");
+  expect(profile).not.toContain("name: '@deepseek-ai/dsh-tool-skill'");
+  expect(profile).toContain("name: './plugins/context-control.mjs'");
+  expect(profile).toContain('auto: false');
+  expect(profile).toContain('compactionRetries: 0');
+});

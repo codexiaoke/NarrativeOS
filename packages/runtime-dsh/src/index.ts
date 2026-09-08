@@ -1737,6 +1737,7 @@ function runtimeEnvironment(
   environment.DSH_HOME = join(options.dataRoot, '..');
   environment.DSH_DATA_ROOT = join(options.dataRoot, '..');
   environment.DSH_SESSION_ROOT = overrides.sessionRoot ?? options.dataRoot;
+  environment.NARRATIVEOS_DSH_USAGE_ROOT = join(options.dataRoot, '..', 'llm-usage');
   environment.NARRATIVEOS_DSH_SKILL_ROOT = join(options.resourceRoot, 'skills');
   environment.DSH_REASONING_EFFORT = selection.reasoningEffort;
   environment.NARRATIVEOS_DSH_PI_PROVIDERS_JSON = JSON.stringify(
@@ -1753,6 +1754,7 @@ function runtimeEnvironment(
   if (task || overrides.outputTool)
     environment.NARRATIVEOS_TASK_CONTROL_JSON = JSON.stringify({
       objective: task?.intent.objective ?? '提交当前结构化任务的完整结果',
+      ...(task ? { originalRequest: task.userMessage } : {}),
       completionTools: overrides.outputTool
         ? [narrativeCallableToolName(overrides.outputTool)]
         : task?.intent.mode === 'answer'

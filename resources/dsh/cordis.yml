@@ -67,6 +67,8 @@
     - id: compaction-basic
       name: '@deepseek-ai/dsh-compaction-basic'
       config:
+        auto: false
+        compactionRetries: 0
         thresholdRatio: !!js JSON.parse(process.env.NARRATIVEOS_DSH_CONTEXT_BUDGET_JSON ?? '{}').thresholdRatio ?? 0.8
         retainRatio: !!js JSON.parse(process.env.NARRATIVEOS_DSH_CONTEXT_BUDGET_JSON ?? '{}').retainRatio ?? 0.16
         maxTokens: !!js JSON.parse(process.env.NARRATIVEOS_DSH_CONTEXT_BUDGET_JSON ?? '{}').summaryMaxTokens ?? 4096
@@ -81,8 +83,11 @@
         bundledSkillDir: !!js process.env.NARRATIVEOS_DSH_SKILL_ROOT
         watch: false
 
-    - id: tool-skill
-      name: '@deepseek-ai/dsh-tool-skill'
+    - id: narrativeos-optional-skills
+      name: './plugins/optional-skills.mjs'
+
+    - id: narrativeos-context-control
+      name: './plugins/context-control.mjs'
 
     - id: narrativeos-kernel-tools
       name: '@deepseek-ai/dsh-mcp-client'

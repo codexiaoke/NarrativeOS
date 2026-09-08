@@ -2,6 +2,7 @@
   "name": "scene-production",
   "version": 1,
   "tools": [
+    "media_generation.prepare_image_prompt",
     "director.get_workspace",
     "director.save_video_prompt",
     "director.prepare_shot_prompt",
