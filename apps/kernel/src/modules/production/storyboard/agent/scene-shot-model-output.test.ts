@@ -71,6 +71,63 @@ describe('scene Shot model output', () => {
     expected.shots[1]!.sound.soundIntents = ['持续雨声', '拿钥匙的轻响'];
     expect(parseSceneShotToolOutput(repair.apply(output), false)).toEqual(expected);
     expect(parseSceneShotToolOutput(candidate, false)).toEqual(before);
+    const ambienceCandidate = structuredClone(candidate);
+    ambienceCandidate.shots[1]!.sound.ambienceIntent = '持续雨声，没有发生的关门声。';
+    const combined = createShotReviewLocalRepair({
+      ...options,
+      candidate: ambienceCandidate,
+      review: {
+        checks: [
+          {
+            ...options.review.checks[0]!,
+            evidence: [
+              ...options.review.checks[0]!.evidence,
+              { shotIndex: 1, fieldPath: 'plan.sound.ambienceIntent', quote: '没有发生的关门声' },
+            ],
+          },
+        ],
+      },
+    })!;
+    const corrected = { ...output, ambienceChanges: [{ targetIndex: 0, text: '持续雨声。' }] };
+    const combinedExpected = structuredClone(expected);
+    combinedExpected.shots[1]!.sound.ambienceIntent = '持续雨声。';
+    expect(parseSceneShotToolOutput(combined.apply(corrected), false)).toEqual(combinedExpected);
+    for (const ambienceChanges of [
+      [{ targetIndex: 1, text: '越界' }],
+      [{ targetIndex: 0, text: '' }],
+      [{ targetIndex: 0, text: null }],
+      [
+        { targetIndex: 0, text: '重复' },
+        { targetIndex: 0, text: '重复' },
+      ],
+    ])
+      expect(() => combined.apply({ ...output, ambienceChanges })).toThrow();
+    expect(() =>
+      combined.apply({
+        ...corrected,
+        performanceChanges: [{ targetIndex: 0, text: '补开门动作' }],
+      }),
+    ).toThrow();
+    const ambienceOnly = createShotReviewLocalRepair({
+      ...options,
+      candidate: ambienceCandidate,
+      review: {
+        checks: [
+          {
+            ...options.review.checks[0]!,
+            evidence: [{ shotIndex: 1, fieldPath: 'plan.sound.ambienceIntent', quote: '关门声' }],
+          },
+        ],
+      },
+    })!;
+    const onlyExpected = parseSceneShotToolOutput(ambienceCandidate, false);
+    onlyExpected.shots[1]!.sound.ambienceIntent = '持续雨声。';
+    expect(
+      parseSceneShotToolOutput(
+        ambienceOnly.apply({ ambienceChanges: corrected.ambienceChanges }),
+        false,
+      ),
+    ).toEqual(onlyExpected);
     for (const invalid of [
       { soundIntentChanges: [{ targetIndex: 1, text: null }] },
       { soundIntentChanges: [{ targetIndex: 0, text: '' }] },
