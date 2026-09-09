@@ -39,14 +39,51 @@ function readers(
 
 describe('current formal scene checkpoints', () => {
   it.each(['stale', 'blocked', 'missing'] as const)(
-    'restarts %s directing before using later saved work',
+    'stops before model work when explicitly requested downstream depends on %s directing',
+    async (directing) => {
+      const deps = readers({ directing });
+      for (const stage of ['shots', 'storyboard_panels'] as const)
+        await expect(
+          resolveSceneCreationRestartStage(
+            deps as unknown as SceneCreationFormalReaders,
+            scene,
+            stage,
+          ),
+        ).rejects.toMatchObject({
+          code: 'DEPENDENCY_ERROR',
+          message: expect.stringContaining('不会自动重做导演'),
+        });
+      expect(deps.formalShots.getWorkspace).not.toHaveBeenCalled();
+      expect(deps.releases.getWorkspace).not.toHaveBeenCalled();
+    },
+  );
+  it.each([
+    { shots: 'stale' as const },
+    { shots: 'empty' as const },
+    { sequence: 'missing' as const },
+  ])('preserves shots when only panels were requested: %j', async (state) => {
+    const deps = readers(state);
+    await expect(
+      resolveSceneCreationRestartStage(
+        deps as unknown as SceneCreationFormalReaders,
+        scene,
+        'storyboard_panels',
+      ),
+    ).rejects.toMatchObject({
+      code: 'DEPENDENCY_ERROR',
+      message: expect.stringContaining('不会自动重做镜头'),
+    });
+    expect(deps.releases.getWorkspace).not.toHaveBeenCalled();
+  });
+  it.each(['stale', 'blocked', 'missing'] as const)(
+    'restarts %s directing only for automatic continuation',
     async (directing) => {
       const deps = readers({ directing });
       expect(
         await resolveSceneCreationRestartStage(
           deps as unknown as SceneCreationFormalReaders,
           scene,
-          'storyboard_panels',
+          null,
         ),
       ).toBe('directing');
       expect(deps.formalShots.getWorkspace).not.toHaveBeenCalled();

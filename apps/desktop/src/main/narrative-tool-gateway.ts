@@ -2330,7 +2330,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyboard.autonomously_remake_scene',
       {
         description:
-          '用户已授权自动完成、设计或重做某一场的文字制作，并允许自动采用时调用，一次请求只调用一次。首次完成、取消后继续或失败恢复用 restartFrom=continue，程序核对版本并从缺失或过期阶段接续，保留有效成果。用户明确修改导演表达用 directing，修改镜头数量、内容、表演、摄影或声音用 shots，只修改文字关键画面用 storyboard_panels；自动补齐下游、采用通过校验的文字方案、检查连续性并保存文字时间轴。不会生成图片或视频。宿主等待任务终态，不消耗模型步骤轮询；用户仍可输入并排队。运行中的同一任务用 get_scene_task 的 waitForCompletion=true 继续等待，不重新启动。返回 completed 后读取正式结果。超过等待时限返回真实后台进度，不代表失败。',
+          '用户已授权自动完成、设计或重做某一场的文字制作，并允许自动采用时调用，一次请求只调用一次。首次完成、取消后继续或失败恢复用 restartFrom=continue，程序核对版本并从缺失或过期阶段接续，保留有效成果。用户明确修改导演表达用 directing，修改镜头数量、内容、表演、摄影或声音用 shots，只修改文字关键画面用 storyboard_panels。明确指定阶段时，过期上游会返回缺项并停止，不能改用 continue 或更早阶段绕过原始保留范围；自动补齐下游、采用通过校验的文字方案、检查连续性并保存文字时间轴。不会生成图片或视频。宿主等待任务终态，不消耗模型步骤轮询；用户仍可输入并排队。运行中的同一任务用 get_scene_task 的 waitForCompletion=true 继续等待，不重新启动。返回 completed 后读取正式结果。超过等待时限返回真实后台进度，不代表失败。',
         inputSchema: storyboardAutonomousRemakeSceneArgumentsSchema.shape,
       },
       async ({ episodeNumber, instruction, restartFrom, sceneNumber, directingScope }) =>
