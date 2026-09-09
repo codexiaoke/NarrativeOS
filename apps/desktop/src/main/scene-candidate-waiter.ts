@@ -10,6 +10,8 @@ export async function waitForSceneCandidate<Workspace extends CandidateWorkspace
   read: () => Promise<Workspace>;
   signal: AbortSignal;
   maximumWaitMilliseconds?: number;
+  /** Only the caller that started this run owns cancellation; readers merely detach. */
+  cancelStartedRun?: (runId: string) => Promise<void>;
 }) {
   let workspace = options.initial;
   const run = workspace.activeRun;
@@ -24,16 +26,21 @@ export async function waitForSceneCandidate<Workspace extends CandidateWorkspace
     };
   };
   let version = 0;
-  const result = await waitForSceneProduction({
-    initial: checkpoint(workspace, version),
-    read: async () => {
-      workspace = await options.read();
-      return checkpoint(workspace, ++version);
-    },
-    signal: options.signal,
-    ...(options.maximumWaitMilliseconds === undefined
-      ? {}
-      : { maximumWaitMilliseconds: options.maximumWaitMilliseconds }),
-  });
-  return { workspace, waitExpired: result.waitExpired };
+  try {
+    const result = await waitForSceneProduction({
+      initial: checkpoint(workspace, version),
+      read: async () => {
+        workspace = await options.read();
+        return checkpoint(workspace, ++version);
+      },
+      signal: options.signal,
+      ...(options.maximumWaitMilliseconds === undefined
+        ? {}
+        : { maximumWaitMilliseconds: options.maximumWaitMilliseconds }),
+    });
+    return { workspace, waitExpired: result.waitExpired };
+  } finally {
+    if (options.signal.aborted && ['prepared', 'running'].includes(run.status))
+      await options.cancelStartedRun?.(run.runId);
+  }
 }

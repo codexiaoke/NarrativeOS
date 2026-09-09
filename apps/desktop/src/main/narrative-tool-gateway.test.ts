@@ -52,6 +52,10 @@ import {
   PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_OPERATION,
   PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_OPERATION,
   PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION,
+  PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_OPERATION,
+  PRODUCTION_CANCEL_SCENE_SHOT_AGENT_RUN_OPERATION,
+  PRODUCTION_CANCEL_STORYBOARD_PANEL_AGENT_RUN_OPERATION,
+  PRODUCTION_GET_STORYBOARD_PANEL_AGENT_WORKSPACE_OPERATION,
   PRODUCTION_GET_SCENE_SHOT_AGENT_WORKSPACE_OPERATION,
   PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_OPERATION,
   PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION,
@@ -4323,6 +4327,197 @@ describe('NarrativeToolGateway', () => {
         ([r]) => r.operation === PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION,
       ),
     ).toHaveLength(2);
+  });
+
+  describe.each([
+    [
+      'directing.start_scene_design',
+      PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_OPERATION,
+      PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION,
+      PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_OPERATION,
+    ],
+    [
+      'storyboard.start_scene_shots',
+      PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION,
+      PRODUCTION_GET_SCENE_SHOT_AGENT_WORKSPACE_OPERATION,
+      PRODUCTION_CANCEL_SCENE_SHOT_AGENT_RUN_OPERATION,
+    ],
+    [
+      'storyboard.start_scene_board',
+      PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_OPERATION,
+      PRODUCTION_GET_STORYBOARD_PANEL_AGENT_WORKSPACE_OPERATION,
+      PRODUCTION_CANCEL_STORYBOARD_PANEL_AGENT_RUN_OPERATION,
+    ],
+  ] as const)('%s cancellation', (name, startOperation, readOperation, cancelOperation) => {
+    it.each(['notification', 'binding'] as const)(
+      'preserves disconnected work until explicit %s cancellation',
+      async (mode) => {
+        const runId = randomUUID();
+        const common = {
+          agentPresetVersionId: 'test:v3',
+          attemptCount: 1,
+          completedAt: null,
+          contextSnapshotId: randomUUID(),
+          createdAt: NOW,
+          errorCode: null,
+          modelId: 'test',
+          promptTemplateVersionId: 'test:v1',
+          providerId: 'loopback_openai' as const,
+          runId,
+          sceneRef: { scriptSceneId: SCRIPT_SCENE_ID, version: 1 },
+          status: 'running' as const,
+        };
+        const shotUpstream = {
+          ...directingUpstream,
+          coveragePlanVersionId: randomUUID(),
+          directingProfileVersionId: randomUUID(),
+          sceneDramaticAnalysisVersionId: randomUUID(),
+          stagingPlanVersionId: randomUUID(),
+        };
+        const workspace =
+          name === 'directing.start_scene_design'
+            ? {
+                ...directingEmptyWorkspace,
+                activeRun: {
+                  ...common,
+                  baseCoveragePlanVersionId: null,
+                  baseDirectingProfileVersionId: null,
+                  baseSceneDramaticAnalysisVersionId: null,
+                  baseStagingPlanVersionId: null,
+                  upstream: directingUpstream,
+                },
+              }
+            : name === 'storyboard.start_scene_shots'
+              ? {
+                  ...shotEmptyWorkspace,
+                  activeRun: { ...common, baseShotSequenceVersionId: null, upstream: shotUpstream },
+                }
+              : {
+                  ...panelEmptyWorkspace,
+                  activeRun: {
+                    ...common,
+                    upstream: {
+                      baseTimingPlanVersionId: null,
+                      shotPlanVersionIds: [randomUUID()],
+                      shotSequenceVersionId: randomUUID(),
+                      shotUpstream,
+                    },
+                  },
+                };
+        const base = directingRequest();
+        let entered!: () => void;
+        const reading = new Promise<void>((resolve) => {
+          entered = resolve;
+        });
+        let finishRead!: (value: InternalKernelResponse) => void;
+        let acknowledge!: () => void;
+        const cancellationAck = new Promise<void>((resolve) => {
+          acknowledge = resolve;
+        });
+        let readRequest!: InternalKernelRequest;
+        const request = vi.fn(
+          async (input: InternalKernelRequest): Promise<InternalKernelResponse> => {
+            if (input.operation === startOperation)
+              return {
+                ok: true,
+                operation: input.operation,
+                protocolVersion: PROTOCOL_VERSION,
+                requestId: input.requestId,
+                result: workspace,
+              } as InternalKernelResponse;
+            if (input.operation === readOperation) {
+              readRequest = input;
+              entered();
+              return new Promise((resolve) => {
+                finishRead = resolve;
+              });
+            }
+            if (input.operation === cancelOperation) {
+              await cancellationAck;
+              return {
+                ok: true,
+                operation: input.operation,
+                protocolVersion: PROTOCOL_VERSION,
+                requestId: input.requestId,
+                result: {
+                  ...workspace,
+                  activeRun: { ...workspace.activeRun, status: 'cancelled', completedAt: NOW },
+                },
+              } as InternalKernelResponse;
+            }
+            return base(input);
+          },
+        );
+        const gateway = await startGateway(request);
+        const binding = gateway.issue(PROJECT_ID);
+        const headers = {
+          Authorization: binding.authorization,
+          Accept: 'application/json, text/event-stream',
+          'Content-Type': 'application/json',
+        };
+        const response = await fetch(binding.url, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 'owned-candidate',
+            method: 'tools/call',
+            params: {
+              name,
+              arguments: {
+                episodeNumber: 1,
+                sceneNumber: 1,
+                instruction: '生成本场文字候选，不采用',
+                ...(name === 'directing.start_scene_design' ? { directingScope: 'full' } : {}),
+              },
+            },
+          }),
+        });
+        await reading;
+        await response.body!.cancel();
+        const cancels = () =>
+          request.mock.calls.filter(([input]) => input.operation === cancelOperation);
+        expect(cancels()).toHaveLength(0);
+        let cancellationSettled = false;
+        let cancellation: Promise<void> | undefined;
+        if (mode === 'notification') {
+          const result = await fetch(binding.url, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              jsonrpc: '2.0',
+              method: 'notifications/cancelled',
+              params: { requestId: 'owned-candidate' },
+            }),
+          });
+          expect(result.status).toBe(202);
+        } else
+          cancellation = binding.cancel!().then(() => {
+            cancellationSettled = true;
+          });
+        await vi.waitFor(() => expect(cancels()).toHaveLength(1));
+        expect(cancels()[0]![0].payload).toEqual({ projectId: PROJECT_ID, runId });
+        expect(cancellationSettled).toBe(false);
+        acknowledge();
+        await cancellation;
+        // A pending workspace read may finish after cancellation; it must not restart work.
+        finishRead({
+          ok: true,
+          operation: readRequest.operation,
+          protocolVersion: PROTOCOL_VERSION,
+          requestId: readRequest.requestId,
+          result: workspace,
+        } as InternalKernelResponse);
+        await binding.cancel!();
+        expect(cancels()).toHaveLength(1);
+        expect(
+          request.mock.calls.filter(([input]) => input.operation === startOperation),
+        ).toHaveLength(1);
+        expect(
+          request.mock.calls.filter(([input]) => input.operation === readOperation),
+        ).toHaveLength(1);
+      },
+    );
   });
 
   it('starts scene directing from an ordinary creator request without exposing Kernel IDs', async () => {

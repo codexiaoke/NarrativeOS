@@ -2,6 +2,12 @@ import { randomUUID } from 'node:crypto';
 
 import {
   compileProductionInputPlan,
+  createProductionCancelSceneDirectingAgentRunRequest,
+  productionCancelSceneDirectingAgentRunResponseSchema,
+  createProductionCancelSceneShotAgentRunRequest,
+  productionCancelSceneShotAgentRunResponseSchema,
+  createProductionCancelStoryboardPanelAgentRunRequest,
+  productionCancelStoryboardPanelAgentRunResponseSchema,
   createProductionStartAutonomousSceneCreationRequest,
   createProductionGetAutonomousSceneCreationRequest,
   createProductionCancelAutonomousSceneCreationRequest,
@@ -140,6 +146,20 @@ export class ProjectDirectingToolService {
             initial: response.result,
             read: () => this.#loadWorkspace(scene.scriptSceneId),
             signal: waitSignal,
+            cancelStartedRun: async (runId) => {
+              const cancelled = productionCancelSceneDirectingAgentRunResponseSchema.parse(
+                await this.#kernel.request(
+                  createProductionCancelSceneDirectingAgentRunRequest(randomUUID(), {
+                    projectId,
+                    runId,
+                  }),
+                  { timeoutMilliseconds: AGENT_GENERATION_KERNEL_TIMEOUT_MILLISECONDS },
+                ),
+              );
+              // Completion may win the race. Never discard a finished candidate.
+              if (!cancelled.ok && cancelled.error.code !== 'CONFLICT')
+                throw kernelFailure(cancelled.error);
+            },
           });
     return {
       ...compactWorkspace(scene, workspace),
@@ -404,6 +424,20 @@ export class ProjectDirectingToolService {
             initial: response.result,
             read: () => this.#loadShotWorkspace(scene.scriptSceneId),
             signal: waitSignal,
+            cancelStartedRun: async (runId) => {
+              const cancelled = productionCancelSceneShotAgentRunResponseSchema.parse(
+                await this.#kernel.request(
+                  createProductionCancelSceneShotAgentRunRequest(randomUUID(), {
+                    projectId,
+                    runId,
+                  }),
+                  { timeoutMilliseconds: AGENT_GENERATION_KERNEL_TIMEOUT_MILLISECONDS },
+                ),
+              );
+              // Completion may win the race. Never discard a finished candidate.
+              if (!cancelled.ok && cancelled.error.code !== 'CONFLICT')
+                throw kernelFailure(cancelled.error);
+            },
           });
     return {
       ...compactShotWorkspace(scene, workspace),
@@ -516,6 +550,20 @@ export class ProjectDirectingToolService {
             initial: response.result,
             read: () => this.#loadPanelWorkspace(scene.scriptSceneId),
             signal: waitSignal,
+            cancelStartedRun: async (runId) => {
+              const cancelled = productionCancelStoryboardPanelAgentRunResponseSchema.parse(
+                await this.#kernel.request(
+                  createProductionCancelStoryboardPanelAgentRunRequest(randomUUID(), {
+                    projectId,
+                    runId,
+                  }),
+                  { timeoutMilliseconds: AGENT_GENERATION_KERNEL_TIMEOUT_MILLISECONDS },
+                ),
+              );
+              // Completion may win the race. Never discard a finished candidate.
+              if (!cancelled.ok && cancelled.error.code !== 'CONFLICT')
+                throw kernelFailure(cancelled.error);
+            },
           });
     return {
       ...compactPanelWorkspace(scene, workspace),
