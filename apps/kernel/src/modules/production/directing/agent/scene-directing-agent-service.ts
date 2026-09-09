@@ -36,16 +36,20 @@ import {
   sceneDirectingOutputSchema,
   type SceneDirectingReferenceContext,
 } from './scene-directing-model-output';
+import { reviewSpatialCandidate, type SpatialReviewProof } from './spatial-candidate-review';
+import { modelForShotStateRepair } from '../../storyboard/agent/shot-repair-model';
+
 import { SqliteSceneDirectingAgentRepository } from './sqlite-scene-directing-agent-repository';
 
 const AGENT_PRESET_VERSION = 'nos.agent.scene-director:v1';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-director:v8';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-director:v9';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-director:v1';
 const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-directing-candidate:v7';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
 
 export class SceneDirectingAgentService {
   readonly #reconciledProjects = new Set<string>();
+  readonly #controllers = new Map<string, AbortController>();
   readonly #tasks = new Map<string, Promise<void>>();
 
   public constructor(
@@ -147,12 +151,18 @@ export class SceneDirectingAgentService {
         userPrompt: compilation.userPrompt,
       }),
     );
+    const controller = new AbortController();
+    this.#controllers.set(runId, controller);
     const task = this.#execute(
       input.projectId,
       runId,
       references,
       compilation.profileRequired,
-    ).finally(() => this.#tasks.delete(runId));
+      controller.signal,
+    ).finally(() => {
+      this.#tasks.delete(runId);
+      this.#controllers.delete(runId);
+    });
     this.#tasks.set(runId, task);
     this.options.logger.info('production.scene-directing-agent-run-prepared', {
       projectId: input.projectId,
@@ -211,6 +221,7 @@ export class SceneDirectingAgentService {
     if (!cancelled) {
       throw new ProductionDirectingError('CONFLICT', 'Scene directing agent run is not active.');
     }
+    this.#controllers.get(input.runId)?.abort();
     await this.options.runtime.cancel(input.runId);
     return this.getWorkspace(input.projectId, scriptSceneId);
   }
@@ -253,6 +264,7 @@ export class SceneDirectingAgentService {
   }
 
   public async close(): Promise<void> {
+    for (const controller of this.#controllers.values()) controller.abort();
     for (const runId of this.#tasks.keys()) await this.options.runtime.cancel(runId);
     await Promise.allSettled(this.#tasks.values());
   }
@@ -262,6 +274,7 @@ export class SceneDirectingAgentService {
     runId: string,
     references: SceneDirectingReferenceContext,
     profileRequired: boolean,
+    signal: AbortSignal,
   ): Promise<void> {
     const attemptId = randomUUID();
     try {
@@ -304,7 +317,9 @@ export class SceneDirectingAgentService {
       );
       if (!response.ok) throw new SceneDirectingExecutionError(response.error.code);
       if (response.result.stopReason === 'aborted') return;
+      signal.throwIfAborted();
       let content;
+      let spatialReview: SpatialReviewProof | undefined;
       try {
         const output = sceneDirectingOutputSchema.parse(response.result.output);
         if (profileRequired && (output.proposalKind !== 'full' || output.profile === null)) {
@@ -318,6 +333,67 @@ export class SceneDirectingAgentService {
           ]);
         }
         content = compileSceneDirectingModelOutput(output, references);
+        if (output.proposalKind === 'staging_spatial_revision') {
+          const reviewed = await reviewSpatialCandidate({
+            content,
+            references,
+            signal,
+            execute: async (phase, request) => {
+              signal.throwIfAborted();
+              const childRunId = randomUUID();
+              const abort = () => {
+                void this.options.runtime.cancel(childRunId).catch(() => undefined);
+              };
+              signal.addEventListener('abort', abort, { once: true });
+              try {
+                const result = await this.options.runtime.execute(
+                  agentRuntimeExecuteRequestSchema.parse({
+                    operation: AGENT_RUNTIME_EXECUTE_OPERATION,
+                    requestId: randomUUID(),
+                    payload: {
+                      runId: childRunId,
+                      maxModelSteps: 2,
+                      model: modelForShotStateRepair({
+                        authentication:
+                          execution.credentialRef === null
+                            ? { kind: 'none' }
+                            : {
+                                kind: 'credential_ref',
+                                credentialRef: requireCredential(execution.credentialRef),
+                              },
+                        baseUrl: execution.providerBaseUrl,
+                        id: execution.modelId,
+                        providerId: execution.providerId,
+                      }),
+                      systemPrompt: request.systemPrompt,
+                      userPrompt: request.userPrompt,
+                      outputTool: {
+                        name:
+                          phase === 'review'
+                            ? 'submit_staging_source_consistency'
+                            : 'submit_scene_directing_candidate',
+                        label: phase === 'review' ? '检查候选空间来源' : '修复候选空间调度',
+                        description: 'Submit the bounded spatial review or repair.',
+                        parameters: request.parameters,
+                      },
+                    },
+                  }),
+                );
+                signal.throwIfAborted();
+                if (!result.ok || result.result.stopReason !== 'completed')
+                  throw new SceneDirectingExecutionError(
+                    'SPATIAL_SOURCE_REVIEW_FAILED',
+                    '空间候选检查或返修未完成，未交付候选。',
+                  );
+                return result.result.output;
+              } finally {
+                signal.removeEventListener('abort', abort);
+              }
+            },
+          });
+          content = reviewed.content;
+          spatialReview = reviewed.proof;
+        }
       } catch (error) {
         if (error instanceof ZodError) {
           throw new SceneDirectingExecutionError(
@@ -348,6 +424,7 @@ export class SceneDirectingAgentService {
           candidateId: randomUUID(),
           completedAt: new Date().toISOString(),
           content,
+          ...(spatialReview ? { spatialReview } : {}),
           eventId: randomUUID(),
           runId,
         }),

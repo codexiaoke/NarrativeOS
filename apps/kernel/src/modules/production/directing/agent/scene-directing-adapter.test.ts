@@ -1,3 +1,8 @@
+import {
+  reviewSpatialCandidate,
+  spatialCandidateMaterial,
+  spatialCandidateHash,
+} from './spatial-candidate-review';
 import { randomUUID } from 'node:crypto';
 
 import { Ajv } from 'ajv';
@@ -896,4 +901,146 @@ it('keeps stale staging out of patch references so removed source actions do not
   expect(JSON.stringify(createSceneDirectingOutputParameters(compiled.references))).not.toContain(
     'staging_spatial_revision',
   );
+});
+
+it.each([true, false])(
+  'checks the exact merged spatial candidate and bounds repairs (repair succeeds: %s)',
+  async (success) => {
+    const fixture = sourceFixture();
+    const initial = compileSceneDirectingContext({
+      instruction: '核对空间',
+      source: fixture.source,
+    });
+    const content = compileSceneDirectingModelOutput(
+      sceneDirectingModelOutputSchema.parse(modelOutput()),
+      initial.references,
+    );
+    const material = spatialCandidateMaterial(content, initial.references);
+    expect(material.staging.movements[0]!.sourceAction).toBe(
+      fixture.source.script.actionBlocks[0]!.text,
+    );
+    const blocked = {
+      verdict: 'blocked',
+      findings: [
+        {
+          kind: 'anchor_meaning_mismatch',
+          anchorIndices: [0],
+          movementIndices: [],
+          participantIndices: [],
+          explanation: '窗边站位名称含混。',
+        },
+      ],
+    };
+    const phases: string[] = [];
+    const operation = reviewSpatialCandidate({
+      content,
+      references: initial.references,
+      signal: new AbortController().signal,
+      execute: async (phase, request) => {
+        phases.push(phase);
+        if (phase === 'repair') {
+          expect(request.userPrompt).toContain('窗边站位名称含混');
+          return {
+            proposalKind: 'staging_spatial_revision',
+            approach: '人物从窗内一侧走到档案桌。',
+            summary: '人物在档案桌停下。',
+            openQuestions: [],
+            anchorChanges: [{ anchorIndex: 0, label: '窗内人物站位' }],
+            addedAnchors: [],
+            participantChanges: [],
+            movementChanges: [],
+          };
+        }
+        expect(request.userPrompt).not.toContain('visualLook');
+        if (phases.length === 3) expect(request.userPrompt).toContain('窗内人物站位');
+        return phases.length === 3 && success ? { verdict: 'consistent', findings: [] } : blocked;
+      },
+    });
+    if (success) {
+      const result = await operation;
+      expect(result.content.analysis).toEqual(content.analysis);
+      expect(result.proof.reviews).toHaveLength(2);
+      expect(result.proof.candidateHash).toBe(spatialCandidateHash(result.content));
+      expect(result.proof.reviews[0]!.candidateHash).not.toBe(result.proof.candidateHash);
+    } else await expect(operation).rejects.toThrow('返修后仍有来源矛盾');
+    expect(phases).toEqual(['review', 'repair', 'review']);
+  },
+);
+
+it('refuses malformed review evidence, unrelated repairs and results arriving after cancellation', async () => {
+  const fixture = sourceFixture();
+  const initial = compileSceneDirectingContext({ instruction: '核对空间', source: fixture.source });
+  const content = compileSceneDirectingModelOutput(
+    sceneDirectingModelOutputSchema.parse(modelOutput()),
+    initial.references,
+  );
+  const blocked = {
+    verdict: 'blocked',
+    findings: [
+      {
+        kind: 'anchor_meaning_mismatch',
+        anchorIndices: [0],
+        movementIndices: [],
+        participantIndices: [],
+        explanation: '窗边归属错误。',
+      },
+    ],
+  };
+  const base = { content, references: initial.references, signal: new AbortController().signal };
+  await expect(
+    reviewSpatialCandidate({
+      ...base,
+      execute: async () => ({ verdict: 'consistent', findings: blocked.findings }),
+    }),
+  ).rejects.toThrow();
+  await expect(
+    reviewSpatialCandidate({
+      ...base,
+      execute: async (phase) =>
+        phase === 'review'
+          ? blocked
+          : {
+              proposalKind: 'staging_spatial_revision',
+              approach: '人物在窗边。',
+              summary: '人物观察档案。',
+              openQuestions: [],
+              anchorChanges: [{ anchorIndex: 1, label: '无关位置' }],
+              addedAnchors: [],
+              participantChanges: [],
+              movementChanges: [],
+            },
+    }),
+  ).rejects.toThrow('exceeds');
+  const controller = new AbortController();
+  let calls = 0;
+  await expect(
+    reviewSpatialCandidate({
+      ...base,
+      signal: controller.signal,
+      execute: async () => {
+        calls++;
+        controller.abort();
+        return { verdict: 'consistent', findings: [] };
+      },
+    }),
+  ).rejects.toThrow();
+  expect(calls).toBe(1);
+  const large = {
+    ...initial.references,
+    spatialReviewSource: {
+      ...initial.references.spatialReviewSource!,
+      actions: [
+        { ...initial.references.spatialReviewSource!.actions[0]!, text: '原文'.repeat(30000) },
+      ],
+    },
+  };
+  await expect(
+    reviewSpatialCandidate({
+      ...base,
+      references: large,
+      execute: async () => {
+        throw Error('must not call');
+      },
+    }),
+  ).rejects.toThrow('not truncated');
 });

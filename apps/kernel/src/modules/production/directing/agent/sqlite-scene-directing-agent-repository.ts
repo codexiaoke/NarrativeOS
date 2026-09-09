@@ -1,3 +1,4 @@
+import type { SpatialReviewProof } from './spatial-candidate-review';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
@@ -393,11 +394,38 @@ export class SqliteSceneDirectingAgentRepository {
     readonly candidateId: string;
     readonly completedAt: string;
     readonly content: SceneDirectingAgentProposal;
+    readonly spatialReview?: SpatialReviewProof;
     readonly eventId: string;
     readonly runId: string;
   }): void {
     const content = sceneDirectingAgentProposalSchema.parse(input.content);
     this.database.transaction(() => {
+      const source = this.database
+        .prepare(
+          'SELECT context_json, prompt_template_version_id FROM production_scene_directing_agent_runs WHERE project_id = ? AND run_id = ?',
+        )
+        .get(this.projectId, input.runId) as
+        { context_json: string; prompt_template_version_id: string } | undefined;
+      const required =
+        source !== undefined &&
+        JSON.parse(source.context_json).directingScope === 'staging_spatial';
+      const proof = input.spatialReview;
+      if (required || proof) {
+        const last = proof?.reviews.at(-1);
+        if (
+          !proof ||
+          proof.reviews.length < 1 ||
+          proof.reviews.length > 2 ||
+          proof.candidateHash !== hashJson(content) ||
+          last?.candidateHash !== proof.candidateHash ||
+          last.report.verdict !== 'consistent' ||
+          last.report.findings.length !== 0
+        )
+          throw new ProductionDirectingError(
+            'VALIDATION_ERROR',
+            'Spatial candidate requires a successful review of its exact merged content.',
+          );
+      }
       const changed = this.database
         .prepare(
           `UPDATE production_scene_directing_agent_runs
@@ -438,7 +466,11 @@ export class SqliteSceneDirectingAgentRepository {
         input.eventId,
         'SceneDirectingCandidateCreated',
         input.completedAt,
-        { candidateId: input.candidateId, runId: input.runId },
+        {
+          candidateId: input.candidateId,
+          runId: input.runId,
+          ...(input.spatialReview ? { spatialReview: JSON.stringify(input.spatialReview) } : {}),
+        },
       );
     })();
   }

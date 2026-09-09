@@ -111,6 +111,19 @@ export function compileSceneDirectingContext(input: {
     propositionIds,
     scriptBeatIds: beats.map((beat) => beat.scriptBeatId),
     storyEntityIds,
+    spatialReviewSource: {
+      heading: scriptScene.heading,
+      actions: actions.map((action) => ({
+        id: action.scriptActionBlockId,
+        text: action.text,
+        beatId: action.scriptBeatId,
+      })),
+      subjects: entities.map((entity) => ({
+        id: entity.storyEntityId,
+        name: entity.displayName,
+        description: entity.description,
+      })),
+    },
     ...(!profileRequired &&
     scene.freshness.freshness === 'fresh' &&
     scene.dramaticAnalysis !== null &&

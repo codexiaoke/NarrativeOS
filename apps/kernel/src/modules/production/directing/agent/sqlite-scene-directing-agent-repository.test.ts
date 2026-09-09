@@ -1,3 +1,4 @@
+import { spatialCandidateHash } from './spatial-candidate-review';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -334,3 +335,46 @@ function count(database: Database.Database, table: string): number {
 function hash(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
+
+it('requires exact successful spatial review proof before atomically creating a candidate', async () => {
+  const fixture = await createFixture();
+  const repo = SqliteSceneDirectingAgentRepository.open(fixture.scope);
+  const runId = randomUUID(),
+    attemptId = randomUUID();
+  repo.prepareRun({
+    ...preparedRun(fixture, runId, randomUUID()),
+    promptTemplateVersionId: 'nos.prompt.scene-director:v9',
+    contextJson: JSON.stringify({ directingScope: 'staging_spatial' }),
+  });
+  repo.startAttempt(attemptId, runId, 'test', new Date().toISOString());
+  const content = proposal(fixture),
+    candidateHash = spatialCandidateHash(content);
+  const input = {
+    runId,
+    attemptId,
+    content,
+    auditId: randomUUID(),
+    eventId: randomUUID(),
+    candidateId: randomUUID(),
+    completedAt: new Date().toISOString(),
+  };
+  expect(() => repo.completeRun(input)).toThrow('requires a successful review');
+  expect(repo.getWorkspace(fixture.sceneId).latestCandidate).toBeNull();
+  const proof = {
+    candidateHash,
+    reviews: [
+      {
+        candidateHash,
+        sourceHash: 'source',
+        report: { verdict: 'consistent' as const, findings: [] },
+      },
+    ],
+  };
+  expect(() =>
+    repo.completeRun({ ...input, spatialReview: { ...proof, candidateHash: 'different' } }),
+  ).toThrow('requires a successful review');
+  repo.completeRun({ ...input, spatialReview: proof });
+  expect(repo.getWorkspace(fixture.sceneId).latestCandidate?.status).toBe('pending');
+  await repo.close();
+  await fixture.projects.close();
+});

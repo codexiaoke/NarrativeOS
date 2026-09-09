@@ -246,6 +246,19 @@ export interface SceneDirectingReferenceContext {
   readonly propositionIds: readonly string[];
   readonly scriptBeatIds: readonly string[];
   readonly storyEntityIds: readonly string[];
+  readonly spatialReviewSource?: {
+    readonly heading: string;
+    readonly actions: readonly {
+      readonly id: string;
+      readonly text: string;
+      readonly beatId: string;
+    }[];
+    readonly subjects: readonly {
+      readonly id: string;
+      readonly name: string;
+      readonly description: string;
+    }[];
+  };
   readonly currentPlans?: Pick<SceneDirectingAgentProposal, 'analysis' | 'staging' | 'coverage'>;
 }
 

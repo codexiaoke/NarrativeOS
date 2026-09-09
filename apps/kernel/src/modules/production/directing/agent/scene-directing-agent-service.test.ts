@@ -1,3 +1,10 @@
+import { spatialCandidateHash } from './spatial-candidate-review';
+import Database from 'better-sqlite3';
+import { compileSceneDirectingContext } from './scene-directing-context-compiler';
+import {
+  compileSceneDirectingModelOutput,
+  sceneDirectingModelOutputSchema,
+} from './scene-directing-model-output';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -550,3 +557,132 @@ function schemaTypes(value: unknown): readonly string[] {
     ...Object.values(record).flatMap(schemaTypes),
   ];
 }
+
+it.each([false, true])(
+  'waits for spatial source review before delivery and cancels child work (cancel: %s)',
+  async (cancel) => {
+    const fixture = await createFixture();
+    const compiled = compileSceneDirectingContext({
+      instruction: '创建导演',
+      source: fixture.source,
+    });
+    const initial = compileSceneDirectingModelOutput(
+      sceneDirectingModelOutputSchema.parse(modelOutput()),
+      compiled.references,
+    );
+    fixture.source = {
+      ...fixture.source,
+      currentProfile: { ...initial.profile, upstream: fixture.source.upstream },
+      scene: {
+        ...fixture.source.scene,
+        dramaticAnalysis: initial.analysis,
+        stagingPlan: initial.staging,
+        coveragePlan: initial.coverage,
+        freshness: { freshness: 'fresh' },
+      },
+    } as unknown as SceneDirectingAgentContextSource;
+    const calls: AgentRuntimeExecuteRequest[] = [];
+    const cancelled: string[] = [];
+    let finishReview: (() => void) | undefined;
+    const runtime: AgentRuntimePort = {
+      cancel: async (id) => {
+        cancelled.push(id);
+        finishReview?.();
+        return true;
+      },
+      execute: async (request) => {
+        calls.push(request);
+        if (calls.length === 2)
+          await new Promise<void>((resolve) => {
+            finishReview = resolve;
+          });
+        return {
+          ok: true,
+          operation: request.operation,
+          requestId: request.requestId,
+          result: {
+            stopReason: 'completed',
+            output:
+              calls.length === 1
+                ? {
+                    proposalKind: 'staging_spatial_revision',
+                    approach: '人物在窗边观察。',
+                    summary: '人物走向档案桌。',
+                    openQuestions: [],
+                    anchorChanges: [{ anchorIndex: 0, label: '窗边人物站位' }],
+                    addedAnchors: [],
+                    participantChanges: [],
+                    movementChanges: [],
+                  }
+                : { verdict: 'consistent', findings: [] },
+          },
+        };
+      },
+    };
+    const service = createService(fixture, runtime);
+    const input = {
+      idempotencyKey: randomUUID(),
+      instruction: '仅修复空间',
+      directingScope: 'staging_spatial' as const,
+      projectId: fixture.projectId,
+      scriptSceneId: fixture.sceneId,
+      provider: {
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        modelId: 'local-scene-director',
+        providerId: 'loopback_openai' as const,
+      },
+    };
+    try {
+      await service.start(input);
+      const running = await waitForWorkspace(
+        service,
+        fixture.projectId,
+        fixture.sceneId,
+        (w) => calls.length === 2 && w.activeRun?.status === 'running',
+      );
+      expect(running.latestCandidate).toBeNull();
+      if (cancel)
+        await service.cancel({ projectId: fixture.projectId, runId: running.activeRun!.runId });
+      else {
+        finishReview!();
+        await waitForWorkspace(
+          service,
+          fixture.projectId,
+          fixture.sceneId,
+          (w) => w.latestCandidate?.status === 'pending',
+        );
+      }
+      await service.close();
+      const restarted = createService(fixture, runtime);
+      const result = await restarted.getWorkspace(fixture.projectId, fixture.sceneId);
+      if (cancel) {
+        expect(result.latestCandidate).toBeNull();
+        expect(result.activeRun?.status).toBe('cancelled');
+        expect(cancelled).toContain(calls[1]!.payload.runId);
+      } else {
+        expect(result.latestCandidate?.status).toBe('pending');
+        await restarted.start(input);
+        expect(calls).toHaveLength(2);
+        const db = new Database(path.join(fixture.scope.projectRoot, 'project.sqlite'), {
+          readonly: true,
+        });
+        try {
+          const row = db
+            .prepare(
+              "SELECT payload_json FROM production_scene_directing_agent_audit_log WHERE event_type='SceneDirectingCandidateCreated'",
+            )
+            .get() as { payload_json: string };
+          const proof = JSON.parse(JSON.parse(row.payload_json).spatialReview);
+          expect(proof.reviews[0].report.verdict).toBe('consistent');
+          expect(proof.candidateHash).toBe(spatialCandidateHash(result.latestCandidate!.content));
+        } finally {
+          db.close();
+        }
+      }
+      await restarted.close();
+    } finally {
+      await service.close();
+      await fixture.projects.close();
+    }
+  },
+);
