@@ -239,7 +239,7 @@ export const sceneDirectingOutputSchema = z.union([
 ]);
 
 export interface SceneDirectingReferenceContext {
-  readonly directingScope?: 'auto' | 'full' | 'staging_descriptions';
+  readonly directingScope?: 'auto' | 'full' | 'staging_descriptions' | 'staging_spatial';
   readonly actionBlockIds: readonly string[];
   readonly cinematicConceptIds: readonly string[];
   readonly dialogueLineIds: readonly string[];
@@ -260,6 +260,14 @@ export function compileSceneDirectingModelOutput(
     throw new ProductionDirectingError(
       'VALIDATION_ERROR',
       'This task only permits movement description revisions; a full director proposal is outside its scope.',
+    );
+  if (
+    references.directingScope === 'staging_spatial' &&
+    output.proposalKind !== 'staging_spatial_revision'
+  )
+    throw new ProductionDirectingError(
+      'VALIDATION_ERROR',
+      'This task requires a spatial patch; description-only or full replacements are outside scope.',
     );
   if (output.proposalKind === 'staging_spatial_revision')
     return compileSpatialRevision(output, references);
@@ -427,6 +435,16 @@ export function createSceneDirectingOutputParameters(
   references: SceneDirectingReferenceContext,
   options: { readonly profileRequired?: boolean } = {},
 ): Readonly<Record<string, unknown>> {
+  if (references.directingScope === 'staging_spatial') {
+    if (!references.currentPlans || options.profileRequired === true)
+      throw new ProductionDirectingError(
+        'DEPENDENCY_ERROR',
+        'A spatial patch requires fresh current directing plans; it cannot escalate to full redesign.',
+      );
+    return constrain(z.toJSONSchema(sceneDirectingSpatialRevisionOutputSchema)) as Readonly<
+      Record<string, unknown>
+    >;
+  }
   if (references.directingScope === 'staging_descriptions') {
     if (references.currentPlans === undefined || options.profileRequired === true)
       throw new ProductionDirectingError(

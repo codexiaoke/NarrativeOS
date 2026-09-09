@@ -4559,7 +4559,12 @@ describe('NarrativeToolGateway', () => {
     const request = directingRequest();
     const gateway = await startGateway(request);
     const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'production-original');
-    const original = '只改窗边到门口的走位描述，保留锚点。镜头时长不要固定为7秒。';
+    const original =
+      name === 'directing.start_scene_design'
+        ? '修正门内门外锚点归属与路线，保留剧情分析和覆盖，不采用。'
+        : '只改窗边到门口的走位描述，保留锚点。镜头时长不要固定为7秒。';
+    const scope =
+      name === 'directing.start_scene_design' ? 'staging_spatial' : 'staging_descriptions';
     const setTask = () =>
       binding.setTask?.({
         version: 1,
@@ -4591,7 +4596,7 @@ describe('NarrativeToolGateway', () => {
         sceneNumber: 1,
         instruction: suggestion,
         ...(['storyboard.autonomously_remake_scene', 'directing.start_scene_design'].includes(name!)
-          ? { directingScope: 'staging_descriptions' }
+          ? { directingScope: scope }
           : {}),
         ...(name === 'storyboard.autonomously_remake_scene' ? { restartFrom: 'directing' } : {}),
       },
@@ -4602,11 +4607,13 @@ describe('NarrativeToolGateway', () => {
       .find((input) => input.operation === operation);
     expect(start?.payload).toMatchObject({ instruction: expect.stringContaining(original) });
     if (['storyboard.autonomously_remake_scene', 'directing.start_scene_design'].includes(name!))
-      expect(start?.payload).toMatchObject({ directingScope: 'staging_descriptions' });
+      expect(start?.payload).toMatchObject({ directingScope: scope });
     const forwarded = (start!.payload as { instruction: string }).instruction;
     expect(JSON.parse(forwarded.slice(forwarded.indexOf('\n') + 1))).toEqual({
       creatorRequest: original,
-      ...(name === 'storyboard.autonomously_remake_scene' ? {} : { agentSuggestion: suggestion }),
+      ...(['storyboard.autonomously_remake_scene', 'directing.start_scene_design'].includes(name!)
+        ? {}
+        : { agentSuggestion: suggestion }),
     });
     if (name === 'storyboard.autonomously_remake_scene') {
       // A new user request may use the minimal/default continuation arguments.

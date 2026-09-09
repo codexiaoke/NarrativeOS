@@ -778,6 +778,24 @@ it('merges spatial patches without changing source action, participant, analysis
     createSceneDirectingOutputParameters(compiled.references),
   );
   expect(validate(patch), JSON.stringify(validate.errors)).toBe(true);
+  const spatialOnly = { ...compiled.references, directingScope: 'staging_spatial' as const };
+  const spatialValidator = new Ajv2020({ strict: false }).compile(
+    createSceneDirectingOutputParameters(spatialOnly),
+  );
+  expect(spatialValidator(patch)).toBe(true);
+  expect(spatialValidator({ ...patch, proposalKind: 'staging_revision' })).toBe(false);
+  expect(() =>
+    compileSceneDirectingModelOutput(
+      sceneDirectingModelOutputSchema.parse(modelOutput()),
+      spatialOnly,
+    ),
+  ).toThrow(/requires a spatial patch/);
+  expect(() =>
+    createSceneDirectingOutputParameters({
+      ...first.references,
+      directingScope: 'staging_spatial',
+    }),
+  ).toThrow(/requires fresh/);
   const original = JSON.stringify(compiled.references.currentPlans);
   const result = compileSceneDirectingModelOutput(
     sceneDirectingOutputSchema.parse(patch),
@@ -840,9 +858,7 @@ it('merges spatial patches without changing source action, participant, analysis
   expect(() =>
     compile({}, { ...compiled.references, directingScope: 'staging_descriptions' }),
   ).toThrow(/only permits/);
-  expect(() => compile({}, first.references)).toThrow(
-    /requires fresh/,
-  );
+  expect(() => compile({}, first.references)).toThrow(/requires fresh/);
   expect(JSON.stringify(createSceneDirectingOutputParameters(first.references))).not.toContain(
     'staging_spatial_revision',
   );

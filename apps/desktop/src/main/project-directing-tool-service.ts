@@ -111,7 +111,7 @@ export class ProjectDirectingToolService {
     locator: OrdinarySceneLocator,
     instruction: string,
     provider: StoryAgentProvider,
-    directingScope: 'auto' | 'full' | 'staging_descriptions' = 'auto',
+    directingScope: 'auto' | 'full' | 'staging_descriptions' | 'staging_spatial' = 'auto',
     waitSignal?: AbortSignal,
     claimDispatch?: (scriptSceneId: string) => void,
   ) {

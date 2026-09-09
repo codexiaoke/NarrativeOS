@@ -2288,14 +2288,26 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         description:
           '仅当用户明确要求设计、调整或重做某一场的导演表达，并且希望先看候选、逐步确认时调用。按普通集数和场次启动受限导演子 Agent，宿主等待本次候选任务结束并返回真实问题，不需要模型轮询；每次用户请求只启动一次，不能用整场任务查询/取消工具代替候选任务。结果只进入右侧待确认，不会自动写入正式方案。若用户授权 AI 自动完成、自动采用或不要手工操作，改用 storyboard.autonomously_remake_scene。',
         inputSchema: directingStartSceneArgumentsSchema.extend({
-          directingScope: directingScopeArgument,
+          instruction: directingStartSceneArgumentsSchema.shape.instruction
+            .optional()
+            .describe(
+              '省略：宿主直接传入本次用户原话。仅旧会话没有任务记录时使用，不要改写或扩写用户要求。',
+            ),
+          directingScope: z
+            .enum(['auto', 'full', 'staging_descriptions', 'staging_spatial'])
+            .describe(
+              '只改走位文字且空间起终点完全不变用 staging_descriptions；修复锚点归属、门内门外区分或路线起终点时必须用 staging_spatial，局部不是只改文字。新建或完整重建用 full，其他用 auto。局部范围不允许降为文字修饰或扩大重建。',
+            ),
         }).shape,
       },
       async ({ episodeNumber, instruction, sceneNumber, directingScope }) =>
         runTool(async () =>
           directing.startScene(
             { episodeNumber, sceneNumber },
-            productionCreatorInstruction(capability.task, instruction),
+            productionCreatorInstruction(
+              capability.task,
+              capability.task ? '' : (instruction ?? ''),
+            ),
             await this.#resolveStoryAgentProvider(capability),
             directingScope,
             AbortSignal.any([capability.abort.signal, requestSignal]),
