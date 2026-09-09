@@ -37,6 +37,7 @@ import {
 import type { ProjectScopeResolver } from '../../directing/application/ports';
 import type { ShotContractsService } from '../application/shot-contracts-service';
 import { ProductionShotError } from '../domain/shot-contracts';
+import { createStagingSourceReview } from './staging-source-review';
 import { compileSceneShotContext } from './scene-shot-context-compiler';
 import { createShotStateReviewRepair } from './shot-state-review-repair';
 import { modelForShotStateRepair } from './shot-repair-model';
@@ -59,8 +60,8 @@ import {
   type SceneShotQualityReview,
 } from './scene-shot-quality-review';
 
-const AGENT_PRESET_VERSION = 'nos.agent.scene-shot-designer:v2';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v37';
+const AGENT_PRESET_VERSION = 'nos.agent.scene-shot-designer:v3';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v38';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-shot-designer:v1';
 const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-shot-candidate:v20';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
@@ -294,6 +295,7 @@ export class SceneShotAgentService {
       const executeRuntime = async (
         request: AgentRuntimeExecuteRequest,
         isolatedReview = false,
+        reviewIds = reviewRuntimeRunIds,
       ): Promise<AgentRuntimeExecuteResponse> => {
         const running = await this.#withRepository(projectId, (repository) =>
           repository.isRunRunning(runId),
@@ -306,9 +308,101 @@ export class SceneShotAgentService {
             result: { stopReason: 'aborted', output: {} },
           };
         return isolatedReview
-          ? this.#reviews.execute(runId, request, (id) => reviewRuntimeRunIds.push(id))
+          ? this.#reviews.execute(runId, request, (id) => reviewIds.push(id))
           : this.options.runtime.execute(request);
       };
+      const sourceModel = modelForShotStateRepair(model);
+      const sourceModelPolicy = {
+        id: sourceModel.id,
+        providerId: sourceModel.providerId,
+        endpointHash: hash(sourceModel.baseUrl),
+        reasoningEffort: 'reasoningEffort' in sourceModel ? sourceModel.reasoningEffort : 'default',
+      };
+      const sourceReview = createStagingSourceReview({
+        contextJson: execution.contextJson,
+        sourceVersions: { upstream: references.upstream, sceneRef: references.sceneRef },
+        modelPolicy: sourceModelPolicy,
+      });
+      const cachedSourceReview = await this.#withRepository(projectId, (repository) =>
+        repository.readStagingSourceReview(sourceReview.cacheKey),
+      );
+      if (cachedSourceReview === undefined) {
+        const sourceRuntimeRunIds: string[] = [];
+        const checked = await executeWithGroundingRepair({
+          userPrompt: sourceReview.userPrompt,
+          execute: (userPrompt) =>
+            executeRuntime(
+              agentRuntimeExecuteRequestSchema.parse({
+                operation: AGENT_RUNTIME_EXECUTE_OPERATION,
+                requestId: randomUUID(),
+                payload: {
+                  model: sourceModel,
+                  runId,
+                  maxModelSteps: 2,
+                  systemPrompt: sourceReview.systemPrompt,
+                  userPrompt,
+                  outputTool: {
+                    name: 'submit_staging_source_consistency',
+                    label: '核对剧本与空间调度',
+                    description:
+                      'Report only grounded conflicts in formal staging sources before Shot generation.',
+                    parameters: sourceReview.parameters,
+                  },
+                },
+              }),
+              true,
+              sourceRuntimeRunIds,
+            ),
+          validate: (output) => {
+            try {
+              return { ok: true, value: sourceReview.parse(output) };
+            } catch (error) {
+              if (error instanceof ZodError)
+                return {
+                  ok: false,
+                  errorCode: 'STAGING_SOURCE_REVIEW_INVALID',
+                  detail: zodValidationDetail(error),
+                };
+              throw error;
+            }
+          },
+        });
+        if (checked.kind === 'aborted') return;
+        if (checked.kind === 'failed')
+          throw new SceneShotExecutionError(checked.errorCode, checked.detail);
+        await this.#withRepository(projectId, (repository) =>
+          repository.recordStagingSourceReview({
+            runId,
+            reviewId: randomUUID(),
+            cacheKey: sourceReview.cacheKey,
+            review: checked.value,
+            material: sourceReview.material,
+            modelPolicy: sourceModelPolicy,
+            runtimeRunIds: sourceRuntimeRunIds,
+            occurredAt: new Date().toISOString(),
+          }),
+        );
+      } else sourceReview.parse(cachedSourceReview.review);
+      const sourceReceipt = await this.#withRepository(projectId, (repository) =>
+        repository.useStagingSourceReview(runId, sourceReview.cacheKey, new Date().toISOString()),
+      );
+      this.options.logger.info('production.scene-staging-source-review', {
+        projectId,
+        runId,
+        reviewId: sourceReceipt.reviewId,
+        cached: cachedSourceReview !== undefined,
+        verdict: sourceReceipt.review.verdict,
+      });
+      if (sourceReceipt.review.verdict === 'blocked')
+        throw new SceneShotExecutionError(
+          'SHOT_STAGING_SOURCE_CONFLICT',
+          JSON.stringify({
+            sourceReviewId: sourceReceipt.reviewId,
+            findings: sourceReceipt.review.findings,
+            nextAction:
+              '先核对并修正正式导演调度与剧本的来源冲突；不要通过重写剧本或重复生成镜头来消除本错误。',
+          }),
+        );
       const grounded = await executeReviewedShotProposal({
         propose: (feedback) => {
           let localValidationIssue: string | undefined;

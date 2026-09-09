@@ -55,6 +55,9 @@ function dropSceneTreatmentSchema(database: Database.Database): void {
     .get();
   if (sceneShotAgentPresent !== undefined) {
     database.exec(`
+      DROP TABLE IF EXISTS production_scene_staging_source_review_uses;
+      DROP TABLE IF EXISTS production_scene_staging_source_reviews;
+      DELETE FROM schema_migrations WHERE migration_id = '0078_project_staging_source_reviews';
       DROP TABLE production_scene_shot_agent_outbox;
       DROP TABLE production_scene_shot_agent_audit_log;
       DROP TABLE production_scene_shot_agent_review_commands;

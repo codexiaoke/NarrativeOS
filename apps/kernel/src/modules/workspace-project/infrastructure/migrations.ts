@@ -1597,6 +1597,24 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
       SELECT project_id,shot_id,base_scheme_hash,snapshot_json,json_extract(snapshot_json,'$.updatedAt') FROM director_video_prompts;
   `,
   },
+  {
+    id: '0078_project_staging_source_reviews',
+    sql: `CREATE TABLE production_scene_staging_source_reviews (
+      review_id TEXT PRIMARY KEY NOT NULL,
+      project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+      cache_key TEXT NOT NULL CHECK(length(cache_key) = 64),
+      run_id TEXT NOT NULL REFERENCES production_scene_shot_agent_runs(run_id),
+      occurred_at TEXT NOT NULL,
+      payload_json TEXT NOT NULL CHECK(json_valid(payload_json)),
+      UNIQUE(project_id, cache_key)
+    );
+    CREATE TABLE production_scene_staging_source_review_uses (
+      run_id TEXT PRIMARY KEY NOT NULL REFERENCES production_scene_shot_agent_runs(run_id),
+      project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+      review_id TEXT NOT NULL REFERENCES production_scene_staging_source_reviews(review_id),
+      occurred_at TEXT NOT NULL
+    );`,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';

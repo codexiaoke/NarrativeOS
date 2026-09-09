@@ -14,6 +14,12 @@ import {
 } from '@narrativeos/contracts';
 import Database from 'better-sqlite3';
 
+import {
+  stagingSourceReviewSchema,
+  STAGING_SOURCE_REVIEW_VERSION,
+  type StagingSourceReview,
+} from './staging-source-review';
+
 import type { ProjectScope } from '../../../workspace-project/application/ports';
 import { ProductionShotError } from '../domain/shot-contracts';
 import {
@@ -51,6 +57,7 @@ export interface PreparedSceneShotRun {
 }
 
 export interface SceneShotExecutionRecord {
+  readonly contextJson: string;
   readonly credentialRef: string | null;
   readonly modelId: string;
   readonly providerBaseUrl: string;
@@ -353,7 +360,7 @@ export class SqliteSceneShotAgentRepository {
           `SELECT run_id AS runId, provider_kind AS providerId,
             provider_base_url AS providerBaseUrl, model_id AS modelId,
             credential_ref AS credentialRef, system_prompt AS systemPrompt,
-            user_prompt AS userPrompt
+            context_json AS contextJson, user_prompt AS userPrompt
           FROM production_scene_shot_agent_runs
           WHERE project_id = ? AND run_id = ?`,
         )
@@ -373,6 +380,80 @@ export class SqliteSceneShotAgentRepository {
         )
         .get(this.projectId, runId) !== undefined
     );
+  }
+
+  public readStagingSourceReview(
+    cacheKey: string,
+  ): { reviewId: string; review: StagingSourceReview } | undefined {
+    const row = this.database
+      .prepare(
+        `SELECT review_id AS reviewId, payload_json AS payloadJson
+      FROM production_scene_staging_source_reviews WHERE project_id = ? AND cache_key = ?`,
+      )
+      .get(this.projectId, cacheKey) as { reviewId: string; payloadJson: string } | undefined;
+    if (!row) return undefined;
+    const payload = JSON.parse(row.payloadJson) as { reviewVersion: string; review: unknown };
+    if (payload.reviewVersion !== STAGING_SOURCE_REVIEW_VERSION) return undefined;
+    return { reviewId: row.reviewId, review: stagingSourceReviewSchema.parse(payload.review) };
+  }
+
+  public recordStagingSourceReview(input: {
+    reviewId: string;
+    runId: string;
+    cacheKey: string;
+    review: StagingSourceReview;
+    material: unknown;
+    modelPolicy: unknown;
+    runtimeRunIds: readonly string[];
+    occurredAt: string;
+  }): void {
+    const review = stagingSourceReviewSchema.parse(input.review);
+    this.database.transaction(() => {
+      if (!this.isRunRunning(input.runId))
+        throw new ProductionShotError('CONFLICT', 'Staging source review run is no longer active.');
+      this.database
+        .prepare(
+          `INSERT INTO production_scene_staging_source_reviews
+        (review_id, project_id, cache_key, run_id, occurred_at, payload_json) VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.reviewId,
+          this.projectId,
+          input.cacheKey,
+          input.runId,
+          input.occurredAt,
+          JSON.stringify({
+            reviewVersion: STAGING_SOURCE_REVIEW_VERSION,
+            review,
+            material: input.material,
+            modelPolicy: input.modelPolicy,
+            runtimeRunIds: input.runtimeRunIds,
+          }),
+        );
+    })();
+  }
+
+  public useStagingSourceReview(
+    runId: string,
+    cacheKey: string,
+    occurredAt: string,
+  ): { reviewId: string; review: StagingSourceReview } {
+    return this.database.transaction(() => {
+      if (!this.isRunRunning(runId))
+        throw new ProductionShotError('CONFLICT', 'Staging source review run is no longer active.');
+      const review = this.readStagingSourceReview(cacheKey);
+      if (!review)
+        throw new ProductionShotError(
+          'NOT_FOUND',
+          'Staging source review does not match the requested source and policy.',
+        );
+      this.database
+        .prepare(
+          `INSERT INTO production_scene_staging_source_review_uses (run_id, project_id, review_id, occurred_at) VALUES (?, ?, ?, ?)`,
+        )
+        .run(runId, this.projectId, review.reviewId, occurredAt);
+      return review;
+    })();
   }
 
   public recordQualityReview(input: {
@@ -436,7 +517,30 @@ export class SqliteSceneShotAgentRepository {
         .get(this.projectId, input.runId) as RunRow | undefined;
       if (run === undefined)
         throw new ProductionShotError('CONFLICT', 'Scene Shot Agent run is no longer active.');
-      if (run.agentPresetVersionId === 'nos.agent.scene-shot-designer:v2') {
+      if (run.agentPresetVersionId === 'nos.agent.scene-shot-designer:v3') {
+        const sourceReview = this.database
+          .prepare(
+            `SELECT review.payload_json AS payloadJson
+          FROM production_scene_staging_source_review_uses AS use
+          JOIN production_scene_staging_source_reviews AS review ON review.review_id = use.review_id AND review.project_id = use.project_id
+          WHERE use.project_id = ? AND use.run_id = ?`,
+          )
+          .get(this.projectId, input.runId) as { payloadJson: string } | undefined;
+        if (
+          !sourceReview ||
+          stagingSourceReviewSchema.parse(JSON.parse(sourceReview.payloadJson).review).verdict !==
+            'consistent'
+        )
+          throw new ProductionShotError(
+            'VALIDATION_ERROR',
+            'Formal staging sources must pass review before candidate persistence.',
+          );
+      }
+      if (
+        ['nos.agent.scene-shot-designer:v2', 'nos.agent.scene-shot-designer:v3'].includes(
+          run.agentPresetVersionId,
+        )
+      ) {
         const receipt = this.database
           .prepare(
             `SELECT payload_json AS payloadJson FROM production_scene_shot_quality_reviews

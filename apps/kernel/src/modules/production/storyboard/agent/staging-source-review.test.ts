@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest';
+
+import { createStagingSourceReview } from './staging-source-review';
+
+const material = {
+  scene: { heading: '内 修伞铺 夜', scriptElements: [{ index: 1, text: '小林推门进来。' }] },
+  subjects: [{ index: 4, name: '小林', description: '来还钥匙', looks: ['无关装造'] }],
+  spatialAnchors: [{ index: 7, label: '门外', subjectIndex: 4 }],
+  staging: {
+    movements: [{ index: 2, order: 0, sourceAction: { index: 1, text: '小林推门进来。' } }],
+    participants: [{ subjectIndex: 4, entryAnchorIndex: 7 }],
+    spatialAxis: '门到柜台',
+    entryStateMeaning: '首个动作之前',
+  },
+  currentShots: ['旧候选'],
+  instruction: '写分镜',
+};
+const options = {
+  contextJson: JSON.stringify(material),
+  sourceVersions: { script: 'v1', staging: 'v2', scene: 'scene-1' },
+  modelPolicy: { id: 'model', reasoningEffort: 'low' },
+};
+const blocked = {
+  verdict: 'blocked',
+  findings: [
+    {
+      kind: 'anchor_meaning_mismatch',
+      movementIndices: [2],
+      participantIndices: [0],
+      anchorIndices: [7],
+      explanation: '入口语义矛盾。',
+    },
+  ],
+};
+
+describe('formal staging source review', () => {
+  it('includes authored source evidence but excludes unrelated creation history and looks', () => {
+    const review = createStagingSourceReview(options);
+    expect(review.material.staging.movements[0]).toEqual(material.staging.movements[0]);
+    expect(review.userPrompt).toContain('小林推门进来。');
+    expect(review.userPrompt).not.toMatch(/旧候选|写分镜|无关装造/);
+    expect(review.parse(blocked)).toEqual(blocked);
+    expect(review.parse({ verdict: 'consistent', findings: [] })).toEqual({
+      verdict: 'consistent',
+      findings: [],
+    });
+  });
+
+  it('requires exact source indices, actual evidence and consistent verdicts', () => {
+    const review = createStagingSourceReview(options);
+    for (const findings of [
+      [{ ...blocked.findings[0], movementIndices: [0] }],
+      [{ ...blocked.findings[0], participantIndices: [4] }],
+      [{ ...blocked.findings[0], anchorIndices: [4] }],
+      [{ ...blocked.findings[0], anchorIndices: [7, 7] }],
+      [{ ...blocked.findings[0], movementIndices: [], participantIndices: [], anchorIndices: [] }],
+      [],
+    ])
+      expect(() => review.parse({ verdict: 'blocked', findings })).toThrow();
+    expect(() => review.parse({ ...blocked, verdict: 'consistent' })).toThrow();
+    const empty = createStagingSourceReview({
+      ...options,
+      contextJson: JSON.stringify({
+        ...material,
+        spatialAnchors: [],
+        staging: { ...material.staging, movements: [], participants: [] },
+      }),
+    });
+    expect(empty.parse({ verdict: 'consistent', findings: [] }).verdict).toBe('consistent');
+    expect(() => empty.parse(blocked)).toThrow();
+  });
+
+  it('reuses only the same formal sources and model policy, regardless of instructions and old shots', () => {
+    const key = createStagingSourceReview(options).cacheKey;
+    expect(
+      createStagingSourceReview({
+        ...options,
+        contextJson: JSON.stringify({
+          ...material,
+          instruction: '改用远景',
+          currentShots: ['另一候选'],
+        }),
+      }).cacheKey,
+    ).toBe(key);
+    for (const changed of [
+      { ...options, sourceVersions: { ...options.sourceVersions, staging: 'v3' } },
+      { ...options, sourceVersions: { ...options.sourceVersions, scene: 'scene-2' } },
+      { ...options, modelPolicy: { ...options.modelPolicy, reasoningEffort: 'medium' } },
+      {
+        ...options,
+        contextJson: JSON.stringify({
+          ...material,
+          scene: { ...material.scene, heading: '外 修伞铺 夜' },
+        }),
+      },
+    ])
+      expect(createStagingSourceReview(changed).cacheKey).not.toBe(key);
+  });
+
+  it('rejects ambiguous indices and over-budget sources without silent truncation', () => {
+    expect(() =>
+      createStagingSourceReview({
+        ...options,
+        contextJson: JSON.stringify({
+          ...material,
+          spatialAnchors: [material.spatialAnchors[0], material.spatialAnchors[0]],
+        }),
+      }),
+    ).toThrow('ambiguous record indices');
+    expect(() =>
+      createStagingSourceReview({
+        ...options,
+        contextJson: JSON.stringify({
+          ...material,
+          scene: { heading: '夜', scriptElements: [{ index: 1, text: '原'.repeat(45_001) }] },
+        }),
+      }),
+    ).toThrow('not truncated');
+  });
+});
