@@ -442,6 +442,11 @@ const fullSceneShotToolOutputSchema = z
     summary: sceneShotModelOutputSchema.shape.summary,
     openQuestions: sceneShotModelOutputSchema.shape.openQuestions,
     shots: z.array(shotSchema).min(1).max(80),
+    sceneConstantStates: sceneBoundaryStatesSchema
+      .optional()
+      .describe(
+        '仅声明从首镜开始到末镜结束始终不变的完整状态，例如全场相同的灯光或装造。每个维度只写一次；该维度不得再出现在 sceneStartStates、sceneEndStates 或 boundaries。只要任何镜内或切点发生变化，就用起点、终点和全部切点明确描述该维度，不能声明为常量。省略表示没有声明常量，不会推断缺项。',
+      ),
     sceneStartStates: sceneBoundaryStatesSchema,
     sceneEndStates: sceneBoundaryStatesSchema,
     boundaries: z
@@ -462,7 +467,6 @@ const fullSceneShotToolOutputSchema = z
                   })
                   .strict(),
               )
-              .min(1)
               .max(10),
           })
           .strict(),
@@ -478,16 +482,35 @@ export function parseSceneShotToolOutput(
   allowExistingRevision: boolean,
 ): SceneShotModelOutput {
   if (allowExistingRevision) return sceneShotModelOutputSchema.parse(output);
-  const full = fullSceneShotToolOutputSchema.parse(output);
+  const { sceneConstantStates = [], ...full } = fullSceneShotToolOutputSchema.parse(output);
+  const constantDimensions = new Set(sceneConstantStates.map((item) => item.dimension));
+  const repeated = [
+    ...full.sceneStartStates,
+    ...full.sceneEndStates,
+    ...full.boundaries.flatMap((boundary) => boundary.dimensions),
+  ].filter((item) => constantDimensions.has(item.dimension));
+  if (repeated.length > 0)
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      `Scene constant dimensions must not also appear in endpoints or cuts: ${[...new Set(repeated.map((item) => item.dimension))].join(', ')}. Use a constant only when the state is unchanged throughout; otherwise explicitly describe every endpoint and cut for that dimension.`,
+    );
   return sceneShotModelOutputSchema.parse({
     ...full,
     shotChanges: [],
+    sceneStartStates: [...full.sceneStartStates, ...sceneConstantStates],
+    sceneEndStates: [...full.sceneEndStates, ...sceneConstantStates],
     boundaries: full.boundaries.map((boundary, afterShotIndex) => ({
       afterShotIndex,
-      dimensions: boundary.dimensions.map(({ dimension, state, nextState }) =>
-        nextState === undefined
-          ? { dimension, transition: 'maintain', state }
-          : { dimension, transition: 'must_change', beforeState: state, afterState: nextState },
+      dimensions: [...boundary.dimensions, ...sceneConstantStates].map(
+        ({ dimension, state, ...rest }) =>
+          !('nextState' in rest) || rest.nextState === undefined
+            ? { dimension, transition: 'maintain', state }
+            : {
+                dimension,
+                transition: 'must_change',
+                beforeState: state,
+                afterState: rest.nextState,
+              },
       ),
     })),
   });

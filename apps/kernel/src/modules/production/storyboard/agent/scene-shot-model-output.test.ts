@@ -632,6 +632,103 @@ describe('scene Shot model output', () => {
     ).toThrow();
   });
 
+  it('expands explicit scene constants without changing dynamic states or formal shot content', () => {
+    const original = createTwoShotOutput();
+    const constants = [
+      { dimension: 'lighting' as const, state: '柜台暖光与门外冷光全场保持不变。' },
+      { dimension: 'look' as const, state: '两人的衣着和湿痕全场保持不变。' },
+    ];
+    const compact = {
+      ...structuredClone(compactFullOutput(original)),
+      sceneConstantStates: constants,
+    };
+    const before = structuredClone(compact);
+    original.sceneStartStates.push(...constants);
+    original.sceneEndStates.push(...constants);
+    for (const boundary of original.boundaries)
+      boundary.dimensions.push(
+        ...constants.map((item) => ({ ...item, transition: 'maintain' as const })),
+      );
+    const normalized = parseSceneShotToolOutput(compact, false);
+    expect(normalized).toEqual(original);
+    expect(compact).toEqual(before);
+    const references = {
+      ...createReferences(),
+      requiredContinuityDimensions: ['spatial', 'lighting', 'look'] as const,
+    };
+    const expected = compileSceneShotModelOutput(original, references);
+    const actual = compileSceneShotModelOutput(normalized, references);
+    expect(actual.shots.map((shot) => ({ ...shot, shotId: 'generated' }))).toEqual(
+      expected.shots.map((shot) => ({ ...shot, shotId: 'generated' })),
+    );
+    expect(JSON.stringify(compact).length).toBeLessThan(
+      JSON.stringify(compactFullOutput(original)).length,
+    );
+  });
+
+  it.each(['sceneStartStates', 'sceneEndStates', 'boundaries'] as const)(
+    'rejects a constant repeated in %s instead of silently overriding authored states',
+    (field) => {
+      const compact = compactFullOutput(createTwoShotOutput());
+      if (field === 'boundaries')
+        compact.boundaries[0]!.dimensions.push({ dimension: 'lighting', state: '灯光变暗。' });
+      else compact[field].push({ dimension: 'lighting', state: '灯光变暗。' });
+      expect(() =>
+        parseSceneShotToolOutput(
+          { ...compact, sceneConstantStates: [{ dimension: 'lighting', state: '灯光全程不变。' }] },
+          false,
+        ),
+      ).toThrow('must not also appear');
+    },
+  );
+
+  it('requires every dynamic state and every cut even when constants are present', () => {
+    const compact = {
+      ...compactFullOutput(createTwoShotOutput()),
+      sceneConstantStates: [{ dimension: 'lighting', state: '灯光全程不变。' }],
+    };
+    compact.sceneEndStates = [];
+    expect(() =>
+      compileSceneShotModelOutput(parseSceneShotToolOutput(compact, false), createReferences()),
+    ).toThrow('both sceneStartStates and sceneEndStates');
+    expect(() =>
+      compileSceneShotModelOutput(
+        parseSceneShotToolOutput({ ...compact, boundaries: [] }, false),
+        createReferences(),
+      ),
+    ).toThrow('missing canonical boundary');
+    expect(() =>
+      parseSceneShotToolOutput(
+        {
+          ...compact,
+          sceneConstantStates: [...compact.sceneConstantStates, ...compact.sceneConstantStates],
+        },
+        false,
+      ),
+    ).toThrow('must be unique');
+    expect(() => parseSceneShotToolOutput(compact, true)).toThrow();
+  });
+
+  it('allows empty cut dimensions only when explicit constants supply the complete states', () => {
+    const compact = compactFullOutput(createTwoShotOutput());
+    const normalized = parseSceneShotToolOutput(
+      {
+        ...compact,
+        sceneStartStates: [],
+        sceneEndStates: [],
+        boundaries: [{ dimensions: [] }],
+        sceneConstantStates: [{ dimension: 'lighting', state: '全场灯光不变。' }],
+      },
+      false,
+    );
+    expect(normalized.boundaries[0]!.dimensions).toEqual([
+      { dimension: 'lighting', state: '全场灯光不变。', transition: 'maintain' },
+    ]);
+    expect(() =>
+      parseSceneShotToolOutput({ ...compact, boundaries: [{ dimensions: [] }] }, false),
+    ).toThrow();
+  });
+
   it('loads only the full-build fields when existing references cannot be revised', () => {
     const schema = createSceneShotOutputParameters(9, false) as {
       properties: Record<string, unknown>;
@@ -641,6 +738,7 @@ describe('scene Shot model output', () => {
       'boundaries',
       'openQuestions',
       'proposalKind',
+      'sceneConstantStates',
       'sceneEndStates',
       'sceneStartStates',
       'shots',

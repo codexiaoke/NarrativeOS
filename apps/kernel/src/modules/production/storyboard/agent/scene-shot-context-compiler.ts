@@ -378,7 +378,7 @@ currentShots.eyelines 中可解析项已映射为当前 scene 的索引。requir
 输出模式：${
     canRevise
       ? '当前已有镜头。普通改版/重排用 proposalKind="revision"，shots、boundaries、sceneStartStates、sceneEndStates 为空，所有改动写 shotChanges。只修改摄影必须用 proposalKind="camera_patch"：每项只传 shotIndex、camera 的改动字段、本镜 cameraEntryState 和 cameraExitState；其他数组均为空且不传 shotOrder，程序保留邻镜，更新摄影切点关系。明确的一拆二用 proposalKind="split"，按上述拆镜规则提交两个完整子镜。不得重抄未改的摄影、声音、覆盖或状态；不会因场首尾变化传播全场状态，也不会替你重写邻镜。内核合并后验收最终完整连续链，语义审读检查实际动作与各镜开始/结束事实。'
-      : `${hasCurrentShots ? '当前旧镜头的剧本、视觉或交付来源已经变化，不支持增量修改直接重绑来源；可参考原设计，但必须根据当前正式来源重新设计完整候选。' : '当前没有镜头。'}必须使用 proposalKind="full"，不要填写 shotChanges、shotOrder 或 splitSourceShotIndex；shots 不填写逐镜 continuity。sceneStartStates 与 sceneEndStates 声明相同的完整连续性维度。boundaries 按播放顺序恰好填写 N-1 项，每项只有 dimensions；各维度只写 dimension、state 和可选 nextState，不写切点编号或 transition。state 是左镜出口，也是默认右镜入口；仅真实切接跳变时写不同的 nextState。内核补齐编号与切接标记，再沿用完整引用、覆盖、时长及连续性校验。`
+      : `${hasCurrentShots ? '当前旧镜头的剧本、视觉或交付来源已经变化，不支持增量修改直接重绑来源；可参考原设计，但必须根据当前正式来源重新设计完整候选。' : '当前没有镜头。'}必须使用 proposalKind="full"，不要填写 shotChanges、shotOrder 或 splitSourceShotIndex；shots 不填写逐镜 continuity。全场从首镜动作前到末镜动作后始终不变的维度，可在 sceneConstantStates 中各写一次完整 state，由宿主展开到每镜；该维度不再出现在首尾和切点。灯光、装造也只有确实全场不变时才可这样声明，任何镜内变化都不能省略。其余维度须在 sceneStartStates、sceneEndStates 和全部切点完整声明，省略不能视为不变。boundaries 按播放顺序恰好填写 N-1 项，每项只有 dimensions（全部维度已声明为常量时可为 []）；各维度只写 dimension、state 和可选 nextState，不写切点编号或 transition。state 是左镜出口，也是默认右镜入口；仅真实切接跳变时写不同的 nextState。内核补齐编号与切接标记，再沿用完整引用、覆盖、时长及连续性校验。`
   }`;
   const userPrompt = `<scene_context>${contextJson}</scene_context>
 <creator_request>${input.instruction.trim()}</creator_request>
