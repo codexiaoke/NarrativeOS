@@ -484,7 +484,11 @@ export class SceneShotAgentService {
                             name: localRepair.name,
                             parameters: localRepair.parameters,
                           },
-                    ...(localRepair === null ? {} : { maxModelSteps: 2 }),
+                    // A full proposal may need a text-only response, a first submission,
+                    // and one structural correction before the host can offer a precise
+                    // field patch. Reserve the fourth step for that bounded correction.
+                    // Local repairs remain small and retain their two-step limit.
+                    maxModelSteps: localRepair === null ? 4 : 2,
                     runId,
                     systemPrompt: localRepair?.systemPrompt ?? execution.systemPrompt,
                     userPrompt:
