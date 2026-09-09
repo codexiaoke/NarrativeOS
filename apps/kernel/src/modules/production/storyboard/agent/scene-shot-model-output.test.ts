@@ -11,6 +11,7 @@ import {
 import { buildShotPlanVersion } from '../domain/shot-contracts';
 import { ShotScreenplayCoverageError } from '../domain/shot-screenplay-coverage';
 import { createShotStateDeclarationRepair } from './shot-state-declaration-repair';
+import { createShotReviewLocalRepair } from './shot-review-local-repair';
 import { createShotStateReviewRepair } from './shot-state-review-repair';
 import { createShotContinuityRepair } from './shot-continuity-repair';
 import { createShotCoverageBindingRepair } from './shot-coverage-binding-repair';
@@ -26,6 +27,144 @@ import {
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it.each([false, true])(
+    'locally repairs eyelines with optional state corrections (%s)',
+    (withStates) => {
+      const candidate = perShotFullOutput(createTwoShotOutput());
+      const before = parseSceneShotToolOutput(candidate, false);
+      const evidence = [
+        { shotIndex: 0, fieldPath: 'plan.eyelines.0.targetStoryEntityId', quote: '旧目标' },
+      ];
+      if (withStates)
+        evidence.push({
+          shotIndex: 0,
+          fieldPath: 'plan.continuityIntents.spatial.exitState',
+          quote: '旧状态',
+        });
+      const sourcePrompt =
+        '<scene_context>' +
+        JSON.stringify({
+          subjects: [
+            { index: 0, canOriginateEyeline: true },
+            { index: 1, canOriginateEyeline: false },
+          ],
+          spatialAnchors: [{ index: 0 }],
+          scene: {
+            scriptElements: [
+              { index: 0, kind: 'action', text: '他没有看钥匙。' },
+              { index: 1, kind: 'dialogue', text: '放在那里。' },
+            ],
+          },
+        }) +
+        '</scene_context>';
+      const options = {
+        candidate,
+        sourcePrompt,
+        allowExistingRevision: false,
+        review: {
+          checks: [
+            {
+              dimension: 'spatial_eyeline' as const,
+              verdict: 'blocking' as const,
+              explanation: '绑定到不该看的钥匙。',
+              correction: '重新核对实际视线',
+              evidence,
+            },
+          ],
+        },
+      };
+      const repair = createShotReviewLocalRepair(options)!;
+      expect(repair?.name).toBe('submit_shot_review_local_repairs');
+      expect(repair.userPrompt).toContain('他没有看钥匙。');
+      const output = {
+        eyelineChanges: [{ shotIndex: 0, eyelines: [] }],
+        ...(withStates
+          ? {
+              states: {
+                entries: [{ targetIndex: 0, state: '本镜完成', nextState: '下一镜开始前' }],
+              },
+            }
+          : {}),
+      };
+      const after = parseSceneShotToolOutput(repair.apply(output), false);
+      const expected = structuredClone(before);
+      expected.shots[0]!.eyelines = [];
+      if (withStates)
+        expected.boundaries[0]!.dimensions[0] = {
+          dimension: 'spatial',
+          transition: 'must_change',
+          beforeState: '本镜完成',
+          afterState: '下一镜开始前',
+        };
+      expect(after).toEqual(expected);
+      expect(parseSceneShotToolOutput(candidate, false)).toEqual(before);
+      expect(
+        parseSceneShotToolOutput(
+          repair.apply({ eyelineChanges: [], ...(withStates ? { states: { entries: [] } } : {}) }),
+          false,
+        ),
+      ).toEqual(before);
+      for (const invalid of [
+        { ...output, eyelineChanges: [{ shotIndex: 1, eyelines: [] }] },
+        { ...output, eyelineChanges: [...output.eyelineChanges, ...output.eyelineChanges] },
+        {
+          ...output,
+          eyelineChanges: [
+            {
+              shotIndex: 0,
+              eyelines: [{ fromSubjectIndex: 1, target: { kind: 'subject', index: 0 } }],
+            },
+          ],
+        },
+        {
+          ...output,
+          eyelineChanges: [
+            {
+              shotIndex: 0,
+              eyelines: [{ fromSubjectIndex: 0, target: { kind: 'subject', index: 999 } }],
+            },
+          ],
+        },
+        {
+          ...output,
+          eyelineChanges: [
+            {
+              shotIndex: 0,
+              eyelines: [{ fromSubjectIndex: 0, target: { kind: 'spatial_anchor', index: 999 } }],
+            },
+          ],
+        },
+        {
+          ...output,
+          eyelineChanges: [{ shotIndex: 0, eyelines: [], performanceActions: ['擅改动作'] }],
+        },
+        { ...output, shots: [] },
+      ])
+        expect(() => repair.apply(invalid)).toThrow();
+      expect(createShotReviewLocalRepair({ ...options, allowExistingRevision: true })).toBeNull();
+      expect(createShotReviewLocalRepair({ ...options, sourcePrompt: '缺正式资料' })).toBeNull();
+      expect(
+        createShotReviewLocalRepair({
+          ...options,
+          review: { checks: [{ ...options.review.checks[0]!, dimension: 'timing' }] },
+        }),
+      ).toBeNull();
+      expect(
+        createShotReviewLocalRepair({
+          ...options,
+          review: {
+            checks: [
+              {
+                ...options.review.checks[0]!,
+                evidence: [{ shotIndex: 0, fieldPath: 'plan.performanceActions', quote: '动作' }],
+              },
+            ],
+          },
+        }),
+      ).toBeNull();
+    },
+  );
+
   it('separates stale execution facts from current formal context while retaining design references', () => {
     const references = createReferences();
     expect(compileShotBaselineContext(references)).toMatchObject({
