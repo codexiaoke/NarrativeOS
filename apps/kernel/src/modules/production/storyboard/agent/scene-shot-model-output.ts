@@ -288,7 +288,7 @@ const shotSchema = z
     maximumDurationFrames: z.number().int().min(1).max(1_000_000),
     minimumDurationFrames: z.number().int().min(1).max(1_000_000),
     performanceActions: z.array(text(500)).max(20),
-    propositionIndices: uniqueIndices(100),
+    propositionIndices: uniqueIndices(100).default([]),
     purpose: text(1_000),
     sound: z
       .object({
@@ -1606,10 +1606,30 @@ export function createSceneShotOutputParameters(
   allowExistingRevision = true,
   cameraTechniqueIndices?: ShotCameraTechniqueIndices,
   scriptElements?: SceneShotReferenceContext['scriptElements'],
+  propositionCount?: number,
 ): Readonly<Record<string, unknown>> {
   const schema = z.toJSONSchema(
     allowExistingRevision ? sceneShotModelOutputSchema : fullSceneShotToolOutputSchema,
   );
+  if (propositionCount !== undefined) {
+    if (!Number.isSafeInteger(propositionCount) || propositionCount < 0)
+      throw new Error('The formal proposition count must be a nonnegative integer.');
+    const shots = schema.properties!.shots as {
+      items: { properties: Record<string, unknown>; required: string[] };
+    };
+    const indices = Array.from({ length: propositionCount }, (_, index) => index);
+    shots.items.properties.propositionIndices = {
+      type: 'array',
+      uniqueItems: true,
+      maxItems: Math.min(100, propositionCount),
+      items: indices.length ? { type: 'integer', enum: indices } : { type: 'integer' },
+      description: indices.length
+        ? '只选本镜确实传达的 scene.propositions.index，不是正文、覆盖单元或镜头编号。'
+        : '本场没有正式故事命题，省略此字段即可，宿主补为空；也可填 []，不能编造索引。',
+    };
+    if (propositionCount === 0)
+      shots.items.required = shots.items.required.filter((key) => key !== 'propositionIndices');
+  }
   if (scriptElements !== undefined) {
     const dialogueIndices = scriptElements.flatMap((element, index) =>
       element.kind === 'dialogue' ? [index] : [],

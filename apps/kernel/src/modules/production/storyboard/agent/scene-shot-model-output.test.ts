@@ -28,6 +28,43 @@ import {
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it('does not require an empty formal proposition selection and rejects fabricated choices', () => {
+    const candidate = perShotFullOutput(createTwoShotOutput());
+    const without = {
+      ...candidate,
+      shots: candidate.shots.map((shot) =>
+        Object.fromEntries(Object.entries(shot).filter(([name]) => name !== 'propositionIndices')),
+      ),
+    };
+    const empty = new Ajv2020({ strict: false }).compile(
+      createSceneShotOutputParameters(0, false, undefined, undefined, 0),
+    );
+    expect(empty(without), JSON.stringify(empty.errors)).toBe(true);
+    expect(
+      parseSceneShotToolOutput(without, false).shots.map((shot) => shot.propositionIndices),
+    ).toEqual([[], []]);
+    expect(empty(candidate)).toBe(false); // The fixture's index 0 does not exist in this context.
+    const nonempty = new Ajv2020({ strict: false }).compile(
+      createSceneShotOutputParameters(0, false, undefined, undefined, 2),
+    );
+    expect(nonempty(without)).toBe(false);
+    expect(nonempty(candidate), JSON.stringify(nonempty.errors)).toBe(true);
+    for (const invalid of [[2], ['0'], [-1]]) {
+      expect(
+        nonempty({
+          ...candidate,
+          shots: candidate.shots.map((shot) => ({ ...shot, propositionIndices: invalid })),
+        }),
+      ).toBe(false);
+    }
+    const noSelection = {
+      ...candidate,
+      shots: candidate.shots.map((shot) => ({ ...shot, propositionIndices: [] })),
+    };
+    expect(empty(noSelection)).toBe(true);
+    expect(nonempty(noSelection)).toBe(true);
+  });
+
   it('repairs only selected gaze bindings and resolves multiple removals against original indices', () => {
     const candidate = perShotFullOutput(createTwoShotOutput());
     candidate.shots[0]!.eyelines = [0, 1, 2].map((index) => ({
