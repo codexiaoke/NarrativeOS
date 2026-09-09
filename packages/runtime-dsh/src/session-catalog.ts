@@ -15,6 +15,7 @@ import type {
 
 import { presentCreatorText } from './creator-text-presentation.ts';
 import { presentRuntimeError } from './presentable-error.ts';
+import { candidateGenerationFailureFromResult } from './candidate-failure-receipt.ts';
 
 const MAX_STORED_SESSIONS = 200;
 const MAX_STORED_TURNS = 500;
@@ -32,6 +33,8 @@ interface MutableSession {
 }
 
 interface MutableTurn {
+  readonly pendingCandidateScopes: Set<string>;
+  candidateFailure: string | undefined;
   readonly events: RuntimeEvent[];
   readonly runId: string;
   readonly startedAt: number;
@@ -220,6 +223,14 @@ export class DshSessionCatalogReader {
           const call = turn.events.findLast(
             (event) => event.type === 'tool.started' && event.callId === result.callId,
           );
+          if (!result.failed && call?.type === 'tool.started') {
+            const failure = candidateGenerationFailureFromResult(
+              call.toolName,
+              result.output,
+              turn.pendingCandidateScopes,
+            );
+            if (failure !== undefined) turn.candidateFailure = failure;
+          }
           pushEvent(turn, {
             callId: result.callId,
             failed: result.failed,
@@ -309,7 +320,16 @@ export class DshSessionCatalogReader {
           if (completed === undefined) continue;
           completed.completedAt = time;
           const reason = asRecord(data.reason);
-          if (reason?.kind === 'error') {
+          if (reason?.kind === 'aborted' && completed.candidateFailure !== undefined) {
+            // The host emits run.failed after disposing the DSH turn. Its exact
+            // failure receipt is already durable even though that synthetic event is not.
+            pushEvent(completed, {
+              message: completed.candidateFailure,
+              runId: completed.runId,
+              sessionId: session.sessionId,
+              type: 'run.failed',
+            });
+          } else if (reason?.kind === 'error') {
             const message = asRecord(reason.error)?.message;
             pushEvent(completed, {
               message: presentRuntimeError(message),
@@ -327,7 +347,7 @@ export class DshSessionCatalogReader {
             pushEvent(completed, {
               runId: completed.runId,
               sessionId: session.sessionId,
-              type: 'run.completed',
+              type: reason?.kind === 'aborted' ? 'run.cancelled' : 'run.completed',
             });
           }
         }
@@ -365,6 +385,8 @@ function storedTurn(turn: MutableTurn): RuntimeStoredTurn {
 
 function emptyTurn(sessionId: string, turn: number, startedAt: number): MutableTurn {
   return {
+    pendingCandidateScopes: new Set(),
+    candidateFailure: undefined,
     assistantText: '',
     completedAt: undefined,
     events: [],

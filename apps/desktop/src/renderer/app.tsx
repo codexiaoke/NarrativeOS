@@ -1545,8 +1545,7 @@ function handleRuntimeEvent(
     setSessions((current) =>
       updatePendingAssistant(current, event.sessionId, (message) => ({
         ...message,
-        items:
-          (message.items ?? []).length === 0 ? [contentItem('text', event.message)] : message.items,
+        items: appendFailureExplanation(message.items ?? [], event.message),
         runId: event.runId,
         status: 'error',
         text: '',
@@ -1734,7 +1733,7 @@ function projectAssistantEvent(
   if (event.type === 'run.failed') {
     return {
       ...message,
-      items: [...(message.items ?? []), contentItem('text', event.message)],
+      items: appendFailureExplanation(message.items ?? [], event.message),
       runId: event.runId,
       status: 'error',
       text: '',
@@ -1751,6 +1750,17 @@ function contentItem(
   text: string,
 ): AssistantContentItem {
   return { contentKind, id: crypto.randomUUID(), kind: 'content', text };
+}
+
+function appendFailureExplanation(
+  items: readonly AssistantItem[],
+  explanation: string,
+): readonly AssistantItem[] {
+  return items.some(
+    (item) => item.kind === 'content' && item.contentKind === 'text' && item.text === explanation,
+  )
+    ? items
+    : [...items, contentItem('text', explanation)];
 }
 
 function formatValue(value: unknown): string {
@@ -1783,6 +1793,18 @@ function toolLabel(name: string): string {
     characters_develop: '完善人物',
     storyline_develop_episode: '编写本集故事线',
     screenplay_develop: '编写并检查剧本',
+    directing_start_scene_design: '设计本场导演方案',
+    directing_get_scene: '查看导演方案候选',
+    directing_review_scene_candidate: '处理导演方案选择',
+    storyboard_start_scene_shots: '生成并检查文字分镜',
+    storyboard_get_shot_candidate: '查看文字分镜候选',
+    storyboard_review_scene_shot_candidate: '处理文字分镜选择',
+    storyboard_start_scene_board: '设计分镜关键画面',
+    storyboard_get_panel_candidate: '查看关键画面候选',
+    storyboard_review_scene_board_candidate: '处理关键画面选择',
+    storyboard_get_scene: '读取正式分镜',
+    storyboard_get_scene_task: '查看本场制作进度',
+    storyboard_autonomously_remake_scene: '完成本场文字制作',
     character_visual_prepare_prompt: '准备人物图片提示词',
     director_prepare_shot_prompt: '准备镜头视频提示词',
     media_generation_inspect_image: '查看图片',
@@ -1801,7 +1823,12 @@ function toolLabel(name: string): string {
   };
   const normalized = name.replaceAll('.', '_');
   for (const [operation, label] of Object.entries(mediaLabels)) {
-    if (normalized === operation || normalized.startsWith(`mcp__narrativeos__${operation}_`))
+    const wirePrefix = `mcp__narrativeos__${operation}`.slice(0, 51);
+    if (
+      normalized === operation ||
+      (normalized.startsWith(`${wirePrefix}_`) &&
+        /^[a-f0-9]{12}$/u.test(normalized.slice(wirePrefix.length + 1)))
+    )
       return label;
   }
   if (name === 'web_search') return '联网搜索';

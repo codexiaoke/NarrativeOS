@@ -65,7 +65,8 @@ export {
 import { DshSessionCatalogReader } from './session-catalog.ts';
 import { DshSessionModelSelectionStore } from './session-model-selection-store.ts';
 import { NARRATIVE_TOOL_DISCOVERY_PROMPT } from './tool-names.ts';
-import { narrativeCallableToolName } from './tool-names.ts';
+import { narrativeCallableToolName, toolNameMatches } from './tool-names.ts';
+import { candidateGenerationFailureFromResult } from './candidate-failure-receipt.ts';
 import { bailianModelWireContract } from './bailian-models.ts';
 import { minimaxModelWireContract } from './minimax-models.ts';
 export { narrativeCallableToolName } from './tool-names.ts';
@@ -1357,43 +1358,16 @@ export class DshRuntimeAdapter {
         type: 'tool.completed',
       });
       const failure = nonRetryableWriteFailure(result.output);
-      const candidateOperation =
-        toolCall &&
-        [
-          { start: 'directing.start_scene_design', query: 'directing.get_scene' },
-          { start: 'storyboard.start_scene_shots', query: 'storyboard.get_shot_candidate' },
-          { start: 'storyboard.start_scene_board', query: 'storyboard.get_panel_candidate' },
-        ].find(
-          ({ start, query }) =>
-            toolNameMatches(toolCall.name, start) || toolNameMatches(toolCall.name, query),
-        );
-      const candidateReceipt =
-        !result.failed && candidateOperation ? parseToolOutputRecord(result.output) : undefined;
-      const candidateScene = asRecord(candidateReceipt?.scene);
-      const candidateScope =
-        candidateOperation &&
-        Number.isInteger(candidateScene?.episodeNumber) &&
-        Number.isInteger(candidateScene?.sceneNumber)
-          ? `${candidateOperation.start}:${candidateScene!.episodeNumber}:${candidateScene!.sceneNumber}`
+      const candidateFailure =
+        !result.failed && toolCall
+          ? candidateGenerationFailureFromResult(
+              toolCall.name,
+              result.output,
+              active.pendingCandidateScopes,
+            )
           : undefined;
-      const startsCandidate =
-        candidateOperation && toolCall && toolNameMatches(toolCall.name, candidateOperation.start);
-      if (startsCandidate && candidateReceipt?.status === 'running' && candidateScope)
-        active.pendingCandidateScopes.add(candidateScope);
-      const candidateFailure = asRecord(candidateReceipt?.candidateGenerationFailure);
-      if (
-        // A query can inspect a historical failure before starting a new task.
-        // Only a failure following this turn's dispatch should terminate the turn.
-        (startsCandidate ||
-          (candidateScope !== undefined && active.pendingCandidateScopes.has(candidateScope))) &&
-        candidateReceipt?.status === 'failed' &&
-        candidateReceipt.candidate === null &&
-        typeof candidateFailure?.message === 'string' &&
-        candidateFailure.message.trim() !== '' &&
-        typeof candidateFailure.code === 'string' &&
-        candidateFailure.code === candidateReceipt.issueCode
-      ) {
-        this.#stopRepeatedWriteFailure(slot, active, candidateFailure.message);
+      if (candidateFailure !== undefined) {
+        this.#stopRepeatedWriteFailure(slot, active, candidateFailure);
         slot.pendingFormalWriteContinuation = false;
         return;
       }
@@ -2148,19 +2122,6 @@ function clearVisibleChatIdleTimer(slot: SessionSlot): void {
   if (slot.idleTimer === undefined) return;
   clearTimeout(slot.idleTimer);
   slot.idleTimer = undefined;
-}
-
-function toolNameMatches(actual: string, expected: string): boolean {
-  const namespaced = `mcp__narrativeos__${expected}`;
-  const transportName = `mcp__narrativeos__${expected.replaceAll('.', '_')}`;
-  return (
-    actual === narrativeCallableToolName(expected) ||
-    actual === expected ||
-    actual === namespaced ||
-    actual.startsWith(`${namespaced}_`) ||
-    actual === transportName ||
-    actual.startsWith(`${transportName}_`)
-  );
 }
 
 function narrativeWriteToolName(actual: string): string | undefined {

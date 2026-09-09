@@ -1281,6 +1281,43 @@ describe('App', () => {
     expect(screen.getByText('修改正式剧本')).toBeTruthy();
   });
 
+  it('keeps a candidate failure explanation visible after completed tool activity', async () => {
+    const runtime = fakeBridge();
+    const view = render(<App bridge={runtime.bridge} />);
+    const input = await screen.findByRole('textbox', { name: '描述你想创作的内容' });
+    fireEvent.change(input, { target: { value: '生成本场文字分镜。' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledOnce());
+    const sessionId = runtime.bridge.dsh.sendMessage.mock.calls[0]![0].sessionId;
+    const runId = '870dc547-1cd8-42ae-87d2-08a6ed3c4257';
+    const explanation = '第2镜动作与正式调度冲突，本次未交付新候选。';
+    act(() => {
+      runtime.emit({
+        type: 'tool.started',
+        callId: 'generate',
+        toolName: 'mcp__narrativeos__storyboard_start_scene_shots_ceced613ae9f',
+        input: {},
+        runId,
+        sessionId,
+      });
+      runtime.emit({
+        type: 'tool.completed',
+        callId: 'generate',
+        failed: false,
+        output: '{"status":"failed","candidate":null}',
+        runId,
+        sessionId,
+      });
+      runtime.emit({ type: 'run.failed', message: explanation, runId, sessionId });
+    });
+    const message = view.container.querySelector('.assistant-message[data-status="error"]')!;
+    expect(message.textContent).toContain(explanation);
+    expect(message.textContent).toContain('生成并检查文字分镜');
+    expect(message.textContent).not.toContain('mcp__narrativeos__');
+    expect(message.textContent).not.toContain('candidate');
+    expect(screen.queryByRole('button', { name: '停止回答' })).toBeNull();
+  });
+
   it('restores the latest durable DSH conversation on startup', async () => {
     const sessionId = 'story-restored';
     const runId = '870dc547-1cd8-42ae-87d2-08a6ed3c4257';

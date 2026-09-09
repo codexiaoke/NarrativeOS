@@ -10,6 +10,89 @@ import {
 } from '@narrativeos/runtime-contracts';
 
 import { DshSessionCatalogReader } from '../src/session-catalog.ts';
+import { narrativeCallableToolName } from '../src/tool-names.ts';
+
+test.each(['direct', 'awaited', 'history', 'cancelled'] as const)(
+  'restores a %s candidate outcome after the transport was disposed',
+  async (kind) => {
+    const root = await mkdtemp(join(tmpdir(), 'narrativeos-candidate-history-'));
+    try {
+      const records: Record<string, unknown>[] = [
+        { type: 'session', id: 'story-candidate', createdAt: 100 },
+        { type: 'turn/start', time: 101, data: { turn: 1 } },
+        {
+          type: 'user/message',
+          time: 102,
+          data: {
+            source: { kind: 'user' },
+            content: [{ type: 'text', text: '查看本场文字分镜。' }],
+          },
+        },
+      ];
+      const receipt = (name: string, callId: string, output: unknown) =>
+        records.push(
+          {
+            type: 'tool/call',
+            time: 103,
+            data: { callId, name: narrativeCallableToolName(name), arguments: '{}' },
+          },
+          {
+            type: 'tool/result',
+            time: 104,
+            data: {
+              message: {
+                source: { kind: 'tool', callId },
+                content: [
+                  {
+                    type: 'tool-result',
+                    isError: false,
+                    content: [{ type: 'text', text: JSON.stringify(output) }],
+                  },
+                ],
+              },
+            },
+          },
+        );
+      if (kind === 'awaited' || kind === 'cancelled')
+        receipt('storyboard.start_scene_shots', 'dispatch', {
+          status: 'running',
+          candidate: null,
+          waitExpired: true,
+          scene: { episodeNumber: 1, sceneNumber: 1 },
+        });
+      const failure = '第2镜动作与正式调度冲突，本次未交付新候选。';
+      if (kind !== 'cancelled')
+        receipt(
+          kind === 'direct' ? 'storyboard.start_scene_shots' : 'storyboard.get_shot_candidate',
+          'result',
+          {
+            status: 'failed',
+            candidate: null,
+            scene: { episodeNumber: 1, sceneNumber: 1 },
+            issueCode: 'SHOT_SEMANTIC_REVIEW_FAILED',
+            candidateGenerationFailure: { code: 'SHOT_SEMANTIC_REVIEW_FAILED', message: failure },
+          },
+        );
+      records.push({
+        type: 'turn/end',
+        time: 105,
+        data: { turn: 1, reason: { kind: 'aborted', cause: 'disposed' } },
+      });
+      await writeSession(join(root, 'workspace'), 'story-candidate', records);
+      const conversation = runtimeStoredConversationSchema.parse(
+        await new DshSessionCatalogReader(root).load('story-candidate'),
+      );
+      const events = conversation.turns[0]!.events;
+      const failed = events.filter((event) => event.type === 'run.failed');
+      assert.equal(failed.length, kind === 'direct' || kind === 'awaited' ? 1 : 0);
+      if (failed[0]?.type === 'run.failed') assert.equal(failed[0].message, failure);
+      else assert.ok(events.some((event) => event.type === 'run.cancelled'));
+      assert.ok(!events.some((event) => event.type === 'run.completed'));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
 
 test('lists and restores official DSH JSONL while excluding delegated sessions', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-catalog-'));
