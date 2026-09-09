@@ -14,7 +14,7 @@ import {
 } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { SceneShotReferenceContext } from './scene-shot-model-output';
 
-export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v19';
+export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v20';
 const MAX_EVIDENCE_QUOTE_LENGTH = 8_000;
 const MAX_REVIEW_TARGETS_PER_BATCH = 2;
 const dimensions = [
@@ -694,7 +694,7 @@ referenceIndex 把候选正式 ID 绑定到原始上下文的整数索引，必�
 字段职责与审读边界：
 1. anchors.scriptDialogueLineIds 是来源/覆盖锚点，sound.dialogueLineIds 与 spokenDialogue 才是本镜实际发声。两者不必相等，无声反应可以覆盖别人说的话；performanceActions 不必重复已经绑定的完整对白或额外写“说出”才算发声。仍须检查实际发声是否遗漏、重复或倒序，以及来源锚点是否确实相关。
 2. camera 描述摄影机，人物移动由正式场面调度和 performanceActions 描述。特写、浅景深或固定机位不自动禁止人物移动；动作可以局部入画或在画外完成。背对摄影机不自动等于背对另一人物。只有具体画面要求、人物方位或空间调度明确冲突才阻塞；修正须遵守用户保留摄影的范围，不可因偏好全景而删掉正式走位。
-3. 待审 plan.continuityIntents 按 dimension 命名（例如 look、prop、spatial），每个值与正式候选的同名维度完全相同，只改变寻址方式。证据路径使用实际维度名，如 plan.continuityIntents.look.exitState，禁止猜数组序号；entryState/exitState 是实际镜头入口/出口；note 是注释，不会修改这两个状态。不得把 note 中的期望结果当作已经修好，也不能用镜内动作前的状态充当镜尾。发现矛盾时引用实际冲突字段，不要引用无关 role 或其他维度来代替证据。
+3. 待审 plan.continuityIntents 按 dimension 命名（例如 look、prop、spatial），每个值与正式候选的同名维度完全相同，只改变寻址方式。证据路径使用实际维度名，如 plan.continuityIntents.look.exitState，禁止猜数组序号；entryState/exitState 是实际镜头入口/出口；note 是注释，不会修改这两个状态。不得把 note 中的期望结果当作已经修好，也不能用镜内动作前的状态充当镜尾。连续状态记录该时点的制作事实，可以包含正式来源已建立、当前尚未入画的人物或道具；它不表示摄影机已经拍到，也不等于观众已经知道。不得仅因对象在画外、没有出现在本镜performanceActions或本镜原文句子中，就要求删除与相邻镜头一致的持有或位置状态。须区分画外已知事实与提前发生的动作结果：入场前仍在人物手里的钥匙可以作为衔接状态；尚未放置却已写成在柜台上才是时间或道具矛盾。不得据此推断缺乏正式来源的未知状态。发现矛盾时引用实际冲突字段，不要引用无关 role 或其他维度来代替证据。
 4. 计划时长落在粗略语速区间内、尚未实拍、或“可能紧凑”本身都不是 uncertain 的充分依据。须指出具体依次动作/停顿与预算冲突；确有无法判断的实质风险仍须阻止自动采用，不能把建议与阻塞混用。
 5. eyelines记录本镜发生过的注意/交流目标，并不表示全镜持续注视，也不是镜首或镜尾视线锁定。人物先看对方再低头，仍可绑定该人物；镜尾低头由continuityIntents.eyeline.exitState表达。不能因镜尾低头或目标在画外就否定镜内看过该目标。eyelines 的目标为二选一：targetStoryEntityId 有值且 targetSpatialAnchorId=null 表示看人物或道具，是合法绑定，反之表示看空间锚点。[] 本身不是缺陷，也不要求画外或背景人物每镜都声明视线；拿起、握住、递出道具本身不等于明确看向道具，不得凭动作常识强加“先看道具”或要求新增视线绑定；只有正式原文、当前导演或候选表演明确发生的注视才核对该目标。只有具体表演或空间事实与实际绑定冲突/缺失时才提出最小修正，primary/secondary 不是人物关系或平等程度的证据。
 6. 正式场面调度是剧本的执行依据。为完成放表、取书等正式动作所必需且已获导演支持的移动，不因原文未逐步描述就算擅加剧情；不得为满足纯粹偏好新增对视、对白或移动。核对缺失对白时检查本镜与邻镜的实际 spokenDialogue 分配，不能要求每镜重复覆盖同一段台词。`;
