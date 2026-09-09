@@ -1850,6 +1850,67 @@ test.each(['unsupported', 'unresponsive'] as const)(
   10_000,
 );
 
+test('settles an unacknowledged prompt after accepted cancel, while draining saves before the next turn', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-cancel-pending-prompt-'));
+  const source = structuredRuntimeSource(
+    `notify('session.status', { sessionId, status: 'running' });`,
+  ).replace(
+    "send({ id: frame.id, jsonrpc: '2.0', result: { messageId: 'message-1' } });",
+    "if (frame.params.contentBlocks[0].text !== '长任务') send({ id: frame.id, jsonrpc: '2.0', result: { messageId: 'message-1' } });",
+  );
+  const { executable, resources } = await installFakeDshRuntime(root, 'cordis.yml', source);
+  let finishDrain!: () => void;
+  const drain = new Promise<void>((resolve) => {
+    finishDrain = resolve;
+  });
+  const release = vi.fn();
+  const base = toolBindingProvider(release);
+  const cancel = vi.fn(() => drain);
+  const issue = vi.fn(() => ({ ...base.issue(), cancel }));
+  const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
+    credentialResolver: { resolve: async () => 'test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: { ...base, issue },
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('pending-prompt-cancel', PROJECT_ID);
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+    const sending = runtime.sendMessage(sessionId, '长任务');
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({ type: 'session.status', status: 'running' }),
+      ),
+    );
+    const cancellation = runtime.cancel(sessionId);
+    const next = runtime.sendMessage(sessionId, '重新开始');
+    const accepted = await sending;
+    expect(accepted.messageId).toMatch(/^cancelled-/u);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(issue).toHaveBeenCalledOnce();
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'run.cancelled' }));
+    finishDrain();
+    await cancellation;
+    await expect(next).resolves.toMatchObject({ messageId: 'message-1' });
+    expect(events.filter((event) => event.type === 'run.cancelled')).toEqual([
+      { type: 'run.cancelled', sessionId, runId: accepted.runId },
+    ]);
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'run.failed' }));
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'runtime.closed' }));
+    expect(issue).toHaveBeenCalledTimes(2);
+  } finally {
+    finishDrain();
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+}, 10_000);
+
 test('does not prompt or fail when chat is cancelled during runtime initialization', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-cancel-initialize-'));
   const { executable, resources } = await installFakeDshRuntime(

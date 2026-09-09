@@ -1061,8 +1061,12 @@ export class DshRuntimeAdapter {
     try {
       await client?.cancel(slot.sessionId);
     } catch {
-      // Some DSH builds do not expose session/cancel. Closing that exact client is
-      // the portable fallback; a later message waits for this and creates a fresh one.
+      // Closing that exact client also handles unsupported or unresponsive cancel.
+    } finally {
+      // Some SDK builds acknowledge cancellation without settling session/prompt.
+      // Retire the cancelled transport so sendMessage settles and the UI queue can
+      // consume its terminal receipt. New turns already get a fresh capability/client.
+      // The separate tool drain still waits for any atomic save already in flight.
       if (slot.client === client) {
         await this.#disposeClient(slot).catch(() => undefined);
       } else {
