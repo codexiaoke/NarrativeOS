@@ -14,7 +14,7 @@ import {
 } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { SceneShotReferenceContext } from './scene-shot-model-output';
 
-export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v16';
+export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v17';
 const MAX_EVIDENCE_QUOTE_LENGTH = 8_000;
 const MAX_REVIEW_TARGETS_PER_BATCH = 2;
 const dimensions = [
@@ -27,6 +27,19 @@ const dimensions = [
 const text = (max: number) => z.string().trim().min(1).max(max);
 export const sceneShotQualityReviewSchema = z
   .object({
+    batchReceipts: z
+      .array(
+        z
+          .object({
+            inputHash: z.string().regex(/^[a-f0-9]{64}$/u),
+            reviewedShotIndices: z.array(z.number().int().min(0).max(79)).min(1).max(80),
+            reusedPass: z.boolean(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(80)
+      .optional(),
     checks: z
       .array(
         z
@@ -55,7 +68,7 @@ export const sceneShotQualityReviewSchema = z
   })
   .strict();
 
-const batchReviewSchema = sceneShotQualityReviewSchema.extend({
+const batchReviewSchema = sceneShotQualityReviewSchema.omit({ batchReceipts: true }).extend({
   checks: z
     .array(
       sceneShotQualityReviewSchema.shape.checks.element.omit({ reviewedShotIndices: true }).extend({
@@ -185,13 +198,14 @@ export function createShotReviewMaterial(
     if (plan === undefined) throw new Error('Semantic review cannot resolve a sequence Shot.');
     return {
       shotIndex,
+      shotId: item.shotId,
       targetDurationFrames: item.targetDurationFrames,
       plan: compactReviewPlan(plan),
     };
   });
 }
 
-export async function reviewSceneShotQuality(options: {
+interface ShotQualityReviewOptions {
   readonly execute: (
     systemPrompt: string,
     userPrompt: string,
@@ -203,7 +217,30 @@ export async function reviewSceneShotQuality(options: {
     SceneShotReferenceContext,
     'currentShots' | 'scriptElements' | 'subjects' | 'spatialAnchorIds'
   >;
-}): Promise<GroundedOutputExecution<SceneShotQualityReview>> {
+}
+
+type BatchPassCache = Map<string, SceneShotQualityReview['checks']>;
+
+/** Scope reuse to one fixed source/model execution; never share across user runs. */
+export function createSceneShotQualityReviewer(
+  options: Omit<ShotQualityReviewOptions, 'proposal'> & {
+    readonly isActive: () => Promise<boolean>;
+  },
+) {
+  const cache: BatchPassCache = new Map();
+  return (proposal: SceneShotAgentProposal) =>
+    reviewSceneShotQualityInternal({ ...options, proposal }, cache, options.isActive);
+}
+
+export function reviewSceneShotQuality(options: ShotQualityReviewOptions) {
+  return reviewSceneShotQualityInternal(options);
+}
+
+async function reviewSceneShotQualityInternal(
+  options: ShotQualityReviewOptions,
+  cache?: BatchPassCache,
+  isActive?: () => Promise<boolean>,
+): Promise<GroundedOutputExecution<SceneShotQualityReview>> {
   const sourceAndRequest = compactReviewSource(options.sourcePrompt);
   const source = z
     .object({
@@ -317,17 +354,34 @@ export async function reviewSceneShotQuality(options: {
     start += chosen.indices.length;
   }
   const checks: SceneShotQualityReview['checks'] = [];
+  const batchReceipts: NonNullable<SceneShotQualityReview['batchReceipts']> = [];
   for (const batch of prompts) {
-    const result = await executeWithGroundingRepair({
-      execute: (prompt) =>
-        options.execute(
+    if (isActive && !(await isActive())) return { kind: 'aborted' };
+    const parameters = createBatchShotReviewParameters(
+      material.filter((shot) => batch.visibleIndices.includes(shot.shotIndex)),
+      batch.indices,
+    );
+    // Hash the actual complete request, including neighbors, formal sources, target
+    // roles, instructions, evidence schema and review policy. Never infer independence
+    // from the location of a patch or from unchanged target text alone.
+    const inputHash = createHash('sha256')
+      .update(
+        JSON.stringify({
+          version: SHOT_QUALITY_REVIEW_VERSION,
           systemPrompt,
-          prompt,
-          createBatchShotReviewParameters(
-            material.filter((shot) => batch.visibleIndices.includes(shot.shotIndex)),
-            batch.indices,
-          ),
-        ),
+          userPrompt: batch.prompt,
+          parameters,
+        }),
+      )
+      .digest('hex');
+    const reused = cache?.get(inputHash);
+    if (reused) {
+      checks.push(...structuredClone(reused));
+      batchReceipts.push({ inputHash, reviewedShotIndices: batch.indices, reusedPass: true });
+      continue;
+    }
+    const result = await executeWithGroundingRepair({
+      execute: (prompt) => options.execute(systemPrompt, prompt, parameters),
       userPrompt: batch.prompt,
       validate: (output) => {
         const parsed = batchReviewSchema.safeParse(output);
@@ -387,11 +441,17 @@ export async function reviewSceneShotQuality(options: {
       },
     });
     if (result.kind !== 'completed') return result;
-    checks.push(
-      ...result.value.checks.map((check) => ({ ...check, reviewedShotIndices: batch.indices })),
-    );
+    if (isActive && !(await isActive())) return { kind: 'aborted' };
+    const batchChecks = result.value.checks.map((check) => ({
+      ...check,
+      reviewedShotIndices: batch.indices,
+    }));
+    if (batchChecks.every((check) => check.verdict === 'pass'))
+      cache?.set(inputHash, structuredClone(batchChecks));
+    checks.push(...batchChecks);
+    batchReceipts.push({ inputHash, reviewedShotIndices: batch.indices, reusedPass: false });
   }
-  return { kind: 'completed', value: { checks } };
+  return { kind: 'completed', value: { checks, batchReceipts } };
 }
 
 function reviewBatchSource(
@@ -410,8 +470,7 @@ function reviewBatchSource(
     return source;
   const selected = visible.map(
     (shot) =>
-      references.currentShots?.findIndex((current) => current.plan.shotId === shot.plan.shotId) ??
-      -1,
+      references.currentShots?.findIndex((current) => current.plan.shotId === shot.shotId) ?? -1,
   );
   // Full builds have fresh IDs. Match their captured script references instead of
   // falling back to every old shot in every batch. Unknown provenance stays visible.
@@ -504,15 +563,17 @@ function compactReviewPlan<
     'expectedCurrentVersionId',
     'reviewState',
     'scriptSceneRef',
+    'shotId',
   ])
     delete compact[key];
   const states = plan.continuityIntents ?? [];
   if (new Set(states.map((state) => state.dimension)).size !== states.length)
     throw new Error('Semantic review cannot address duplicate continuity dimensions.');
   // Field paths refer to this lossless review projection, not array positions in
-  // the persisted proposal. The exact original proposal/hash is archived separately.
+  // the persisted proposal. Candidate shot IDs stay host-side; referenced actor,
+  // anchor and look identities stay visible. The exact proposal/hash is archived separately.
   const continuityIntents = Object.fromEntries(states.map((state) => [state.dimension, state]));
-  return { ...compact, continuityIntents } as Omit<T, 'continuityIntents'> & {
+  return { ...compact, continuityIntents } as Omit<T, 'continuityIntents' | 'shotId'> & {
     continuityIntents: Readonly<Record<string, T['continuityIntents'][number]>>;
   };
 }

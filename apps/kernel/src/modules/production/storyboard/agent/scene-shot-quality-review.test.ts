@@ -9,6 +9,7 @@ import type { AgentRuntimeExecuteResponse } from '@narrativeos/contracts/interna
 import { describe, expect, it, vi } from 'vitest';
 import {
   createShotReviewMaterial,
+  createSceneShotQualityReviewer,
   createBatchShotReviewParameters,
   createShotReviewRepairIndexMap,
   executeReviewedShotProposal,
@@ -775,7 +776,7 @@ describe('Scene Shot semantic review', () => {
       sequence: [{ ...proposal.sequence[0]!, shotId: 'shot-b' }, proposal.sequence[0]!],
     };
     expect(
-      createShotReviewMaterial(partial, { currentShots: current }).map((shot) => shot.plan.shotId),
+      createShotReviewMaterial(partial, { currentShots: current }).map((shot) => shot.shotId),
     ).toEqual(['shot-b', 'shot-a']);
     expect(() => createShotReviewMaterial(partial, { currentShots: null })).toThrow(
       'cannot resolve',
@@ -973,4 +974,172 @@ it('grounds visible object-list item evidence to the entire exact object', async
   expect(result.kind).toBe('completed');
   if (result.kind === 'completed')
     expect(result.value.checks[0]!.evidence[0]!.quote).toBe(JSON.stringify(eyeline));
+});
+
+describe('Run-scoped exact batch review reuse', () => {
+  function nineShots() {
+    const shots = Array.from({ length: 9 }, (_, index) => ({
+      ...structuredClone(proposal.shots[0]!),
+      shotId: `original-${index}`,
+      purpose: `镜头${index}的目的`,
+    }));
+    return {
+      ...proposal,
+      shots,
+      sequence: shots.map((shot) => ({
+        ...proposal.sequence[0]!,
+        shotId: shot.shotId,
+      })),
+    };
+  }
+  const pass = () =>
+    response({
+      checks: report().checks.map(({ dimension, explanation }) => ({
+        dimension,
+        verdict: 'pass',
+        explanation,
+      })),
+    });
+
+  it('reuses identical full requests after fresh candidate IDs, but rechecks changed shots and their neighbors', async () => {
+    const execute = vi.fn(async (_system: string, prompt: string) => {
+      const batch = JSON.parse(prompt);
+      expect(
+        batch.proposedSequence.every((shot: { plan: object }) => !('shotId' in shot.plan)),
+      ).toBe(true);
+      return pass();
+    });
+    const review = createSceneShotQualityReviewer({
+      execute,
+      references,
+      sourcePrompt: '人物回到桌边。',
+      isActive: async () => true,
+    });
+    const original = nineShots();
+    const first = await review(original);
+    expect(first.kind).toBe('completed');
+    expect(execute).toHaveBeenCalledTimes(5);
+    const rebuilt = structuredClone(original);
+    rebuilt.shots.forEach((shot, index) => {
+      shot.shotId = `recompiled-${index}`;
+      rebuilt.sequence[index]!.shotId = shot.shotId;
+    });
+    const same = await review(rebuilt);
+    expect(execute).toHaveBeenCalledTimes(5);
+    if (same.kind !== 'completed' || first.kind !== 'completed') throw new Error('Review failed');
+    expect(same.value.batchReceipts).toEqual(
+      first.value.batchReceipts!.map((receipt) => ({ ...receipt, reusedPass: true })),
+    );
+    // Mutating an exposed report cannot poison the private pass cache.
+    same.value.checks[0]!.explanation = '篡改';
+    rebuilt.shots[4]!.performanceActions = ['海生仍站在门口，尚未回桌。'];
+    const repaired = await review(rebuilt);
+    expect(execute).toHaveBeenCalledTimes(7);
+    if (repaired.kind !== 'completed') throw new Error('Review failed');
+    expect(repaired.value.batchReceipts!.map((receipt) => receipt.reusedPass)).toEqual([
+      true,
+      false,
+      false,
+      true,
+      true,
+    ]);
+    expect(repaired.value.checks[0]!.explanation).not.toBe('篡改');
+    expect(reviewCoversShotSequence(repaired.value, 9)).toBe(true);
+    expect(JSON.parse(execute.mock.calls[5]![1]).reviewShotIndices).toEqual([2, 3]);
+    expect(JSON.parse(execute.mock.calls[6]![1]).reviewShotIndices).toEqual([4, 5]);
+    expect(original.shots[4]!.performanceActions).toEqual(['海生回到桌边坐下']);
+  });
+
+  it('invalidates on formal source, request, reference binding, timing and sequence changes', async () => {
+    const execute = vi.fn(async () => pass());
+    const options = {
+      execute,
+      references: { ...structuredClone(references), spatialAnchorIds: [] as string[] },
+      sourcePrompt: '原始正式剧情。',
+      isActive: async () => true,
+    };
+    const review = createSceneShotQualityReviewer(options);
+    const draft = nineShots();
+    await review(draft);
+    options.sourcePrompt = '修订后的正式剧情。';
+    await review(draft);
+    expect(execute).toHaveBeenCalledTimes(10);
+    options.sourcePrompt += '只保留当前摄影。';
+    await review(draft);
+    expect(execute).toHaveBeenCalledTimes(15);
+    options.references.spatialAnchorIds = ['new-anchor'];
+    await review(draft);
+    expect(execute).toHaveBeenCalledTimes(20);
+    draft.sequence[4]!.targetDurationFrames += 24;
+    await review(draft);
+    expect(execute).toHaveBeenCalledTimes(22);
+    [draft.sequence[3], draft.sequence[4]] = [draft.sequence[4]!, draft.sequence[3]!];
+    await review(draft);
+    expect(execute).toHaveBeenCalledTimes(24);
+    // A different run/model executor starts with no prior pass authority.
+    const separate = createSceneShotQualityReviewer(options);
+    await separate(draft);
+    expect(execute).toHaveBeenCalledTimes(29);
+  });
+
+  it.each(['blocking', 'uncertain'] as const)('never caches %s results', async (verdict) => {
+    let blocked = true;
+    const execute = vi.fn(async () =>
+      blocked
+        ? response({
+            checks: report(true).checks.map((check) => ({
+              ...check,
+              verdict: check.verdict === 'blocking' ? verdict : check.verdict,
+              evidence: [{ shotIndex: 0, fieldPath: 'plan.performanceActions.0' }],
+            })),
+          })
+        : pass(),
+    );
+    const review = createSceneShotQualityReviewer({
+      execute,
+      references,
+      sourcePrompt: '人物回到桌边。',
+      isActive: async () => true,
+    });
+    await review(proposal);
+    await review(proposal);
+    expect(execute).toHaveBeenCalledTimes(2);
+    blocked = false;
+    await review(proposal);
+    await review(proposal);
+    expect(execute).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not cache invalid evidence, failures, or results received after cancellation', async () => {
+    let active = true;
+    const execute = vi.fn(async () =>
+      response({
+        checks: report().checks.map((check) => ({
+          ...check,
+          evidence: [{ shotIndex: 0, fieldPath: 'plan.missing' }],
+        })),
+      }),
+    );
+    const review = createSceneShotQualityReviewer({
+      execute,
+      references,
+      sourcePrompt: '人物回到桌边。',
+      isActive: async () => active,
+    });
+    expect((await review(proposal)).kind).toBe('failed');
+    expect((await review(proposal)).kind).toBe('failed');
+    expect(execute).toHaveBeenCalledTimes(4);
+    execute.mockImplementation(async () => {
+      active = false;
+      return pass();
+    });
+    expect((await review(proposal)).kind).toBe('aborted');
+    active = true;
+    execute.mockImplementation(async () => pass());
+    expect((await review(proposal)).kind).toBe('completed');
+    expect(execute).toHaveBeenCalledTimes(6);
+    active = false;
+    expect((await review(proposal)).kind).toBe('aborted');
+    expect(execute).toHaveBeenCalledTimes(6);
+  });
 });

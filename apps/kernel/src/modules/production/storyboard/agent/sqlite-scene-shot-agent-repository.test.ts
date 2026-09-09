@@ -213,6 +213,7 @@ describe('SqliteSceneShotAgentRepository', () => {
       }
       expect(() => repo.completeRun(completion)).toThrow('must pass semantic review');
       const review: SceneShotQualityReview = {
+        batchReceipts: [{ inputHash: 'd'.repeat(64), reviewedShotIndices: [0], reusedPass: true }],
         checks: (
           ['source_fidelity', 'action_states', 'spatial_eyeline', 'props_looks', 'timing'] as const
         ).map((dimension) => ({

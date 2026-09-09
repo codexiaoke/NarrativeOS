@@ -57,7 +57,7 @@ import { SqliteSceneShotAgentRepository } from './sqlite-scene-shot-agent-reposi
 import {
   createShotReviewRepairIndexMap,
   executeReviewedShotProposal,
-  reviewSceneShotQuality,
+  createSceneShotQualityReviewer,
   type SceneShotQualityReview,
 } from './scene-shot-quality-review';
 
@@ -404,6 +404,34 @@ export class SceneShotAgentService {
               '先核对并修正正式导演调度与剧本的来源冲突；不要通过重写剧本或重复生成镜头来消除本错误。',
           }),
         );
+      const reviewShots = createSceneShotQualityReviewer({
+        isActive: async () =>
+          !this.#closing &&
+          this.#withRepository(projectId, (repository) => repository.isRunRunning(runId)),
+        references,
+        sourcePrompt: execution.userPrompt,
+        execute: (systemPrompt, userPrompt, parameters) =>
+          executeRuntime(
+            agentRuntimeExecuteRequestSchema.parse({
+              operation: AGENT_RUNTIME_EXECUTE_OPERATION,
+              requestId: randomUUID(),
+              payload: {
+                model,
+                runId,
+                systemPrompt,
+                userPrompt,
+                outputTool: {
+                  name: 'submit_scene_shot_quality_review',
+                  label: '审读镜头文字质量',
+                  description:
+                    'Review all five semantic dimensions of the exact proposed Shot sequence with grounded evidence.',
+                  parameters,
+                },
+              },
+            }),
+            true,
+          ),
+      });
       const grounded = await executeReviewedShotProposal({
         propose: (feedback) => {
           let localValidationIssue: string | undefined;
@@ -563,33 +591,7 @@ ${JSON.stringify(lastModelOutput)}`,
             },
           });
         },
-        review: (proposal) =>
-          reviewSceneShotQuality({
-            proposal,
-            references,
-            sourcePrompt: execution.userPrompt,
-            execute: (systemPrompt, userPrompt, parameters) =>
-              executeRuntime(
-                agentRuntimeExecuteRequestSchema.parse({
-                  operation: AGENT_RUNTIME_EXECUTE_OPERATION,
-                  requestId: randomUUID(),
-                  payload: {
-                    model,
-                    runId,
-                    systemPrompt,
-                    userPrompt,
-                    outputTool: {
-                      name: 'submit_scene_shot_quality_review',
-                      label: '审读镜头文字质量',
-                      description:
-                        'Review all five semantic dimensions of the exact proposed Shot sequence with grounded evidence.',
-                      parameters,
-                    },
-                  },
-                }),
-                true,
-              ),
-          }),
+        review: reviewShots,
         record: (content, review) => {
           lastReview = review;
           return this.#withRepository(projectId, (repository) =>
