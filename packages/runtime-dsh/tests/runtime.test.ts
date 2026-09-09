@@ -1118,18 +1118,30 @@ test('reports exhausted internal screenplay repair without accepting or retrying
 });
 
 test.each([
-  'directing.start_scene_design',
-  'storyboard.start_scene_shots',
-  'storyboard.start_scene_board',
-])('stops on the original failed candidate receipt from %s', async (name) => {
-  const toolName = narrativeCallableToolName(name);
+  ['directing.start_scene_design', null],
+  ['storyboard.start_scene_shots', null],
+  ['storyboard.start_scene_board', null],
+  ['directing.start_scene_design', 'directing.get_scene'],
+  ['storyboard.start_scene_shots', 'storyboard.get_shot_candidate'],
+  ['storyboard.start_scene_board', 'storyboard.get_panel_candidate'],
+])('stops on the current failed candidate receipt from %s via %s', async (name, query) => {
+  const toolName = narrativeCallableToolName(query ?? name!);
+  const startName = narrativeCallableToolName(name!);
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-candidate-failure-'));
   const { executable, resources } = await installFakeDshRuntime(
     root,
     'cordis.yml',
     structuredRuntimeSource(`
+      ${
+        query
+          ? `
+      notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'dispatch', name: '${startName}', arguments: '{}' } } });
+      notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'dispatch' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"status":"running","candidate":null,"waitExpired":true,"scene":{"episodeNumber":1,"sceneNumber":1}}' }] }] } } } });
+      `
+          : ''
+      }
       notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'production', name: '${toolName}', arguments: '{}' } } });
-      notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'production' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"status":"failed","candidate":null,"issueCode":"SHOT_SEMANTIC_REVIEW_FAILED","candidateGenerationFailure":{"code":"SHOT_SEMANTIC_REVIEW_FAILED","message":"第2镜动作提前，本次未交付新候选。"}}' }] }] } } } });
+      notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'production' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"status":"failed","candidate":null,"scene":{"episodeNumber":1,"sceneNumber":1},"issueCode":"SHOT_SEMANTIC_REVIEW_FAILED","candidateGenerationFailure":{"code":"SHOT_SEMANTIC_REVIEW_FAILED","message":"第2镜动作提前，本次未交付新候选。"}}' }] }] } } } });
       notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '不应显示的成功宣称。' }] } } } });
       notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
       notify('session.status', { sessionId, status: 'idle' });
@@ -1173,7 +1185,7 @@ test.each([
       ),
     );
     expect(events).not.toContainEqual(expect.objectContaining({ type: 'run.completed' }));
-    expect(events.filter((event) => event.type === 'tool.started')).toHaveLength(1);
+    expect(events.filter((event) => event.type === 'tool.started')).toHaveLength(query ? 2 : 1);
     expect(events).not.toContainEqual(
       expect.objectContaining({
         type: 'message.completed',
@@ -1185,6 +1197,81 @@ test.each([
     await rm(root, { force: true, recursive: true });
   }
 });
+
+test.each(['history', 'different-scene', 'different-stage'] as const)(
+  'does not terminate a turn for a %s candidate failure',
+  async (scope) => {
+    const toolName = narrativeCallableToolName('storyboard.get_shot_candidate');
+    const startName = narrativeCallableToolName(
+      scope === 'different-stage' ? 'storyboard.start_scene_board' : 'storyboard.start_scene_shots',
+    );
+    const query = scope !== 'history';
+    const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-candidate-failure-'));
+    const { executable, resources } = await installFakeDshRuntime(
+      root,
+      'cordis.yml',
+      structuredRuntimeSource(`
+      ${
+        query
+          ? `
+      notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'dispatch', name: '${startName}', arguments: '{}' } } });
+      notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'dispatch' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"status":"running","candidate":null,"waitExpired":true,"scene":{"episodeNumber":1,"sceneNumber":${scope === 'different-scene' ? 2 : 1}}}' }] }] } } } });
+      `
+          : ''
+      }
+      notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'production', name: '${toolName}', arguments: '{}' } } });
+      notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'production' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"status":"failed","candidate":null,"scene":{"episodeNumber":1,"sceneNumber":1},"issueCode":"SHOT_SEMANTIC_REVIEW_FAILED","candidateGenerationFailure":{"code":"SHOT_SEMANTIC_REVIEW_FAILED","message":"第2镜动作提前，本次未交付新候选。"}}' }] }] } } } });
+      notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '已读取候选状态，正式作品保留。' }] } } } });
+      notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
+      notify('session.status', { sessionId, status: 'idle' });
+    `),
+    );
+    const runtime = new DshRuntimeAdapter({
+      taskPlanner: {
+        async plan({ text }) {
+          return {
+            objective: text,
+            mode: 'answer',
+            authorizationQuote: '',
+            deliverable: 'answer',
+            writeDomains: [],
+            continuesPrevious: false,
+            constraints: [],
+          };
+        },
+      },
+      credentialResolver: { resolve: async () => 'test-only' },
+      dataRoot: join(root, 'sessions'),
+      environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+      modelConfigurationProvider: modelConfigurationProvider(),
+      resourceRoot: resources,
+      sourceRoot: join(root, 'source'),
+      toolBindingProvider: toolBindingProvider(),
+      workspaceRoot: root,
+    });
+    try {
+      const sessionId = runtime.startSession('production-completion', PROJECT_ID);
+      const events: RuntimeEvent[] = [];
+      runtime.onEvent((event) => events.push(event));
+      const accepted = await runtime.sendMessage(sessionId, '请看看已有候选的状态');
+      await vi.waitFor(() =>
+        expect(events).toContainEqual(
+          expect.objectContaining({ type: 'run.completed', runId: accepted.runId }),
+        ),
+      );
+      expect(events).not.toContainEqual(expect.objectContaining({ type: 'run.failed' }));
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: 'message.completed',
+          text: '已读取候选状态，正式作品保留。',
+        }),
+      );
+    } finally {
+      await runtime.close();
+      await rm(root, { force: true, recursive: true });
+    }
+  },
+);
 
 test('stops on director prerequisite failure without accepting or continuing creation', async () => {
   const toolName = narrativeCallableToolName('director.prepare_shot_prompt');

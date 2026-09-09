@@ -220,6 +220,7 @@ interface VisibleChatExecution {
   readonly allowedDateFacts: Set<string>;
   readonly storylineEvents: Map<string, Readonly<Record<string, unknown>>>;
   readonly toolCalls: Map<string, TrackedVisibleToolCall>;
+  readonly pendingCandidateScopes: Set<string>;
   readonly userText: string;
   correctionInFlight: boolean;
   correctionPromptCount: number;
@@ -443,6 +444,7 @@ export class DshRuntimeAdapter {
       storylineEvents: new Map(),
       successfulWrite: false,
       toolCalls: new Map(),
+      pendingCandidateScopes: new Set(),
       userText: text,
     };
     try {
@@ -1355,18 +1357,35 @@ export class DshRuntimeAdapter {
         type: 'tool.completed',
       });
       const failure = nonRetryableWriteFailure(result.output);
-      const candidateReceipt =
-        !result.failed &&
+      const candidateOperation =
         toolCall &&
         [
-          'directing.start_scene_design',
-          'storyboard.start_scene_shots',
-          'storyboard.start_scene_board',
-        ].some((name) => toolNameMatches(toolCall.name, name))
-          ? parseToolOutputRecord(result.output)
+          { start: 'directing.start_scene_design', query: 'directing.get_scene' },
+          { start: 'storyboard.start_scene_shots', query: 'storyboard.get_shot_candidate' },
+          { start: 'storyboard.start_scene_board', query: 'storyboard.get_panel_candidate' },
+        ].find(
+          ({ start, query }) =>
+            toolNameMatches(toolCall.name, start) || toolNameMatches(toolCall.name, query),
+        );
+      const candidateReceipt =
+        !result.failed && candidateOperation ? parseToolOutputRecord(result.output) : undefined;
+      const candidateScene = asRecord(candidateReceipt?.scene);
+      const candidateScope =
+        candidateOperation &&
+        Number.isInteger(candidateScene?.episodeNumber) &&
+        Number.isInteger(candidateScene?.sceneNumber)
+          ? `${candidateOperation.start}:${candidateScene!.episodeNumber}:${candidateScene!.sceneNumber}`
           : undefined;
+      const startsCandidate =
+        candidateOperation && toolCall && toolNameMatches(toolCall.name, candidateOperation.start);
+      if (startsCandidate && candidateReceipt?.status === 'running' && candidateScope)
+        active.pendingCandidateScopes.add(candidateScope);
       const candidateFailure = asRecord(candidateReceipt?.candidateGenerationFailure);
       if (
+        // A query can inspect a historical failure before starting a new task.
+        // Only a failure following this turn's dispatch should terminate the turn.
+        (startsCandidate ||
+          (candidateScope !== undefined && active.pendingCandidateScopes.has(candidateScope))) &&
         candidateReceipt?.status === 'failed' &&
         candidateReceipt.candidate === null &&
         typeof candidateFailure?.message === 'string' &&
