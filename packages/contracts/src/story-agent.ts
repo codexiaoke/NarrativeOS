@@ -6,6 +6,7 @@ import {
   aiProviderBaseUrlSchema,
   aiProviderCredentialRefSchema,
   aiProviderProfileIdSchema,
+  aiReasoningEffortSchema,
 } from './ai-provider';
 import { creativeDecisionProposalSchema, creativeDecisionSchema } from './creative-decision';
 import {
@@ -79,6 +80,7 @@ export const loopbackOpenAiProviderSchema = z
   .object({
     baseUrl: z.url().max(500),
     modelId: z.string().trim().min(1).max(120),
+    reasoningEffort: aiReasoningEffortSchema.optional(),
     providerId: z.literal('loopback_openai'),
   })
   .strict()
@@ -99,6 +101,7 @@ export const deepSeekStoryAgentProviderSchema = z
     credentialRef: aiProviderCredentialRefSchema,
     dataOutboundApproved: z.literal(true),
     modelId: z.string().trim().min(1).max(120),
+    reasoningEffort: aiReasoningEffortSchema.optional(),
     providerId: z.literal(DEEPSEEK_PROVIDER_ID),
   })
   .strict();
@@ -109,6 +112,7 @@ export const apiKeyStoryAgentProviderSchema = z
     credentialRef: aiProviderCredentialRefSchema,
     dataOutboundApproved: z.literal(true),
     modelId: z.string().trim().min(1).max(120),
+    reasoningEffort: aiReasoningEffortSchema.optional(),
     providerId: aiProviderProfileIdSchema,
   })
   .strict()

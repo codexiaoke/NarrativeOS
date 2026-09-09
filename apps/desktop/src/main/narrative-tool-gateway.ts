@@ -3026,7 +3026,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         '远端结构化子 Agent 需要配置 API Key Profile。',
       );
     }
-    return provider;
+    return { ...provider, reasoningEffort: capability.modelSelection.reasoningEffort };
   }
 
   #createAgentOutputMcpServer(capability: AgentOutputCapability): McpProtocolServer {

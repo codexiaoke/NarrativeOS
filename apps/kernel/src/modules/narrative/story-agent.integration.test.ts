@@ -75,6 +75,7 @@ describe('Story Architect Agent lifecycle', () => {
       provider: {
         baseUrl: 'http://127.0.0.1:11434/v1',
         modelId: 'local-story-model',
+        reasoningEffort: 'medium',
         providerId: 'loopback_openai',
       },
     } as const;
@@ -95,6 +96,13 @@ describe('Story Architect Agent lifecycle', () => {
       throw new Error('Story Agent replay failed.');
     }
     expect(replayed.result.activeRun?.runId).toBe(started.result.activeRun?.runId);
+    const changedPolicyReplay = await service.handle(
+      createNarrativeStartStoryAgentRunRequest(randomUUID(), {
+        ...startPayload,
+        provider: { ...startPayload.provider, reasoningEffort: 'off' },
+      }),
+    );
+    expect(changedPolicyReplay).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
 
     const database = new Database(
       path.join(workspaceRoot, 'projects', `${projectId}.nosproj`, 'project.sqlite'),
@@ -131,6 +139,7 @@ describe('Story Architect Agent lifecycle', () => {
     }
 
     await vi.waitFor(() => expect(runtime.ready).toBe(true));
+    expect(runtime.request?.payload.model.reasoningEffort).toBe('medium');
     runtime.complete(
       storyCoreOutput({
         logline: '守塔人必须在拯救失联船队与保住唯一家人之间作出不可逆的选择。',

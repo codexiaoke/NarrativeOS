@@ -150,6 +150,28 @@ function dropSceneTreatmentSchema(database: Database.Database): void {
 }
 
 export function dropStoryKnowledgeSchema(database: Database.Database): void {
+  for (const table of [
+    'agent_runs',
+    'narrative_stage_agent_runs',
+    'narrative_plot_stage_agent_runs',
+    'narrative_screenplay_agent_runs',
+    'narrative_screenplay_generation_batches',
+    'production_scene_directing_agent_runs',
+    'production_scene_shot_agent_runs',
+    'production_storyboard_panel_agent_runs',
+  ]) {
+    const columns = database.pragma(`table_info(${table})`) as { name: string }[];
+    if (columns.some((column) => column.name === 'reasoning_effort'))
+      database.exec(`ALTER TABLE ${table} DROP COLUMN reasoning_effort`);
+  }
+  database.exec(
+    "DELETE FROM schema_migrations WHERE migration_id = '0079_project_agent_reasoning_effort'",
+  );
+  database.exec(`
+    DROP TABLE IF EXISTS production_scene_staging_source_review_uses;
+    DROP TABLE IF EXISTS production_scene_staging_source_reviews;
+    DELETE FROM schema_migrations WHERE migration_id = '0078_project_staging_source_reviews';
+  `);
   database.exec(`DROP TABLE IF EXISTS director_video_prompt_versions;
     DROP TABLE IF EXISTS director_video_prompts;
     DROP TABLE IF EXISTS director_shot_confirmations;

@@ -140,6 +140,7 @@ export class SceneDirectingAgentService {
         idempotencyKey: input.idempotencyKey,
         intentHash,
         modelId: input.provider.modelId,
+        reasoningEffort: input.provider.reasoningEffort,
         outputContractVersionId: OUTPUT_CONTRACT_VERSION,
         promptHash: hash(`${compilation.systemPrompt}\n${compilation.userPrompt}`),
         promptTemplateVersionId: PROMPT_TEMPLATE_VERSION,
@@ -304,6 +305,9 @@ export class SceneDirectingAgentService {
               baseUrl: execution.providerBaseUrl,
               id: execution.modelId,
               providerId: execution.providerId,
+              ...(execution.reasoningEffort == null
+                ? {}
+                : { reasoningEffort: execution.reasoningEffort }),
             },
             outputTool: {
               description: 'Submit one grounded, reviewable scene directing candidate.',
@@ -366,6 +370,9 @@ export class SceneDirectingAgentService {
                         baseUrl: execution.providerBaseUrl,
                         id: execution.modelId,
                         providerId: execution.providerId,
+                        ...(execution.reasoningEffort == null
+                          ? {}
+                          : { reasoningEffort: execution.reasoningEffort }),
                       }),
                       systemPrompt: request.systemPrompt,
                       userPrompt: request.userPrompt,

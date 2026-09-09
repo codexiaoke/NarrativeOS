@@ -1,3 +1,4 @@
+import { AGENT_REASONING_EFFORT_MIGRATION_SQL } from './agent-reasoning-effort-migration';
 import { PROJECT_SETTINGS_MIGRATION_SQL } from './project-settings-store';
 import { PROJECT_CREATIVE_BRIEF_MIGRATION_SQL } from './project-creative-brief-store';
 import { createHash } from 'node:crypto';
@@ -1615,6 +1616,7 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
       occurred_at TEXT NOT NULL
     );`,
   },
+  { id: '0079_project_agent_reasoning_effort', sql: AGENT_REASONING_EFFORT_MIGRATION_SQL },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';

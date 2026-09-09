@@ -157,6 +157,7 @@ export class StoryAgentService {
         intentHash,
         layersJson: JSON.stringify(compilation.layers),
         modelId: input.provider.modelId,
+        reasoningEffort: input.provider.reasoningEffort,
         ontologyReleaseId: overview.currentStoryBaseline.ontologyVersionKey,
         outputContractVersionId: STORY_CORE_OUTPUT_CONTRACT_VERSION_ID,
         promptHash: compilation.promptHash,
@@ -295,6 +296,9 @@ export class StoryAgentService {
             baseUrl: execution.providerBaseUrl,
             id: execution.modelId,
             providerId: execution.providerId,
+            ...(execution.reasoningEffort == null
+              ? {}
+              : { reasoningEffort: execution.reasoningEffort }),
           },
           outputTool: STORY_CORE_OUTPUT_TOOL,
           runId,

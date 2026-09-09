@@ -1,3 +1,4 @@
+import type { AiReasoningEffort } from '@narrativeos/contracts';
 import path from 'node:path';
 
 import {
@@ -70,6 +71,7 @@ export interface StageAgentPreparedRun {
   readonly instruction: string;
   readonly intentHash: string;
   readonly modelId: string;
+  readonly reasoningEffort?: AiReasoningEffort | null | undefined;
   readonly ontologyReleaseId: string;
   readonly outputContractVersionId: string;
   readonly promptHash: string;
@@ -88,6 +90,7 @@ export interface StageAgentPreparedRun {
 export interface StageAgentExecutionRecord {
   readonly credentialRef: string | null;
   readonly modelId: string;
+  readonly reasoningEffort?: AiReasoningEffort | null | undefined;
   readonly providerBaseUrl: string;
   readonly providerId: string;
   readonly runId: string;
@@ -326,10 +329,10 @@ export class SqliteStageAgentRepository {
           `INSERT INTO narrative_stage_agent_runs (
             run_id, project_id, stage_id, base_story_baseline_id,
             context_snapshot_id, compiled_prompt_id, agent_preset_version_id,
-            prompt_template_version_id, provider_kind, provider_base_url, model_id,
+            prompt_template_version_id, provider_kind, provider_base_url, reasoning_effort, model_id,
             credential_ref, data_outbound_approved, idempotency_key, intent_hash,
             status, attempt_count, created_at, instruction
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'prepared', 0, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'prepared', 0, ?, ?)`,
         )
         .run(
           input.runId,
@@ -342,6 +345,7 @@ export class SqliteStageAgentRepository {
           input.promptTemplateVersionId,
           input.providerId,
           input.providerBaseUrl,
+          input.reasoningEffort ?? null,
           input.modelId,
           input.credentialRef,
           input.dataOutboundApproved ? 1 : 0,
@@ -412,7 +416,7 @@ export class SqliteStageAgentRepository {
         .prepare(
           `SELECT run.run_id AS runId, run.stage_id AS stageId,
             run.provider_kind AS providerId, run.provider_base_url AS providerBaseUrl,
-            run.model_id AS modelId, run.credential_ref AS credentialRef,
+            run.model_id AS modelId, run.reasoning_effort AS reasoningEffort, run.credential_ref AS credentialRef,
             prompt.system_prompt AS systemPrompt, prompt.user_prompt AS userPrompt
           FROM narrative_stage_agent_runs run
           JOIN narrative_stage_agent_compiled_prompts prompt

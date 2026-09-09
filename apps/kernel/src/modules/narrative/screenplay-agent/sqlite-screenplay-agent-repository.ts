@@ -1,3 +1,4 @@
+import type { AiReasoningEffort } from '@narrativeos/contracts';
 import path from 'node:path';
 
 import Database from 'better-sqlite3';
@@ -31,6 +32,7 @@ export interface ScreenplayPreparedRun {
   readonly instruction: string;
   readonly intentHash: string;
   readonly modelId: string;
+  readonly reasoningEffort?: AiReasoningEffort | null | undefined;
   readonly outputContractVersionId: string;
   readonly promptHash: string;
   readonly promptTemplateVersionId: string;
@@ -49,6 +51,7 @@ export interface ScreenplayExecutionRecord {
   readonly credentialRef: string | null;
   readonly episodeContractId: string;
   readonly modelId: string;
+  readonly reasoningEffort?: AiReasoningEffort | null | undefined;
   readonly providerBaseUrl: string;
   readonly providerId: string;
   readonly systemPrompt: string;
@@ -94,6 +97,7 @@ export interface ScreenplayBatchExecutionRecord {
   readonly episodeContractId: string;
   readonly instruction: string;
   readonly modelId: string;
+  readonly reasoningEffort?: AiReasoningEffort | null | undefined;
   readonly providerBaseUrl: string;
   readonly providerId: string;
 }
@@ -306,9 +310,9 @@ export class SqliteScreenplayAgentRepository {
           context_snapshot_id, context_json, context_hash, agent_preset_version_id,
           prompt_template_version_id, tool_policy_version_id, output_contract_version_id,
           system_prompt, user_prompt, prompt_hash, provider_kind, provider_base_url,
-          model_id, credential_ref, data_outbound_approved, idempotency_key, intent_hash,
+          reasoning_effort, model_id, credential_ref, data_outbound_approved, idempotency_key, intent_hash,
           status, attempt_count, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
           'prepared', 0, ?)`,
         )
         .run(
@@ -330,6 +334,7 @@ export class SqliteScreenplayAgentRepository {
           input.promptHash,
           input.providerId,
           input.providerBaseUrl,
+          input.reasoningEffort ?? null,
           input.modelId,
           input.credentialRef,
           input.dataOutboundApproved ? 1 : 0,
@@ -369,7 +374,7 @@ export class SqliteScreenplayAgentRepository {
         base_plot_plan_version_id AS basePlotPlanVersionId,
         scope.episode_contract_id AS episodeContractId,
         provider_kind AS providerId, provider_base_url AS providerBaseUrl,
-        model_id AS modelId, credential_ref AS credentialRef,
+        model_id AS modelId, reasoning_effort AS reasoningEffort, credential_ref AS credentialRef,
         system_prompt AS systemPrompt, user_prompt AS userPrompt
         FROM narrative_screenplay_agent_runs run
         JOIN narrative_screenplay_agent_run_episodes scope ON scope.run_id = run.run_id
@@ -579,6 +584,7 @@ export class SqliteScreenplayAgentRepository {
     readonly instruction: string;
     readonly intentHash: string;
     readonly modelId: string;
+    readonly reasoningEffort?: AiReasoningEffort | null | undefined;
     readonly providerBaseUrl: string;
     readonly providerId: string;
   }): void {
@@ -587,9 +593,9 @@ export class SqliteScreenplayAgentRepository {
         .prepare(
           `INSERT INTO narrative_screenplay_generation_batches (
             batch_id, project_id, base_script_handoff_version_id, base_story_baseline_id,
-            base_plot_plan_version_id, provider_kind, provider_base_url, model_id,
+            base_plot_plan_version_id, provider_kind, provider_base_url, reasoning_effort, model_id,
             credential_ref, instruction, idempotency_key, intent_hash, status, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`,
         )
         .run(
           input.batchId,
@@ -599,6 +605,7 @@ export class SqliteScreenplayAgentRepository {
           input.basePlotPlanVersionId,
           input.providerId,
           input.providerBaseUrl,
+          input.reasoningEffort ?? null,
           input.modelId,
           input.credentialRef,
           input.instruction,
@@ -635,7 +642,7 @@ export class SqliteScreenplayAgentRepository {
             batch.base_story_baseline_id AS baseStoryBaselineId,
             batch.base_plot_plan_version_id AS basePlotPlanVersionId,
             batch.provider_kind AS providerId, batch.provider_base_url AS providerBaseUrl,
-            batch.model_id AS modelId, batch.credential_ref AS credentialRef,
+            batch.model_id AS modelId, batch.reasoning_effort AS reasoningEffort, batch.credential_ref AS credentialRef,
             batch.instruction
           FROM narrative_screenplay_generation_entries entry
           JOIN narrative_screenplay_generation_batches batch ON batch.batch_id = entry.batch_id

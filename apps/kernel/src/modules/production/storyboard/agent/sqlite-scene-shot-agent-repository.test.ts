@@ -36,6 +36,24 @@ afterEach(async () => {
 });
 
 describe('SqliteSceneShotAgentRepository', () => {
+  it.each(['medium', 'off', undefined] as const)(
+    'retains the requested reasoning effort %s across repository reopen',
+    async (reasoningEffort) => {
+      const fixture = await createFixture();
+      let repo = SqliteSceneShotAgentRepository.open(fixture.scope);
+      const runId = randomUUID();
+      repo.prepareRun({ ...preparedRun(fixture, runId, randomUUID()), reasoningEffort });
+      await repo.close();
+      repo = SqliteSceneShotAgentRepository.open(fixture.scope);
+      try {
+        const execution = repo.startAttempt(randomUUID(), runId, 'test', new Date().toISOString());
+        expect(execution.reasoningEffort).toBe(reasoningEffort ?? null);
+      } finally {
+        await repo.close();
+      }
+    },
+  );
+
   it.each(['consistent', 'blocked'] as const)(
     'retains %s source receipts across restart and never writes for canceled runs',
     async (verdict) => {

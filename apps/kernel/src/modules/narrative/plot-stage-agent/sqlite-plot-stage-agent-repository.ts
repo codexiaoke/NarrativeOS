@@ -1,3 +1,4 @@
+import type { AiReasoningEffort } from '@narrativeos/contracts';
 import path from 'node:path';
 
 import {
@@ -28,6 +29,7 @@ export interface PlotStagePreparedRun {
   readonly instruction: string;
   readonly intentHash: string;
   readonly modelId: string;
+  readonly reasoningEffort?: AiReasoningEffort | null | undefined;
   readonly outputContractVersionId: string;
   readonly promptHash: string;
   readonly promptTemplateVersionId: string;
@@ -45,6 +47,7 @@ export interface PlotStageExecutionRecord {
   readonly basePlotPlanVersionId: string | null;
   readonly credentialRef: string | null;
   readonly modelId: string;
+  readonly reasoningEffort?: AiReasoningEffort | null | undefined;
   readonly outputContractVersionId: string;
   readonly providerBaseUrl: string;
   readonly providerId: string;
@@ -241,9 +244,9 @@ export class SqlitePlotStageAgentRepository {
         context_snapshot_id, context_json, context_hash, agent_preset_version_id,
         prompt_template_version_id, tool_policy_version_id, output_contract_version_id,
         system_prompt, user_prompt, prompt_hash, provider_kind, provider_base_url,
-        model_id, credential_ref, data_outbound_approved, idempotency_key, intent_hash,
+        reasoning_effort, model_id, credential_ref, data_outbound_approved, idempotency_key, intent_hash,
         status, attempt_count, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'prepared', 0, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'prepared', 0, ?)`,
         )
         .run(
           input.runId,
@@ -263,6 +266,7 @@ export class SqlitePlotStageAgentRepository {
           input.promptHash,
           input.providerId,
           input.providerBaseUrl,
+          input.reasoningEffort ?? null,
           input.modelId,
           input.credentialRef,
           input.dataOutboundApproved ? 1 : 0,
@@ -300,7 +304,7 @@ export class SqlitePlotStageAgentRepository {
       .prepare(
         `SELECT stage_id AS stageId, base_plot_plan_version_id AS basePlotPlanVersionId,
         provider_kind AS providerId,
-        provider_base_url AS providerBaseUrl, model_id AS modelId,
+        provider_base_url AS providerBaseUrl, model_id AS modelId, reasoning_effort AS reasoningEffort,
         credential_ref AS credentialRef, system_prompt AS systemPrompt, user_prompt AS userPrompt
         , output_contract_version_id AS outputContractVersionId
         FROM narrative_plot_stage_agent_runs WHERE run_id = ?`,

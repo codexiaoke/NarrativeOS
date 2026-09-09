@@ -6,6 +6,7 @@ import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { EPISODIC_SCREENPLAY_MIGRATION_SQL } from '../../workspace-project/infrastructure/episodic-screenplay-migration';
+import { AGENT_REASONING_EFFORT_MIGRATION_SQL } from '../../workspace-project/infrastructure/agent-reasoning-effort-migration';
 import { SqliteScreenplayAgentRepository } from './sqlite-screenplay-agent-repository';
 
 const cleanupPaths: string[] = [];
@@ -32,6 +33,7 @@ describe('SqliteScreenplayAgentRepository generation batches', () => {
     expect(repository.claimGenerationEntry(batchId, createdAt)).toMatchObject({
       attemptCount: 0,
       entryId: firstEntryId,
+      reasoningEffort: 'medium',
     });
     expect(repository.reconcileGenerationBatches('2026-08-27T08:01:00.000Z')).toEqual([batchId]);
     expect(repository.getGenerationBatch(batchId)).toMatchObject({
@@ -100,6 +102,7 @@ function prepareBatch(
     instruction: '逐集生成候选。',
     intentHash: 'a'.repeat(64),
     modelId: 'local',
+    reasoningEffort: 'medium',
     providerBaseUrl: 'http://127.0.0.1:11434/v1',
     providerId: 'loopback_openai',
   });
@@ -148,6 +151,12 @@ async function createRepository(): Promise<SqliteScreenplayAgentRepository> {
     INSERT INTO narrative_plot_plan_versions VALUES ('${id(4)}');
   `);
   database.exec(EPISODIC_SCREENPLAY_MIGRATION_SQL);
+  // This fixture contains only the batch tables; use their actual migration.
+  database.exec(
+    AGENT_REASONING_EFFORT_MIGRATION_SQL.split(';').find((sql) =>
+      sql.includes('ALTER TABLE narrative_screenplay_generation_batches '),
+    )!,
+  );
   database
     .prepare('INSERT INTO schema_migrations VALUES (?)')
     .run('0041_project_episodic_screenplay');

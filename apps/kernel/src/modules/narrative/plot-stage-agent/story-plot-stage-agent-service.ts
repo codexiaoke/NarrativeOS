@@ -158,6 +158,7 @@ export class StoryPlotStageAgentService {
         instruction: input.instruction,
         intentHash,
         modelId: input.provider.modelId,
+        reasoningEffort: input.provider.reasoningEffort,
         outputContractVersionId:
           input.intent?.kind === 'expand_episodes'
             ? EPISODE_OUTPUT_CONTRACT_VERSION
@@ -381,6 +382,9 @@ export class StoryPlotStageAgentService {
               baseUrl: execution.providerBaseUrl,
               id: execution.modelId,
               providerId: execution.providerId,
+              ...(execution.reasoningEffort == null
+                ? {}
+                : { reasoningEffort: execution.reasoningEffort }),
             },
             outputTool: {
               description: isEpisodeExpansion

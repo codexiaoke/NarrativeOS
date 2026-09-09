@@ -115,6 +115,7 @@ export class StoryboardPanelAgentService {
         idempotencyKey: input.idempotencyKey,
         intentHash,
         modelId: input.provider.modelId,
+        reasoningEffort: input.provider.reasoningEffort,
         outputContractVersionId: OUTPUT_CONTRACT_VERSION,
         promptHash: hash(`${compilation.systemPrompt}\n${compilation.userPrompt}`),
         promptTemplateVersionId: PROMPT_TEMPLATE_VERSION,
@@ -275,6 +276,9 @@ export class StoryboardPanelAgentService {
                   baseUrl: execution.providerBaseUrl,
                   id: execution.modelId,
                   providerId: execution.providerId,
+                  ...(execution.reasoningEffort == null
+                    ? {}
+                    : { reasoningEffort: execution.reasoningEffort }),
                 },
                 outputTool: {
                   description:

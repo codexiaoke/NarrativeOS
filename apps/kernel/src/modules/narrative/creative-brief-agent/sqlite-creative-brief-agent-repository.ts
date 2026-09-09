@@ -1,3 +1,4 @@
+import type { AiReasoningEffort } from '@narrativeos/contracts';
 import path from 'node:path';
 
 import {
@@ -67,6 +68,7 @@ export interface CreativeBriefPreparedRun {
   readonly intentHash: string;
   readonly layersJson: string;
   readonly modelId: string;
+  readonly reasoningEffort?: AiReasoningEffort | null | undefined;
   readonly ontologyReleaseId: string;
   readonly outputContractVersionId: string;
   readonly promptHash: string;
@@ -87,6 +89,7 @@ export interface CreativeBriefPreparedRun {
 export interface CreativeBriefExecutionRecord {
   readonly credentialRef: string | null;
   readonly modelId: string;
+  readonly reasoningEffort?: AiReasoningEffort | null | undefined;
   readonly providerBaseUrl: string;
   readonly providerId: string;
   readonly runId: string;
@@ -307,10 +310,10 @@ export class SqliteCreativeBriefAgentRepository {
           `INSERT INTO agent_runs (
             run_id, project_id, base_story_baseline_id, context_snapshot_id,
             compiled_prompt_id, agent_preset_version_id, prompt_template_version_id,
-            provider_kind, provider_base_url, model_id, credential_ref,
+            provider_kind, provider_base_url, reasoning_effort, model_id, credential_ref,
             data_outbound_approved, idempotency_key, intent_hash,
             status, attempt_count, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'prepared', 0, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'prepared', 0, ?)`,
         )
         .run(
           input.runId,
@@ -322,6 +325,7 @@ export class SqliteCreativeBriefAgentRepository {
           input.promptTemplateVersionId,
           input.providerId,
           input.providerBaseUrl,
+          input.reasoningEffort ?? null,
           input.modelId,
           input.credentialRef,
           input.dataOutboundApproved ? 1 : 0,
@@ -397,7 +401,7 @@ export class SqliteCreativeBriefAgentRepository {
       const row = this.database
         .prepare(
           `SELECT run.run_id AS runId, run.provider_kind AS providerId,
-            run.provider_base_url AS providerBaseUrl, run.model_id AS modelId,
+            run.provider_base_url AS providerBaseUrl, run.model_id AS modelId, run.reasoning_effort AS reasoningEffort,
             run.credential_ref AS credentialRef,
             prompt.system_prompt AS systemPrompt, prompt.user_prompt AS userPrompt
           FROM agent_runs run

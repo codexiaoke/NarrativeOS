@@ -153,6 +153,7 @@ export class StoryStageAgentService {
         instruction: input.instruction,
         intentHash,
         modelId: input.provider.modelId,
+        reasoningEffort: input.provider.reasoningEffort,
         ontologyReleaseId: baseline.ontologyVersionKey,
         outputContractVersionId: STAGE_AGENT_OUTPUT_CONTRACT_VERSION_ID,
         promptHash: compilation.promptHash,
@@ -340,6 +341,9 @@ export class StoryStageAgentService {
               baseUrl: execution.providerBaseUrl,
               id: execution.modelId,
               providerId: execution.providerId,
+              ...(execution.reasoningEffort == null
+                ? {}
+                : { reasoningEffort: execution.reasoningEffort }),
             },
             outputTool: outputToolFor(execution.stageId),
             runId,

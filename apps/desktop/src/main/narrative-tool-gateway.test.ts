@@ -4563,7 +4563,7 @@ describe('NarrativeToolGateway', () => {
     expect(startRequest?.payload).toMatchObject({
       instruction: '第一集第一场我想拍得更克制，先用雾笛和背影压住，别马上给船票特写。',
       directingScope: 'full',
-      provider: { modelId: 'deepseek-v4-pro', providerId: 'deepseek' },
+      provider: { modelId: 'deepseek-v4-pro', providerId: 'deepseek', reasoningEffort: 'max' },
       scriptSceneId: SCRIPT_SCENE_ID,
     });
   });

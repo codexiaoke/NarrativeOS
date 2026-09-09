@@ -59,6 +59,7 @@ describe('SceneDirectingAgentService', () => {
       provider: {
         baseUrl: 'http://127.0.0.1:11434/v1',
         modelId: 'local-scene-director',
+        reasoningEffort: 'medium',
         providerId: 'loopback_openai',
       },
       scriptSceneId: fixture.sceneId,
@@ -86,6 +87,7 @@ describe('SceneDirectingAgentService', () => {
       truncated: false,
     });
     expect(runtime.requests).toHaveLength(1);
+    expect(runtime.requests[0]?.payload.model.reasoningEffort).toBe('medium');
     expect(runtime.requests[0]?.payload.userPrompt).toContain(creatorRequest);
     expect(
       schemaTypes(propertySchema(runtime.requests[0]?.payload.outputTool.parameters, 'profile')),

@@ -144,6 +144,7 @@ export class CreativeBriefAgentService {
         intentHash,
         layersJson: JSON.stringify(compilation.layers),
         modelId: input.provider.modelId,
+        reasoningEffort: input.provider.reasoningEffort,
         ontologyReleaseId: overview.currentStoryBaseline.ontologyVersionKey,
         outputContractVersionId: CREATIVE_BRIEF_OUTPUT_CONTRACT_VERSION_ID,
         promptHash: compilation.promptHash,
@@ -317,6 +318,9 @@ export class CreativeBriefAgentService {
             baseUrl: execution.providerBaseUrl,
             id: execution.modelId,
             providerId: execution.providerId,
+            ...(execution.reasoningEffort == null
+              ? {}
+              : { reasoningEffort: execution.reasoningEffort }),
           },
           outputTool: CREATIVE_BRIEF_OUTPUT_TOOL,
           runId,

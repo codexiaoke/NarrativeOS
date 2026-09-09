@@ -138,6 +138,7 @@ export class SceneShotAgentService {
         idempotencyKey: input.idempotencyKey,
         intentHash,
         modelId: input.provider.modelId,
+        reasoningEffort: input.provider.reasoningEffort,
         outputContractVersionId: OUTPUT_CONTRACT_VERSION,
         promptHash: hash(`${compilation.systemPrompt}\n${compilation.userPrompt}`),
         promptTemplateVersionId: PROMPT_TEMPLATE_VERSION,
@@ -288,6 +289,9 @@ export class SceneShotAgentService {
         baseUrl: execution.providerBaseUrl,
         id: execution.modelId,
         providerId: execution.providerId,
+        ...(execution.reasoningEffort == null
+          ? {}
+          : { reasoningEffort: execution.reasoningEffort }),
       };
       let lastModelOutput: unknown;
       let lastProposal: SceneShotAgentProposal | undefined;
@@ -317,7 +321,7 @@ export class SceneShotAgentService {
         id: sourceModel.id,
         providerId: sourceModel.providerId,
         endpointHash: hash(sourceModel.baseUrl),
-        reasoningEffort: 'reasoningEffort' in sourceModel ? sourceModel.reasoningEffort : 'default',
+        reasoningEffort: sourceModel.reasoningEffort ?? 'default',
       };
       const sourceReview = createStagingSourceReview({
         contextJson: execution.contextJson,

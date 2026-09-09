@@ -1,3 +1,4 @@
+import type { AiReasoningEffort } from '@narrativeos/contracts';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
@@ -28,6 +29,7 @@ export interface PreparedStoryboardPanelRun {
   readonly idempotencyKey: string;
   readonly intentHash: string;
   readonly modelId: string;
+  readonly reasoningEffort?: AiReasoningEffort | null | undefined;
   readonly outputContractVersionId: string;
   readonly promptHash: string;
   readonly promptTemplateVersionId: string;
@@ -45,6 +47,7 @@ export interface PreparedStoryboardPanelRun {
 export interface StoryboardPanelExecutionRecord {
   readonly credentialRef: string | null;
   readonly modelId: string;
+  readonly reasoningEffort?: AiReasoningEffort | null | undefined;
   readonly providerBaseUrl: string;
   readonly providerId: string;
   readonly runId: string;
@@ -279,9 +282,9 @@ export class SqliteStoryboardPanelAgentRepository {
             context_snapshot_id, context_json, context_hash,
             agent_preset_version_id, prompt_template_version_id, tool_policy_version_id,
             output_contract_version_id, system_prompt, user_prompt, prompt_hash,
-            provider_kind, provider_base_url, model_id, credential_ref, data_outbound_approved,
+            provider_kind, provider_base_url, reasoning_effort, model_id, credential_ref, data_outbound_approved,
             idempotency_key, intent_hash, status, attempt_count, error_code, created_at, completed_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
             'prepared', 0, NULL, ?, NULL)`,
           )
           .run(
@@ -302,6 +305,7 @@ export class SqliteStoryboardPanelAgentRepository {
             input.promptHash,
             input.providerId,
             input.providerBaseUrl,
+            input.reasoningEffort ?? null,
             input.modelId,
             input.credentialRef,
             input.dataOutboundApproved ? 1 : 0,
@@ -344,7 +348,7 @@ export class SqliteStoryboardPanelAgentRepository {
       const row = this.database
         .prepare(
           `SELECT run_id AS runId, provider_kind AS providerId,
-            provider_base_url AS providerBaseUrl, model_id AS modelId,
+            provider_base_url AS providerBaseUrl, model_id AS modelId, reasoning_effort AS reasoningEffort,
             credential_ref AS credentialRef, system_prompt AS systemPrompt,
             user_prompt AS userPrompt
           FROM production_storyboard_panel_agent_runs

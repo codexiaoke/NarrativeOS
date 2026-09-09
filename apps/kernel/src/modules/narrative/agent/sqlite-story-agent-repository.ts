@@ -1,3 +1,4 @@
+import type { AiReasoningEffort } from '@narrativeos/contracts';
 import path from 'node:path';
 
 import {
@@ -64,6 +65,7 @@ export interface StoryAgentPreparedRun {
   readonly instruction: string;
   readonly intentHash: string;
   readonly modelId: string;
+  readonly reasoningEffort?: AiReasoningEffort | null | undefined;
   readonly ontologyReleaseId: string;
   readonly outputContractVersionId: string;
   readonly promptHash: string;
@@ -83,6 +85,7 @@ export interface StoryAgentExecutionRecord {
   readonly credentialRef: string | null;
   readonly instruction: string;
   readonly modelId: string;
+  readonly reasoningEffort?: AiReasoningEffort | null | undefined;
   readonly providerBaseUrl: string;
   readonly providerId: string;
   readonly runId: string;
@@ -311,10 +314,10 @@ export class SqliteStoryAgentRepository {
           `INSERT INTO agent_runs (
             run_id, project_id, base_story_baseline_id, context_snapshot_id,
             compiled_prompt_id, agent_preset_version_id, prompt_template_version_id,
-            provider_kind, provider_base_url, model_id, credential_ref,
+            provider_kind, provider_base_url, reasoning_effort, model_id, credential_ref,
             data_outbound_approved, idempotency_key, intent_hash,
             status, attempt_count, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'prepared', 0, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'prepared', 0, ?)`,
         )
         .run(
           input.runId,
@@ -326,6 +329,7 @@ export class SqliteStoryAgentRepository {
           input.promptTemplateVersionId,
           input.providerId,
           input.providerBaseUrl,
+          input.reasoningEffort ?? null,
           input.modelId,
           input.credentialRef,
           input.dataOutboundApproved ? 1 : 0,
@@ -392,7 +396,7 @@ export class SqliteStoryAgentRepository {
       const row = this.database
         .prepare(
           `SELECT r.run_id AS runId, r.provider_kind AS providerId,
-            r.provider_base_url AS providerBaseUrl, r.model_id AS modelId,
+            r.provider_base_url AS providerBaseUrl, r.model_id AS modelId, r.reasoning_effort AS reasoningEffort,
             r.credential_ref AS credentialRef,
             p.system_prompt AS systemPrompt, p.user_prompt AS userPrompt,
             message.content AS instruction

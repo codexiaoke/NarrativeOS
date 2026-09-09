@@ -192,6 +192,7 @@ export class ScreenplayAgentService {
         instruction: input.instruction,
         intentHash,
         modelId: input.provider.modelId,
+        reasoningEffort: input.provider.reasoningEffort,
         outputContractVersionId: OUTPUT_CONTRACT_VERSION,
         promptHash: hash(`${compilation.systemPrompt}\n${compilation.userPrompt}`),
         promptTemplateVersionId: PROMPT_TEMPLATE_VERSION,
@@ -392,6 +393,7 @@ export class ScreenplayAgentService {
           instruction: input.instruction,
           intentHash,
           modelId: input.provider.modelId,
+          reasoningEffort: input.provider.reasoningEffort,
           providerBaseUrl: input.provider.baseUrl,
           providerId: input.provider.providerId,
         }),
@@ -669,6 +671,7 @@ export class ScreenplayAgentService {
                 dataOutboundApproved: true as const,
               }),
           modelId: entry.modelId,
+          reasoningEffort: entry.reasoningEffort ?? undefined,
           providerId: entry.providerId,
         });
         const workspace = await this.start({
@@ -734,6 +737,9 @@ export class ScreenplayAgentService {
               baseUrl: execution.providerBaseUrl,
               id: execution.modelId,
               providerId: execution.providerId,
+              ...(execution.reasoningEffort == null
+                ? {}
+                : { reasoningEffort: execution.reasoningEffort }),
             },
             outputTool: {
               description: 'Submit one grounded, reviewable Structured Script candidate.',
