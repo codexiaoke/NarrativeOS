@@ -32,6 +32,53 @@ it.each(['legacy diagnosis', '{"findings":', '{"findings":[{}]}', '{"findings":[
   (errorMessage) => {
     expect(
       sceneCandidateIssue({ errorCode: 'SHOT_STAGING_SOURCE_CONFLICT', errorMessage }),
-    ).toEqual({ issueCode: 'SHOT_STAGING_SOURCE_CONFLICT', issue: errorMessage });
+    ).toMatchObject({ issueCode: 'SHOT_STAGING_SOURCE_CONFLICT', issue: errorMessage });
   },
 );
+
+it('uses actual evidence indices once and keeps review scope explicit', () => {
+  const issue = sceneCandidateIssue({
+    errorCode: 'SHOT_SEMANTIC_REVIEW_FAILED',
+    errorMessage: JSON.stringify([
+      {
+        dimension: 'action_states',
+        verdict: 'blocking',
+        explanation: 'Shot 0 提前完成 Shot 1 的动作。',
+        evidence: [{ shotIndex: 1 }, { shotIndex: 0 }, { shotIndex: 1 }],
+        reviewedShotIndices: [8, 9],
+      },
+      ...Array.from({ length: 3 }, (_, index) => ({
+        dimension: 'props_looks',
+        verdict: 'uncertain',
+        explanation: `道具位置待核对${index}。`,
+        evidence: [{ shotIndex: index + 3 }],
+      })),
+    ]),
+  });
+  expect(issue.issue).toContain('第1镜、第2镜（动作连续性）：第1镜 提前完成 第2镜 的动作。');
+  expect(issue.issue).not.toMatch(/Shot|shotIndex|reviewedShotIndices|第9镜|第10镜/);
+  expect(issue.issue).toContain('另有 1 项检查问题');
+  expect(issue.candidateGenerationFailure?.message).toContain('未保存或采用');
+});
+
+it.each([
+  '[{"explanation":"missing evidence"}]',
+  '[]',
+  '{',
+  '[{"dimension":"action_states","verdict":"blocking","explanation":"错误","evidence":[{"shotIndex":-1}]}]',
+])('keeps malformed historical review diagnostics accessible: %s', (errorMessage) => {
+  expect(
+    sceneCandidateIssue({ errorCode: 'SHOT_SEMANTIC_REVIEW_FAILED', errorMessage }).issue,
+  ).toBe(errorMessage);
+});
+
+it('keeps technical diagnostics in the receipt but gives a readable terminal message', () => {
+  const issue = sceneCandidateIssue({
+    errorCode: 'AGENT_REQUEST_SCHEMA_INVALID',
+    errorMessage: 'payload.userPrompt: Invalid input',
+  });
+  expect(issue.issue).toBe('payload.userPrompt: Invalid input');
+  expect(issue.candidateGenerationFailure?.message).toContain('请求未通过参数校验');
+  expect(issue.candidateGenerationFailure?.message).not.toContain('payload');
+  expect(sceneCandidateIssue({ errorCode: null })).toEqual({});
+});

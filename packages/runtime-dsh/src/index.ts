@@ -1348,6 +1348,29 @@ export class DshRuntimeAdapter {
         type: 'tool.completed',
       });
       const failure = nonRetryableWriteFailure(result.output);
+      const candidateReceipt =
+        !result.failed &&
+        toolCall &&
+        [
+          'directing.start_scene_design',
+          'storyboard.start_scene_shots',
+          'storyboard.start_scene_board',
+        ].some((name) => toolNameMatches(toolCall.name, name))
+          ? parseToolOutputRecord(result.output)
+          : undefined;
+      const candidateFailure = asRecord(candidateReceipt?.candidateGenerationFailure);
+      if (
+        candidateReceipt?.status === 'failed' &&
+        candidateReceipt.candidate === null &&
+        typeof candidateFailure?.message === 'string' &&
+        candidateFailure.message.trim() !== '' &&
+        typeof candidateFailure.code === 'string' &&
+        candidateFailure.code === candidateReceipt.issueCode
+      ) {
+        this.#stopRepeatedWriteFailure(slot, active, candidateFailure.message);
+        slot.pendingFormalWriteContinuation = false;
+        return;
+      }
       const creationReceipt =
         !result.failed && toolCall && toolNameMatches(toolCall.name, 'screenplay.develop')
           ? parseToolOutputRecord(result.output)
