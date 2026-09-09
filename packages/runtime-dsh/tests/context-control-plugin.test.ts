@@ -116,20 +116,25 @@ function fixture() {
   return { hooks, agent, compactIfNeeded, signal };
 }
 
-test('the actual request hook strips inline assistant reasoning before the next model call', () => {
+test('the request hook preserves deeply frozen replay, including inline thinking and tool metadata', () => {
   vi.stubEnv('NARRATIVEOS_DSH_INLINE_REASONING', 'strip-leading-think');
   const f = fixture();
-  const original = [
-    {
-      role: 'assistant',
-      content: [{ type: 'text', text: '<think>后台分析</think>来源冲突，未生成。' }],
-    },
-  ];
-  const options = { purpose: 'agent', messages: original };
-  const next = vi.fn(() => options.messages[0]!.content[0]!.text);
-  const result = f.hooks.get('llm/stream')(options, next);
-  expect(result).toBe('来源冲突，未生成。');
-  expect(original[0]!.content[0]!.text).toBe('<think>后台分析</think>来源冲突，未生成。');
+  const tool = Object.freeze({ type: 'tool-call', id: 'call', name: 'create', arguments: '{}' });
+  const text = Object.freeze({ type: 'text', text: '<think>后台分析</think>来源冲突，未生成。' });
+  const message = Object.freeze({
+    role: 'assistant',
+    source: Object.freeze({ replayState: Object.freeze({ signature: 'keep' }) }),
+    content: Object.freeze([text, tool]),
+  });
+  const options = Object.freeze({ purpose: 'agent', messages: Object.freeze([message]) });
+  const durable = JSON.stringify(options.messages);
+  const next = vi.fn(() => {
+    expect(JSON.stringify(options.messages)).toBe(durable);
+    expect(options.messages[0]).toBe(message);
+    return 'request preserved';
+  });
+  expect(f.hooks.get('llm/stream')(options, next)).toBe('request preserved');
+  expect(next).toHaveBeenCalledOnce();
 });
 
 test('current direct user input is repeated as host notice and quoted tool text cannot replace it', async () => {

@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { removeInlineThinkingFromReplay } from './assistant-text.mjs';
 
 export const name = 'narrativeos-context-control';
 export const inject = ['compaction', 'tokenMeter', 'llm'];
@@ -167,39 +166,14 @@ export function apply(ctx) {
   });
   const usageRoot = process.env.NARRATIVEOS_DSH_USAGE_ROOT;
   ctx.on('llm/stream', (options, next) => {
-    const charactersBefore = assistantTextCharacters(options.messages);
-    const projected = removeInlineThinkingFromReplay(options);
-    const execute =
-      projected && usageRoot
-        ? async function* () {
-            try {
-              await mkdir(usageRoot, { recursive: true });
-              await appendFile(
-                join(usageRoot, 'context-projections.jsonl'),
-                `${JSON.stringify({
-                  policy: 'leading-inline-thinking-v1',
-                  sessionId: options.sessionId ?? null,
-                  model: options.model,
-                  provider: options.provider,
-                  purpose: options.purpose,
-                  removedCharacters: charactersBefore - assistantTextCharacters(options.messages),
-                  recordedAt: new Date().toISOString(),
-                })}\n`,
-              );
-            } catch (error) {
-              ctx.logger.warn(
-                `上下文处理记录失败：${error instanceof Error ? error.message : String(error)}`,
-              );
-            }
-            yield* next();
-          }
-        : next;
+    // Agent-loop requests are frozen and must match durable session derivation.
+    // Display filtering belongs to presentation; never rewrite replay here.
     const customized = prepareOrchestrationCompaction(
       options,
       currentRequests.get(options.sessionId) ?? task.originalRequest,
     );
-    if (!usageRoot) return execute();
-    return recordCompactionUsage(options, execute, async (receipt) => {
+    if (!usageRoot) return next();
+    return recordCompactionUsage(options, next, async (receipt) => {
       try {
         await mkdir(usageRoot, { recursive: true });
         await appendFile(
@@ -213,17 +187,4 @@ export function apply(ctx) {
       }
     });
   });
-}
-
-function assistantTextCharacters(messages = []) {
-  return messages.reduce(
-    (total, message) =>
-      total +
-      (message.role === 'assistant'
-        ? message.content
-            .filter((block) => block.type === 'text')
-            .reduce((count, block) => count + block.text.length, 0)
-        : 0),
-    0,
-  );
 }

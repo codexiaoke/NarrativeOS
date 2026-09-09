@@ -19,35 +19,3 @@ export function stripLeadingThinking(input, streaming = false) {
     text = text.slice(tags.lastIndex);
   }
 }
-
-/** Request-only projection. Original messages, tool calls and replay metadata stay intact. */
-export function removeInlineThinkingFromReplay(options) {
-  if (process.env.NARRATIVEOS_DSH_INLINE_REASONING !== 'strip-leading-think') return false;
-  if (!Array.isArray(options.messages)) return false;
-  let changed = false;
-  const messages = options.messages.map((message) => {
-    if (message.role !== 'assistant' || !Array.isArray(message.content)) return message;
-    let leadingText = '';
-    let leadingCount = 0;
-    for (const block of message.content) {
-      if (block.type !== 'text' || typeof block.text !== 'string') break;
-      leadingText += block.text;
-      leadingCount += 1;
-    }
-    const visible = stripLeadingThinking(leadingText);
-    let removed = leadingText.length - visible.length;
-    if (removed === 0) return message;
-    changed = true;
-    return {
-      ...message,
-      content: message.content.map((block, index) => {
-        if (index >= leadingCount || removed === 0) return block;
-        const consumed = Math.min(removed, block.text.length);
-        removed -= consumed;
-        return { ...block, text: block.text.slice(consumed) };
-      }),
-    };
-  });
-  if (changed) options.messages = messages;
-  return changed;
-}
