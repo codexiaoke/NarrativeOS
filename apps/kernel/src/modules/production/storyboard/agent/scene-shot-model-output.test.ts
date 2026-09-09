@@ -602,6 +602,106 @@ describe('scene Shot model output', () => {
     );
   });
 
+  it('normalizes per-shot start and end states into the same formal sequence', () => {
+    const original = createTwoShotOutput();
+    const input = perShotFullOutput(original);
+    const before = structuredClone(input);
+    const normalized = parseSceneShotToolOutput(input, false);
+    expect(normalized).toEqual(original);
+    expect(input).toEqual(before);
+    const actual = compileSceneShotModelOutput(normalized, createReferences());
+    expect(actual.shots[0]!.continuityIntents[0]!.exitState).toBe(
+      actual.shots[1]!.continuityIntents[0]!.entryState,
+    );
+    expect(input.shots[1]!.continuityStates[0]).toHaveProperty('entryFromPreviousExit', true);
+  });
+
+  it('preserves explicit cut jumps and scene constants without allowing conflicting declarations', () => {
+    const original = createTwoShotOutput();
+    original.boundaries[0]!.dimensions[0] = {
+      dimension: 'spatial',
+      beforeState: '仍在门内。',
+      afterState: '剪辑省略后已在柜前。',
+      transition: 'must_change',
+    };
+    const input = {
+      ...perShotFullOutput(original),
+      sceneConstantStates: [{ dimension: 'lighting' as const, state: '暖黄柜台光始终不变。' }],
+    };
+    const normalized = parseSceneShotToolOutput(input, false);
+    expect(normalized.boundaries[0]!.dimensions).toContainEqual(
+      original.boundaries[0]!.dimensions[0],
+    );
+    const actual = compileSceneShotModelOutput(normalized, createReferences());
+    expect(
+      actual.shots.map((shot) =>
+        shot.continuityIntents.find((state) => state.dimension === 'lighting'),
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        entryState: input.sceneConstantStates[0]!.state,
+        exitState: input.sceneConstantStates[0]!.state,
+        transition: 'maintain',
+      }),
+      expect.objectContaining({
+        entryState: input.sceneConstantStates[0]!.state,
+        exitState: input.sceneConstantStates[0]!.state,
+        transition: 'maintain',
+      }),
+    ]);
+    expect(() =>
+      parseSceneShotToolOutput(
+        { ...input, sceneConstantStates: [{ dimension: 'spatial', state: '假称全场不变' }] },
+        false,
+      ),
+    ).toThrow('must not also appear');
+  });
+
+  it('requires explicit first entry, every dynamic dimension, and one unambiguous entry form', () => {
+    const input = perShotFullOutput(createTwoShotOutput());
+    const first = input.shots[0]!.continuityStates[0]!;
+    const inherited = {
+      dimension: first.dimension,
+      entryFromPreviousExit: true as const,
+      exitState: first.exitState,
+    };
+    expect(() =>
+      parseSceneShotToolOutput(
+        { ...input, shots: [{ ...input.shots[0], continuityStates: [inherited] }, input.shots[1]] },
+        false,
+      ),
+    ).toThrow('first shot requires entryState');
+    expect(() =>
+      parseSceneShotToolOutput(
+        { ...input, shots: [input.shots[0], { ...input.shots[1], continuityStates: [] }] },
+        false,
+      ),
+    ).toThrow('missing dynamic continuity spatial');
+    expect(() =>
+      parseSceneShotToolOutput(
+        {
+          ...input,
+          shots: [
+            { ...input.shots[0], continuityStates: [{ ...inherited, entryState: '歧义入口' }] },
+            input.shots[1],
+          ],
+        },
+        false,
+      ),
+    ).toThrow();
+    expect(() =>
+      parseSceneShotToolOutput(
+        {
+          ...input,
+          shots: [{ ...input.shots[0], continuityStates: [first, first] }, input.shots[1]],
+        },
+        false,
+      ),
+    ).toThrow('must be unique');
+    expect(() => parseSceneShotToolOutput({ ...input, boundaries: [] }, false)).toThrow();
+    expect(() => parseSceneShotToolOutput(input, true)).toThrow();
+  });
+
   it('keeps validation strict after removing host-owned full-scene structure', () => {
     const compact = compactFullOutput(createTwoShotOutput());
     expect(() => parseSceneShotToolOutput({ ...compact, shotChanges: [] }, false)).toThrow();
@@ -735,12 +835,9 @@ describe('scene Shot model output', () => {
       allOf?: unknown;
     };
     expect(Object.keys(schema.properties).sort()).toEqual([
-      'boundaries',
       'openQuestions',
       'proposalKind',
       'sceneConstantStates',
-      'sceneEndStates',
-      'sceneStartStates',
       'shots',
       'summary',
     ]);
@@ -2424,6 +2521,38 @@ function compactFullOutput(output: SceneShotModelOutput) {
                 nextState: change.afterState,
               },
       ),
+    })),
+  };
+}
+
+function perShotFullOutput(output: SceneShotModelOutput) {
+  return {
+    proposalKind: 'full' as const,
+    summary: output.summary,
+    openQuestions: output.openQuestions,
+    shots: output.shots.map((shot, shotIndex) => ({
+      ...shot,
+      continuityStates: output.sceneStartStates.map((start) => {
+        const previous = output.boundaries[shotIndex - 1]?.dimensions.find(
+          (state) => state.dimension === start.dimension,
+        );
+        const next = output.boundaries[shotIndex]?.dimensions.find(
+          (state) => state.dimension === start.dimension,
+        );
+        const exitState = next
+          ? next.transition === 'maintain'
+            ? next.state
+            : next.beforeState
+          : output.sceneEndStates.find((state) => state.dimension === start.dimension)!.state;
+        return previous?.transition === 'maintain'
+          ? { dimension: start.dimension, entryFromPreviousExit: true as const, exitState }
+          : {
+              dimension: start.dimension,
+              entryState:
+                previous?.transition === 'must_change' ? previous.afterState : start.state,
+              exitState,
+            };
+      }),
     })),
   };
 }

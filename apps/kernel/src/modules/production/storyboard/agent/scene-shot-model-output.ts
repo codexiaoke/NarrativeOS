@@ -436,7 +436,7 @@ export type SceneShotModelOutput = z.infer<typeof sceneShotModelOutputSchema>;
 
 // A full build never edits existing shot IDs or selects a revision/split branch.
 // Cut order is positional; only the two authored states determine continuity.
-const fullSceneShotToolOutputSchema = z
+const legacyFullSceneShotToolOutputSchema = z
   .object({
     proposalKind: z.literal('full'),
     summary: sceneShotModelOutputSchema.shape.summary,
@@ -476,13 +476,139 @@ const fullSceneShotToolOutputSchema = z
   })
   .strict();
 
-/** Normalize only host-owned structure, then apply the existing complete contract. */
+const fullShotStateSchema = z.union([
+  z
+    .object({
+      dimension: continuitySchema.shape.dimension,
+      entryState: text(240).describe(
+        '本镜动作开始前的状态；首镜必填。后续镜仅在切接确实跳变时填写，否则用 entryFromPreviousExit。',
+      ),
+      exitState: text(240).describe('仅本镜动作全部完成后的状态，不能提前完成下一镜的动作。'),
+    })
+    .strict(),
+  z
+    .object({
+      dimension: continuitySchema.shape.dimension,
+      entryFromPreviousExit: z
+        .literal(true)
+        .describe('明确继承前镜同维度出口作为本镜入口；首镜禁止使用。'),
+      exitState: text(240).describe('本镜动作完成后的实际状态；即使入口继承，也必须明确本镜出口。'),
+    })
+    .strict(),
+]);
+
+const fullSceneShotToolOutputSchema = z
+  .object({
+    proposalKind: z.literal('full'),
+    summary: sceneShotModelOutputSchema.shape.summary,
+    openQuestions: sceneShotModelOutputSchema.shape.openQuestions,
+    sceneConstantStates: sceneBoundaryStatesSchema
+      .optional()
+      .describe(
+        '从首镜动作前到末镜动作后始终不变的完整状态，每维度只写一次；不得在镜头 continuityStates 重复声明。有变化的维度必须在每镜写明，不能当成常量。',
+      ),
+    shots: z
+      .array(
+        shotSchema.safeExtend({
+          continuityStates: z
+            .array(fullShotStateSchema)
+            .max(10)
+            .refine(
+              (items) => new Set(items.map((item) => item.dimension)).size === items.length,
+              'Each shot continuity dimension must be unique.',
+            )
+            .describe(
+              '紧贴本镜动作与对白写出所有动态维度的起止状态。首镜明确 entryState；后续连续承接用 entryFromPreviousExit=true。每镜都写 exitState。未声明的维度不能自动当成不变；全场不变的维度单独放 sceneConstantStates。',
+            ),
+        }),
+      )
+      .min(1)
+      .max(80),
+  })
+  .strict();
+
+/** Keep legacy durable outputs readable; new full-build tools expose per-shot states only. */
 export function parseSceneShotToolOutput(
   output: unknown,
   allowExistingRevision: boolean,
 ): SceneShotModelOutput {
   if (allowExistingRevision) return sceneShotModelOutputSchema.parse(output);
-  const { sceneConstantStates = [], ...full } = fullSceneShotToolOutputSchema.parse(output);
+  if (
+    typeof output === 'object' &&
+    output !== null &&
+    ('boundaries' in output || 'sceneStartStates' in output)
+  )
+    return parseLegacyFullSceneShotOutput(output);
+  const full = fullSceneShotToolOutputSchema.parse(output);
+  const constants = full.sceneConstantStates ?? [];
+  const constantDimensions = new Set(constants.map((state) => state.dimension));
+  const dynamicDimensions = [
+    ...new Set(full.shots.flatMap((shot) => shot.continuityStates.map((state) => state.dimension))),
+  ];
+  if (dynamicDimensions.some((dimension) => constantDimensions.has(dimension)))
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      'Scene constant dimensions must not also appear in shot continuityStates.',
+    );
+  type Dimension = z.infer<typeof continuitySchema>['dimension'];
+  const states: Map<Dimension, { entryState: string; exitState: string }>[] = [];
+  const shots = full.shots.map(({ continuityStates, ...shot }, shotIndex) => {
+    const mapped = new Map<Dimension, { entryState: string; exitState: string }>(
+      constants.map(({ dimension, state }) => [dimension, { entryState: state, exitState: state }]),
+    );
+    for (const dimension of dynamicDimensions) {
+      const state = continuityStates.find((item) => item.dimension === dimension);
+      if (!state)
+        throw new ProductionShotError(
+          'VALIDATION_ERROR',
+          `Shot ${shotIndex} is missing dynamic continuity ${dimension}. Declare each dynamic dimension in every shot; omission does not mean unchanged.`,
+        );
+      const entryState =
+        'entryState' in state ? state.entryState : states[shotIndex - 1]?.get(dimension)?.exitState;
+      if (entryState === undefined)
+        throw new ProductionShotError(
+          'VALIDATION_ERROR',
+          `Shot ${shotIndex} ${dimension} cannot inherit without a previous exit. The first shot requires entryState.`,
+        );
+      mapped.set(dimension, { entryState, exitState: state.exitState });
+    }
+    states.push(mapped);
+    return shot;
+  });
+  return sceneShotModelOutputSchema.parse({
+    proposalKind: 'full',
+    summary: full.summary,
+    openQuestions: full.openQuestions,
+    shots,
+    shotChanges: [],
+    sceneStartStates: [...states[0]!].map(([dimension, state]) => ({
+      dimension,
+      state: state.entryState,
+    })),
+    sceneEndStates: [...states.at(-1)!].map(([dimension, state]) => ({
+      dimension,
+      state: state.exitState,
+    })),
+    boundaries: states.slice(0, -1).map((left, afterShotIndex) => ({
+      afterShotIndex,
+      dimensions: [...left].map(([dimension, state]) => {
+        const next = states[afterShotIndex + 1]!.get(dimension)!;
+        return normalizeContinuityState(state.exitState) ===
+          normalizeContinuityState(next.entryState)
+          ? { dimension, transition: 'maintain', state: state.exitState }
+          : {
+              dimension,
+              transition: 'must_change',
+              beforeState: state.exitState,
+              afterState: next.entryState,
+            };
+      }),
+    })),
+  });
+}
+
+function parseLegacyFullSceneShotOutput(output: unknown): SceneShotModelOutput {
+  const { sceneConstantStates = [], ...full } = legacyFullSceneShotToolOutputSchema.parse(output);
   const constantDimensions = new Set(sceneConstantStates.map((item) => item.dimension));
   const repeated = [
     ...full.sceneStartStates,
