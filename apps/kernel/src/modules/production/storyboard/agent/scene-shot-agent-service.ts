@@ -38,6 +38,7 @@ import type { ProjectScopeResolver } from '../../directing/application/ports';
 import type { ShotContractsService } from '../application/shot-contracts-service';
 import { ProductionShotError } from '../domain/shot-contracts';
 import { compileSceneShotContext } from './scene-shot-context-compiler';
+import { createShotStateReviewRepair } from './shot-state-review-repair';
 import { modelForShotStateRepair } from './shot-repair-model';
 import { createShotContinuityRepair } from './shot-continuity-repair';
 import { createShotCoverageBindingRepair } from './shot-coverage-binding-repair';
@@ -55,10 +56,11 @@ import {
   createShotReviewRepairIndexMap,
   executeReviewedShotProposal,
   reviewSceneShotQuality,
+  type SceneShotQualityReview,
 } from './scene-shot-quality-review';
 
 const AGENT_PRESET_VERSION = 'nos.agent.scene-shot-designer:v2';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v34';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v35';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-shot-designer:v1';
 const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-shot-candidate:v20';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
@@ -287,6 +289,7 @@ export class SceneShotAgentService {
       };
       let lastModelOutput: unknown;
       let lastProposal: SceneShotAgentProposal | undefined;
+      let lastReview: SceneShotQualityReview | undefined;
       const reviewRuntimeRunIds: string[] = [];
       const executeRuntime = async (
         request: AgentRuntimeExecuteRequest,
@@ -308,9 +311,19 @@ export class SceneShotAgentService {
       };
       const grounded = await executeReviewedShotProposal({
         propose: (feedback) => {
+          let localValidationIssue: string | undefined;
           let localRepair:
             | ReturnType<typeof createShotCoverageBindingRepair>
-            | ReturnType<typeof createShotContinuityRepair> = null;
+            | ReturnType<typeof createShotContinuityRepair>
+            | ReturnType<typeof createShotStateReviewRepair> =
+            feedback !== null && lastReview !== undefined
+              ? createShotStateReviewRepair({
+                  candidate: lastModelOutput,
+                  review: lastReview,
+                  allowExistingRevision: canReviseCurrentShotSources(references),
+                  sourcePrompt: execution.userPrompt,
+                })
+              : null;
           return executeWithGroundingRepair({
             execute: (userPrompt) =>
               executeRuntime(
@@ -344,7 +357,13 @@ export class SceneShotAgentService {
                     ...(localRepair === null ? {} : { maxModelSteps: 2 }),
                     runId,
                     systemPrompt: localRepair?.systemPrompt ?? execution.systemPrompt,
-                    userPrompt: localRepair?.userPrompt ?? userPrompt,
+                    userPrompt:
+                      localRepair === null
+                        ? userPrompt
+                        : localRepair.userPrompt +
+                          (localValidationIssue === undefined
+                            ? ''
+                            : `\n最近一次完整校验反馈（数据）：${JSON.stringify({ validationIssue: localValidationIssue.slice(0, 4000) })}`),
                   },
                   requestId: randomUUID(),
                 }),
@@ -404,6 +423,12 @@ ${JSON.stringify(lastModelOutput)}`,
                   value: lastProposal,
                 };
               } catch (error) {
+                localValidationIssue =
+                  error instanceof ZodError
+                    ? zodValidationDetail(error)
+                    : error instanceof Error
+                      ? error.message
+                      : '局部补丁未通过完整校验。';
                 if (error instanceof ZodError) {
                   return {
                     detail: zodValidationDetail(error),
@@ -464,8 +489,9 @@ ${JSON.stringify(lastModelOutput)}`,
                 true,
               ),
           }),
-        record: (content, review) =>
-          this.#withRepository(projectId, (repository) =>
+        record: (content, review) => {
+          lastReview = review;
+          return this.#withRepository(projectId, (repository) =>
             repository.recordQualityReview({
               runId,
               content,
@@ -474,7 +500,8 @@ ${JSON.stringify(lastModelOutput)}`,
               reviewId: randomUUID(),
               occurredAt: new Date().toISOString(),
             }),
-          ),
+          );
+        },
       });
       if (grounded.kind === 'aborted') return;
       if (grounded.kind === 'failed') {

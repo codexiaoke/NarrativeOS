@@ -6,6 +6,7 @@ import { sceneShotAgentCandidateSchema } from '@narrativeos/contracts';
 import { describeCurrentShotEyelines } from './scene-shot-context-compiler';
 import { buildShotPlanVersion } from '../domain/shot-contracts';
 import { ShotScreenplayCoverageError } from '../domain/shot-screenplay-coverage';
+import { createShotStateReviewRepair } from './shot-state-review-repair';
 import { createShotContinuityRepair } from './shot-continuity-repair';
 import { createShotCoverageBindingRepair } from './shot-coverage-binding-repair';
 import {
@@ -20,6 +21,108 @@ import {
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it('repairs reviewed state cells while preserving all creative content and requiring both sides of a cut', () => {
+    const candidate = compactFullOutput(createTwoShotOutput());
+    const check = {
+      dimension: 'action_states' as const,
+      verdict: 'blocking' as const,
+      explanation: '出口错写下一镜动作',
+      correction: '按本镜动作修正实际出口与后镜入口',
+      evidence: [
+        { shotIndex: 0, fieldPath: 'plan.continuityIntents.spatial.exitState', quote: '旧出口' },
+        { shotIndex: 1, fieldPath: 'plan.continuityIntents.spatial.entryState', quote: '同一切点' },
+        { shotIndex: 0, fieldPath: 'plan.continuityIntents.spatial.entryState', quote: '场首' },
+        { shotIndex: 1, fieldPath: 'plan.continuityIntents.spatial.exitState', quote: '场尾' },
+      ],
+    };
+    const options = {
+      candidate,
+      review: { checks: [check] },
+      allowExistingRevision: false,
+      sourcePrompt:
+        '<scene_context>{"currentShots":["旧方案"],"scene":{"summary":"正式剧情"}}</scene_context>不要改动作。',
+    };
+    const repair = createShotStateReviewRepair(options)!;
+    expect(repair).not.toBeNull();
+    expect(repair.userPrompt).not.toContain('旧方案');
+    expect(repair.userPrompt).toContain('正式剧情');
+    // Entry and exit evidence referencing the same cut creates just one target.
+    const patched = repair.apply({
+      entries: [
+        { targetIndex: 0, state: '左镜动作完成。', nextState: '右镜动作尚未开始。' },
+        { targetIndex: 1, state: '开场之前。' },
+        { targetIndex: 2, state: '末镜完成。' },
+      ],
+    });
+    const expected = structuredClone(candidate);
+    expected.boundaries[0]!.dimensions[0] = {
+      dimension: 'spatial',
+      state: '左镜动作完成。',
+      nextState: '右镜动作尚未开始。',
+    };
+    expected.sceneStartStates[0]!.state = '开场之前。';
+    expected.sceneEndStates[0]!.state = '末镜完成。';
+    expect(patched).toEqual(expected);
+    expect(repair.apply({ entries: [] })).toEqual(candidate);
+    const continuous = repair.apply({
+      entries: [{ targetIndex: 0, state: '同一状态。', nextState: '同一状态。' }],
+    }) as typeof candidate;
+    expect(continuous.boundaries[0]!.dimensions[0]).toEqual({
+      dimension: 'spatial',
+      state: '同一状态。',
+    });
+    for (const entries of [
+      [{ targetIndex: 0, state: '缺右侧' }],
+      [{ targetIndex: 1, state: '场首', nextState: '多余右侧' }],
+      [{ targetIndex: 3, state: '未知目标' }],
+      [
+        { targetIndex: 1, state: '重复' },
+        { targetIndex: 1, state: '重复' },
+      ],
+      [{ targetIndex: 1, state: '状态', performanceActions: ['擅改动作'] }],
+    ])
+      expect(() => repair.apply({ entries })).toThrow();
+    expect(createShotStateReviewRepair({ ...options, allowExistingRevision: true })).toBeNull();
+    expect(
+      createShotStateReviewRepair({
+        ...options,
+        review: { checks: [{ ...check, dimension: 'timing' }] },
+      }),
+    ).toBeNull();
+    expect(
+      createShotStateReviewRepair({
+        ...options,
+        review: {
+          checks: [
+            {
+              ...check,
+              evidence: [{ shotIndex: 0, fieldPath: 'plan.performanceActions', quote: '动作' }],
+            },
+          ],
+        },
+      }),
+    ).toBeNull();
+    expect(
+      createShotStateReviewRepair({
+        ...options,
+        review: {
+          checks: [
+            {
+              ...check,
+              evidence: [
+                {
+                  shotIndex: 0,
+                  fieldPath: 'plan.continuityIntents.unavailable.exitState',
+                  quote: '无此维度',
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    ).toBeNull();
+  });
+
   it('repairs only missing continuity cells without changing shots or existing states', () => {
     const original = compactFullOutput(createTwoShotOutput());
     const missing = structuredClone(original);
