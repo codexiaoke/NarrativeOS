@@ -61,6 +61,7 @@ import type { KernelClient } from '@narrativeos/kernel-client';
 import { ProjectAgentToolError } from './project-agent-query-service';
 import { AGENT_GENERATION_KERNEL_TIMEOUT_MILLISECONDS } from './tool-kernel-timeouts';
 import { waitForSceneProduction } from './scene-production-waiter';
+import { sceneCandidateIssue } from './scene-candidate-issue';
 import { waitForSceneCandidate } from './scene-candidate-waiter';
 import { sceneProductionReceipt } from './scene-production-receipt';
 
@@ -911,7 +912,7 @@ function compactWorkspace(scene: ResolvedScene, workspace: SceneDirectingAgentWo
             summary: candidate.content.summary,
           }
         : null,
-    ...candidateRunIssue(workspace.activeRun),
+    ...sceneCandidateIssue(workspace.activeRun),
     contractVersion: 1,
     reviewState: workspace.reviewReadiness.state,
     scene: publicScene(scene),
@@ -940,7 +941,7 @@ function compactShotWorkspace(scene: ResolvedScene, workspace: SceneShotAgentWor
             summary: candidate.content.summary,
           }
         : null,
-    ...candidateRunIssue(workspace.activeRun),
+    ...sceneCandidateIssue(workspace.activeRun),
     contractVersion: 1,
     reviewState: workspace.reviewReadiness.state,
     scene: publicScene(scene),
@@ -970,7 +971,7 @@ function compactPanelWorkspace(scene: ResolvedScene, workspace: StoryboardPanelA
             summary: candidate.summary,
           }
         : null,
-    ...candidateRunIssue(workspace.activeRun),
+    ...sceneCandidateIssue(workspace.activeRun),
     contractVersion: 1,
     reviewState: workspace.reviewReadiness.state,
     scene: publicScene(scene),
@@ -1113,18 +1114,6 @@ function sceneLabel(scene: ResolvedScene): string {
 
 function kernelFailure(error: { readonly code: string; readonly message: string }) {
   return new ProjectAgentToolError(error.code, error.message);
-}
-
-function candidateRunIssue(
-  run: {
-    status: string;
-    errorCode: string | null;
-    errorMessage?: string | null | undefined;
-  } | null,
-) {
-  return run?.errorCode
-    ? { issueCode: run.errorCode, issue: run.errorMessage || run.errorCode }
-    : {};
 }
 
 function candidateCompletionMessage(
