@@ -16,7 +16,7 @@ import {
 } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { SceneShotReferenceContext } from './scene-shot-model-output';
 
-export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v26';
+export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v27';
 const MAX_EVIDENCE_QUOTE_LENGTH = 8_000;
 const MAX_REVIEW_TARGETS_PER_BATCH = 2;
 const dimensions = [
@@ -195,6 +195,28 @@ export function createBatchShotReviewParameters(
 }
 
 export type SceneShotQualityReview = z.infer<typeof sceneShotQualityReviewSchema>;
+
+function equalBoundaryComparison(evidence: SceneShotQualityReview['checks'][number]['evidence']) {
+  // Only reject a claimed mismatch whose entire evidence is this exact cut.
+  // Equal states can still be wrong against formal actions; additional evidence
+  // must remain available to the semantic reviewer rather than forcing a pass.
+  if (evidence.length !== 2) return false;
+  const target = evidence.find((item) => item.purpose === 'repair_target');
+  const support = evidence.find((item) => item.purpose === 'support');
+  if (!target || !support || target.quote !== support.quote) return false;
+  const path = /^plan\.continuityIntents\.([a-z_]+)\.(entryState|exitState)$/u;
+  const a = path.exec(target.fieldPath ?? '');
+  const b = path.exec(support.fieldPath ?? '');
+  return Boolean(
+    a &&
+    b &&
+    a[1] === b[1] &&
+    a[2] !== b[2] &&
+    (a[2] === 'entryState'
+      ? target.shotIndex === support.shotIndex + 1
+      : support.shotIndex === target.shotIndex + 1),
+  );
+}
 
 /** Review indices follow the final cut; revision indices follow the captured baseline. */
 export function createShotReviewRepairIndexMap(
@@ -501,6 +523,12 @@ async function reviewSceneShotQualityInternal(
               ...(selected.purpose === undefined ? {} : { purpose: selected.purpose }),
             });
           }
+          if (check.verdict !== 'pass' && equalBoundaryComparison(evidence))
+            return {
+              ok: false,
+              errorCode: 'SHOT_REVIEW_EVIDENCE_INVALID',
+              detail: `The selected adjacent exit/entry states are already exactly equal: ${JSON.stringify(evidence)}. They cannot establish a boundary mismatch. Re-read the indexed fields and correct this finding; retain other findings. If these equal states contradict a formal action, select that actual evidence instead. Do not change correct states to satisfy the mistaken comparison.`,
+            };
           grounded.push({ ...check, evidence });
         }
         return { ok: true, value: { checks: grounded } };

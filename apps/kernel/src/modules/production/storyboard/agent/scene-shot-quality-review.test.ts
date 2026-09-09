@@ -93,6 +93,100 @@ function fieldResponse(
 }
 
 describe('Scene Shot semantic review', () => {
+  it.each(['entry', 'exit'] as const)(
+    'asks for corrected evidence instead of accepting an identical adjacent %s state as a mismatch',
+    async (side) => {
+      const plans = {
+        shots: [0, 1].map((index) => ({
+          shotId: `boundary-${index}`,
+          performanceActions: ['小林递出钳子'],
+          continuityIntents: [
+            { dimension: 'action', entryState: '小林递着钳子', exitState: '小林递着钳子' },
+          ],
+        })),
+        sequence: [0, 1].map((index) => ({
+          shotId: `boundary-${index}`,
+          targetDurationFrames: 48,
+        })),
+      } as unknown as SceneShotAgentProposal;
+      const bad = {
+        checks: report().checks.map(({ dimension, explanation }) => ({
+          dimension,
+          explanation,
+          verdict: dimension === 'action_states' ? 'blocking' : 'pass',
+          ...(dimension === 'action_states'
+            ? {
+                correction: '入口应与前镜出口一致。',
+                evidence: [
+                  {
+                    shotIndex: side === 'entry' ? 1 : 0,
+                    fieldPath: `plan.continuityIntents.action.${side === 'entry' ? 'entryState' : 'exitState'}`,
+                    purpose: 'repair_target',
+                  },
+                  {
+                    shotIndex: side === 'entry' ? 0 : 1,
+                    fieldPath: `plan.continuityIntents.action.${side === 'entry' ? 'exitState' : 'entryState'}`,
+                    purpose: 'support',
+                  },
+                ],
+              }
+            : {}),
+        })),
+      };
+      const execute = vi.fn(async (_system: string, prompt: string) => {
+        if (execute.mock.calls.length === 1) return response(bad);
+        expect(prompt).toContain('already exactly equal');
+        return response({
+          checks: report().checks.map(({ dimension, explanation }) => ({
+            dimension,
+            explanation,
+            verdict: 'pass',
+          })),
+        });
+      });
+      const result = await reviewSceneShotQuality({
+        proposal: plans,
+        references,
+        sourcePrompt: '',
+        execute,
+      });
+      expect(execute).toHaveBeenCalledTimes(2);
+      expect(result.kind).toBe('completed');
+      if (result.kind === 'completed')
+        expect(result.value.checks.every((check) => check.verdict === 'pass')).toBe(true);
+
+      const unequal = structuredClone(plans);
+      unequal.shots[1]!.continuityIntents[0]!.entryState = '小林还没有递钳子';
+      const mismatch = await reviewSceneShotQuality({
+        proposal: unequal,
+        references,
+        sourcePrompt: '',
+        execute: async () => response(bad),
+      });
+      expect(mismatch.kind).toBe('completed');
+      if (mismatch.kind === 'completed')
+        expect(mismatch.value.checks.some((check) => check.verdict === 'blocking')).toBe(true);
+
+      const withActionEvidence = structuredClone(bad);
+      withActionEvidence.checks[1]!.evidence!.push({
+        shotIndex: 1,
+        fieldPath: 'plan.performanceActions.0',
+        purpose: 'support',
+      });
+      const actionConflict = await reviewSceneShotQuality({
+        proposal: plans,
+        references,
+        sourcePrompt: '',
+        execute: async () => response(withActionEvidence),
+      });
+      expect(actionConflict.kind).toBe('completed');
+      if (actionConflict.kind === 'completed')
+        expect(actionConflict.value.checks.some((check) => check.verdict === 'blocking')).toBe(
+          true,
+        );
+    },
+  );
+
   it('requires precise repair targets and preserves supporting evidence without edit authority', async () => {
     const output = {
       checks: report().checks.map(({ dimension, explanation }) => ({
