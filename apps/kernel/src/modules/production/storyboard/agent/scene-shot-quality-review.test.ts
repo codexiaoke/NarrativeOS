@@ -1,3 +1,4 @@
+import Ajv2020 from 'ajv/dist/2020';
 import type { SceneShotAgentProposal } from '@narrativeos/contracts';
 import { randomUUID } from 'node:crypto';
 import {
@@ -8,6 +9,7 @@ import type { AgentRuntimeExecuteResponse } from '@narrativeos/contracts/interna
 import { describe, expect, it, vi } from 'vitest';
 import {
   createShotReviewMaterial,
+  createBatchShotReviewParameters,
   createShotReviewRepairIndexMap,
   executeReviewedShotProposal,
   reviewSceneShotQuality,
@@ -794,4 +796,106 @@ describe('Scene Shot semantic review', () => {
     ).rejects.toThrow('run cancelled');
     expect(propose).toHaveBeenCalledTimes(1);
   });
+});
+
+it('accepts concise explicit pass checks while keeping non-pass evidence and corrections mandatory', async () => {
+  const minimal = {
+    checks: report().checks.map((check) => ({
+      dimension: check.dimension,
+      verdict: 'pass',
+      explanation: '未发现明确矛盾。',
+    })),
+  };
+  const parameters = createBatchShotReviewParameters([
+    { shotIndex: 0, evidenceFields: ['plan.performanceActions.0'] },
+  ]);
+  const validate = new Ajv2020({ strict: false }).compile(parameters);
+  expect(validate(minimal), JSON.stringify(validate.errors)).toBe(true);
+  for (const verdict of ['blocking', 'uncertain']) {
+    const invalid = structuredClone(minimal);
+    invalid.checks[0]!.verdict = verdict;
+    expect(validate(invalid)).toBe(false);
+    const result = await reviewSceneShotQuality({
+      proposal,
+      references,
+      sourcePrompt: '正式动作：海生回桌坐下。',
+      execute: async () => response(invalid),
+    });
+    expect(result.kind).toBe('failed');
+  }
+  expect(validate({ checks: minimal.checks.slice(1) })).toBe(false);
+  const result = await reviewSceneShotQuality({
+    proposal,
+    references,
+    sourcePrompt: '正式动作：海生回桌坐下。',
+    execute: async (system) => {
+      expect(system).toContain('并不表示全镜持续注视');
+      return response(minimal);
+    },
+  });
+  expect(result.kind).toBe('completed');
+  if (result.kind === 'completed')
+    for (const check of result.value.checks) {
+      expect(check.evidence).toEqual([]);
+      expect(check.correction).toBe('');
+    }
+});
+
+it('shares evidence vocabulary while rejecting every unavailable shot/path pair', () => {
+  const common = Array.from({ length: 150 }, (_, i) => `plan.continuity.detail${i}.exitState`);
+  const shots = [0, 1, 2].map((shotIndex) => ({
+    shotIndex,
+    evidenceFields: [...common, `plan.onlyShot${shotIndex}`],
+  }));
+  const parameters = createBatchShotReviewParameters(shots);
+  const validate = new Ajv2020({ strict: false }).compile(parameters);
+  for (const shotIndex of [0, 1, 2, 3])
+    for (const fieldPath of [
+      common[0]!,
+      'plan.onlyShot0',
+      'plan.onlyShot1',
+      'plan.onlyShot2',
+      'unknown',
+    ]) {
+      const candidate = {
+        checks: report().checks.map((check) => ({
+          ...check,
+          evidence: [{ shotIndex, fieldPath }],
+        })),
+      };
+      expect(validate(candidate), `${shotIndex}: ${fieldPath}`).toBe(
+        shots.some((s) => s.shotIndex === shotIndex && s.evidenceFields.includes(fieldPath)),
+      );
+    }
+  expect(JSON.stringify(parameters).split(JSON.stringify(common[0])).length - 1).toBe(1);
+  expect(() => createBatchShotReviewParameters([shots[0]!, shots[0]!])).toThrow('unambiguous');
+});
+
+it('grounds visible object-list item evidence to the entire exact object', async () => {
+  const referenced = structuredClone(proposal);
+  const eyeline = {
+    fromStoryEntityId: 'actor',
+    targetStoryEntityId: 'other',
+    targetSpatialAnchorId: null,
+  };
+  Object.assign(referenced.shots[0]!, { eyelines: [eyeline] });
+  const result = await reviewSceneShotQuality({
+    proposal: referenced,
+    references,
+    sourcePrompt: '海生看了对方一眼，再低头。',
+    execute: async (_system, _user, parameters) => {
+      const output = {
+        checks: report().checks.map((check) => ({
+          ...check,
+          evidence: [{ shotIndex: 0, fieldPath: 'plan.eyelines.0' }],
+        })),
+      };
+      const validate = new Ajv2020({ strict: false }).compile(parameters);
+      expect(validate(output), JSON.stringify(validate.errors)).toBe(true);
+      return response(output);
+    },
+  });
+  expect(result.kind).toBe('completed');
+  if (result.kind === 'completed')
+    expect(result.value.checks[0]!.evidence[0]!.quote).toBe(JSON.stringify(eyeline));
 });
