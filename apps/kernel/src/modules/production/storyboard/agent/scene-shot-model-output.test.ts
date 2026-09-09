@@ -28,6 +28,28 @@ import {
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it.each([false, true])(
+    'rejects silent shots with spoken dialogue in the loaded tool (revision %s)',
+    (revision) => {
+      const candidate = revision ? createTwoShotOutput() : perShotFullOutput(createTwoShotOutput());
+      const validate = new Ajv2020({ strict: false }).compile(
+        createSceneShotOutputParameters(1, revision),
+      );
+      candidate.shots[0]!.sound.silenceRequired = true;
+      candidate.shots[0]!.sound.dialogueElementIndices = [];
+      expect(validate(candidate), JSON.stringify(validate.errors)).toBe(true);
+      candidate.shots[0]!.sound.dialogueElementIndices = [1];
+      expect(validate(candidate)).toBe(false);
+      expect(validate.errors).toContainEqual(
+        expect.objectContaining({ instancePath: '/shots/0/sound/silenceRequired' }),
+      );
+      candidate.shots[0]!.sound.silenceRequired = false;
+      expect(validate(candidate), JSON.stringify(validate.errors)).toBe(true);
+      candidate.shots[0]!.sound.dialogueElementIndices = [];
+      expect(validate(candidate), JSON.stringify(validate.errors)).toBe(true);
+    },
+  );
+
   it('repairs an incorrect action while retaining the correct state cited as support', () => {
     const candidate = perShotFullOutput(createTwoShotOutput());
     candidate.shots[0]!.performanceActions[0] = '左肩湿痕，推门进入。';

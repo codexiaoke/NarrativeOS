@@ -299,7 +299,9 @@ const shotSchema = z
         ),
         postLapFrames: z.number().int().min(0).max(100_000),
         preLapFrames: z.number().int().min(0).max(100_000),
-        silenceRequired: z.boolean(),
+        silenceRequired: z
+          .boolean()
+          .describe('true 表示本镜要求无声，此时实际发声对白必须为空；有对白时必须为 false。'),
         soundIntents: z.array(text(500)).max(20),
       })
       .strict(),
@@ -1611,6 +1613,22 @@ export function createSceneShotOutputParameters(
   const schema = z.toJSONSchema(
     allowExistingRevision ? sceneShotModelOutputSchema : fullSceneShotToolOutputSchema,
   );
+  // Reject this local contradiction in the output tool, before a later missing
+  // continuity declaration can consume the sole grounding-repair attempt.
+  const sound = (
+    schema.properties!.shots as {
+      items: { properties: { sound: { allOf?: unknown[] } } };
+    }
+  ).items.properties.sound;
+  sound.allOf = [
+    {
+      if: {
+        properties: { dialogueElementIndices: { minItems: 1 } },
+        required: ['dialogueElementIndices'],
+      },
+      then: { properties: { silenceRequired: { const: false } } },
+    },
+  ];
   if (propositionCount !== undefined) {
     if (!Number.isSafeInteger(propositionCount) || propositionCount < 0)
       throw new Error('The formal proposition count must be a nonnegative integer.');
