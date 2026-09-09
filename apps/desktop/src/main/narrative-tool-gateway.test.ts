@@ -1893,6 +1893,13 @@ describe('NarrativeToolGateway', () => {
     expect(JSON.stringify(encoded)).toContain('native JSON array');
     expect(JSON.stringify(encoded)).toContain('without enclosing quotes');
     expect(binding.readAgentOutput?.()).toBeUndefined();
+    const wrapped = await client.callTool({
+      name: 'submit_scene_directing_candidate',
+      arguments: { ...output, movementChanges: { entries: output.movementChanges } },
+    });
+    expect(wrapped.isError).toBe(true);
+    expect(JSON.stringify(wrapped)).toContain('Do not wrap the array in an object');
+    expect(binding.readAgentOutput?.()).toBeUndefined();
     const bad = await client.callTool({
       name: 'submit_scene_directing_candidate',
       arguments: {

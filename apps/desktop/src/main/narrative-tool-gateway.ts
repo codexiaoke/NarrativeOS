@@ -3200,7 +3200,7 @@ function ajvOutputIssues(
             : error.keyword === 'contains'
               ? describeAgentOutputContainsError(error, schema)
               : error.keyword === 'type' && error.params.type === 'array'
-                ? 'Must be a native JSON array, using [] or [...], without enclosing quotes. A string containing JSON (such as "[]") is not an array.'
+                ? 'Must be a native JSON array, using [] or [...], without enclosing quotes. Do not wrap the array in an object such as {"entries":[...]}. A string containing JSON (such as "[]") is not an array.'
                 : error.keyword === 'type' && error.params.type === 'object'
                   ? 'Must be a native JSON object, using {...}, without enclosing quotes. A string containing JSON is not an object; use only the explicitly declared fields.'
                   : (error.message ?? 'does not match the required schema');
