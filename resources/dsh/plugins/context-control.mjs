@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { removeInlineThinkingFromReplay } from './assistant-text.mjs';
 
 export const name = 'narrativeos-context-control';
 export const inject = ['compaction', 'tokenMeter', 'llm'];
@@ -166,6 +167,7 @@ export function apply(ctx) {
   });
   const usageRoot = process.env.NARRATIVEOS_DSH_USAGE_ROOT;
   ctx.on('llm/stream', (options, next) => {
+    removeInlineThinkingFromReplay(options);
     const customized = prepareOrchestrationCompaction(
       options,
       currentRequests.get(options.sessionId) ?? task.originalRequest,

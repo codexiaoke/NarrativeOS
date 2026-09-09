@@ -1773,6 +1773,15 @@ function runtimeEnvironment(
   environment.NARRATIVEOS_DSH_USAGE_ROOT = join(options.dataRoot, '..', 'llm-usage');
   environment.NARRATIVEOS_DSH_SKILL_ROOT = join(options.resourceRoot, 'skills');
   environment.DSH_REASONING_EFFORT = selection.reasoningEffort;
+  // Only the tested native M3 dialect omits reasoning-text replay. Do not infer
+  // another provider's requirements or mutate the durable session history.
+  environment.NARRATIVEOS_DSH_INLINE_REASONING = minimaxModelWireContract(
+    profile,
+    selection.modelId,
+    selection.reasoningEffort,
+  )
+    ? 'strip-leading-think'
+    : 'preserve';
   environment.NARRATIVEOS_DSH_PI_PROVIDERS_JSON = JSON.stringify(
     compilePiAiProviders(profile, selection),
   );

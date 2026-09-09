@@ -111,7 +111,7 @@ test('lists and restores official DSH JSONL while excluding delegated sessions',
           message: {
             content: [
               {
-                text: 'episodeContractId=`1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f`\n现在调用 plan_episode_scene。\n两人在站台错身而过。',
+                text: '<think>历史分析不要进入正文</think>episodeContractId=`1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f`\n现在调用 plan_episode_scene。\n两人在站台错身而过。',
                 type: 'text',
               },
             ],

@@ -822,10 +822,11 @@ test('streams partial prose before completion, including the reply after a tool 
   const source = structuredRuntimeSource(`
     const chunk = (text) => notify('session.event', { sessionId, event: { type: 'assistant/chunk', data: { chunk: { type: 'text-delta', text } } } });
     const message = (text) => notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text }] } } } });
-    chunk('你好');
+    chunk('<thi');
+    chunk('nk>内部分析，不属于正文</think>你好');
     setTimeout(() => {
       chunk('！');
-      message('你好！');
+      message('<think>内部分析，不属于正文</think>你好！');
       notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'read', name: 'project.get_settings', arguments: '{}' } } });
       notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'read' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{}' }] }] } } } });
       chunk('欢迎');

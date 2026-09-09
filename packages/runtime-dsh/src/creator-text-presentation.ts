@@ -31,7 +31,7 @@ function internalTableLineIndexes(lines: readonly string[]): ReadonlySet<number>
 
 /** Removes Kernel and tool-protocol details from text shown to ordinary creators. */
 export function presentCreatorText(input: string): string {
-  const lines = input.replaceAll('\r\n', '\n').split('\n');
+  const lines = stripLeadingThinking(input, true).replaceAll('\r\n', '\n').split('\n');
   const hiddenTableLines = internalTableLineIndexes(lines);
   const visible = lines
     .map((line, index) => (hiddenTableLines.has(index) ? undefined : presentCreatorLine(line)))
@@ -42,3 +42,4 @@ export function presentCreatorText(input: string): string {
     .replace(/\n{3,}/gu, '\n\n')
     .trim();
 }
+import { stripLeadingThinking } from '../../../resources/dsh/plugins/assistant-text.mjs';

@@ -3,6 +3,28 @@ import { describe, expect, it } from 'vitest';
 import { presentCreatorText } from '../src/creator-text-presentation.ts';
 
 describe('presentCreatorText', () => {
+  it('never exposes partial or complete leading think blocks during streaming', () => {
+    const reasoning = '  <think>私有过程<think>内部嵌套</think>继续分析</think>\n';
+    for (let i = 0; i <= reasoning.length; i++)
+      expect(presentCreatorText(reasoning.slice(0, i))).toBe('');
+    expect(presentCreatorText(`${reasoning}来源存在门内与门外的矛盾，本次未生成候选。`)).toBe(
+      '来源存在门内与门外的矛盾，本次未生成候选。',
+    );
+    expect(presentCreatorText('<think>未完成的思考')).toBe('');
+    expect(presentCreatorText('<think>第一段</think>\n<THINK>第二段</THINK>\n镜头尚未生成。')).toBe(
+      '镜头尚未生成。',
+    );
+  });
+
+  it('preserves literal tags in a fenced example and ordinary creative dialogue', () => {
+    expect(presentCreatorText('```xml\n<think>示例</think>\n```')).toBe(
+      '```xml\n<think>示例</think>\n```',
+    );
+    expect(presentCreatorText('小林写下“<think>回家</think>”，随后合上本子。')).toBe(
+      '小林写下“<think>回家</think>”，随后合上本子。',
+    );
+  });
+
   it('removes project IDs, schema fields, and internal tool narration', () => {
     const text =
       presentCreatorText(`我已取得第2集 episodeContractId：\`1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f\`。
