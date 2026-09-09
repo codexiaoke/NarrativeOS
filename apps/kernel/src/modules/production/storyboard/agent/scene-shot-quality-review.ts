@@ -14,7 +14,7 @@ import {
 } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { SceneShotReferenceContext } from './scene-shot-model-output';
 
-export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v18';
+export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v19';
 const MAX_EVIDENCE_QUOTE_LENGTH = 8_000;
 const MAX_REVIEW_TARGETS_PER_BATCH = 2;
 const dimensions = [
@@ -86,7 +86,8 @@ const batchReviewSchema = sceneShotQualityReviewSchema.omit({ batchReceipts: tru
         correction: z.string().trim().max(1000).default(''),
       }),
     )
-    .length(dimensions.length),
+    .min(dimensions.length)
+    .max(dimensions.length * MAX_REVIEW_TARGETS_PER_BATCH),
 });
 
 export function createBatchShotReviewParameters(
@@ -115,7 +116,8 @@ export function createBatchShotReviewParameters(
           evidence: z.array(evidence).max(8).default([]),
         }),
       )
-      .length(dimensions.length),
+      .min(dimensions.length)
+      .max(dimensions.length * reviewShotIndices.length),
   });
   const parameters = z.toJSONSchema(schema, { io: 'input' });
   // Share the large path vocabulary once. Per-shot exclusions retain exactly the
@@ -143,6 +145,8 @@ export function createBatchShotReviewParameters(
   };
   checks.allOf = dimensions.map((dimension) => ({
     contains: { properties: { dimension: { const: dimension } }, required: ['dimension'] },
+    minContains: 1,
+    maxContains: reviewShotIndices.length,
   }));
   // Enforce the same host adoption guard in the output tool so the reviewer can
   // correct a neighbor-only finding within its own session.
@@ -392,11 +396,16 @@ async function reviewSceneShotQualityInternal(
             detail: zodValidationDetail(parsed.error),
           };
         const report = parsed.data;
-        if (new Set(report.checks.map((check) => check.dimension)).size !== dimensions.length)
+        if (
+          dimensions.some((dimension) => {
+            const count = report.checks.filter((check) => check.dimension === dimension).length;
+            return count < 1 || count > batch.indices.length;
+          })
+        )
           return {
             ok: false,
             errorCode: 'SHOT_REVIEW_EVIDENCE_INVALID',
-            detail: 'All five distinct review dimensions are required exactly once.',
+            detail: `All five review dimensions are required; each dimension may have 1 to ${batch.indices.length} checks. Preserve distinct findings, but do not repeat the same check.`,
           };
         const grounded: SceneShotQualityReview['checks'] = [];
         for (const check of report.checks) {
@@ -680,7 +689,7 @@ action_states：sourceActions 是宿主按本镜正式动作锚点解析的原�
 spatial_eyeline：人物具体位置、移动起终点、目标和视线是否一致；“朝某处走去/迈步/移动”表示过程，不等于“已到达/站定”，列出目的地空间锚点也不代表已抵达。必须按实际文字判断时点；不能用“窗边或中央”等含混位置掩盖矛盾。不能漏掉实际查看/交流人物的视线。
 props_looks：关键道具持有者、放置位置、转移和装造是否前后一致；已拿出、放置的道具不能从状态中消失。无需在每一镜机械重复无关背景道具。
 timing：按帧率与 targetDurationFrames 检查对白、依次动作、表演停顿是否有可执行预算。spokenDialogue是本镜真正发声的完整正式原句，dialogueTimingEvidence由程序统计，不能省略后半句或猜字数来证明够时长。粗略语速区间不是实测或绝对下限，结合明确的pre/post-lap、叠话、表演语速与停顿判断；不可凭空假设快读。字数不能代表动作时长，声明的 min/max 不是可执行性的证据。不要把未实测本身当错误，不强加精确秒数；明显塞不下且没有合理剪辑说明才 blocking。
-每类 verdict 是 pass / blocking / uncertain；非 pass 必须至少有一条 reviewShotIndices 内的待审镜头证据及最小修正要求，连续性问题可补充邻镜证据。blocking 必须说明具体矛盾。通过项只需dimension、verdict=pass与简短explanation，evidence和correction可省略，由宿主补空；非通过项仍必须提供实际证据与最小修正要求。explanation最多800字符、correction最多1000字符，避免重复复述上下文。输出工具已按每个可见镜头列出合法fieldPath枚举，正文不重复这份选项表；evidence 中只提交0起始 shotIndex 与该镜头实际存在的 fieldPath。不要猜数字证据编号。程序会根据字段路径回填原文或实际数值，你无需复制原文，也不要拼接JSON。列表字段（例如 plan.eyelines）可引用完整列表，程序回填完整原值；具体条目也可使用工具列出的下标字段。只能选本段提供的镜头与字段。五类各一次，报告所有实质问题。uncertain 仅用于影响可执行性且无法从文字确定的实质风险，也会阻止自动采用；未实测本身无需标为 uncertain，不能声称影像质量通过。
+每类 verdict 是 pass / blocking / uncertain；非 pass 必须至少有一条 reviewShotIndices 内的待审镜头证据及最小修正要求，连续性问题可补充邻镜证据。blocking 必须说明具体矛盾。通过项只需dimension、verdict=pass与简短explanation，evidence和correction可省略，由宿主补空；非通过项仍必须提供实际证据与最小修正要求。explanation最多800字符、correction最多1000字符，避免重复复述上下文。输出工具已按每个可见镜头列出合法fieldPath枚举，正文不重复这份选项表；evidence 中只提交0起始 shotIndex 与该镜头实际存在的 fieldPath。不要猜数字证据编号。程序会根据字段路径回填原文或实际数值，你无需复制原文，也不要拼接JSON。列表字段（例如 plan.eyelines）可引用完整列表，程序回填完整原值；具体条目也可使用工具列出的下标字段。只能选本段提供的镜头与字段。五类均须覆盖；通常每类一条，若不同待审镜头有独立结论可拆条，每类最多为本批待审镜头数。不得只报告部分镜头，不重复相同结论；所有实质问题、证据和修正要求都须保留。uncertain 仅用于影响可执行性且无法从文字确定的实质风险，也会阻止自动采用；未实测本身无需标为 uncertain，不能声称影像质量通过。
 referenceIndex 把候选正式 ID 绑定到原始上下文的整数索引，必须据此核对发声对白、人物和空间目标。当前旧镜头仅是修改基线，不能当正式剧情真相；待采用完整镜头是本次审读对象。只把明确错误或明确未完成的用户要求列为 blocking，风格偏好不能阻止采用。
 字段职责与审读边界：
 1. anchors.scriptDialogueLineIds 是来源/覆盖锚点，sound.dialogueLineIds 与 spokenDialogue 才是本镜实际发声。两者不必相等，无声反应可以覆盖别人说的话；performanceActions 不必重复已经绑定的完整对白或额外写“说出”才算发声。仍须检查实际发声是否遗漏、重复或倒序，以及来源锚点是否确实相关。

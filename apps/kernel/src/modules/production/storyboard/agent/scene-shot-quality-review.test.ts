@@ -930,6 +930,74 @@ describe('Scene Shot semantic review', () => {
   });
 });
 
+it('preserves separate per-shot checks without merging away blockers or requesting layout repairs', async () => {
+  const second = { ...structuredClone(proposal.shots[0]!), shotId: 'shot-b' };
+  const pair = {
+    ...proposal,
+    shots: [...proposal.shots, second],
+    sequence: [...proposal.sequence, { ...proposal.sequence[0]!, shotId: second.shotId }],
+  };
+  const firstReport = report();
+  const secondReport = report(true);
+  for (const check of secondReport.checks)
+    for (const evidence of check.evidence) evidence.shotIndex = 1;
+  const checks = [...firstReport.checks, ...secondReport.checks];
+  const execute = vi.fn(
+    async (_system: string, prompt: string, parameters: Record<string, unknown>) => {
+      const reply = fieldResponse(prompt, { checks });
+      const validate = new Ajv2020({ strict: false }).compile(parameters);
+      expect(reply.ok).toBe(true);
+      if (reply.ok)
+        expect(validate(reply.result.output), JSON.stringify(validate.errors)).toBe(true);
+      return reply;
+    },
+  );
+  const result = await reviewSceneShotQuality({
+    execute,
+    proposal: pair,
+    references,
+    sourcePrompt: '正式动作：海生回到桌边坐下。',
+  });
+  expect(execute).toHaveBeenCalledOnce();
+  expect(result.kind).toBe('completed');
+  if (result.kind !== 'completed') throw new Error('Expected a complete review.');
+  expect(result.value.checks).toHaveLength(10);
+  expect(result.value.checks.filter((check) => check.verdict !== 'pass')).toMatchObject([
+    { dimension: 'action_states', verdict: 'blocking', evidence: [{ shotIndex: 1 }] },
+  ]);
+  expect(reviewCoversShotSequence(result.value, 2)).toBe(true);
+  expect(
+    await executeReviewedShotProposal({
+      propose: async () => ({ kind: 'completed', value: pair }),
+      review: async () => result,
+      record: async () => undefined,
+    }),
+  ).toMatchObject({ kind: 'failed', errorCode: 'SHOT_SEMANTIC_REVIEW_FAILED' });
+});
+
+it('bounds each review dimension and still rejects missing dimensions or excess duplicate checks', async () => {
+  const fields = ['plan.performanceActions.0'];
+  const parameters = createBatchShotReviewParameters([
+    { shotIndex: 0, evidenceFields: fields },
+    { shotIndex: 1, evidenceFields: fields },
+  ]);
+  const validate = new Ajv2020({ strict: false }).compile(parameters);
+  const minimal = report().checks.map(({ dimension, verdict, explanation }) => ({
+    dimension,
+    verdict,
+    explanation,
+  }));
+  expect(validate({ checks: [...minimal, ...minimal] })).toBe(true);
+  expect(validate({ checks: [...minimal, minimal[0], minimal[0]] })).toBe(false);
+  expect(
+    validate({ checks: [...minimal, ...minimal].filter((c) => c.dimension !== 'timing') }),
+  ).toBe(false);
+  const single = new Ajv2020({ strict: false }).compile(
+    createBatchShotReviewParameters([{ shotIndex: 0, evidenceFields: fields }]),
+  );
+  expect(single({ checks: [...minimal, ...minimal] })).toBe(false);
+});
+
 it('accepts concise explicit pass checks while keeping non-pass evidence and corrections mandatory', async () => {
   const minimal = {
     checks: report().checks.map((check) => ({
