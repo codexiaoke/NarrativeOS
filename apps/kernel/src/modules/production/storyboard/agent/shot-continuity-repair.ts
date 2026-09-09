@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { fullShotRepairSource } from './shot-repair-source';
 import { createShotCoverageBindingRepair } from './shot-coverage-binding-repair';
-import { MissingShotContinuityError, parseSceneShotToolOutput } from './scene-shot-model-output';
+import {
+  MissingShotContinuityError,
+  parseSceneShotToolOutput,
+  fullShotOutputForCutRepair,
+} from './scene-shot-model-output';
 
 /** Supply only missing state cells; existing state and shot decisions remain immutable. */
 export function createShotContinuityRepair(options: {
@@ -153,7 +157,9 @@ export function createShotContinuityRepair(options: {
       const parsedOutput = schema.parse(output);
       const { entries } = parsedOutput;
       const candidate = structuredClone(
-        coverageRepair === null ? options.candidate : coverageRepair.apply(parsedOutput.coverage),
+        fullShotOutputForCutRepair(
+          coverageRepair === null ? options.candidate : coverageRepair.apply(parsedOutput.coverage),
+        ),
       ) as {
         sceneStartStates: { dimension: string; state: string }[];
         sceneEndStates: { dimension: string; state: string }[];

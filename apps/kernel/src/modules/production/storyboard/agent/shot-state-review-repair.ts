@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { parseSceneShotToolOutput } from './scene-shot-model-output';
+import { parseSceneShotToolOutput, fullShotOutputForCutRepair } from './scene-shot-model-output';
 import type { SceneShotQualityReview } from './scene-shot-quality-review';
 import { fullShotRepairSource } from './shot-repair-source';
 
@@ -211,7 +211,7 @@ export function createShotStateReviewRepair(options: {
     userPrompt: `${fullShotRepairSource(options.sourcePrompt)}\n本轮只使用局部状态工具，原上下文的整场输出要求不适用。审读已拒绝的候选仍由宿主保留。\n${JSON.stringify({ review, listedTargets: groups })}`,
     apply(output: unknown): unknown {
       const { entries } = schema.parse(output);
-      const candidate = structuredClone(options.candidate) as {
+      const candidate = structuredClone(fullShotOutputForCutRepair(options.candidate)) as {
         sceneStartStates: { dimension: string; state: string }[];
         sceneEndStates: { dimension: string; state: string }[];
         boundaries: { dimensions: { dimension: string; state: string; nextState?: string }[] }[];

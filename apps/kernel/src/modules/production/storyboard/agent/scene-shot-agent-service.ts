@@ -41,6 +41,7 @@ import { createStagingSourceReview } from './staging-source-review';
 import { compileSceneShotContext } from './scene-shot-context-compiler';
 import { createShotStateReviewRepair } from './shot-state-review-repair';
 import { modelForShotStateRepair } from './shot-repair-model';
+import { createShotStateDeclarationRepair } from './shot-state-declaration-repair';
 import { createShotContinuityRepair } from './shot-continuity-repair';
 import { createShotCoverageBindingRepair } from './shot-coverage-binding-repair';
 import {
@@ -61,7 +62,7 @@ import {
 } from './scene-shot-quality-review';
 
 const AGENT_PRESET_VERSION = 'nos.agent.scene-shot-designer:v3';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v40';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v41';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-shot-designer:v1';
 const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-shot-candidate:v22';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
@@ -409,6 +410,7 @@ export class SceneShotAgentService {
           let localRepair:
             | ReturnType<typeof createShotCoverageBindingRepair>
             | ReturnType<typeof createShotContinuityRepair>
+            | ReturnType<typeof createShotStateDeclarationRepair>
             | ReturnType<typeof createShotStateReviewRepair> =
             feedback !== null && lastReview !== undefined
               ? createShotStateReviewRepair({
@@ -474,7 +476,7 @@ ${
 ${JSON.stringify(lastProposal === undefined ? [] : createShotReviewRepairIndexMap(lastProposal, references))}
 revision：使用宿主映射的 currentShotIndex，在 shotChanges[].continuityStates 按 dimension 修改本镜 entryState/exitState（动作前/动作全部完成后），不是切点的前后。boundaries、sceneStartStates、sceneEndStates 全为空；未涉及的镜头/维度保持。审读 plan.continuityIntents 已按维度命名，直接使用维度名，不猜数组编号。连续入口用 entryFromPreviousExit=true，由宿主复用前镜最终出口并标记连续切接；不填写 transition。首镜明确 entryState；确实跳变时填写 entryState 和 entryCut=must_change，entryCut 只约束进入本镜的切点，不是本镜内部变化。场首或场尾变化不代表中间镜头自动修复。视线问题使用 shotChanges.eyelines 修改真实绑定，不能只写注释。full 的出口/入口分别通过对应切点与场首尾表达；split 只改两个子镜，使用 fullOrSplitShotIndex 局部位置。camera_patch 继续使用本镜 cameraEntryState/cameraExitState。
 `
-    : '整场修复仍使用当前简化 full 工具。审读 shotIndex 是 shots 数组从 0 开始的位置；直接修正这些镜头的实际字段。boundaries 顺序自动对应相邻镜头，不填写编号；state 表示左镜动作完成后的出口，仅真实切接跳变时填写 nextState。不得用注释代替实际状态、视线或摄影修正。'
+    : '整场修复仍使用当前简化 full 工具。审读 shotIndex 是 shots 数组从 0 开始的位置；直接修正这些镜头的实际字段。每镜 continuityStates 明确本镜动作开始前的 entryState 与动作完成后的 exitState；连续入口用 entryFromPreviousExit=true，不再提交 boundaries。不得用注释代替实际状态、视线或摄影修正。'
 }
 ${feedback}
 上一版工具输出（索引仍以原始正式上下文为准）：
@@ -532,6 +534,11 @@ ${JSON.stringify(lastModelOutput)}`,
                 }
                 if (error instanceof ProductionShotError) {
                   localRepair =
+                    createShotStateDeclarationRepair({
+                      candidate: output,
+                      allowExistingRevision: canReviseCurrentShotSources(references),
+                      sourcePrompt: execution.userPrompt,
+                    }) ??
                     createShotContinuityRepair({
                       candidate: output,
                       error,

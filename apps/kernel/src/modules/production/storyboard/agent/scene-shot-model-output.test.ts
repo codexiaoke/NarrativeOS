@@ -6,6 +6,7 @@ import { sceneShotAgentCandidateSchema } from '@narrativeos/contracts';
 import { describeCurrentShotEyelines } from './scene-shot-context-compiler';
 import { buildShotPlanVersion } from '../domain/shot-contracts';
 import { ShotScreenplayCoverageError } from '../domain/shot-screenplay-coverage';
+import { createShotStateDeclarationRepair } from './shot-state-declaration-repair';
 import { createShotStateReviewRepair } from './shot-state-review-repair';
 import { createShotContinuityRepair } from './shot-continuity-repair';
 import { createShotCoverageBindingRepair } from './shot-coverage-binding-repair';
@@ -21,6 +22,139 @@ import {
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it('repairs conflicting per-shot declarations without replacing other shot decisions', () => {
+    const base = perShotFullOutput(createTwoShotOutput());
+    const candidate = {
+      ...structuredClone(base),
+      sceneConstantStates: [
+        { dimension: 'spatial' as const, state: '背景空间布局固定，但人物位置有变化。' },
+        { dimension: 'lighting' as const, state: '灯光不变。' },
+      ],
+    };
+    candidate.shots[0]!.continuityStates = [];
+    const before = structuredClone(candidate);
+    const repair = createShotStateDeclarationRepair({
+      candidate,
+      allowExistingRevision: false,
+      sourcePrompt:
+        '<scene_context>{"currentShots":["旧镜头"],"scene":{"scriptElements":["完整动作原文"]}}</scene_context>',
+    })!;
+    expect(repair).not.toBeNull();
+    expect(repair.userPrompt).not.toContain('旧镜头');
+    expect(repair.userPrompt).toContain('完整动作原文');
+    expect(repair.userPrompt).toContain('背景空间布局固定');
+    const repairs = [
+      { dimension: 'spatial', states: base.shots.map((shot) => shot.continuityStates[0]) },
+    ];
+    const patched = repair.apply({ repairs }) as typeof candidate;
+    expect(candidate).toEqual(before);
+    expect(patched.sceneConstantStates).toEqual([{ dimension: 'lighting', state: '灯光不变。' }]);
+    expect(patched.shots).toEqual(base.shots);
+    expect(parseSceneShotToolOutput(patched, false).shots).toEqual(createTwoShotOutput().shots);
+    for (const invalid of [
+      { repairs: [] },
+      { repairs: [...repairs, ...repairs] },
+      { repairs: [{ ...repairs[0], dimension: 'lighting' }] },
+      { repairs: [{ ...repairs[0], states: repairs[0]!.states.slice(1) }] },
+      {
+        repairs: [
+          {
+            ...repairs[0],
+            states: repairs[0]!.states.map((state) => ({ ...state, dimension: 'lighting' })),
+          },
+        ],
+      },
+      {
+        repairs: [
+          {
+            ...repairs[0],
+            states: [
+              { dimension: 'spatial', entryFromPreviousExit: true, exitState: '未知' },
+              repairs[0]!.states[1],
+            ],
+          },
+        ],
+      },
+      { repairs, shots: [] },
+    ])
+      expect(() => repair.apply(invalid)).toThrow();
+    expect(
+      createShotStateDeclarationRepair({
+        candidate: base,
+        allowExistingRevision: false,
+        sourcePrompt: '原文',
+      }),
+    ).toBeNull();
+    expect(
+      createShotStateDeclarationRepair({
+        candidate,
+        allowExistingRevision: true,
+        sourcePrompt: '原文',
+      }),
+    ).toBeNull();
+  });
+
+  it('applies cut-state review repairs to per-shot outputs and expanded constants', () => {
+    const base = createTwoShotOutput();
+    const perShot = perShotFullOutput(base);
+    for (const candidate of [
+      perShot,
+      {
+        ...perShot,
+        sceneConstantStates: [{ dimension: 'spatial', state: '误写为不变' }],
+        shots: perShot.shots.map((shot) => ({ ...shot, continuityStates: [] })),
+      },
+    ]) {
+      const before = structuredClone(candidate);
+      const repair = createShotStateReviewRepair({
+        candidate,
+        allowExistingRevision: false,
+        sourcePrompt:
+          '<scene_context>{"scene":{"scriptElements":[{"index":0,"kind":"action","text":"动作"},{"index":1,"kind":"dialogue","text":"对白"}]}}</scene_context>',
+        review: {
+          checks: [
+            {
+              dimension: 'action_states',
+              verdict: 'blocking',
+              explanation: '状态提前',
+              correction: '修正出口',
+              evidence: [
+                {
+                  shotIndex: 0,
+                  fieldPath: 'plan.continuityIntents.spatial.exitState',
+                  quote: '错误出口',
+                },
+              ],
+            },
+          ],
+        },
+      })!;
+      expect(repair).not.toBeNull();
+      const normalizedBefore = parseSceneShotToolOutput(candidate, false);
+      expect(parseSceneShotToolOutput(repair.apply({ entries: [] }), false)).toEqual(
+        normalizedBefore,
+      );
+      const patched = parseSceneShotToolOutput(
+        repair.apply({
+          entries: [{ targetIndex: 0, state: '本镜完成', nextState: '下一镜开始前' }],
+        }),
+        false,
+      );
+      expect(patched.shots).toEqual(normalizedBefore.shots);
+      expect(patched.sceneStartStates).toEqual(normalizedBefore.sceneStartStates);
+      expect(patched.sceneEndStates).toEqual(normalizedBefore.sceneEndStates);
+      expect(patched.boundaries[0]!.dimensions).toEqual([
+        {
+          dimension: 'spatial',
+          transition: 'must_change',
+          beforeState: '本镜完成',
+          afterState: '下一镜开始前',
+        },
+      ]);
+      expect(candidate).toEqual(before);
+    }
+  });
+
   it('repairs reviewed state cells while preserving all creative content and requiring both sides of a cut', () => {
     const candidate = compactFullOutput(createTwoShotOutput());
     const check = {

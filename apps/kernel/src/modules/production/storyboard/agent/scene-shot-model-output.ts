@@ -476,7 +476,7 @@ const legacyFullSceneShotToolOutputSchema = z
   })
   .strict();
 
-const fullShotStateSchema = z.union([
+export const fullShotStateSchema = z.union([
   z
     .object({
       dimension: continuitySchema.shape.dimension,
@@ -497,7 +497,7 @@ const fullShotStateSchema = z.union([
     .strict(),
 ]);
 
-const fullSceneShotToolOutputSchema = z
+export const fullSceneShotToolOutputSchema = z
   .object({
     proposalKind: z.literal('full'),
     summary: sceneShotModelOutputSchema.shape.summary,
@@ -605,6 +605,26 @@ export function parseSceneShotToolOutput(
       }),
     })),
   });
+}
+
+/** Local cut repairs operate on one expanded, legacy tool representation. */
+export function fullShotOutputForCutRepair(output: unknown) {
+  const parsed = parseSceneShotToolOutput(output, false);
+  return {
+    proposalKind: 'full' as const,
+    summary: parsed.summary,
+    openQuestions: parsed.openQuestions,
+    shots: parsed.shots,
+    sceneStartStates: parsed.sceneStartStates,
+    sceneEndStates: parsed.sceneEndStates,
+    boundaries: parsed.boundaries.map(({ dimensions }) => ({
+      dimensions: dimensions.map((cell) =>
+        cell.transition === 'maintain'
+          ? { dimension: cell.dimension, state: cell.state }
+          : { dimension: cell.dimension, state: cell.beforeState, nextState: cell.afterState },
+      ),
+    })),
+  };
 }
 
 function parseLegacyFullSceneShotOutput(output: unknown): SceneShotModelOutput {
