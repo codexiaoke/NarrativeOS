@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import Ajv2020 from 'ajv/dist/2020';
 
 import { describe, expect, it } from 'vitest';
 import { sceneShotAgentCandidateSchema } from '@narrativeos/contracts';
@@ -170,7 +171,7 @@ describe('scene Shot model output', () => {
         ...(withStates
           ? {
               states: {
-                entries: [{ targetIndex: 0, state: '本镜完成', nextState: '下一镜开始前' }],
+                entries: [{ targetIndex: 0, state: '本镜完成' }],
               },
             }
           : {}),
@@ -183,7 +184,7 @@ describe('scene Shot model output', () => {
           dimension: 'spatial',
           transition: 'must_change',
           beforeState: '本镜完成',
-          afterState: '下一镜开始前',
+          afterState: '人物位于过道中部。',
         };
       expect(after).toEqual(expected);
       expect(parseSceneShotToolOutput(candidate, false)).toEqual(before);
@@ -407,7 +408,7 @@ describe('scene Shot model output', () => {
       );
       const patched = parseSceneShotToolOutput(
         repair.apply({
-          entries: [{ targetIndex: 0, state: '本镜完成', nextState: '下一镜开始前' }],
+          entries: [{ targetIndex: 0, state: '本镜完成' }],
         }),
         false,
       );
@@ -419,14 +420,68 @@ describe('scene Shot model output', () => {
           dimension: 'spatial',
           transition: 'must_change',
           beforeState: '本镜完成',
-          afterState: '下一镜开始前',
+          afterState:
+            normalizedBefore.boundaries[0]!.dimensions[0]!.transition === 'maintain'
+              ? normalizedBefore.boundaries[0]!.dimensions[0]!.state
+              : normalizedBefore.boundaries[0]!.dimensions[0]!.afterState,
         },
       ]);
       expect(candidate).toEqual(before);
     }
   });
 
-  it('repairs reviewed state cells while preserving all creative content and requiring both sides of a cut', () => {
+  it.each(['maintain', 'must_change'] as const)(
+    'preserves an unreviewed cut side even when its original relation is %s',
+    (transition) => {
+      for (const side of ['entryState', 'exitState'] as const) {
+        const candidate = compactFullOutput(createTwoShotOutput());
+        const boundary = candidate.boundaries[0]!.dimensions[0]!;
+        if (transition === 'must_change') boundary.nextState = '右镜原本正确的入口。';
+        const before = structuredClone(candidate);
+        const repair = createShotStateReviewRepair({
+          candidate,
+          allowExistingRevision: false,
+          sourcePrompt:
+            '<scene_context>{"scene":{"scriptElements":[{"index":0,"kind":"action","text":"推门后进入。"},{"index":1,"kind":"dialogue","text":"来了。"}]}}</scene_context>',
+          review: {
+            checks: [
+              {
+                dimension: 'action_states',
+                verdict: 'blocking',
+                explanation: '只修这一侧的时点。',
+                correction: '核对动作前后，不改邻镜。',
+                evidence: [
+                  {
+                    shotIndex: side === 'entryState' ? 1 : 0,
+                    fieldPath: `plan.continuityIntents.spatial.${side}`,
+                    quote: '原状态',
+                  },
+                ],
+              },
+            ],
+          },
+        })!;
+        const changedField = side === 'entryState' ? 'nextState' : 'state';
+        const retainedField = side === 'entryState' ? 'state' : 'nextState';
+        const valid = { entries: [{ targetIndex: 0, [changedField]: '修正后的实际状态。' }] };
+        const validate = new Ajv2020({ strict: false }).compile(repair.parameters);
+        expect(validate(valid)).toBe(true);
+        const invalid = { entries: [{ ...valid.entries[0], [retainedField]: '擅改邻镜。' }] };
+        expect(validate(invalid)).toBe(false);
+        expect(() => repair.apply(invalid)).toThrow();
+        const expected = structuredClone(before);
+        if (side === 'exitState')
+          expected.boundaries[0]!.dimensions[0]!.nextState = boundary.nextState ?? boundary.state;
+        Object.assign(expected.boundaries[0]!.dimensions[0]!, {
+          [changedField]: '修正后的实际状态。',
+        });
+        expect(repair.apply(valid)).toEqual(expected);
+        expect(candidate).toEqual(before);
+      }
+    },
+  );
+
+  it('repairs both cut sides only when both have explicit review evidence', () => {
     const candidate = compactFullOutput(createTwoShotOutput());
     const check = {
       dimension: 'action_states' as const,
