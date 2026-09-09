@@ -28,6 +28,95 @@ import {
 
 describe('scene Shot model output', () => {
   it.each([false, true])(
+    'limits action-text repairs to evidence-backed entries (with eyelines %s)',
+    (withEyes) => {
+      const candidate = perShotFullOutput(createTwoShotOutput());
+      const before = parseSceneShotToolOutput(candidate, false);
+      const sourcePrompt =
+        '<scene_context>' +
+        JSON.stringify({
+          subjects: withEyes ? [{ index: 0, canOriginateEyeline: true }] : [],
+          spatialAnchors: [],
+          scene: {
+            scriptElements: [
+              { index: 0, kind: 'action', text: '从柜台拿起工具。' },
+              { index: 1, kind: 'dialogue', text: '放那儿吧。' },
+            ],
+          },
+        }) +
+        '</scene_context>';
+      const evidence = [{ shotIndex: 0, fieldPath: 'plan.performanceActions.0', quote: '原动作' }];
+      if (withEyes) evidence.push({ shotIndex: 0, fieldPath: 'plan.eyelines.0', quote: '原视线' });
+      const options = {
+        candidate,
+        sourcePrompt,
+        allowExistingRevision: false,
+        review: {
+          checks: [
+            {
+              dimension: 'source_fidelity' as const,
+              verdict: 'blocking' as const,
+              explanation: '拿取位置错了',
+              correction: '核对原文',
+              evidence,
+            },
+            {
+              dimension: 'props_looks' as const,
+              verdict: 'blocking' as const,
+              explanation: '同一处错误',
+              correction: '核对原文',
+              evidence: [evidence[0]!],
+            },
+          ],
+        },
+      };
+      const repair = createShotReviewLocalRepair(options)!;
+      expect(repair?.name).toBe('submit_shot_review_local_repairs');
+      const extra = withEyes ? { eyelineChanges: [] } : {};
+      const after = parseSceneShotToolOutput(
+        repair.apply({
+          ...extra,
+          performanceChanges: [{ targetIndex: 0, text: '从柜台拿起工具。' }],
+        }),
+        false,
+      );
+      const expected = structuredClone(before);
+      expected.shots[0]!.performanceActions[0] = '从柜台拿起工具。';
+      expect(after).toEqual(expected);
+      expect(parseSceneShotToolOutput(candidate, false)).toEqual(before);
+      for (const changes of [
+        [{ targetIndex: 1, text: '越界' }],
+        [
+          { targetIndex: 0, text: '重复' },
+          { targetIndex: 0, text: '重复' },
+        ],
+        [{ targetIndex: 0, text: '' }],
+        [{ targetIndex: 0, text: '修改', actionIndex: 1 }],
+      ])
+        expect(() => repair.apply({ ...extra, performanceChanges: changes })).toThrow();
+      expect(() => repair.apply({ ...extra, performanceChanges: [], shots: [] })).toThrow();
+      expect(
+        parseSceneShotToolOutput(repair.apply({ ...extra, performanceChanges: [] }), false),
+      ).toEqual(before);
+      expect(
+        createShotReviewLocalRepair({
+          ...options,
+          review: {
+            checks: [
+              {
+                ...options.review.checks[0]!,
+                evidence: [
+                  { shotIndex: 0, fieldPath: 'plan.performanceActions.999', quote: '不存在' },
+                ],
+              },
+            ],
+          },
+        }),
+      ).toBeNull();
+    },
+  );
+
+  it.each([false, true])(
     'locally repairs eyelines with optional state corrections (%s)',
     (withStates) => {
       const candidate = perShotFullOutput(createTwoShotOutput());
