@@ -98,6 +98,21 @@ describe('Scene Shot semantic review', () => {
     const sourcePrompt =
       '<scene_context>' +
       JSON.stringify({
+        staging: {
+          movements: [
+            {
+              scriptElementIndex: 0,
+              description: '右肩湿痕，右手持钥匙，回桌坐下。',
+              subjectIndex: 0,
+            },
+            { scriptElementIndex: 1, description: '下一镜放下钥匙。', subjectIndex: 0 },
+            {
+              scriptElementIndex: null,
+              description: '场景未绑定动作的其他调度。',
+              subjectIndex: 0,
+            },
+          ],
+        },
         scene: {
           scriptElements: [
             { index: 0, kind: 'action', text: '海生回到桌边坐下。' },
@@ -116,6 +131,11 @@ describe('Scene Shot semantic review', () => {
     const execute = vi.fn(async (_system: string, user: string) => {
       const shot = JSON.parse(user).proposedSequence[0];
       expect(shot.reviewRole).toBe('target');
+      expect(shot.sourceStagingMovements).toEqual([
+        { scriptElementIndex: 0, description: '右肩湿痕，右手持钥匙，回桌坐下。', subjectIndex: 0 },
+      ]);
+      expect(JSON.parse(user).sourceAndRequest.context.staging.movements).toHaveLength(3);
+      expect(_system).toContain('版本引用只证明绑定关系');
       expect(shot.sourceActions).toEqual([{ scriptElementIndex: 0, text: '海生回到桌边坐下。' }]);
       return response({
         checks: report().checks.map((check) => ({
