@@ -788,7 +788,14 @@ it('merges spatial patches without changing source action, participant, analysis
   const spatialValidator = new Ajv2020({ strict: false }).compile(
     createSceneDirectingOutputParameters(spatialOnly),
   );
-  expect(spatialValidator(patch)).toBe(true);
+  const minimalPatch = Object.fromEntries(
+    Object.entries(patch).filter(
+      ([key]) => !['approach', 'summary', 'openQuestions'].includes(key),
+    ),
+  );
+  expect(spatialValidator(minimalPatch), JSON.stringify(spatialValidator.errors)).toBe(true);
+  expect(spatialValidator(patch)).toBe(false);
+  expect(sceneDirectingOutputSchema.safeParse(patch).success).toBe(true);
   expect(spatialValidator({ ...patch, proposalKind: 'staging_revision' })).toBe(false);
   expect(() =>
     compileSceneDirectingModelOutput(
@@ -832,7 +839,18 @@ it('merges spatial patches without changing source action, participant, analysis
       sceneDirectingOutputSchema.parse({ ...patch, ...change }),
       refs,
     );
-  expect(() => compile({ participantChanges: [] })).toThrow(/first movement must start/);
+  const inferred = compile({ participantChanges: [] });
+  expect(inferred.staging.participants[0]!.entryAnchorId).toBe(
+    inferred.staging.movements[0]!.fromAnchorId,
+  );
+  expect(inferred.staging.participants[0]!.initialFacing).toBe(
+    current.staging.participants[0]!.initialFacing,
+  );
+  expect(() =>
+    compile({ participantChanges: [{ participantIndex: 0, entryAnchorKey: 'a0' }] }),
+  ).toThrow(/first movement must start/);
+  expect(result.summary).not.toMatch(/a0|window_inside|修改|修正/);
+  expect(result.summary).toContain('窗内人物站位');
   expect(() =>
     compile({ movementChanges: [{ movementIndex: 0, fromAnchorKey: 'missing' }] }),
   ).toThrow(/Unknown spatial anchor/);
@@ -1214,4 +1232,77 @@ it('keeps entity references stable across source ordering and runtime locale', (
   const second = compile([...source.world.entities].reverse());
   expect(first.references.storyEntityIds).toEqual(second.references.storyEntityIds);
   expect(first.references.storyEntityIds.slice(-2)).toEqual(extra.map((e) => e.storyEntityId));
+});
+
+it('derives only changed route boundaries and never echoes legacy spatial narration', () => {
+  const fixture = sourceFixture();
+  const initial = compileSceneDirectingContext({ instruction: '修正空间', source: fixture.source });
+  const content = compileSceneDirectingModelOutput(
+    sceneDirectingModelOutputSchema.parse(modelOutput()),
+    initial.references,
+  );
+  const refs = {
+    ...initial.references,
+    currentPlans: content,
+    directingScope: 'staging_spatial' as const,
+  };
+  const patch = {
+    proposalKind: 'staging_spatial_revision',
+    anchorChanges: [],
+    addedAnchors: [
+      {
+        anchorKey: 'new_exit',
+        anchorKind: 'exit',
+        label: '档案桌外侧站位',
+        storyEntityIndex: null,
+      },
+    ],
+    participantChanges: [],
+    movementChanges: [{ movementIndex: 0, toAnchorKey: 'new_exit' }],
+  };
+  const compile = (output: unknown) =>
+    compileSceneDirectingModelOutput(sceneDirectingOutputSchema.parse(output), refs);
+  const result = compile(patch);
+  expect(result.staging.participants[0]).toEqual({
+    ...content.staging.participants[0],
+    exitAnchorId: result.staging.movements[0]!.toAnchorId,
+  });
+  expect(result.staging.movements[0]!.description).toBe(content.staging.movements[0]!.description);
+  const legacy = compile({
+    ...patch,
+    approach: '仅修正 a0。',
+    summary: '按用户反馈重新生成。',
+    openQuestions: ['要不要新增镜头？'],
+  });
+  expect(legacy.summary).toBe(result.summary);
+  expect(legacy.approach).toBe(result.approach);
+  expect(legacy.openQuestions).toEqual([]);
+  expect(() =>
+    compile({ ...patch, participantChanges: [{ participantIndex: 0, exitAnchorKey: 'a1' }] }),
+  ).toThrow(/last movement must end/);
+  const staleBoundary = {
+    ...refs,
+    currentPlans: {
+      ...content,
+      staging: {
+        ...content.staging,
+        participants: content.staging.participants.map((p) => ({
+          ...p,
+          entryAnchorId: content.staging.spatialAnchors[1]!.spatialAnchorId,
+        })),
+      },
+    },
+  };
+  expect(() =>
+    compileSceneDirectingModelOutput(
+      sceneDirectingOutputSchema.parse({
+        proposalKind: 'staging_spatial_revision',
+        anchorChanges: [{ anchorIndex: 0, label: '窗内侧位置' }],
+        addedAnchors: [],
+        participantChanges: [],
+        movementChanges: [],
+      }),
+      staleBoundary,
+    ),
+  ).toThrow(/first movement must start/);
 });

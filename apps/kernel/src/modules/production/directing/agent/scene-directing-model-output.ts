@@ -463,9 +463,10 @@ export function createSceneDirectingOutputParameters(
         'DEPENDENCY_ERROR',
         'A spatial patch requires fresh current directing plans; it cannot escalate to full redesign.',
       );
-    return constrain(z.toJSONSchema(sceneDirectingSpatialRevisionOutputSchema)) as Readonly<
-      Record<string, unknown>
-    >;
+    const schema = z.toJSONSchema(sceneDirectingSpatialRevisionOutputSchema);
+    // Candidate narration is host-derived; models only provide creative spatial decisions.
+    for (const field of ['approach', 'summary', 'openQuestions']) delete schema.properties?.[field];
+    return constrain(schema) as Readonly<Record<string, unknown>>;
   }
   if (references.directingScope === 'staging_descriptions') {
     if (references.currentPlans === undefined || options.profileRequired === true)

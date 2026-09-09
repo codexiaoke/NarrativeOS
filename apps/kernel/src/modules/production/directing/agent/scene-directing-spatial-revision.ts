@@ -73,6 +73,30 @@ export function compileSpatialRevision(
     if (change.toAnchorKey !== undefined) movement.toAnchorId = anchorId(change.toAnchorKey);
     if (change.description !== undefined) movement.description = change.description;
   }
+  // Entry/exit duplicate the route boundary. Propagate only an explicitly changed
+  // boundary, never repair an unrelated pre-existing inconsistency or override a
+  // conflicting explicit participant change (the continuity validator rejects it).
+  participants.forEach((participant, participantIndex) => {
+    const route = movements
+      .filter((item) => item.storyEntityId === participant.storyEntityId)
+      .sort((a, b) => a.order - b.order);
+    if (!route.length) return;
+    const first = route[0]!;
+    const last = route.at(-1)!;
+    const explicit = output.participantChanges.find(
+      (item) => item.participantIndex === participantIndex,
+    );
+    const beforeFirst = current.staging.movements.find(
+      (item) => item.movementId === first.movementId,
+    )!;
+    const beforeLast = current.staging.movements.find(
+      (item) => item.movementId === last.movementId,
+    )!;
+    if (explicit?.entryAnchorKey === undefined && first.fromAnchorId !== beforeFirst.fromAnchorId)
+      participant.entryAnchorId = first.fromAnchorId;
+    if (explicit?.exitAnchorKey === undefined && last.toAnchorId !== beforeLast.toAnchorId)
+      participant.exitAnchorId = last.toAnchorId;
+  });
   // Full route validation catches discontinuities across both changed and retained actions.
   const staging = stagingPlanContentSchema.parse({
     ...current.staging,
@@ -123,14 +147,38 @@ export function compileSpatialRevision(
         'VALIDATION_ERROR',
         'Every added spatial anchor must be used by the revised staging.',
       );
+  const subjectName = (id: string) =>
+    references.spatialReviewSource?.subjects.find((item) => item.id === id)?.name;
+  const anchorLabel = (id: string) => anchors.find((item) => item.spatialAnchorId === id)!.label;
+  const facts: string[] = [];
+  for (const change of output.movementChanges) {
+    const movement = movements[change.movementIndex]!;
+    facts.push(
+      `${subjectName(movement.storyEntityId) ?? '人物'}：${anchorLabel(movement.fromAnchorId)} → ${anchorLabel(movement.toAnchorId)}。`,
+    );
+  }
+  for (const item of [
+    ...output.anchorChanges.map((change) => anchors[change.anchorIndex]!),
+    ...anchors.slice(current.staging.spatialAnchors.length),
+  ]) {
+    const owner = item.storyEntityId === null ? undefined : subjectName(item.storyEntityId);
+    facts.push(owner ? `${item.label}位于${owner}。` : `${item.label}。`);
+  }
+  for (const change of output.participantChanges) {
+    const item = participants[change.participantIndex]!;
+    facts.push(
+      `${subjectName(item.storyEntityId) ?? '人物'}：${anchorLabel(item.entryAnchorId)} → ${anchorLabel(item.exitAnchorId)}。`,
+    );
+  }
+  const presentation = [...new Set(facts)];
   return sceneDirectingAgentProposalSchema.parse({
     analysis: current.analysis,
     coverage: current.coverage,
     profile: null,
     staging,
-    approach: output.approach,
-    summary: output.summary,
-    openQuestions: output.openQuestions,
+    approach: presentation.join('\n').slice(0, 1_000),
+    summary: presentation[0]!.slice(0, 500),
+    openQuestions: [],
   });
 }
 

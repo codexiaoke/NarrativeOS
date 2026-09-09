@@ -45,9 +45,9 @@ import { modelForShotStateRepair } from '../../storyboard/agent/shot-repair-mode
 import { SqliteSceneDirectingAgentRepository } from './sqlite-scene-directing-agent-repository';
 
 const AGENT_PRESET_VERSION = 'nos.agent.scene-director:v1';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-director:v10';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-director:v11';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-director:v1';
-const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-directing-candidate:v7';
+const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-directing-candidate:v8';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
 
 export class SceneDirectingAgentService {

@@ -332,9 +332,10 @@ const uniqueRevisionIndices = <T extends Record<K, number>, K extends string>(
 export const sceneDirectingSpatialRevisionOutputSchema = z
   .object({
     proposalKind: z.literal('staging_spatial_revision'),
-    approach: z.string().trim().min(1).max(1_000),
-    summary: z.string().trim().min(1).max(500),
-    openQuestions: z.array(z.string().trim().min(1).max(500)).max(10),
+    // Optional legacy metadata is accepted for replay; the host derives displayed facts.
+    approach: z.string().trim().min(1).max(1_000).optional(),
+    summary: z.string().trim().min(1).max(500).optional(),
+    openQuestions: z.array(z.string().trim().min(1).max(500)).max(10).optional(),
     anchorChanges: z
       .array(
         z
@@ -421,7 +422,13 @@ export const sceneDirectingSpatialRevisionOutputSchema = z
       ].some((items) => items.length)
     )
       context.addIssue({ code: 'custom', message: 'A spatial revision requires a change.' });
-    for (const issue of sceneDirectingProcessLanguageIssues(output))
+    const finalContent = {
+      ...output,
+      approach: undefined,
+      summary: undefined,
+      openQuestions: undefined,
+    };
+    for (const issue of sceneDirectingProcessLanguageIssues(finalContent))
       context.addIssue({ code: 'custom', message: issue.message, path: [...issue.path] });
   });
 
