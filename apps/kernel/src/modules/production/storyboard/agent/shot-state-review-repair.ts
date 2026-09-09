@@ -61,6 +61,7 @@ export function createShotStateReviewRepair(options: {
   for (const check of blocking) {
     let hasStateEvidence = false;
     for (const evidence of check.evidence) {
+      if (evidence.purpose === 'support') continue;
       const match = /^plan\.continuityIntents\.([a-z_]+)\.(entryState|exitState)$/u.exec(
         evidence.fieldPath ?? '',
       );

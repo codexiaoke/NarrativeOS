@@ -15,7 +15,14 @@ export function createShotReviewLocalRepair(
   options: Parameters<typeof createShotStateReviewRepair>[0],
 ) {
   if (options.allowExistingRevision) return null;
-  const blocking = options.review.checks.filter((check) => check.verdict !== 'pass');
+  // Current reviews explicitly distinguish edit targets from supporting facts.
+  // Purpose-less historical reports retain the earlier conservative inference.
+  const blocking = options.review.checks
+    .filter((check) => check.verdict !== 'pass')
+    .map((check) => ({
+      ...check,
+      evidence: check.evidence.filter((item) => item.purpose !== 'support'),
+    }));
   if (blocking.length === 0 || blocking.some((check) => check.dimension === 'timing')) return null;
   const eyelineIndices = [
     ...new Set(
@@ -38,7 +45,7 @@ export function createShotReviewLocalRepair(
             soundAmbiencePath.test(item.fieldPath ?? '') ||
             statePath.test(item.fieldPath ?? ''),
         )
-          ? []
+          ? check.evidence.filter((item) => item.purpose === 'repair_target')
           : check.evidence
         ).flatMap((evidence) => {
           const match = performancePath.exec(evidence.fieldPath ?? '');

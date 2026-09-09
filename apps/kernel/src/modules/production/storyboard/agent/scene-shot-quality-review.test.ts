@@ -85,6 +85,7 @@ function fieldResponse(
         return {
           shotIndex: evidence.shotIndex,
           fieldPath: findPath(shot) ?? 'unavailable.field',
+          ...(check.verdict === 'pass' ? {} : { purpose: evidence.purpose ?? 'repair_target' }),
         };
       }),
     })),
@@ -92,6 +93,78 @@ function fieldResponse(
 }
 
 describe('Scene Shot semantic review', () => {
+  it('requires precise repair targets and preserves supporting evidence without edit authority', async () => {
+    const output = {
+      checks: report().checks.map(({ dimension, explanation }) => ({
+        dimension,
+        explanation,
+        verdict: 'pass' as string,
+        ...(dimension === 'source_fidelity'
+          ? {
+              verdict: 'blocking',
+              correction: '只修改错误动作，保留正确状态。',
+              evidence: [
+                { shotIndex: 0, fieldPath: 'plan.performanceActions.0', purpose: 'repair_target' },
+                {
+                  shotIndex: 0,
+                  fieldPath: 'plan.continuityIntents.spatial.exitState',
+                  purpose: 'support',
+                },
+              ],
+            }
+          : {}),
+      })),
+    };
+    const validate = new Ajv2020({ strict: false }).compile(
+      createBatchShotReviewParameters([
+        {
+          shotIndex: 0,
+          evidenceFields: [
+            'plan.performanceActions.0',
+            'plan.performanceActions',
+            'plan.continuityIntents.spatial.exitState',
+            'sourceActions',
+          ],
+        },
+      ]),
+    );
+    expect(validate(output), JSON.stringify(validate.errors)).toBe(true);
+    const result = await reviewSceneShotQuality({
+      proposal,
+      references,
+      sourcePrompt: '',
+      execute: async () => response(output),
+    });
+    expect(result.kind).toBe('completed');
+    if (result.kind === 'completed') {
+      expect(result.value.checks[0]!.evidence.map((item) => item.purpose)).toEqual([
+        'repair_target',
+        'support',
+      ]);
+      expect(result.value.checks[0]!.evidence[1]!.quote).toBe('海生仍在门口');
+    }
+    for (const change of ['missing', 'all-support', 'whole-list', 'formal-source'] as const) {
+      const invalid = structuredClone(output);
+      const evidence = invalid.checks[0]!.evidence!;
+      if (change === 'missing') Reflect.deleteProperty(evidence[0]!, 'purpose');
+      if (change === 'all-support') evidence[0]!.purpose = 'support';
+      if (change === 'whole-list') evidence[0]!.fieldPath = 'plan.performanceActions';
+      if (change === 'formal-source') evidence[0]!.fieldPath = 'sourceActions';
+      expect(validate(invalid), change).toBe(false);
+      expect(
+        (
+          await reviewSceneShotQuality({
+            proposal,
+            references,
+            sourcePrompt: '',
+            execute: async () => response(invalid),
+          })
+        ).kind,
+        change,
+      ).toBe('failed');
+    }
+  });
+
   it('binds formal action text to each reviewed shot without importing neighbor actions', async () => {
     const referenced = structuredClone(proposal);
     Object.assign(referenced.shots[0]!, { anchors: { scriptActionBlockIds: ['action-a'] } });
@@ -479,7 +552,11 @@ describe('Scene Shot semantic review', () => {
             ...check,
             verdict: check.dimension === 'props_looks' ? 'blocking' : 'pass',
             correction: check.dimension === 'props_looks' ? '出口装造去掉二选一。' : '',
-            evidence: [0, 1].map((shotIndex) => ({ shotIndex, fieldPath: path })),
+            evidence: [0, 1].map((shotIndex) => ({
+              shotIndex,
+              fieldPath: path,
+              purpose: 'repair_target',
+            })),
           })),
         });
       },
@@ -492,8 +569,8 @@ describe('Scene Shot semantic review', () => {
             dimension: 'props_looks',
             verdict: 'blocking',
             evidence: [
-              { shotIndex: 0, fieldPath: path, quote: look.exitState },
-              { shotIndex: 1, fieldPath: path, quote: look.exitState },
+              { shotIndex: 0, fieldPath: path, quote: look.exitState, purpose: 'repair_target' },
+              { shotIndex: 1, fieldPath: path, quote: look.exitState, purpose: 'repair_target' },
             ],
           }),
         ]),
@@ -1305,7 +1382,9 @@ describe('Run-scoped exact batch review reuse', () => {
             checks: report(true).checks.map((check) => ({
               ...check,
               verdict: check.verdict === 'blocking' ? verdict : check.verdict,
-              evidence: [{ shotIndex: 0, fieldPath: 'plan.performanceActions.0' }],
+              evidence: [
+                { shotIndex: 0, fieldPath: 'plan.performanceActions.0', purpose: 'repair_target' },
+              ],
             })),
           })
         : pass(),

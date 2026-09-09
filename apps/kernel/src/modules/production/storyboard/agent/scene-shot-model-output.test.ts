@@ -28,6 +28,117 @@ import {
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it('repairs an incorrect action while retaining the correct state cited as support', () => {
+    const candidate = perShotFullOutput(createTwoShotOutput());
+    candidate.shots[0]!.performanceActions[0] = '左肩湿痕，推门进入。';
+    const before = parseSceneShotToolOutput(candidate, false);
+    const options = {
+      candidate,
+      allowExistingRevision: false,
+      sourcePrompt:
+        '<scene_context>' +
+        JSON.stringify({
+          subjects: [],
+          spatialAnchors: [],
+          scene: {
+            scriptElements: [
+              { index: 0, kind: 'action', text: '右肩湿痕，推门进入。' },
+              { index: 1, kind: 'dialogue', text: '来了。' },
+            ],
+          },
+        }) +
+        '</scene_context>',
+      review: {
+        checks: [
+          {
+            dimension: 'source_fidelity' as const,
+            verdict: 'blocking' as const,
+            explanation: '动作左右写反，状态正确。',
+            correction: '只改动作的肩头方向。',
+            evidence: [
+              {
+                shotIndex: 0,
+                fieldPath: 'plan.performanceActions.0',
+                quote: '左肩湿痕',
+                purpose: 'repair_target' as const,
+              },
+              {
+                shotIndex: 0,
+                fieldPath: 'plan.continuityIntents.look.entryState',
+                quote: '右肩湿痕',
+                purpose: 'support' as const,
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const repair = createShotReviewLocalRepair(options)!;
+    expect(repair.name).toBe('submit_shot_review_local_repairs');
+    expect(repair.parameters.properties).not.toHaveProperty('states');
+    const expected = structuredClone(before);
+    expected.shots[0]!.performanceActions[0] = '右肩湿痕，推门进入。';
+    expect(
+      parseSceneShotToolOutput(
+        repair.apply({
+          performanceChanges: [{ targetIndex: 0, text: expected.shots[0]!.performanceActions[0] }],
+        }),
+        false,
+      ),
+    ).toEqual(expected);
+    expect(createShotStateReviewRepair(options)).toBeNull();
+    expect(() => repair.apply({ performanceChanges: [], states: { entries: [] } })).toThrow();
+    expect(
+      createShotReviewLocalRepair({
+        ...options,
+        review: {
+          checks: [
+            {
+              ...options.review.checks[0]!,
+              evidence: options.review.checks[0]!.evidence.map((item) => ({
+                ...item,
+                purpose: 'support' as const,
+              })),
+            },
+          ],
+        },
+      }),
+    ).toBeNull();
+
+    const stateOnly = createShotReviewLocalRepair({
+      ...options,
+      review: {
+        checks: [
+          {
+            ...options.review.checks[0]!,
+            evidence: [
+              {
+                shotIndex: 0,
+                fieldPath: 'plan.performanceActions.0',
+                quote: '正确动作',
+                purpose: 'support' as const,
+              },
+              {
+                shotIndex: 0,
+                fieldPath: 'plan.continuityIntents.spatial.exitState',
+                quote: '错误位置',
+                purpose: 'repair_target' as const,
+              },
+            ],
+          },
+        ],
+      },
+    })!;
+    expect(stateOnly.name).toBe('submit_shot_review_state_repairs');
+    const stateFixed = parseSceneShotToolOutput(
+      stateOnly.apply({ entries: [{ targetIndex: 0, state: '已进入屋内。' }] }),
+      false,
+    );
+    expect(stateFixed.shots.map((shot) => shot.performanceActions)).toEqual(
+      before.shots.map((shot) => shot.performanceActions),
+    );
+  });
+
   it('removes an unsupported sound event without deleting other sounds or changing its action', () => {
     const candidate = perShotFullOutput(createTwoShotOutput());
     candidate.shots[1]!.sound.soundIntents = ['持续雨声', '没有发生的关门声', '拿钥匙的轻响'];
