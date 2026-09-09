@@ -422,8 +422,15 @@ describe('scene Shot model output', () => {
           ],
         },
       };
+      if (withStates)
+        options.review.checks[0]!.evidence.push({
+          shotIndex: 0,
+          fieldPath: 'plan.performanceActions.0',
+          quote: '正确动作作为状态判断依据',
+        });
       const repair = createShotReviewLocalRepair(options)!;
       expect(repair?.name).toBe('submit_shot_review_local_repairs');
+      expect(repair.parameters.properties).not.toHaveProperty('performanceChanges');
       expect(repair.userPrompt).toContain('他没有看钥匙。');
       const output = {
         eyelineChanges: [{ targetIndex: 0, eyeline: null }],

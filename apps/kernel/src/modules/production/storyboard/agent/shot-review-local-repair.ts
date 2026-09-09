@@ -28,13 +28,14 @@ export function createShotReviewLocalRepair(
   const performanceTargets = [
     ...new Map(
       blocking.flatMap((check) =>
-        // A sound finding often cites a correct action to prove that the sound
-        // has no cause. Such evidence does not authorize rewriting that action.
+        // A sound/state finding can cite a correct action as causal evidence.
+        // Such evidence does not authorize rewriting that action.
         // An independent action finding can still select it for repair.
         (check.evidence.some(
           (item) =>
             soundIntentPath.test(item.fieldPath ?? '') ||
-            soundAmbiencePath.test(item.fieldPath ?? ''),
+            soundAmbiencePath.test(item.fieldPath ?? '') ||
+            statePath.test(item.fieldPath ?? ''),
         )
           ? []
           : check.evidence
