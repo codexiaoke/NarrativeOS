@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import {
   PROTOCOL_VERSION,
+  directorWorkspaceSchema,
   type MediaGenerationAttempt,
   type MediaGenerationJob,
   type MediaGenerationJobStatus,
@@ -37,6 +38,194 @@ afterEach(async () => {
 });
 
 describe('ComfyUiMediaGenerationExecutor', () => {
+  it.each(['new', 'recovery', 'changed-during-upload'] as const)(
+    'submits both immutable director frames through the executor (%s)',
+    async (mode) => {
+      const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), 'nos-video-frames-'));
+      temporaryRoots.push(temporaryRoot);
+      const director = directorWorkspaceSchema.parse(
+        JSON.parse(
+          await readFile(
+            new URL('./test-fixtures/director-video-workspace.json', import.meta.url),
+            'utf8',
+          ),
+        ),
+      );
+      director.projectId = projectId;
+      const shot = director.scenes[0]!.shots[0]!;
+      const frames = (['start', 'end'] as const).map((kind, index) => ({
+        kind,
+        artifactId: id(16 + index),
+        hash: (index === 0 ? 'b' : 'c').repeat(64),
+        bytes: new Uint8Array([137, 80, 78, 71, index]),
+        uploaded: `uploaded-${kind}`,
+      }));
+      shot.schemeHash = sha256;
+      shot.videoPrompt = {
+        positive: job().effectivePositivePrompt,
+        negative: job().effectiveNegativePrompt,
+        baseSchemeHash: sha256,
+        updatedAt: '2026-09-09T00:00:00.000Z',
+      };
+      shot.confirmationValid = true;
+      shot.confirmation = {
+        id: id(15),
+        projectId,
+        shotId: shot.plan.shotId,
+        shotPlanVersionId: shot.plan.shotPlanVersionId,
+        schemeHash: sha256,
+        confirmedAt: '2026-09-09T00:00:00.000Z',
+        source: 'user_click',
+        evidence: 'Isolated fixture confirmation, no user project writes.',
+      };
+      for (const [index, panel] of [shot.start!, shot.end!].entries())
+        panel.artifact = {
+          artifactId: frames[index]!.artifactId,
+          sha256: frames[index]!.hash,
+          mediaType: 'image/png',
+          source: 'ai_generated',
+        };
+      directorWorkspaceSchema.parse(director);
+      const videoJob: MediaGenerationJob = {
+        ...job(),
+        targetType: 'scene',
+        targetId: director.scenes[0]!.directing.scene.scriptSceneId,
+        parametersSnapshot: { candidateCount: 1 },
+        contextSnapshot: {
+          directorConfirmation: {
+            id: shot.confirmation.id,
+            shotId: shot.plan.shotId,
+            schemeHash: sha256,
+          },
+          workflowInputArtifacts: frames.map((f) => ({
+            nodeId: f.kind,
+            inputName: 'image',
+            artifactId: f.artifactId,
+            expectedSha256: f.hash,
+          })),
+        },
+        ...(mode === 'recovery'
+          ? { status: 'submitted', attempts: [{ ...attempt('submitted'), externalJobId: null }] }
+          : {}),
+      };
+      const media = workspace(videoJob);
+      media.presets[0]!.mediaKind = 'video';
+      const videoManifest = manifest();
+      videoManifest.capability.targetMedia = ['video'];
+      videoManifest.inputSlots.push(
+        ...frames.map((f) => ({
+          nodeId: f.kind,
+          inputName: 'image',
+          slotId: `${f.kind}_frame` as const,
+          required: true,
+          valueType: 'artifact' as const,
+        })),
+      );
+      videoManifest.outputSlots[0]!.mediaType = 'video/mp4';
+      const graph = {
+        ...workflowGraph(),
+        start: { class_type: 'LoadImage', inputs: { image: 'template-start.png' } },
+        end: { class_type: 'LoadImage', inputs: { image: 'template-end.png' } },
+      };
+      const requests: Array<{ operation: string; payload: Record<string, unknown> }> = [];
+      const kernel = createKernelClient(requests, true, media, { manifest: videoManifest, graph });
+      const baseRequest = kernel.request.bind(kernel);
+      kernel.request = vi.fn(async (message) => {
+        if (
+          message.operation === 'director.getWorkspace' ||
+          message.operation === 'artifact.readImagePreview'
+        ) {
+          requests.push({ operation: message.operation, payload: message.payload });
+          const f = frames.find(
+            (f) => f.artifactId === (message.payload as { artifactId?: string }).artifactId,
+          );
+          return {
+            ok: true,
+            operation: message.operation,
+            requestId: message.requestId,
+            protocolVersion: PROTOCOL_VERSION,
+            result:
+              message.operation === 'director.getWorkspace'
+                ? director
+                : { bytes: f!.bytes, sha256: f!.hash, mediaType: 'image/png' },
+          };
+        }
+        return baseRequest(message);
+      }) as KernelClient['request'];
+      const uploads: string[] = [];
+      const submit = vi.fn(async () => ({
+        id: 'dual-frame-test',
+        outputs: [],
+        cancel: async () => undefined,
+        result: async () => ({ status: 'success' }),
+      }));
+      const connector = {
+        createClient: () => ({
+          submit,
+          workflows: { fromJson: (value: unknown) => value },
+          assets: {
+            fromBytes: (bytes: Uint8Array) => {
+              const f = frames.find((f) => f.bytes[4] === bytes[4])!;
+              return {
+                commit: async () => {
+                  uploads.push(f.uploaded);
+                  if (mode === 'changed-during-upload' && f.kind === 'end')
+                    shot.confirmationValid = false;
+                  return f.uploaded;
+                },
+                asReference: async () => ({ class_type: 'core/ASSET', inputs: { id: f.uploaded } }),
+              };
+            },
+          },
+        }),
+      };
+      const executor = createExecutor({ connector, kernelClient: kernel, temporaryRoot });
+      if (mode === 'recovery') await executor.recover();
+      else executor.execute(jobId, projectId);
+      await vi.waitFor(() =>
+        expect(
+          requests.some(
+            (r) =>
+              r.operation === 'internal.mediaGeneration.updateAttempt' &&
+              r.payload.status === 'failed',
+          ),
+        ).toBe(true),
+      );
+      expect(uploads).toEqual(['uploaded-start', 'uploaded-end']);
+      if (mode === 'changed-during-upload') {
+        expect(submit).not.toHaveBeenCalled();
+        expect(requests.some((r) => r.payload.errorCode === 'DIRECTOR_CONFIRMATION_CHANGED')).toBe(
+          true,
+        );
+      } else {
+        expect(submit).toHaveBeenCalledOnce();
+        expect(submit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            start: {
+              class_type: 'LoadImage',
+              inputs: { image: { class_type: 'core/ASSET', inputs: { id: 'uploaded-start' } } },
+            },
+            end: {
+              class_type: 'LoadImage',
+              inputs: { image: { class_type: 'core/ASSET', inputs: { id: 'uploaded-end' } } },
+            },
+          }),
+          { idempotencyKey: jobId },
+        );
+        // This connector intentionally returns no video: assert submission, never media quality.
+        const metadata = requests.find((r) => r.payload.status === 'running')?.payload
+          .externalMetadata as {
+          imageBindings: Array<{ sha256: string; uploadedAssetId: string }>;
+        };
+        expect(metadata.imageBindings.map((b) => [b.sha256, b.uploadedAssetId])).toEqual(
+          frames.map((f) => [f.hash, f.uploaded]),
+        );
+      }
+      expect(graph.start.inputs.image).toBe('template-start.png');
+      expect(graph.end.inputs.image).toBe('template-end.png');
+    },
+  );
+
   it.each(['new', 'recovery'] as const)(
     'rejects an unbound optional reference during %s submission instead of submitting a template image',
     async (mode) => {

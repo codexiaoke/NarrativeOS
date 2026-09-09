@@ -258,13 +258,7 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
         return;
       }
       if (externalJob.status === 'canceled') {
-        await this.#updateAttemptById(
-          latestAttempt.id,
-          job.projectId,
-          'canceled',
-          latestAttempt.progress,
-          externalJob.id,
-        );
+        await this.#updateAttempt(active, 'canceled', latestAttempt.progress);
         return;
       }
       if (['expired', 'failed'].includes(externalJob.status)) {
@@ -285,15 +279,12 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
             'queued',
             latestAttempt.progress,
             externalJob.id,
+            undefined,
+            undefined,
+            active.imageBindings,
           );
         }
-        await this.#updateAttemptById(
-          latestAttempt.id,
-          job.projectId,
-          'running',
-          Math.max(0.05, latestAttempt.progress),
-          externalJob.id,
-        );
+        await this.#updateAttempt(active, 'running', Math.max(0.05, latestAttempt.progress));
       }
       phase = 'collect';
       await this.#finishExecution(
