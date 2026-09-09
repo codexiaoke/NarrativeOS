@@ -40,12 +40,23 @@ describe('scene Shot model output', () => {
       review: { checks: [check] },
       allowExistingRevision: false,
       sourcePrompt:
-        '<scene_context>{"currentShots":["旧方案"],"scene":{"summary":"正式剧情"}}</scene_context>不要改动作。',
+        '<scene_context>{"currentShots":["旧方案"],"scene":{"summary":"正式剧情","scriptElements":[{"index":0,"kind":"action","text":"正式动作原句。"},{"index":1,"kind":"dialogue","text":"正式台词。"}]}}</scene_context>不要改动作。',
     };
     const repair = createShotStateReviewRepair(options)!;
     expect(repair).not.toBeNull();
     expect(repair.userPrompt).not.toContain('旧方案');
     expect(repair.userPrompt).toContain('正式剧情');
+    expect(repair.userPrompt).toContain('sourceActions');
+    expect(repair.userPrompt).not.toContain('按本镜动作修正实际出口与后镜入口');
+    expect(
+      createShotStateReviewRepair({ ...options, sourcePrompt: '没有正式动作资料' }),
+    ).toBeNull();
+    expect(
+      createShotStateReviewRepair({
+        ...options,
+        sourcePrompt: options.sourcePrompt.replace('"index":0', '"index":999'),
+      }),
+    ).toBeNull();
     // Entry and exit evidence referencing the same cut creates just one target.
     const patched = repair.apply({
       entries: [
