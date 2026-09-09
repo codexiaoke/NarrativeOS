@@ -637,6 +637,81 @@ describe('Scene Shot semantic review', () => {
     if (result.kind === 'completed') expect(reviewCoversShotSequence(result.value, 8)).toBe(true);
   });
 
+  it.each([false, true])(
+    'selects regenerated baseline shots by formal source and retains uncertain provenance (%s)',
+    async (unknownSource) => {
+      const plans = Array.from({ length: 4 }, (_, index) => ({
+        ...proposal.shots[0]!,
+        shotId: `new-shot-${index}`,
+        anchors: { scriptActionBlockIds: [`action-${index}`], scriptDialogueLineIds: [] },
+      })) as unknown as SceneShotAgentProposal['shots'];
+      const rebuilt = {
+        ...proposal,
+        shots: plans,
+        sequence: plans.map((plan) => ({ ...proposal.sequence[0]!, shotId: plan.shotId })),
+      };
+      const baseline = plans.map((_, index) => ({
+        index,
+        scriptElementIndices: [index],
+        purpose: `原镜${index}`,
+        camera: { lensIntent: '保留原有摄影依据' },
+      }));
+      if (unknownSource)
+        baseline.push({
+          index: 99,
+          scriptElementIndices: [-1],
+          purpose: '旧来源无法确定',
+          camera: { lensIntent: '不能静默删去' },
+        });
+      const context = {
+        currentShots: baseline,
+        scene: {
+          scriptElements: plans.map((_, index) => ({
+            index,
+            kind: 'action',
+            text: `正式动作${index}`,
+          })),
+        },
+      };
+      const before = structuredClone(context);
+      const seen: number[][] = [];
+      const result = await reviewSceneShotQuality({
+        proposal: rebuilt,
+        references: {
+          ...references,
+          scriptElements: plans.map((_, index) => ({
+            elementId: `action-${index}`,
+            kind: 'action' as const,
+            scriptBeatId: `beat-${index}`,
+          })),
+        },
+        sourcePrompt:
+          '<scene_context>' +
+          JSON.stringify(context) +
+          '</scene_context>完整重建，但保留导演与剧情。',
+        execute: async (_system, user) => {
+          const batch = JSON.parse(user);
+          const visible = batch.proposedSequence.map(
+            (shot: { shotIndex: number }) => shot.shotIndex,
+          );
+          expect(batch.sourceAndRequest.context.currentShots).toEqual(
+            baseline.filter((shot) => visible.includes(shot.index) || shot.index === 99),
+          );
+          expect(batch.sourceAndRequest.context.scene).toEqual(context.scene);
+          expect(batch.sourceAndRequest.instruction).toContain('保留导演与剧情');
+          seen.push(batch.reviewShotIndices);
+          return response({ checks: report().checks.map((check) => ({ ...check, evidence: [] })) });
+        },
+      });
+      expect(result.kind).toBe('completed');
+      expect(seen).toEqual([
+        [0, 1],
+        [2, 3],
+      ]);
+      expect(context).toEqual(before);
+    },
+  );
+
   it('refuses an indivisible oversized review without truncation or starting any model call', async () => {
     const execute = vi.fn(async () => response(report()));
     expect(

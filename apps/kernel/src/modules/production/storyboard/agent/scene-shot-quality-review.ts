@@ -14,7 +14,7 @@ import {
 } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { SceneShotReferenceContext } from './scene-shot-model-output';
 
-export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v14';
+export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v15';
 const MAX_EVIDENCE_QUOTE_LENGTH = 8_000;
 const MAX_REVIEW_TARGETS_PER_BATCH = 2;
 const dimensions = [
@@ -397,7 +397,7 @@ export async function reviewSceneShotQuality(options: {
 function reviewBatchSource(
   source: unknown,
   visible: ReturnType<typeof createShotReviewMaterial>,
-  references: Pick<SceneShotReferenceContext, 'currentShots'>,
+  references: Pick<SceneShotReferenceContext, 'currentShots' | 'scriptElements'>,
 ): unknown {
   if (source === null || typeof source !== 'object' || !('context' in source)) return source;
   const context = source.context;
@@ -413,14 +413,40 @@ function reviewBatchSource(
       references.currentShots?.findIndex((current) => current.plan.shotId === shot.plan.shotId) ??
       -1,
   );
-  if (selected.some((index) => index < 0)) return source;
+  // Full builds have fresh IDs. Match their captured script references instead of
+  // falling back to every old shot in every batch. Unknown provenance stays visible.
+  const unmatched = visible.filter((_, index) => selected[index] === -1);
+  const sourceIndices = new Set<number>();
+  for (const shot of unmatched) {
+    const ids = [
+      ...(shot.plan.anchors?.scriptActionBlockIds ?? []),
+      ...(shot.plan.anchors?.scriptDialogueLineIds ?? []),
+      ...(shot.plan.sound?.dialogueLineIds ?? []),
+    ];
+    if (ids.length === 0) return source;
+    for (const id of ids) {
+      const index = references.scriptElements.findIndex((element) => element.elementId === id);
+      if (index < 0) return source;
+      sourceIndices.add(index);
+    }
+  }
+  const baselineSourceSchema = z.object({
+    index: z.number().int(),
+    scriptElementIndices: z.array(z.number().int().min(0)).min(1),
+  });
   return {
     ...source,
     context: {
       ...context,
-      currentShots: context.currentShots.filter((shot: { index: number }) =>
-        selected.includes(shot.index),
-      ),
+      currentShots: context.currentShots.filter((shot: { index: number }) => {
+        if (selected.includes(shot.index)) return true;
+        if (unmatched.length === 0) return false;
+        const baseline = baselineSourceSchema.safeParse(shot);
+        return (
+          !baseline.success ||
+          baseline.data.scriptElementIndices.some((index) => sourceIndices.has(index))
+        );
+      }),
     },
   };
 }
@@ -474,6 +500,10 @@ function compactReviewPlan<
     'projectId',
     'baseSequenceVersionId',
     'parentVersionId',
+    'capabilityRequirement',
+    'expectedCurrentVersionId',
+    'reviewState',
+    'scriptSceneRef',
   ])
     delete compact[key];
   const states = plan.continuityIntents ?? [];
