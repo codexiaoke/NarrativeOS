@@ -28,6 +28,85 @@ import {
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it('repairs only selected gaze bindings and resolves multiple removals against original indices', () => {
+    const candidate = perShotFullOutput(createTwoShotOutput());
+    candidate.shots[0]!.eyelines = [0, 1, 2].map((index) => ({
+      fromSubjectIndex: 0,
+      target: { kind: 'spatial_anchor' as const, index },
+    }));
+    const before = parseSceneShotToolOutput(candidate, false);
+    const options = {
+      candidate,
+      allowExistingRevision: false,
+      sourcePrompt:
+        '<scene_context>' +
+        JSON.stringify({
+          subjects: [{ index: 0, canOriginateEyeline: true }],
+          spatialAnchors: [0, 1, 2].map((index) => ({ index })),
+          scene: {
+            scriptElements: [
+              { index: 0, kind: 'action', text: '只看柜台。' },
+              { index: 1, kind: 'dialogue', text: '来了。' },
+            ],
+          },
+        }) +
+        '</scene_context>',
+      review: {
+        checks: [
+          {
+            dimension: 'spatial_eyeline' as const,
+            verdict: 'blocking' as const,
+            explanation: '首尾两条视线没有依据，中间一条正确。',
+            correction: '只删错误条目。',
+            evidence: [0, 2].map((index) => ({
+              shotIndex: 0,
+              fieldPath: `plan.eyelines.${index}`,
+              quote: '错误绑定',
+            })),
+          },
+        ],
+      },
+    };
+    const repair = createShotReviewLocalRepair(options)!;
+    const output = {
+      eyelineChanges: [
+        { targetIndex: 0, eyeline: null },
+        { targetIndex: 1, eyeline: null },
+      ],
+    };
+    const validate = new Ajv2020({ strict: false }).compile(repair.parameters);
+    expect(validate(output)).toBe(true);
+    const after = parseSceneShotToolOutput(repair.apply(output), false);
+    const expected = structuredClone(before);
+    expected.shots[0]!.eyelines = [before.shots[0]!.eyelines[1]!];
+    expect(after).toEqual(expected);
+    expect(parseSceneShotToolOutput(candidate, false)).toEqual(before);
+    for (const invalid of [
+      { eyelineChanges: [{ targetIndex: 2, eyeline: null }] },
+      { eyelineChanges: [{ targetIndex: 0, eyelines: [] }] },
+    ]) {
+      expect(validate(invalid)).toBe(false);
+      expect(() => repair.apply(invalid)).toThrow();
+    }
+    const wholeList = createShotReviewLocalRepair({
+      ...options,
+      review: {
+        checks: [
+          {
+            ...options.review.checks[0]!,
+            evidence: [{ shotIndex: 0, fieldPath: 'plan.eyelines', quote: '整份列表错误' }],
+          },
+        ],
+      },
+    })!;
+    expect(
+      parseSceneShotToolOutput(
+        wholeList.apply({ eyelineChanges: [{ targetIndex: 0, eyelines: [] }] }),
+        false,
+      ).shots[0]!.eyelines,
+    ).toEqual([]);
+  });
+
   it.each([false, true])(
     'limits action-text repairs to evidence-backed entries (with eyelines %s)',
     (withEyes) => {
@@ -167,7 +246,7 @@ describe('scene Shot model output', () => {
       expect(repair?.name).toBe('submit_shot_review_local_repairs');
       expect(repair.userPrompt).toContain('他没有看钥匙。');
       const output = {
-        eyelineChanges: [{ shotIndex: 0, eyelines: [] }],
+        eyelineChanges: [{ targetIndex: 0, eyeline: null }],
         ...(withStates
           ? {
               states: {
@@ -195,14 +274,14 @@ describe('scene Shot model output', () => {
         ),
       ).toEqual(before);
       for (const invalid of [
-        { ...output, eyelineChanges: [{ shotIndex: 1, eyelines: [] }] },
+        { ...output, eyelineChanges: [{ targetIndex: 1, eyeline: null }] },
         { ...output, eyelineChanges: [...output.eyelineChanges, ...output.eyelineChanges] },
         {
           ...output,
           eyelineChanges: [
             {
-              shotIndex: 0,
-              eyelines: [{ fromSubjectIndex: 1, target: { kind: 'subject', index: 0 } }],
+              targetIndex: 0,
+              eyeline: { fromSubjectIndex: 1, target: { kind: 'subject', index: 0 } },
             },
           ],
         },
@@ -210,8 +289,8 @@ describe('scene Shot model output', () => {
           ...output,
           eyelineChanges: [
             {
-              shotIndex: 0,
-              eyelines: [{ fromSubjectIndex: 0, target: { kind: 'subject', index: 999 } }],
+              targetIndex: 0,
+              eyeline: { fromSubjectIndex: 0, target: { kind: 'subject', index: 999 } },
             },
           ],
         },
@@ -219,8 +298,8 @@ describe('scene Shot model output', () => {
           ...output,
           eyelineChanges: [
             {
-              shotIndex: 0,
-              eyelines: [{ fromSubjectIndex: 0, target: { kind: 'spatial_anchor', index: 999 } }],
+              targetIndex: 0,
+              eyeline: { fromSubjectIndex: 0, target: { kind: 'spatial_anchor', index: 999 } },
             },
           ],
         },
