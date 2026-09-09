@@ -52,6 +52,67 @@ describe('output field repair', () => {
     ).toBeUndefined();
   });
 
+  it('accepts standard JSON Pointer paths without losing escape semantics or changing other fields', () => {
+    const repair = new AgentOutputFieldRepair();
+    const candidate = {
+      findings: [{ anchorIndices: [4], explanation: '原诊断' }],
+      'a/b': { '~key': [] },
+    };
+    const offer = repair.offer(candidate, [
+      { keyword: 'enum', path: '$/findings/0/anchorIndices/0' },
+      { keyword: 'minItems', path: '$/a~1b/~0key' },
+    ])!;
+    expect(
+      repair.apply({
+        _outputRepair: {
+          candidateId: offer.candidateId,
+          fields: [
+            { path: '/findings/0/anchorIndices', arrayValue: [2] },
+            { path: '/a~1b/~0key', arrayValue: [1] },
+          ],
+        },
+      }),
+    ).toEqual({
+      findings: [{ anchorIndices: [2], explanation: '原诊断' }],
+      'a/b': { '~key': [1] },
+    });
+    expect(candidate.findings[0]!.anchorIndices).toEqual([4]);
+  });
+
+  it('rejects duplicates across path aliases and standard pointers outside the allowlist', () => {
+    const repair = new AgentOutputFieldRepair();
+    const candidate = { a: [], b: [], protected: '保留' };
+    const offer = repair.offer(candidate, [
+      { keyword: 'minItems', path: '$/a' },
+      { keyword: 'minItems', path: '$/b' },
+    ])!;
+    for (const paths of [
+      ['$/a', '/a'],
+      ['/a', '/protected'],
+      ['/a', '/__proto__/polluted'],
+      ['/a', '#/b'],
+    ])
+      expect(() =>
+        repair.apply({
+          _outputRepair: {
+            candidateId: offer.candidateId,
+            fields: paths.map((path) => ({ path, arrayValue: [1] })),
+          },
+        }),
+      ).toThrow('OUTPUT_REPAIR_INVALID');
+    expect(
+      repair.apply({
+        _outputRepair: {
+          candidateId: offer.candidateId,
+          fields: [
+            { path: '/a', arrayValue: [1] },
+            { path: '$/b', arrayValue: [2] },
+          ],
+        },
+      }),
+    ).toEqual({ a: [1], b: [2], protected: '保留' });
+  });
+
   it('publishes a flat compilable repair tool schema', () => {
     const validate = new Ajv2020({ strict: false, validateFormats: false }).compile(
       outputFieldRepairParameters(),

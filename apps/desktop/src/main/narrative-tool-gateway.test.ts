@@ -1807,7 +1807,7 @@ describe('NarrativeToolGateway', () => {
       name: 'submit_output_field_repair',
       arguments: {
         candidateId: next.repair.candidateId,
-        fields: [{ path: '$/cut', value: '跟随视线' }],
+        fields: [{ path: '/cut', value: '跟随视线' }],
       },
     });
     expect(accepted.isError).not.toBe(true);

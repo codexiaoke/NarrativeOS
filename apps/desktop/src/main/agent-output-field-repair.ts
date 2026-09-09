@@ -163,7 +163,12 @@ export class AgentOutputFieldRepair {
       throw new Error(
         'OUTPUT_REPAIR_INVALID: use the current rejected candidateId and declared repair shape.',
       );
-    const fields = parsed.data._outputRepair.fields;
+    // JSON Pointer uses /...; validation diagnostics also accept our $/... display form.
+    // Normalize only this prefix before the exact allowlist and duplicate checks.
+    const fields = parsed.data._outputRepair.fields.map((field) => ({
+      ...field,
+      path: field.path.startsWith('/') ? `$${field.path}` : field.path,
+    }));
     if (
       fields.length !== pending.paths.length ||
       new Set(fields.map((field) => field.path)).size !== fields.length ||
@@ -203,7 +208,11 @@ export function outputFieldRepairParameters(): Record<string, unknown> {
           description:
             'Provide exactly one of value (scalar/object) or arrayValue (native JSON array). Never encode an array as a string.',
           properties: {
-            path: { type: 'string' },
+            path: {
+              type: 'string',
+              description:
+                'Exact listed field path, either /... JSON Pointer or the $/... diagnostic form.',
+            },
             value: { description: 'Scalar or object replacement. For arrays use arrayValue.' },
             arrayValue: { type: 'array', items: {} },
           },
