@@ -9,6 +9,7 @@ import {
   type SceneShotSubjectReference,
 } from './scene-shot-model-output';
 
+import { compileShotStagingContext } from './shot-staging-context';
 import { selectShotCameraTechniqueIndices } from './shot-camera-techniques';
 
 const MAX_CONTEXT_CHARACTERS = 48_000;
@@ -85,9 +86,6 @@ export function compileSceneShotContext(input: {
     subjects.map((subject, position) => [subject.storyEntityId, position] as const),
   );
   const anchors = scene.stagingPlan.spatialAnchors;
-  const spatialAnchorIndex = new Map(
-    anchors.map((anchor, position) => [anchor.spatialAnchorId, position] as const),
-  );
   const activeConcepts = directingKnowledge.vocabularyRelease.concepts
     .filter((concept) => !concept.deprecated)
     .sort((left, right) => left.conceptId.localeCompare(right.conceptId));
@@ -275,31 +273,17 @@ export function compileSceneShotContext(input: {
           ? null
           : requireIndex(subjectIndex, anchor.storyEntityId, '空间锚点主体'),
     })),
-    staging: {
-      movements: scene.stagingPlan.movements.map((movement) => ({
-        scriptElementIndex:
-          movement.scriptActionBlockId === null
-            ? null
-            : requireIndex(scriptElementIndex, movement.scriptActionBlockId, '调度动作'),
-        description: limit(movement.description, 1_000),
-        fromSpatialAnchorIndex: requireIndex(spatialAnchorIndex, movement.fromAnchorId, '调度起点'),
-        subjectIndex: requireIndex(subjectIndex, movement.storyEntityId, '调度主体'),
-        toSpatialAnchorIndex: requireIndex(spatialAnchorIndex, movement.toAnchorId, '调度终点'),
+    staging: compileShotStagingContext({
+      staging: scene.stagingPlan,
+      elements: scriptElements,
+      beatIds: beats.map((beat) => beat.scriptBeatId),
+      subjects: subjects.map((subject) => ({
+        storyEntityId: subject.storyEntityId,
+        name:
+          world.entities.find((entity) => entity.storyEntityId === subject.storyEntityId)
+            ?.displayName ?? subject.storyEntityId,
       })),
-      participants: scene.stagingPlan.participants.map((participant) => ({
-        entrySpatialAnchorIndex: requireIndex(
-          spatialAnchorIndex,
-          participant.entryAnchorId,
-          '人物入场位置',
-        ),
-        exitSpatialAnchorIndex: requireIndex(
-          spatialAnchorIndex,
-          participant.exitAnchorId,
-          '人物离场位置',
-        ),
-        subjectIndex: requireIndex(subjectIndex, participant.storyEntityId, '调度人物'),
-      })),
-    },
+    }),
     subjects: subjects.map((subject, position) => {
       const entity = world.entities.find(
         (candidate) => candidate.storyEntityId === subject.storyEntityId,
