@@ -3,7 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { sceneShotAgentCandidateSchema } from '@narrativeos/contracts';
 
-import { describeCurrentShotEyelines } from './scene-shot-context-compiler';
+import {
+  describeCurrentShotEyelines,
+  compileShotBaselineContext,
+  compactShotContinuityStates,
+} from './scene-shot-context-compiler';
 import { buildShotPlanVersion } from '../domain/shot-contracts';
 import { ShotScreenplayCoverageError } from '../domain/shot-screenplay-coverage';
 import { createShotStateDeclarationRepair } from './shot-state-declaration-repair';
@@ -22,6 +26,45 @@ import {
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it('separates stale execution facts from current formal context while retaining design references', () => {
+    const references = createReferences();
+    expect(compileShotBaselineContext(references)).toMatchObject({
+      currentShotSourceStatus: 'absent',
+      currentShots: null,
+      historicalShotDesigns: null,
+    });
+    const initial = compileSceneShotModelOutput(createTwoShotOutput(), references);
+    makeCurrent(references, initial.shots);
+    const current = compileShotBaselineContext(references);
+    expect(current.currentShotSourceStatus).toBe('current');
+    expect(current.currentShots).toHaveLength(2);
+    expect(current.currentShots![0]!.continuityStates).toEqual(
+      compactShotContinuityStates(references.currentShots![0]!.plan.continuityIntents),
+    );
+    const original = structuredClone(references.currentShots);
+    references.sceneRef = { ...references.sceneRef, version: references.sceneRef.version + 1 };
+    // Removed source IDs must not block full rebuilding by trying to resolve stale anchors.
+    references.scriptElements = references.scriptElements.map((element) => ({
+      ...element,
+      elementId: randomUUID(),
+    }));
+    const stale = compileShotBaselineContext(references);
+    expect(stale.currentShotSourceStatus).toBe('stale');
+    expect(stale.currentShots).toBeNull();
+    expect(stale.historicalShotDesigns).toEqual(
+      original!.map(({ plan, sequenceItem }, index) => ({
+        shotNumber: index + 1,
+        purpose: plan.purpose,
+        camera: plan.camera,
+        durationFrames: sequenceItem.targetDurationFrames,
+      })),
+    );
+    expect(JSON.stringify(stale)).not.toMatch(
+      /continuityStates|performanceActions|scriptElementIndices|dialogueElementIndices|eyelines/,
+    );
+    expect(references.currentShots).toEqual(original);
+  });
+
   it('repairs conflicting per-shot declarations without replacing other shot decisions', () => {
     const base = perShotFullOutput(createTwoShotOutput());
     const candidate = {

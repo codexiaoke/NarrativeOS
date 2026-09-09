@@ -160,40 +160,7 @@ export function compileSceneShotContext(input: {
   };
   const context = {
     cameraTechniqueIndices: references.cameraTechniqueIndices,
-    currentShots:
-      input.source.currentShotWorkspace.currentSequence === null
-        ? null
-        : input.source.currentShotWorkspace.currentSequence.items.map((item, position) => {
-            const plan = input.source.currentShotWorkspace.planVersions.find(
-              (candidate) => candidate.shotPlanVersionId === item.shotPlanVersionId,
-            );
-            return {
-              durationFrames: item.targetDurationFrames,
-              index: position,
-              productionCode: item.productionCode,
-              shotNumber: position + 1,
-              purpose: plan === undefined ? '现有镜头' : limit(plan.purpose, 800),
-              camera: plan?.camera ?? null,
-              continuityStates: compactShotContinuityStates(plan?.continuityIntents ?? []),
-              eyelines:
-                plan === undefined ? [] : describeCurrentShotEyelines(plan.eyelines, references),
-              performanceActions: plan?.performanceActions ?? [],
-              coverageUnitIndices:
-                plan?.anchors.coverageUnitIds.map((id) =>
-                  scene.coveragePlan!.coverageUnits.findIndex((unit) => unit.coverageUnitId === id),
-                ) ?? [],
-              scriptElementIndices:
-                plan === undefined
-                  ? []
-                  : [...plan.anchors.scriptActionBlockIds, ...plan.anchors.scriptDialogueLineIds]
-                      .map((id) => requireIndex(scriptElementIndex, id, '现有镜头正文'))
-                      .sort((a, b) => a - b),
-              dialogueElementIndices:
-                plan?.sound.dialogueLineIds.map((id) =>
-                  requireIndex(scriptElementIndex, id, '现有镜头发声对白'),
-                ) ?? [],
-            };
-          }),
+    ...compileShotBaselineContext(references),
     delivery: {
       frameRate: delivery.deliverySpecification.frameRate,
       heightPixels: delivery.deliverySpecification.heightPixels,
@@ -351,7 +318,7 @@ export function compileSceneShotContext(input: {
 
 时长证据：交付规格的整部／单集目标只是创作目标，不能自动分配给当前场，也不能通过拉长静止画面或按比例放大每镜时长来凑数。targetDurationFrames 是基于具体动作、对白和停顿的预演计划，不是已实测的视频时长。requestedTotalDurationFrames 非空时才有本场明确的精确总帧约束；内容不足以合理支撑时应在 openQuestions 指出缺口并提出扩充戏剧动作的方向，不能宣称目标已被内容证明。
 
-现有镜头 currentShots.continuityStates 是每镜正式进入/离开状态，未涉及的维度保持。null/unknown 是未明确的原始证据，需修改时依正式正文明确，不得猜测。连续状态 note 是注释，不能替代 entryState/exitState 的真实结果。
+${canRevise ? '现有镜头 currentShots.continuityStates 是每镜正式进入/离开状态，未涉及的维度保持。null/unknown 是未明确的原始证据，需修改时依正式正文明确，不得猜测。连续状态 note 是注释，不能替代 entryState/exitState 的真实结果。' : 'historicalShotDesigns 仅为来源已过期的摄影与节奏参考，不是正式动作、对白、人物位置或道具状态；不能照搬其中的时长与剧情目的。新的镜头事实以当前 scene、staging、subjects、导演、视觉与交付资料为准。旧状态保留在版本记录中，不进入本次生成资料。'}
 
 ${canRevise ? '仅 full/split 使用切点：3 镜只有 afterShotIndex=0 和 1 两个切点。若第二镜内部把道具从手里放到柜上，则切点 0 两侧都是“手持道具”，切点 1 两侧都是“道具在柜上”，两切点均为连续承接；第二镜由这两个切点得到不同的进入／离开状态。不要把镜头内发生的动作误写成下一切点两侧凭空换状态。每个切点必须显式给全声明的维度；漏写不代表稳定，系统不会代填。越界 index、遗漏切点、缺少状态必须修正，系统不会替你选择覆盖单元或摄影景别。' : '例如第2镜内部把道具从手里放到柜上：第1镜 exitState 仍为手持道具，第2镜 entryFromPreviousExit=true 且 exitState 为道具在柜上，第3镜再继承该出口。不能把柜上的完成状态提前填入第1镜。每镜必须显式覆盖全部动态维度，漏写不会自动当成不变。'}
 
@@ -389,6 +356,53 @@ currentShots.eyelines 中可解析项已映射为当前 scene 的索引。requir
     references,
     systemPrompt,
     userPrompt,
+  };
+}
+
+/** Old execution facts cannot become formal input after screenplay/visual/delivery changes. */
+export function compileShotBaselineContext(references: SceneShotReferenceContext) {
+  const current = canReviseCurrentShotSources(references);
+  const shots = references.currentShots;
+  const scriptIndices = new Map(
+    references.scriptElements.map((item, index) => [item.elementId, index]),
+  );
+  return {
+    currentShotSourceStatus: shots === null ? 'absent' : current ? 'current' : 'stale',
+    historicalShotDesigns:
+      current || shots === null
+        ? null
+        : shots.map(({ plan, sequenceItem }, index) => ({
+            shotNumber: index + 1,
+            purpose: plan.purpose,
+            camera: plan.camera,
+            durationFrames: sequenceItem.targetDurationFrames,
+          })),
+    currentShots:
+      !current || shots === null
+        ? null
+        : shots.map(({ plan, sequenceItem }, index) => ({
+            index,
+            shotNumber: index + 1,
+            productionCode: sequenceItem.productionCode,
+            durationFrames: sequenceItem.targetDurationFrames,
+            purpose: limit(plan.purpose, 800),
+            camera: plan.camera,
+            continuityStates: compactShotContinuityStates(plan.continuityIntents),
+            eyelines: describeCurrentShotEyelines(plan.eyelines, references),
+            performanceActions: plan.performanceActions,
+            coverageUnitIndices: plan.anchors.coverageUnitIds.map((id) =>
+              references.coverageUnits.findIndex((unit) => unit.coverageUnitId === id),
+            ),
+            scriptElementIndices: [
+              ...plan.anchors.scriptActionBlockIds,
+              ...plan.anchors.scriptDialogueLineIds,
+            ]
+              .map((id) => requireIndex(scriptIndices, id, '现有镜头正文'))
+              .sort((a, b) => a - b),
+            dialogueElementIndices: plan.sound.dialogueLineIds.map((id) =>
+              requireIndex(scriptIndices, id, '现有镜头发声对白'),
+            ),
+          })),
   };
 }
 
