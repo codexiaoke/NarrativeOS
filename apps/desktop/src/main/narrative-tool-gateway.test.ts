@@ -1662,6 +1662,47 @@ describe('NarrativeToolGateway', () => {
     binding.release();
   });
 
+  it('accepts exact numeric enum encodings while retaining conditional reference checks', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      name: 'submit_numeric_evidence',
+      label: '提交证据',
+      description: '提交有效镜头证据。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['shotIndex', 'fieldPath'],
+        properties: {
+          shotIndex: { type: 'number', enum: [0, 1] },
+          fieldPath: { type: 'string', enum: ['action', 'entry'] },
+        },
+        allOf: [
+          {
+            if: { properties: { shotIndex: { const: 0 } } },
+            then: { properties: { fieldPath: { const: 'action' } } },
+          },
+        ],
+      },
+    });
+    const client = await connect(binding);
+    const rejected = await client.callTool({
+      name: 'submit_numeric_evidence',
+      arguments: { shotIndex: '0', fieldPath: 'entry' },
+    });
+    expect(rejected.isError).toBe(true);
+    expect(binding.readAgentOutput?.()).toBeUndefined();
+    const accepted = await client.callTool({
+      name: 'submit_numeric_evidence',
+      arguments: { shotIndex: '0', fieldPath: 'action' },
+    });
+    expect(accepted.isError).not.toBe(true);
+    expect(binding.readAgentOutput?.()).toEqual({ shotIndex: 0, fieldPath: 'action' });
+    expect(accepted.content).toEqual([
+      expect.objectContaining({ text: expect.stringContaining('numericEnumNormalizationCount') }),
+    ]);
+    binding.release();
+  });
+
   it('names undeclared and missing fields in actual output-tool repair feedback', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({

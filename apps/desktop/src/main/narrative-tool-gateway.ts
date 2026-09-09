@@ -24,6 +24,7 @@ import {
 } from './project-internal-writing-service';
 import { runInternalScreenplayWorkflow } from './internal-screenplay-workflow';
 import type { InternalCreationTask } from './internal-creation-task';
+import { normalizeAgentOutputNumericEnums } from './agent-output-numeric-enums';
 import { registerDirectorWorkbenchTools } from './director-workbench-tools';
 import {
   prepareCharacterPromptSchema,
@@ -3092,6 +3093,14 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           isError: true,
         };
       }
+      const normalized = normalizeAgentOutputNumericEnums(output, capability.outputTool.parameters);
+      output = normalized.output;
+      const normalizationReceipt = normalized.normalizations.length
+        ? {
+            numericEnumNormalizations: normalized.normalizations.slice(0, 32),
+            numericEnumNormalizationCount: normalized.normalizations.length,
+          }
+        : {};
       if (!capability.validateOutput(output)) {
         const issues = ajvOutputIssues(
           selectAgentOutputErrors(
@@ -3109,6 +3118,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               type: 'text',
               text: JSON.stringify({
                 ...agentOutputValidationFailure(issues),
+                ...normalizationReceipt,
                 ...(repair ? { repair, message: repair.instruction } : {}),
               }),
             },
@@ -3141,7 +3151,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       // Validation must never invent, delete or reassign creative decisions.
       capability.capture.output = structuredClone(output);
       return {
-        content: [{ type: 'text', text: JSON.stringify({ accepted: true }) }],
+        content: [
+          { type: 'text', text: JSON.stringify({ accepted: true, ...normalizationReceipt }) },
+        ],
         structuredContent: capability.capture.output,
       };
     });
