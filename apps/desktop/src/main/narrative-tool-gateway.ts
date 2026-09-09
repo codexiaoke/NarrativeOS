@@ -244,6 +244,14 @@ const directingStartSceneArgumentsSchema = directingSceneArgumentsSchema.extend(
       '传达本次用户目标、保留约束和有来源的审读发现。子 Agent 会读取正式正文及当前方案；不要在委派中另写整套逐镜方案、猜空间下标或指定没有依据的动作秒数。',
     ),
 });
+// Candidate creation uses the same host-owned instruction boundary as directing.
+const sceneCandidateStartArgumentsSchema = directingStartSceneArgumentsSchema.extend({
+  instruction: directingStartSceneArgumentsSchema.shape.instruction
+    .optional()
+    .describe(
+      '省略：宿主传入本次用户原话和续作授权，内部读取正式资料。仅旧会话无宿主任务时填写原始要求，不重写或扩写。',
+    ),
+});
 const directingScopeArgument = z
   .enum(['auto', 'full', 'staging_descriptions'])
   .describe(
@@ -2369,14 +2377,17 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyboard.start_scene_shots',
       {
         description:
-          '当用户用自然语言提出某一场想怎么拍、希望几个镜头、节奏或视角，并且希望先看候选、逐步确认时调用。按普通集数和场次启动分镜子 Agent；宿主等待本次候选任务结束并返回真实问题，不需要模型轮询；每次用户请求只启动一次，不能用整场任务查询/取消工具代替候选任务。结果只进入右侧待确认，不自动改正式分镜。若用户授权 AI 自动完成、自动采用或不要手工操作，改用 storyboard.autonomously_remake_scene。',
-        inputSchema: directingStartSceneArgumentsSchema.shape,
+          '生成或修改一场戏的文字分镜／镜头方案候选：把正式剧本和已采用导演方案转成镜头顺序、景别、机位、动作与对白覆盖、每镜起止状态及连续性。用户从剧本开始做文字分镜时使用此工具，无需已有正式镜头表。只传集数、场次；内部读取正式资料，宿主等待结果。不生成图片或视频，不自动采用。仅在已有正式镜头表上安排画板密度或关键画面才用 start_scene_board。每次用户请求只启动一次；授权自动采用并完成下游时用 autonomously_remake_scene。',
+        inputSchema: sceneCandidateStartArgumentsSchema.shape,
       },
       async ({ episodeNumber, instruction, sceneNumber }) =>
         runTool(async () =>
           directing.startSceneShots(
             { episodeNumber, sceneNumber },
-            productionCreatorInstruction(capability.task, instruction),
+            productionCreatorInstruction(
+              capability.task,
+              capability.task ? '' : (instruction ?? ''),
+            ),
             await this.#resolveStoryAgentProvider(capability),
             AbortSignal.any([capability.abort.signal, requestSignal]),
             claimCandidateDispatch('storyboard.get_shot_candidate'),
@@ -2487,14 +2498,17 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyboard.start_scene_board',
       {
         description:
-          '当用户在已有正式镜头顺序上，希望安排分镜草图、关键画面、动作转折画面或画板密度，并且希望先看候选、逐步确认时调用。按普通集数和场次启动分镜板子 Agent；宿主等待本次候选任务结束并返回真实问题，不需要模型轮询；每次用户请求只启动一次，不能用整场任务查询/取消工具代替候选任务。结果只进入右侧待确认，不自动改正式分镜板。若用户授权 AI 自动完成、自动采用或不要手工操作，改用 storyboard.autonomously_remake_scene。',
-        inputSchema: directingStartSceneArgumentsSchema.shape,
+          '在已采用且有效的正式镜头表上，安排每镜的文字关键画面、画板密度和时间点，生成画板候选。前提是已有正式镜头顺序；本工具保持镜头顺序、景别、机位及动作设计，不负责新建镜头方案。用户要从剧本生成完整文字分镜、设计镜头或起止状态时用 start_scene_shots。“先看候选、不自动采用”是这两个工具共有的保存方式，不能据此选择画板。只传集数、场次；内部读取资料并等待结果，不生成图片或视频，不自动采用。每次用户请求只启动一次；授权自动采用并完成下游时用 autonomously_remake_scene。',
+        inputSchema: sceneCandidateStartArgumentsSchema.shape,
       },
       async ({ episodeNumber, instruction, sceneNumber }) =>
         runTool(async () =>
           directing.startSceneBoard(
             { episodeNumber, sceneNumber },
-            productionCreatorInstruction(capability.task, instruction),
+            productionCreatorInstruction(
+              capability.task,
+              capability.task ? '' : (instruction ?? ''),
+            ),
             await this.#resolveStoryAgentProvider(capability),
             AbortSignal.any([capability.abort.signal, requestSignal]),
             claimCandidateDispatch('storyboard.get_panel_candidate'),

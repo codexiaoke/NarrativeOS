@@ -4806,26 +4806,28 @@ describe('NarrativeToolGateway', () => {
     const forwarded = (start!.payload as { instruction: string }).instruction;
     expect(JSON.parse(forwarded.slice(forwarded.indexOf('\n') + 1))).toEqual({
       creatorRequest: original,
-      ...(['storyboard.autonomously_remake_scene', 'directing.start_scene_design'].includes(name!)
-        ? {}
-        : { agentSuggestion: suggestion }),
     });
-    if (name === 'storyboard.autonomously_remake_scene') {
-      // A new user request may use the minimal/default continuation arguments.
+    {
+      // Every creation entry accepts the original request without model paraphrasing.
       setTask();
       const minimal = await client.callTool({
         name,
-        arguments: { episodeNumber: 1, sceneNumber: 1 },
+        arguments: {
+          episodeNumber: 1,
+          sceneNumber: 1,
+          ...(name === 'directing.start_scene_design' ? { directingScope: scope } : {}),
+        },
       });
       expect(minimal.isError).not.toBe(true);
       const continued = request.mock.calls
         .map(([input]) => input)
         .filter((input) => input.operation === operation)
         .at(-1);
-      expect(continued?.payload).toMatchObject({
-        directingScope: 'auto',
-        restartFromStageId: null,
-      });
+      if (name === 'storyboard.autonomously_remake_scene')
+        expect(continued?.payload).toMatchObject({
+          directingScope: 'auto',
+          restartFromStageId: null,
+        });
       const actual = (continued!.payload as { instruction: string }).instruction;
       expect(JSON.parse(actual.slice(actual.indexOf('\n') + 1))).toEqual({
         creatorRequest: original,
