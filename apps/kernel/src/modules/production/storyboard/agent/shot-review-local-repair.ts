@@ -28,7 +28,17 @@ export function createShotReviewLocalRepair(
   const performanceTargets = [
     ...new Map(
       blocking.flatMap((check) =>
-        check.evidence.flatMap((evidence) => {
+        // A sound finding often cites a correct action to prove that the sound
+        // has no cause. Such evidence does not authorize rewriting that action.
+        // An independent action finding can still select it for repair.
+        (check.evidence.some(
+          (item) =>
+            soundIntentPath.test(item.fieldPath ?? '') ||
+            soundAmbiencePath.test(item.fieldPath ?? ''),
+        )
+          ? []
+          : check.evidence
+        ).flatMap((evidence) => {
           const match = performancePath.exec(evidence.fieldPath ?? '');
           if (!match) return [];
           const actionIndex = Number(match[1]);

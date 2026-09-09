@@ -62,8 +62,22 @@ describe('scene Shot model output', () => {
         ],
       },
     };
-    const repair = createShotReviewLocalRepair(options)!;
+    const repair = createShotReviewLocalRepair({
+      ...options,
+      review: {
+        checks: [
+          {
+            ...options.review.checks[0]!,
+            evidence: [
+              ...options.review.checks[0]!.evidence,
+              { shotIndex: 1, fieldPath: 'plan.performanceActions.0', quote: '只拿钥匙，没有开门' },
+            ],
+          },
+        ],
+      },
+    })!;
     expect(repair).not.toBeNull();
+    expect(repair.parameters.properties).not.toHaveProperty('performanceChanges');
     const validate = new Ajv2020({ strict: false }).compile(repair.parameters);
     const output = { soundIntentChanges: [{ targetIndex: 0, text: null }] };
     expect(validate(output)).toBe(true);
