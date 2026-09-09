@@ -324,6 +324,8 @@ ${canRevise ? '仅 full/split 使用切点：3 镜只有 afterShotIndex=0 和 1 
 
 覆盖核对：scene.coverageUnits[].scriptElementIndices 是每个单元必须保护的正文集合。对于每个 required 单元，只统计 coverageUnitIndices 明确选中它的镜头，这些镜头的 scriptElementIndices 合集必须包含该单元全部正文。对白已被其他镜头发声、但该镜没有声明服务该单元，仍不算该单元覆盖完成；核对实际正文分配后修正关联，不要重复对白或重写动作来凑覆盖。
 
+视线引用：空间锚点必须按正式标签所指的具体位置核对，不能因为靠近或同属工作区就用另一位置代替真实视线目标。缺少真实目标的正式主体或锚点引用时，保留准确的文字视线状态，省略无法准确绑定的 eyeline；不得为填满列表而绑定邻近但不真实的位置。已有且有原文依据的其他视线必须保留。eyelines 的 fromSubjectIndex 只选 canOriginateEyeline=true 的人物，target 使用真实 subjects 或 spatialAnchors 索引。允许 []，不要求每个角色每镜都有绑定。
+
 正文与声音：scene.scriptElements 是动作、表演和对白按原文排序的统一编号表。每镜 scriptElementIndices 精确选择本镜呈现的正文，coverageUnitIndices 只说明它为哪些叙事目标服务，不代表每镜都重演整个覆盖单元。sound.dialogueElementIndices 只填写本镜实际发声的 dialogue 正文 index；这些发声正文也必须在同一镜的 scriptElementIndices 中。无声反应填 []。不要重复原文台词或颠倒发声顺序。相邻 J/L-cut 如需延续同一句，须明确 preLapFrames/postLapFrames；它是同一段对白延续。完整新镜头（full 或 split）的发声索引只能写在 shots[].sound.dialogueElementIndices，不能同时写在 shots[] 根部。
 
 ${
