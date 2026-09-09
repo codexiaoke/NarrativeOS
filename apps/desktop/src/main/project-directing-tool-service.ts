@@ -61,6 +61,7 @@ import type { KernelClient } from '@narrativeos/kernel-client';
 import { ProjectAgentToolError } from './project-agent-query-service';
 import { AGENT_GENERATION_KERNEL_TIMEOUT_MILLISECONDS } from './tool-kernel-timeouts';
 import { waitForSceneProduction } from './scene-production-waiter';
+import { waitForSceneCandidate } from './scene-candidate-waiter';
 import { sceneProductionReceipt } from './scene-production-receipt';
 
 export interface OrdinarySceneLocator {
@@ -91,10 +92,18 @@ export class ProjectDirectingToolService {
     this.#projectId = projectId;
   }
 
-  public async getScene(locator: OrdinarySceneLocator) {
+  public async getScene(locator: OrdinarySceneLocator, waitSignal?: AbortSignal) {
     const scene = await this.#resolveScene(locator);
     const workspace = await this.#loadWorkspace(scene.scriptSceneId);
-    return compactWorkspace(scene, workspace);
+    const waited =
+      waitSignal === undefined
+        ? { workspace, waitExpired: false }
+        : await waitForSceneCandidate({
+            initial: workspace,
+            read: () => this.#loadWorkspace(scene.scriptSceneId),
+            signal: waitSignal,
+          });
+    return { ...compactWorkspace(scene, waited.workspace), waitExpired: waited.waitExpired };
   }
 
   public async startScene(
@@ -102,9 +111,13 @@ export class ProjectDirectingToolService {
     instruction: string,
     provider: StoryAgentProvider,
     directingScope: 'auto' | 'full' | 'staging_descriptions' = 'auto',
+    waitSignal?: AbortSignal,
+    claimDispatch?: (scriptSceneId: string) => void,
   ) {
     const projectId = this.#requireProjectId();
     const scene = await this.#resolveScene(locator);
+    waitSignal?.throwIfAborted();
+    claimDispatch?.(scene.scriptSceneId);
     const response = productionStartSceneDirectingAgentRunResponseSchema.parse(
       await this.#kernel.request(
         createProductionStartSceneDirectingAgentRunRequest(randomUUID(), {
@@ -119,10 +132,19 @@ export class ProjectDirectingToolService {
       ),
     );
     if (!response.ok) throw kernelFailure(response.error);
+    const { workspace, waitExpired } =
+      waitSignal === undefined
+        ? { workspace: response.result, waitExpired: false }
+        : await waitForSceneCandidate({
+            initial: response.result,
+            read: () => this.#loadWorkspace(scene.scriptSceneId),
+            signal: waitSignal,
+          });
     return {
-      ...compactWorkspace(scene, response.result),
-      message: `${sceneLabel(scene)}的导演方案已经开始设计，完成后会出现在右侧待确认。`,
-      status: response.result.activeRun?.status ?? 'prepared',
+      ...compactWorkspace(scene, workspace),
+      waitExpired,
+      message: `${sceneLabel(scene)}的${candidateCompletionMessage(workspace.activeRun, '导演方案', waitExpired)}`,
+      status: workspace.activeRun?.status ?? 'prepared',
     };
   }
 
@@ -336,19 +358,31 @@ export class ProjectDirectingToolService {
     };
   }
 
-  public async getSceneShots(locator: OrdinarySceneLocator) {
+  public async getSceneShots(locator: OrdinarySceneLocator, waitSignal?: AbortSignal) {
     const scene = await this.#resolveScene(locator);
     const workspace = await this.#loadShotWorkspace(scene.scriptSceneId);
-    return compactShotWorkspace(scene, workspace);
+    const waited =
+      waitSignal === undefined
+        ? { workspace, waitExpired: false }
+        : await waitForSceneCandidate({
+            initial: workspace,
+            read: () => this.#loadShotWorkspace(scene.scriptSceneId),
+            signal: waitSignal,
+          });
+    return { ...compactShotWorkspace(scene, waited.workspace), waitExpired: waited.waitExpired };
   }
 
   public async startSceneShots(
     locator: OrdinarySceneLocator,
     instruction: string,
     provider: StoryAgentProvider,
+    waitSignal?: AbortSignal,
+    claimDispatch?: (scriptSceneId: string) => void,
   ) {
     const projectId = this.#requireProjectId();
     const scene = await this.#resolveScene(locator);
+    waitSignal?.throwIfAborted();
+    claimDispatch?.(scene.scriptSceneId);
     const response = productionStartSceneShotAgentRunResponseSchema.parse(
       await this.#kernel.request(
         createProductionStartSceneShotAgentRunRequest(randomUUID(), {
@@ -362,10 +396,19 @@ export class ProjectDirectingToolService {
       ),
     );
     if (!response.ok) throw kernelFailure(response.error);
+    const { workspace, waitExpired } =
+      waitSignal === undefined
+        ? { workspace: response.result, waitExpired: false }
+        : await waitForSceneCandidate({
+            initial: response.result,
+            read: () => this.#loadShotWorkspace(scene.scriptSceneId),
+            signal: waitSignal,
+          });
     return {
-      ...compactShotWorkspace(scene, response.result),
-      message: `${sceneLabel(scene)}的分镜已经开始设计，完成后会出现在右侧待确认。`,
-      status: response.result.activeRun?.status ?? 'prepared',
+      ...compactShotWorkspace(scene, workspace),
+      waitExpired,
+      message: `${sceneLabel(scene)}的${candidateCompletionMessage(workspace.activeRun, '分镜', waitExpired)}`,
+      status: workspace.activeRun?.status ?? 'prepared',
     };
   }
 
@@ -427,19 +470,31 @@ export class ProjectDirectingToolService {
     };
   }
 
-  public async getSceneBoard(locator: OrdinarySceneLocator) {
+  public async getSceneBoard(locator: OrdinarySceneLocator, waitSignal?: AbortSignal) {
     const scene = await this.#resolveScene(locator);
     const workspace = await this.#loadPanelWorkspace(scene.scriptSceneId);
-    return compactPanelWorkspace(scene, workspace);
+    const waited =
+      waitSignal === undefined
+        ? { workspace, waitExpired: false }
+        : await waitForSceneCandidate({
+            initial: workspace,
+            read: () => this.#loadPanelWorkspace(scene.scriptSceneId),
+            signal: waitSignal,
+          });
+    return { ...compactPanelWorkspace(scene, waited.workspace), waitExpired: waited.waitExpired };
   }
 
   public async startSceneBoard(
     locator: OrdinarySceneLocator,
     instruction: string,
     provider: StoryAgentProvider,
+    waitSignal?: AbortSignal,
+    claimDispatch?: (scriptSceneId: string) => void,
   ) {
     const projectId = this.#requireProjectId();
     const scene = await this.#resolveScene(locator);
+    waitSignal?.throwIfAborted();
+    claimDispatch?.(scene.scriptSceneId);
     const response = productionStartStoryboardPanelAgentRunResponseSchema.parse(
       await this.#kernel.request(
         createProductionStartStoryboardPanelAgentRunRequest(randomUUID(), {
@@ -453,10 +508,19 @@ export class ProjectDirectingToolService {
       ),
     );
     if (!response.ok) throw kernelFailure(response.error);
+    const { workspace, waitExpired } =
+      waitSignal === undefined
+        ? { workspace: response.result, waitExpired: false }
+        : await waitForSceneCandidate({
+            initial: response.result,
+            read: () => this.#loadPanelWorkspace(scene.scriptSceneId),
+            signal: waitSignal,
+          });
     return {
-      ...compactPanelWorkspace(scene, response.result),
-      message: `${sceneLabel(scene)}的关键画面已经开始整理，完成后会出现在右侧待确认。`,
-      status: response.result.activeRun?.status ?? 'prepared',
+      ...compactPanelWorkspace(scene, workspace),
+      waitExpired,
+      message: `${sceneLabel(scene)}的${candidateCompletionMessage(workspace.activeRun, '关键画面', waitExpired)}`,
+      status: workspace.activeRun?.status ?? 'prepared',
     };
   }
 
@@ -833,7 +897,10 @@ export class ProjectDirectingToolService {
 }
 
 function compactWorkspace(scene: ResolvedScene, workspace: SceneDirectingAgentWorkspace) {
-  const candidate = workspace.latestCandidate;
+  const candidate =
+    workspace.activeRun && workspace.latestCandidate?.runId !== workspace.activeRun.runId
+      ? null
+      : workspace.latestCandidate;
   return {
     candidate:
       candidate?.status === 'pending'
@@ -844,6 +911,7 @@ function compactWorkspace(scene: ResolvedScene, workspace: SceneDirectingAgentWo
             summary: candidate.content.summary,
           }
         : null,
+    ...candidateRunIssue(workspace.activeRun),
     contractVersion: 1,
     reviewState: workspace.reviewReadiness.state,
     scene: publicScene(scene),
@@ -852,7 +920,10 @@ function compactWorkspace(scene: ResolvedScene, workspace: SceneDirectingAgentWo
 }
 
 function compactShotWorkspace(scene: ResolvedScene, workspace: SceneShotAgentWorkspace) {
-  const candidate = workspace.latestCandidate;
+  const candidate =
+    workspace.activeRun && workspace.latestCandidate?.runId !== workspace.activeRun.runId
+      ? null
+      : workspace.latestCandidate;
   return {
     candidate:
       candidate?.status === 'pending'
@@ -869,6 +940,7 @@ function compactShotWorkspace(scene: ResolvedScene, workspace: SceneShotAgentWor
             summary: candidate.content.summary,
           }
         : null,
+    ...candidateRunIssue(workspace.activeRun),
     contractVersion: 1,
     reviewState: workspace.reviewReadiness.state,
     scene: publicScene(scene),
@@ -877,7 +949,10 @@ function compactShotWorkspace(scene: ResolvedScene, workspace: SceneShotAgentWor
 }
 
 function compactPanelWorkspace(scene: ResolvedScene, workspace: StoryboardPanelAgentWorkspace) {
-  const candidate = workspace.latestCandidate;
+  const candidate =
+    workspace.activeRun && workspace.latestCandidate?.runId !== workspace.activeRun.runId
+      ? null
+      : workspace.latestCandidate;
   return {
     candidate:
       candidate?.status === 'pending'
@@ -895,6 +970,7 @@ function compactPanelWorkspace(scene: ResolvedScene, workspace: StoryboardPanelA
             summary: candidate.summary,
           }
         : null,
+    ...candidateRunIssue(workspace.activeRun),
     contractVersion: 1,
     reviewState: workspace.reviewReadiness.state,
     scene: publicScene(scene),
@@ -1037,4 +1113,29 @@ function sceneLabel(scene: ResolvedScene): string {
 
 function kernelFailure(error: { readonly code: string; readonly message: string }) {
   return new ProjectAgentToolError(error.code, error.message);
+}
+
+function candidateRunIssue(
+  run: {
+    status: string;
+    errorCode: string | null;
+    errorMessage?: string | null | undefined;
+  } | null,
+) {
+  return run?.errorCode
+    ? { issueCode: run.errorCode, issue: run.errorMessage || run.errorCode }
+    : {};
+}
+
+function candidateCompletionMessage(
+  run: { status: string } | null,
+  label: string,
+  waitExpired: boolean,
+) {
+  if (waitExpired)
+    return `${label}仍在后台执行。仅用本类候选查询工具继续等待，不要查询或取消整场制作任务，不要重新启动。`;
+  if (run?.status === 'reviewable') return `${label}已生成，位于右侧待确认；尚未采用。`;
+  if (run && !['prepared', 'running'].includes(run.status))
+    return `${label}任务已停止，本次未生成可采用的新候选。按返回的实际问题说明，不要重复启动或沿用旧任务错误。`;
+  return `${label}已经开始${label === '关键画面' ? '整理' : '设计'}，完成后会出现在右侧待确认。`;
 }

@@ -52,6 +52,7 @@ import {
   PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_OPERATION,
   PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_OPERATION,
   PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION,
+  PRODUCTION_GET_SCENE_SHOT_AGENT_WORKSPACE_OPERATION,
   PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_OPERATION,
   PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION,
   PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_OPERATION,
@@ -4180,6 +4181,135 @@ describe('NarrativeToolGateway', () => {
       .map(([input]) => input)
       .filter((input) => input.operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION);
     expect(writes[1]?.payload).toEqual(writes[0]?.payload);
+  });
+
+  it('waits for the exact candidate failure and prevents same-turn retries across tools and connections', async () => {
+    const base = directingRequest();
+    const run: NonNullable<SceneShotAgentWorkspace['activeRun']> = {
+      agentPresetVersionId: 'test:v3',
+      attemptCount: 1,
+      baseShotSequenceVersionId: null,
+      completedAt: null,
+      contextSnapshotId: randomUUID(),
+      createdAt: NOW,
+      errorCode: null,
+      modelId: 'test',
+      promptTemplateVersionId: 'test:v1',
+      providerId: 'loopback_openai',
+      runId: randomUUID(),
+      sceneRef: { scriptSceneId: SCRIPT_SCENE_ID, version: 1 },
+      status: 'running',
+      upstream: {
+        ...directingUpstream,
+        coveragePlanVersionId: randomUUID(),
+        directingProfileVersionId: randomUUID(),
+        sceneDramaticAnalysisVersionId: randomUUID(),
+        stagingPlanVersionId: randomUUID(),
+      },
+    };
+    const request = vi.fn(async (input: InternalKernelRequest): Promise<InternalKernelResponse> => {
+      if (
+        input.operation === PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION ||
+        input.operation === PRODUCTION_GET_SCENE_SHOT_AGENT_WORKSPACE_OPERATION
+      ) {
+        const finished = input.operation === PRODUCTION_GET_SCENE_SHOT_AGENT_WORKSPACE_OPERATION;
+        return {
+          ok: true,
+          operation: input.operation,
+          protocolVersion: PROTOCOL_VERSION,
+          requestId: input.requestId,
+          result: {
+            ...shotEmptyWorkspace,
+            activeRun: finished
+              ? {
+                  ...run,
+                  status: 'failed',
+                  completedAt: NOW,
+                  errorCode: 'SHOT_STAGING_SOURCE_CONFLICT',
+                  errorMessage: '门内锚点错误地归属门外雨棚。',
+                }
+              : run,
+          },
+        };
+      }
+      return base(input);
+    });
+    const gateway = await startGateway(request);
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'candidate-wait');
+    const setTask = () =>
+      binding.setTask?.({
+        version: 1,
+        runId: randomUUID(),
+        sessionId: 'candidate-wait',
+        projectId: PROJECT_ID,
+        userMessage: '只生成第一场文字镜头候选，不采用，不修改导演。',
+        authorizationSource: '只生成第一场文字镜头候选，不采用，不修改导演。',
+        intent: {
+          objective: '生成候选',
+          mode: 'edit',
+          deliverable: 'production',
+          writeDomains: ['production'],
+          authorizationQuote: '生成第一场文字镜头候选',
+          continuesPrevious: false,
+          constraints: [],
+        },
+        status: 'running',
+        updatedAt: NOW,
+        detail: '',
+      });
+    setTask();
+    const client = await connect(binding);
+    const call = (target: Client) =>
+      target.callTool({
+        name: 'storyboard.start_scene_shots',
+        arguments: { episodeNumber: 1, sceneNumber: 1, instruction: '生成镜头候选' },
+      });
+    const result = await call(client);
+    expect(result.structuredContent).toMatchObject({
+      status: 'failed',
+      candidate: null,
+      waitExpired: false,
+      issueCode: 'SHOT_STAGING_SOURCE_CONFLICT',
+      issue: '门内锚点错误地归属门外雨棚。',
+      message: expect.stringContaining('本次未生成'),
+    });
+    expect(
+      request.mock.calls.filter(
+        ([r]) => r.operation === PRODUCTION_GET_SCENE_SHOT_AGENT_WORKSPACE_OPERATION,
+      ),
+    ).toHaveLength(1);
+    expect(
+      request.mock.calls.filter(
+        ([r]) => r.operation === PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_OPERATION,
+      ),
+    ).toHaveLength(0);
+    const reconnected = await connect(binding);
+    expect((await call(reconnected)).isError).toBe(true);
+    expect(
+      (
+        await reconnected.callTool({
+          name: 'storyboard.autonomously_remake_scene',
+          arguments: { episodeNumber: 1, sceneNumber: 1, restartFrom: 'shots' },
+        })
+      ).isError,
+    ).toBe(true);
+    expect(
+      request.mock.calls.filter(
+        ([r]) => r.operation === PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION,
+      ),
+    ).toHaveLength(1);
+    expect(
+      request.mock.calls.filter(
+        ([r]) => r.operation === PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION,
+      ),
+    ).toHaveLength(0);
+    setTask();
+    expect((await call(reconnected)).structuredContent).toMatchObject({ status: 'failed' });
+    expect(
+      request.mock.calls.filter(
+        ([r]) => r.operation === PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION,
+      ),
+    ).toHaveLength(2);
   });
 
   it('starts scene directing from an ordinary creator request without exposing Kernel IDs', async () => {

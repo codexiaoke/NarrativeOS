@@ -286,6 +286,7 @@ interface ProjectCapability {
   readonly abort: AbortController;
   readonly editorialReviews: Map<string, ScreenplayEditorialReview>;
   readonly sceneTaskDispatches: Set<string>;
+  readonly sceneCandidateDispatches: Map<string, string>;
   readonly pendingEditorialReviews: Map<string, Promise<ScreenplayEditorialReview>>;
   readonly requestControllers: Map<string | number, AbortController>;
   revoked: boolean;
@@ -513,6 +514,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       abort: new AbortController(),
       editorialReviews: new Map(),
       sceneTaskDispatches: new Set(),
+      sceneCandidateDispatches: new Map(),
       pendingEditorialReviews: new Map(),
       requestControllers: new Map(),
       revoked: false,
@@ -586,6 +588,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       beginTurn: (access) => {
         capability.task = undefined;
         capability.sceneTaskDispatches.clear();
+        capability.sceneCandidateDispatches.clear();
         capability.loadedToolDomains.clear();
         capability.detailedToolDomains.clear();
         capability.screenplaySourceBlocked.clear();
@@ -1110,6 +1113,19 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     );
     const queries = new ProjectAgentQueryService(this.#kernel, capability.projectId);
     const directing = new ProjectDirectingToolService(this.#kernel, capability.projectId);
+    const claimCandidateDispatch = (queryTool: string) => (scriptSceneId: string) => {
+      const taskRunId = capability.task?.runId;
+      if (taskRunId === undefined) return;
+      const key = `${taskRunId}:${scriptSceneId}`;
+      if (capability.sceneTaskDispatches.has(key))
+        throw new ProjectAgentToolError(
+          'SCENE_ALREADY_DISPATCHED',
+          `本轮已派发该场任务，不能重新启动或换工具重做。请只读取已有结果：${capability.sceneCandidateDispatches.get(key) ?? 'storyboard.get_scene_task'}。`,
+        );
+      capability.sceneTaskDispatches.add(key);
+      capability.sceneCandidateDispatches.set(key, queryTool);
+    };
+
     const mediaGeneration = new ProjectMediaGenerationToolService(
       this.#kernel,
       capability.projectId,
@@ -2248,16 +2264,28 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       {
         description:
           '读取某一场当前的导演设计候选状态。使用普通集数和场次，不需要任何内部 ID。用户询问这一场准备怎么拍、候选是否完成或有哪些待确认导演想法时调用。',
-        inputSchema: directingSceneArgumentsSchema.shape,
+        inputSchema: directingSceneArgumentsSchema.extend({
+          waitForCompletion: z
+            .boolean()
+            .optional()
+            .describe('true：宿主等待本次候选任务结束；不读取整场制作任务。'),
+        }).shape,
       },
-      async ({ episodeNumber, sceneNumber }) =>
-        runTool(() => directing.getScene({ episodeNumber, sceneNumber })),
+      async ({ episodeNumber, sceneNumber, waitForCompletion }) =>
+        runTool(() =>
+          directing.getScene(
+            { episodeNumber, sceneNumber },
+            waitForCompletion
+              ? AbortSignal.any([capability.abort.signal, requestSignal])
+              : undefined,
+          ),
+        ),
     );
     server.registerTool(
       'directing.start_scene_design',
       {
         description:
-          '仅当用户明确要求设计、调整或重做某一场的导演表达，并且希望先看候选、逐步确认时调用。按普通集数和场次启动受限导演子 Agent，结果只进入右侧待确认，不会自动写入正式方案。若用户授权 AI 自动完成、自动采用或不要手工操作，改用 storyboard.autonomously_remake_scene。',
+          '仅当用户明确要求设计、调整或重做某一场的导演表达，并且希望先看候选、逐步确认时调用。按普通集数和场次启动受限导演子 Agent，宿主等待本次候选任务结束并返回真实问题，不需要模型轮询；每次用户请求只启动一次，不能用整场任务查询/取消工具代替候选任务。结果只进入右侧待确认，不会自动写入正式方案。若用户授权 AI 自动完成、自动采用或不要手工操作，改用 storyboard.autonomously_remake_scene。',
         inputSchema: directingStartSceneArgumentsSchema.extend({
           directingScope: directingScopeArgument,
         }).shape,
@@ -2269,6 +2297,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             productionCreatorInstruction(capability.task, instruction),
             await this.#resolveStoryAgentProvider(capability),
             directingScope,
+            AbortSignal.any([capability.abort.signal, requestSignal]),
+            claimCandidateDispatch('directing.get_scene'),
           ),
         ),
     );
@@ -2305,16 +2335,28 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       {
         description:
           '读取某一场当前正在生成或等待确认的分镜候选。使用普通集数和场次；用户询问刚才的镜头方案、候选完成没有或想先看看分镜时调用。',
-        inputSchema: directingSceneArgumentsSchema.shape,
+        inputSchema: directingSceneArgumentsSchema.extend({
+          waitForCompletion: z
+            .boolean()
+            .optional()
+            .describe('true：宿主等待本次候选任务结束；不读取整场制作任务。'),
+        }).shape,
       },
-      async ({ episodeNumber, sceneNumber }) =>
-        runTool(() => directing.getSceneShots({ episodeNumber, sceneNumber })),
+      async ({ episodeNumber, sceneNumber, waitForCompletion }) =>
+        runTool(() =>
+          directing.getSceneShots(
+            { episodeNumber, sceneNumber },
+            waitForCompletion
+              ? AbortSignal.any([capability.abort.signal, requestSignal])
+              : undefined,
+          ),
+        ),
     );
     server.registerTool(
       'storyboard.start_scene_shots',
       {
         description:
-          '当用户用自然语言提出某一场想怎么拍、希望几个镜头、节奏或视角，并且希望先看候选、逐步确认时调用。按普通集数和场次启动分镜子 Agent；结果只进入右侧待确认，不自动改正式分镜。若用户授权 AI 自动完成、自动采用或不要手工操作，改用 storyboard.autonomously_remake_scene。',
+          '当用户用自然语言提出某一场想怎么拍、希望几个镜头、节奏或视角，并且希望先看候选、逐步确认时调用。按普通集数和场次启动分镜子 Agent；宿主等待本次候选任务结束并返回真实问题，不需要模型轮询；每次用户请求只启动一次，不能用整场任务查询/取消工具代替候选任务。结果只进入右侧待确认，不自动改正式分镜。若用户授权 AI 自动完成、自动采用或不要手工操作，改用 storyboard.autonomously_remake_scene。',
         inputSchema: directingStartSceneArgumentsSchema.shape,
       },
       async ({ episodeNumber, instruction, sceneNumber }) =>
@@ -2323,6 +2365,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             { episodeNumber, sceneNumber },
             productionCreatorInstruction(capability.task, instruction),
             await this.#resolveStoryAgentProvider(capability),
+            AbortSignal.any([capability.abort.signal, requestSignal]),
+            claimCandidateDispatch('storyboard.get_shot_candidate'),
           ),
         ),
     );
@@ -2349,6 +2393,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             (scriptSceneId) => {
               if (taskRunId === undefined) return true;
               const key = `${taskRunId}:${scriptSceneId}`;
+              const candidateQuery = capability.sceneCandidateDispatches.get(key);
+              if (candidateQuery)
+                throw new ProjectAgentToolError(
+                  'SCENE_ALREADY_DISPATCHED',
+                  `本轮已派发候选任务，不能改用整场制作重新生成。只用 ${candidateQuery} 读取本次候选结果，不要查询或取消历史整场任务。`,
+                );
               if (capability.sceneTaskDispatches.has(key)) return false;
               capability.sceneTaskDispatches.add(key);
               return true;
@@ -2402,16 +2452,28 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       {
         description:
           '读取某一场正在生成或等待确认的关键画面方案。用户询问刚才那版分镜草图、关键画面是否完成或想先看看画板时调用；使用普通集数和场次。',
-        inputSchema: directingSceneArgumentsSchema.shape,
+        inputSchema: directingSceneArgumentsSchema.extend({
+          waitForCompletion: z
+            .boolean()
+            .optional()
+            .describe('true：宿主等待本次候选任务结束；不读取整场制作任务。'),
+        }).shape,
       },
-      async ({ episodeNumber, sceneNumber }) =>
-        runTool(() => directing.getSceneBoard({ episodeNumber, sceneNumber })),
+      async ({ episodeNumber, sceneNumber, waitForCompletion }) =>
+        runTool(() =>
+          directing.getSceneBoard(
+            { episodeNumber, sceneNumber },
+            waitForCompletion
+              ? AbortSignal.any([capability.abort.signal, requestSignal])
+              : undefined,
+          ),
+        ),
     );
     server.registerTool(
       'storyboard.start_scene_board',
       {
         description:
-          '当用户在已有正式镜头顺序上，希望安排分镜草图、关键画面、动作转折画面或画板密度，并且希望先看候选、逐步确认时调用。按普通集数和场次启动分镜板子 Agent；结果只进入右侧待确认，不自动改正式分镜板。若用户授权 AI 自动完成、自动采用或不要手工操作，改用 storyboard.autonomously_remake_scene。',
+          '当用户在已有正式镜头顺序上，希望安排分镜草图、关键画面、动作转折画面或画板密度，并且希望先看候选、逐步确认时调用。按普通集数和场次启动分镜板子 Agent；宿主等待本次候选任务结束并返回真实问题，不需要模型轮询；每次用户请求只启动一次，不能用整场任务查询/取消工具代替候选任务。结果只进入右侧待确认，不自动改正式分镜板。若用户授权 AI 自动完成、自动采用或不要手工操作，改用 storyboard.autonomously_remake_scene。',
         inputSchema: directingStartSceneArgumentsSchema.shape,
       },
       async ({ episodeNumber, instruction, sceneNumber }) =>
@@ -2420,6 +2482,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             { episodeNumber, sceneNumber },
             productionCreatorInstruction(capability.task, instruction),
             await this.#resolveStoryAgentProvider(capability),
+            AbortSignal.any([capability.abort.signal, requestSignal]),
+            claimCandidateDispatch('storyboard.get_panel_candidate'),
           ),
         ),
     );
