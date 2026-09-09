@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
-import type { SceneDirectingAgentProposal } from '@narrativeos/contracts';
+import {
+  sceneDirectingAgentProposalSchema,
+  type SceneDirectingAgentProposal,
+} from '@narrativeos/contracts';
 import {
   createStagingSourceReview,
   type StagingSourceReview,
@@ -21,7 +24,9 @@ export interface SpatialReviewProof {
   }[];
 }
 export const spatialCandidateHash = (content: SceneDirectingAgentProposal) =>
-  createHash('sha256').update(JSON.stringify(content)).digest('hex');
+  createHash('sha256')
+    .update(JSON.stringify(sceneDirectingAgentProposalSchema.parse(content)))
+    .digest('hex');
 
 /** Exact source facts plus actual merged positions; candidate prose is not evidence. */
 export function spatialCandidateMaterial(
