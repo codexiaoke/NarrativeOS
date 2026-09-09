@@ -1,5 +1,6 @@
 import {
   reviewSpatialCandidate,
+  prepareReviewedSpatialCandidate,
   spatialCandidateMaterial,
   spatialCandidateHash,
 } from './spatial-candidate-review';
@@ -1043,4 +1044,174 @@ it('refuses malformed review evidence, unrelated repairs and results arriving af
       },
     }),
   ).rejects.toThrow('not truncated');
+});
+
+it.each(['consistent', 'blocked', 'invalid', 'cancelled'] as const)(
+  'shares the structural and semantic repair allowance (%s)',
+  async (outcome) => {
+    const fixture = sourceFixture();
+    const initial = compileSceneDirectingContext({
+      instruction: '只修复窗内站位。保留其他设计。',
+      source: fixture.source,
+    });
+    const content = compileSceneDirectingModelOutput(
+      sceneDirectingModelOutputSchema.parse(modelOutput()),
+      initial.references,
+    );
+    const patch = {
+      proposalKind: 'staging_spatial_revision',
+      approach: '人物在窗内观察。',
+      summary: '人物走向档案桌。',
+      openQuestions: [],
+      anchorChanges: [{ anchorIndex: 0, label: '窗内人物站位' }],
+      addedAnchors: [
+        { anchorKey: 'unused', anchorKind: 'zone', label: '无用站位', storyEntityIndex: null },
+      ],
+      participantChanges: [],
+      movementChanges: [],
+    };
+    const controller = new AbortController();
+    const phases: string[] = [];
+    const operation = prepareReviewedSpatialCandidate({
+      output: patch,
+      references: {
+        ...initial.references,
+        currentPlans: content,
+        directingScope: 'staging_spatial',
+      },
+      signal: controller.signal,
+      execute: async (phase, request) => {
+        phases.push(phase);
+        if (phase === 'repair') {
+          const data = JSON.parse(request.userPrompt);
+          expect(data.creatorRequest).toBe('只修复窗内站位。保留其他设计。');
+          expect(data.validationError).toContain('Every added spatial anchor must be used');
+          expect(data.material.spatialAnchors).toHaveLength(content.staging.spatialAnchors.length);
+          if (outcome === 'cancelled') controller.abort();
+          return { ...patch, addedAnchors: outcome === 'invalid' ? patch.addedAnchors : [] };
+        }
+        expect(request.userPrompt).toContain('窗内人物站位');
+        return outcome === 'blocked'
+          ? {
+              verdict: 'blocked',
+              findings: [
+                {
+                  kind: 'anchor_meaning_mismatch',
+                  anchorIndices: [0],
+                  movementIndices: [],
+                  participantIndices: [],
+                  explanation: '归属仍有矛盾。',
+                },
+              ],
+            }
+          : { verdict: 'consistent', findings: [] };
+      },
+    });
+    if (outcome === 'consistent') {
+      const result = await operation;
+      expect(result.proof.structuralRepairUsed).toBe(true);
+      expect(result.proof.reviews).toHaveLength(1);
+      expect(result.content.analysis).toEqual(content.analysis);
+      expect(result.content.coverage).toEqual(content.coverage);
+      expect(result.content.staging.movements).toEqual(content.staging.movements);
+      expect(result.proof.candidateHash).toBe(spatialCandidateHash(result.content));
+    } else
+      await expect(operation).rejects.toThrow(
+        outcome === 'blocked'
+          ? '返修后仍有来源矛盾'
+          : outcome === 'invalid'
+            ? 'Every added spatial anchor must be used'
+            : /abort/i,
+      );
+    expect(phases).toEqual(
+      outcome === 'invalid' || outcome === 'cancelled' ? ['repair'] : ['repair', 'review'],
+    );
+  },
+);
+
+it('uses compact spatial context without losing exact source text and chronology', () => {
+  const fixture = sourceFixture();
+  const actionText = '原动作。'.repeat(350);
+  const dialogueText = '原对白。'.repeat(350);
+  const source = {
+    ...fixture.source,
+    script: {
+      ...fixture.source.script,
+      actionBlocks: fixture.source.script.actionBlocks.map((a) => ({ ...a, text: actionText })),
+      dialogueLines: fixture.source.script.dialogueLines.map((d) => ({ ...d, text: dialogueText })),
+    },
+  };
+  const initial = compileSceneDirectingContext({ instruction: '建立方案', source });
+  const content = compileSceneDirectingModelOutput(
+    sceneDirectingModelOutputSchema.parse(modelOutput()),
+    initial.references,
+  );
+  const current = {
+    ...source,
+    currentProfile: { ...content.profile, upstream: source.upstream },
+    scene: {
+      ...source.scene,
+      dramaticAnalysis: content.analysis,
+      stagingPlan: content.staging,
+      coveragePlan: content.coverage,
+      freshness: { freshness: 'fresh' },
+    },
+  } as unknown as SceneDirectingAgentContextSource;
+  const compiled = compileSceneDirectingContext({
+    instruction: '只改空间',
+    source: current,
+    directingScope: 'staging_spatial',
+  });
+  const data = JSON.parse(compiled.contextJson);
+  expect(data).not.toHaveProperty('visualLook');
+  expect(data).not.toHaveProperty('directingRules');
+  expect(data).not.toHaveProperty('profilePolicy');
+  expect(data.currentDirection).not.toHaveProperty('coverage');
+  expect(data.scene.actionBlocks[0].text).toBe(actionText);
+  expect(data.scene.dialogueLines[0].text).toBe(dialogueText);
+  const material = spatialCandidateMaterial(content, compiled.references);
+  expect(material.scene.scriptElements).toMatchObject([
+    { index: 0, kind: 'action', text: actionText, beatIndex: 0, order: 0 },
+    { index: 1, kind: 'dialogue', text: dialogueText, beatIndex: 0, order: 1 },
+  ]);
+  expect(compiled.systemPrompt.length).toBeLessThan(initial.systemPrompt.length);
+  const large = {
+    ...current,
+    script: {
+      ...current.script,
+      actionBlocks: current.script.actionBlocks.map((a) => ({ ...a, text: '原文'.repeat(30000) })),
+    },
+  };
+  expect(() =>
+    compileSceneDirectingContext({
+      instruction: '只改空间',
+      source: large,
+      directingScope: 'staging_spatial',
+    }),
+  ).toThrow('too large');
+});
+
+it('keeps entity references stable across source ordering and runtime locale', () => {
+  const fixture = sourceFixture();
+  const extra = [
+    '00000000-0000-4000-8000-000000000001',
+    '00000000-0000-4000-8000-000000000002',
+  ].map((storyEntityId, i) => ({
+    ...fixture.source.world.entities[0]!,
+    storyEntityId,
+    displayName: i === 0 ? '雨棚' : '修伞铺',
+  }));
+  const source = {
+    ...fixture.source,
+    world: { ...fixture.source.world, entities: [...fixture.source.world.entities, ...extra] },
+  };
+  const compile = (entities: typeof source.world.entities) =>
+    compileSceneDirectingContext({
+      instruction: '建立方案',
+      source: { ...source, world: { ...source.world, entities } },
+    });
+  const first = compile(source.world.entities);
+  const second = compile([...source.world.entities].reverse());
+  expect(first.references.storyEntityIds).toEqual(second.references.storyEntityIds);
+  expect(first.references.storyEntityIds.slice(-2)).toEqual(extra.map((e) => e.storyEntityId));
 });

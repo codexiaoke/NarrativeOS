@@ -36,13 +36,16 @@ import {
   sceneDirectingOutputSchema,
   type SceneDirectingReferenceContext,
 } from './scene-directing-model-output';
-import { reviewSpatialCandidate, type SpatialReviewProof } from './spatial-candidate-review';
+import {
+  prepareReviewedSpatialCandidate,
+  type SpatialReviewProof,
+} from './spatial-candidate-review';
 import { modelForShotStateRepair } from '../../storyboard/agent/shot-repair-model';
 
 import { SqliteSceneDirectingAgentRepository } from './sqlite-scene-directing-agent-repository';
 
 const AGENT_PRESET_VERSION = 'nos.agent.scene-director:v1';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-director:v9';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-director:v10';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-director:v1';
 const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-directing-candidate:v7';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
@@ -332,10 +335,9 @@ export class SceneDirectingAgentService {
             },
           ]);
         }
-        content = compileSceneDirectingModelOutput(output, references);
         if (output.proposalKind === 'staging_spatial_revision') {
-          const reviewed = await reviewSpatialCandidate({
-            content,
+          const reviewed = await prepareReviewedSpatialCandidate({
+            output,
             references,
             signal,
             execute: async (phase, request) => {
@@ -393,7 +395,7 @@ export class SceneDirectingAgentService {
           });
           content = reviewed.content;
           spatialReview = reviewed.proof;
-        }
+        } else content = compileSceneDirectingModelOutput(output, references);
       } catch (error) {
         if (error instanceof ZodError) {
           throw new SceneDirectingExecutionError(

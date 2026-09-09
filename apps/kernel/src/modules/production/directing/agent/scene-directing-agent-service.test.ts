@@ -558,9 +558,15 @@ function schemaTypes(value: unknown): readonly string[] {
   ];
 }
 
-it.each([false, true])(
-  'waits for spatial source review before delivery and cancels child work (cancel: %s)',
-  async (cancel) => {
+it.each([
+  { cancel: false, structural: false },
+  { cancel: true, structural: false },
+  { cancel: false, structural: true },
+  { cancel: true, structural: true },
+])(
+  'waits for spatial source review before delivery and cancels child work (%j)',
+  async ({ cancel, structural }) => {
+    const reviewCallIndex = structural ? 3 : 2;
     const fixture = await createFixture();
     const compiled = compileSceneDirectingContext({
       instruction: '创建导演',
@@ -592,7 +598,7 @@ it.each([false, true])(
       },
       execute: async (request) => {
         calls.push(request);
-        if (calls.length === 2)
+        if (calls.length === reviewCallIndex)
           await new Promise<void>((resolve) => {
             finishReview = resolve;
           });
@@ -603,14 +609,24 @@ it.each([false, true])(
           result: {
             stopReason: 'completed',
             output:
-              calls.length === 1
+              calls.length < reviewCallIndex
                 ? {
                     proposalKind: 'staging_spatial_revision',
                     approach: '人物在窗边观察。',
                     summary: '人物走向档案桌。',
                     openQuestions: [],
                     anchorChanges: [{ anchorIndex: 0, label: '窗边人物站位' }],
-                    addedAnchors: [],
+                    addedAnchors:
+                      structural && calls.length === 1
+                        ? [
+                            {
+                              anchorKey: 'unused',
+                              anchorKind: 'zone',
+                              label: '未使用的位置',
+                              storyEntityIndex: null,
+                            },
+                          ]
+                        : [],
                     participantChanges: [],
                     movementChanges: [],
                   }
@@ -638,7 +654,7 @@ it.each([false, true])(
         service,
         fixture.projectId,
         fixture.sceneId,
-        (w) => calls.length === 2 && w.activeRun?.status === 'running',
+        (w) => calls.length === reviewCallIndex && w.activeRun?.status === 'running',
       );
       expect(running.latestCandidate).toBeNull();
       if (cancel)
@@ -658,11 +674,11 @@ it.each([false, true])(
       if (cancel) {
         expect(result.latestCandidate).toBeNull();
         expect(result.activeRun?.status).toBe('cancelled');
-        expect(cancelled).toContain(calls[1]!.payload.runId);
+        expect(cancelled).toContain(calls[reviewCallIndex - 1]!.payload.runId);
       } else {
         expect(result.latestCandidate?.status).toBe('pending');
         await restarted.start(input);
-        expect(calls).toHaveLength(2);
+        expect(calls).toHaveLength(reviewCallIndex);
         const db = new Database(path.join(fixture.scope.projectRoot, 'project.sqlite'), {
           readonly: true,
         });
@@ -674,6 +690,7 @@ it.each([false, true])(
             .get() as { payload_json: string };
           const proof = JSON.parse(JSON.parse(row.payload_json).spatialReview);
           expect(proof.reviews[0].report.verdict).toBe('consistent');
+          expect(proof.structuralRepairUsed === true).toBe(structural);
           expect(proof.candidateHash).toBe(spatialCandidateHash(result.latestCandidate!.content));
         } finally {
           db.close();

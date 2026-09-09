@@ -416,6 +416,7 @@ export class SqliteSceneDirectingAgentRepository {
           !proof ||
           proof.reviews.length < 1 ||
           proof.reviews.length > 2 ||
+          (proof.structuralRepairUsed === true && proof.reviews.length !== 1) ||
           proof.candidateHash !== hashJson(content) ||
           last?.candidateHash !== proof.candidateHash ||
           last.report.verdict !== 'consistent' ||

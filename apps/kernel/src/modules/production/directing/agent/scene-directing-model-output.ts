@@ -239,6 +239,7 @@ export const sceneDirectingOutputSchema = z.union([
 ]);
 
 export interface SceneDirectingReferenceContext {
+  readonly creatorRequest?: string;
   readonly directingScope?: 'auto' | 'full' | 'staging_descriptions' | 'staging_spatial';
   readonly actionBlockIds: readonly string[];
   readonly cinematicConceptIds: readonly string[];
@@ -252,6 +253,14 @@ export interface SceneDirectingReferenceContext {
       readonly id: string;
       readonly text: string;
       readonly beatId: string;
+      readonly beatIndex?: number;
+      readonly order?: number;
+    }[];
+    readonly dialogues?: readonly {
+      readonly text: string;
+      readonly speaker: string;
+      readonly beatIndex: number;
+      readonly order: number;
     }[];
     readonly subjects: readonly {
       readonly id: string;

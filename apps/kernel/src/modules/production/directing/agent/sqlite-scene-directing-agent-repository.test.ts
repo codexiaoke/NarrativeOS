@@ -373,7 +373,17 @@ it('requires exact successful spatial review proof before atomically creating a 
   expect(() =>
     repo.completeRun({ ...input, spatialReview: { ...proof, candidateHash: 'different' } }),
   ).toThrow('requires a successful review');
-  repo.completeRun({ ...input, spatialReview: proof });
+  expect(() =>
+    repo.completeRun({
+      ...input,
+      spatialReview: {
+        ...proof,
+        structuralRepairUsed: true,
+        reviews: [...proof.reviews, ...proof.reviews],
+      },
+    }),
+  ).toThrow('requires a successful review');
+  repo.completeRun({ ...input, spatialReview: { ...proof, structuralRepairUsed: true } });
   expect(repo.getWorkspace(fixture.sceneId).latestCandidate?.status).toBe('pending');
   await repo.close();
   await fixture.projects.close();
