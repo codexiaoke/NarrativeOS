@@ -376,7 +376,6 @@ describe('NarrativeToolGateway', () => {
         'characters.develop',
         'continuity.check',
         'project.get_settings',
-        'series.read_context',
         'skill.activate',
         'tool.describe',
         'tool.load',
@@ -398,16 +397,16 @@ describe('NarrativeToolGateway', () => {
       }),
       expect.objectContaining({ character: '小林' }),
     );
-    const summary = JSON.parse(
-      toolText(await client.callTool({ name: 'series.read_context', arguments: {} })),
+    expect((await client.callTool({ name: 'series.read_context', arguments: {} })).isError).toBe(
+      true,
     );
-    expect(summary).toMatchObject({ view: 'summary', contentCounts: { characters: 0 } });
-    expect(summary).not.toHaveProperty('screenplays');
-    const guarded = JSON.parse(
-      toolText(await client.callTool({ name: 'series.read_context', arguments: { detail: true } })),
+    await client.callTool({
+      name: 'tool.load',
+      arguments: { domains: ['characters'], detail: false },
+    });
+    expect((await client.listTools()).tools.map((t) => t.name)).not.toContain(
+      'series.read_context',
     );
-    expect(guarded).not.toHaveProperty('screenplays');
-    expect(guarded).toMatchObject({ contextMode: 'orchestration_summary' });
     await client.callTool({
       name: 'tool.load',
       arguments: { domains: ['characters', 'story'], detail: true },
@@ -605,7 +604,7 @@ describe('NarrativeToolGateway', () => {
     ).toBe(true);
     expect(internalProductionDesign.develop).toHaveBeenCalledTimes(1);
   });
-  it('keeps production orchestration reads compact and exposes full inspection only on demand', async () => {
+  it('exposes production inspection only when explicitly loaded or performing read-only work', async () => {
     const directing = directingRequest();
     const production = screenplayReadRequest();
     const request = vi.fn((input: InternalKernelRequest) =>
@@ -652,15 +651,8 @@ describe('NarrativeToolGateway', () => {
         name: 'storyboard.get_scene',
         arguments: { episodeNumber: 1, sceneNumber: 1 },
       });
-    const summary = await read();
-    const summaryView = summary.structuredContent as Record<string, unknown>;
-    expect(summary.isError, toolText(summary)).not.toBe(true);
-    expect(summary.structuredContent).toMatchObject({
-      contextMode: 'orchestration_summary',
-      detailAvailable: true,
-    });
-    expect(summaryView.shots).not.toHaveProperty('items');
-    expect(summaryView.panels).not.toHaveProperty('shots');
+    expect((await read()).isError).toBe(true);
+    expect(request).not.toHaveBeenCalled();
     const deferred = await client.callTool({
       name: 'tool.describe',
       arguments: { toolName: 'generation.read_scene_specifications' },
@@ -678,8 +670,6 @@ describe('NarrativeToolGateway', () => {
     const fullView = full.structuredContent as Record<string, unknown>;
     expect(fullView.shots).toHaveProperty('items');
     expect(fullView.panels).toHaveProperty('shots');
-    expect(fullView.continuity).toEqual(summaryView.continuity);
-    expect(fullView.issues).toEqual(summaryView.issues);
     expect((await client.listTools()).tools.map((tool) => tool.name)).not.toContain(
       'media_generation.create_job',
     );
@@ -698,6 +688,10 @@ describe('NarrativeToolGateway', () => {
     const inspection = await read();
     expect(inspection.structuredContent).toHaveProperty('shots.items');
     expect(inspection.structuredContent).toHaveProperty('panels.shots');
+    expect(inspection.structuredContent).toMatchObject({
+      continuity: fullView.continuity,
+      issues: fullView.issues,
+    });
     expect((await client.listTools()).tools.map((tool) => tool.name)).not.toContain(
       'storyboard.autonomously_remake_scene',
     );
@@ -4234,7 +4228,9 @@ describe('NarrativeToolGateway', () => {
       }
       return base(input);
     });
-    const gateway = await startGateway(request);
+    const gateway = await startGateway(request, undefined, {
+      internalDirector: {} as ProjectInternalDirectorService,
+    });
     const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'candidate-wait');
     const setTask = () =>
       binding.setTask?.({
@@ -4264,7 +4260,21 @@ describe('NarrativeToolGateway', () => {
         name: 'storyboard.start_scene_shots',
         arguments: { episodeNumber: 1, sceneNumber: 1, instruction: '生成镜头候选' },
       });
+    const initialNames = (await client.listTools()).tools.map((t) => t.name);
+    expect(initialNames).toContain('storyboard.start_scene_shots');
+    for (const name of [
+      'series.read_context',
+      'storyboard.get_scene',
+      'directing.get_scene',
+      'storyboard.get_shot_candidate',
+      'storyboard.get_scene_task',
+    ])
+      expect(initialNames).not.toContain(name);
     const result = await call(client);
+    const afterNames = (await client.listTools()).tools.map((t) => t.name);
+    expect(afterNames).toContain('storyboard.get_shot_candidate');
+    expect(afterNames).not.toContain('directing.get_scene');
+    expect(afterNames).not.toContain('storyboard.get_scene_task');
     expect(result.structuredContent).toMatchObject({
       status: 'failed',
       candidate: null,
@@ -4304,6 +4314,9 @@ describe('NarrativeToolGateway', () => {
       ),
     ).toHaveLength(0);
     setTask();
+    expect((await reconnected.listTools()).tools.map((t) => t.name)).not.toContain(
+      'storyboard.get_shot_candidate',
+    );
     expect((await call(reconnected)).structuredContent).toMatchObject({ status: 'failed' });
     expect(
       request.mock.calls.filter(

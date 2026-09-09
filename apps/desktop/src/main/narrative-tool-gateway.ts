@@ -821,7 +821,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                 .boolean()
                 .default(false)
                 .describe(
-                  '只有精确字段编辑、删除、重排或特殊修复才设 true，展开该领域的低层工具；常规创作使用业务入口。',
+                  '只有明确原文审查、精确字段编辑、删除、重排或特殊修复才设 true，展开该领域的低层工具；常规创作使用业务入口。',
                 ),
               domains: z
                 .array(runtimeTaskDomainSchema)
@@ -1124,6 +1124,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         );
       capability.sceneTaskDispatches.add(key);
       capability.sceneCandidateDispatches.set(key, queryTool);
+      for (const refresh of capability.toolScopeRefreshers) refresh();
     };
 
     const mediaGeneration = new ProjectMediaGenerationToolService(
@@ -2401,6 +2402,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                 );
               if (capability.sceneTaskDispatches.has(key)) return false;
               capability.sceneTaskDispatches.add(key);
+              for (const refresh of capability.toolScopeRefreshers) refresh();
               return true;
             },
           );
@@ -3848,7 +3850,12 @@ function scopedProjectToolNames(capability: ProjectCapability): Set<string> | un
         if (!taskAllowsTool(capability.task!, name)) return false;
         const domain = runtimeToolDomain(name);
         if (capability.creationToolsEnabled) {
-          if (name === 'series.read_context' || name === 'continuity.check') return true;
+          if (name === 'series.read_context')
+            return (
+              capability.task!.intent.writeDomains.length === 0 ||
+              capability.detailedToolDomains.size > 0
+            );
+          if (name === 'continuity.check') return true;
           if (domain === undefined || !capability.loadedToolDomains.has(domain)) return false;
           if (
             domain === 'production' &&
@@ -3875,8 +3882,24 @@ function scopedProjectToolNames(capability: ProjectCapability): Set<string> | un
             entrypoints &&
             capability.task!.intent.writeDomains.length > 0 &&
             !capability.detailedToolDomains.has(domain)
-          )
+          ) {
+            if (domain === 'production') {
+              // Creation entrypoints load formal data themselves. Only expose
+              // the exact task reader after dispatch; explicit detail loading
+              // and read-only work retain all inspection capabilities.
+              if (name === 'storyboard.get_scene') return false;
+              const prefix = `${capability.task!.runId}:`;
+              if (name === 'storyboard.get_scene_task')
+                return [...capability.sceneTaskDispatches].some(
+                  (key) => key.startsWith(prefix) && !capability.sceneCandidateDispatches.has(key),
+                );
+              if (SCENE_CANDIDATE_READ_TOOLS.has(name))
+                return [...capability.sceneCandidateDispatches].some(
+                  ([key, reader]) => key.startsWith(prefix) && reader === name,
+                );
+            }
             return entrypoints.includes(name);
+          }
         }
         return (
           !writes.has(name) || (domain !== undefined && capability.loadedToolDomains.has(domain))
@@ -4193,6 +4216,12 @@ function compactInternalScreenplayQuality(quality: Record<string, unknown>) {
     repairTargets,
   };
 }
+
+const SCENE_CANDIDATE_READ_TOOLS = new Set([
+  'directing.get_scene',
+  'storyboard.get_shot_candidate',
+  'storyboard.get_panel_candidate',
+]);
 
 const INTERNAL_CREATION_TOOL_ENTRYPOINTS: Partial<Record<RuntimeTaskDomain, readonly string[]>> = {
   story: ['story.develop'],
