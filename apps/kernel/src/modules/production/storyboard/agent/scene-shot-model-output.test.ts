@@ -28,6 +28,78 @@ import {
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it('removes an unsupported sound event without deleting other sounds or changing its action', () => {
+    const candidate = perShotFullOutput(createTwoShotOutput());
+    candidate.shots[1]!.sound.soundIntents = ['持续雨声', '没有发生的关门声', '拿钥匙的轻响'];
+    const before = parseSceneShotToolOutput(candidate, false);
+    const options = {
+      candidate,
+      allowExistingRevision: false,
+      sourcePrompt:
+        '<scene_context>' +
+        JSON.stringify({
+          subjects: [],
+          spatialAnchors: [],
+          scene: {
+            scriptElements: [
+              { index: 0, kind: 'action', text: '拿钥匙，转身朝门口走去；没有开关门。' },
+              { index: 1, kind: 'dialogue', text: '来了。' },
+            ],
+          },
+        }) +
+        '</scene_context>',
+      review: {
+        checks: [
+          {
+            dimension: 'source_fidelity' as const,
+            verdict: 'blocking' as const,
+            explanation: '这一镜没有开关门，关门声来自上一镜。',
+            correction: '删除虚构声音，保留动作与其他声音。',
+            evidence: [
+              { shotIndex: 1, fieldPath: 'plan.sound.soundIntents.1', quote: '没有发生的关门声' },
+            ],
+          },
+        ],
+      },
+    };
+    const repair = createShotReviewLocalRepair(options)!;
+    expect(repair).not.toBeNull();
+    const validate = new Ajv2020({ strict: false }).compile(repair.parameters);
+    const output = { soundIntentChanges: [{ targetIndex: 0, text: null }] };
+    expect(validate(output)).toBe(true);
+    const expected = structuredClone(before);
+    expected.shots[1]!.sound.soundIntents = ['持续雨声', '拿钥匙的轻响'];
+    expect(parseSceneShotToolOutput(repair.apply(output), false)).toEqual(expected);
+    expect(parseSceneShotToolOutput(candidate, false)).toEqual(before);
+    for (const invalid of [
+      { soundIntentChanges: [{ targetIndex: 1, text: null }] },
+      { soundIntentChanges: [{ targetIndex: 0, text: '' }] },
+      {
+        soundIntentChanges: [
+          { targetIndex: 0, text: null },
+          { targetIndex: 0, text: '重复' },
+        ],
+      },
+      { ...output, performanceChanges: [{ targetIndex: 0, text: '补开门动作' }] },
+    ])
+      expect(() => repair.apply(invalid)).toThrow();
+    expect(
+      createShotReviewLocalRepair({
+        ...options,
+        review: {
+          checks: [
+            {
+              ...options.review.checks[0]!,
+              evidence: [
+                { shotIndex: 1, fieldPath: 'plan.sound.soundIntents.99', quote: '不存在' },
+              ],
+            },
+          ],
+        },
+      }),
+    ).toBeNull();
+  });
+
   it('does not require an empty formal proposition selection and rejects fabricated choices', () => {
     const candidate = perShotFullOutput(createTwoShotOutput());
     const without = {
