@@ -361,6 +361,62 @@ describe('Scene Shot semantic review', () => {
     });
   });
 
+  it.each([20, 600])(
+    'removes only reproducible continuity annotations, preserving custom notes and exact states (%i chars)',
+    async (length) => {
+      const entryState = '入'.repeat(length),
+        exitState = '出'.repeat(length);
+      const full = `AI 场景连续性 spatial：${entryState} → ${exitState}`;
+      const generated = full.length <= 500 ? full : `${full.slice(0, 499)}…`;
+      const state = {
+        dimension: 'spatial' as const,
+        entryState,
+        exitState,
+        transition: 'maintain' as const,
+        note: generated,
+      };
+      const draft = { ...proposal, shots: [{ ...proposal.shots[0]!, continuityIntents: [state] }] };
+      const original = structuredClone(draft);
+      const source = {
+        currentShotSourceStatus: 'stale',
+        historicalShotDesigns: [{ shotNumber: 1, camera: '原摄影仅作参考' }],
+        scene: { scriptElements: [] },
+      };
+      const instruction = '保留已要求的摄影关系，以当前剧本为准。';
+      for (const note of [generated, `${generated} 自定义导演注释`, '同一镜保持动作过程']) {
+        draft.shots[0]!.continuityIntents[0]!.note = note;
+        await reviewSceneShotQuality({
+          proposal: draft,
+          references,
+          sourcePrompt: `<scene_context>${JSON.stringify(source)}</scene_context>${instruction}`,
+          execute: async (_system, user, parameters) => {
+            const batch = JSON.parse(user);
+            const projected = batch.proposedSequence[0].plan.continuityIntents.spatial;
+            expect(projected.entryState).toBe(entryState);
+            expect(projected.exitState).toBe(exitState);
+            expect(projected.transition).toBe('maintain');
+            expect(projected.note).toBe(note === generated ? undefined : note);
+            expect(JSON.stringify(parameters).includes('plan.continuityIntents.spatial.note')).toBe(
+              note !== generated,
+            );
+            expect(batch.sourceAndRequest).toEqual({ context: source, instruction });
+            expect(batch.proposedSequence[0].plan.performanceActions).toEqual(
+              original.shots[0]!.performanceActions,
+            );
+            return response({
+              checks: report().checks.map(({ dimension, explanation }) => ({
+                dimension,
+                verdict: 'pass',
+                explanation,
+              })),
+            });
+          },
+        });
+        expect(draft.shots[0]!.continuityIntents[0]!.note).toBe(note);
+      }
+    },
+  );
+
   it('addresses continuity evidence by dimension across differently ordered shot arrays', async () => {
     const spatial = {
       dimension: 'spatial',
