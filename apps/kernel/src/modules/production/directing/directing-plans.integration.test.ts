@@ -471,6 +471,78 @@ describe('Production directing plans', () => {
     await fixture.projects.close();
   });
 
+  it('persists and replays a spatial patch while preserving existing action and coverage identities', async () => {
+    const fixture = await createFixture();
+    const service = createService(fixture);
+    const first = await service.adoptSceneDirectingCandidate({
+      candidate: insertPendingSceneDirectingCandidate(fixture),
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+    });
+    const currentPlans = {
+      analysis: sceneDramaticAnalysisContentSchema.strip().parse(first.analysis),
+      staging: stagingPlanContentSchema.strip().parse(first.staging),
+      coverage: coveragePlanContentSchema.strip().parse(first.coverage),
+    };
+    const content = compileSceneDirectingModelOutput(
+      sceneDirectingOutputSchema.parse({
+        proposalKind: 'staging_spatial_revision',
+        approach: '人物从门内站位开始。',
+        summary: '人物沿原路线行动。',
+        openQuestions: [],
+        anchorChanges: [{ anchorIndex: 0, label: '门内人物站位' }],
+        addedAnchors: [],
+        participantChanges: [],
+        movementChanges: [],
+      }),
+      {
+        currentPlans,
+        actionBlockIds: [],
+        cinematicConceptIds: [],
+        dialogueLineIds: [],
+        propositionIds: [],
+        scriptBeatIds: [],
+        storyEntityIds: [],
+      },
+    );
+    const candidate = {
+      ...insertPendingSceneDirectingCandidate(fixture),
+      baseDirectingProfileVersionId: first.profile.directingProfileVersionId,
+      baseSceneDramaticAnalysisVersionId: first.analysis.sceneDramaticAnalysisVersionId,
+      baseStagingPlanVersionId: first.staging.stagingPlanVersionId,
+      baseCoveragePlanVersionId: first.coverage.coveragePlanVersionId,
+      content,
+    };
+    const command = { candidate, idempotencyKey: randomUUID(), projectId: fixture.projectId };
+    const revised = await service.adoptSceneDirectingCandidate(command);
+    await expect(createService(fixture).adoptSceneDirectingCandidate(command)).resolves.toEqual(
+      revised,
+    );
+    expect(revised.analysis.sceneDramaticAnalysisVersionId).toBe(
+      first.analysis.sceneDramaticAnalysisVersionId,
+    );
+    expect(revised.profile.directingProfileVersionId).toBe(first.profile.directingProfileVersionId);
+    expect(revised.staging.parentVersionId).toBe(first.staging.stagingPlanVersionId);
+    expect(revised.staging.spatialAnchors).toEqual(
+      first.staging.spatialAnchors.map((item, index) =>
+        index ? item : { ...item, label: '门内人物站位' },
+      ),
+    );
+    expect(revised.staging.movements).toEqual(first.staging.movements);
+    expect(revised.staging.participants).toEqual(first.staging.participants);
+    expect(revised.coverage.coverageUnits).toEqual(first.coverage.coverageUnits);
+    const stale = { ...candidate, candidateId: randomUUID() };
+    await expect(
+      service.adoptSceneDirectingCandidate({
+        candidate: stale,
+        idempotencyKey: randomUUID(),
+        projectId: fixture.projectId,
+      }),
+    ).rejects.toThrow();
+    await fixture.library.close();
+    await fixture.projects.close();
+  });
+
   it('adopts one scene directing candidate as one replayable transaction', async () => {
     const fixture = await createFixture();
     const service = createService(fixture);

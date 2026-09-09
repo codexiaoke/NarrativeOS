@@ -321,6 +321,110 @@ export const sceneDirectingStagingRevisionOutputSchema = z
       context.addIssue({ code: 'custom', message: issue.message, path: [...issue.path] });
   });
 
+const spatialRevisionKey = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/u);
+const spatialRevisionIndex = z.number().int().min(0).max(499);
+const uniqueRevisionIndices = <T extends Record<K, number>, K extends string>(
+  values: T[],
+  key: K,
+) => new Set(values.map((value) => value[key])).size === values.length;
+
+/** Spatial patches never replace narrative analysis, coverage or action identities. */
+export const sceneDirectingSpatialRevisionOutputSchema = z
+  .object({
+    proposalKind: z.literal('staging_spatial_revision'),
+    approach: z.string().trim().min(1).max(1_000),
+    summary: z.string().trim().min(1).max(500),
+    openQuestions: z.array(z.string().trim().min(1).max(500)).max(10),
+    anchorChanges: z
+      .array(
+        z
+          .object({
+            anchorIndex: spatialRevisionIndex,
+            label: z.string().trim().min(1).max(120).optional(),
+            storyEntityIndex: spatialRevisionIndex.nullable().optional(),
+          })
+          .strict()
+          .refine(
+            (item) => item.label !== undefined || item.storyEntityIndex !== undefined,
+            'An anchor patch must change a field.',
+          ),
+      )
+      .max(200)
+      .refine((items) => uniqueRevisionIndices(items, 'anchorIndex'), 'Duplicate anchor index.'),
+    addedAnchors: z
+      .array(
+        z
+          .object({
+            anchorKey: spatialRevisionKey,
+            anchorKind: z.enum(['entry', 'exit', 'prop_position', 'zone']),
+            label: z.string().trim().min(1).max(120),
+            storyEntityIndex: spatialRevisionIndex.nullable(),
+          })
+          .strict(),
+      )
+      .max(20)
+      .refine(
+        (items) => new Set(items.map((item) => item.anchorKey)).size === items.length,
+        'Duplicate new anchor key.',
+      ),
+    participantChanges: z
+      .array(
+        z
+          .object({
+            participantIndex: spatialRevisionIndex,
+            entryAnchorKey: spatialRevisionKey.optional(),
+            exitAnchorKey: spatialRevisionKey.optional(),
+          })
+          .strict()
+          .refine(
+            (item) => item.entryAnchorKey !== undefined || item.exitAnchorKey !== undefined,
+            'A participant patch must change a position.',
+          ),
+      )
+      .max(100)
+      .refine(
+        (items) => uniqueRevisionIndices(items, 'participantIndex'),
+        'Duplicate participant index.',
+      ),
+    movementChanges: z
+      .array(
+        z
+          .object({
+            movementIndex: spatialRevisionIndex,
+            fromAnchorKey: spatialRevisionKey.optional(),
+            toAnchorKey: spatialRevisionKey.optional(),
+            description: z.string().trim().min(1).max(1_000).optional(),
+          })
+          .strict()
+          .refine(
+            (item) =>
+              item.fromAnchorKey !== undefined ||
+              item.toAnchorKey !== undefined ||
+              item.description !== undefined,
+            'A movement patch must change a field.',
+          ),
+      )
+      .max(500)
+      .refine(
+        (items) => uniqueRevisionIndices(items, 'movementIndex'),
+        'Duplicate movement index.',
+      ),
+  })
+  .strict()
+  .superRefine((output, context) => {
+    if (
+      ![
+        output.anchorChanges,
+        output.addedAnchors,
+        output.participantChanges,
+        output.movementChanges,
+      ].some((items) => items.length)
+    )
+      context.addIssue({ code: 'custom', message: 'A spatial revision requires a change.' });
+    for (const issue of sceneDirectingProcessLanguageIssues(output))
+      context.addIssue({ code: 'custom', message: issue.message, path: [...issue.path] });
+  });
+
 const sceneDirectingFullSemanticOutputSchema = z
   .object({
     analysis: pointOfViewAnalysisShapeSchema.optional(),
@@ -345,8 +449,17 @@ export const sceneDirectingSemanticOutputSchema = z.unknown().superRefine((outpu
     output !== null &&
     'proposalKind' in output &&
     output.proposalKind === 'staging_revision';
+  const spatialRevision =
+    typeof output === 'object' &&
+    output !== null &&
+    'proposalKind' in output &&
+    output.proposalKind === 'staging_spatial_revision';
   const result = (
-    revision ? sceneDirectingStagingRevisionOutputSchema : sceneDirectingFullSemanticOutputSchema
+    spatialRevision
+      ? sceneDirectingSpatialRevisionOutputSchema
+      : revision
+        ? sceneDirectingStagingRevisionOutputSchema
+        : sceneDirectingFullSemanticOutputSchema
   ).safeParse(output);
   if (!result.success)
     for (const issue of result.error.issues)

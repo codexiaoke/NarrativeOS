@@ -12,8 +12,11 @@ import {
   sceneDirectingProcessLanguageIssues,
   sceneDirectingStagingContinuityIssues,
   sceneDirectingStagingRevisionOutputSchema,
+  sceneDirectingSpatialRevisionOutputSchema,
 } from '@narrativeos/contracts/internal';
 import { z } from 'zod';
+
+import { compileSpatialRevision } from './scene-directing-spatial-revision';
 
 import { ProductionDirectingError } from '../domain/directing-plans';
 
@@ -232,6 +235,7 @@ export type SceneDirectingModelOutput = z.infer<typeof sceneDirectingModelOutput
 export const sceneDirectingOutputSchema = z.union([
   sceneDirectingModelOutputSchema,
   sceneDirectingStagingRevisionOutputSchema,
+  sceneDirectingSpatialRevisionOutputSchema,
 ]);
 
 export interface SceneDirectingReferenceContext {
@@ -257,6 +261,8 @@ export function compileSceneDirectingModelOutput(
       'VALIDATION_ERROR',
       'This task only permits movement description revisions; a full director proposal is outside its scope.',
     );
+  if (output.proposalKind === 'staging_spatial_revision')
+    return compileSpatialRevision(output, references);
   if (output.proposalKind === 'staging_revision') {
     const current = references.currentPlans;
     if (current === undefined)
@@ -440,13 +446,18 @@ export function createSceneDirectingOutputParameters(
     return full as Readonly<Record<string, unknown>>;
   const fullObject = full as Record<string, unknown>;
   const revision = z.toJSONSchema(sceneDirectingStagingRevisionOutputSchema);
+  const spatial = z.toJSONSchema(sceneDirectingSpatialRevisionOutputSchema);
   return {
     type: 'object',
     // Keep named parameter types visible at the root as well as enforcing each branch.
     properties: {
       ...(fullObject.properties as Record<string, unknown>),
       ...revision.properties,
-      proposalKind: { type: 'string', enum: ['full', 'staging_revision'] },
+      ...spatial.properties,
+      proposalKind: {
+        type: 'string',
+        enum: ['full', 'staging_revision', 'staging_spatial_revision'],
+      },
     },
     anyOf: [
       {
@@ -454,6 +465,7 @@ export function createSceneDirectingOutputParameters(
         required: [...sceneDirectingModelOutputSchema.keyof().options],
       },
       revision,
+      spatial,
     ],
   };
 }

@@ -39,9 +39,9 @@ import {
 import { SqliteSceneDirectingAgentRepository } from './sqlite-scene-directing-agent-repository';
 
 const AGENT_PRESET_VERSION = 'nos.agent.scene-director:v1';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-director:v7';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-director:v8';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-director:v1';
-const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-directing-candidate:v6';
+const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-directing-candidate:v7';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
 
 export class SceneDirectingAgentService {
@@ -307,10 +307,7 @@ export class SceneDirectingAgentService {
       let content;
       try {
         const output = sceneDirectingOutputSchema.parse(response.result.output);
-        if (
-          profileRequired &&
-          (output.proposalKind === 'staging_revision' || output.profile === null)
-        ) {
+        if (profileRequired && (output.proposalKind !== 'full' || output.profile === null)) {
           throw new ZodError([
             {
               code: 'custom',

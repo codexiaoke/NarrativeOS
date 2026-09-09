@@ -10,6 +10,7 @@ import {
   compileSceneDirectingModelOutput,
   createSceneDirectingOutputParameters,
   sceneDirectingModelOutputSchema,
+  sceneDirectingOutputSchema,
 } from './scene-directing-model-output';
 
 describe('Scene directing structured adapter', () => {
@@ -98,7 +99,7 @@ describe('Scene directing structured adapter', () => {
       const parameters = createSceneDirectingOutputParameters(compiled.references);
       expect(parameters).toMatchObject({
         properties: {
-          proposalKind: { enum: ['full', 'staging_revision'] },
+          proposalKind: { enum: ['full', 'staging_revision', 'staging_spatial_revision'] },
           movementChanges: { type: 'array', items: { type: 'object' } },
           openQuestions: { type: 'array' },
         },
@@ -713,3 +714,170 @@ function modelOutput() {
     summary: '用遮挡动作和海风停顿压住真相。',
   };
 }
+
+it('merges spatial patches without changing source action, participant, analysis or coverage identities', () => {
+  const fixture = sourceFixture();
+  const first = compileSceneDirectingContext({
+    instruction: '创建导演方案',
+    source: fixture.source,
+  });
+  const current = compileSceneDirectingModelOutput(
+    sceneDirectingModelOutputSchema.parse(modelOutput()),
+    first.references,
+  );
+  const source = {
+    ...fixture.source,
+    currentProfile: { ...current.profile, upstream: fixture.source.upstream },
+    scene: {
+      ...fixture.source.scene,
+      dramaticAnalysis: current.analysis,
+      stagingPlan: current.staging,
+      coveragePlan: current.coverage,
+      freshness: { freshness: 'fresh' },
+    },
+  } as unknown as SceneDirectingAgentContextSource;
+  const compiled = compileSceneDirectingContext({
+    instruction: '只修正空间位置，保留剧情分析和覆盖。',
+    source,
+  });
+  const context = JSON.parse(compiled.contextJson).currentDirection.staging;
+  expect(context.spatialAnchors[0]).toMatchObject({ index: 0, anchorKey: 'a0', label: '旧窗边' });
+  expect(context.participants[0]).toMatchObject({ entryAnchorKey: 'a0', exitAnchorKey: 'a1' });
+  expect(context.movements[0]).toMatchObject({
+    index: 0,
+    actionBlockIndex: 0,
+    beatIndex: 0,
+    order: 0,
+    fromAnchorKey: 'a0',
+    toAnchorKey: 'a1',
+  });
+  const patch = {
+    proposalKind: 'staging_spatial_revision',
+    approach: '人物从窗内一侧走到档案桌。',
+    summary: '人物在档案桌前停下。',
+    openQuestions: [],
+    anchorChanges: [{ anchorIndex: 0, label: '窗框位置' }],
+    addedAnchors: [
+      {
+        anchorKey: 'window_inside',
+        anchorKind: 'zone',
+        label: '窗内人物站位',
+        storyEntityIndex: null,
+      },
+    ],
+    participantChanges: [{ participantIndex: 0, entryAnchorKey: 'window_inside' }],
+    movementChanges: [
+      {
+        movementIndex: 0,
+        fromAnchorKey: 'window_inside',
+        description: '人物从窗内站位走到档案桌前。',
+      },
+    ],
+  };
+  const validate = new Ajv({ strict: false }).compile(
+    createSceneDirectingOutputParameters(compiled.references),
+  );
+  expect(validate(patch), JSON.stringify(validate.errors)).toBe(true);
+  const original = JSON.stringify(compiled.references.currentPlans);
+  const result = compileSceneDirectingModelOutput(
+    sceneDirectingOutputSchema.parse(patch),
+    compiled.references,
+  );
+  expect(JSON.stringify(compiled.references.currentPlans)).toBe(original);
+  expect(result.analysis).toEqual(current.analysis);
+  expect(result.coverage).toEqual(current.coverage);
+  expect(result.profile).toBeNull();
+  expect(result.staging.spatialAxis).toBe(current.staging.spatialAxis);
+  expect(result.staging.spatialAnchors.slice(0, 2)).toEqual(
+    current.staging.spatialAnchors.map((anchor, index) =>
+      index ? anchor : { ...anchor, label: '窗框位置' },
+    ),
+  );
+  const added = result.staging.spatialAnchors[2]!;
+  expect(result.staging.participants[0]).toEqual({
+    ...current.staging.participants[0],
+    entryAnchorId: added.spatialAnchorId,
+  });
+  expect(result.staging.movements[0]).toEqual({
+    ...current.staging.movements[0],
+    fromAnchorId: added.spatialAnchorId,
+    description: patch.movementChanges[0]!.description,
+  });
+  const compile = (change: Record<string, unknown>, refs = compiled.references) =>
+    compileSceneDirectingModelOutput(
+      sceneDirectingOutputSchema.parse({ ...patch, ...change }),
+      refs,
+    );
+  expect(() => compile({ participantChanges: [] })).toThrow(/first movement must start/);
+  expect(() =>
+    compile({ movementChanges: [{ movementIndex: 0, fromAnchorKey: 'missing' }] }),
+  ).toThrow(/Unknown spatial anchor/);
+  expect(() => compile({ anchorChanges: [{ anchorIndex: 99, label: '未知位置' }] })).toThrow(
+    /Unknown existing anchor/,
+  );
+  expect(() => compile({ anchorChanges: [{ anchorIndex: 0, storyEntityIndex: 99 }] })).toThrow(
+    /Unknown existing story entity/,
+  );
+  expect(() => compile({ addedAnchors: [{ ...patch.addedAnchors[0], anchorKey: 'a0' }] })).toThrow(
+    /collides/,
+  );
+  expect(() => compile({ participantChanges: [], movementChanges: [] })).toThrow(/must be used/);
+  expect(() => compile({ movementChanges: [{ movementIndex: 0, order: 1 }] })).toThrow();
+  expect(() =>
+    compile({ participantChanges: [{ participantIndex: 0, storyEntityIndex: 1 }] }),
+  ).toThrow();
+  expect(() =>
+    compile({ anchorChanges: [patch.anchorChanges[0], patch.anchorChanges[0]] }),
+  ).toThrow();
+  expect(() =>
+    compile({
+      addedAnchors: [],
+      participantChanges: [],
+      movementChanges: [],
+      anchorChanges: [{ anchorIndex: 0, label: '旧窗边' }],
+    }),
+  ).toThrow(/no actual change/);
+  expect(() =>
+    compile({}, { ...compiled.references, directingScope: 'staging_descriptions' }),
+  ).toThrow(/only permits/);
+  expect(() => compile({}, first.references)).toThrow(
+    /requires fresh/,
+  );
+  expect(JSON.stringify(createSceneDirectingOutputParameters(first.references))).not.toContain(
+    'staging_spatial_revision',
+  );
+});
+
+it('keeps stale staging out of patch references so removed source actions do not block full redesign', () => {
+  const fixture = sourceFixture();
+  const initial = compileSceneDirectingContext({ instruction: '建立方案', source: fixture.source });
+  const proposal = compileSceneDirectingModelOutput(
+    sceneDirectingModelOutputSchema.parse(modelOutput()),
+    initial.references,
+  );
+  const source = {
+    ...fixture.source,
+    currentProfile: { ...proposal.profile, upstream: fixture.source.upstream },
+    scene: {
+      ...fixture.source.scene,
+      dramaticAnalysis: proposal.analysis,
+      coveragePlan: proposal.coverage,
+      stagingPlan: {
+        ...proposal.staging,
+        movements: proposal.staging.movements.map((m) => ({
+          ...m,
+          scriptActionBlockId: randomUUID(),
+        })),
+      },
+      freshness: { freshness: 'stale' },
+    },
+  } as unknown as SceneDirectingAgentContextSource;
+  const compiled = compileSceneDirectingContext({ instruction: '按新版剧本重建导演', source });
+  expect(compiled.references.currentPlans).toBeUndefined();
+  const staging = JSON.parse(compiled.contextJson).currentDirection.staging;
+  expect(staging.revisionAvailable).toBe(false);
+  expect(staging.movements[0]).not.toHaveProperty('actionBlockIndex');
+  expect(JSON.stringify(createSceneDirectingOutputParameters(compiled.references))).not.toContain(
+    'staging_spatial_revision',
+  );
+});
