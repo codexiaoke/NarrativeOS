@@ -883,6 +883,77 @@ describe('Scene Shot semantic review', () => {
     expect(record).toHaveBeenCalledTimes(2);
   });
 
+  it('stops an unchanged repair without paying to re-review or replacing the original findings', async () => {
+    const noOp = structuredClone(proposal);
+    noOp.shots[0]!.shotId = 'regenerated-id';
+    noOp.sequence[0]!.shotId = 'regenerated-id';
+    Object.assign(noOp.shots[0]!, {
+      createdAt: 'new time',
+      reason: '声称已经修正',
+      contentHash: 'new hash',
+    });
+    Object.assign(noOp, { summary: '全部问题已修好' });
+    const propose = vi
+      .fn()
+      .mockResolvedValueOnce({ kind: 'completed', value: proposal })
+      .mockResolvedValueOnce({ kind: 'completed', value: noOp });
+    const blocked = report(true);
+    const review = vi.fn(async () => ({ kind: 'completed' as const, value: blocked }));
+    const record = vi.fn(async () => undefined);
+    const result = await executeReviewedShotProposal({ propose, review, record });
+    expect(result).toEqual({
+      kind: 'failed',
+      errorCode: 'SHOT_SEMANTIC_REVIEW_FAILED',
+      detail: JSON.stringify(blocked.checks.filter((check) => check.verdict !== 'pass')),
+    });
+    expect(propose).toHaveBeenCalledTimes(2);
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['timing', 'eyelines', 'actions', 'order'] as const)(
+    'still re-reviews an actual %s change, including retained baseline shots',
+    async (change) => {
+      const second = {
+        ...structuredClone(proposal.shots[0]!),
+        shotId: 'shot-b',
+        purpose: '后一个动作',
+      };
+      const original = {
+        ...proposal,
+        shots: [proposal.shots[0]!, second],
+        sequence: [proposal.sequence[0]!, { ...proposal.sequence[0]!, shotId: 'shot-b' }],
+      };
+      const fixed = structuredClone(original);
+      if (change === 'timing') fixed.sequence[0]!.targetDurationFrames += 24;
+      if (change === 'eyelines') Object.assign(fixed.shots[0]!, { eyelines: [] });
+      if (change === 'actions') fixed.shots[0]!.performanceActions[0] = '海生回到桌边站定';
+      if (change === 'order') fixed.sequence.reverse();
+      // An unchanged retained shot has to be resolved from the captured baseline.
+      fixed.shots = fixed.shots.filter((shot) => shot.shotId !== 'shot-b');
+      const currentShots = [{ plan: second }] as unknown as NonNullable<
+        SceneShotReferenceContext['currentShots']
+      >;
+      const propose = vi
+        .fn()
+        .mockResolvedValueOnce({ kind: 'completed', value: original })
+        .mockResolvedValueOnce({ kind: 'completed', value: fixed });
+      const review = vi
+        .fn()
+        .mockResolvedValueOnce({ kind: 'completed', value: report(true) })
+        .mockResolvedValueOnce({ kind: 'completed', value: report() });
+      expect(
+        await executeReviewedShotProposal({
+          propose,
+          review,
+          references: { currentShots },
+          record: async () => undefined,
+        }),
+      ).toEqual({ kind: 'completed', value: fixed });
+      expect(review).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it('never returns a candidate when the final review still blocks, fails, or is cancelled', async () => {
     const propose = vi.fn(async () => ({ kind: 'completed' as const, value: proposal }));
     const record = vi.fn(async () => undefined);

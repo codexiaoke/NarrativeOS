@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import {
   assessSpokenDialogueDuration,
@@ -653,6 +654,7 @@ export function reviewCoversShotSequence(
 
 /** No candidate is returned until the exact final proposal has passed a separate review. */
 export async function executeReviewedShotProposal(options: {
+  readonly references?: Pick<SceneShotReferenceContext, 'currentShots'>;
   readonly propose: (
     feedback: string | null,
   ) => Promise<GroundedOutputExecution<SceneShotAgentProposal>>;
@@ -665,14 +667,28 @@ export async function executeReviewedShotProposal(options: {
   ) => Promise<void>;
 }): Promise<GroundedOutputExecution<SceneShotAgentProposal>> {
   let feedback: string | null = null;
+  let rejectedMaterial: unknown;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const proposed = await options.propose(feedback);
     if (proposed.kind !== 'completed') return proposed;
+    // Compare the same creative fields the reviewer sees, in final playback order.
+    // Recompilation changes generated IDs and display metadata even for an empty patch.
+    const material = createShotReviewMaterial(
+      proposed.value,
+      options.references ?? { currentShots: null },
+    ).map(({ shotIndex, targetDurationFrames, plan }) => ({
+      shotIndex,
+      targetDurationFrames,
+      plan,
+    }));
+    if (feedback !== null && isDeepStrictEqual(rejectedMaterial, material))
+      return { kind: 'failed', errorCode: 'SHOT_SEMANTIC_REVIEW_FAILED', detail: feedback };
     const reviewed = await options.review(proposed.value);
     if (reviewed.kind !== 'completed') return reviewed;
     await options.record(proposed.value, reviewed.value);
     const blocking = reviewed.value.checks.filter((check) => check.verdict !== 'pass');
     if (blocking.length === 0) return proposed;
+    rejectedMaterial = structuredClone(material);
     feedback = JSON.stringify(blocking);
   }
   return {

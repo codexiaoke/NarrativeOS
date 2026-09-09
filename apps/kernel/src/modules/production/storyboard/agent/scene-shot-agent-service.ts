@@ -437,6 +437,7 @@ export class SceneShotAgentService {
           ),
       });
       const grounded = await executeReviewedShotProposal({
+        references,
         propose: (feedback) => {
           let localValidationIssue: string | undefined;
           let localRepair:
