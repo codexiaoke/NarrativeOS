@@ -171,7 +171,21 @@ export class SqliteStoryboardPanelAgentRepository {
       )
       .all(this.projectId, scriptSceneId) as readonly CandidateRow[];
     const candidateHistory = candidateRows.map(mapCandidate);
-    const latestCandidate = candidateHistory[0] ?? null;
+    // Keep the newest unresolved candidate reachable even when later attempts
+    // have been rejected or the chronological history window has rolled over.
+    // The service still checks its source versions and baseline before adoption.
+    const pendingRow = this.database
+      .prepare(
+        `SELECT ${CANDIDATE_SELECTION}
+        FROM production_storyboard_panel_agent_candidates candidate
+        JOIN production_storyboard_panel_agent_runs run ON run.run_id = candidate.run_id
+        WHERE candidate.project_id = ? AND run.script_scene_id = ?
+          AND candidate.status = 'pending'
+        ORDER BY candidate.created_at DESC, candidate.candidate_id DESC LIMIT 1`,
+      )
+      .get(this.projectId, scriptSceneId) as CandidateRow | undefined;
+    const latestCandidate =
+      pendingRow === undefined ? (candidateHistory[0] ?? null) : mapCandidate(pendingRow);
     return storyboardPanelAgentWorkspaceSchema.parse({
       activeRun: run === undefined ? null : mapRun(run),
       candidateHistory,
@@ -203,8 +217,9 @@ export class SqliteStoryboardPanelAgentRepository {
             run.status IN ('prepared', 'running', 'failed', 'interrupted')
             OR EXISTS (
               SELECT 1 FROM production_storyboard_panel_agent_candidates candidate
+              JOIN production_storyboard_panel_agent_runs candidate_run ON candidate_run.run_id = candidate.run_id
               WHERE candidate.project_id = run.project_id
-                AND candidate.run_id = run.run_id
+                AND candidate_run.script_scene_id = run.script_scene_id
                 AND candidate.status = 'pending'
             )
           )

@@ -36,6 +36,66 @@ afterEach(async () => {
 });
 
 describe('SqliteSceneShotAgentRepository', () => {
+  it('keeps older pending candidates reviewable beyond later rejected history entries', async () => {
+    const fixture = await createFixture();
+    let repo = SqliteSceneShotAgentRepository.open(fixture.scope);
+    const pendingIds: string[] = [];
+    for (let index = 0; index < 23; index++) {
+      const runId = randomUUID(),
+        attemptId = randomUUID(),
+        candidateId = randomUUID();
+      const at = new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString();
+      repo.prepareRun({ ...preparedRun(fixture, runId, randomUUID()), createdAt: at });
+      repo.startAttempt(attemptId, runId, 'test', at);
+      repo.completeRun({
+        attemptId,
+        auditId: randomUUID(),
+        candidateId,
+        completedAt: at,
+        eventId: randomUUID(),
+        runId,
+        content: proposal(fixture),
+      });
+      if (index < 2) pendingIds.push(candidateId);
+      else
+        repo.rejectCandidate({
+          auditId: randomUUID(),
+          candidateId,
+          eventId: randomUUID(),
+          idempotencyKey: randomUUID(),
+          occurredAt: at,
+        });
+    }
+    await repo.close();
+    repo = SqliteSceneShotAgentRepository.open(fixture.scope);
+    try {
+      expect(repo.getWorkspace(fixture.sceneId)).toMatchObject({
+        latestCandidate: { candidateId: pendingIds[1], status: 'pending' },
+        reviewReadiness: { state: 'actionable' },
+      });
+      expect(repo.getWorkspace(fixture.sceneId).candidateHistory).toHaveLength(20);
+      expect(
+        repo.getWorkspace(fixture.sceneId).candidateHistory.every((c) => c.status === 'rejected'),
+      ).toBe(true);
+      expect(repo.listSceneIdsWithReviewActivity(50)).toEqual([fixture.sceneId]);
+      for (const candidateId of [...pendingIds].reverse()) {
+        expect(repo.getWorkspace(fixture.sceneId).latestCandidate?.candidateId).toBe(candidateId);
+        repo.rejectCandidate({
+          auditId: randomUUID(),
+          candidateId,
+          eventId: randomUUID(),
+          idempotencyKey: randomUUID(),
+          occurredAt: new Date().toISOString(),
+        });
+      }
+      expect(repo.getWorkspace(fixture.sceneId).reviewReadiness).toEqual({ state: 'closed' });
+      expect(repo.listSceneIdsWithReviewActivity(50)).toEqual([]);
+    } finally {
+      await repo.close();
+      await fixture.projects.close();
+    }
+  });
+
   it.each(['medium', 'off', undefined] as const)(
     'retains the requested reasoning effort %s across repository reopen',
     async (reasoningEffort) => {
