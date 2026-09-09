@@ -2934,6 +2934,63 @@ test('retains the latest schema failure when structured correction exhausts its 
   }
 });
 
+test.each(['idle', 'budget-hook', 'budget-step'] as const)(
+  'settles long validation failures through %s without throwing from notifications or timers',
+  async (ending) => {
+    const onAgentRuntimeFailure = vi.fn();
+    const failure = JSON.stringify({
+      code: 'OUTPUT_SCHEMA_INVALID',
+      candidate: 'private candidate body',
+      issues: Array.from({ length: 12 }, (_, index) => ({
+        path: `$/checks/${index}/evidence/0/shotIndex`,
+        message: 'must be number; authorization=secret-test-token ' + 'invalid index '.repeat(12),
+      })),
+    });
+    const terminal =
+      ending === 'idle'
+        ? "notify('session.status', { sessionId, status: 'idle' });"
+        : ending === 'budget-hook'
+          ? "notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'aborted', reason: { kind: 'hook', reason: 'narrativeos-model-step-budget-exceeded' } } } } });"
+          : "for (let step = 0; step < 4; step++) notify('session.event', { sessionId, event: { type: 'step/start', data: { step } } });";
+    const fixture = await createStructuredAgentFixture(
+      structuredRuntimeSource(`
+        notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'invalid-output', name: 'submit_candidate', arguments: '{}' } } });
+        notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'invalid-output' }, content: [{ type: 'tool-result', isError: true, content: [{ type: 'text', text: ${JSON.stringify('Error: ' + failure)} }] }] } } } });
+        ${terminal}
+      `),
+      { agentOutputGraceMilliseconds: 10, onAgentRuntimeFailure },
+      null,
+    );
+    try {
+      const result = await fixture.runtime.handleAgentRuntimeRequest(
+        structuredAgentRequest(
+          '50000000-0000-4000-8000-000000000070',
+          '50000000-0000-4000-8000-000000000071',
+        ),
+      );
+      expect(result).toMatchObject({
+        ok: false,
+        error: {
+          code: ending === 'idle' ? 'AGENT_OUTPUT_REJECTED' : 'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+        },
+      });
+      if (result.ok) throw new Error('Rejected output must not be accepted.');
+      expect(result.error.message.length).toBeLessThanOrEqual(300);
+      expect(result.error.message).toContain('$/checks/0/evidence/0/shotIndex');
+      expect(result.error.message).toContain('更多诊断见运行记录');
+      expect(onAgentRuntimeFailure).toHaveBeenCalledTimes(1);
+      const diagnostic = onAgentRuntimeFailure.mock.calls[0]?.[0];
+      expect(diagnostic.phase).toBe('output-validation');
+      expect(diagnostic.message.length).toBeGreaterThan(300);
+      expect(JSON.stringify([result, diagnostic])).not.toContain('private candidate body');
+      expect(JSON.stringify([result, diagnostic])).not.toContain('secret-test-token');
+      expect(fixture.release).toHaveBeenCalledOnce();
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
 test.each(['visible', 'structured'] as const)(
   'observes each model step in %s runs without exposing model content',
   async (mode) => {
@@ -3004,6 +3061,11 @@ async function createStructuredAgentFixture(
     readonly agentOutputGraceMilliseconds?: number;
     readonly agentRunTimeoutMilliseconds?: number;
     readonly planFromModel?: boolean;
+    readonly onAgentRuntimeFailure?: (failure: {
+      message: string;
+      phase: string;
+      runId: string;
+    }) => void;
   } = {},
   agentOutput:
     | Readonly<Record<string, unknown>>
@@ -3012,7 +3074,8 @@ async function createStructuredAgentFixture(
 ) {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-agent-state-'));
   const { executable, resources } = await installFakeDshRuntime(root, 'agent-runtime.yml', source);
-  const projectTools = toolBindingProvider(() => {}, agentOutput);
+  const release = vi.fn();
+  const projectTools = toolBindingProvider(release, agentOutput);
   const { planFromModel, ...runtimeTiming } = timing;
   const runtime = new DshRuntimeAdapter({
     ...(planFromModel ? {} : { taskPlanner: transportTestPlanner }),
@@ -3035,6 +3098,7 @@ async function createStructuredAgentFixture(
       await rm(root, { force: true, recursive: true });
     },
     projectTools,
+    release,
     root,
     runtime,
   };

@@ -866,7 +866,10 @@ export class DshRuntimeAdapter {
       if (result.failed) {
         slot.outputRejected = true;
         const validationIssues = outputSchemaFailureDetail(result.output);
-        if (validationIssues !== undefined) slot.outputValidationIssues = validationIssues;
+        if (validationIssues !== undefined) {
+          slot.outputValidationIssues = validationIssues;
+          this.#reportAgentRuntimeFailure(slot.runId, 'output-validation', validationIssues);
+        }
         // A tool rejection is new turn activity. An idle notification observed before
         // the tool result belongs to the rejected attempt and must not settle the run
         // while the model is consuming the validation feedback and preparing a retry.
@@ -2057,16 +2060,23 @@ function agentRuntimeError(
   code: string,
   validationDetail?: string,
 ): AgentRuntimeExecuteResponse {
+  const message =
+    (code === 'AGENT_MODEL_STEP_BUDGET_EXCEEDED'
+      ? '内部创作已达到本阶段的模型调用上限，停止继续纠错；本次未提交通过校验的候选。'
+      : ['AI_CREDIT_EXHAUSTED', 'AI_MODEL_NOT_ACTIVATED'].includes(code)
+        ? presentRuntimeError(code)
+        : '结构化创作子 Agent 未能完成本次任务。') +
+    (validationDetail === undefined
+      ? ''
+      : ` 最近一次输出结构校验问题：${sanitizeAgentRuntimeDiagnostic(validationDetail)}`);
+  // Failure reporting must itself satisfy the wire contract, including when a
+  // model exhausts retries with many schema errors. Longer diagnostics are logged
+  // at tool rejection; never send the rejected candidate back to the main Agent.
+  const suffix = '…（更多诊断见运行记录）';
   return agentRuntimeExecuteResponseSchema.parse({
     error: {
       code,
-      message:
-        (code === 'AGENT_MODEL_STEP_BUDGET_EXCEEDED'
-          ? '内部创作已达到本阶段的模型调用上限，停止继续纠错；本次未提交通过校验的候选。'
-          : ['AI_CREDIT_EXHAUSTED', 'AI_MODEL_NOT_ACTIVATED'].includes(code)
-            ? presentRuntimeError(code)
-            : '结构化创作子 Agent 未能完成本次任务。') +
-        (validationDetail === undefined ? '' : ` 最近一次输出结构校验问题：${validationDetail}`),
+      message: message.length <= 300 ? message : message.slice(0, 300 - suffix.length) + suffix,
     },
     ok: false,
     operation: AGENT_RUNTIME_EXECUTE_OPERATION,
