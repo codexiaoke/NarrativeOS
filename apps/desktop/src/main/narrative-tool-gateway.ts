@@ -24,6 +24,7 @@ import {
 } from './project-internal-writing-service';
 import { runInternalScreenplayWorkflow } from './internal-screenplay-workflow';
 import type { InternalCreationTask } from './internal-creation-task';
+import { normalizeAgentOutputNullCarriers } from './agent-output-null-carriers';
 import { normalizeAgentOutputNumericEnums } from './agent-output-numeric-enums';
 import { registerDirectorWorkbenchTools } from './director-workbench-tools';
 import {
@@ -3093,14 +3094,29 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           isError: true,
         };
       }
-      const normalized = normalizeAgentOutputNumericEnums(output, capability.outputTool.parameters);
+      const nullCarriers = normalizeAgentOutputNullCarriers(
+        output,
+        capability.outputTool.parameters,
+      );
+      const normalized = normalizeAgentOutputNumericEnums(
+        nullCarriers.output,
+        capability.outputTool.parameters,
+      );
       output = normalized.output;
-      const normalizationReceipt = normalized.normalizations.length
-        ? {
-            numericEnumNormalizations: normalized.normalizations.slice(0, 32),
-            numericEnumNormalizationCount: normalized.normalizations.length,
-          }
-        : {};
+      const normalizationReceipt = {
+        ...(nullCarriers.paths.length
+          ? {
+              nullCarrierNormalizations: nullCarriers.paths.slice(0, 32),
+              nullCarrierNormalizationCount: nullCarriers.paths.length,
+            }
+          : {}),
+        ...(normalized.normalizations.length
+          ? {
+              numericEnumNormalizations: normalized.normalizations.slice(0, 32),
+              numericEnumNormalizationCount: normalized.normalizations.length,
+            }
+          : {}),
+      };
       if (!capability.validateOutput(output)) {
         const issues = ajvOutputIssues(
           selectAgentOutputErrors(

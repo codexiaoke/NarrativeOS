@@ -1662,6 +1662,48 @@ describe('NarrativeToolGateway', () => {
     binding.release();
   });
 
+  it('decodes nullable XML carriers before full output validation and records the conversion', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      name: 'submit_nullable',
+      label: 'nullable',
+      description: 'nullable',
+      parameters: {
+        type: 'object',
+        required: ['index', 'value'],
+        properties: {
+          index: { type: 'integer', const: 0 },
+          value: {
+            anyOf: [
+              {
+                type: 'object',
+                required: ['target'],
+                properties: { target: { type: 'integer', const: 0 } },
+                additionalProperties: false,
+              },
+              { type: 'null' },
+            ],
+          },
+        },
+        additionalProperties: false,
+      },
+    });
+    const client = await connect(binding);
+    const invalid = await client.callTool({
+      name: 'submit_nullable',
+      arguments: { index: 1, value: { $text: 'null' } },
+    });
+    expect(invalid.isError).toBe(true);
+    expect(binding.readAgentOutput()).toBeUndefined();
+    const accepted = await client.callTool({
+      name: 'submit_nullable',
+      arguments: { index: 0, value: { $text: 'null' } },
+    });
+    expect(accepted.isError).not.toBe(true);
+    expect(binding.readAgentOutput()).toEqual({ index: 0, value: null });
+    expect(JSON.stringify(accepted)).toContain('nullCarrierNormalizationCount');
+  });
+
   it('accepts exact numeric enum encodings while retaining conditional reference checks', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({
