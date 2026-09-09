@@ -1515,17 +1515,20 @@ export class DshRuntimeAdapter {
     slot.active = undefined;
     const cancellation = this.#cancelClientAndDrain(slot);
     slot.cancelling = cancellation;
+    // The terminal outcome is already known. A slow tool drain must not keep
+    // the chat spinning; sendMessage still waits on slot.cancelling before a
+    // new turn can acquire a binding or write to the project.
+    this.#emit({
+      message:
+        failureMessage ??
+        '连续使用相同参数重试仍然失败，已停止本次操作。此前的正式版本和工作草稿保留，可以修正后继续。',
+      runId: active.runId,
+      sessionId: slot.sessionId,
+      type: 'run.failed',
+    });
     void cancellation
       .catch((error: unknown) => this.#reportAgentRuntimeFailure(active.runId, 'cancel', error))
       .finally(() => {
-        this.#emit({
-          message:
-            failureMessage ??
-            '连续使用相同参数重试仍然失败，已停止本次操作。此前的正式版本和工作草稿保留，可以修正后继续。',
-          runId: active.runId,
-          sessionId: slot.sessionId,
-          type: 'run.failed',
-        });
         if (slot.cancelling === cancellation) slot.cancelling = undefined;
       });
   }

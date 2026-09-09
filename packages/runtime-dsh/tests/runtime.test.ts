@@ -1590,7 +1590,7 @@ test('bounds failed writes even when the model guesses new arguments and rereads
 });
 
 test.each(['repeated-save', 'plugin-abort'] as const)(
-  'drains pending tools before reporting %s or starting a new turn',
+  'reports %s immediately but drains pending tools before starting a new turn',
   async (cause) => {
     const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-failed-drain-'));
     const source =
@@ -1624,7 +1624,9 @@ test.each(['repeated-save', 'plugin-abort'] as const)(
       runtime.onEvent((event) => events.push(event));
       const first = await runtime.sendMessage(sessionId, '请添加一位配角');
       await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce());
-      expect(events).not.toContainEqual(expect.objectContaining({ type: 'run.failed' }));
+      expect(events).toContainEqual(
+        expect.objectContaining({ runId: first.runId, type: 'run.failed' }),
+      );
       const next = runtime.sendMessage(sessionId, '继续');
       expect(issue).toHaveBeenCalledOnce();
       finishDrain();
@@ -1633,6 +1635,9 @@ test.each(['repeated-save', 'plugin-abort'] as const)(
         expect.objectContaining({ runId: first.runId, type: 'run.failed' }),
       );
       expect(issue).toHaveBeenCalledTimes(2);
+      expect(
+        events.filter((event) => event.type === 'run.failed' && event.runId === first.runId),
+      ).toHaveLength(1);
     } finally {
       finishDrain();
       await runtime.close();
