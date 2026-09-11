@@ -380,6 +380,7 @@ describe('NarrativeToolGateway', () => {
         'characters.develop',
         'continuity.check',
         'project.get_settings',
+        'screenplay.list_scenes',
         'skill.activate',
         'tool.describe',
         'tool.load',

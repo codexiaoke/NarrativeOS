@@ -3948,7 +3948,7 @@ function scopedProjectToolNames(capability: ProjectCapability): Set<string> | un
               capability.task!.intent.writeDomains.length === 0 ||
               capability.detailedToolDomains.size > 0
             );
-          if (name === 'continuity.check') return true;
+          if (name === 'continuity.check' || name === 'screenplay.list_scenes') return true;
           if (domain === undefined || !capability.loadedToolDomains.has(domain)) return false;
           if (
             domain === 'production' &&
