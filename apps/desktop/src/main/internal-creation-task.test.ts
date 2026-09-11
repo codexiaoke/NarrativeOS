@@ -460,3 +460,14 @@ test.each(['source', 'request', 'policy'])(
     );
   },
 );
+
+test('a long creation recipe can exceed the short-task deadline and still save once', async () => {
+  const f = await fixture();
+  f.generate.mockImplementation(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return { text: 'A grounded scene.' };
+  });
+  const saved = await f.service.run(f.task, { ...f.recipe, generationTimeoutMs: 1000 });
+  expect(saved).toMatchObject({ status: 'saved' });
+  expect(f.save).toHaveBeenCalledTimes(1);
+});

@@ -262,6 +262,7 @@ test('whole-episode creation keeps the original script once without duplicate pa
       editableContent: { scenes: [{ sceneKey: 's1' }, { sceneKey: 's2' }, { sceneKey: 's3' }] },
     },
   });
+  expect(f.recipeCalls[0]!.generationTimeoutMs).toBe(480_000);
   expect(context.currentEpisode).not.toHaveProperty('revisionTargets');
   expect(context.currentEpisode).toHaveProperty(
     'editableContent.scenes.0.elements.0.text',

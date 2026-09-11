@@ -622,6 +622,7 @@ export class ProjectInternalWritingService {
       );
     const base = {
       kind: 'screenplay.develop',
+      ...(input.sceneNumber === undefined ? { generationTimeoutMs: 480_000 } : {}),
       scope: {
         episodeNumber: input.episodeNumber,
         sceneNumber: input.sceneNumber ?? null,

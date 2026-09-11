@@ -24,6 +24,7 @@ export interface InternalCreationTask {
 
 export interface InternalCreationRecipe<T> {
   kind: string;
+  generationTimeoutMs?: number;
   scope: Record<string, unknown>;
   context: unknown;
   sourceKey: string;
@@ -190,11 +191,10 @@ export class InternalCreationTaskService {
       context: recipe.context,
     };
     const userPrompt = JSON.stringify(source);
+    const generationTimeoutMs = recipe.generationTimeoutMs ?? this.options.timeoutMs ?? 180_000;
     const deadline =
       Date.now() +
-      (recipe.review
-        ? (this.options.reviewedTaskTimeoutMs ?? 480_000)
-        : (this.options.timeoutMs ?? 180_000));
+      (recipe.review ? (this.options.reviewedTaskTimeoutMs ?? 480_000) : generationTimeoutMs);
     if (userPrompt.length > MAX_AGENT_USER_PROMPT_CHARACTERS)
       throw new ProjectAgentToolError(
         'SCOPE_TOO_LARGE',
@@ -229,7 +229,7 @@ export class InternalCreationTaskService {
         request,
         task,
         configurationKey,
-        Math.min(this.options.timeoutMs ?? 180_000, deadline - Date.now()),
+        Math.min(generationTimeoutMs, deadline - Date.now()),
       );
     };
     try {
