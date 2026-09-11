@@ -1,4 +1,3 @@
-import { ConversationExecution } from './features/conversation/ConversationExecution';
 import type { WebAccessBridge } from '@narrativeos/contracts';
 import type { RuntimeWebResult } from '@narrativeos/runtime-contracts';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -1123,14 +1122,7 @@ function AssistantMessage({ message }: { readonly message: ConversationMessage }
   };
   return (
     <div className="assistant-message" data-status={message.status} data-time-hover-root>
-      <ConversationExecution
-        items={items}
-        running={message.status === 'running'}
-        renderItem={renderItem}
-        operationLabel={(item) =>
-          item.kind === 'tool' ? toolLabel(item.name) : '正在处理创作任务'
-        }
-      />
+      {items.map(renderItem)}
       <ConversationMediaResults items={items} />
       {message.status === 'running' && items.length === 0 && (
         <DshTurnStatus>正在组织创作路径…</DshTurnStatus>
