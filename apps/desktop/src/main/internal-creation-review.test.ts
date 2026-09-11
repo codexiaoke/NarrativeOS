@@ -1,6 +1,10 @@
 import { expect, test, vi } from 'vitest';
 import { z } from 'zod';
-import { CREATION_GROUNDING_REVIEW, reviewCreationCandidate } from './internal-creation-review';
+import {
+  CREATION_GROUNDING_REVIEW,
+  NARRATIVE_CONTINUITY_REVIEW,
+  reviewCreationCandidate,
+} from './internal-creation-review';
 import type { CharacterPromptModelRequest } from './character-prompt-preparation';
 function fixture() {
   const candidate = { synopsis: '他拿着黄伞。随后从伞架拿起同一把黄伞。', title: '原题' };
@@ -156,4 +160,109 @@ test('merged repairs must still satisfy the full creative schema before the next
     reviewCreationCandidate({ ...f, schema: f.schema.extend({ synopsis: z.string().min(1) }) }),
   ).rejects.toThrow();
   expect(f.generate).toHaveBeenCalledTimes(2);
+});
+
+test('semantic review repairs one evidenced action and rechecks without changing another scene', async () => {
+  const f = fixture();
+  const candidate = {
+    action: '她把棚屋画页推过去。他收起城市画页。',
+    outcome: '她收好对方的棚屋画页。',
+    otherScene: '客车驶过桥面。',
+  };
+  const state = {
+    subject: '棚屋画页',
+    dimension: 'possession',
+    before: '她面前',
+    after: null,
+    reading: 'enacted',
+    status: 'contradicted',
+    evidence: [
+      { origin: 'candidate', path: ['action'], quote: candidate.action },
+      { origin: 'candidate', path: ['outcome'], quote: candidate.outcome },
+    ],
+    explanation: '推给对方与她收好之间缺乏交接。',
+  };
+  const repaired = '她把棚屋画页放进自己的包里。他收起城市画页。';
+  f.generate
+    .mockReset()
+    .mockResolvedValueOnce({
+      issues: [
+        {
+          path: ['action'],
+          kind: 'continuity',
+          candidateQuote: candidate.action,
+          relatedCandidateQuote: candidate.outcome,
+          stateCheckIndices: [0],
+          reason: state.explanation,
+        },
+      ],
+      uncertainties: [],
+      stateChecks: [state],
+    })
+    .mockResolvedValueOnce({ replacements: [{ field: 'text_1', text: repaired }] })
+    .mockResolvedValueOnce({
+      issues: [],
+      uncertainties: [],
+      stateChecks: [
+        {
+          ...state,
+          status: 'consistent',
+          after: '她包内',
+          evidence: [{ origin: 'candidate', path: ['action'], quote: repaired }],
+        },
+      ],
+    });
+  const result = await reviewCreationCandidate({
+    ...f,
+    candidate,
+    schema: z.object({ action: z.string(), outcome: z.string(), otherScene: z.string() }),
+    policy: NARRATIVE_CONTINUITY_REVIEW,
+  });
+  expect(result.candidate).toEqual({ ...candidate, action: repaired });
+  expect(candidate.action).not.toBe(repaired);
+  expect(result.quality).toMatchObject({
+    policy: 'semantic-narrative-state-v1',
+    repairAttempts: 1,
+  });
+  expect(f.generate).toHaveBeenCalledTimes(3);
+  expect(f.record.mock.calls.find(([stage]) => stage === 'review-0')?.[1]).toHaveProperty(
+    'stateChecks',
+  );
+});
+
+test('semantic evidence failure stops before repair or acceptance', async () => {
+  const f = fixture();
+  f.generate.mockReset().mockResolvedValue({ issues: [], uncertainties: [], stateChecks: [] });
+  await expect(
+    reviewCreationCandidate({ ...f, policy: NARRATIVE_CONTINUITY_REVIEW }),
+  ).rejects.toThrow();
+  expect(f.generate).toHaveBeenCalledTimes(1);
+});
+
+test('recorded real-model screenplay review, local repair and recheck pass production guards', async () => {
+  const { readFileSync } = await import('node:fs');
+  const data = JSON.parse(
+    readFileSync(
+      new URL(
+        '../../../../docs/evaluations/2026-09-12/semantic-continuity/screenplay.json',
+        import.meta.url,
+      ),
+      'utf8',
+    ),
+  );
+  const f = fixture();
+  f.generate.mockReset();
+  for (const output of data.outputs) f.generate.mockResolvedValueOnce(output);
+  const result = await reviewCreationCandidate({
+    ...f,
+    candidate: data.candidate,
+    source: data.source,
+    schema: z
+      .object({ scenes: z.array(z.object({ sceneKey: z.string(), text: z.string() }).strict()) })
+      .strict(),
+    policy: NARRATIVE_CONTINUITY_REVIEW,
+  });
+  expect(result).toEqual(data.result);
+  expect(result.candidate.scenes.slice(0, 3)).toEqual(data.candidate.scenes.slice(0, 3));
+  expect(f.generate).toHaveBeenCalledTimes(3);
 });

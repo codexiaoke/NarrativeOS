@@ -50,8 +50,8 @@ function fixture() {
     characters: document({
       summary: '两个人',
       characters: [
-        { characterKey: 'lin', name: '小林', speechStyle: '克制' },
-        { characterKey: 'mei', name: '梅姨', speechStyle: '简短' },
+        { characterKey: 'lin', name: '小林', speechStyle: '克制', episodeStates: [] },
+        { characterKey: 'mei', name: '梅姨', speechStyle: '简短', episodeStates: [] },
       ],
     }),
     characterRelationships: document({ relationships: [] }),
@@ -107,6 +107,10 @@ test('single-scene generation receives local original text, neighboring scenes a
     },
   );
   const recipe = f.recipeCalls[0]!;
+  expect(recipe.review).toMatchObject({
+    policy: 'semantic-narrative-state-v1',
+    semanticStates: true,
+  });
   expect(recipe.context).toMatchObject({
     currentScene: { sceneKey: 's2' },
     informationBoundary: { policy: 'Only current knowledge' },
@@ -262,10 +266,51 @@ test('whole-episode creation keeps the original script once without duplicate pa
       editableContent: { scenes: [{ sceneKey: 's1' }, { sceneKey: 's2' }, { sceneKey: 's3' }] },
     },
   });
+  expect(f.recipeCalls[0]!.review).toMatchObject({
+    policy: 'semantic-narrative-state-v1',
+    semanticStates: true,
+  });
   expect(f.recipeCalls[0]!.generationTimeoutMs).toBe(480_000);
   expect(context.currentEpisode).not.toHaveProperty('revisionTargets');
   expect(context.currentEpisode).toHaveProperty(
     'editableContent.scenes.0.elements.0.text',
     '保留这句原文。',
   );
+});
+
+test('storyline creation shares semantic review and formal episode context', async () => {
+  const f = fixture();
+  await f.service.storyline(f.task, {
+    instruction: f.task.instruction,
+    episodeNumber: 1,
+    regenerate: false,
+    rewriteWhole: false,
+  });
+  expect(f.recipeCalls[0]!.review).toMatchObject({
+    policy: 'semantic-narrative-state-v1',
+    semanticStates: true,
+  });
+  expect(f.recipeCalls[0]!.context).toMatchObject({
+    episode: { episodeNumber: 1, synopsis: '告别' },
+    characters: { characters: [{ characterKey: 'lin' }, { characterKey: 'mei' }] },
+  });
+});
+test('local scene review includes nonadjacent actual text when returning to an action line', async () => {
+  const f = fixture();
+  await f.service.screenplay(
+    f.task,
+    {
+      instruction: f.task.instruction,
+      episodeNumber: 1,
+      sceneNumber: 3,
+      regenerate: false,
+      rewriteWhole: false,
+    },
+    { sourceFingerprint: writingSourceFingerprint(f.context) },
+  );
+  expect(f.recipeCalls[0]!.context).toMatchObject({
+    currentScene: { sceneKey: 's3' },
+    neighboringScenes: [{ sceneKey: 's2' }],
+    continuityScenes: [{ sceneKey: 's1', elements: [{ text: '保留这句原文。' }] }],
+  });
 });

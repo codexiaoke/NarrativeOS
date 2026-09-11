@@ -14,7 +14,7 @@ import {
 import type { KernelClient } from '@narrativeos/kernel-client';
 import { randomUUID } from 'node:crypto';
 import type { ScreenplayRepairFeedback } from './internal-screenplay-workflow';
-import { CREATION_GROUNDING_REVIEW } from './internal-creation-review';
+import { CREATION_GROUNDING_REVIEW, NARRATIVE_CONTINUITY_REVIEW } from './internal-creation-review';
 import { ProjectCreativeDocumentToolService } from './project-creative-document-tool-service';
 import { ProjectMainAgentScreenplayToolService } from './project-main-agent-screenplay-tool-service';
 import { createEditableCreativeScreenplayEpisode } from './project-main-agent-screenplay-context';
@@ -406,7 +406,7 @@ export class ProjectInternalWritingService {
     const events = context.storylines.flatMap((d) => d.current.content.events);
     const base = {
       kind: 'storyline.develop_episode',
-      review: CREATION_GROUNDING_REVIEW,
+      review: NARRATIVE_CONTINUITY_REVIEW,
       scope: {
         episodeNumber: input.episodeNumber,
         events: selected?.map((e) => e.eventKey).toSorted() ?? null,
@@ -622,6 +622,7 @@ export class ProjectInternalWritingService {
       );
     const base = {
       kind: 'screenplay.develop',
+      review: NARRATIVE_CONTINUITY_REVIEW,
       ...(input.sceneNumber === undefined ? { generationTimeoutMs: 480_000 } : {}),
       scope: {
         episodeNumber: input.episodeNumber,
@@ -640,6 +641,9 @@ export class ProjectInternalWritingService {
           currentEpisode: undefined,
           currentScene: selected,
           neighboringScenes: editable.scenes.filter((_, i) => Math.abs(i - currentIndex) === 1),
+          // Returning to an earlier action line can skip several other scenes.
+          // Keep its actual text available; summaries alone cannot prove continuity.
+          continuityScenes: editable.scenes.filter((_, i) => Math.abs(i - currentIndex) > 1),
           episodeScenePlan: editable.scenes.map((s) => ({
             sceneKey: s.sceneKey,
             heading: s.heading,
