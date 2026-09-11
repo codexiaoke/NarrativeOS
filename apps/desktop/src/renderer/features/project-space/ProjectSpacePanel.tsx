@@ -3500,6 +3500,12 @@ function FormalScreenplayEpisodes({
     (left, right) => left.episodeNumber - right.episodeNumber,
   );
   const seasons = context.story.current.content.completeStory.seasons;
+  const characterNames = new Map(
+    context.characters?.current.content.characters.map((character) => [
+      character.characterKey,
+      character.name,
+    ]) ?? [],
+  );
   const screenplayByEpisode = new Map(
     context.screenplays.map((document) => [document.current.content.episodeNumber, document]),
   );
@@ -3573,16 +3579,34 @@ function FormalScreenplayEpisodes({
                 </span>
               )}
             </div>
-            {report !== undefined && (
-              <p className={css.secondaryText}>
-                {report.durationAssessment.untimedActionCount} 条动作、
-                {report.durationAssessment.untimedPerformanceCount}{' '}
-                条表演尚未计时。对白范围不代表全片时长；剧情是否足够支撑目标仍需独立审读。
-              </p>
+            <details>
+              <summary>本集概要与时长说明</summary>
+              {report !== undefined && (
+                <p className={css.secondaryText}>
+                  {report.durationAssessment.untimedActionCount} 条动作、
+                  {report.durationAssessment.untimedPerformanceCount}{' '}
+                  条表演尚未计时。对白范围不代表全片时长；剧情是否足够支撑目标仍需独立审读。
+                </p>
+              )}
+              <p className={css.secondaryText}>开场承诺：{episode.openingHook}</p>
+              <p className={css.secondaryText}>集末变化：{episode.stateChange}</p>
+              <p className={css.secondaryText}>下一集问题：{episode.closingHook}</p>
+            </details>
+            <h4>剧本正文</h4>
+            {screenplay === undefined ? (
+              <EmptyState description="本集尚未保存剧本正文，可以在对话中要求 Agent 创作本集剧本。" />
+            ) : (
+              <div className={css.stack}>
+                {screenplay.current.content.scenes.map((scene, index) => (
+                  <FormalScreenplayScene
+                    key={scene.sceneKey}
+                    characterNames={characterNames}
+                    scene={scene}
+                    sceneNumber={index + 1}
+                  />
+                ))}
+              </div>
             )}
-            <p className={css.secondaryText}>开场承诺：{episode.openingHook}</p>
-            <p className={css.secondaryText}>集末变化：{episode.stateChange}</p>
-            <p className={css.secondaryText}>下一集问题：{episode.closingHook}</p>
           </ContentCard>
         )}
         searchLabel="搜索集数、标题或剧情"

@@ -584,6 +584,22 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText(/对白粗估.*全片目标 90 秒.*全片时长未验证/u)).toBeTruthy();
     expect(screen.getByText(/1 条动作.*1 条表演.*未计时/u)).toBeTruthy();
     expect(screen.queryByText(/预计全片|质量门通过/u)).toBeNull();
+    expect(screen.getByRole('heading', { name: '剧本正文' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '内景 · 旧车站广播室 · 深夜' })).toBeTruthy();
+    expect(
+      screen.getByText('林夏拔掉广播电源，扬声器里的雨声却没有停。弟弟把最后一张车票推到她面前。'),
+    ).toBeTruthy();
+    expect(screen.getByText('这一次，我不再替你决定。')).toBeTruthy();
+    expect(screen.getByText('他松开压住车票的手，后退半步。')).toBeTruthy();
+    expect(screen.getByText('本集概要与时长说明').closest('details')?.open).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: '下一项' }));
+    expect(
+      await screen.findByText('本集尚未保存剧本正文，可以在对话中要求 Agent 创作本集剧本。'),
+    ).toBeTruthy();
+    expect(screen.queryByText('这一次，我不再替你决定。')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '上一项' }));
+    expect(await screen.findByText('这一次，我不再替你决定。')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '查看导演' }));
     fireEvent.click(screen.getByRole('button', { name: '场景' }));
