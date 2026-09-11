@@ -662,7 +662,19 @@ export class ProjectInternalWritingService {
     }
     return this.runner.run(task, {
       ...base,
-      context: writingContext,
+      context: {
+        ...writingContext,
+        // Internal creation submits full scenes; exact-match edit handles duplicate
+        // every line and are only needed by the interactive patch tools.
+        currentEpisode: current
+          ? {
+              editableContent: editable,
+              formalTitle: current.current.content.title,
+              version: current.current.versionNumber,
+              versionId: current.current.versionId,
+            }
+          : null,
+      },
       schema: mainAgentScreenplayEpisodeDraftSchema.omit({ episodeNumber: true }),
       save: (output, runId) => save(output.scenes, runId),
     });

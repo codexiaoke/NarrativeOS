@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
+import { MAX_AGENT_USER_PROMPT_CHARACTERS } from '@narrativeos/contracts/internal';
 import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
 import type { CharacterPromptModelRequest } from './character-prompt-preparation';
 import { ProjectAgentToolError } from './project-agent-query-service';
@@ -194,7 +195,7 @@ export class InternalCreationTaskService {
       (recipe.review
         ? (this.options.reviewedTaskTimeoutMs ?? 480_000)
         : (this.options.timeoutMs ?? 180_000));
-    if (userPrompt.length > 120_000)
+    if (userPrompt.length > MAX_AGENT_USER_PROMPT_CHARACTERS)
       throw new ProjectAgentToolError(
         'SCOPE_TOO_LARGE',
         '本次创作资料超过单次预算，请按集、场或人物缩小范围；未截断正式资料，未调用模型。',
@@ -210,7 +211,7 @@ export class InternalCreationTaskService {
       task.signal.throwIfAborted();
       if ((await recipe.readSourceKey()) !== recipe.sourceKey)
         throw new ProjectAgentToolError('CONFLICT', '正式来源已变化，未调用下一阶段模型。');
-      if (request.userPrompt.length > 120_000)
+      if (request.userPrompt.length > MAX_AGENT_USER_PROMPT_CHARACTERS)
         throw new ProjectAgentToolError(
           'SCOPE_TOO_LARGE',
           '审读或返修资料超过单次预算，候选已保留，未继续调用模型。',

@@ -243,3 +243,28 @@ test('internal repair binds the reviewed version and preserves the original scen
     internalRepairFeedback: { reviewedVersionId },
   });
 });
+
+test('whole-episode creation keeps the original script once without duplicate patch handles', async () => {
+  const f = fixture();
+  await f.service.screenplay(
+    f.task,
+    { episodeNumber: 1, rewriteWhole: true, regenerate: false, instruction: f.task.instruction },
+    {
+      sourceFingerprint: writingSourceFingerprint(f.context),
+      currentEpisode: { revisionTargets: [{ currentText: 'duplicate' }] },
+      informationBoundary: { policy: 'preserve canon' },
+    },
+  );
+  const context = f.recipeCalls[0]!.context as Record<string, unknown>;
+  expect(context).toMatchObject({
+    informationBoundary: { policy: 'preserve canon' },
+    currentEpisode: {
+      editableContent: { scenes: [{ sceneKey: 's1' }, { sceneKey: 's2' }, { sceneKey: 's3' }] },
+    },
+  });
+  expect(context.currentEpisode).not.toHaveProperty('revisionTargets');
+  expect(context.currentEpisode).toHaveProperty(
+    'editableContent.scenes.0.elements.0.text',
+    '保留这句原文。',
+  );
+});

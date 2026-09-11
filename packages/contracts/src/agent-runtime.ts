@@ -6,6 +6,8 @@ import { requestIdSchema } from './protocol';
 export const AGENT_RUNTIME_EXECUTE_OPERATION = 'agent-runtime.execute' as const;
 export const AGENT_RUNTIME_CANCEL_OPERATION = 'agent-runtime.cancel' as const;
 
+export const MAX_AGENT_USER_PROMPT_CHARACTERS = 120_000;
+
 const jsonSchemaSchema = z.record(z.string().min(1).max(120), z.json());
 const agentModelSchema = z
   .object({
@@ -45,7 +47,7 @@ const agentExecutionPayloadShape = {
     .strict(),
   runId: z.uuid(),
   systemPrompt: z.string().min(1).max(60_000),
-  userPrompt: z.string().min(1).max(60_000),
+  userPrompt: z.string().min(1).max(MAX_AGENT_USER_PROMPT_CHARACTERS),
 } as const;
 
 export const agentRuntimeExecuteRequestSchema = z
