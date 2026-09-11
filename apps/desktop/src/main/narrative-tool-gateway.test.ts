@@ -1276,6 +1276,17 @@ describe('NarrativeToolGateway', () => {
       });
       const savedScript = await call('screenplay.commit_draft', { draftId });
       expect(savedScript.formalSaved).toBe(true);
+      const sceneDirectory = await call('screenplay.list_scenes', { episodeNumber: 1 });
+      expect(sceneDirectory).toMatchObject({
+        totalScenes: 1,
+        nextOffset: null,
+        scenes: [{ sceneNumber: 1, sceneKey: 'darkroom', heading: '内景 · 暗房 · 日' }],
+      });
+      expect(JSON.stringify(sceneDirectory)).not.toContain('你不说，我就自己查。');
+      expect(
+        (await call('screenplay.list_scenes', { episodeNumber: 1, offset: 10 })).scenes,
+      ).toEqual([]);
+
       expect(savedScript.currentEpisode).not.toHaveProperty('editableContent');
       expect(JSON.stringify(savedScript)).not.toContain('你不说，我就自己查。');
       expect(await call('screenplay.commit_draft', { draftId })).toEqual(savedScript);
@@ -2738,6 +2749,7 @@ describe('NarrativeToolGateway', () => {
         'project.list_sources',
         'screenplay.check_quality',
         'screenplay.get_context',
+        'screenplay.list_scenes',
         'screenplay.revise_episode',
         'screenplay.save_episode',
         'series.read_context',

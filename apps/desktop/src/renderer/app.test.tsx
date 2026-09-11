@@ -1308,6 +1308,14 @@ describe('App', () => {
         runId,
         sessionId,
       });
+      runtime.emit({
+        type: 'tool.started',
+        callId: 'unfinished-review',
+        toolName: 'screenplay.check_quality',
+        input: {},
+        runId,
+        sessionId,
+      });
       runtime.emit({ type: 'run.failed', message: explanation, runId, sessionId });
     });
     const message = view.container.querySelector('.assistant-message[data-status="error"]')!;
@@ -1315,6 +1323,7 @@ describe('App', () => {
     expect(message.textContent).toContain('生成并检查文字分镜');
     expect(message.textContent).not.toContain('mcp__narrativeos__');
     expect(message.textContent).not.toContain('candidate');
+    expect(message.textContent).not.toContain('正在调用工具');
     expect(screen.queryByRole('button', { name: '停止回答' })).toBeNull();
   });
 

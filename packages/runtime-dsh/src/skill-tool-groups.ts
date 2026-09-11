@@ -107,6 +107,7 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
   'screenplay-writing': [
     'screenplay.develop',
     'screenplay.get_context',
+    'screenplay.list_scenes',
     ...NARRATIVE_DRAFT_TOOL_GROUPS.screenplay,
     'screenplay.check_quality',
   ],

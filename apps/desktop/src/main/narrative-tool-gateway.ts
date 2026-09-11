@@ -1,3 +1,4 @@
+import { boundedReview } from './bounded-review';
 import {
   developCharacterVisualSchema,
   type ProjectInternalCharacterVisualService,
@@ -1758,10 +1759,44 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         }),
     );
     server.registerTool(
+      'screenplay.list_scenes',
+      {
+        description:
+          '只读查询正式剧本的场景目录、出场顺序和地点交替。询问有几场、场景是否交替或某场在哪里时优先用本工具，不调用 get_context 或 check_quality。按页读取，有 nextOffset 时继续；不调用模型、不改写剧本。',
+        inputSchema: z.object({
+          episodeNumber: z.number().int().positive(),
+          offset: z.number().int().nonnegative().default(0),
+        }).shape,
+      },
+      ({ episodeNumber, offset }) =>
+        runTool(async () => {
+          const context = await creativeDocuments.readSeriesContext();
+          const document = context.screenplays.find(
+            (d) => d.current.content.episodeNumber === episodeNumber,
+          );
+          if (!document) throw new ProjectAgentToolError('NOT_FOUND', '本集尚未保存正式剧本。');
+          const scenes = document.current.content.scenes;
+          return {
+            episodeNumber,
+            version: document.current.versionNumber,
+            versionId: document.current.versionId,
+            totalScenes: scenes.length,
+            scenes: scenes.slice(offset, offset + 10).map((scene, index) => ({
+              sceneNumber: offset + index + 1,
+              sceneKey: scene.sceneKey,
+              heading: scene.heading,
+              location: scene.location,
+              timeOfDay: scene.timeOfDay,
+            })),
+            nextOffset: offset + 10 < scenes.length ? offset + 10 : null,
+          };
+        }),
+    );
+    server.registerTool(
       'screenplay.get_context',
       {
         description:
-          '仅在用户要求审查原文或使用详细字段编辑时读取；screenplay.develop 会内部读取，无需预先调用。本工具返回某一集完整文学剧本所需上下文：项目时长、只供防矛盾使用的全剧真相与结局、该集大纲、该集人物状态、关系、该集正式故事线事件，以及现有正式分集剧本。正文只能使用 informationBoundary.allowedSources 中当前集已经成立的信息，严禁把后续集的首次揭示、证据、道具或关系变化提前写入。已有剧本通过 currentEpisode.editableContent 返回完整底稿，并通过 currentEpisode.revisionTargets 为每个现有动作、对白和表演直接给出数据库中的精确 elementId、kind 与 currentText；修改前使用 screenplay.begin_draft，它会自动复制底稿并返回准确场景键和元素位置，不要猜测位置或组装元素对象。可随时按需重读。screenplay.begin_draft 在尚未读取目标集时会自动返回同一份 writingContext，读完后再写场景；无需为了创建草稿重复调用本工具。',
+          '查询场景顺序、地点或交替时使用 screenplay.list_scenes。仅在用户要求审查原文或使用详细字段编辑时读取；screenplay.develop 会内部读取，无需预先调用。本工具返回某一集完整文学剧本所需上下文：项目时长、只供防矛盾使用的全剧真相与结局、该集大纲、该集人物状态、关系、该集正式故事线事件，以及现有正式分集剧本。正文只能使用 informationBoundary.allowedSources 中当前集已经成立的信息，严禁把后续集的首次揭示、证据、道具或关系变化提前写入。已有剧本通过 currentEpisode.editableContent 返回完整底稿，并通过 currentEpisode.revisionTargets 为每个现有动作、对白和表演直接给出数据库中的精确 elementId、kind 与 currentText；修改前使用 screenplay.begin_draft，它会自动复制底稿并返回准确场景键和元素位置，不要猜测位置或组装元素对象。可随时按需重读。screenplay.begin_draft 在尚未读取目标集时会自动返回同一份 writingContext，读完后再写场景；无需为了创建草稿重复调用本工具。',
         inputSchema: scriptGetEpisodeArgumentsSchema.shape,
       },
       async ({ episodeNumber }) =>
@@ -1874,10 +1909,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           };
         }),
     );
-    const checkScreenplayQuality = async () => {
+    const inspectScreenplayQuality = async (signal: AbortSignal) => {
       // SDK extra.signal also aborts on transport close. Only an explicit
       // cancellation or stopping the user task should cancel shared work.
-      const signal = AbortSignal.any([capability.abort.signal, requestSignal]);
       signal.throwIfAborted();
       const episodeNumber = capability.screenplayContext?.episodeNumber;
       if (episodeNumber === undefined) {
@@ -2050,11 +2084,16 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           .map(({ sceneKey, kind, before, after }) => ({ sceneKey, kind, before, after })),
       };
     };
+    const checkScreenplayQuality = () =>
+      boundedReview(
+        inspectScreenplayQuality,
+        AbortSignal.any([capability.abort.signal, requestSignal]),
+      );
     server.registerTool(
       'screenplay.check_quality',
       {
         description:
-          '审查刚刚保存的正式剧本版本，而不是保存前草稿。返回当前集的对白粗估范围、未计时部分、剧情容量审读、问题证据和 repairTargets 场景索引。需要返修时 begin_draft 会复制这份正式正文并返回准确原文；read_draft 可按需读取全文，质检不重复回传整篇剧本。当前集 P0/P1 必须修复并重检；P2 线索交由独立审稿核实，确认实质问题才返修。episodeReport.status=ready 只代表结构检查通过，仍需独立审稿接受。全剧未写完是全局覆盖问题，不阻止单集验收。只有 episodeAccepted=true 才能报告文学初稿通过，不能据此宣称全片分钟数已验证。timingReviewPending=true 时交付已有稿并说明待试读或分镜计时，不反复扩写或重跑审读。',
+          '这是耗时的完整模型审查；查询场景数量、顺序或交替请用 screenplay.list_scenes，不要为普通内容查询启动审查。审查刚刚保存的正式剧本版本，而不是保存前草稿。返回当前集的对白粗估范围、未计时部分、剧情容量审读、问题证据和 repairTargets 场景索引。需要返修时 begin_draft 会复制这份正式正文并返回准确原文；read_draft 可按需读取全文，质检不重复回传整篇剧本。当前集 P0/P1 必须修复并重检；P2 线索交由独立审稿核实，确认实质问题才返修。episodeReport.status=ready 只代表结构检查通过，仍需独立审稿接受。全剧未写完是全局覆盖问题，不阻止单集验收。只有 episodeAccepted=true 才能报告文学初稿通过，不能据此宣称全片分钟数已验证。timingReviewPending=true 时交付已有稿并说明待试读或分镜计时，不反复扩写或重跑审读。',
         inputSchema: {},
       },
       async () => runTool(checkScreenplayQuality),
@@ -4281,7 +4320,7 @@ const INTERNAL_CREATION_TOOL_ENTRYPOINTS: Partial<Record<RuntimeTaskDomain, read
   story: ['story.develop'],
   characters: ['characters.develop'],
   storyline: ['storyline.develop_episode'],
-  screenplay: ['screenplay.develop', 'screenplay.check_quality'],
+  screenplay: ['screenplay.list_scenes', 'screenplay.develop', 'screenplay.check_quality'],
   production: [
     'storyboard.autonomously_remake_scene',
     'storyboard.get_scene_task',

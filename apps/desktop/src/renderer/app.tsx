@@ -1058,7 +1058,10 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
 }
 
 function AssistantMessage({ message }: { readonly message: ConversationMessage }) {
-  const items = message.items ?? [];
+  const items =
+    message.status === 'running'
+      ? (message.items ?? [])
+      : finishPendingActivities(message.items ?? []);
   const renderItem = (item: AssistantItem, index: number) => {
     if (item.kind === 'content') {
       return (
@@ -1545,7 +1548,10 @@ function handleRuntimeEvent(
     setSessions((current) =>
       updatePendingAssistant(current, event.sessionId, (message) => ({
         ...message,
-        items: appendFailureExplanation(message.items ?? [], event.message),
+        items: appendFailureExplanation(
+          finishPendingActivities(message.items ?? []),
+          event.message,
+        ),
         runId: event.runId,
         status: 'error',
         text: '',
@@ -1558,6 +1564,7 @@ function handleRuntimeEvent(
     updatePendingAssistant(current, event.sessionId, (message) => ({
       ...message,
       completedAt: Date.now(),
+      items: finishPendingActivities(message.items ?? []),
       runId: event.runId,
       status: 'complete',
       text: '',
@@ -1733,14 +1740,20 @@ function projectAssistantEvent(
   if (event.type === 'run.failed') {
     return {
       ...message,
-      items: appendFailureExplanation(message.items ?? [], event.message),
+      items: appendFailureExplanation(finishPendingActivities(message.items ?? []), event.message),
       runId: event.runId,
       status: 'error',
       text: '',
     };
   }
   if (event.type === 'run.completed' || event.type === 'run.cancelled') {
-    return { ...message, runId: event.runId, status: 'complete', text: '' };
+    return {
+      ...message,
+      items: finishPendingActivities(message.items ?? []),
+      runId: event.runId,
+      status: 'complete',
+      text: '',
+    };
   }
   return message;
 }
@@ -1750,6 +1763,12 @@ function contentItem(
   text: string,
 ): AssistantContentItem {
   return { contentKind, id: crypto.randomUUID(), kind: 'content', text };
+}
+
+function finishPendingActivities(items: readonly AssistantItem[]): readonly AssistantItem[] {
+  return items.map((item) =>
+    'status' in item && item.status === 'running' ? { ...item, status: 'error' as const } : item,
+  );
 }
 
 function appendFailureExplanation(
