@@ -1353,6 +1353,97 @@ describe('formal episode storyline documents', () => {
 });
 
 describe('formal episode screenplay documents', () => {
+  it('persists intercut A-B-A scenes and preserves their production order and identities', async () => {
+    const fixture = await createFixture();
+    const project = projectDetails(fixture.projectId);
+    const projects = {
+      openProject: async (): Promise<ProjectDetails> => project,
+      resolveProjectScope: fixture.resolveProjectScope,
+    };
+    const stories = createStoryDocumentService({ documents: fixture.service, projects });
+    const characters = createCharacterDocumentService({ documents: fixture.service, projects });
+    const storylines = createStorylineDocumentService({ documents: fixture.service, projects });
+    const screenplays = createScreenplayDocumentService({
+      documents: fixture.service,
+      projects,
+    });
+    await stories.write({
+      changeSummary: '建立完整故事。',
+      content: storyContent(),
+      expectedCurrentVersionId: null,
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'original-series-development',
+      skillVersion: '1',
+    });
+    await characters.write({
+      changeSummary: '建立人物与关系。',
+      content: characterContent(),
+      expectedCharacterVersionId: null,
+      expectedRelationshipVersionId: null,
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'original-series-development',
+      skillVersion: '1',
+    });
+    await storylines.write({
+      changeSummary: '建立第一集事件因果链。',
+      content: storylineContent(),
+      episodeNumbers: [1],
+      expectedEpisodes: [{ episodeNumber: 1, versionId: null }],
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      mode: 'replace_all',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'episode-storyline',
+      skillVersion: '1',
+    });
+
+    const base = screenplayDraft().scenes[0]!;
+    const scenes = [
+      { ...base, sceneKey: 'tower_start', storylineEventKeys: ['clock_stops'] },
+      {
+        ...base,
+        sceneKey: 'street',
+        storylineEventKeys: ['open_clock'],
+        heading: '外景 · 钟楼街口 · 深夜',
+        location: '钟楼街口',
+        interiorExterior: 'exterior' as const,
+      },
+      { ...base, sceneKey: 'tower_return', storylineEventKeys: ['clock_stops'] },
+    ];
+    await screenplays.commit({
+      content: { episodeNumber: 1, scenes },
+      expectedCurrentVersionId: null,
+      idempotencyKey: randomUUID(),
+      instruction: '交替呈现场景，验证叙事顺序。',
+      modelId: 'test',
+      providerId: 'test',
+      projectId: fixture.projectId,
+      skillName: 'screenplay-writing',
+      skillVersion: '1',
+    });
+    const reopened = createScreenplayDocumentService({ documents: fixture.service, projects });
+    const [saved] = await reopened.read(fixture.projectId);
+    expect(saved!.current.content.scenes).toMatchObject(scenes);
+    expect(saved!.current.content.scenes.map((scene) => scene.location)).toEqual([
+      '中央钟楼',
+      '钟楼街口',
+      '中央钟楼',
+    ]);
+    const source = await new CreativeProductionSourceService({
+      documents: fixture.service,
+      projects,
+    }).read(fixture.projectId);
+    expect(source!.source.scenes.map((scene) => scene.sceneKey)).toEqual(
+      scenes.map((scene) => scene.sceneKey),
+    );
+  });
   it.each([false, true])(
     'versions literary scripts, supports many-to-many event mapping, and exposes quality ledgers (legacy production: %s)',
     async (legacyProduction) => {
@@ -1424,16 +1515,10 @@ describe('formal episode screenplay documents', () => {
           idempotencyKey: randomUUID(),
           content: {
             ...draft,
-            scenes: [
-              ...draft.scenes,
-              { ...draft.scenes[0]!, sceneKey: 'reflection', storylineEventKeys: ['clock_stops'] },
-              { ...draft.scenes[0]!, sceneKey: 'flashback', storylineEventKeys: ['clock_stops'] },
-            ],
+            scenes: [{ ...draft.scenes[0]!, storylineEventKeys: ['unknown_event'] }],
           },
         }),
-      ).rejects.toThrow(
-        /发现 2 处.*第 2 场“reflection”.*前序场“clock_reveal”.*第 3 场“flashback”.*clock_stops → open_clock/su,
-      );
+      ).rejects.toThrow(/不存在的正式故事线事件/u);
       const first = await screenplays.commit(firstInput);
       const productionSource = new CreativeProductionSourceService({
         documents: fixture.service,

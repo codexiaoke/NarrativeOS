@@ -562,6 +562,49 @@ describe('ProjectSpacePanel', () => {
     expect(screen.queryByText(FORMAL_SCRIPT_VERSION_ID)).toBeNull();
   });
 
+  it('reads intercut scenes in presentation order without merging repeated locations', async () => {
+    const context = versionedScreenplayContext();
+    const screenplay = context.screenplays[0]!;
+    const base = screenplay.current.content.scenes[0]!;
+    const headings = ['内景 · 广播室 · 夜', '外景 · 站台 · 夜', '内景 · 广播室 · 夜'];
+    const intercut = {
+      ...context,
+      screenplays: [
+        {
+          ...screenplay,
+          current: {
+            ...screenplay.current,
+            content: {
+              ...screenplay.current.content,
+              scenes: headings.map((heading, index) => ({
+                ...base,
+                heading,
+                sceneKey: `intercut_${index}`,
+                location: index === 1 ? '站台' : '广播室',
+                storylineEventKeys: [index === 1 ? 'return_choice' : 'follow_broadcast'],
+              })),
+            },
+          },
+        },
+      ],
+    };
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({ getSeriesContext: async () => intercut })}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+    selectModule('剧本');
+    await screen.findByRole('heading', { name: '剧本正文' });
+    expect(
+      screen
+        .getAllByRole('heading')
+        .map((element) => element.textContent)
+        .filter((text) => headings.includes(text ?? '')),
+    ).toEqual(headings);
+  });
+
   it('presents versioned literary scripts with episode, scene, quality, and version workspaces', async () => {
     render(
       <ProjectSpacePanel

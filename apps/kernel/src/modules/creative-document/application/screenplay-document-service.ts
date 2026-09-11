@@ -835,49 +835,6 @@ function normalizeRevealText(text: string): string {
   return text.normalize('NFKC').replace(/[\s\p{Punctuation}\p{Symbol}]+/gu, '');
 }
 
-function assertSceneEventOrder(
-  draft: MainAgentScreenplayEpisodeDraft,
-  events: StorylineDocument['current']['content']['events'],
-): void {
-  const eventOrder = new Map(events.map((event, index) => [event.eventKey, index]));
-  const problems: string[] = [];
-  let latestOrder = 0;
-  let latestSceneKey: string | undefined;
-  draft.scenes.forEach((scene, index) => {
-    const eventKeys =
-      scene.storylineEventKeys ??
-      (scene.storylineEventKey === undefined ? [] : [scene.storylineEventKey]);
-    const orders = eventKeys.map((key) => eventOrder.get(key));
-    // Unknown references are reported by the normal reference validation.
-    if (orders.some((order) => order === undefined) || orders.length === 0) return;
-    const knownOrders = orders as number[];
-    const sceneKey = scene.sceneKey ?? eventKeys[0] ?? String(index + 1);
-    if (
-      knownOrders.some((order, position) => position > 0 && order < knownOrders[position - 1]!) ||
-      knownOrders[0]! < latestOrder
-    ) {
-      problems.push(
-        `第 ${index + 1} 场“${sceneKey}”的事件映射 [${eventKeys.join(', ')}] 倒退或逆序。` +
-          (latestSceneKey
-            ? `前序场“${latestSceneKey}”已推进到事件 ${events[latestOrder]!.eventKey}。`
-            : ''),
-      );
-    }
-    const furthest = Math.max(...knownOrders);
-    if (latestSceneKey === undefined || furthest >= latestOrder) {
-      latestOrder = furthest;
-      latestSceneKey = sceneKey;
-    }
-  });
-  if (problems.length)
-    throw new CreativeDocumentError(
-      'VALIDATION_ERROR',
-      `发现 ${problems.length} 处场景事件顺序问题：\n${problems.join('\n')}\n` +
-        `正式事件顺序：${events.map((event) => event.eventKey).join(' → ')}。` +
-        '请一次修正全部相关 storylineEventKeys 或场景顺序；过渡场景可延续当前事件，不要因为回顾前情就映射回已经结束的事件。',
-    );
-}
-
 function normalizeEpisodeContent(
   draft: MainAgentScreenplayEpisodeDraft,
   storyEpisode: CompleteStoryDocument['episodes'][number],
@@ -892,7 +849,9 @@ function normalizeEpisodeContent(
   const events = storyline.current.content.events.toSorted(
     (left, right) => left.sequenceInEpisode - right.sequenceInEpisode,
   );
-  assertSceneEventOrder(draft, events);
+  // Scene array order is presentation order; event keys are provenance, not a clock.
+  // Intercut scenes may return to an earlier event without undoing its facts.
+  // Reference, coverage, participant, reveal and screenplay quality checks still apply.
   const lastSceneIndexByEvent = new Map<string, number>();
   draft.scenes.forEach((scene, sceneIndex) => {
     const eventKeys =

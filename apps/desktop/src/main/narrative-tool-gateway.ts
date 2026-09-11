@@ -1839,7 +1839,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.save_episode',
       {
         description:
-          '仅在当前可见主 Agent 已加载 screenplay-writing 技能并调用一次 screenplay.get_context 后使用。用于首次创建、增删或重排场景/元素、整体重写；普通局部修改使用 screenplay.revise_episode。按正式故事线因果顺序提交某一集完整可读、可表演的文学剧本。场数由目标时长和戏剧功能决定，不设固定四场或六场上限。每场提供唯一 sceneKey 和 storylineEventKeys，并具备进入状态、目标、阻力、行动与反作用、转折、可观察结果和退出状态；支持一个事件跨多场或一场承载多个连续事件。每场包含可见动作、自然可表演对白、结构化内外景、地点和时段，并使用正式 characterKey 标记对白和表演人物。保留正式上游锁定的故事事实与结局；逐场填写独立的 objective、obstacle、turn、outcome，并使 summary、entryText、exitText 与本场实际元素一致，不能提前复制事件最终结果。只允许使用 informationBoundary 和 Canon Revision 中当前集可用的信息，严禁提前写入后续集首次揭示的事实、证据、道具或关系变化。文学剧本不得混入景别、运镜、分镜或生成提示词。保存后立即形成版本化正式创作文档并返回 currentEpisode，随后必须先调用 screenplay.check_quality 审查实际保存版本，工具层会阻止连续保存未质检版本；不创建后台任务、子 Agent、待确认候选，也不创建下一集或其他集。有效返修可以继续，每次版本使用不同且稳定的 changeKey。',
+          '仅在当前可见主 Agent 已加载 screenplay-writing 技能并调用一次 screenplay.get_context 后使用。用于首次创建、增删或重排场景/元素、整体重写；普通局部修改使用 screenplay.revise_episode。保留正式故事线因果事实，按观众观看顺序提交某一集完整可读、可表演的文学剧本。场数由目标时长和戏剧功能决定，不设固定四场或六场上限。每场提供唯一 sceneKey 和 storylineEventKeys，并具备进入状态、目标、阻力、行动与反作用、转折、可观察结果和退出状态；支持一个事件跨多场或一场承载多个连续事件。每场包含可见动作、自然可表演对白、结构化内外景、地点和时段，并使用正式 characterKey 标记对白和表演人物。保留正式上游锁定的故事事实与结局；逐场填写独立的 objective、obstacle、turn、outcome，并使 summary、entryText、exitText 与本场实际元素一致，不能提前复制事件最终结果。只允许使用 informationBoundary 和 Canon Revision 中当前集可用的信息，严禁提前写入后续集首次揭示的事实、证据、道具或关系变化。文学剧本不得混入景别、运镜、分镜或生成提示词。保存后立即形成版本化正式创作文档并返回 currentEpisode，随后必须先调用 screenplay.check_quality 审查实际保存版本，工具层会阻止连续保存未质检版本；不创建后台任务、子 Agent、待确认候选，也不创建下一集或其他集。有效返修可以继续，每次版本使用不同且稳定的 changeKey。',
         inputSchema: screenplaySaveEpisodeArgumentsSchema.shape,
       },
       async (arguments_) =>
@@ -3477,8 +3477,8 @@ async function loadScreenplayContext(
         .filter((event) => event.participants.length >= 2)
         .map((event) => event.eventKey),
       hardRequirements: [
-        '每个正式故事线事件都必须被至少一个场景实现，场景顺序必须保持因果顺序。',
-        '一个事件可以跨多个场景，一个场景也可以承载多个连续事件；不要机械一一对应。',
+        '每个正式故事线事件都必须被至少一个场景实现。scenes 数组是观众观看顺序，storylineEventKeys 是事实来源引用，不是必须递增的时间轴；允许 A → B → A → B 交替推进。',
+        '一个事件可以跨多个场景，一个场景也可以承载多个事件；按行动和叙事节奏分场，不要机械一一对应或强行交替。同一地点再次出现应保留独立 sceneKey，不按地点归并；切回时接续该线已有动作、道具和人物状态，不重复已完成结果。交替不能让人物提前知道信息或省略前置行动。',
         '每场 elements 至少有一个 kind 为 action 的可见动作。',
         '整集 elements 至少有一个 kind 明确为 dialogue 的可表演对白；旁白说明、动作或 performance 不计为对白。',
         '提交前实际统计 dialogue 元素；若为 0，先补写自然、符合人物信息权限的对白再保存。',
