@@ -458,7 +458,7 @@ export class ProjectInternalWritingService {
         fields: input.fields?.toSorted() ?? null,
       },
       ...this.source(task, context),
-      systemPrompt: `${COMMON}\n把本集故事拆成有明确前后状态变化、行动与反作用的因果事件。每个事件的 participants 至少有一名 role=actor 的实际行动者；本集至少一个事件的 stateChanges 必须记录 kind=decision 的人物决定。人物参与、道具转移、认知变化和保留信息必须对应实际发生的事；不用空泛概述代替事件。序号与集号由宿主添加。`,
+      systemPrompt: `${COMMON}\n把本集故事拆成有明确前后状态变化、行动与反作用的因果事件。每个事件的 participants 至少有一名 role=actor 的实际行动者；本集至少一个事件的 stateChanges 必须记录 kind=decision 的人物决定。按 events 数组顺序建立因果链：第一个事件 predecessorEventKeys=[]，后续事件至少引用一个已经出现的 eventKey；只有最后一个事件填写非空 episodeEndHook，前面的事件全部填写 null。人物参与、道具转移、认知变化和保留信息必须对应实际发生的事；不用空泛概述代替事件。序号与集号由宿主添加。`,
       context: {
         project: context.project,
         story: {
@@ -498,7 +498,7 @@ export class ProjectInternalWritingService {
           .min(2)
           .max(100)
           .describe(
-            '本集因果事件。每个事件至少有一名 role=actor 的行动者；整集至少一项 stateChanges.kind=decision。',
+            '按观看顺序排列的本集因果事件。每个事件至少有一名 role=actor 的行动者；整集至少一项 stateChanges.kind=decision；首项无前因，后续项引用已出现的前因；只有末项的 episodeEndHook 非空。',
           ),
       })
       .strict();
