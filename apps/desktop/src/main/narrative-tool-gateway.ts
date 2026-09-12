@@ -1,3 +1,4 @@
+import { productionReasoningEffort } from './production-model-policy';
 import {
   createProjectCreateRequest,
   createProjectGetSettingsRequest,
@@ -2428,7 +2429,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         '远端结构化子 Agent 需要配置 API Key Profile。',
       );
     }
-    return { ...provider, reasoningEffort: capability.modelSelection.reasoningEffort };
+    const selection = capability.modelSelection;
+    const reasoningEffort = capability.task?.intent.writeDomains.includes('production')
+      ? productionReasoningEffort(
+          selection.modelId,
+          selection.reasoningEffort,
+          profile?.models.find((model) => model.id === selection.modelId)?.reasoningEfforts ?? [],
+        )
+      : selection.reasoningEffort;
+    return { ...provider, reasoningEffort };
   }
 
   #createAgentOutputMcpServer(capability: AgentOutputCapability): McpProtocolServer {
