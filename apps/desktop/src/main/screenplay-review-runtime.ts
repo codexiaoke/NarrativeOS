@@ -31,18 +31,14 @@ export async function executeStructuredTextTask(
   const supportedEfforts = profile.models?.find(
     (model) => model.id === settings.selection.modelId,
   )?.reasoningEfforts;
-  // Verification receives full context and returns explicit evidence/state checks.
-  // Disable optional extended thinking when supported: some providers keep
-  // exhausting the same reasoning window even at their advertised low effort.
-  // This never changes the visible agent or prose-generation configuration.
+  // Semantic verification still needs reasoning. Prefer the provider's lowest
+  // reasoning tier; medium aliases high on some providers. Do not silently
+  // disable reasoning selected by the user merely to make reviews faster.
   const reasoningEffort =
-    request.outputTool.name === 'submit_creation_review'
-      ? supportedEfforts?.includes('off')
-        ? 'off'
-        : ['high', 'xhigh', 'max'].includes(selectedEffort)
-          ? ((['medium', 'low'] as const).find((effort) => supportedEfforts?.includes(effort)) ??
-            selectedEffort)
-          : selectedEffort
+    request.outputTool.name === 'submit_creation_review' &&
+    ['medium', 'high', 'xhigh', 'max'].includes(selectedEffort)
+      ? ((['low', 'medium'] as const).find((effort) => supportedEfforts?.includes(effort)) ??
+        selectedEffort)
       : selectedEffort;
   const runId = request.runId ?? randomUUID();
   const cancel = () => {

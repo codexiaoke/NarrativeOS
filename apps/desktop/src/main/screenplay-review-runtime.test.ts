@@ -40,19 +40,19 @@ test.each([
     tool: 'submit_creation_review',
     selected: 'high',
     supported: ['off', 'low', 'high'],
-    expected: 'off',
+    expected: 'low',
   },
   {
     tool: 'submit_creation_review',
     selected: 'xhigh',
     supported: ['low', 'medium', 'xhigh'],
-    expected: 'medium',
+    expected: 'low',
   },
   {
     tool: 'submit_creation_review',
     selected: 'high',
     supported: ['off', 'high'],
-    expected: 'off',
+    expected: 'high',
   },
   {
     tool: 'submit_creation_review',
