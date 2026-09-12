@@ -482,7 +482,8 @@ export function createSceneDirectingOutputParameters(
     constrain(z.toJSONSchema(sceneDirectingModelOutputSchema)),
     references,
   );
-  const full = options.profileRequired === true ? requireProfileObject(bounded) : bounded;
+  const full =
+    options.profileRequired === true ? requireProfileObject(bounded) : requireProfileNull(bounded);
   if (references.currentPlans === undefined || options.profileRequired === true)
     return full as Readonly<Record<string, unknown>>;
   const fullObject = full as Record<string, unknown>;
@@ -572,6 +573,22 @@ function requireProfileObject(value: unknown): unknown {
   return {
     ...value,
     properties: { ...value.properties, profile: objectBranch },
+  };
+}
+
+function requireProfileNull(value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>;
+  const properties = record.properties;
+  if (properties === null || typeof properties !== 'object' || Array.isArray(properties)) {
+    return value;
+  }
+  return {
+    ...record,
+    properties: {
+      ...properties,
+      profile: { type: 'null' },
+    },
   };
 }
 

@@ -182,6 +182,54 @@ describe('SceneDirectingAgentService', () => {
     await fixture.projects.close();
   });
 
+  it('rejects a project-wide profile rewrite when revising one scene', async () => {
+    const fixture = await createFixture();
+    const compiled = compileSceneDirectingContext({
+      instruction: '先建立导演方案。',
+      source: fixture.source,
+    });
+    const initial = compileSceneDirectingModelOutput(
+      sceneDirectingModelOutputSchema.parse(modelOutput()),
+      compiled.references,
+    );
+    fixture.source = {
+      ...fixture.source,
+      currentProfile: { ...initial.profile, upstream: fixture.source.upstream },
+      scene: {
+        ...fixture.source.scene,
+        coveragePlan: initial.coverage,
+        dramaticAnalysis: initial.analysis,
+        freshness: { freshness: 'fresh' },
+        stagingPlan: initial.staging,
+      },
+    } as unknown as SceneDirectingAgentContextSource;
+    const service = createService(fixture, new FakeRuntime(modelOutput()));
+    await service.start({
+      idempotencyKey: randomUUID(),
+      instruction: '把这一场压短一点。',
+      projectId: fixture.projectId,
+      provider: {
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        modelId: 'local-scene-director',
+        providerId: 'loopback_openai',
+      },
+      scriptSceneId: fixture.sceneId,
+    });
+
+    const failed = await waitForWorkspace(
+      service,
+      fixture.projectId,
+      fixture.sceneId,
+      (item) => item.activeRun?.status === 'failed',
+    );
+    expect(failed.activeRun).toMatchObject({
+      errorCode: 'MODEL_OUTPUT_SCHEMA_INVALID',
+      status: 'failed',
+    });
+    await service.close();
+    await fixture.projects.close();
+  });
+
   it('rejects an out-of-range model reference as a grounding failure', async () => {
     const fixture = await createFixture();
     const output = modelOutput();

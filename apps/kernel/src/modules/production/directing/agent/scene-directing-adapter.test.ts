@@ -51,6 +51,7 @@ describe('Scene directing structured adapter', () => {
         ),
       );
       expect(types.includes('null')).toBe(!stale);
+      expect(types.includes('object')).toBe(stale);
       if (stale) expect(compiled.contextJson).toContain('来源已过期');
     },
   );
@@ -124,7 +125,8 @@ describe('Scene directing structured adapter', () => {
       );
       expect(validate({ ...patch, analysis: {} })).toBe(false);
       expect(validate({ ...patch, proposalKind: 'full' })).toBe(false);
-      expect(validate({ ...modelOutput(), proposalKind: 'full' })).toBe(true);
+      expect(validate({ ...modelOutput(), proposalKind: 'full', profile: null })).toBe(true);
+      expect(validate({ ...modelOutput(), proposalKind: 'full' })).toBe(false);
       const minimal = compileSceneDirectingModelOutput(
         { ...patch, proposalKind: 'staging_revision' },
         compiled.references,

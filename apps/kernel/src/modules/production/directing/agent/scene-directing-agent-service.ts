@@ -343,6 +343,16 @@ export class SceneDirectingAgentService {
             },
           ]);
         }
+        if (!profileRequired && output.proposalKind === 'full' && output.profile !== null) {
+          throw new ZodError([
+            {
+              code: 'custom',
+              message:
+                'A scene directing revision must reuse the current fresh directing profile instead of changing the project-wide profile.',
+              path: ['profile'],
+            },
+          ]);
+        }
         if (output.proposalKind === 'staging_spatial_revision') {
           const reviewed = await prepareReviewedSpatialCandidate({
             output,
