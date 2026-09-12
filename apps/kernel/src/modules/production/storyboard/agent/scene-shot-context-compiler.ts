@@ -464,11 +464,12 @@ export function extractRequestedTotalDurationFrames(
   const requested = (pattern: RegExp): string | undefined => {
     const candidates = [...normalized.matchAll(pattern)].map((match, ordinal) => {
       const index = match.index ?? 0;
-      const prefix =
+      const sentencePrefix =
         normalized
           .slice(Math.max(0, index - 60), index)
-          .split(/[。；;\n，,]/u)
+          .split(/[。；;\n]/u)
           .at(-1) ?? '';
+      const prefix = sentencePrefix.split(/[，,]/u).at(-1) ?? '';
       const suffix = normalized.slice(index + match[0].length, index + match[0].length + 6);
       const nonExact =
         /不要|不能|不用|不必|无需|不要求|不强求|不为|不以|不是|避免|切勿|大约|约\s*$|约为|参考|预计|估计|暂定/u.test(
@@ -477,10 +478,14 @@ export function extractRequestedTotalDurationFrames(
         /左右|上下/u.test(suffix) ||
         /\d(?:\.\d+)?\s*[-–—~～至到]\s*$/u.test(prefix);
       const projectTarget =
-        /全片|整片|整部|全剧|单集|整集|项目|交付/u.test(prefix) &&
+        /全片|整片|整部|全剧|单集|整集|项目|交付|[一二三四五六七八九十百\d]+场\s*(?:总计|合计)/u.test(
+          prefix,
+        ) &&
         !/本场|这一场|此场/u.test(prefix);
       const numberedScene = parseSceneOrdinal(
-        [...prefix.matchAll(/第\s*([零〇一二两三四五六七八九十百\d]{1,8})\s*场/gu)].at(-1)?.[1],
+        [
+          ...sentencePrefix.matchAll(/第\s*([零〇一二两三四五六七八九十百\d]{1,8})\s*场/gu),
+        ].at(-1)?.[1],
       );
       const wrongNumberedScene =
         sceneOrder !== undefined &&
@@ -498,10 +503,14 @@ export function extractRequestedTotalDurationFrames(
       // A per-shot duration (including an exact one) is not a scene-total request.
       // Require a scene/aggregate scope and reject a later, more specific shot scope.
       const totalScopeIndex =
-        [...prefix.matchAll(/总计|合计|本场|全场|整场/gu)].at(-1)?.index ?? -1;
+        [
+          ...sentencePrefix.matchAll(
+            /总计|合计|本场|全场|整场|第\s*[零〇一二两三四五六七八九十百\d]{1,8}\s*场/gu,
+          ),
+        ].at(-1)?.index ?? -1;
       const shotScopeIndex =
         [
-          ...prefix.matchAll(
+          ...sentencePrefix.matchAll(
             /首(?:个)?镜(?:头)?|第[一二三四五六七八九十百\d]+(?:个)?镜(?:头)?|SH\d+|单镜|每(?:个)?镜(?:头)?|镜头时长/giu,
           ),
         ].at(-1)?.index ?? -1;

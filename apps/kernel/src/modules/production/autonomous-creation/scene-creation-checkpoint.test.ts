@@ -12,20 +12,30 @@ function readers(
     sequence?: 'ready' | 'missing';
     formalBoard?: boolean;
     released?: boolean;
+    totalDurationFrames?: number;
   } = {},
 ) {
   const directing = options.directing ?? 'fresh';
   return {
     formalDirecting: {
       getWorkspace: vi.fn(async () => ({
-        scenes: directing === 'missing' ? [] : [{ scene, freshness: { freshness: directing } }],
+        scenes:
+          directing === 'missing'
+            ? []
+            : [{ scene: { ...scene, order: 0 }, freshness: { freshness: directing } }],
       })),
     },
     formalShots: {
       getWorkspace: vi.fn(async () => ({
         state: options.shots ?? 'ready',
         currentSequence:
-          options.sequence === 'missing' ? null : { validationReport: { readiness: 'ready' } },
+          options.sequence === 'missing'
+            ? null
+            : {
+                frameRate: { denominator: 1, numerator: 24 },
+                totalDurationFrames: options.totalDurationFrames ?? 960,
+                validationReport: { readiness: 'ready' },
+              },
       })),
     },
     releases: {
@@ -38,6 +48,18 @@ function readers(
 }
 
 describe('current formal scene checkpoints', () => {
+  it('restarts shots when consumer wording changes the current scene duration', async () => {
+    const deps = readers({ totalDurationFrames: 2_490 });
+    expect(
+      await resolveSceneCreationRestartStage(
+        deps as unknown as SceneCreationFormalReaders,
+        { ...scene, instruction: '继续把第一场做好，整理成40秒。' },
+        null,
+      ),
+    ).toBe('shots');
+    expect(deps.releases.hasCurrentFormalStoryboard).not.toHaveBeenCalled();
+  });
+
   it.each(['stale', 'blocked', 'missing'] as const)(
     'stops before model work when explicitly requested downstream depends on %s directing',
     async (directing) => {
