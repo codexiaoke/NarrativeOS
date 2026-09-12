@@ -309,9 +309,10 @@ export class SceneDirectingAgentService {
                 ? {}
                 : { reasoningEffort: execution.reasoningEffort }),
             },
-            // A complete directing proposal can need one schema repair followed by
-            // one grounded spatial correction. Keep both inside the same child run.
-            maxModelSteps: 4,
+            // A full proposal has several nested objects. Leave room for a malformed
+            // first submission plus a semantic grounding repair without forcing the
+            // consumer to restart the scene from chat.
+            maxModelSteps: 6,
             outputTool: {
               description: 'Submit one grounded, reviewable scene directing candidate.',
               label: '提交场面导演候选',

@@ -87,7 +87,7 @@ describe('SceneDirectingAgentService', () => {
       truncated: false,
     });
     expect(runtime.requests).toHaveLength(1);
-    expect(runtime.requests[0]?.payload.maxModelSteps).toBe(4);
+    expect(runtime.requests[0]?.payload.maxModelSteps).toBe(6);
     expect(runtime.requests[0]?.payload.model.reasoningEffort).toBe('medium');
     expect(runtime.requests[0]?.payload.userPrompt).toContain(creatorRequest);
     expect(
