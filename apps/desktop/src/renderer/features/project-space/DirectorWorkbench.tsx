@@ -1,3 +1,4 @@
+import { pendingFrameCandidate } from './director-frame-preview';
 import { useEffect, useRef, useState } from 'react';
 import type {
   DirectorWorkspace,
@@ -20,7 +21,9 @@ const number = (n: number) => n.toLocaleString('zh-CN', { maximumFractionDigits:
 const seconds = (shot: DirectorShot) =>
   (shot.item.targetDurationFrames * shot.plan.timing.frameRate.denominator) /
   shot.plan.timing.frameRate.numerator;
-function directorShotStatus(shot: DirectorShot) {
+function directorShotStatus(shot: DirectorShot, media: MediaGenerationWorkspace) {
+  if (pendingFrameCandidate(media, shot, 'start') || pendingFrameCandidate(media, shot, 'end'))
+    return '已有画面待选用';
   if (!shot.start?.artifact || !shot.end?.artifact) return '待生成首尾帧';
   if (shot.issues.length) return '需更新方案';
   if (shot.confirmationValid) return '已确认方案';
@@ -329,6 +332,7 @@ export function DirectorWorkbench({
                               bridge={bridge}
                               projectId={workspace.projectId}
                               shot={shot}
+                              media={mediaWorkspace}
                             />
                           </button>
                           <h3>{shot.plan.purpose}</h3>
@@ -341,7 +345,7 @@ export function DirectorWorkbench({
                                 ? '已采用视频'
                                 : videoJobs(mediaWorkspace, shot)[0]?.status === 'running'
                                   ? '视频生成中'
-                                  : directorShotStatus(shot)}
+                                  : directorShotStatus(shot, mediaWorkspace)}
                             </span>
                             <button onClick={() => setSelected(shot.item.sequenceItemId)}>
                               查看{shot.confirmationValid ? '详情' : '并确认'} →
@@ -492,6 +496,7 @@ export function DirectorWorkbench({
 }
 
 function FramePair({
+  media,
   bridge,
   projectId,
   shot,
@@ -499,6 +504,7 @@ function FramePair({
   bridge: ProjectSpaceBridge;
   projectId: string;
   shot: DirectorShot;
+  media: MediaGenerationWorkspace;
 }) {
   return (
     <div className={css.framePair}>
@@ -512,12 +518,20 @@ function FramePair({
           <ArtifactPreview
             bridge={bridge}
             projectId={projectId}
-            artifact={shot[kind]?.artifact ?? null}
+            artifact={shot[kind]?.artifact ?? pendingFrameCandidate(media, shot, kind) ?? null}
             label={label}
           />
           <figcaption>
             {label}
-            <span>{shot[kind]?.artifact ? '' : shot[kind] ? '待生成' : '待设计'}</span>
+            <span>
+              {shot[kind]?.artifact
+                ? ''
+                : pendingFrameCandidate(media, shot, kind)
+                  ? '候选 · 待选用'
+                  : shot[kind]
+                    ? '待生成'
+                    : '待设计'}
+            </span>
           </figcaption>
         </figure>
       ))}
@@ -705,7 +719,7 @@ function ShotDialog({
         </button>
       </header>
       <div className={css.dialogBody}>
-        <FramePair bridge={bridge} projectId={projectId} shot={shot} />
+        <FramePair bridge={bridge} projectId={projectId} shot={shot} media={media} />
         <section>
           <h3>这段怎么演 · {number(seconds(shot))} 秒</h3>
           <p>{shot.plan.purpose}</p>
@@ -950,7 +964,10 @@ function ShotDialog({
         <small>
           {valid
             ? '本版方案已由用户确认。执行提示词变化后需重新确认，视频结果仍需查看。'
-            : (shot.issues[0] ?? '确认只保存本版方案，不会自动生成视频。')}
+            : pendingFrameCandidate(media, shot, 'start') ||
+                pendingFrameCandidate(media, shot, 'end')
+              ? '已有候选图，可告诉 Agent 选用哪张或需要怎么修改；选用后再确认画面方案。'
+              : (shot.issues[0] ?? '确认只保存本版方案，不会自动生成视频。')}
         </small>
       </footer>
     </dialog>

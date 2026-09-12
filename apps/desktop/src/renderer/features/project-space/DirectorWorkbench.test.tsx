@@ -7,6 +7,7 @@ import type {
   MediaGenerationWorkspace,
 } from '@narrativeos/contracts';
 import { DirectorWorkbench } from './DirectorWorkbench';
+import { pendingFrameCandidate } from './director-frame-preview';
 import type { ProjectSpaceBridge } from './project-space-model';
 beforeEach(() => {
   vi.stubGlobal(
@@ -100,6 +101,46 @@ function fixture() {
   return { props, shots };
 }
 describe('director frame review flow', () => {
+  it('shows current pending frames without adopting or enabling confirmation', () => {
+    const f = fixture();
+    const shot = f.shots[0]!;
+    shot.start = { panelVersionId: 'panel-current', artifact: null } as DirectorShot['start'];
+    shot.units = [
+      { unitId: 'unit-current', panelVersionIds: ['panel-current'] },
+    ] as DirectorShot['units'];
+    const candidate = {
+      id: 'candidate',
+      artifactId: 'image',
+      sha256: 'a'.repeat(64),
+      mediaKind: 'image',
+      status: 'pending',
+    };
+    const job = {
+      targetType: 'storyboard_panel',
+      targetId: 'panel-current',
+      createdAt: '2026-09-12',
+      contextSnapshot: {
+        storyboardBinding: {
+          expectedCurrentPanelVersionId: 'panel-current',
+          unitId: 'unit-current',
+        },
+      },
+      candidates: [candidate],
+    };
+    f.props.mediaWorkspace.jobs = [job] as unknown as MediaGenerationWorkspace['jobs'];
+    expect(pendingFrameCandidate(f.props.mediaWorkspace, shot, 'start')).toBe(candidate);
+    render(<DirectorWorkbench {...f.props} />);
+    expect(screen.getByText('候选 · 待选用')).toBeTruthy();
+    expect(screen.getByText('已有画面待选用')).toBeTruthy();
+    expect(f.props.bridge.director!.confirmShot).not.toHaveBeenCalled();
+    expect(shot.start?.artifact).toBeNull();
+    job.contextSnapshot.storyboardBinding.unitId = 'old-unit';
+    expect(pendingFrameCandidate(f.props.mediaWorkspace, shot, 'start')).toBeUndefined();
+    job.contextSnapshot.storyboardBinding.unitId = 'unit-current';
+    candidate.status = 'rejected';
+    expect(pendingFrameCandidate(f.props.mediaWorkspace, shot, 'start')).toBeUndefined();
+  });
+
   it('opens the same shot from scene and aggregate views, blocks empty frames, and pages without leaving the dialog', () => {
     const f = fixture();
     render(<DirectorWorkbench {...f.props} />);
