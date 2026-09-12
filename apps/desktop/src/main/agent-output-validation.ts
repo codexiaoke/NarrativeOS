@@ -53,6 +53,36 @@ export function selectAgentOutputErrors(
   );
 }
 
+/**
+ * Remove fields that the selected strict schema branch explicitly rejects.
+ * Providers sometimes echo helper labels such as `index` from input material.
+ * Those labels cannot affect the accepted creative contract, so the host can
+ * discard them instead of spending another model step on the same payload.
+ */
+export function removeAgentOutputAdditionalProperties(
+  output: unknown,
+  errors: readonly ErrorObject[],
+): { readonly output: unknown; readonly paths: readonly string[] } {
+  const next = structuredClone(output);
+  const paths: string[] = [];
+  for (const error of errors) {
+    if (error.keyword !== 'additionalProperties') continue;
+    const property = error.params.additionalProperty;
+    if (typeof property !== 'string') continue;
+    const safeHelperField =
+      property === 'index' ||
+      property.endsWith('_repeat') ||
+      (error.instancePath === '/analysis' && property === 'subtext');
+    if (!safeHelperField) continue;
+    const parent = pointer(next, error.instancePath);
+    if (parent === null || typeof parent !== 'object' || Array.isArray(parent)) continue;
+    if (!Object.hasOwn(parent, property)) continue;
+    delete (parent as Record<string, unknown>)[property];
+    paths.push(`${error.instancePath}/${property.replaceAll('~', '~0').replaceAll('/', '~1')}`);
+  }
+  return { output: next, paths };
+}
+
 /** Short diagnostics retain complete legal choices rather than truncating a long enum mid-value. */
 export function describeAgentOutputEnumError(error: ErrorObject, output: unknown): string {
   const allowed: unknown[] = Array.isArray(error.params.allowedValues)

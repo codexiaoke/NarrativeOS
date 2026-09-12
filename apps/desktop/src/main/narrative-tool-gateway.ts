@@ -36,6 +36,7 @@ import { normalizeAgentOutputNumericEnums } from './agent-output-numeric-enums';
 import {
   describeAgentOutputContainsError,
   describeAgentOutputEnumError,
+  removeAgentOutputAdditionalProperties,
   selectAgentOutputErrors,
 } from './agent-output-validation';
 import { boundedReview } from './bounded-review';
@@ -2556,6 +2557,16 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.outputTool.parameters,
       );
       output = normalized.output;
+      capability.validateOutput(output);
+      const undeclared = removeAgentOutputAdditionalProperties(
+        output,
+        selectAgentOutputErrors(
+          capability.validateOutput.errors ?? [],
+          capability.outputTool.parameters,
+          output,
+        ),
+      );
+      output = undeclared.output as Record<string, unknown>;
       const normalizationReceipt = {
         ...(nullCarriers.paths.length
           ? {
@@ -2567,6 +2578,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           ? {
               numericEnumNormalizations: normalized.normalizations.slice(0, 32),
               numericEnumNormalizationCount: normalized.normalizations.length,
+            }
+          : {}),
+        ...(undeclared.paths.length
+          ? {
+              undeclaredFieldRemovals: undeclared.paths.slice(0, 32),
+              undeclaredFieldRemovalCount: undeclared.paths.length,
             }
           : {}),
       };
