@@ -7,6 +7,39 @@ import {
 } from './agent-output-field-repair';
 
 describe('output field repair', () => {
+  it('repairs a misplaced object only through explicit removal and replacement, preserving valid prose', () => {
+    const repair = new AgentOutputFieldRepair();
+    const ending = { choice: '父亲接受共同承担费用', cost: '子女推迟自己的计划' };
+    const candidate = { completeStory: { synopsis: '合法故事原文', causalSpine: { ending } } };
+    const offer = repair.offer(candidate, [
+      { keyword: 'required', path: '$/completeStory/ending' },
+      { keyword: 'additionalProperties', path: '$/completeStory/causalSpine/ending' },
+    ])!;
+    expect(offer.fields).toEqual([
+      { path: '$/completeStory/ending', action: 'replace' },
+      { path: '$/completeStory/causalSpine/ending', action: 'remove' },
+    ]);
+    const fields = [
+      { path: '$/completeStory/ending', value: ending },
+      { path: '$/completeStory/causalSpine/ending', remove: true },
+    ];
+    for (const invalid of [
+      [{ path: fields[0]!.path, remove: true }, fields[1]],
+      [fields[0], { path: fields[1]!.path, value: ending }],
+      [...fields, { path: '$/completeStory/synopsis', remove: true }],
+    ])
+      expect(() =>
+        repair.apply({ _outputRepair: { candidateId: offer.candidateId, fields: invalid } }),
+      ).toThrow('OUTPUT_REPAIR_INVALID');
+    const request = { _outputRepair: { candidateId: offer.candidateId, fields } };
+    const expected = { completeStory: { synopsis: '合法故事原文', causalSpine: {}, ending } };
+    expect(repair.preview(request)).toEqual(expected);
+    expect(repair.feedback()?.candidateId).toBe(offer.candidateId);
+    expect(candidate.completeStory.causalSpine.ending).toEqual(ending);
+    expect(repair.apply(request)).toEqual(expected);
+    expect(repair.feedback()).toBeUndefined();
+  });
+
   it('repairs invalid scalar-reference arrays while preserving all other shot fields', () => {
     const repair = new AgentOutputFieldRepair();
     const candidate = {

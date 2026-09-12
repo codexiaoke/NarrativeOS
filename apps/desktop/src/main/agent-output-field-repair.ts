@@ -23,12 +23,14 @@ const envelopeSchema = z
                   ])
                   .optional(),
                 arrayValue: z.array(z.json()).optional(),
+                remove: z.literal(true).optional(),
               })
               .strict()
               .refine(
                 (field) =>
                   Number(Object.hasOwn(field, 'value')) +
-                    Number(Object.hasOwn(field, 'arrayValue')) ===
+                    Number(Object.hasOwn(field, 'arrayValue')) +
+                    Number(Object.hasOwn(field, 'remove')) ===
                   1,
               ),
           )
@@ -73,6 +75,7 @@ function fieldParent(
 }
 
 const repairableKeywords = new Set([
+  'additionalProperties',
   'required',
   'type',
   'enum',
@@ -120,7 +123,9 @@ function repairPath(output: Record<string, unknown>, issue: Issue): string | und
 
 /** One rejected candidate; only validator-identified fields may change. */
 export class AgentOutputFieldRepair {
-  #pending: { candidateId: string; output: Record<string, unknown>; paths: string[] } | undefined;
+  #pending:
+    | { candidateId: string; output: Record<string, unknown>; paths: string[]; removals: string[] }
+    | undefined;
 
   public clear(): void {
     this.#pending = undefined;
@@ -131,9 +136,13 @@ export class AgentOutputFieldRepair {
     return {
       candidateId: this.#pending.candidateId,
       paths: [...this.#pending.paths],
+      fields: this.#pending.paths.map((path) => ({
+        path,
+        action: this.#pending!.removals.includes(path) ? 'remove' : 'replace',
+      })),
       toolName: OUTPUT_FIELD_REPAIR_TOOL,
       instruction:
-        'Submit exactly one field for each listed path, and no other fields. Do not revise an already valid field, even to improve the wording. Nothing from the rejected repair was applied; resend all listed fields with this candidateId. Also correct the supplied schema issues inside those replacements; do not add their nested paths to fields. The full original output schema still applies.',
+        'Submit exactly one field for each listed path, and no other fields. For action=remove use {path,remove:true}; for action=replace use {path,value} or {path,arrayValue}. Do not revise an already valid field, even to improve the wording. Nothing from the rejected repair was applied; resend all listed fields with this candidateId. Also correct the supplied schema issues inside those replacements; do not add their nested paths to fields. The full original output schema still applies.',
     };
   }
 
@@ -157,6 +166,12 @@ export class AgentOutputFieldRepair {
       if (!pending.paths.includes(field.path)) continue;
       const parent = fieldParent(output, field.path);
       if (!parent) return undefined;
+      if (pending.removals.includes(field.path)) {
+        if (field.remove !== true) continue;
+        delete parent[segments(field.path)!.at(-1)!];
+        continue;
+      }
+      if (field.remove === true) continue;
       parent[segments(field.path)!.at(-1)!] = Object.hasOwn(field, 'arrayValue')
         ? field.arrayValue
         : field.value;
@@ -176,13 +191,20 @@ export class AgentOutputFieldRepair {
     )
       return undefined;
     const candidateId = randomUUID();
-    this.#pending = { candidateId, output: structuredClone(output), paths };
+    const removals = paths.filter((path) =>
+      issues.some((issue) => issue.keyword === 'additionalProperties' && issue.path === path),
+    );
+    this.#pending = { candidateId, output: structuredClone(output), paths, removals };
     return {
       candidateId,
       paths,
+      fields: paths.map((path) => ({
+        path,
+        action: removals.includes(path) ? 'remove' : 'replace',
+      })),
       toolName: OUTPUT_FIELD_REPAIR_TOOL,
       instruction:
-        'Call submit_output_field_repair with {candidateId,fields:[{path,value} or {path,arrayValue}]}. For arrays use arrayValue as a native JSON array, never a quoted JSON string. Use value only for scalars or objects. Correct every listed field once, using its original schema and the supplied validation issues. The host preserves every other field and validates the full merged candidate. Prefer this repair over resending the full candidate.',
+        'Call submit_output_field_repair with candidateId and exactly one entry per listed path. For action=remove use {path,remove:true} to remove that undeclared property. For action=replace use {path,value} for scalars/objects or {path,arrayValue} for native JSON arrays, never quoted JSON. Follow the original schema and supplied issues. All other fields are preserved and the complete result is validated. Prefer this repair over resending the full candidate.',
     };
   }
 
@@ -215,10 +237,21 @@ export class AgentOutputFieldRepair {
       throw new Error(
         `OUTPUT_REPAIR_INVALID: ${JSON.stringify({ missingPaths, unlistedPaths, duplicatePaths })}. Remove unlisted and duplicate entries, include every missing path. No changes were applied.`,
       );
+    const wrongActions = fields
+      .filter((field) => pending.removals.includes(field.path) !== (field.remove === true))
+      .map((field) => field.path);
+    if (wrongActions.length)
+      throw new Error(
+        `OUTPUT_REPAIR_INVALID: follow each declared remove/replace action at ${JSON.stringify(wrongActions)}. No changes were applied.`,
+      );
     const output = structuredClone(pending.output);
     for (const field of fields) {
       const parent = fieldParent(output, field.path);
       if (!parent) throw new Error('OUTPUT_REPAIR_INVALID: field parent changed.');
+      if (field.remove === true) {
+        delete parent[segments(field.path)!.at(-1)!];
+        continue;
+      }
       parent[segments(field.path)!.at(-1)!] = Object.hasOwn(field, 'arrayValue')
         ? field.arrayValue
         : field.value;
@@ -244,7 +277,7 @@ export function outputFieldRepairParameters(): Record<string, unknown> {
           additionalProperties: false,
           required: ['path'],
           description:
-            'Provide exactly one of value (scalar/object) or arrayValue (native JSON array). Never encode an array as a string.',
+            'Provide exactly one of value (scalar/object), arrayValue (native JSON array), or remove:true (only for a listed undeclared property). Never encode an array as a string.',
           properties: {
             path: {
               type: 'string',
@@ -253,6 +286,7 @@ export function outputFieldRepairParameters(): Record<string, unknown> {
             },
             value: { description: 'Scalar or object replacement. For arrays use arrayValue.' },
             arrayValue: { type: 'array', items: {} },
+            remove: { type: 'boolean', const: true },
           },
         },
       },

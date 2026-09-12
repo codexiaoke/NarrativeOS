@@ -1405,8 +1405,25 @@ describe('NarrativeToolGateway', () => {
     );
     expect(binding.readAgentOutput?.()).toBeUndefined();
     const repaired = { shots: [{ sound: { dialogueElementIndices: [0] } }] };
+    expect(failure.repair.fields).toEqual(
+      expect.arrayContaining([
+        { path: '$/shots/0/dialogueElementIndices', action: 'remove' },
+        { path: '$/shots/0/sound', action: 'replace' },
+      ]),
+    );
     expect(
-      (await client.callTool({ name: 'submit_candidate', arguments: repaired })).isError,
+      (
+        await client.callTool({
+          name: 'submit_output_field_repair',
+          arguments: {
+            candidateId: failure.repair.candidateId,
+            fields: [
+              { path: '$/shots/0/dialogueElementIndices', remove: true },
+              { path: '$/shots/0/sound', value: repaired.shots[0]!.sound },
+            ],
+          },
+        })
+      ).isError,
     ).not.toBe(true);
     expect(binding.readAgentOutput?.()).toEqual(repaired);
   });
