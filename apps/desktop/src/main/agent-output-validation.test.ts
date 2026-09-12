@@ -27,14 +27,25 @@ it('removes only undeclared fields rejected by the selected strict schema branch
   const validate = new Ajv2020({ strict: false, allErrors: true }).compile(schema);
   const original = {
     proposalKind: 'full',
-    movements: [{ description: '走到案板前。', index: 3, beatIndex_repeat: 1 }],
+    movements: [
+      {
+        description: '走到案板前。',
+        index: 3,
+        beatIndex_repeat: 1,
+        turningPointNote: '模型的解释，不属于正式候选。',
+      },
+    ],
   };
   expect(validate(original)).toBe(false);
   const selected = selectAgentOutputErrors(validate.errors ?? [], schema, original);
   const normalized = removeAgentOutputAdditionalProperties(original, selected);
   expect(normalized).toEqual({
     output: { proposalKind: 'full', movements: [{ description: '走到案板前。' }] },
-    paths: ['/movements/0/index', '/movements/0/beatIndex_repeat'],
+    paths: [
+      '/movements/0/index',
+      '/movements/0/beatIndex_repeat',
+      '/movements/0/turningPointNote',
+    ],
   });
   expect(original.movements[0]).toHaveProperty('index');
   expect(validate(normalized.output)).toBe(true);

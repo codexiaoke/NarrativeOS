@@ -65,6 +65,11 @@ export function removeAgentOutputAdditionalProperties(
 ): { readonly output: unknown; readonly paths: readonly string[] } {
   const next = structuredClone(output);
   const paths: string[] = [];
+  const harmlessModelNotes = new Set([
+    'continuityStatesNote',
+    'targetDurationNote',
+    'turningPointNote',
+  ]);
   for (const error of errors) {
     if (error.keyword !== 'additionalProperties') continue;
     const property = error.params.additionalProperty;
@@ -72,6 +77,7 @@ export function removeAgentOutputAdditionalProperties(
     const safeHelperField =
       property === 'index' ||
       property.endsWith('_repeat') ||
+      harmlessModelNotes.has(property) ||
       (error.instancePath === '/analysis' && property === 'subtext');
     if (!safeHelperField) continue;
     const parent = pointer(next, error.instancePath);
