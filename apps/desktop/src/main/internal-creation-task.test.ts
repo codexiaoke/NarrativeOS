@@ -345,42 +345,47 @@ test('the aggregate generation and review deadline cannot be reset for the next 
   }
 });
 
-test.each(['AGENT_OUTPUT_REJECTED', 'AGENT_MODEL_STEP_BUDGET_EXCEEDED'])(
-  'retains a candidate after %s and blocks same-task regeneration after restart',
-  async (code) => {
-    const f = await fixture();
-    f.generate
-      .mockResolvedValueOnce({ text: 'A grounded scene.' })
-      .mockRejectedValueOnce(new ProjectAgentToolError(code, 'review schema exhausted'));
-    const recipe = {
-      ...f.recipe,
-      review: { policy: 'bounded-review', systemPrompt: 'Review the candidate' },
-    };
-    await expect(f.service.run(f.task, recipe)).rejects.toMatchObject({
-      code,
-    });
-    const records = await Promise.all(
-      (await readdir(join(f.root, f.task.projectId))).map(async (name) =>
-        JSON.parse(await readFile(join(f.root, f.task.projectId, name), 'utf8')),
-      ),
-    );
-    expect(records).toContainEqual(
-      expect.objectContaining({
-        state: 'failed',
-        failureCode: code,
-        output: { text: 'A grounded scene.' },
-        parentTaskId: f.task.parentTaskId,
-      }),
-    );
-    await expect(
-      new InternalCreationTaskService(f.options).run({ ...f.task, regenerate: true }, recipe),
-    ).rejects.toMatchObject({ code });
-    expect(f.generate).toHaveBeenCalledTimes(2);
-    expect(f.save).not.toHaveBeenCalled();
-  },
-);
+test.each([
+  'AGENT_OUTPUT_REJECTED',
+  'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+  'QUALITY_EVIDENCE_INVALID',
+])('retains a candidate after %s and blocks same-task regeneration after restart', async (code) => {
+  const f = await fixture();
+  f.generate
+    .mockResolvedValueOnce({ text: 'A grounded scene.' })
+    .mockRejectedValueOnce(new ProjectAgentToolError(code, 'review schema exhausted'));
+  const recipe = {
+    ...f.recipe,
+    review: { policy: 'bounded-review', systemPrompt: 'Review the candidate' },
+  };
+  await expect(f.service.run(f.task, recipe)).rejects.toMatchObject({
+    code,
+  });
+  const records = await Promise.all(
+    (await readdir(join(f.root, f.task.projectId))).map(async (name) =>
+      JSON.parse(await readFile(join(f.root, f.task.projectId, name), 'utf8')),
+    ),
+  );
+  expect(records).toContainEqual(
+    expect.objectContaining({
+      state: 'failed',
+      failureCode: code,
+      output: { text: 'A grounded scene.' },
+      parentTaskId: f.task.parentTaskId,
+    }),
+  );
+  await expect(
+    new InternalCreationTaskService(f.options).run({ ...f.task, regenerate: true }, recipe),
+  ).rejects.toMatchObject({ code });
+  expect(f.generate).toHaveBeenCalledTimes(2);
+  expect(f.save).not.toHaveBeenCalled();
+});
 
-test.each(['AGENT_OUTPUT_REJECTED', 'AGENT_MODEL_STEP_BUDGET_EXCEEDED'])(
+test.each([
+  'AGENT_OUTPUT_REJECTED',
+  'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+  'QUALITY_EVIDENCE_INVALID',
+])(
   'a new matching user task resumes review after %s without recreating the candidate',
   async (code) => {
     const f = await fixture();

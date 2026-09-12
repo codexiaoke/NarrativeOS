@@ -87,7 +87,7 @@ export async function reviewCreationCandidate<T>(options: {
   let candidate = options.candidate;
   for (let attempt = options.initialAttempt ?? 0; attempt < 2; attempt++) {
     await options.record(`candidate-${attempt}`, candidate);
-    const review = outputSchema.parse(
+    const rawReview = outputSchema.parse(
       await options.generate({
         runId: randomUUID(),
         systemPrompt: `${USER_REQUIREMENTS_POLICY}\n${options.policy.systemPrompt}\n${CROSS_FIELD_REPAIR_POLICY}\n每次输出必须同时包含 issues 和 uncertainties 两个数组；无实质问题时 issues=[]，无不确定项时 uncertainties=[]。若反馈仅缺少字段，保留已完成的审读结论并补齐空数组，不能为了满足格式临时编造实质问题。`,
@@ -100,7 +100,36 @@ export async function reviewCreationCandidate<T>(options: {
         },
       }),
     );
-    await options.record(`review-${attempt}`, review);
+    await options.record(`review-${attempt}`, rawReview);
+    const corrections: {
+      original: (string | number)[];
+      resolved: (string | number)[];
+      quote: string;
+    }[] = [];
+    const locate = (path: (string | number)[], quote: string) => {
+      const resolved = resolveQuotedTextPath(candidate, path, quote);
+      if (!resolved) return path;
+      if (JSON.stringify(path) !== JSON.stringify(resolved))
+        corrections.push({ original: path, resolved, quote });
+      return resolved;
+    };
+    const review = {
+      ...rawReview,
+      issues: rawReview.issues.map((issue) => ({
+        ...issue,
+        path: locate(issue.path, issue.candidateQuote),
+        ...(issue.affectedTexts
+          ? {
+              affectedTexts: issue.affectedTexts.map((text) => ({
+                ...text,
+                path: locate(text.path, text.quote),
+              })),
+            }
+          : {}),
+      })),
+    };
+    if (corrections.length)
+      await options.record(`review-evidence-locations-${attempt}`, corrections);
     if (options.policy.semanticStates) {
       validateNarrativeStateChecks(
         candidate,
@@ -242,4 +271,24 @@ function canonicalPath(value: unknown, path: (string | number)[]) {
     value = (value as Record<string | number, unknown>)[normalized];
     return normalized;
   });
+}
+
+/** Repair an array-index slip only when the exact quote uniquely identifies the same text field. */
+function resolveQuotedTextPath(value: unknown, path: (string | number)[], quote: string) {
+  const current = atPath(value, path);
+  if (typeof current === 'string' && current.includes(quote)) return canonicalPath(value, path);
+  const matches = new Map<string, (string | number)[]>();
+  for (let index = 0; index < path.length; index++) {
+    const parent = atPath(value, path.slice(0, index));
+    if (!Array.isArray(parent) || !/^\d+$/u.test(String(path[index]))) continue;
+    for (let item = 0; item < parent.length; item++) {
+      const trial = [...path.slice(0, index), item, ...path.slice(index + 1)];
+      const text = atPath(value, trial);
+      if (typeof text === 'string' && text.includes(quote)) {
+        const normalized = canonicalPath(value, trial);
+        matches.set(JSON.stringify(normalized), normalized);
+      }
+    }
+  }
+  return matches.size === 1 ? [...matches.values()][0] : undefined;
 }

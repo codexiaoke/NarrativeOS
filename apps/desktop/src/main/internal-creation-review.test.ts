@@ -184,6 +184,60 @@ test('nested array paths are canonicalized and multiple issues repair the same f
   expect(JSON.stringify(request.outputTool.parameters)).not.toContain('state');
 });
 
+test('locates a unique verbatim quote after an array index slip without changing the neighboring event', async () => {
+  const f = fixture();
+  const candidate = { events: [{ action: f.candidate.synopsis }, { action: '邻居的事件不变' }] };
+  f.generate
+    .mockReset()
+    .mockResolvedValueOnce({
+      issues: [{ ...f.issue, path: ['events', 1, 'action'] }],
+      uncertainties: [],
+    })
+    .mockResolvedValueOnce({ replacements: [{ field: 'text_1', text: '他拿起黄伞，走进雨里。' }] })
+    .mockResolvedValueOnce({ issues: [], uncertainties: [] });
+  const result = await reviewCreationCandidate({
+    ...f,
+    candidate,
+    schema: z.object({ events: z.array(z.object({ action: z.string() }).strict()) }).strict(),
+  });
+  expect(result.candidate.events).toEqual([
+    { action: '他拿起黄伞，走进雨里。' },
+    candidate.events[1],
+  ]);
+  expect(f.record).toHaveBeenCalledWith('review-evidence-locations-0', [
+    {
+      original: ['events', 1, 'action'],
+      resolved: ['events', 0, 'action'],
+      quote: f.issue.candidateQuote,
+    },
+  ]);
+});
+
+test('an ambiguous array quote cannot choose a repair target', async () => {
+  const f = fixture();
+  const candidate = {
+    events: [
+      { action: f.candidate.synopsis },
+      { action: f.candidate.synopsis },
+      { action: '第三件事' },
+    ],
+  };
+  f.generate
+    .mockReset()
+    .mockResolvedValue({
+      issues: [{ ...f.issue, path: ['events', 2, 'action'] }],
+      uncertainties: [],
+    });
+  await expect(
+    reviewCreationCandidate({
+      ...f,
+      candidate,
+      schema: z.object({ events: z.array(z.object({ action: z.string() })) }),
+    }),
+  ).rejects.toMatchObject({ code: 'QUALITY_EVIDENCE_INVALID' });
+  expect(f.generate).toHaveBeenCalledTimes(1);
+});
+
 test.each([
   { replacements: [{ field: 'text_2', text: '越界' }] },
   {

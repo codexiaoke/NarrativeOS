@@ -119,15 +119,19 @@ export class InternalCreationTaskService {
     task.signal.throwIfAborted();
     if (
       previous?.state === 'failed' &&
-      ['AGENT_OUTPUT_REJECTED', 'AGENT_MODEL_STEP_BUDGET_EXCEEDED'].includes(
-        previous.failureCode ?? '',
-      ) &&
+      [
+        'AGENT_OUTPUT_REJECTED',
+        'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+        'QUALITY_EVIDENCE_INVALID',
+      ].includes(previous.failureCode ?? '') &&
       previous.parentTaskId === task.parentTaskId &&
       previous.requestFingerprint === requestFingerprint
     )
       throw new ProjectAgentToolError(
         previous.failureCode!,
-        '本任务内部输出已达到修正或模型调用上限；已保留候选，不在同一任务重新生成。',
+        previous.failureCode === 'QUALITY_EVIDENCE_INVALID'
+          ? '本任务审读引用未能验证；已保留候选，不在同一任务自动重启。'
+          : '本任务内部输出已达到修正或模型调用上限；已保留候选，不在同一任务重新生成。',
       );
     if (previous?.state === 'saving')
       throw new ProjectAgentToolError(
@@ -155,9 +159,11 @@ export class InternalCreationTaskService {
     const resumableReview =
       !task.regenerate &&
       previous?.state === 'failed' &&
-      ['AGENT_OUTPUT_REJECTED', 'AGENT_MODEL_STEP_BUDGET_EXCEEDED'].includes(
-        previous.failureCode ?? '',
-      ) &&
+      [
+        'AGENT_OUTPUT_REJECTED',
+        'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+        'QUALITY_EVIDENCE_INVALID',
+      ].includes(previous.failureCode ?? '') &&
       previous.failedPhase === 'submit_creation_review' &&
       previous.parentTaskId !== task.parentTaskId &&
       previous.sourceKey === recipe.sourceKey &&
