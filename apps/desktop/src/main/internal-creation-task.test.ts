@@ -99,7 +99,9 @@ test('carries the assigned stage alongside the complete user request into creati
     currentTask: { kind: 'screenplay', scope: { episodeNumber: 1 } },
     context: f.recipe.context,
   });
-  expect(JSON.parse(requests[1]!.userPrompt).source).toEqual(creation);
+  expect(
+    JSON.parse(JSON.stringify(JSON.parse(requests[1]!.userPrompt).source).replace(/\[s\d+\]/g, '')),
+  ).toEqual(creation);
   expect(f.save).toHaveBeenCalledOnce();
 });
 
@@ -463,7 +465,7 @@ test('resuming a failed second review keeps the repaired candidate and cannot re
     { outputTool: { name: string }; userPrompt: string },
   ][];
   expect(calls.at(-1)![0].outputTool.name).toBe('submit_creation_review');
-  expect(JSON.parse(calls.at(-1)![0].userPrompt).candidate).toEqual({ text: 'A corrected scene.' });
+  expect(JSON.parse(calls.at(-1)![0].userPrompt).candidate).toEqual({ text: '[c1]A corrected scene.' });
   expect(f.save).not.toHaveBeenCalled();
 });
 

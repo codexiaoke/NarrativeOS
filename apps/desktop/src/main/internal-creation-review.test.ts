@@ -40,6 +40,7 @@ test('one field repair keeps the remaining candidate unchanged and verifies the 
   expect(f.generate).toHaveBeenCalledTimes(3);
   expect(f.record.mock.calls.map((c) => c[0])).toEqual([
     'candidate-0',
+    'review-references-0',
     'review-0',
     'validated-issues-0',
     'repair-patches',
@@ -555,14 +556,20 @@ test('reference protocol repairs by host-selected text and preserves two indepen
       issues: [
         {
           textId: 'c1',
-          relatedTextId: 'c2',
+          counterEvidenceTextIds: ['c2'],
           kind: 'continuity',
-          stateCheckIndices: [0],
+          stateCheck: {
+            subject: state.subject,
+            dimension: state.dimension,
+            before: state.before,
+            after: state.after,
+            reading: state.reading,
+          },
           reason: state.explanation,
         },
       ],
       uncertainties: [],
-      stateChecks: [state],
+      stateChecks: [],
     })
     .mockResolvedValueOnce({ replacements: [{ field: 'text_1', text: '他拿起黄伞，走进雨里。' }] })
     .mockResolvedValueOnce({
@@ -584,12 +591,10 @@ test.each(['c999', 's1'])(
   'reference protocol refuses missing or source IDs as repair targets: %s',
   async (textId) => {
     const f = fixture();
-    f.generate
-      .mockReset()
-      .mockResolvedValue({
-        issues: [{ textId, kind: 'continuity', reason: '冲突' }],
-        uncertainties: [],
-      });
+    f.generate.mockReset().mockResolvedValue({
+      issues: [{ textId, kind: 'continuity', reason: '冲突' }],
+      uncertainties: [],
+    });
     await expect(reviewCreationCandidate(f)).rejects.toThrow('原文编号');
     expect(f.generate).toHaveBeenCalledTimes(1);
   },
@@ -598,23 +603,59 @@ test.each(['c999', 's1'])(
 test('duplicate evidence IDs cannot manufacture independent counterevidence', async () => {
   const f = fixture();
   f.generate.mockReset().mockResolvedValue({
-    issues: [{ textId: 'c1', kind: 'continuity', reason: '冲突', stateCheckIndices: [0] }],
-    uncertainties: [],
-    stateChecks: [
+    issues: [
       {
-        subject: '黄伞',
-        dimension: 'possession',
-        before: null,
-        after: null,
-        reading: 'uncertain',
-        status: 'contradicted',
-        evidence: [{ textId: 'c1' }, { textId: 'c1' }],
-        explanation: '猜测冲突',
+        textId: 'c1',
+        counterEvidenceTextIds: ['c1'],
+        kind: 'continuity',
+        reason: '冲突',
+        stateCheck: {
+          subject: '黄伞',
+          dimension: 'possession',
+          before: null,
+          after: null,
+          reading: 'uncertain',
+        },
       },
     ],
+    uncertainties: [],
+    stateChecks: [],
   });
   await expect(
     reviewCreationCandidate({ ...f, policy: NARRATIVE_CONTINUITY_REVIEW }),
   ).rejects.toThrow('另一处不同');
+  expect(f.generate).toHaveBeenCalledTimes(1);
+});
+
+test('reference protocol cannot use affected targets to edit stable keys', async () => {
+  const f = fixture();
+  f.generate.mockReset().mockResolvedValue({
+    issues: [
+      {
+        textId: 'c1',
+        counterEvidenceTextIds: ['c2'],
+        affectedTextIds: ['c3'],
+        kind: 'continuity',
+        reason: '冲突',
+        stateCheck: {
+          subject: '黄伞',
+          dimension: 'possession',
+          before: null,
+          after: null,
+          reading: 'enacted',
+        },
+      },
+    ],
+    uncertainties: [],
+    stateChecks: [],
+  });
+  await expect(
+    reviewCreationCandidate({
+      ...f,
+      candidate: { synopsis: f.candidate.synopsis, sceneKey: 's01' },
+      schema: z.object({ synopsis: z.string(), sceneKey: z.string() }),
+      policy: NARRATIVE_CONTINUITY_REVIEW,
+    }),
+  ).rejects.toThrow('稳定引用');
   expect(f.generate).toHaveBeenCalledTimes(1);
 });

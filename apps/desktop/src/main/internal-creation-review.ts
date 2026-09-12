@@ -72,40 +72,114 @@ export interface CreationReviewPolicy {
   systemPrompt: string;
 }
 
-const textIdSchema = z.string().regex(/^[cs][1-9]\d*$/);
-const referenceReviewSchema = reviewSchema.extend({
-  issues: z
-    .array(
-      reviewSchema.shape.issues.element
-        .omit({
-          path: true,
-          candidateQuote: true,
-          relatedCandidateQuote: true,
-          sourceQuote: true,
-          affectedTexts: true,
-        })
-        .extend({
-          textId: textIdSchema.describe('要返修的候选原句编号 c…，由宿主定位字段。'),
-          relatedTextId: textIdSchema.optional().describe('另一处候选反证的编号 c…。'),
-          sourceTextId: textIdSchema.optional().describe('正式资料反证的编号 s…。'),
-          affectedTextIds: z.array(textIdSchema).max(16).optional(),
-        }),
-    )
-    .max(6),
-});
-const referenceStateChecksSchema = z
-  .array(
-    narrativeStateChecksSchema.element.extend({
-      evidence: z
-        .array(z.object({ textId: textIdSchema }).strict())
+function createReferenceReviewProtocol(
+  references: ReturnType<typeof createReviewTextReferences>,
+  semanticStates: boolean | undefined,
+) {
+  const textId = z.enum(references.ids());
+  const candidateId = z.enum(references.ids('candidate'));
+  const interpretation = narrativeStateChecksSchema.element.omit({
+    status: true,
+    evidence: true,
+    explanation: true,
+  });
+  const issue = reviewSchema.shape.issues.element
+    .omit({
+      path: true,
+      candidateQuote: true,
+      relatedCandidateQuote: true,
+      sourceQuote: true,
+      affectedTexts: true,
+      stateCheckIndices: true,
+    })
+    .extend({
+      textId: candidateId.describe('要返修的候选原句编号，由宿主定位字段。'),
+      counterEvidenceTextIds: z
+        .array(textId)
         .min(1)
-        .max(4),
-    }),
-  )
-  .min(1)
-  .max(40);
+        .max(3)
+        .describe('反证原文编号；不重复 textId，不把合理省略或更早计划当成矛盾。'),
+      affectedTextIds: z.array(candidateId).max(16).optional(),
+    });
+  const check = narrativeStateChecksSchema.element.extend({
+    status: z.enum(['consistent', 'uncertain']),
+    evidence: z.array(z.object({ textId }).strict()).min(1).max(4),
+  });
+  const base = reviewSchema.extend({
+    issues: z.array(semanticStates ? issue.extend({ stateCheck: interpretation }) : issue).max(6),
+  });
+  const schema = semanticStates ? base.extend({ stateChecks: z.array(check).max(24) }) : base;
+  return {
+    schema,
+    resolve(output: unknown): unknown {
+      const wire = schema.safeParse(output);
+      // Historical records used explicit paths and quotes. The live output tool
+      // only exposes the current schema and validates IDs before accepting it.
+      if (!wire.success) {
+        if (
+          typeof output === 'object' &&
+          output &&
+          'issues' in output &&
+          Array.isArray(output.issues) &&
+          output.issues.some((i) => i && 'textId' in i)
+        )
+          throw new ProjectAgentToolError(
+            'QUALITY_EVIDENCE_INVALID',
+            '审读原文编号或问题状态格式无效，未启动返修或保存。',
+          );
+        return output;
+      }
+      const stateChecks =
+        'stateChecks' in wire.data
+          ? (z
+              .array(check)
+              .parse(wire.data.stateChecks)
+              .map((item) => ({
+                ...item,
+                evidence: item.evidence.map((e) => references.resolve(e.textId)),
+              })) as z.infer<typeof narrativeStateChecksSchema>)
+          : [];
+      const issues = wire.data.issues.map(
+        ({ textId, counterEvidenceTextIds, affectedTextIds, ...item }) => {
+          const primary = references.resolve(textId, 'candidate');
+          const counterEvidence = counterEvidenceTextIds.map((id) => references.resolve(id));
+          const { stateCheck, ...rest } = item as typeof item & { stateCheck?: unknown };
+          let stateCheckIndices: number[] | undefined;
+          if (semanticStates) {
+            stateCheckIndices = [stateChecks.length];
+            stateChecks.push({
+              ...interpretation.parse(stateCheck),
+              status: 'contradicted',
+              evidence: [primary, ...counterEvidence],
+              explanation: rest.reason,
+            });
+          }
+          const related = counterEvidence.find((e) => e.origin === 'candidate');
+          const source = counterEvidence.find((e) => e.origin === 'source');
+          return {
+            ...rest,
+            path: primary.path,
+            candidateQuote: primary.quote,
+            ...(stateCheckIndices ? { stateCheckIndices } : {}),
+            ...(related ? { relatedCandidateQuote: related.quote } : {}),
+            ...(source ? { sourceQuote: source.quote } : {}),
+            ...(affectedTextIds
+              ? {
+                  affectedTexts: affectedTextIds.map((id) => {
+                    const ref = references.resolve(id, 'candidate');
+                    return { path: ref.path, quote: ref.quote };
+                  }),
+                }
+              : {}),
+          };
+        },
+      );
+      return { ...wire.data, issues, ...(semanticStates ? { stateChecks } : {}) };
+    },
+  };
+}
 const TEXT_REFERENCE_POLICY =
-  '本次证据协议使用宿主原文编号：source 和 candidate 的文本中 [s数字]、[c数字] 是宿主插入的标签，不属于原文；同一字段分段展示但内容和顺序未变。只选择编号，不抄引文、不填写路径、不自行编号。issues 使用 textId 定位需修改的候选原句，relatedTextId/sourceTextId 选择反证，affectedTextIds 选择必须同步修改的其他候选字段。stateChecks.evidence 每项只写 {textId}，由宿主恢复 origin/path/quote。关联的 stateCheckIndices 必须包含 issue.textId 这处证据。原文编号在每轮重新生成，旧问题只用于核对含义。宿主只核验证据位置，事实与语义判断仍由你完成。';
+  '证据协议：source 和 candidate 文本中的 [s数字]、[c数字] 是宿主标签，不属于原文；同一字段分段展示但内容和顺序未变。只选择原文编号，不抄引文、不填写路径、不自行编号。issue.textId 选择要修改的候选原句，counterEvidenceTextIds 选择与它构成实质矛盾的另一处原文，affectedTextIds 选择必须同步修改的其他候选字段。语义审读时每个 issue 自带 stateCheck，解释同一对象的前后状态；不要填写关联序号，宿主负责关联问题和证据。顶层 stateChecks 只记录其余 consistent/uncertain 核对，evidence 每项只写 {textId}。编号每轮重新生成，旧问题只用于核对含义。先通读正文，再核对声明与上游；缺少动作、先计划后执行、重复确认金额、人物随后纠正口误，不自动等于矛盾。重点保留真正冲突，不能用猜测补满问题数量。';
 
 export async function reviewCreationCandidate<T>(options: {
   candidate: T;
@@ -121,9 +195,6 @@ export async function reviewCreationCandidate<T>(options: {
   const outputSchema = options.policy.semanticStates
     ? reviewSchema.extend({ stateChecks: narrativeStateChecksSchema })
     : reviewSchema;
-  const wireSchema = options.policy.semanticStates
-    ? referenceReviewSchema.extend({ stateChecks: referenceStateChecksSchema })
-    : referenceReviewSchema;
   let candidate = options.candidate;
   let previousIssues = options.previousIssues
     ? reviewSchema.shape.issues.parse(options.previousIssues)
@@ -131,6 +202,7 @@ export async function reviewCreationCandidate<T>(options: {
   for (let attempt = options.initialAttempt ?? 0; attempt < 2; attempt++) {
     await options.record(`candidate-${attempt}`, candidate);
     const references = createReviewTextReferences(options.source, candidate);
+    const protocol = createReferenceReviewProtocol(references, options.policy.semanticStates);
     const output = await options.generate({
       runId: randomUUID(),
       systemPrompt: `${USER_REQUIREMENTS_POLICY}\n${options.policy.systemPrompt}\n${CROSS_FIELD_REPAIR_POLICY}\n${TEXT_REFERENCE_POLICY}\npreviousIssues 是此前已经验证证据的问题，用于逐项检查本次候选是否真正修好；不能直接沿用旧引文、旧路径或旧结论。仍有问题时必须选择当前 candidate 的原文编号，已经修好不重复报错，同时检查修复有无引入新矛盾。每次输出必须同时包含 issues 和 uncertainties 两个数组；无实质问题时 issues=[]，无不确定项时 uncertainties=[]。若反馈仅缺少字段，保留已完成的审读结论并补齐空数组，不能为了满足格式临时编造实质问题。`,
@@ -143,58 +215,11 @@ export async function reviewCreationCandidate<T>(options: {
         name: 'submit_creation_review',
         label: '提交事实与连续性审读',
         description: '提交有候选原文证据的实质问题，无问题提交空数组。',
-        parameters: z.toJSONSchema(wireSchema),
+        parameters: z.toJSONSchema(protocol.schema, { reused: 'ref' }),
       },
     });
-    // Persisted pre-reference reviews remain readable. Live generation is
-    // validated against wireSchema by the structured output tool itself.
-    const wire = wireSchema.safeParse(output);
-    const rawReview = outputSchema.parse(
-      wire.success
-        ? {
-            ...wire.data,
-            issues: wire.data.issues.map(
-              ({ textId, relatedTextId, sourceTextId, affectedTextIds, ...issue }) => {
-                const primary = references.resolve(textId, 'candidate');
-                return {
-                  ...issue,
-                  path: primary.path,
-                  candidateQuote: primary.quote,
-                  ...(relatedTextId
-                    ? {
-                        relatedCandidateQuote: references.resolve(relatedTextId, 'candidate').quote,
-                      }
-                    : {}),
-                  ...(sourceTextId
-                    ? { sourceQuote: references.resolve(sourceTextId, 'source').quote }
-                    : {}),
-                  ...(affectedTextIds
-                    ? {
-                        affectedTexts: affectedTextIds.map((id) => {
-                          const ref = references.resolve(id, 'candidate');
-                          return { path: ref.path, quote: ref.quote };
-                        }),
-                      }
-                    : {}),
-                };
-              },
-            ),
-            ...('stateChecks' in wire.data
-              ? {
-                  stateChecks: referenceStateChecksSchema
-                    .parse(wire.data.stateChecks)
-                    .map((check) => ({
-                      ...check,
-                      evidence: check.evidence.map((evidence) =>
-                        references.resolve(evidence.textId),
-                      ),
-                    })),
-                }
-              : {}),
-          }
-        : output,
-    );
-    if (wire.success) await options.record(`review-references-${attempt}`, output);
+    await options.record(`review-references-${attempt}`, output);
+    const rawReview = outputSchema.parse(protocol.resolve(output));
     await options.record(`review-${attempt}`, rawReview);
     const corrections: {
       original: (string | number)[];

@@ -34,9 +34,16 @@ export function createReviewTextReferences(source: unknown, candidate: unknown) 
       );
     return value;
   };
+  const annotatedSource = annotate(source, 'source');
+  const annotatedCandidate = annotate(candidate, 'candidate');
   return {
-    source: annotate(source, 'source'),
-    candidate: annotate(candidate, 'candidate'),
+    source: annotatedSource,
+    candidate: annotatedCandidate,
+    ids(origin?: TextReference['origin']) {
+      return [...references]
+        .filter(([, ref]) => !origin || ref.origin === origin)
+        .map(([id]) => id);
+    },
     resolve(id: string, origin?: TextReference['origin']): TextReference {
       const reference = references.get(id);
       if (!reference || (origin && reference.origin !== origin))
