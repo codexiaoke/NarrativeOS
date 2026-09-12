@@ -45,6 +45,27 @@ describe('scene Shot model output', () => {
     expect(compiled.shots[0]!.eyelines).toEqual([]);
   });
 
+  it('fills a missing screen-direction state from the explicit camera direction', () => {
+    const input = perShotFullOutput(createTwoShotOutput());
+    input.shots[1]!.continuityStates.push({
+      dimension: 'screen_direction',
+      entryState: '画面方向由左向右。',
+      exitState: '画面方向由左向右。',
+    });
+
+    const parsed = parseSceneShotToolOutput(input, false);
+
+    expect(parsed.sceneStartStates).toContainEqual({
+      dimension: 'screen_direction',
+      state: '画面方向由左向右。',
+    });
+    expect(parsed.boundaries[0]!.dimensions).toContainEqual({
+      dimension: 'screen_direction',
+      state: '画面方向由左向右。',
+      transition: 'maintain',
+    });
+  });
+
   it('infers omitted shot control capabilities from concrete shot content', () => {
     const candidate = perShotFullOutput(createOutput());
     const { controlCapabilities: _omitted, ...shot } = candidate.shots[0]!;

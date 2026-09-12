@@ -550,7 +550,7 @@ export function parseSceneShotToolOutput(
     ('boundaries' in output || 'sceneStartStates' in output)
   )
     return parseLegacyFullSceneShotOutput(output);
-  const full = fullSceneShotToolOutputSchema.parse(fillOmittedFullShotEyelines(output));
+  const full = fullSceneShotToolOutputSchema.parse(fillDerivableFullShotFields(output));
   const constants = full.sceneConstantStates ?? [];
   const constantStates = new Map(constants.map((state) => [state.dimension, state.state] as const));
   const repeatedConstantDimensions = new Set(
@@ -2033,17 +2033,82 @@ function resolveShotControlCapabilities(
   ];
 }
 
-function fillOmittedFullShotEyelines(output: unknown): unknown {
+function fillDerivableFullShotFields(output: unknown): unknown {
   if (typeof output !== 'object' || output === null || !('shots' in output)) return output;
   const shots = (output as { readonly shots?: unknown }).shots;
   if (!Array.isArray(shots)) return output;
+  const records = shots.map((shot) =>
+    typeof shot === 'object' && shot !== null ? (shot as Record<string, unknown>) : null,
+  );
+  const constants =
+    'sceneConstantStates' in output && Array.isArray(output.sceneConstantStates)
+      ? output.sceneConstantStates
+      : [];
+  const constantScreenDirection = constants.some(
+    (state) =>
+      typeof state === 'object' &&
+      state !== null &&
+      'dimension' in state &&
+      state.dimension === 'screen_direction',
+  );
+  const dynamicScreenDirection =
+    !constantScreenDirection &&
+    records.some(
+      (shot) =>
+        shot !== null &&
+        Array.isArray(shot.continuityStates) &&
+        shot.continuityStates.some(
+          (state) =>
+            typeof state === 'object' &&
+            state !== null &&
+            'dimension' in state &&
+            state.dimension === 'screen_direction',
+        ),
+    );
   return {
     ...output,
-    shots: shots.map((shot) =>
-      typeof shot === 'object' && shot !== null && !Object.hasOwn(shot, 'eyelines')
-        ? { ...shot, eyelines: [] }
-        : shot,
-    ),
+    shots: records.map((shot) => {
+      if (shot === null) return shot;
+      const continuityStates = Array.isArray(shot.continuityStates) ? shot.continuityStates : [];
+      const hasScreenDirection = continuityStates.some(
+        (state) =>
+          typeof state === 'object' &&
+          state !== null &&
+          'dimension' in state &&
+          state.dimension === 'screen_direction',
+      );
+      const screenDirection =
+        typeof shot.camera === 'object' &&
+        shot.camera !== null &&
+        'screenDirection' in shot.camera &&
+        typeof shot.camera.screenDirection === 'string'
+          ? shot.camera.screenDirection
+          : 'unknown';
+      const screenDirectionState =
+        screenDirection === 'left_to_right'
+          ? '画面方向由左向右。'
+          : screenDirection === 'right_to_left'
+            ? '画面方向由右向左。'
+            : screenDirection === 'neutral'
+              ? '画面方向中性。'
+              : '画面方向未指定。';
+      return {
+        ...shot,
+        ...(!Object.hasOwn(shot, 'eyelines') ? { eyelines: [] } : {}),
+        ...(dynamicScreenDirection && !hasScreenDirection
+          ? {
+              continuityStates: [
+                ...continuityStates,
+                {
+                  dimension: 'screen_direction',
+                  entryState: screenDirectionState,
+                  exitState: screenDirectionState,
+                },
+              ],
+            }
+          : {}),
+      };
+    }),
   };
 }
 
