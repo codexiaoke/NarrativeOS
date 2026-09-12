@@ -3,6 +3,8 @@ import {
   completeStoryEpisodeSchema,
   mainAgentCharacterDesignContentSchema,
   mainAgentCharacterDesignItemSchema,
+  MAX_CHARACTER_DESIGN_COUNT,
+  MAX_CHARACTER_RELATIONSHIP_COUNT,
   mainAgentScreenplayEpisodeDraftSchema,
   mainAgentScreenplaySceneBaseSchema,
   mainAgentStorylineEventSchema,
@@ -236,6 +238,43 @@ export class ProjectInternalWritingService {
     if (!context.story) throw new ProjectAgentToolError('DEPENDENCY_ERROR', '请先完成正式故事。');
     const characters = context.characters?.current.content.characters ?? [];
     const relationships = context.characterRelationships?.current.content.relationships ?? [];
+    const episodes = context.story.current.content.completeStory.episodes;
+    const singleEpisode = episodes.length === 1 ? episodes[0]!.episodeNumber : undefined;
+    const characterSchema =
+      singleEpisode === undefined
+        ? mainAgentCharacterDesignItemSchema
+        : mainAgentCharacterDesignItemSchema.extend({
+            episodeStates: z
+              .array(
+                mainAgentCharacterDesignItemSchema.shape.episodeStates.element.extend({
+                  episodeNumber: z.literal(singleEpisode),
+                }),
+              )
+              .min(1)
+              .max(1),
+          });
+    const relationshipSchema = mainAgentCharacterDesignContentSchema.shape.relationships.element;
+    const designSchema =
+      singleEpisode === undefined
+        ? mainAgentCharacterDesignContentSchema
+        : mainAgentCharacterDesignContentSchema.extend({
+            characters: z.array(characterSchema).min(2).max(MAX_CHARACTER_DESIGN_COUNT),
+            relationships: z
+              .array(
+                relationshipSchema.extend({
+                  changes: z
+                    .array(
+                      relationshipSchema.shape.changes.element.extend({
+                        episodeNumber: z.literal(singleEpisode),
+                      }),
+                    )
+                    .min(1)
+                    .max(1),
+                }),
+              )
+              .min(1)
+              .max(MAX_CHARACTER_RELATIONSHIP_COUNT),
+          });
     const matches = characters.filter(
       (c) => c.name === input.character || c.characterKey === input.character,
     );
@@ -272,12 +311,12 @@ export class ProjectInternalWritingService {
         fields: input.fields?.toSorted() ?? null,
       },
       ...this.source(task, context),
-      systemPrompt: `${COMMON}\n人物要有具体目标、弱点、行动策略、矛盾、声线和阶段变化。关系有方向、权力和冲突依据。只记录状态实际改变的集；不要为每集机械重复。`,
+      systemPrompt: `${COMMON}\n人物要有具体目标、弱点、行动策略、矛盾、声线和阶段变化。关系有方向、权力和冲突依据。只记录状态实际改变的集；同一人物的 episodeStates 和同一关系的 changes 在同一集各只记录一项，将该集多个转折整合到这一项的起点、原因、行动与结果，不删除重要变化来凑条数。${singleEpisode === undefined ? '' : `本项目正式故事仅有第${singleEpisode}集，每个人物的 episodeStates 和每条关系的 changes 必须各有且仅有一项，episodeNumber=${singleEpisode}；场景或动作节点不是新的集。`}`,
     };
     if (selected)
       return this.runner.run(task, {
         ...base,
-        schema: mainAgentCharacterDesignItemSchema
+        schema: characterSchema
           .pick(
             Object.fromEntries(input.fields!.map((field) => [field, true])) as Partial<
               Record<keyof z.infer<typeof mainAgentCharacterDesignItemSchema>, true>
@@ -337,7 +376,7 @@ export class ProjectInternalWritingService {
       });
     return this.runner.run(task, {
       ...base,
-      schema: mainAgentCharacterDesignContentSchema,
+      schema: designSchema,
       context: {
         project: context.project,
         story: context.story.current.content,

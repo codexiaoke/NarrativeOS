@@ -2,6 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import type { SeriesCreativeDocumentContext } from '@narrativeos/contracts';
+import type { mainAgentCharacterDesignContentSchema } from '@narrativeos/contracts';
+import { z } from 'zod';
+import Ajv2020 from 'ajv/dist/2020.js';
+import { AgentOutputFieldRepair } from './agent-output-field-repair';
 import {
   ProjectInternalWritingService,
   writingSourceFingerprint,
@@ -183,6 +187,74 @@ test('an outdated writing context or nonexistent scene fails before creating a m
   ).rejects.toThrow('仅刷新来源不应重新调用模型');
   expect(f.runner.run).not.toHaveBeenCalled();
 });
+
+test.each([1, 2])(
+  'character generation respects the %i-episode story before saving',
+  async (episodeCount) => {
+    const f = fixture();
+    if (episodeCount === 2)
+      f.context.story!.current.content.completeStory.episodes.push({
+        ...f.context.story!.current.content.completeStory.episodes[0]!,
+        episodeNumber: 2,
+      });
+    await f.service.characters(f.task, { instruction: '建立人物关系', regenerate: false });
+    const schema = f.recipeCalls[0]!.schema as typeof mainAgentCharacterDesignContentSchema;
+    const changes = schema.shape.relationships.element.shape.changes;
+    const first = { before: '隐瞒', after: '坦白', cause: '拿出账本', episodeNumber: 1 };
+    const second = { before: '坦白', after: '共担', cause: '分担开销', episodeNumber: 2 };
+    expect(changes.safeParse([first]).success).toBe(true);
+    expect(changes.safeParse([first, second]).success).toBe(episodeCount === 2);
+    if (episodeCount === 1) {
+      expect(changes.safeParse([first, { ...second, episodeNumber: 1 }]).success).toBe(false);
+      expect(changes.safeParse([second]).success).toBe(false);
+      const validate = new Ajv2020().compile(z.toJSONSchema(changes));
+      const candidate = {
+        summary: '保留人物设计',
+        relationships: [{ changes: [first, { ...second, episodeNumber: 1 }] }],
+      };
+      expect(validate(candidate.relationships[0]!.changes)).toBe(false);
+      const repair = new AgentOutputFieldRepair();
+      const offer = repair.offer(
+        candidate,
+        validate.errors!.map((error) => ({
+          keyword: error.keyword,
+          path: `$/relationships/0/changes${error.instancePath}`,
+        })),
+      )!;
+      expect(offer.paths).toEqual(['$/relationships/0/changes']);
+      const combined = { ...first, after: second.after, cause: '拿出账本坦白，再分担开销' };
+      const fixed = repair.apply({
+        _outputRepair: {
+          candidateId: offer.candidateId,
+          fields: [
+            {
+              path: offer.paths[0],
+              arrayValue: [combined],
+            },
+          ],
+        },
+      });
+      expect(fixed).toEqual({ ...candidate, relationships: [{ changes: [combined] }] });
+      expect(validate([combined])).toBe(true);
+      expect(z.toJSONSchema(schema)).toMatchObject({
+        properties: {
+          relationships: { items: { properties: { changes: { maxItems: 1 } } } },
+          characters: {
+            items: {
+              properties: {
+                episodeStates: {
+                  maxItems: 1,
+                  items: { properties: { episodeNumber: { const: 1 } } },
+                },
+              },
+            },
+          },
+        },
+      });
+    }
+    expect(f.recipeCalls[0]!.systemPrompt).toContain('不删除重要变化来凑条数');
+  },
+);
 
 test('targeted character refinement excludes unrelated character dossiers and fixes its stable key at save time', async () => {
   const f = fixture();
