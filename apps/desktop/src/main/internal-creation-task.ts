@@ -44,6 +44,7 @@ const checkpointSchema = z.object({
   failedPhase: z.string().optional(),
   reviewPolicy: z.string().optional(),
   reviewAttempt: z.union([z.literal(0), z.literal(1)]).optional(),
+  reviewContinuationCount: z.number().int().min(0).max(1).optional(),
   originParentTaskId: z.string().optional(),
   sourceKey: z.string(),
   requestFingerprint: z.string().optional(),
@@ -123,14 +124,15 @@ export class InternalCreationTaskService {
         'AGENT_OUTPUT_REJECTED',
         'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
         'QUALITY_EVIDENCE_INVALID',
+        'QUALITY_NOT_ACCEPTED',
       ].includes(previous.failureCode ?? '') &&
       previous.parentTaskId === task.parentTaskId &&
       previous.requestFingerprint === requestFingerprint
     )
       throw new ProjectAgentToolError(
         previous.failureCode!,
-        previous.failureCode === 'QUALITY_EVIDENCE_INVALID'
-          ? '本任务审读引用未能验证；已保留候选，不在同一任务自动重启。'
+        previous.failureCode!.startsWith('QUALITY_')
+          ? '本任务尚未通过审读；已保留候选，不在同一任务自动重启。'
           : '本任务内部输出已达到修正或模型调用上限；已保留候选，不在同一任务重新生成。',
       );
     if (previous?.state === 'saving')
@@ -163,6 +165,7 @@ export class InternalCreationTaskService {
         'AGENT_OUTPUT_REJECTED',
         'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
         'QUALITY_EVIDENCE_INVALID',
+        'QUALITY_NOT_ACCEPTED',
       ].includes(previous.failureCode ?? '') &&
       previous.failedPhase === 'submit_creation_review' &&
       previous.parentTaskId !== task.parentTaskId &&
@@ -172,6 +175,12 @@ export class InternalCreationTaskService {
       previous.reviewPolicy === recipe.review.policy &&
       previous.reviewAttempt !== undefined &&
       previous.output !== undefined;
+    const continuingRepair = resumableReview && previous.failureCode === 'QUALITY_NOT_ACCEPTED';
+    if (continuingRepair && (previous.reviewContinuationCount ?? 0) >= 1)
+      throw new ProjectAgentToolError(
+        'QUALITY_NOT_ACCEPTED',
+        '候选已完成一次续接返修，仍未通过审读；候选和问题已保留，不再重复调用。请调整创作要求后再修改。',
+      );
     const resumable =
       Boolean(resumableReview) ||
       (!task.regenerate &&
@@ -179,7 +188,13 @@ export class InternalCreationTaskService {
         previous.sourceKey === recipe.sourceKey &&
         previous.requestFingerprint === requestFingerprint);
     const runId = resumable ? previous!.runId : randomUUID();
-    const auditPath = join(this.options.root, task.projectId, `${runId}.json`);
+    const reviewContinuationCount =
+      (resumable ? (previous!.reviewContinuationCount ?? 0) : 0) + (continuingRepair ? 1 : 0);
+    const auditPath = join(
+      this.options.root,
+      task.projectId,
+      `${runId}${reviewContinuationCount ? `.continuation-${reviewContinuationCount}` : ''}.json`,
+    );
     const metadata = {
       runId,
       parentTaskId: task.parentTaskId,
@@ -191,6 +206,7 @@ export class InternalCreationTaskService {
       sourceKey: recipe.sourceKey,
       requestFingerprint,
       selection: task.selection,
+      reviewContinuationCount,
     };
     const source = {
       userRequest: task.originalRequest ?? task.instruction,
@@ -211,7 +227,7 @@ export class InternalCreationTaskService {
     let saved: Record<string, unknown> | undefined;
     let saving = false;
     let quality = resumable ? previous!.quality : undefined;
-    let reviewAttempt: 0 | 1 = resumableReview ? previous!.reviewAttempt! : 0;
+    let reviewAttempt: 0 | 1 = resumableReview && !continuingRepair ? previous!.reviewAttempt! : 0;
     let failedPhase: string | undefined;
     const phaseRunIds: string[] = resumable ? (previous!.phaseRunIds ?? []) : [];
     const generate = async (request: CharacterPromptModelRequest) => {
@@ -279,11 +295,14 @@ export class InternalCreationTaskService {
               output = recipe.schema.parse(value);
               reviewAttempt = stage === 'candidate-1' ? 1 : 0;
             }
+            const recordedStage = metadata.reviewContinuationCount
+              ? `continuation-${metadata.reviewContinuationCount}.${stage}`
+              : stage;
             await writeCheckpoint(
-              join(this.options.root, task.projectId, `${runId}.${stage}.json`),
+              join(this.options.root, task.projectId, `${runId}.${recordedStage}.json`),
               {
                 ...metadata,
-                stage,
+                stage: recordedStage,
                 value,
               },
             );
@@ -309,6 +328,9 @@ export class InternalCreationTaskService {
         runId,
         reused: false,
         ...(resumableReview ? { resumedReview: true } : {}),
+        ...(metadata.reviewContinuationCount
+          ? { reviewContinuationCount: metadata.reviewContinuationCount }
+          : {}),
         ...(quality ? { quality } : {}),
         ...(task.signal.aborted
           ? { cancellationRequested: true, message: '取消请求到达时保存已经开始，正式内容已保存。' }

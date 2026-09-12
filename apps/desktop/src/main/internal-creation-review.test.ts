@@ -109,7 +109,7 @@ test('repairs every evidenced occurrence of one fact while preserving a differen
 });
 test.each([
   { candidateQuote: '不存在的引文' },
-  { path: ['missing'] },
+  { path: ['missing'], candidateQuote: '不存在的引文' },
   { sourceQuote: '捏造的正式原文' },
   { relatedCandidateQuote: '捏造的第二处动作' },
   { affectedTexts: [{ path: ['title'], quote: '捏造的原句' }] },
@@ -222,18 +222,83 @@ test('an ambiguous array quote cannot choose a repair target', async () => {
       { action: '第三件事' },
     ],
   };
-  f.generate
-    .mockReset()
-    .mockResolvedValue({
-      issues: [{ ...f.issue, path: ['events', 2, 'action'] }],
-      uncertainties: [],
-    });
+  f.generate.mockReset().mockResolvedValue({
+    issues: [{ ...f.issue, path: ['events', 2, 'action'] }],
+    uncertainties: [],
+  });
   await expect(
     reviewCreationCandidate({
       ...f,
       candidate,
       schema: z.object({ events: z.array(z.object({ action: z.string() })) }),
     }),
+  ).rejects.toMatchObject({ code: 'QUALITY_EVIDENCE_INVALID' });
+  expect(f.generate).toHaveBeenCalledTimes(1);
+});
+
+test('an extra object ancestor is corrected only by a unique verbatim affected-text quote', async () => {
+  const f = fixture();
+  const candidate = {
+    storyCore: { mechanism: '同一张排班表贴在冰箱上。' },
+    completeStory: { setup: '同一张排班表贴在次卧门上。' },
+    other: '冰箱里放着晚饭。',
+  };
+  f.generate
+    .mockReset()
+    .mockResolvedValueOnce({
+      issues: [
+        {
+          path: ['completeStory', 'setup'],
+          kind: 'continuity',
+          candidateQuote: candidate.completeStory.setup,
+          relatedCandidateQuote: candidate.storyCore.mechanism,
+          affectedTexts: [
+            {
+              path: ['completeStory', 'storyCore', 'mechanism'],
+              quote: candidate.storyCore.mechanism,
+            },
+          ],
+          reason: '同一张排班表的位置需要一致。',
+        },
+      ],
+      uncertainties: [],
+    })
+    .mockResolvedValueOnce({
+      replacements: [
+        { field: 'text_1', text: candidate.completeStory.setup },
+        { field: 'text_2', text: candidate.completeStory.setup },
+      ],
+    })
+    .mockResolvedValueOnce({ issues: [], uncertainties: [] });
+  const result = await reviewCreationCandidate({
+    ...f,
+    candidate,
+    schema: z.object({
+      storyCore: z.object({ mechanism: z.string() }),
+      completeStory: z.object({ setup: z.string() }),
+      other: z.string(),
+    }),
+  });
+  expect(result.candidate).toEqual({
+    ...candidate,
+    storyCore: { mechanism: candidate.completeStory.setup },
+  });
+  expect(f.record).toHaveBeenCalledWith('review-evidence-locations-0', [
+    {
+      original: ['completeStory', 'storyCore', 'mechanism'],
+      resolved: ['storyCore', 'mechanism'],
+      quote: candidate.storyCore.mechanism,
+    },
+  ]);
+});
+
+test('a wrong object path with repeated quoted text remains rejected', async () => {
+  const f = fixture();
+  f.generate
+    .mockReset()
+    .mockResolvedValue({ issues: [{ ...f.issue, path: ['missing'] }], uncertainties: [] });
+  await expect(
+    reviewCreationCandidate({ ...f, candidate: { ...f.candidate, title: f.candidate.synopsis } }),
   ).rejects.toMatchObject({ code: 'QUALITY_EVIDENCE_INVALID' });
   expect(f.generate).toHaveBeenCalledTimes(1);
 });

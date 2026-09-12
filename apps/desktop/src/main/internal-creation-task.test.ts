@@ -502,6 +502,74 @@ test.each(['source', 'request', 'policy'])(
   },
 );
 
+test.each([true, false])(
+  'a new user task can continue a rejected candidate once, accepted=%s',
+  async (accepted) => {
+    const f = await fixture();
+    const issue = {
+      path: ['text'],
+      kind: 'contradiction',
+      candidateQuote: 'grounded',
+      reason: 'Action needs correction',
+    };
+    const review = { issues: [issue], uncertainties: [] };
+    const patch = { replacements: [{ field: 'text_1', text: 'A grounded scene.' }] };
+    f.generate
+      .mockResolvedValueOnce({ text: 'A grounded scene.' })
+      .mockResolvedValueOnce(review as never)
+      .mockResolvedValueOnce(patch as never)
+      .mockResolvedValueOnce(review as never);
+    const recipe = { ...f.recipe, review: { policy: 'review-v1', systemPrompt: 'Review' } };
+    await expect(f.service.run(f.task, recipe)).rejects.toMatchObject({
+      code: 'QUALITY_NOT_ACCEPTED',
+    });
+    await expect(
+      new InternalCreationTaskService(f.options).run(f.task, recipe),
+    ).rejects.toMatchObject({ code: 'QUALITY_NOT_ACCEPTED' });
+    expect(f.generate).toHaveBeenCalledTimes(4);
+    f.generate
+      .mockResolvedValueOnce(review as never)
+      .mockResolvedValueOnce(patch as never)
+      .mockResolvedValueOnce((accepted ? { issues: [], uncertainties: [] } : review) as never);
+    const continuationTask = { ...f.task, parentTaskId: randomUUID() };
+    const result = new InternalCreationTaskService(f.options).run(continuationTask, recipe);
+    if (accepted) {
+      await expect(result).resolves.toMatchObject({
+        resumedReview: true,
+        reviewContinuationCount: 1,
+      });
+      expect(f.save).toHaveBeenCalledTimes(1);
+    } else {
+      await expect(result).rejects.toMatchObject({ code: 'QUALITY_NOT_ACCEPTED' });
+      await expect(
+        new InternalCreationTaskService(f.options).run(
+          { ...f.task, parentTaskId: randomUUID() },
+          recipe,
+        ),
+      ).rejects.toMatchObject({ code: 'QUALITY_NOT_ACCEPTED' });
+      expect(f.save).not.toHaveBeenCalled();
+    }
+    expect(f.generate).toHaveBeenCalledTimes(7);
+    const calls = f.generate.mock.calls as unknown as [{ outputTool: { name: string } }][];
+    expect(calls.filter(([request]) => request.outputTool.name === 'submit_creation')).toHaveLength(
+      1,
+    );
+    const files = await readdir(join(f.root, f.task.projectId));
+    expect(files.filter((name) => name.endsWith('.candidate-0.json'))).toHaveLength(2);
+    expect(files.some((name) => name.includes('.continuation-1.review-1.json'))).toBe(true);
+    const originalCandidate = files.find(
+      (name) => name.endsWith('.candidate-0.json') && !name.includes('.continuation-'),
+    )!;
+    const originalAudit = JSON.parse(
+      await readFile(
+        join(f.root, f.task.projectId, originalCandidate.replace('.candidate-0.json', '.json')),
+        'utf8',
+      ),
+    );
+    expect(originalAudit).toMatchObject({ state: 'failed', parentTaskId: f.task.parentTaskId });
+  },
+);
+
 test('a long creation recipe can exceed the short-task deadline and still save once', async () => {
   const f = await fixture();
   f.generate.mockImplementation(async () => {
