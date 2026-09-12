@@ -595,13 +595,11 @@ ${JSON.stringify(lastModelOutput)}`,
                       coverageUnitCount: references.coverageUnits.length,
                       sourcePrompt: execution.userPrompt,
                     }) ??
-                    (error instanceof MissingShotContinuityError
-                      ? createShotStateDeclarationRepair({
-                          candidate: output,
-                          allowExistingRevision: canReviseCurrentShotSources(references),
-                          sourcePrompt: execution.userPrompt,
-                        })
-                      : null);
+                    createShotStateDeclarationRepair({
+                      candidate: output,
+                      allowExistingRevision: canReviseCurrentShotSources(references),
+                      sourcePrompt: execution.userPrompt,
+                    });
                   return {
                     detail: error.message,
                     errorCode: 'MODEL_OUTPUT_GROUNDING_INVALID',
