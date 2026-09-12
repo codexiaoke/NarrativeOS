@@ -32,6 +32,9 @@ it('removes only undeclared fields rejected by the selected strict schema branch
         description: '走到案板前。',
         index: 3,
         beatIndex_repeat: 1,
+        audienceIntentNote: '给观众看的解释。',
+        purposeNote: '用途解释。',
+        exitFromPreviousExit: true,
         turningPointNote: '模型的解释，不属于正式候选。',
       },
     ],
@@ -44,6 +47,9 @@ it('removes only undeclared fields rejected by the selected strict schema branch
     paths: [
       '/movements/0/index',
       '/movements/0/beatIndex_repeat',
+      '/movements/0/audienceIntentNote',
+      '/movements/0/purposeNote',
+      '/movements/0/exitFromPreviousExit',
       '/movements/0/turningPointNote',
     ],
   });

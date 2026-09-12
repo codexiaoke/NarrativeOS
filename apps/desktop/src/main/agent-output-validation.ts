@@ -66,7 +66,9 @@ export function removeAgentOutputAdditionalProperties(
   const next = structuredClone(output);
   const paths: string[] = [];
   const harmlessModelNotes = new Set([
+    'audienceIntentNote',
     'continuityStatesNote',
+    'purposeNote',
     'targetDurationNote',
     'turningPointNote',
   ]);
@@ -76,6 +78,7 @@ export function removeAgentOutputAdditionalProperties(
     if (typeof property !== 'string') continue;
     const safeHelperField =
       property === 'index' ||
+      property === 'exitFromPreviousExit' ||
       property.endsWith('_repeat') ||
       harmlessModelNotes.has(property) ||
       (error.instancePath === '/analysis' && property === 'subtext');
