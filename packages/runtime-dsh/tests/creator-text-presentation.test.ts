@@ -97,5 +97,16 @@ describe('presentCreatorText', () => {
         '第一场重新做，动作要拍清楚。 Dispatch scene 1 from shots — hidden internal instruction.',
       ),
     ).toBe('第一场重新做，动作要拍清楚。');
+    expect(
+      presentCreatorText(
+        '先把第二场首尾帧做出来。 User pivoted: read the workspace and call tools.',
+      ),
+    ).toBe('先把第二场首尾帧做出来。');
+    expect(presentCreatorText('No published presets/workflows yet — presets: [].')).toBe('');
+    expect(presentCreatorText('Workspace state:')).toBe('');
+    expect(presentCreatorText('Try the other connection.')).toBe('');
+    expect(
+      presentCreatorText('Real blocker — ComfyUI unreachable. 本轮没有生成任何图片。'),
+    ).toBe('本轮没有生成任何图片。');
   });
 });
