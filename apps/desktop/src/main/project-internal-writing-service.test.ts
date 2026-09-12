@@ -363,6 +363,9 @@ test('whole-episode creation keeps the original script once without duplicate pa
     semanticStates: true,
   });
   expect(f.recipeCalls[0]!.generationTimeoutMs).toBe(480_000);
+  expect(f.recipeCalls[0]!.systemPrompt).toContain(
+    '不能把动作节拍、案板与灶台等同一空间内的机位区域拆成新场',
+  );
   expect(context.currentEpisode).not.toHaveProperty('revisionTargets');
   expect(context.currentEpisode).toHaveProperty(
     'editableContent.scenes.0.elements.0.text',
