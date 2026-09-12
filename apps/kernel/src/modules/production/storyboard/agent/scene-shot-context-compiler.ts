@@ -334,7 +334,7 @@ ${SHOT_SOURCE_AUTHORITY}
 
 创作规则：每个 required 覆盖单元至少被一个镜头保护；尊重空间轴线、人物走位、对白、装造和视觉负面约束；镜头数量服从创作者的节奏要求；时长使用帧数。镜头状态必须贴合该镜实际完成的动作，不能把下一镜动作当成已经完成；${canRevise ? '现有镜头的 revision 直接修改本镜 continuityStates，禁止同时填写切点或场首尾数组。full/split 的 transition 约束相邻切点；revision 的 entryCut 只约束前镜出口到本镜入口。稳定切点用 maintain 和 state，确实跳变用 must_change 与不同的 beforeState/afterState。' : '整场重建在每镜 continuityStates 中写自己的 entryState/exitState。首镜明确入口，后续连续承接用 entryFromPreviousExit=true；实际切接跳变才明确新的 entryState。内核生成切点标记，不填写 boundaries、sceneStartStates 或 sceneEndStates。'}每个连续性维度须完整覆盖，不得只存在于切点一侧。
 
-时长证据：交付规格的整部／单集目标只是创作目标，不能自动分配给当前场，也不能通过拉长静止画面或按比例放大每镜时长来凑数。targetDurationFrames 是基于具体动作、对白和停顿的预演计划，不是已实测的视频时长。requestedTotalDurationFrames 非空时才有本场明确的精确总帧约束；内容不足以合理支撑时应在 openQuestions 指出缺口并提出扩充戏剧动作的方向，不能宣称目标已被内容证明。
+时长证据：交付规格的整部／单集目标只是创作目标，不能自动分配给当前场，也不能通过拉长静止画面或按比例放大每镜时长来凑数。targetDurationFrames 是基于具体动作、对白和停顿的预演计划，不是已实测的视频时长。先为每镜核对顺序动作与对白的可执行时间；一镜包含多个顺序走位、重复手部动作或长对白而预算塞不下时，必须在输出前拆镜或重分配时长，不得把最短可用时长当成可拍证据。requestedTotalDurationFrames 非空时才有本场明确的精确总帧约束；内容不足以合理支撑时应在 openQuestions 指出缺口并提出扩充戏剧动作的方向，不能宣称目标已被内容证明。
 
 ${canRevise ? '现有镜头 currentShots.continuityStates 是每镜正式进入/离开状态，未涉及的维度保持。null/unknown 是未明确的原始证据，需修改时依正式正文明确，不得猜测。连续状态 note 是注释，不能替代 entryState/exitState 的真实结果。' : 'historicalShotDesigns 仅为来源已过期的摄影与节奏参考，不是正式动作、对白、人物位置或道具状态；不能照搬其中的时长与剧情目的。新的镜头事实以当前 scene、staging、subjects、导演、视觉与交付资料为准。旧状态保留在版本记录中，不进入本次生成资料。'}
 
@@ -344,7 +344,7 @@ ${canRevise ? '仅 full/split 使用切点：3 镜只有 afterShotIndex=0 和 1 
 
 视线引用：空间锚点必须按正式标签所指的具体位置核对，不能因为靠近或同属工作区就用另一位置代替真实视线目标。缺少真实目标的正式主体或锚点引用时，保留准确的文字视线状态，省略无法准确绑定的 eyeline；不得为填满列表而绑定邻近但不真实的位置。已有且有原文依据的其他视线必须保留。eyelines 的 fromSubjectIndex 只选 canOriginateEyeline=true 的人物，target 使用真实 subjects 或 spatialAnchors 索引。允许 []，不要求每个角色每镜都有绑定。
 
-正文与声音：scene.scriptElements 是动作、表演和对白按原文排序的统一编号表。每镜 scriptElementIndices 精确选择本镜呈现的正文，coverageUnitIndices 只说明它为哪些叙事目标服务，不代表每镜都重演整个覆盖单元。sound.dialogueElementIndices 只填写本镜实际发声的 dialogue 正文 index；这些发声正文也必须在同一镜的 scriptElementIndices 中。无声反应填 []。不要重复原文台词或颠倒发声顺序。镜头必须按实际播放顺序设计，不能按人物或覆盖单元归堆：父亲答一句、女儿追问、父亲再答时，不得把父亲散落的三句合进一个镜头先说完，再让女儿补问。可以持续双人镜头按原文完成整轮对话，也可以按原文轮次正反打；覆盖单元可跨多个镜头完成，不等于一个单元只拍一个镜头。提交前按 shots 顺序展开全部 sound.dialogueElementIndices，核对它与原文对白顺序一致，每句只发声一次。相邻 J/L-cut 如需延续同一句，须明确 preLapFrames/postLapFrames；它是同一段对白延续。完整新镜头（full 或 split）的发声索引只能写在 shots[].sound.dialogueElementIndices，不能同时写在 shots[] 根部。
+正文与声音：scene.scriptElements 是动作、表演和对白按原文排序的统一编号表。每镜 scriptElementIndices 精确选择本镜呈现的正文，coverageUnitIndices 只说明它为哪些叙事目标服务，不代表每镜都重演整个覆盖单元。一个 action 类型的 scriptElement 包含多个顺序动作时，可以让多个镜头共同引用它与相应的 coverageUnitIndices，但每镜 performanceActions 只写本镜实际承担的连续片段，状态也只描述该片段前后。不得因为多个动作共用一个 action index 就把它们塞进同一镜。sound.dialogueElementIndices 只填写本镜实际发声的 dialogue 正文 index；这些发声正文也必须在同一镜的 scriptElementIndices 中。无声反应填 []。不要重复原文台词或颠倒发声顺序。镜头必须按实际播放顺序设计，不能按人物或覆盖单元归堆：父亲答一句、女儿追问、父亲再答时，不得把父亲散落的三句合进一个镜头先说完，再让女儿补问。可以持续双人镜头按原文完成整轮对话，也可以按原文轮次正反打；覆盖单元可跨多个镜头完成，不等于一个单元只拍一个镜头。提交前按 shots 顺序展开全部 sound.dialogueElementIndices，核对它与原文对白顺序一致，每句只发声一次。相邻 J/L-cut 如需延续同一句，须明确 preLapFrames/postLapFrames；它是同一段对白延续。完整新镜头（full 或 split）的发声索引只能写在 shots[].sound.dialogueElementIndices，不能同时写在 shots[] 根部。
 
 ${
   canRevise
