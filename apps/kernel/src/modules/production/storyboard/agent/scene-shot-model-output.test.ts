@@ -736,7 +736,10 @@ describe('scene Shot model output', () => {
     expect(repair.userPrompt).toContain('完整动作原文');
     expect(repair.userPrompt).toContain('背景空间布局固定');
     const repairs = [
-      { dimension: 'spatial', states: base.shots.map((shot) => shot.continuityStates[0]) },
+      {
+        dimension: 'spatial',
+        states: [{ shotIndex: 0, state: base.shots[0]!.continuityStates[0] }],
+      },
     ];
     const patched = repair.apply({ repairs }) as typeof candidate;
     expect(candidate).toEqual(before);
@@ -747,12 +750,15 @@ describe('scene Shot model output', () => {
       { repairs: [] },
       { repairs: [...repairs, ...repairs] },
       { repairs: [{ ...repairs[0], dimension: 'lighting' }] },
-      { repairs: [{ ...repairs[0], states: repairs[0]!.states.slice(1) }] },
+      { repairs: [{ ...repairs[0], states: [] }] },
       {
         repairs: [
           {
             ...repairs[0],
-            states: repairs[0]!.states.map((state) => ({ ...state, dimension: 'lighting' })),
+            states: repairs[0]!.states.map((item) => ({
+              ...item,
+              state: { ...item.state, dimension: 'lighting' },
+            })),
           },
         ],
       },
@@ -761,8 +767,14 @@ describe('scene Shot model output', () => {
           {
             ...repairs[0],
             states: [
-              { dimension: 'spatial', entryFromPreviousExit: true, exitState: '未知' },
-              repairs[0]!.states[1],
+              {
+                shotIndex: 0,
+                state: {
+                  dimension: 'spatial',
+                  entryFromPreviousExit: true,
+                  exitState: '未知',
+                },
+              },
             ],
           },
         ],
