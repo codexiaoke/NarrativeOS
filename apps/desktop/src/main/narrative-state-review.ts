@@ -56,7 +56,7 @@ export const NARRATIVE_STATE_POLICY = `先结合正式资料与完整候选做�
 重点沿同一人物、道具和行动线核对持有、位置、物件开合、知情来源、行动前置条件与结果；保留否定、拒绝、假设、愿望、对白中的声称及谎言。比如“把画页推过去，海生没接，又推回她面前”不能当成海生已经收下；没有收起动作不能断言最终入袋。
 场景数组是观众观看顺序，故事线事件是事实来源。A → B → A 时沿 A 自己上次已成立的状态检查，不拿 B 的地点或道具覆盖 A。允许有依据的并行、回忆和省略，区分故事发生时间与呈现时间；不能仅因事件编号回退、地点重复或没有轮流换地点就判错。不强制交替；检查切换是否有戏剧作用、回到该线后是否接续状态、是否重复已完成结果。节奏偏好放 uncertainties，不伪装成硬矛盾。
 故事线检查 trigger/action/outcome/stateChanges/predecessorEventKeys 的含义是否相容，以及前置条件、人物知情与正式故事是否成立。剧本以 elements 中实际演出的行动和对白为依据；summary/entryText/exitText/productionNotes 是需要核对的声明，不能替换错误正文后假装通过。
-只列出重点状态及发现的冲突，不逐句复述全文。每条记录用 evidence.origin/path/quote 指向原始字符串；source 的路径从传入的 source 根开始。无依据保留 null 和 uncertain。每个 issue 必须给出 stateCheckIndices（stateChecks 的零起始索引），指向确有反证的 contradicted 记录，并包含与 issue.path/candidateQuote 对应的候选证据；每个 contradicted 记录必须有对应 issue。跨动作矛盾需两处不同的原文证据。修改目标必须是最小相关正文或声明字段，不改稳定键、不重排其他场景、不修改上游。证据不足不能触发返修。`;
+只列出重点状态及发现的冲突，不逐句复述全文。每条记录用 evidence.textId 选择宿主标记的原文编号；正式资料选 s 编号，候选选 c 编号。无依据保留 null 和 uncertain。每个 issue 必须给出 stateCheckIndices（stateChecks 的零起始索引），指向确有反证的 contradicted 记录，并包含与 issue.textId 对应的候选证据；每个 contradicted 记录必须有对应 issue。跨动作矛盾需两处不同的原文证据。修改目标必须是最小相关正文或声明字段，不改稳定键、不重排其他场景、不修改上游。证据不足不能触发返修。`;
 
 export function validateNarrativeStateChecks(
   candidate: unknown,
@@ -66,6 +66,7 @@ export function validateNarrativeStateChecks(
     path: (string | number)[];
     candidateQuote: string;
     stateCheckIndices?: number[] | undefined;
+    affectedTexts?: { path: (string | number)[] }[] | undefined;
   }[],
 ): void {
   const invalid = (message: string): never => {
@@ -106,13 +107,15 @@ export function validateNarrativeStateChecks(
       )
     )
       invalid('返修字段与所关联的状态证据不一致，未启动返修或保存。');
-    const field = String(issue.path.at(-1));
-    if (
-      ['sceneKey', 'eventKey', 'characterKey', 'elementId'].includes(field) ||
-      issue.path.includes('storylineEventKeys') ||
-      issue.path.includes('predecessorEventKeys')
-    )
-      invalid('语义返修不能修改稳定引用或事件依赖；需要结构调整时单独报告。');
+    for (const path of [issue.path, ...(issue.affectedTexts ?? []).map((text) => text.path)]) {
+      const field = String(path.at(-1));
+      if (
+        ['sceneKey', 'eventKey', 'characterKey', 'elementId'].includes(field) ||
+        path.includes('storylineEventKeys') ||
+        path.includes('predecessorEventKeys')
+      )
+        invalid('语义返修不能修改稳定引用或事件依赖；需要结构调整时单独报告。');
+    }
   }
   checks.forEach((check, index) => {
     if (

@@ -45,12 +45,13 @@ test('one field repair keeps the remaining candidate unchanged and verifies the 
     'repair-patches',
     'repair',
     'candidate-1',
+    'review-references-1',
     'review-1',
     'validated-issues-1',
   ]);
   const followup = JSON.parse(f.generate.mock.calls[2]![0].userPrompt);
   expect(followup.previousIssues).toEqual([f.issue]);
-  expect(followup.candidate.synopsis).toBe('他拿起黄伞，走进雨里。');
+  expect(followup.candidate.synopsis).toBe('[c1]他拿起黄伞，走进雨里。');
 });
 test('uncertainties alone do not trigger a rewrite or imply full literary quality', async () => {
   const f = fixture();
@@ -534,4 +535,86 @@ test('recorded real-model screenplay review, local repair and recheck pass produ
   });
   expect(result.candidate.scenes.slice(0, 3)).toEqual(data.candidate.scenes.slice(0, 3));
   expect(f.generate).toHaveBeenCalledTimes(3);
+});
+
+test('reference protocol repairs by host-selected text and preserves two independent passages in one field', async () => {
+  const f = fixture();
+  const state = {
+    subject: '黄伞',
+    dimension: 'possession',
+    before: '手中',
+    after: '伞架',
+    reading: 'enacted',
+    status: 'contradicted',
+    evidence: [{ textId: 'c1' }, { textId: 'c2' }],
+    explanation: '同一把伞再次被拿起但未放下。',
+  };
+  f.generate
+    .mockReset()
+    .mockResolvedValueOnce({
+      issues: [
+        {
+          textId: 'c1',
+          relatedTextId: 'c2',
+          kind: 'continuity',
+          stateCheckIndices: [0],
+          reason: state.explanation,
+        },
+      ],
+      uncertainties: [],
+      stateChecks: [state],
+    })
+    .mockResolvedValueOnce({ replacements: [{ field: 'text_1', text: '他拿起黄伞，走进雨里。' }] })
+    .mockResolvedValueOnce({
+      issues: [],
+      uncertainties: [],
+      stateChecks: [{ ...state, status: 'consistent', evidence: [{ textId: 'c1' }] }],
+    });
+  const result = await reviewCreationCandidate({ ...f, policy: NARRATIVE_CONTINUITY_REVIEW });
+  expect(result.candidate.synopsis).toBe('他拿起黄伞，走进雨里。');
+  const request = f.generate.mock.calls[0]![0];
+  expect(JSON.stringify(request.outputTool.parameters)).toContain('textId');
+  expect(JSON.stringify(request.outputTool.parameters)).not.toContain('candidateQuote');
+  expect(f.record).toHaveBeenCalledWith('validated-issues-0', [
+    expect.objectContaining({ path: ['synopsis'], candidateQuote: '他拿着黄伞。' }),
+  ]);
+});
+
+test.each(['c999', 's1'])(
+  'reference protocol refuses missing or source IDs as repair targets: %s',
+  async (textId) => {
+    const f = fixture();
+    f.generate
+      .mockReset()
+      .mockResolvedValue({
+        issues: [{ textId, kind: 'continuity', reason: '冲突' }],
+        uncertainties: [],
+      });
+    await expect(reviewCreationCandidate(f)).rejects.toThrow('原文编号');
+    expect(f.generate).toHaveBeenCalledTimes(1);
+  },
+);
+
+test('duplicate evidence IDs cannot manufacture independent counterevidence', async () => {
+  const f = fixture();
+  f.generate.mockReset().mockResolvedValue({
+    issues: [{ textId: 'c1', kind: 'continuity', reason: '冲突', stateCheckIndices: [0] }],
+    uncertainties: [],
+    stateChecks: [
+      {
+        subject: '黄伞',
+        dimension: 'possession',
+        before: null,
+        after: null,
+        reading: 'uncertain',
+        status: 'contradicted',
+        evidence: [{ textId: 'c1' }, { textId: 'c1' }],
+        explanation: '猜测冲突',
+      },
+    ],
+  });
+  await expect(
+    reviewCreationCandidate({ ...f, policy: NARRATIVE_CONTINUITY_REVIEW }),
+  ).rejects.toThrow('另一处不同');
+  expect(f.generate).toHaveBeenCalledTimes(1);
 });
