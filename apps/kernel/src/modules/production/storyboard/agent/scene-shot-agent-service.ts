@@ -494,11 +494,11 @@ export class SceneShotAgentService {
                             name: localRepair.name,
                             parameters: localRepair.parameters,
                           },
-                    // A full proposal may need a text-only response, a first submission,
-                    // and one structural correction before the host can offer a precise
-                    // field patch. Reserve the fourth step for that bounded correction.
-                    // Local repairs remain small and retain their two-step limit.
-                    maxModelSteps: localRepair === null ? 4 : 2,
+                    // A long scene can contain more than ten shots and nested sound,
+                    // continuity, coverage, and capability fields. Leave two additional
+                    // bounded correction steps so a consumer request does not stop on
+                    // routine schema omissions. Local repairs stay small and bounded.
+                    maxModelSteps: localRepair === null ? 6 : 2,
                     runId,
                     systemPrompt: localRepair?.systemPrompt ?? execution.systemPrompt,
                     userPrompt:
