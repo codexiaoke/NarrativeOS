@@ -104,6 +104,13 @@ describe('presentCreatorText', () => {
     ).toBe('先把第二场首尾帧做出来。');
     expect(presentCreatorText('No published presets/workflows yet — presets: [].')).toBe('');
     expect(presentCreatorText('Workspace state:')).toBe('');
+    expect(presentCreatorText('Workflows: one candidate, no published profile.')).toBe('');
+    expect(presentCreatorText('Character reference candidates list: empty.')).toBe('');
+    expect(
+      presentCreatorText(
+        '先把第二场首尾帧做出来。 Read project scene readiness and list scene 2 shots.',
+      ),
+    ).toBe('先把第二场首尾帧做出来。');
     expect(presentCreatorText('Try the other connection.')).toBe('');
     expect(
       presentCreatorText('Real blocker — ComfyUI unreachable. 本轮没有生成任何图片。'),
