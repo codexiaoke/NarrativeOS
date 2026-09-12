@@ -101,7 +101,11 @@ export const mainAgentStorylineEventSchema = z
     knowledgeChange: mainAgentStorylineKnowledgeChangeSchema,
     objective: storylineTextSchema,
     outcome: storylineTextSchema,
-    participants: z.array(mainAgentStorylineParticipantSchema).min(1).max(12),
+    participants: z
+      .array(mainAgentStorylineParticipantSchema)
+      .min(1)
+      .max(12)
+      .describe('事件参与者，必须至少包含一名 role=actor 的实际行动者。'),
     predecessorEventKeys: z.array(storylineEventKeySchema).max(8),
     sequenceInEpisode: z.number().int().min(1).max(100),
     stakes: storylineTextSchema,

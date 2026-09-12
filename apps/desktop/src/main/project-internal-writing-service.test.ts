@@ -386,6 +386,11 @@ test('storyline creation shares semantic review and formal episode context', asy
     episode: { episodeNumber: 1, synopsis: '告别' },
     characters: { characters: [{ characterKey: 'lin' }, { characterKey: 'mei' }] },
   });
+  expect(f.recipeCalls[0]!.systemPrompt).toContain('每个事件的 participants 至少有一名 role=actor');
+  expect(f.recipeCalls[0]!.systemPrompt).toContain('stateChanges 必须记录 kind=decision');
+  expect(JSON.stringify(z.toJSONSchema(f.recipeCalls[0]!.schema))).toContain(
+    '每个事件至少有一名 role=actor',
+  );
 });
 test('local scene review includes nonadjacent actual text when returning to an action line', async () => {
   const f = fixture();
