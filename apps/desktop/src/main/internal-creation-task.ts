@@ -45,6 +45,7 @@ const checkpointSchema = z.object({
   reviewPolicy: z.string().optional(),
   reviewAttempt: z.union([z.literal(0), z.literal(1)]).optional(),
   reviewContinuationCount: z.number().int().min(0).max(1).optional(),
+  reviewFeedback: z.unknown().optional(),
   originParentTaskId: z.string().optional(),
   sourceKey: z.string(),
   requestFingerprint: z.string().optional(),
@@ -227,6 +228,7 @@ export class InternalCreationTaskService {
     let saved: Record<string, unknown> | undefined;
     let saving = false;
     let quality = resumable ? previous!.quality : undefined;
+    let reviewFeedback = resumable ? previous!.reviewFeedback : undefined;
     let reviewAttempt: 0 | 1 = resumableReview && !continuingRepair ? previous!.reviewAttempt! : 0;
     let failedPhase: string | undefined;
     const phaseRunIds: string[] = resumable ? (previous!.phaseRunIds ?? []) : [];
@@ -288,9 +290,12 @@ export class InternalCreationTaskService {
           schema: recipe.schema,
           policy: recipe.review,
           initialAttempt: reviewAttempt,
+          previousIssues: reviewFeedback,
           ...(recipe.validate ? { validate: recipe.validate } : {}),
           generate,
           record: async (stage, value) => {
+            if (stage === 'validated-issues-0' || stage === 'validated-issues-1')
+              reviewFeedback = value;
             if (stage === 'candidate-0' || stage === 'candidate-1') {
               output = recipe.schema.parse(value);
               reviewAttempt = stage === 'candidate-1' ? 1 : 0;
@@ -377,6 +382,7 @@ export class InternalCreationTaskService {
           failedPhase,
           reviewPolicy: recipe.review?.policy,
           reviewAttempt,
+          reviewFeedback,
           ...(error instanceof ProjectAgentToolError ? { failureCode: error.code } : {}),
         });
       // Keep the prepared output. Unknown writes must be reconciled, never blindly regenerated.

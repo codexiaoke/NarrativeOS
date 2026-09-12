@@ -41,11 +41,16 @@ test('one field repair keeps the remaining candidate unchanged and verifies the 
   expect(f.record.mock.calls.map((c) => c[0])).toEqual([
     'candidate-0',
     'review-0',
+    'validated-issues-0',
     'repair-patches',
     'repair',
     'candidate-1',
     'review-1',
+    'validated-issues-1',
   ]);
+  const followup = JSON.parse(f.generate.mock.calls[2]![0].userPrompt);
+  expect(followup.previousIssues).toEqual([f.issue]);
+  expect(followup.candidate.synopsis).toBe('他拿起黄伞，走进雨里。');
 });
 test('uncertainties alone do not trigger a rewrite or imply full literary quality', async () => {
   const f = fixture();

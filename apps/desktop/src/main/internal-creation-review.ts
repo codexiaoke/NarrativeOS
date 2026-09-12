@@ -77,6 +77,7 @@ export async function reviewCreationCandidate<T>(options: {
   schema: z.ZodType<T>;
   policy: CreationReviewPolicy;
   initialAttempt?: 0 | 1;
+  previousIssues?: unknown;
   validate?(value: T): void;
   generate(request: CharacterPromptModelRequest): Promise<unknown>;
   record(stage: string, value: unknown): Promise<void>;
@@ -85,13 +86,16 @@ export async function reviewCreationCandidate<T>(options: {
     ? reviewSchema.extend({ stateChecks: narrativeStateChecksSchema })
     : reviewSchema;
   let candidate = options.candidate;
+  let previousIssues = options.previousIssues
+    ? reviewSchema.shape.issues.parse(options.previousIssues)
+    : undefined;
   for (let attempt = options.initialAttempt ?? 0; attempt < 2; attempt++) {
     await options.record(`candidate-${attempt}`, candidate);
     const rawReview = outputSchema.parse(
       await options.generate({
         runId: randomUUID(),
-        systemPrompt: `${USER_REQUIREMENTS_POLICY}\n${options.policy.systemPrompt}\n${CROSS_FIELD_REPAIR_POLICY}\n每次输出必须同时包含 issues 和 uncertainties 两个数组；无实质问题时 issues=[]，无不确定项时 uncertainties=[]。若反馈仅缺少字段，保留已完成的审读结论并补齐空数组，不能为了满足格式临时编造实质问题。`,
-        userPrompt: JSON.stringify({ source: options.source, candidate }),
+        systemPrompt: `${USER_REQUIREMENTS_POLICY}\n${options.policy.systemPrompt}\n${CROSS_FIELD_REPAIR_POLICY}\npreviousIssues 是此前已经验证证据的问题，用于逐项检查本次候选是否真正修好；不能直接沿用旧引文、旧路径或旧结论。仍有问题时必须引用当前 candidate 的原句，已经修好不重复报错，同时检查修复有无引入新矛盾。每次输出必须同时包含 issues 和 uncertainties 两个数组；无实质问题时 issues=[]，无不确定项时 uncertainties=[]。若反馈仅缺少字段，保留已完成的审读结论并补齐空数组，不能为了满足格式临时编造实质问题。`,
+        userPrompt: JSON.stringify({ source: options.source, candidate, previousIssues }),
         outputTool: {
           name: 'submit_creation_review',
           label: '提交事实与连续性审读',
@@ -156,6 +160,8 @@ export async function reviewCreationCandidate<T>(options: {
           '审读引用无法对应候选或正式原文，未保存；请核对审读证据，不自动重生成。',
         );
     }
+    previousIssues = review.issues;
+    await options.record(`validated-issues-${attempt}`, previousIssues);
     if (!review.issues.length)
       return {
         candidate,

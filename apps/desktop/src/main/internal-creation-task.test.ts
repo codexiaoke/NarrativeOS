@@ -550,7 +550,10 @@ test.each([true, false])(
       expect(f.save).not.toHaveBeenCalled();
     }
     expect(f.generate).toHaveBeenCalledTimes(7);
-    const calls = f.generate.mock.calls as unknown as [{ outputTool: { name: string } }][];
+    const calls = f.generate.mock.calls as unknown as [
+      { outputTool: { name: string }; userPrompt: string },
+    ][];
+    expect(JSON.parse(calls[4]![0].userPrompt).previousIssues).toEqual([issue]);
     expect(calls.filter(([request]) => request.outputTool.name === 'submit_creation')).toHaveLength(
       1,
     );
