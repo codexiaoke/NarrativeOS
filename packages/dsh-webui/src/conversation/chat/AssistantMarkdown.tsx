@@ -1,6 +1,7 @@
-// AssistantMarkdown: renders assistant blocks in order — markdown text body,
-// reasoning as the figma Think summary row (expand = indented gray text),
-// other-block JSON fallback. Tool-call heads are NOT rendered here: the chat
+// AssistantMarkdown: renders user-facing assistant blocks in order — markdown
+// text body and other-block JSON fallback. Private model reasoning stays in the
+// session audit stream and is never rendered in the consumer conversation.
+// Tool-call heads are NOT rendered here: the chat
 // view groups them into tool rows through its keyed toolview slot (figma
 // step-summary flow). Shared by finalized nodes and the streaming partial;
 // the turn-level loading dots live in the chat view's tail, not here.
@@ -14,7 +15,6 @@ import type { ReactNode } from 'react';
 import { JsonBlock, MarkdownText } from '../../primitives/index.ts';
 import type { MarkdownFileMentions } from '../../primitives/index.ts';
 import type { AssistantBlock, ConversationTranslate, RenderMessageImages } from '../contracts.ts';
-import { ReasoningRow } from './ReasoningRow.tsx';
 import css from './AssistantMarkdown.module.css';
 
 export interface AssistantMarkdownProps {
@@ -30,7 +30,7 @@ export interface AssistantMarkdownProps {
   t: ConversationTranslate;
 }
 
-/** Reasoning block as the Think variant summary row (figma 39:28304). */
+/** User-facing assistant content. Private reasoning is intentionally omitted. */
 export const AssistantMarkdown = memo(function AssistantMarkdown({
   blocks,
   streaming,
@@ -42,12 +42,12 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
   // Stable per locale revision (t identity changes on switch): a fresh object
   // per render would rebuild MarkdownText's component table every chunk.
   const codeLabels = useMemo(() => ({ copyLabel: t('copy'), copiedLabel: t('copied') }), [t]);
-  const last = blocks.length - 1;
   // Tool-call heads render as tool rows in the chat view's grouping pass, so
   // a node that is only those heads (or empty) would paint an empty root
   // between tool groups — skip the shell unless something visible remains.
   const hasVisible =
-    streaming || interrupted === true || blocks.some((block) => block.kind !== 'tool-call');
+    interrupted === true ||
+    blocks.some((block) => block.kind !== 'tool-call' && block.kind !== 'reasoning');
   if (!hasVisible) return null;
   const rendered: ReactNode[] = [];
   for (let i = 0; i < blocks.length; i++) {
@@ -66,9 +66,6 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
         );
         break;
       case 'reasoning':
-        rendered.push(
-          <ReasoningRow key={i} text={block.text} running={streaming && i === last} t={t} />,
-        );
         break;
       case 'image': {
         // Consecutive image blocks share one gallery so several images tile
