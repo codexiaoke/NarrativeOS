@@ -103,6 +103,8 @@ describe('ProjectMediaGenerationToolService', () => {
 
   it.each([
     'reference',
+    'latest',
+    'ambiguous',
     'text_fallback',
     'missing',
     'outdated',
@@ -130,6 +132,12 @@ describe('ProjectMediaGenerationToolService', () => {
     const job = generationJob('completed', mode !== 'missing');
     job.role = '人物三视图合图';
     if (mode === 'outdated') job.contextSnapshot.lookId = 'old-look';
+    if (mode === 'latest' || mode === 'ambiguous')
+      job.candidates.push({
+        ...job.candidates[0]!,
+        id: PROJECT_ID,
+        createdAt: '2026-09-01T00:00:00.000Z',
+      });
     const state = workspace(job);
     state.presets[0]!.current.supportedTargetTypes = ['storyboard_panel'];
     const catalog = workflowCatalog();
@@ -205,6 +213,7 @@ describe('ProjectMediaGenerationToolService', () => {
       presetVersionId: selectedVersion,
       role: '首帧',
       requestKey: 'consumer-frame',
+      ...(mode === 'latest' ? { characterReferenceChoice: 'latest' as const } : {}),
       positivePrompt: 'The woman enters the apartment.',
       negativePrompt: '',
       parameters: { seed: 23, ...(mode === 'full_denoise' ? { denoise: 1 } : {}) },
@@ -221,16 +230,18 @@ describe('ProjectMediaGenerationToolService', () => {
           }
         : {}),
     });
-    if (!['reference', 'text_fallback'].includes(mode)) {
+    if (!['reference', 'latest', 'text_fallback'].includes(mode)) {
       await expect(result).rejects.toMatchObject({
         message: expect.stringContaining(
-          mode === 'stale_handoff'
-            ? '生成规格已经变化'
-            : mode === 'conflicting_image'
-              ? '参考图冲突'
-              : mode === 'full_denoise'
-                ? '重绘强度'
-                : '缺少当前装造',
+          mode === 'ambiguous'
+            ? '多张人物参考图'
+            : mode === 'stale_handoff'
+              ? '生成规格已经变化'
+              : mode === 'conflicting_image'
+                ? '参考图冲突'
+                : mode === 'full_denoise'
+                  ? '重绘强度'
+                  : '缺少当前装造',
         ),
       });
       expect(executor.execute).not.toHaveBeenCalled();

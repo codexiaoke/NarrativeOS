@@ -65,6 +65,12 @@ export const mediaGenerationCreateJobArgumentsSchema = z
         '分镜图片必须把 generation.read_scene_specifications 对应条目的 generationContext 原样传到这里，包含 scriptSceneId 和 generationHandoffVersionId；targetId 同时使用该条目的 targetId。人物图片的视觉版本由宿主补齐。',
       ),
     referenceImages: comfyUiImageBindingsSchema.optional(),
+    characterReferenceChoice: z
+      .enum(['current', 'latest'])
+      .optional()
+      .describe(
+        '分镜人物参考默认使用已采用图片或唯一候选；仅用户明确要求用最新人物图时传 latest，不会采用候选。',
+      ),
     characterReferenceCrop: imageCropReceiptSchema
       .optional()
       .describe('crop_reference_image 返回的完整裁切记录；保留所选原始候选作为来源。'),
@@ -535,7 +541,14 @@ export class ProjectMediaGenerationToolService {
             .map((a) => a.current.candidateId),
         );
       const preferred = candidates.filter((c) => primaryIds.includes(c.candidate.id));
-      const choices = preferred.length ? preferred : candidates;
+      const choices =
+        input.characterReferenceChoice === 'latest'
+          ? candidates
+              .toSorted((a, b) => b.candidate.createdAt.localeCompare(a.candidate.createdAt))
+              .slice(0, 1)
+          : preferred.length
+            ? preferred
+            : candidates;
       if (choices.length !== 1)
         throw new ProjectAgentToolError(
           'REFERENCE_REQUIRED',
@@ -606,8 +619,26 @@ export class ProjectMediaGenerationToolService {
           }),
         ),
       );
-      if (!result.ok) throw new ProjectAgentToolError(result.error.code, result.error.message);
-      preset = result.result;
+      if (!result.ok) {
+        // First/last frames may prepare the same derived preset concurrently.
+        const current =
+          result.error.code === 'CONFLICT'
+            ? (await this.loadWorkspace()).presets.find(
+                (p) =>
+                  p.id ===
+                  stableUuid(`${projectId}:storyboard-reference:${preset.current.versionId}`),
+              )
+            : undefined;
+        if (
+          !current ||
+          current.current.workflowProfileVersionId !== preset.current.workflowProfileVersionId ||
+          current.current.connectionId !== preset.current.connectionId ||
+          current.current.promptTemplateVersionId !== preset.current.promptTemplateVersionId ||
+          !current.current.supportedTargetTypes.includes('storyboard_panel')
+        )
+          throw new ProjectAgentToolError(result.error.code, result.error.message);
+        preset = current;
+      } else preset = result.result;
     }
     const profile = catalog.profiles.find(
       (p) => p.profileVersionId === preset.current.workflowProfileVersionId,
