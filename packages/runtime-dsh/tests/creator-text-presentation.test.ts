@@ -92,5 +92,10 @@ describe('presentCreatorText', () => {
     expect(
       presentCreatorText('Dispatch scene 1 from shots — hidden internal instruction.'),
     ).toBe('');
+    expect(
+      presentCreatorText(
+        '第一场重新做，动作要拍清楚。 Dispatch scene 1 from shots — hidden internal instruction.',
+      ),
+    ).toBe('第一场重新做，动作要拍清楚。');
   });
 });

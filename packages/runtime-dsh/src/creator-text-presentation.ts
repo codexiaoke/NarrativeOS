@@ -6,8 +6,10 @@ const INTERNAL_ENGLISH_REASONING_PREFIX =
   /^(?:Actually\b|Dispatch\b|Got\s+[A-Za-z][A-Za-z0-9]*\s*=|Hmm\b|I\s+(?:can|cannot|can't|could|have|need|should|think|will|would)\b|Let\s+me\b|Looking\s+at\b|Now\s+I\b|Report\b|The\s+(?:two\s+)?(?:current|internal|latest|previous|tool)\b)/u;
 
 function stripInternalEnglishPrefix(line: string): string | undefined {
-  const trimmed = line.trimStart();
-  if (!INTERNAL_ENGLISH_REASONING_PREFIX.test(trimmed)) return line;
+  const dispatchSuffix = line.search(/\s+Dispatch\b/u);
+  const withoutDispatch = dispatchSuffix < 0 ? line : line.slice(0, dispatchSuffix);
+  const trimmed = withoutDispatch.trimStart();
+  if (!INTERNAL_ENGLISH_REASONING_PREFIX.test(trimmed)) return withoutDispatch;
   const creatorTextStart = trimmed.search(/[\p{Script=Han}]/u);
   return creatorTextStart < 0 ? undefined : trimmed.slice(creatorTextStart);
 }
