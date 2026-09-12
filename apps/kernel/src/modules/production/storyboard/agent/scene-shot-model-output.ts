@@ -568,6 +568,9 @@ export function parseSceneShotToolOutput(
     );
   const normalizedShots = full.shots.map((shot) => ({
     ...shot,
+    scriptElementIndices: [
+      ...new Set([...shot.scriptElementIndices, ...shot.sound.dialogueElementIndices]),
+    ].sort((left, right) => left - right),
     continuityStates: shot.continuityStates.filter(
       (state) => !repeatedConstantDimensions.has(state.dimension),
     ),

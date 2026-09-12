@@ -1584,6 +1584,17 @@ describe('scene Shot model output', () => {
     expect(input).toEqual(before);
   });
 
+  it('anchors spoken dialogue to the same full-scene shot', () => {
+    const input = perShotFullOutput(createTwoShotOutput());
+    input.shots[0]!.scriptElementIndices = [0];
+    const before = structuredClone(input);
+
+    const normalized = parseSceneShotToolOutput(input, false);
+    expect(normalized.shots[0]!.scriptElementIndices).toEqual([0, 1]);
+    expect(compileSceneShotModelOutput(normalized, createReferences()).shots).toHaveLength(2);
+    expect(input).toEqual(before);
+  });
+
   it('requires explicit first entry, every dynamic dimension, and one unambiguous entry form', () => {
     const input = perShotFullOutput(createTwoShotOutput());
     const first = input.shots[0]!.continuityStates[0]!;
