@@ -224,7 +224,6 @@ async function run() {
     gateway = new NarrativeToolGateway(kernel.client, logger, modelProvider, {
       mediaGenerationExecutor: imageExecutor,
       validateWorkflow: (input) => validateComfyUiWorkflow(kernel.client, input, imageDependencies),
-      draftRoot: path.join(root, 'drafts'),
       reviewScreenplay: async ({ context, request, episodeNumber, selection, signal }) => {
         if (!reviewRuntime) throw new Error('Evaluation runtime not ready.');
         return reviewScreenplay(

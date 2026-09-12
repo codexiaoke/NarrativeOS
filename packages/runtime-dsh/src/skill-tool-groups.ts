@@ -1,43 +1,3 @@
-function draftTools(
-  domain: string,
-  sections: readonly string[],
-  singletons: readonly string[] = [],
-) {
-  return [
-    `${domain}.begin_draft`,
-    `${domain}.read_draft`,
-    `${domain}.discard_draft`,
-    ...singletons.map((name) => `${domain}.${name}`),
-    ...sections.flatMap((name) => [`${domain}.set_${name}`, `${domain}.remove_${name}`]),
-    `${domain}.commit_draft`,
-  ];
-}
-export const NARRATIVE_DRAFT_TOOL_GROUPS = {
-  story: draftTools('story', ['episode', 'season', 'cause', 'payoff'], ['set_fields']),
-  cast: draftTools('cast', ['character', 'state', 'relationship', 'change'], ['set_fields']),
-  storyline: draftTools(
-    'storyline',
-    ['event', 'participant', 'state_change', 'knowledge', 'withheld'],
-    ['set_fields'],
-  ),
-  screenplay: draftTools(
-    'screenplay',
-    ['scene'],
-    [
-      'write_scene',
-      'set_action',
-      'set_dialogue',
-      'set_performance',
-      'remove_element',
-      'move_scene',
-      'move_element',
-    ],
-  ),
-};
-export const NARRATIVE_DRAFT_MUTATION_TOOL_NAMES = Object.values(NARRATIVE_DRAFT_TOOL_GROUPS)
-  .flat()
-  .filter((name) => !name.endsWith('.read_draft'));
-
 export const NARRATIVE_SKILL_TOOL_GROUPS = {
   'character-visual-development': [
     'character_visual.get_context',
@@ -63,11 +23,7 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
     'continuity.check',
   ],
   'continuity-audit': ['series.read_context', 'continuity.check'],
-  'episode-storyline': [
-    'storyline.develop_episode',
-    'storyline.get_context',
-    ...NARRATIVE_DRAFT_TOOL_GROUPS.storyline,
-  ],
+  'episode-storyline': ['storyline.develop_episode', 'storyline.get_context'],
   'media-generation': [
     'director.get_workspace',
     'director.save_video_prompt',
@@ -99,16 +55,13 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
     'story.develop',
     'characters.develop',
     'series.read_context',
-    ...NARRATIVE_DRAFT_TOOL_GROUPS.story,
     'world.save',
-    ...NARRATIVE_DRAFT_TOOL_GROUPS.cast,
     'continuity.check',
   ],
   'screenplay-writing': [
     'screenplay.develop',
     'screenplay.get_context',
     'screenplay.list_scenes',
-    ...NARRATIVE_DRAFT_TOOL_GROUPS.screenplay,
     'screenplay.check_quality',
   ],
   'scene-production': [
@@ -159,10 +112,6 @@ export const NARRATIVE_WRITE_TOOL_NAMES = [
   'production_design.save_prop',
   'production_design.save_scene_state',
   'production_design.restore_version',
-  'story.commit_draft',
-  'cast.commit_draft',
-  'storyline.commit_draft',
-  'screenplay.commit_draft',
   'project.create',
   'project.update_settings',
   'character_visual.review_sources',
@@ -180,9 +129,6 @@ export const NARRATIVE_WRITE_TOOL_NAMES = [
   'characters.update_summary',
   'characters.remove_character',
   'characters.remove_relationship',
-  'characters.save_design',
-  'characters.revise_design',
-  'characters.write',
   'media_generation.import_image_workflow',
   'media_generation.import_workflow',
   'media_generation.review_dependency',
@@ -197,12 +143,6 @@ export const NARRATIVE_WRITE_TOOL_NAMES = [
   'media_generation.prepare_image_prompt',
   'media_generation.crop_reference_image',
   'media_generation.retry_job',
-  'screenplay.revise_episode',
-  'screenplay.save_episode',
-  'story.patch',
-  'story.write',
-  'storyline.revise_design',
-  'storyline.save_design',
   'world.save',
   'production.prepare_directing_prerequisites',
   'directing.start_scene_design',

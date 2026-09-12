@@ -342,6 +342,20 @@ test('keeps packaged skill manifests synchronized with the runtime whitelist', a
   }
 });
 
+test('retired creative draft tools cannot return through packaged skills or system instructions', async () => {
+  const retired =
+    /(?:story|cast|storyline|screenplay)\.(?:begin_draft|read_draft|discard_draft|commit_draft|set_|remove_|move_|write_scene)/u;
+  expect(MAIN_AGENT_SYSTEM_PROMPT).not.toMatch(retired);
+  for (const name of NARRATIVE_SKILL_NAMES) {
+    expect(JSON.stringify(NARRATIVE_SKILL_TOOL_GROUPS[name])).not.toMatch(retired);
+    const skill = await readFile(
+      new URL(`../../../resources/dsh/skills/${name}/SKILL.md`, import.meta.url),
+      'utf8',
+    );
+    expect(skill).not.toMatch(retired);
+  }
+});
+
 test('requires the screenplay skill to audit Canon continuity and repair the saved version', async () => {
   const skillRoot = new URL('../../../resources/dsh/skills/screenplay-writing/', import.meta.url);
   const skillDocument = await readFile(new URL('SKILL.md', skillRoot), 'utf8');
@@ -350,10 +364,10 @@ test('requires the screenplay skill to audit Canon continuity and repair the sav
   expect(skillDocument).toContain('保存后的正式版本');
   expect(skillDocument).toContain('P0 或可修复 P1');
   expect(skillDocument).toContain('episodeAccepted=true');
-  expect(skillDocument).toContain('有效返修可以继续，不按成功保存次数中止');
-  expect(skillDocument).toContain('程序复制正式底稿');
-  expect(skillDocument).toContain('失败时修正同一草稿后重试');
-  expect(skillDocument).toContain('不得连续保存两个未经质检的版本');
+  expect(skillDocument).toContain('创作、精修与连续性修复都使用 screenplay.develop');
+  expect(skillDocument).toContain('稳定引用、版本和未涉及场次由宿主保留');
+  expect(skillDocument).toContain('失败或超时按最新回执停止');
+  expect(skillDocument).toContain('不在主会话重复执行');
   expect(skillDocument).toContain('连续相同技术错误必须停止盲试');
   expect(skillDocument).toContain('P2 是待审线索');
   expect(skillDocument).toContain('动作与停顿没有实测依据时明确未计时');
@@ -379,21 +393,21 @@ test('allows story development to continue toward the requested screenplay', asy
   const skillDocument = await readFile(new URL('SKILL.md', skillRoot), 'utf8');
 
   expect(skillDocument).toContain('工具定义已由宿主加载');
-  expect(skillDocument).toContain('Re-read after an upstream change');
+  expect(skillDocument).toContain('resolving a reported source conflict');
   expect(skillDocument).toContain('continue with episode-storyline and screenplay-writing');
   expect(skillDocument).toContain('不能从旧对话拼写工具名');
   expect(skillDocument).toContain('同一人物同一集只保留一个状态节点');
-  expect(skillDocument).toContain('重试 commit_draft 一次');
+  expect(skillDocument).toContain('失败按最新回执停止');
 });
 
 test('requires the episode storyline skill to inspect full events and actually save revisions', async () => {
   const skillRoot = new URL('../../../resources/dsh/skills/episode-storyline/', import.meta.url);
   const skillDocument = await readFile(new URL('SKILL.md', skillRoot), 'utf8');
 
-  expect(skillDocument).toContain('revisionTargets.events[].current');
-  expect(skillDocument).toContain('“签名被撕去”不等于“露出陌生签名”');
-  expect(skillDocument).toContain('只读取、只分析、只口头声称“已符合”都不算完成');
-  expect(skillDocument).toContain('成功返回新的正式版本');
+  expect(skillDocument).toContain('内部模型创作并进行证据审读后保存');
+  expect(skillDocument).toContain('对白声称、愿望、拒绝和假设不能当成已经发生的变化');
+  expect(skillDocument).toContain('只有内部工具成功返回正式保存回执才能报告已保存');
+  expect(skillDocument).toContain('内部返修耗尽、超时或不可重试时停止');
 });
 
 test('requires the media generation skill to use real durable jobs and explicit adoption', async () => {
@@ -1645,51 +1659,6 @@ test.each(['repeated-save', 'plugin-abort'] as const)(
     }
   },
 );
-
-test('lets a changed draft retry a commit with the same draftId and error', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-draft-retry-'));
-  const source = failedCharacterWriteTwiceRuntimeSource
-    .replace(
-      "notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId, name:",
-      `notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'draft-' + callId, name: 'mcp__narrativeos__characters_set_character_fixture', arguments: '{}' } } });
-     notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'draft-' + callId }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'draft changed' }] }] } } } });
-     notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId, name:`,
-    )
-    .replace(
-      '// No turn/end: the host stops three consecutive identical failed saves.',
-      `notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'saved', name: 'mcp__narrativeos__characters_write_fixture', arguments: '{}' } } });
-     notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'saved' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'saved' }] }] } } } });
-     notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '已保存' }] } } } });
-     notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });`,
-    );
-  const { executable, resources } = await installFakeDshRuntime(root, 'cordis.yml', source);
-  const runtime = new DshRuntimeAdapter({
-    taskPlanner: transportTestPlanner,
-    credentialResolver: { resolve: async () => 'test-key' },
-    dataRoot: join(root, 'sessions'),
-    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
-    modelConfigurationProvider: modelConfigurationProvider(),
-    resourceRoot: resources,
-    sourceRoot: join(root, 'source'),
-    toolBindingProvider: toolBindingProvider(),
-    workspaceRoot: root,
-  });
-  try {
-    const sessionId = runtime.startSession('draft-retry', PROJECT_ID);
-    const events: RuntimeEvent[] = [];
-    runtime.onEvent((event) => events.push(event));
-    const accepted = await runtime.sendMessage(sessionId, '请添加一位配角');
-    await vi.waitFor(() =>
-      expect(events).toContainEqual(
-        expect.objectContaining({ type: 'run.completed', runId: accepted.runId }),
-      ),
-    );
-    expect(events).not.toContainEqual(expect.objectContaining({ type: 'run.failed' }));
-  } finally {
-    await runtime.close();
-    await rm(root, { force: true, recursive: true });
-  }
-});
 
 test.each(['legacy', 'draft'])(
   'rejects a %s storyline revision that leaves exclusions or invented dates unresolved',
@@ -3459,7 +3428,7 @@ const transientIdleDuringSkillActivationRuntimeSource = structuredRuntimeSource(
   notify('session.status', { sessionId, status: 'idle' });
   setTimeout(() => {
     notify('session.status', { sessionId, status: 'running' });
-    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'story-write', name: 'story.write', arguments: '{}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'story-write', name: 'story.develop', arguments: '{}' } } });
     notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'story-write' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'saved' }] }] } } } });
     notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '正式故事已保存。' }] } } } });
     notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
@@ -3486,7 +3455,7 @@ const failedCharacterWriteTwiceRuntimeSource = structuredRuntimeSource(`
   notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'skill-original', name: 'skill', arguments: '{"name":"original-series-development"}' } } });
   notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'skill-original' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'loaded' }] }] } } } });
   for (const callId of ['characters-write-1', 'characters-write-2', 'characters-write-3']) {
-    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId, name: 'mcp__narrativeos__characters_write_fixture', arguments: '{}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId, name: 'mcp__narrativeos__characters_add_character_fixture', arguments: '{}' } } });
     notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId }, content: [{ type: 'tool-result', isError: true, content: [{ type: 'text', text: 'episode states must be strictly increasing' }] }] } } } });
   }
   // No turn/end: the host stops three consecutive identical failed saves.
@@ -3553,7 +3522,7 @@ const screenplayQualityCorrectionRuntimeSource = structuredRuntimeSource(`
   if (promptCount === 1) {
     notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'skill-screenplay', name: 'skill', arguments: '{"name":"screenplay-writing"}' } } });
     notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'skill-screenplay' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'loaded' }] }] } } } });
-    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'screenplay-save', name: 'mcp__narrativeos__screenplay_save_episode_fixture', arguments: '{}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'screenplay-save', name: 'mcp__narrativeos__screenplay_develop_fixture', arguments: '{}' } } });
     notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'screenplay-save' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"version":2}' }] }] } } } });
     notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'quality-fail', name: 'mcp__narrativeos__screenplay_check_quality_fixture', arguments: '{}' } } });
     notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'quality-fail' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"episodeAccepted":false}' }] }] } } } });

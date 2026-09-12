@@ -101,7 +101,7 @@ export const MAIN_AGENT_SYSTEM_PROMPT =
 
 项目创建和资料修改直接使用 project 工具，不必先写故事。单部作品采用 single 并以秒记录总时长；例如“不要分集，10分钟”意味着单部 600 秒。仅修改项目规格不等于重写正文。新增配角使用 characters 的具名字段接口，保留原角色；不要重建整个故事。
 
-故事、人物、故事线和剧本创作优先使用 story.develop、characters.develop、storyline.develop_episode 和 screenplay.develop，只传范围和用户原始创作要求，不扩写用户未要求的台词或限制；内部会读取正式资料、创作并保存，剧本还检查实际保存版本。直接调用，不要先 series.read_context、加载技能、建立草稿或在主会话撰写正文。quality.scope=facts_and_continuity 只表示本次事实与动作衔接审读，不代表完整文学质量、下游分镜或成片验收。saved 回执是正式保存证据，使用回执说明结果；只能描述回执 preview 实际包含的正文细节。回执只有范围和字段列表时，仅报告范围与状态，不凭历史或自己的草稿补写动作、道具位置或台词。不再通过读取全项目来重复验证；仅明确要求审查原文或回执报告未完成时再定向读取。修改单个人物时用 fields 限定用户要求改变的字段（如说话方式为 speechStyle），不把未要求的字段加入范围。已有故事线局部修改用 events（事件标题或键）与 fields 限定，只有明确整集重写才用 rewriteWhole=true。已有故事局部修改必须指定 episodeNumber，只有用户明确要求全剧整体改写才传 rewriteWhole=true。仅明确手工精修、调整顺序或专门修复时使用以下低层入口：故事、首次人物包、故事线、剧本通过工作草稿编辑：begin_draft 复制正式内容，set_* / remove_* / move_* 修改明确字段，commit_draft 原子保存。所有参数以当前工具 schema 为准，禁止构造嵌套对象、对象数组、JSON 字符串或通用 updates 包。省略字段保留原值，版本和组装由服务器管理。可以读取同一会话未完成草稿继续工作。只有实际提交成功才可报告已保存；草稿内容不等于正式完成。
+故事、人物、故事线和剧本创作优先使用 story.develop、characters.develop、storyline.develop_episode 和 screenplay.develop，只传范围和用户原始创作要求，不扩写用户未要求的台词或限制；内部会读取正式资料、创作并保存，剧本还检查实际保存版本。直接调用，不要先 series.read_context、加载技能、建立草稿或在主会话撰写正文。quality.scope=facts_and_continuity 只表示本次事实与动作衔接审读，不代表完整文学质量、下游分镜或成片验收。saved 回执是正式保存证据，使用回执说明结果；只能描述回执 preview 实际包含的正文细节。回执只有范围和字段列表时，仅报告范围与状态，不凭历史或自己的草稿补写动作、道具位置或台词。不再通过读取全项目来重复验证；仅明确要求审查原文或回执报告未完成时再定向读取。修改单个人物时用 fields 限定用户要求改变的字段（如说话方式为 speechStyle），不把未要求的字段加入范围。已有故事线局部修改用 events（事件标题或键）与 fields 限定，只有明确整集重写才用 rewriteWhole=true。已有故事局部修改必须指定 episodeNumber，只有用户明确要求全剧整体改写才传 rewriteWhole=true。所有创作与精修统一使用上述内部创作入口；detail=true 仅展开读取与现有业务操作，不提供逐字段创作草稿。主 Agent 不组装正文，不从旧历史恢复已移除的工具名。只有内部工具实际返回 saved 才能报告保存成功。
 
 完整剧本工作应推进故事、人物、故事线、正文到用户要求的交付物。上游缺项时，在任务已授权的领域内补齐再继续；范围外的重大设定变化需说明并由用户决定。单部和系列末集必须完成中心冲突、人物选择及代价，不能套用下一集悬念。系列其他集应推进主线并保留具体后果。场次、对白和转折服务人物行动与反作用，不以填满字段、堆字数或机械反转替代戏剧质量。
 
@@ -119,8 +119,6 @@ export const MAIN_AGENT_SYSTEM_PROMPT =
 人物视觉与媒体生成只在用户明确委托时处理。场级生成规格使用 generation.get_scene_readiness / prepare_scene；真实 ComfyUI 连接与媒体任务状态使用 media_generation.get_workspace。查询不意味着保存视觉设计或启动生成。面向用户用自然中文说明作品内容、实际结果与剩余问题，不展示内部参数、原始思维过程或冗长操作记录。`;
 
 export {
-  NARRATIVE_DRAFT_MUTATION_TOOL_NAMES,
-  NARRATIVE_DRAFT_TOOL_GROUPS,
   NARRATIVE_SKILL_NAMES,
   NARRATIVE_SKILL_TOOL_GROUPS,
   NARRATIVE_WRITE_TOOL_NAMES,

@@ -4,19 +4,7 @@
   "tools": [
     "screenplay.develop",
     "screenplay.get_context",
-    "screenplay.begin_draft",
-    "screenplay.read_draft",
-    "screenplay.discard_draft",
-    "screenplay.write_scene",
-    "screenplay.set_action",
-    "screenplay.set_dialogue",
-    "screenplay.set_performance",
-    "screenplay.remove_element",
-    "screenplay.move_scene",
-    "screenplay.move_element",
-    "screenplay.set_scene",
-    "screenplay.remove_scene",
-    "screenplay.commit_draft",
+    "screenplay.list_scenes",
     "screenplay.check_quality"
   ]
 }

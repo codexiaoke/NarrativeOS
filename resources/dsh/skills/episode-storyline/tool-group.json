@@ -1,23 +1,5 @@
 {
   "name": "episode-storyline",
   "version": 2,
-  "tools": [
-    "storyline.develop_episode",
-    "storyline.get_context",
-    "storyline.begin_draft",
-    "storyline.read_draft",
-    "storyline.discard_draft",
-    "storyline.set_fields",
-    "storyline.set_event",
-    "storyline.remove_event",
-    "storyline.set_participant",
-    "storyline.remove_participant",
-    "storyline.set_state_change",
-    "storyline.remove_state_change",
-    "storyline.set_knowledge",
-    "storyline.remove_knowledge",
-    "storyline.set_withheld",
-    "storyline.remove_withheld",
-    "storyline.commit_draft"
-  ]
+  "tools": ["storyline.develop_episode", "storyline.get_context"]
 }

@@ -1,122 +1,114 @@
-import { boundedReview } from './bounded-review';
 import {
-  developCharacterVisualSchema,
-  type ProjectInternalCharacterVisualService,
-} from './project-internal-character-visual-service';
+  createProjectCreateRequest,
+  createProjectGetSettingsRequest,
+  createProjectOpenRequest,
+  createProjectUpdateSettingsRequest,
+  DEFAULT_PROJECT_DELIVERY_CLASSIFICATION,
+  deliveryClassificationSelectionSchema,
+  projectCreateResponseSchema,
+  projectGetSettingsResponseSchema,
+  projectOpenResponseSchema,
+  projectSummarySchema,
+  projectUpdateSettingsResponseSchema,
+  type ProjectSettings,
+  type ProjectUpdateSettingsRequest,
+} from '@narrativeos/contracts';
 import {
-  developProductionDesignSchema,
-  type ProjectInternalProductionDesignService,
-} from './project-internal-production-design-service';
-import {
-  prepareImagePromptSchema,
-  type ProjectImagePromptService,
-} from './project-image-prompt-service';
-import {
-  prepareDirectorPromptSchema,
-  type ProjectInternalDirectorService,
-} from './project-internal-director-service';
-import {
-  type ProjectInternalWritingService,
-  developStorySchema,
-  developCharactersSchema,
-  developStorylineSchema,
-  developScreenplaySchema,
-  writingSourceFingerprint,
-} from './project-internal-writing-service';
-import { runInternalScreenplayWorkflow } from './internal-screenplay-workflow';
-import type { InternalCreationTask } from './internal-creation-task';
-import { normalizeAgentOutputNullCarriers } from './agent-output-null-carriers';
-import { normalizeAgentOutputNumericEnums } from './agent-output-numeric-enums';
-import { registerDirectorWorkbenchTools } from './director-workbench-tools';
-import {
-  prepareCharacterPromptSchema,
-  type CharacterPromptTask,
-} from './character-prompt-preparation';
-import { registerProjectImageTools } from './project-image-tools';
-import type { ComfyUiWorkflowValidator } from './workflow-validation';
-import { createSourceReviewSummary } from './project-main-agent-source-review';
-import { formatToolValidationIssues } from './tool-validation-errors';
+  runtimeTaskDomainSchema,
+  runtimeTaskPlanningSchema,
+  runtimeTaskRecordSchema,
+  runtimeToolDomain,
+  type RuntimeCreatedProject,
+  type RuntimeTaskDomain,
+  type RuntimeTaskRecord,
+} from '@narrativeos/runtime-contracts';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import {
   AgentOutputFieldRepair,
-  supportsOutputFieldRepair,
-  outputFieldRepairParameters,
   OUTPUT_FIELD_REPAIR_TOOL,
+  outputFieldRepairParameters,
+  supportsOutputFieldRepair,
 } from './agent-output-field-repair';
+import { normalizeAgentOutputNullCarriers } from './agent-output-null-carriers';
+import { normalizeAgentOutputNumericEnums } from './agent-output-numeric-enums';
 import {
   describeAgentOutputContainsError,
   describeAgentOutputEnumError,
   selectAgentOutputErrors,
 } from './agent-output-validation';
+import { boundedReview } from './bounded-review';
+import {
+  prepareCharacterPromptSchema,
+  type CharacterPromptTask,
+} from './character-prompt-preparation';
+import { registerDirectorWorkbenchTools } from './director-workbench-tools';
+import {
+  assembleFlatProjectCreate,
+  assembleFlatProjectUpdate,
+  flatProjectArgumentsSchema,
+} from './flat-project-tools';
+import type { InternalCreationTask } from './internal-creation-task';
+import { runInternalScreenplayWorkflow } from './internal-screenplay-workflow';
+import { keepMcpToolStreamAlive } from './mcp-stream-keepalive';
 import { productionCreatorInstruction } from './production-creator-instruction';
 import {
-  ProjectProductionDesignToolService,
+  prepareImagePromptSchema,
+  type ProjectImagePromptService,
+} from './project-image-prompt-service';
+import { registerProjectImageTools } from './project-image-tools';
+import {
+  developCharacterVisualSchema,
+  type ProjectInternalCharacterVisualService,
+} from './project-internal-character-visual-service';
+import {
+  prepareDirectorPromptSchema,
+  type ProjectInternalDirectorService,
+} from './project-internal-director-service';
+import {
+  developProductionDesignSchema,
+  type ProjectInternalProductionDesignService,
+} from './project-internal-production-design-service';
+import {
+  developCharactersSchema,
+  developScreenplaySchema,
+  developStorylineSchema,
+  developStorySchema,
+  writingSourceFingerprint,
+  type ProjectInternalWritingService,
+} from './project-internal-writing-service';
+import { createSourceReviewSummary } from './project-main-agent-source-review';
+import {
+  productionDesignRestoreArgumentsSchema,
   productionLocationArgumentsSchema,
   productionPropArgumentsSchema,
   productionSceneStateArgumentsSchema,
-  productionDesignRestoreArgumentsSchema,
+  ProjectProductionDesignToolService,
 } from './project-production-design-tool-service';
-import {
-  flatProjectArgumentsSchema,
-  assembleFlatProjectCreate,
-  assembleFlatProjectUpdate,
-} from './flat-project-tools';
-import {
-  projectGetSettingsResponseSchema,
-  projectUpdateSettingsResponseSchema,
-  createProjectGetSettingsRequest,
-  createProjectOpenRequest,
-  projectOpenResponseSchema,
-  createProjectUpdateSettingsRequest,
-  type ProjectSettings,
-  type ProjectUpdateSettingsRequest,
-} from '@narrativeos/contracts';
-import {
-  deliveryClassificationSelectionSchema,
-  DEFAULT_PROJECT_DELIVERY_CLASSIFICATION,
-  createProjectCreateRequest,
-  projectCreateResponseSchema,
-  projectSummarySchema,
-} from '@narrativeos/contracts';
-import {
-  runtimeTaskRecordSchema,
-  runtimeTaskDomainSchema,
-  runtimeTaskPlanningSchema,
-  runtimeToolDomain,
-  type RuntimeTaskRecord,
-  type RuntimeTaskDomain,
-  type RuntimeCreatedProject,
-} from '@narrativeos/runtime-contracts';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { join } from 'node:path';
 import type { ScreenplayEditorialReview } from './screenplay-editorial-review';
-import { keepMcpToolStreamAlive } from './mcp-stream-keepalive';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { formatToolValidationIssues } from './tool-validation-errors';
+import type { ComfyUiWorkflowValidator } from './workflow-validation';
 
+import { Server as McpProtocolServer } from '@modelcontextprotocol/sdk/server/index.js';
 import { McpServer, type RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { normalizeObjectSchema } from '@modelcontextprotocol/sdk/server/zod-compat.js';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
-import { Server as McpProtocolServer } from '@modelcontextprotocol/sdk/server/index.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import {
   DEEPSEEK_API_BASE_URL,
   DEEPSEEK_CREDENTIAL_REF,
   mainAgentCharacterDesignContentSchema,
-  storyDocumentContentSchema,
-  mainAgentStorylineDesignContentSchema,
-  mainAgentScreenplayEpisodeDraftSchema,
-  createCreativeDocumentWriteStorylineRequest,
-  creativeDocumentWriteStorylineResponseSchema,
   storylineProposalSchema,
   worldBuildingProposalSchema,
   type MainAgentCharacterDesignContent,
   type MainAgentScreenplayEpisodeDraft,
   type MainAgentStorylineDesignContent,
   type SeriesCreativeDocumentContext,
+  type StoryAgentProvider,
   type StoryCreativeDocument,
   type StoryKnowledgeSnapshot,
-  type StoryAgentProvider,
   type TextModelSettings,
 } from '@narrativeos/contracts';
 import {
@@ -129,9 +121,8 @@ import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
 import {
   NARRATIVE_SKILL_NAMES,
   NARRATIVE_WRITE_TOOL_NAMES,
-  NARRATIVE_DRAFT_MUTATION_TOOL_NAMES,
-  narrativeSkillToolNames,
   narrativeCallableToolName,
+  narrativeSkillToolNames,
   type NarrativeSkillName,
 } from '@narrativeos/runtime-dsh';
 import { type ErrorObject, type ValidateFunction } from 'ajv';
@@ -139,53 +130,30 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import { z } from 'zod';
 
 import { FLAT_CHARACTER_TOOLS } from './flat-character-tools';
-import {
-  FLAT_DOCUMENT_TOOLS,
-  DocumentDraftStore,
-  draftPositions,
-  draftReceipt,
-  editDocumentDraft,
-  validateDocumentDraft,
-} from './flat-document-drafts';
+import type { MediaGenerationJobExecutor } from './media-generation-executor';
 import { ProjectAgentQueryService, ProjectAgentToolError } from './project-agent-query-service';
 import {
   ProjectCreativeDocumentToolService,
-  charactersWriteArgumentsSchema,
-  storyPatchArgumentsSchema,
-  storyWriteArgumentsSchema,
   worldSaveArgumentsSchema,
 } from './project-creative-document-tool-service';
+import { ProjectDirectingToolService } from './project-directing-tool-service';
 import {
-  characterReviseDesignArgumentsSchema,
-  characterSaveDesignArgumentsSchema,
-  normalizeCharacterDesignContent,
-} from './project-main-agent-character-tool-service';
-import {
-  characterVisualReviewSourcesArgumentsSchema,
   characterVisualRestoreVersionArgumentsSchema,
+  characterVisualReviewSourcesArgumentsSchema,
   characterVisualRevisePromptArgumentsSchema,
   characterVisualSaveArgumentsSchema,
   ProjectMainAgentCharacterVisualToolService,
 } from './project-main-agent-character-visual-tool-service';
 import {
-  createStorylineContextView,
-  ProjectMainAgentStorylineToolService,
-  storylineGetContextArgumentsSchema,
-  storylineReviseDesignArgumentsSchema,
-  storylineSaveDesignArgumentsSchema,
-} from './project-main-agent-storyline-tool-service';
-import {
-  screenplayReviseEpisodeArgumentsSchema,
-  ProjectMainAgentScreenplayToolService,
-  screenplaySaveEpisodeArgumentsSchema,
-} from './project-main-agent-screenplay-tool-service';
-import {
   createEditableCreativeScreenplayEpisode,
   summarizeEditableScreenplayEpisode,
   type ScreenplayRevisionTargets,
 } from './project-main-agent-screenplay-context';
-import { ProjectDirectingToolService } from './project-directing-tool-service';
-import type { MediaGenerationJobExecutor } from './media-generation-executor';
+import {
+  createStorylineContextView,
+  ProjectMainAgentStorylineToolService,
+  storylineGetContextArgumentsSchema,
+} from './project-main-agent-storyline-tool-service';
 import {
   mediaGenerationAdoptCandidateArgumentsSchema,
   mediaGenerationCreateJobArgumentsSchema,
@@ -306,8 +274,7 @@ interface ProjectCapability {
   readonly loadedToolDomains: Set<RuntimeTaskDomain>;
   readonly detailedToolDomains: Set<RuntimeTaskDomain>;
   readonly creationToolsEnabled: boolean;
-  readonly drafts: DocumentDraftStore;
-  readonly draftSessionId: string;
+  readonly ownerSessionId: string;
   activeSkill: NarrativeSkillName | null | undefined;
   allowWrites: boolean;
   allowProjectCreation: boolean;
@@ -333,7 +300,6 @@ interface ProjectCapability {
   screenplaySourceBlocked: Set<number>;
   screenplayRepairStopped: Set<number>;
   screenplayRevisionFailures: number;
-  screenplayDrafts: Map<number, string>;
   seriesCastMissing: boolean | null;
   seriesContinuityCheckRequired: boolean;
   seriesContextRead: boolean;
@@ -417,7 +383,6 @@ export interface NarrativeToolGatewayDependencies {
   ) => Promise<Record<string, unknown>>;
   readonly validateWorkflow?: ComfyUiWorkflowValidator;
   readonly mediaGenerationExecutor?: MediaGenerationJobExecutor;
-  readonly draftRoot?: string;
   readonly reviewScreenplay?: (input: {
     readonly context: SeriesCreativeDocumentContext;
     readonly request: string;
@@ -441,13 +406,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
   readonly #prepareCharacterPrompt: NarrativeToolGatewayDependencies['prepareCharacterPrompt'];
   readonly #validateWorkflow: ComfyUiWorkflowValidator | undefined;
   readonly #reviewScreenplay: NarrativeToolGatewayDependencies['reviewScreenplay'];
-  readonly #draftStores = new Map<string, DocumentDraftStore>();
   readonly #capabilities = new Map<string, ToolCapability>();
   readonly #kernel: KernelClient;
   readonly #logger: Logger;
   readonly #mediaGenerationExecutor: MediaGenerationJobExecutor | undefined;
   readonly #modelConfigurationProvider: ProjectModelConfigurationProvider | undefined;
-  readonly #draftRoot: string | undefined;
   #server: Server | undefined;
   #url: string | undefined;
 
@@ -467,7 +430,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     this.#kernel = kernel;
     this.#logger = logger;
     this.#mediaGenerationExecutor = dependencies.mediaGenerationExecutor;
-    this.#draftRoot = dependencies.draftRoot;
     this.#reviewScreenplay = dependencies.reviewScreenplay;
     this.#modelConfigurationProvider = modelConfigurationProvider;
   }
@@ -514,12 +476,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     },
     ownerSessionId?: string,
   ): ProjectToolBinding {
-    const draftSessionId = ownerSessionId ?? randomUUID();
-    const draftOwner = `${draftSessionId}:${projectId ?? 'unbound'}`;
-    const drafts =
-      this.#draftStores.get(draftOwner) ??
-      new DocumentDraftStore(this.#draftFile(draftSessionId, projectId));
-    this.#draftStores.set(draftOwner, drafts);
+    const resolvedSessionId = ownerSessionId ?? randomUUID();
     const capability: ProjectCapability = {
       characterVisualReviewState: { context: undefined },
       abort: new AbortController(),
@@ -540,8 +497,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         this.#internalProductionDesign ||
         this.#internalCharacterVisual,
       ),
-      drafts,
-      draftSessionId,
+      ownerSessionId: resolvedSessionId,
       activeSkill: undefined,
       allowProjectCreation: false,
       allowProjectUpdate: false,
@@ -562,7 +518,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       screenplaySourceBlocked: new Set(),
       screenplayRepairStopped: new Set(),
       screenplayRevisionFailures: 0,
-      screenplayDrafts: new Map(),
       seriesCastMissing: null,
       seriesContinuityCheckRequired: false,
       seriesContextRead: false,
@@ -580,7 +535,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         const validated = runtimeTaskRecordSchema.parse(task);
         if (
           validated.projectId !== capability.projectId ||
-          validated.sessionId !== capability.draftSessionId
+          validated.sessionId !== capability.ownerSessionId
         )
           throw new Error('Task scope does not belong to this project session.');
         capability.task = validated;
@@ -615,7 +570,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.screenplayContext = null;
         capability.screenplayQualityCheckRequired = false;
         capability.screenplayRevisionFailures = 0;
-        capability.screenplayDrafts.clear();
         capability.seriesCastMissing = null;
         capability.seriesContinuityCheckRequired = false;
         capability.seriesContextRead = false;
@@ -685,8 +639,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
 
   public async close(): Promise<void> {
     this.#capabilities.clear();
-    await Promise.all([...this.#draftStores.values()].map((store) => store.flush()));
-    this.#draftStores.clear();
     const server = this.#server;
     this.#server = undefined;
     this.#url = undefined;
@@ -698,18 +650,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       });
     });
     this.#logger.info('narrative-tool-gateway.stopped');
-  }
-
-  #draftFile(sessionId: string, projectId: string | null): string | undefined {
-    return this.#draftRoot
-      ? join(
-          this.#draftRoot,
-          createHash('sha256')
-            .update(`${sessionId}\0${projectId ?? 'unbound'}`)
-            .digest('hex'),
-          'drafts.json',
-        )
-      : undefined;
   }
 
   async #handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -971,11 +911,10 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       registeredTools,
       capability,
       pendingOperations,
-      async (name) => {
+      async () => {
         // Old query tools enforce this themselves. Task tools and persisted drafts
         // must check the current project policy even when no formal read is needed.
-        if (capability.task || FLAT_DOCUMENT_TOOLS.some((tool) => tool.name === name))
-          await this.#assertProjectAccess(capability);
+        if (capability.task) await this.#assertProjectAccess(capability);
       },
     );
     server.registerTool(
@@ -1010,14 +949,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           if (!response.ok)
             throw new ProjectAgentToolError(response.error.code, response.error.message);
           capability.projectId = response.result.projectId;
-          await capability.drafts.relocate(
-            this.#draftFile(capability.draftSessionId, capability.projectId),
-          );
-          this.#draftStores.set(
-            `${capability.draftSessionId}:${capability.projectId}`,
-            capability.drafts,
-          );
-          this.#draftStores.delete(`${capability.draftSessionId}:unbound`);
           if (capability.notifiedProjectId !== response.result.projectId) {
             const { createdAt, formatVersion, name, projectId, status } = response.result;
             capability.onProjectCreated?.(
@@ -1178,11 +1109,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       capability.modelSelection,
       creativeDocuments,
     );
-    const mainAgentScreenplay = new ProjectMainAgentScreenplayToolService(
-      this.#kernel,
-      capability.projectId,
-      capability.modelSelection,
-    );
     const storyKnowledge = new ProjectStoryKnowledgeToolService(this.#kernel, capability.projectId);
 
     server.registerTool(
@@ -1224,62 +1150,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         }),
     );
     server.registerTool(
-      'story.write',
-      {
-        description:
-          '仅当 series.read_context 返回 story: null 时首次创建正式故事。完整 content 必须包含与 storyCore 平级的 content.world，字段为 timeAndPlace、worldPremise、governingRules；不得使用 content.storyCore.worldDesign 或 worldSetting。已有故事的任何修改都不要调用本工具。',
-        inputSchema: storyWriteArgumentsSchema.shape,
-      },
-      async (arguments_) =>
-        runTool(async () => {
-          assertOriginalSeriesStage(capability, ['create_story']);
-          const result = await creativeDocuments.writeStory(arguments_);
-          if (capability.activeSkill === 'original-series-development') {
-            capability.seriesStoryExists = true;
-            capability.seriesWorldMissing = false;
-            capability.seriesContinuityCheckRequired = true;
-            for (const refresh of capability.toolScopeRefreshers) refresh();
-          }
-          const nextRequiredAction = originalSeriesNextRequiredAction(capability);
-          return {
-            ...result,
-            ...(nextRequiredAction === undefined
-              ? {}
-              : {
-                  nextRequiredAction,
-                  status: originalSeriesNextRequiredStatus(nextRequiredAction),
-                }),
-          };
-        }),
-    );
-    server.registerTool(
-      'story.patch',
-      {
-        description:
-          '修改现有正式故事。普通修改只提交指定字段或 changes.completeStory.episodeChanges；当用户要求改变总集数、重新分季或整体重做逐集蓝图时，必须用 changes.completeStory.episodes 提交完整的新逐集大纲，并同时提交连续覆盖全部集数的 seasons，不能与 episodeChanges 混用。正式世界设定只能写入 changes.world，字段为 timeAndPlace、worldPremise、governingRules；不得把世界设定塞进 changes.storyCore.premise。当前 world 为 null 时，首次补建必须一次提交这三个字段。必须提交刚读取的文档与版本标识；服务端合并未变内容、重新验证整份故事，并生成新的正式提交事件。',
-        inputSchema: storyPatchArgumentsSchema.shape,
-      },
-      async (arguments_) =>
-        runTool(async () => {
-          assertOriginalSeriesStage(capability, [undefined]);
-          const result = await creativeDocuments.patchStory(arguments_);
-          if (capability.activeSkill === 'original-series-development') {
-            capability.seriesContinuityCheckRequired = true;
-            for (const refresh of capability.toolScopeRefreshers) refresh();
-          }
-          const nextRequiredAction = originalSeriesNextRequiredAction(capability);
-          return {
-            ...result,
-            ...(nextRequiredAction === undefined
-              ? {}
-              : {
-                  nextRequiredAction,
-                  status: originalSeriesNextRequiredStatus(nextRequiredAction),
-                }),
-          };
-        }),
-    );
-    server.registerTool(
       'world.save',
       {
         description:
@@ -1304,40 +1174,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                   nextRequiredAction,
                   status: originalSeriesNextRequiredStatus(nextRequiredAction),
                 }),
-          };
-        }),
-    );
-    server.registerTool(
-      'characters.write',
-      {
-        description:
-          '仅用于 original-series-development 中首次创建人物，或用户明确要求整体替换完整人物包。一次提交完整人物档案、人物状态变化节点与人物关系；已有设计的局部人物修改应激活 character-refinement，使用 characters.update_character 等顶层字段工具；新增人物用 characters.add_character，不得整包重写。长篇的 episodeStates 只记真正变化的集，使用真实 episodeNumber 严格递增；未记录的集由知识图谱沿用最近状态，不要为长篇的每一集重复复制相同状态。内核会分别生成 character_design 和 character_relationships 正式版本，并绑定当前故事版本。首次故事创作必须在 story.write 成功后继续调用本工具，不能只保存故事。expectedCharacterVersionId 与 expectedRelationshipVersionId 必须使用 series.read_context 返回的当前版本；不存在时传字符串 null。',
-        inputSchema: charactersWriteArgumentsSchema.shape,
-      },
-      async (arguments_) =>
-        runTool(async () => {
-          assertOriginalSeriesStage(capability, ['save_cast', undefined]);
-          const result = await withCharacterSaveBudget(capability, 'characters.write', () =>
-            creativeDocuments.writeCharacters(
-              arguments_,
-              capability.activeSkill === 'character-refinement'
-                ? 'character-refinement'
-                : 'original-series-development',
-            ),
-          );
-          if (capability.activeSkill === 'original-series-development') {
-            capability.seriesCastMissing = false;
-            capability.seriesContinuityCheckRequired = true;
-            for (const refresh of capability.toolScopeRefreshers) refresh();
-          }
-          return {
-            ...result,
-            ...(capability.activeSkill === 'original-series-development'
-              ? {
-                  nextRequiredAction: 'audit_continuity' as const,
-                  status: '人物与关系已保存；下一步必须执行连续性检查，当前任务尚未完成。',
-                }
-              : {}),
           };
         }),
     );
@@ -1410,46 +1246,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           }),
       );
     }
-    server.registerTool(
-      'characters.save_design',
-      {
-        description:
-          '旧版兼容接口，不向 character-refinement 技能开放；该技能应使用顶层字段人物工具。完整替换时使用本接口；新增人物或关系必须用 characters.revise_design 的 addedCharacters 和 addedRelationships，不要重写旧人物。它与右侧“人物”面板读写同一套正式版本文档。把完整人物档案、逐集认知与行动状态和关系图谱一次原子保存。首次调用前检查每个人物都有 storyFunction，所有关系端点存在；debt 的 from 是被欠债的 creditor，to 是欠债的 debtor。episodeStates 保留显式集号，缺失时按数组位置补齐。成功保存不限制次数；同一操作连续失败两次必须停止；不启动子 Agent、后台工作流或待确认候选。这里只完成人物设计，不创建场景对白剧本、导演、镜头或分镜。',
-        inputSchema: characterSaveDesignArgumentsSchema.shape,
-      },
-      async (arguments_) =>
-        runTool<Record<string, unknown>>(async () => {
-          const { changeKey, instruction, ...contentInput } = arguments_;
-          return withCharacterSaveBudget(capability, 'characters.save_design', () =>
-            creativeDocuments.writeCharacters(
-              {
-                changeKey,
-                changeSummary: instruction,
-                content: normalizeCharacterDesignContent(contentInput),
-              },
-              'character-refinement',
-            ),
-          );
-        }),
-    );
-    server.registerTool(
-      'characters.revise_design',
-      {
-        description:
-          '旧版兼容接口，不向 character-refinement 技能开放；该技能应使用顶层字段人物工具。增量修改或扩展右侧“人物”面板的正式设计。新增人物只传 addedCharacters（新人物完整档案），新增关系只传 addedRelationships；保留现有人物，无需复制旧人物包。功能性人物 role 用 supporting，师傅可用 mentor；所有必填文本应简短、具体且非空，不要为 NPC 编造主角式支线。局部修改只提交人物字段、某集状态或关系字段；修改某集状态只提交 episodeStates，不要放空 updates。关系 changes 按 episodeNumber 更新或插入并保留其他集。没有明确要求修改人物总纲时不得提交 summary。服务端合并当前正式版本、重新校验完整人物包并原子保存。删除或整体重做用 characters.save_design。成功保存不限制次数；同一操作连续失败两次必须停止。',
-        inputSchema: characterReviseDesignArgumentsSchema.shape,
-      },
-      async (arguments_) =>
-        runTool<Record<string, unknown>>(async () => {
-          const { changeKey, instruction, ...changes } = arguments_;
-          return withCharacterSaveBudget(capability, 'characters.revise_design', () =>
-            creativeDocuments.writeCharacters(
-              { changeKey, changeSummary: instruction, changes },
-              'character-refinement',
-            ),
-          );
-        }),
-    );
     server.registerTool(
       'production_design.get_context',
       {
@@ -1629,7 +1425,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             nextRequiredAction:
               arguments_.focusEpisodeNumbers === undefined
                 ? '根据正式覆盖范围创建或追加故事线，并实际保存正式版本。'
-                : '这是局部修订任务。逐字段核对 revisionTargets.events[].current，建立 storyline.begin_draft，逐字段填写后调用 storyline.commit_draft 成功保存；只读取、分析或口头判断不算完成。',
+                : '这是局部修订任务。调用 storyline.develop_episode，按 events 与 fields 定位范围，内部读取原文并修复保存；只读取或口头判断不算完成。',
             characterDesign,
             contractVersion: 2,
             project: context.project,
@@ -1637,44 +1433,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             storylineCoverage: view.storylineCoverage,
             storylineDesign: view.storylineDesign,
           };
-        }),
-    );
-    server.registerTool(
-      'storyline.save_design',
-      {
-        description:
-          '仅在当前可见主 Agent 已加载 episode-storyline 技能后，用于首次创建、继续追加下一批，或用户明确要求整体重建；已存在分集的局部修改必须使用 storyline.revise_design，绝不能改用本工具规避修订失败。长篇每批只保存接下来连续的 1–8 集，不重新生成已完成分集。episodes 直接提交数组，每集显式填写全剧 episodeNumber；事件不要提交 episodeNumber 或 sequenceInEpisode，数组顺序会自动生成顺序。服务端会合并知识图谱并检查人物参与、状态变化、信息权限和跨批因果链。每集至少两个事件，只有最后一个事件填写 episodeEndHook。每集必须改变人物决定并包含主角主动行动；除全剧第一个事件外，每个事件都要引用更早的直接前因。一轮最多调用两次。这里只完成故事线。',
-        inputSchema: storylineSaveDesignArgumentsSchema.shape,
-      },
-      async (arguments_) =>
-        runTool(async () => {
-          capability.storylineSaveAttempts += 1;
-          if (capability.storylineSaveAttempts > 2) {
-            throw new ProjectAgentToolError(
-              'STORYLINE_SAVE_RETRY_LIMIT_REACHED',
-              '本轮故事线已尝试保存两次。请停止重试并向用户说明未完成。',
-            );
-          }
-          return mainAgentStoryline.saveDesign(arguments_);
-        }),
-    );
-    server.registerTool(
-      'storyline.revise_design',
-      {
-        description:
-          '仅修改已存在正式故事线中的事件字段。eventKey 必须从 storyline.get_context 返回的 revisionTargets 原样复制，不能根据标题或集号自拟；current 是该事件的真实完整现状，必须逐字段对照用户要求，不能用标题相似代替正文核对，也不能把“签名被撕去”等同于“露出陌生签名”。只提交用户要求变化的 updates，不能提交 episodeNumber 或 sequenceInEpisode。当前字段与新要求不冲突时必须逐字保留。stateChanges 只提交要修改的 kind；knowledgeChange 只提交变化的子字段。用户没有明确要求修改故事线总纲时绝不能提交 summary。服务端合并整份版本后重新校验并原子保存。用户要求修改或保存且 current 存在任一不符时，本轮必须成功调用本工具；只读取和口头判断不算完成。修订失败时按错误给出的真实 eventKey 纠正一次，不得改用 storyline.save_design。成功保存不限制次数；同一操作连续失败两次必须停止。',
-        inputSchema: storylineReviseDesignArgumentsSchema.shape,
-      },
-      async (arguments_) =>
-        runTool(async () => {
-          capability.storylineSaveAttempts += 1;
-          if (capability.storylineSaveAttempts > 2) {
-            throw new ProjectAgentToolError(
-              'STORYLINE_SAVE_RETRY_LIMIT_REACHED',
-              '本轮故事线已尝试保存两次。请停止重试并向用户说明未完成。',
-            );
-          }
-          return mainAgentStoryline.reviseDesign(arguments_);
         }),
     );
     server.registerTool(
@@ -1796,7 +1554,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.get_context',
       {
         description:
-          '查询场景顺序、地点或交替时使用 screenplay.list_scenes。仅在用户要求审查原文或使用详细字段编辑时读取；screenplay.develop 会内部读取，无需预先调用。本工具返回某一集完整文学剧本所需上下文：项目时长、只供防矛盾使用的全剧真相与结局、该集大纲、该集人物状态、关系、该集正式故事线事件，以及现有正式分集剧本。正文只能使用 informationBoundary.allowedSources 中当前集已经成立的信息，严禁把后续集的首次揭示、证据、道具或关系变化提前写入。已有剧本通过 currentEpisode.editableContent 返回完整底稿，并通过 currentEpisode.revisionTargets 为每个现有动作、对白和表演直接给出数据库中的精确 elementId、kind 与 currentText；修改前使用 screenplay.begin_draft，它会自动复制底稿并返回准确场景键和元素位置，不要猜测位置或组装元素对象。可随时按需重读。screenplay.begin_draft 在尚未读取目标集时会自动返回同一份 writingContext，读完后再写场景；无需为了创建草稿重复调用本工具。',
+          '查询场景顺序、地点或交替时使用 screenplay.list_scenes。仅在用户要求审查原文或使用详细字段编辑时读取；screenplay.develop 会内部读取，无需预先调用。本工具返回某一集完整文学剧本所需上下文：项目时长、只供防矛盾使用的全剧真相与结局、该集大纲、该集人物状态、关系、该集正式故事线事件，以及现有正式分集剧本。正文只能使用 informationBoundary.allowedSources 中当前集已经成立的信息，严禁把后续集的首次揭示、证据、道具或关系变化提前写入。已有剧本通过 currentEpisode.editableContent 返回完整底稿。创作与精修统一使用 screenplay.develop；不要在主会话组装正文或恢复旧草稿工具。',
         inputSchema: scriptGetEpisodeArgumentsSchema.shape,
       },
       async ({ episodeNumber }) =>
@@ -1807,106 +1565,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             storyKnowledge,
             episodeNumber,
           );
-        }),
-    );
-    server.registerTool(
-      'screenplay.revise_episode',
-      {
-        description:
-          '只修改已经存在的某一集正式剧本。必须先调用一次 screenplay.get_context。修改动作、对白或表演时，优先从最近一次 screenplay.check_quality 返回的 currentEpisode.revisionTargets 逐字复制 sceneKey、kind 与 currentText 作为稳定定位；elementId 可省略，不要猜测或截断 UUID。只在 updates 提交变化字段；修改场景字段时使用稳定 sceneKey。同一轮质量检查指出的多场同类问题必须合并成一次修改提交，不要逐场各调用一次。服务端保留其他场景、元素、对白文字、顺序和数量后原子保存新正式版本。增删、重排场景或元素、整集重写时使用 screenplay.save_episode。每次成功保存后工具会返回新的 currentEpisode，但仍必须先调用 screenplay.check_quality，工具层会阻止连续保存未质检版本；已检查版本的有效返修可以继续。连续三次局部修改技术失败后必须停止猜测，改用完整保存提交当前正式正文与修复，或准确报告问题；每次正式版本使用不同且稳定的 changeKey。',
-        inputSchema: screenplayReviseEpisodeArgumentsSchema.shape,
-      },
-      async (arguments_) =>
-        runTool(async () => {
-          assertScreenplaySaveAvailable(capability.screenplayQualityCheckRequired);
-          assertScreenplayRevisionRetryAvailable(capability.screenplayRevisionFailures);
-          const context = capability.screenplayContext;
-          if (context === null) {
-            throw new ProjectAgentToolError(
-              'SCREENPLAY_CONTEXT_REQUIRED',
-              '请先调用一次 screenplay.get_context 读取本轮正式剧本底稿。',
-            );
-          }
-          if (context.episodeNumber !== arguments_.episodeNumber) {
-            throw new ProjectAgentToolError(
-              'SCREENPLAY_EPISODE_MISMATCH',
-              `本轮读取的是第 ${String(context.episodeNumber)} 集，不能修改第 ${String(arguments_.episodeNumber)} 集。`,
-            );
-          }
-          if (context.editableContent === null) {
-            throw new ProjectAgentToolError(
-              'SCREENPLAY_EPISODE_REQUIRED',
-              '当前集还没有正式剧本，请使用 screenplay.save_episode 创建完整剧本。',
-            );
-          }
-          if (context.expectedCurrentVersionId === null) {
-            throw new ProjectAgentToolError(
-              'SCREENPLAY_VERSION_REQUIRED',
-              '当前剧本版本标识缺失，请重新读取本轮上下文。',
-            );
-          }
-          let result: Awaited<ReturnType<typeof mainAgentScreenplay.reviseEpisode>>;
-          try {
-            result = await mainAgentScreenplay.reviseEpisode(
-              context.editableContent,
-              context.revisionTargets,
-              arguments_,
-              context.expectedCurrentVersionId,
-            );
-          } catch (error) {
-            capability.screenplayRevisionFailures += 1;
-            throw error;
-          }
-          capability.screenplayRevisionFailures = 0;
-          capability.screenplayQualityCheckRequired = result.changed;
-          const currentEpisode = await refreshScreenplayCapability(
-            capability,
-            creativeDocuments,
-            arguments_.episodeNumber,
-          );
-          return {
-            ...result,
-            currentEpisode,
-          };
-        }),
-    );
-    server.registerTool(
-      'screenplay.save_episode',
-      {
-        description:
-          '仅在当前可见主 Agent 已加载 screenplay-writing 技能并调用一次 screenplay.get_context 后使用。用于首次创建、增删或重排场景/元素、整体重写；普通局部修改使用 screenplay.revise_episode。保留正式故事线因果事实，按观众观看顺序提交某一集完整可读、可表演的文学剧本。场数由目标时长和戏剧功能决定，不设固定四场或六场上限。每场提供唯一 sceneKey 和 storylineEventKeys，并具备进入状态、目标、阻力、行动与反作用、转折、可观察结果和退出状态；支持一个事件跨多场或一场承载多个连续事件。每场包含可见动作、自然可表演对白、结构化内外景、地点和时段，并使用正式 characterKey 标记对白和表演人物。保留正式上游锁定的故事事实与结局；逐场填写独立的 objective、obstacle、turn、outcome，并使 summary、entryText、exitText 与本场实际元素一致，不能提前复制事件最终结果。只允许使用 informationBoundary 和 Canon Revision 中当前集可用的信息，严禁提前写入后续集首次揭示的事实、证据、道具或关系变化。文学剧本不得混入景别、运镜、分镜或生成提示词。保存后立即形成版本化正式创作文档并返回 currentEpisode，随后必须先调用 screenplay.check_quality 审查实际保存版本，工具层会阻止连续保存未质检版本；不创建后台任务、子 Agent、待确认候选，也不创建下一集或其他集。有效返修可以继续，每次版本使用不同且稳定的 changeKey。',
-        inputSchema: screenplaySaveEpisodeArgumentsSchema.shape,
-      },
-      async (arguments_) =>
-        runTool(async () => {
-          assertScreenplaySaveAvailable(capability.screenplayQualityCheckRequired);
-          const context = capability.screenplayContext;
-          if (context === null) {
-            throw new ProjectAgentToolError(
-              'SCREENPLAY_CONTEXT_REQUIRED',
-              '请先调用一次 screenplay.get_context 读取本轮正式剧本上下文。',
-            );
-          }
-          if (context.episodeNumber !== arguments_.episodeNumber) {
-            throw new ProjectAgentToolError(
-              'SCREENPLAY_EPISODE_MISMATCH',
-              `本轮读取的是第 ${String(context.episodeNumber)} 集，不能保存第 ${String(arguments_.episodeNumber)} 集。`,
-            );
-          }
-          const result = await mainAgentScreenplay.saveEpisode(
-            arguments_,
-            context.expectedCurrentVersionId,
-          );
-          capability.screenplayQualityCheckRequired = result.changed;
-          const currentEpisode = await refreshScreenplayCapability(
-            capability,
-            creativeDocuments,
-            arguments_.episodeNumber,
-          );
-          return {
-            ...result,
-            currentEpisode,
-          };
         }),
     );
     const inspectScreenplayQuality = async (signal: AbortSignal) => {
@@ -2066,7 +1724,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             : repairRequired || editorial?.accepted === false
               ? timingReviewPending
                 ? '已保存初稿，但目标时长的内容依据尚不确定。明确报告需试读或分镜计时；不要为得到通过反复重跑审读、添加停顿或声明秒数。'
-                : '根据问题证据合并返修实际正文；begin_draft 复制当前正式版本并返回准确原文，read_draft 可读取草稿全文。不要为了时长标签反复扩写。'
+                : '根据问题证据用 screenplay.develop 定位并修复授权场次，内部读取正式正文。不要为了时长标签反复扩写。'
               : editorial?.accepted === true && editorial.durationSupport === 'supported'
                 ? '交付已保存的文学初稿，说明内容容量经过审读，但实际全片时长尚未通过试读或分镜计时验证，不承诺精确成片秒数。'
                 : '已保存初稿，但缺少独立的剧情容量审读，不能宣布质量或目标时长达标。准确说明尚待审读，不反复保存相同内容。',
@@ -2093,7 +1751,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.check_quality',
       {
         description:
-          '这是耗时的完整模型审查；查询场景数量、顺序或交替请用 screenplay.list_scenes，不要为普通内容查询启动审查。审查刚刚保存的正式剧本版本，而不是保存前草稿。返回当前集的对白粗估范围、未计时部分、剧情容量审读、问题证据和 repairTargets 场景索引。需要返修时 begin_draft 会复制这份正式正文并返回准确原文；read_draft 可按需读取全文，质检不重复回传整篇剧本。当前集 P0/P1 必须修复并重检；P2 线索交由独立审稿核实，确认实质问题才返修。episodeReport.status=ready 只代表结构检查通过，仍需独立审稿接受。全剧未写完是全局覆盖问题，不阻止单集验收。只有 episodeAccepted=true 才能报告文学初稿通过，不能据此宣称全片分钟数已验证。timingReviewPending=true 时交付已有稿并说明待试读或分镜计时，不反复扩写或重跑审读。',
+          '这是耗时的完整模型审查；查询场景数量、顺序或交替请用 screenplay.list_scenes，不要为普通内容查询启动审查。审查刚刚保存的正式剧本版本，而不是保存前草稿。返回当前集的对白粗估范围、未计时部分、剧情容量审读、问题证据和 repairTargets 场景索引。需要返修时 screenplay.develop 内部读取对应正式版本并修复授权范围，质检不重复回传整篇剧本。当前集 P0/P1 必须修复并重检；P2 线索交由独立审稿核实，确认实质问题才返修。episodeReport.status=ready 只代表结构检查通过，仍需独立审稿接受。全剧未写完是全局覆盖问题，不阻止单集验收。只有 episodeAccepted=true 才能报告文学初稿通过，不能据此宣称全片分钟数已验证。timingReviewPending=true 时交付已有稿并说明待试读或分镜计时，不反复扩写或重跑审读。',
         inputSchema: {},
       },
       async () => runTool(checkScreenplayQuality),
@@ -2664,344 +2322,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       },
       async (input) => runTool(() => mediaGeneration.adoptCandidate(input)),
     );
-    for (const tool of FLAT_DOCUMENT_TOOLS) {
-      server.registerTool(
-        tool.name,
-        { description: tool.description, inputSchema: tool.schema },
-        async (raw) =>
-          runTool(() =>
-            capability.drafts.transaction(async () => {
-              assertCapabilityActive(capability);
-              const input = tool.schema.parse(raw) as Record<string, unknown>;
-              const store = capability.drafts;
-              if (tool.action === 'read') {
-                if (input.draftId === undefined)
-                  return {
-                    drafts: [...store.drafts.values()]
-                      .filter((draft) => draft.domain === tool.domain)
-                      .map(draftReceipt),
-                  };
-                const draft = store.get(input.draftId, tool.domain);
-                return { ...draftReceipt(draft), ...draftPositions(draft), content: draft.content };
-              }
-              if (!capability.allowWrites)
-                throw new ProjectAgentToolError('WRITE_NOT_AUTHORIZED', '本轮仅允许读取。');
-              if (tool.action === 'begin') {
-                if (tool.domain === 'story' || tool.domain === 'cast') {
-                  assertOriginalSeriesStage(
-                    capability,
-                    tool.domain === 'story'
-                      ? ['create_story', 'save_world', undefined]
-                      : ['save_cast', undefined],
-                  );
-                }
-                if (tool.domain === 'storyline' && !capability.storylineContextRead)
-                  throw new ProjectAgentToolError('CONTEXT_REQUIRED', '请先读取本轮故事线上下文。');
-                if (tool.domain === 'screenplay') {
-                  const writingContext =
-                    capability.screenplayContext?.episodeNumber === input.episodeNumber
-                      ? undefined
-                      : await loadScreenplayContext(
-                          capability,
-                          creativeDocuments,
-                          storyKnowledge,
-                          input.episodeNumber as number,
-                        );
-                  const context = capability.screenplayContext!;
-                  const pendingId = capability.screenplayDrafts.get(context.episodeNumber);
-                  const pending = pendingId ? store.drafts.get(pendingId) : undefined;
-                  if (pending && !pending.result) {
-                    store.get(pending.id, tool.domain);
-                    return {
-                      ...(writingContext ? { writingContext } : {}),
-                      ...draftReceipt(pending),
-                      ...draftPositions(pending),
-                      resumedExistingDraft: true,
-                      message:
-                        '继续本轮尚未提交的草稿，已写内容完整保留。确实需要从正式底稿重新开始时，先明确丢弃这份草稿。',
-                    };
-                  }
-                  const source = await creativeDocuments.readSeriesContext();
-                  const structure = source.project.structure;
-                  const draft = store.begin(
-                    tool.domain,
-                    context.editableContent ?? { episodeNumber: input.episodeNumber, scenes: [] },
-                    {
-                      expectedCurrentVersionId: context.expectedCurrentVersionId,
-                      characters:
-                        source.characters?.current.content.characters.map(
-                          ({ characterKey, name }) => ({ characterKey, name }),
-                        ) ?? [],
-                      targetDurationSeconds:
-                        structure.kind === 'single'
-                          ? structure.targetDurationSeconds
-                          : structure.targetEpisodeDurationSeconds,
-                      requiredEventKeys:
-                        source.storylines
-                          .find(
-                            (item) => item.current.content.episodeNumber === input.episodeNumber,
-                          )
-                          ?.current.content.events.map((event) => event.eventKey) ?? [],
-                    },
-                    input,
-                  );
-                  capability.screenplayDrafts.set(context.episodeNumber, draft.id);
-                  return {
-                    ...(writingContext ? { writingContext } : {}),
-                    ...draftReceipt(draft),
-                    ...draftPositions(draft),
-                  };
-                }
-                const context = await creativeDocuments.readSeriesContext();
-                if (tool.domain === 'story')
-                  return draftReceipt(
-                    store.begin(
-                      tool.domain,
-                      context.story?.current.content ?? {},
-                      {
-                        documentId: context.story?.documentId ?? null,
-                        versionId: context.story?.current.versionId ?? null,
-                      },
-                      input,
-                    ),
-                  );
-                if (tool.domain === 'cast')
-                  return draftReceipt(
-                    store.begin(
-                      tool.domain,
-                      {
-                        ...(context.characters?.current.content ?? {}),
-                        relationships:
-                          context.characterRelationships?.current.content.relationships ?? [],
-                      },
-                      {
-                        characterVersionId: context.characters?.current.versionId ?? null,
-                        relationshipVersionId:
-                          context.characterRelationships?.current.versionId ?? null,
-                      },
-                      input,
-                    ),
-                  );
-                const episodeNumbers = input.episodeNumbers as number[];
-                if (new Set(episodeNumbers).size !== episodeNumbers.length)
-                  throw new ProjectAgentToolError('VALIDATION_ERROR', '集号不能重复。');
-                const selected = context.storylines.filter((document) =>
-                  episodeNumbers.includes(document.current.content.episodeNumber),
-                );
-                if (selected.length !== 0 && selected.length !== episodeNumbers.length)
-                  throw new ProjectAgentToolError(
-                    'VALIDATION_ERROR',
-                    '修改已有集和追加新集请分别建立草稿。',
-                  );
-                const content = {
-                  summary: context.storylines[0]?.current.content.summary,
-                  events: selected.flatMap((document) => document.current.content.events),
-                };
-                return draftReceipt(
-                  store.begin(
-                    tool.domain,
-                    content,
-                    {
-                      episodeNumbers,
-                      expectedEpisodes: episodeNumbers.map((episodeNumber) => ({
-                        episodeNumber,
-                        versionId:
-                          selected.find(
-                            (document) => document.current.content.episodeNumber === episodeNumber,
-                          )?.current.versionId ?? null,
-                      })),
-                    },
-                    input,
-                  ),
-                );
-              }
-              if (tool.action === 'edit') return editDocumentDraft(store, tool, input);
-              const draft = store.get(input.draftId, tool.domain);
-              if (tool.action === 'discard') {
-                if (draft.busy)
-                  throw new ProjectAgentToolError('DRAFT_BUSY', '草稿正在提交，不能丢弃。');
-                store.drafts.delete(draft.id);
-                return { discarded: true, formalSaved: false };
-              }
-              if (draft.result) return { ...draft.result, ...draftReceipt(draft) };
-              if (draft.busy)
-                throw new ProjectAgentToolError('DRAFT_BUSY', '草稿正在提交，请等待结果。');
-              draft.busy = true;
-              try {
-                const content = validateDocumentDraft(draft);
-                let result: Record<string, unknown>;
-                const metadata = {
-                  changeKey: draft.changeKey,
-                  changeSummary: draft.instruction.slice(0, 1000),
-                };
-                if (tool.domain === 'story') {
-                  const base = draft.base as {
-                    documentId: string | null;
-                    versionId: string | null;
-                  };
-                  assertOriginalSeriesStage(
-                    capability,
-                    base.documentId ? ['save_world', undefined] : ['create_story'],
-                  );
-                  const storyContent = storyDocumentContentSchema.parse(content);
-                  if (base.documentId) {
-                    const changes = {
-                      ...storyContent,
-                      ...(storyContent.world === null ? { world: undefined } : {}),
-                    };
-                    result = await creativeDocuments.patchStory(
-                      storyPatchArgumentsSchema.parse({
-                        ...metadata,
-                        documentId: base.documentId,
-                        expectedCurrentVersionId: base.versionId,
-                        changes,
-                      }),
-                    );
-                  } else {
-                    result = await creativeDocuments.writeStory(
-                      storyWriteArgumentsSchema.parse({
-                        ...metadata,
-                        expectedCurrentVersionId: null,
-                        content: storyContent,
-                      }),
-                    );
-                  }
-                  capability.seriesStoryExists = true;
-                  capability.seriesWorldMissing = storyContent.world === null;
-                  capability.seriesContinuityCheckRequired = true;
-                } else if (tool.domain === 'cast') {
-                  assertOriginalSeriesStage(capability, ['save_cast', undefined]);
-                  const base = draft.base as {
-                    characterVersionId: string | null;
-                    relationshipVersionId: string | null;
-                  };
-                  result = await creativeDocuments.writeCharacters(
-                    charactersWriteArgumentsSchema.parse({
-                      ...metadata,
-                      content,
-                      expectedCharacterVersionId: base.characterVersionId,
-                      expectedRelationshipVersionId: base.relationshipVersionId,
-                    }),
-                    'original-series-development',
-                  );
-                  capability.seriesCastMissing = false;
-                  capability.seriesContinuityCheckRequired = true;
-                } else if (tool.domain === 'storyline') {
-                  const base = draft.base as {
-                    expectedEpisodes: { episodeNumber: number; versionId: string | null }[];
-                    episodeNumbers: number[];
-                  };
-                  const current = await creativeDocuments.readSeriesContext();
-                  const edited = mainAgentStorylineDesignContentSchema.parse(content);
-                  if (
-                    edited.events.some(
-                      (event) => !base.episodeNumbers.includes(event.episodeNumber),
-                    )
-                  )
-                    throw new ProjectAgentToolError(
-                      'VALIDATION_ERROR',
-                      '草稿事件必须属于开始时指定的目标集。',
-                    );
-                  const events = [
-                    ...current.storylines
-                      .filter(
-                        (document) =>
-                          !base.episodeNumbers.includes(document.current.content.episodeNumber),
-                      )
-                      .flatMap((document) => document.current.content.events),
-                    ...edited.events,
-                  ].toSorted(
-                    (left, right) =>
-                      left.episodeNumber - right.episodeNumber ||
-                      left.sequenceInEpisode - right.sequenceInEpisode,
-                  );
-                  const response = creativeDocumentWriteStorylineResponseSchema.parse(
-                    await this.#kernel.request(
-                      createCreativeDocumentWriteStorylineRequest(randomUUID(), {
-                        changeSummary: metadata.changeSummary,
-                        content: { events, summary: edited.summary },
-                        episodeNumbers: base.episodeNumbers,
-                        expectedEpisodes: base.expectedEpisodes,
-                        idempotencyKey: draft.id,
-                        modelId: capability.modelSelection.modelId,
-                        mode: base.expectedEpisodes.some((episode) => episode.versionId !== null)
-                          ? 'revise'
-                          : 'append',
-                        projectId: capability.projectId!,
-                        providerId: capability.modelSelection.provider,
-                        skillName: 'episode-storyline',
-                        skillVersion: '2',
-                      }),
-                    ),
-                  );
-                  if (!response.ok)
-                    throw new ProjectAgentToolError(response.error.code, response.error.message);
-                  result = {
-                    completionLevel: 'formal_storyline',
-                    affectedEpisodeNumbers: response.result.affectedEpisodeNumbers,
-                    savedEvents: edited.events,
-                    versions: response.result.episodes.map(({ document }) => ({
-                      episodeNumber: document.current.content.episodeNumber,
-                      versionId: document.current.versionId,
-                    })),
-                    nextRequiredAction: '核对刚保存的故事线。',
-                  };
-                } else {
-                  assertScreenplaySaveAvailable(capability.screenplayQualityCheckRequired);
-                  const base = draft.base as { expectedCurrentVersionId: string | null };
-                  const screenplay = mainAgentScreenplayEpisodeDraftSchema.parse(content);
-                  if (screenplay.episodeNumber !== capability.screenplayContext?.episodeNumber)
-                    throw new ProjectAgentToolError(
-                      'SCREENPLAY_EPISODE_MISMATCH',
-                      '请先读取该草稿对应集的本轮上下文。',
-                    );
-                  result = await mainAgentScreenplay.saveEpisode(
-                    { ...screenplay, changeKey: draft.changeKey, instruction: draft.instruction },
-                    base.expectedCurrentVersionId,
-                  );
-                  capability.screenplayQualityCheckRequired = result.changed !== false;
-                  // The formal write already succeeded. A follow-up read must not turn it into
-                  // a failed save or force the model to submit the same content again.
-                  let currentEpisode:
-                    Awaited<ReturnType<typeof refreshScreenplayCapability>> | undefined;
-                  let refreshWarning: string | undefined;
-                  try {
-                    currentEpisode = await refreshScreenplayCapability(
-                      capability,
-                      creativeDocuments,
-                      screenplay.episodeNumber,
-                    );
-                  } catch {
-                    refreshWarning =
-                      '正式版本已保存，但刷新正文失败；请调用 screenplay.check_quality 重新读取并审查。';
-                  }
-                  result = {
-                    ...result,
-                    ...(currentEpisode
-                      ? { currentEpisode: summarizeEditableScreenplayEpisode(currentEpisode) }
-                      : {}),
-                    ...(refreshWarning ? { refreshWarning } : {}),
-                  };
-                }
-                for (const refresh of capability.toolScopeRefreshers) refresh();
-                const nextRequiredAction = originalSeriesNextRequiredAction(capability);
-                draft.result = {
-                  ...result,
-                  ...(nextRequiredAction
-                    ? {
-                        nextRequiredAction,
-                        status: originalSeriesNextRequiredStatus(nextRequiredAction),
-                      }
-                    : {}),
-                };
-                return { ...draft.result, ...draftReceipt(draft) };
-              } finally {
-                draft.busy = false;
-              }
-            }),
-          ),
-      );
-    }
     assertSkillToolsRegistered(registeredTools);
     const refreshToolScope = () => applyProjectToolScope(capability, registeredTools);
     capability.toolScopeRefreshers.add(refreshToolScope);
@@ -3428,7 +2748,7 @@ export function assertScreenplayRevisionRetryAvailable(failureCount: number): vo
   if (failureCount >= MAX_SCREENPLAY_REVISION_FAILURES) {
     throw new ProjectAgentToolError(
       'SCREENPLAY_REVISION_TECHNICAL_RETRY_LIMIT_REACHED',
-      '局部修改已连续三次技术失败。请从 screenplay.read_draft 核对原文，使用 screenplay.write_scene 修正整场，再通过 screenplay.commit_draft 提交；无法修复时准确说明问题。',
+      '局部修改已连续三次技术失败。请根据最新回执准确说明问题，不重新生成或改用其他写入工具绕过。',
     );
   }
 }
@@ -3934,10 +3254,7 @@ function scopedProjectToolNames(capability: ProjectCapability): Set<string> | un
     // Skills never change authority. Start with the deliverable's complete
     // definitions, then explicitly load other authorized domains when needed.
     const modern = NARRATIVE_SKILL_NAMES.flatMap((name) => [...narrativeSkillToolNames(name)]);
-    const writes = new Set<string>([
-      ...NARRATIVE_WRITE_TOOL_NAMES,
-      ...NARRATIVE_DRAFT_MUTATION_TOOL_NAMES,
-    ]);
+    const writes = new Set<string>([...NARRATIVE_WRITE_TOOL_NAMES]);
     return new Set(
       modern.filter((name) => {
         if (!taskAllowsTool(capability.task!, name)) return false;
@@ -4005,8 +3322,7 @@ function scopedProjectToolNames(capability: ProjectCapability): Set<string> | un
     return new Set<string>(capability.allowProjectCreation ? ['project.create'] : []);
   const allowedTools = new Set<string>(narrativeSkillToolNames(capability.activeSkill));
   if (!capability.allowWrites) {
-    for (const toolName of [...NARRATIVE_WRITE_TOOL_NAMES, ...NARRATIVE_DRAFT_MUTATION_TOOL_NAMES])
-      allowedTools.delete(toolName);
+    for (const toolName of NARRATIVE_WRITE_TOOL_NAMES) allowedTools.delete(toolName);
   }
   if (capability.task) {
     for (const toolName of [...allowedTools]) {
@@ -4142,10 +3458,7 @@ function assertCapabilityActive(capability: ProjectCapability): void {
 function taskAllowsTool(task: RuntimeTaskRecord, name: string): boolean {
   if (name === 'media_generation.adopt_candidate' && task.intent.adoptMediaCandidates !== true)
     return false;
-  const writes = new Set<string>([
-    ...NARRATIVE_WRITE_TOOL_NAMES,
-    ...NARRATIVE_DRAFT_MUTATION_TOOL_NAMES,
-  ]);
+  const writes = new Set<string>([...NARRATIVE_WRITE_TOOL_NAMES]);
   if (!writes.has(name)) return true;
   const domain = runtimeToolDomain(name);
   return domain !== undefined && task.intent.writeDomains.includes(domain);

@@ -349,7 +349,6 @@ if (!hasSingleInstanceLock) {
               credentialBroker,
               proxyManager: comfyApiProxyManager!,
             }),
-          draftRoot: path.join(app.getPath('userData'), 'agent-drafts'),
           reviewScreenplay: async ({ context, request, episodeNumber, selection, signal }) => {
             if (!dshRuntime) throw new Error('剧本审读服务尚未就绪。');
             const settings = await modelConfigurationProvider.get();
