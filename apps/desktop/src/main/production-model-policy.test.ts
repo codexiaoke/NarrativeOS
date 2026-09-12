@@ -1,10 +1,12 @@
 import { expect, test } from 'vitest';
 import { productionReasoningEffort } from './production-model-policy';
-test('bounds the observed failing authoring configuration without inventing model capabilities', () => {
-  expect(productionReasoningEffort('deepseek-v4-flash', 'high', ['medium', 'high'])).toBe('medium');
-  expect(productionReasoningEffort('deepseek-v4-flash', 'high', ['high'])).toBe('high');
-  expect(productionReasoningEffort('another-model', 'high', ['medium', 'high'])).toBe('high');
-  expect(productionReasoningEffort('deepseek-v4-flash', 'medium', ['medium', 'medium'])).toBe(
-    'medium',
-  );
+
+test('uses supported non-thinking production after high and medium exhaust output', () => {
+  for (const effort of ['high', 'medium', 'off']) {
+    expect(productionReasoningEffort('deepseek-v4-flash', effort, ['off', 'medium', 'high'])).toBe(
+      'off',
+    );
+  }
+  expect(productionReasoningEffort('deepseek-v4-flash', 'high', ['medium', 'high'])).toBe('high');
+  expect(productionReasoningEffort('another-model', 'high', ['off', 'high'])).toBe('high');
 });

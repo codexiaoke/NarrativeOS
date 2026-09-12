@@ -3,9 +3,10 @@ export function productionReasoningEffort<T extends string>(
   modelId: string,
   requested: T,
   supported: readonly string[],
-): T | 'medium' {
-  // Real scene acceptance exhausted 32K output tokens before submitting with V4 Flash high.
-  return modelId === 'deepseek-v4-flash' && requested === 'high' && supported.includes('medium')
-    ? 'medium'
+): T | 'off' {
+  // Real scene acceptance exhausted 32K output tokens with both high and medium.
+  // Structured production still passes through the existing domain quality checks.
+  return modelId === 'deepseek-v4-flash' && requested !== 'off' && supported.includes('off')
+    ? 'off'
     : requested;
 }
