@@ -762,8 +762,12 @@ export function compileSceneShotModelOutput(
     }
     throw error;
   }
-  const shots = output.shots.map((shot, shotIndex) =>
+  const compiledShots = output.shots.map((shot, shotIndex) =>
     compileShot(shot, references, at(continuityByShot, shotIndex, '镜头连续性')),
+  );
+  const shots = compressShotDurations(
+    compiledShots,
+    references.requestedTotalDurationFrames,
   );
   assertAudibleDialogueOrder(shots, references);
   assertShotScreenplayCoverage(shots, references.coverageUnits, references.scriptElements);
@@ -2097,6 +2101,44 @@ function assertRequestedTotalDuration(
       `Shot sequence totals ${String(actual)} frames, but the creator requested exactly ${String(requestedTotalDurationFrames)} frames. Revise targetDurationFrames so the sequence sum is ${String(requestedTotalDurationFrames)}.`,
     );
   }
+}
+
+function compressShotDurations(
+  shots: readonly ShotPlanDraft[],
+  requestedTotalDurationFrames: number | null,
+): readonly ShotPlanDraft[] {
+  if (requestedTotalDurationFrames === null) return shots;
+  const currentTotal = shots.reduce((sum, shot) => sum + shot.timing.targetDurationFrames, 0);
+  if (requestedTotalDurationFrames >= currentTotal) return shots;
+  if (requestedTotalDurationFrames < shots.length) {
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      'The requested scene duration is shorter than one frame per Shot.',
+    );
+  }
+  const raw = shots.map(
+    (shot) => (shot.timing.targetDurationFrames * requestedTotalDurationFrames) / currentTotal,
+  );
+  const durations = raw.map((value) => Math.max(1, Math.floor(value)));
+  let remaining = requestedTotalDurationFrames - durations.reduce((sum, value) => sum + value, 0);
+  const byRemainder = raw
+    .map((value, index) => ({ index, remainder: value - Math.floor(value) }))
+    .sort((left, right) => right.remainder - left.remainder || left.index - right.index);
+  for (let index = 0; remaining > 0; index += 1, remaining -= 1) {
+    durations[byRemainder[index % byRemainder.length]!.index]! += 1;
+  }
+  return shots.map((shot, index) => {
+    const targetDurationFrames = durations[index]!;
+    return {
+      ...shot,
+      timing: {
+        ...shot.timing,
+        maximumDurationFrames: Math.max(shot.timing.maximumDurationFrames, targetDurationFrames),
+        minimumDurationFrames: Math.min(shot.timing.minimumDurationFrames, targetDurationFrames),
+        targetDurationFrames,
+      },
+    };
+  });
 }
 
 function assertRequestedContinuity(
