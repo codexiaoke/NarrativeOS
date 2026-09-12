@@ -149,6 +149,7 @@ export class InternalCreationTaskService {
       previous?.state === 'failed' &&
       [
         'AGENT_OUTPUT_REJECTED',
+        'AGENT_RUNTIME_FAILED',
         'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
         'AGENT_OUTPUT_LIMIT',
         'TIMEOUT',
@@ -193,6 +194,7 @@ export class InternalCreationTaskService {
       ((previous.state === 'failed' &&
         [
           'AGENT_OUTPUT_REJECTED',
+          'AGENT_RUNTIME_FAILED',
           'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
           'AGENT_OUTPUT_LIMIT',
           'TIMEOUT',

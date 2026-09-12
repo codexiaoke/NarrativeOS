@@ -355,6 +355,7 @@ test.each([
   'AGENT_OUTPUT_REJECTED',
   'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
   'AGENT_OUTPUT_LIMIT',
+  'AGENT_RUNTIME_FAILED',
   'TIMEOUT',
   'QUALITY_EVIDENCE_INVALID',
 ])('retains a candidate after %s and blocks same-task regeneration after restart', async (code) => {
@@ -393,6 +394,7 @@ test.each([
   'AGENT_OUTPUT_REJECTED',
   'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
   'AGENT_OUTPUT_LIMIT',
+  'AGENT_RUNTIME_FAILED',
   'TIMEOUT',
   'QUALITY_EVIDENCE_INVALID',
 ])(
