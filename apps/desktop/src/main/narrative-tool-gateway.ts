@@ -545,6 +545,10 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.screenplayRepairStopped.clear();
         if (validated.intent.deliverable !== 'answer')
           capability.loadedToolDomains.add(validated.intent.deliverable);
+        if (this.#internalWriting && validated.intent.mode !== 'answer')
+          for (const domain of validated.intent.writeDomains)
+            if (['story', 'characters', 'storyline', 'screenplay'].includes(domain))
+              capability.loadedToolDomains.add(domain);
         capability.allowWrites = validated.intent.mode !== 'answer';
         capability.allowProjectCreation = validated.intent.mode === 'create_project';
         capability.allowProjectUpdate =

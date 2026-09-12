@@ -512,6 +512,77 @@ describe('NarrativeToolGateway', () => {
     expect(expanded).not.toContain('story.develop');
     expect(expanded).not.toContain('story.commit_draft');
   });
+  it('preloads only authorized high-level writing stages and resets them for the next task', async () => {
+    const internalWriting = {
+      story: vi.fn().mockResolvedValue({ status: 'saved' }),
+    } as unknown as ProjectInternalWritingService;
+    const gateway = await startGateway(kernelRequest(), undefined, { internalWriting });
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'multi-stage-writing');
+    const task = {
+      version: 1 as const,
+      runId: randomUUID(),
+      sessionId: 'multi-stage-writing',
+      projectId: PROJECT_ID,
+      userMessage: '依次创作故事、人物、故事线和剧本',
+      authorizationSource: '依次创作故事、人物、故事线和剧本',
+      intent: {
+        objective: '创作全部文字',
+        mode: 'edit' as const,
+        deliverable: 'screenplay' as const,
+        writeDomains: ['story', 'characters', 'storyline', 'screenplay'] as (
+          'story' | 'characters' | 'storyline' | 'screenplay'
+        )[],
+        authorizationQuote: '依次创作故事、人物、故事线和剧本',
+        continuesPrevious: false,
+        constraints: [],
+      },
+      status: 'running' as const,
+      updatedAt: NOW,
+      detail: '',
+    };
+    binding.beginTurn?.({ allowWrites: true });
+    binding.setTask?.(task);
+    const client = await connect(binding);
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'story.develop',
+        'characters.develop',
+        'storyline.develop_episode',
+        'screenplay.develop',
+      ]),
+    );
+    for (const name of [
+      'series.read_context',
+      'characters.update_character',
+      'director.prepare_shot_prompt',
+    ])
+      expect(names).not.toContain(name);
+    expect((await client.callTool({ name: 'story.develop', arguments: {} })).isError).not.toBe(
+      true,
+    );
+    expect(internalWriting.story).toHaveBeenCalledTimes(1);
+    binding.beginTurn?.({ allowWrites: true });
+    binding.setTask?.({
+      ...task,
+      runId: randomUUID(),
+      userMessage: '只修改人物',
+      authorizationSource: '只修改人物',
+      intent: {
+        ...task.intent,
+        deliverable: 'characters',
+        writeDomains: ['characters'],
+        authorizationQuote: '只修改人物',
+      },
+    });
+    const nextNames = (await client.listTools()).tools.map((tool) => tool.name);
+    expect(nextNames).toContain('characters.develop');
+    for (const name of ['story.develop', 'storyline.develop_episode', 'screenplay.develop'])
+      expect(nextNames).not.toContain(name);
+    expect((await client.callTool({ name: 'story.develop', arguments: {} })).isError).toBe(true);
+    expect(internalWriting.story).toHaveBeenCalledTimes(1);
+  });
+
   it('delegates director prompts with host-owned project and cancellation, while blocking read-only calls', async () => {
     const internalDirector = {
       prepare: vi.fn().mockResolvedValue({ status: 'saved', videoGenerated: false }),
