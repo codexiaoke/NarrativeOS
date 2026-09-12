@@ -68,6 +68,7 @@ export function removeAgentOutputAdditionalProperties(
   const harmlessModelNotes = new Set([
     'audienceIntentNote',
     'continuityStatesNote',
+    'dialogueElementIndicesNote',
     'purposeNote',
     'targetDurationNote',
     'turningPointNote',
