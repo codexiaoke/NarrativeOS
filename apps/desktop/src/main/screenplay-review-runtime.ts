@@ -4,7 +4,7 @@ import {
   agentRuntimeExecuteRequestSchema,
   agentRuntimeExecuteResponseSchema,
 } from '@narrativeos/contracts/internal';
-import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
+import { prepareDeepSeekProfile, type DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
 import { ProjectAgentToolError } from './project-agent-query-service';
 
 type ReviewRequest = {
@@ -26,7 +26,9 @@ export async function executeStructuredTextTask(
   request: ReviewRequest,
   signal?: AbortSignal,
 ) {
-  const profile = settings.profiles.find((item) => item.id === settings.selection.providerId)!;
+  const profile = prepareDeepSeekProfile(
+    settings.profiles.find((item) => item.id === settings.selection.providerId)!,
+  );
   const selectedEffort = settings.selection.reasoningEffort;
   const supportedEfforts = profile.models?.find(
     (model) => model.id === settings.selection.modelId,
@@ -37,7 +39,9 @@ export async function executeStructuredTextTask(
   const reasoningEffort =
     request.outputTool.name === 'submit_creation_review' &&
     ['medium', 'high', 'xhigh', 'max'].includes(selectedEffort)
-      ? (supportedEfforts?.includes('low') ? 'low' : selectedEffort)
+      ? supportedEfforts?.includes('low')
+        ? 'low'
+        : selectedEffort
       : selectedEffort;
   const runId = request.runId ?? randomUUID();
   const cancel = () => {

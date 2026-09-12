@@ -2219,7 +2219,7 @@ test('restores a session model selection across cold starts and falls back when 
   }
 });
 
-test.each([undefined, 'off', 'high'] as const)(
+test.each([undefined, 'off', 'low', 'high'] as const)(
   'passes explicit structured reasoning %s to the actual child runtime',
   async (effort) => {
     const source = structuredRuntimeSource(`

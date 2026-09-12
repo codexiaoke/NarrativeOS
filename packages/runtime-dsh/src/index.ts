@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { access, mkdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 
+import { prepareDeepSeekProfile } from './deepseek-models';
+export { prepareDeepSeekProfile } from './deepseek-models';
 import {
   AGENT_RUNTIME_CANCEL_OPERATION,
   AGENT_RUNTIME_EXECUTE_OPERATION,
@@ -1996,19 +1998,21 @@ function resolveAgentRuntimeModel(
   settings: TextModelSettings,
   requested: AgentRuntimeExecuteRequest['payload']['model'],
 ): ResolvedRuntimeModel {
-  const matches = settings.profiles.flatMap((profile) =>
-    profile.models
-      .filter(
-        (model) =>
-          model.id === requested.id &&
-          (profile.id === requested.providerId ||
-            (requested.providerId === 'loopback_openai' &&
-              profile.id === LOOPBACK_OPENAI_PROVIDER_ID)) &&
-          profile.baseUrl === requested.baseUrl &&
-          authenticationMatches(profile, requested.authentication),
-      )
-      .map((model) => ({ model, profile })),
-  );
+  const matches = settings.profiles
+    .map(prepareDeepSeekProfile)
+    .flatMap((profile) =>
+      profile.models
+        .filter(
+          (model) =>
+            model.id === requested.id &&
+            (profile.id === requested.providerId ||
+              (requested.providerId === 'loopback_openai' &&
+                profile.id === LOOPBACK_OPENAI_PROVIDER_ID)) &&
+            profile.baseUrl === requested.baseUrl &&
+            authenticationMatches(profile, requested.authentication),
+        )
+        .map((model) => ({ model, profile })),
+    );
   if (matches.length !== 1 || matches[0] === undefined) {
     throw new Error('Structured Agent model cannot be resolved to one Provider Profile.');
   }

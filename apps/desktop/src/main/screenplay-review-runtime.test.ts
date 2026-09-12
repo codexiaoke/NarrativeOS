@@ -106,3 +106,47 @@ test.each([
     expect(settings.selection.reasoningEffort).toBe(selected);
   },
 );
+
+test('official Flash review uses low even when an older stored snapshot omitted that capability', async () => {
+  const handleAgentRuntimeRequest = vi.fn(async () => ({
+    ok: true as const,
+    operation: 'agent-runtime.execute' as const,
+    requestId: randomUUID(),
+    result: { stopReason: 'completed' as const, output: { issues: [], uncertainties: [] } },
+  }));
+  const settings = {
+    profiles: [
+      {
+        id: 'deepseek',
+        protocol: 'openai-completions',
+        baseUrl: 'https://api.deepseek.com',
+        authentication: { kind: 'none' },
+        models: [{ id: 'deepseek-v4-flash', reasoningEfforts: ['off', 'high', 'medium', 'max'] }],
+      },
+    ],
+    selection: { providerId: 'deepseek', modelId: 'deepseek-v4-flash', reasoningEffort: 'high' },
+  } as TextModelSettings;
+  await executeStructuredTextTask({ handleAgentRuntimeRequest }, settings, {
+    systemPrompt: 'Review',
+    userPrompt: 'Source and candidate',
+    outputTool: {
+      name: 'submit_creation_review',
+      label: 'Review',
+      description: 'Review',
+      parameters: { type: 'object' },
+    },
+  });
+  expect(handleAgentRuntimeRequest).toHaveBeenCalledWith(
+    expect.objectContaining({
+      payload: expect.objectContaining({
+        model: expect.objectContaining({ reasoningEffort: 'low' }),
+      }),
+    }),
+  );
+  expect(settings.profiles[0]!.models[0]!.reasoningEfforts).toEqual([
+    'off',
+    'high',
+    'medium',
+    'max',
+  ]);
+});
