@@ -223,7 +223,7 @@ export async function reviewCreationCandidate<T>(options: {
         name: 'submit_creation_review',
         label: '提交事实与连续性审读',
         description: '提交有候选原文证据的实质问题，无问题提交空数组。',
-        parameters: z.toJSONSchema(protocol.schema, { reused: 'ref' }),
+        parameters: { ...z.toJSONSchema(protocol.schema, { reused: 'ref' }), type: 'object' },
       },
     });
     await options.record(`review-references-${attempt}`, output);

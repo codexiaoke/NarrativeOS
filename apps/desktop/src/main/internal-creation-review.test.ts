@@ -1,3 +1,4 @@
+import { ToolSchema } from '@modelcontextprotocol/sdk/types.js';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { expect, test, vi } from 'vitest';
 import { z } from 'zod';
@@ -664,6 +665,13 @@ test('reference protocol cannot use affected targets to edit stable keys', async
 test('live JSON schema rejects a vacuous semantic review and unknown IDs before tool acceptance', async () => {
   const f = fixture();
   f.generate.mockReset().mockImplementation(async (request) => {
+    expect(request.outputTool.parameters.type).toBe('object');
+    expect(() =>
+      ToolSchema.parse({
+        name: request.outputTool.name,
+        inputSchema: request.outputTool.parameters,
+      }),
+    ).not.toThrow();
     const validate = new Ajv2020({ strict: false }).compile(request.outputTool.parameters);
     expect(validate({ issues: [], uncertainties: [], stateChecks: [] })).toBe(false);
     const review = {
