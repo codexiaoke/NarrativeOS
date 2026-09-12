@@ -65,6 +65,24 @@ afterEach(async () => {
 });
 
 describe('Production Shot contracts', () => {
+  it('keeps a fresh scene usable while another scene makes the project workspace stale', async () => {
+    const fixture = await createFixture();
+    (fixture.directingWorkspace as { state: DirectingWorkspace['state'] }).state = 'stale';
+    const service = createService(fixture);
+
+    await expect(
+      service.createPlan({
+        draft: createDraft(fixture, fixture.ids.shotA),
+        idempotencyKey: randomUUID(),
+        projectId: fixture.projectId,
+        reason: '当前场导演来源新鲜，允许继续生成镜头。',
+      }),
+    ).resolves.toMatchObject({ shotId: fixture.ids.shotA });
+
+    await fixture.library.close();
+    await fixture.projects.close();
+  });
+
   it('persists a formally staged prop as a subject and gaze target without treating it as a gazing participant', async () => {
     const fixture = await createFixture();
     const service = createService(fixture);

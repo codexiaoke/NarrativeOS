@@ -738,7 +738,6 @@ export class ShotContractsService {
     const directing = await this.options.directingPlans.getWorkspace({ projectId, scriptSceneId });
     const scene = directing.scenes.find((item) => item.scene.scriptSceneId === scriptSceneId);
     if (
-      directing.state !== 'ready' ||
       directing.upstream === null ||
       directing.currentProfile === null ||
       scene === undefined ||
