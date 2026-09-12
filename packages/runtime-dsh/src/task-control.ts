@@ -35,6 +35,7 @@ continuesPrevious 仅用于用户确实接续上一任务的消息，如“继�
 adoptMediaCandidates 必须明确填写：只有本轮用户明确要求采用图片/视频候选或授权自动采用时为 true。仅生成候选、先不要采用、供我选择时必须为 false，上一轮采用指令不能扩展到新候选。
 objective 用一句话精确描述当前要完成的事情；constraints 记录用户明确要求保留、禁止、时长和作品形态等约束，不自行增加。
 示例："网络调研一下故事是否合理，如果不合理怎么修改呢？" → answer。
+示例："新建《夜班》，先把项目建好，我们从故事开始" → create_project / deliverable=story / writeDomains=[project,story]；新项目创建后在同一轮继续写故事，不再要求用户回复“开始”。
 示例："给故事加一个叫陈姨的配角，保留现有角色，不要增加第二主角，请直接完成。" → edit / characters。
 示例："按调研结论修订世界观，人物图先不做" → edit / story，不能授权 character_visual。
 示例："我们做单部微短剧，不分集，10分钟" → edit / project。
