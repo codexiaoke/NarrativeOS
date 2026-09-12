@@ -50,6 +50,73 @@ describe('scene Shot model output', () => {
     },
   );
 
+  it('repairs a reviewed shot duration while preserving the exact scene total', () => {
+    const candidate = perShotFullOutput(createTwoShotOutput());
+    const repair = createShotReviewLocalRepair({
+      candidate,
+      allowExistingRevision: false,
+      sourcePrompt:
+        '<scene_context>' +
+        JSON.stringify({
+          subjects: [],
+          spatialAnchors: [],
+          scene: {
+            scriptElements: [
+              { index: 0, kind: 'action', text: '动作' },
+              { index: 1, kind: 'dialogue', text: '对白' },
+            ],
+          },
+        }) +
+        '</scene_context>',
+      review: {
+        checks: [
+          {
+            dimension: 'timing' as const,
+            verdict: 'blocking' as const,
+            explanation: '第一个镜头的视觉信息没有足够停留时间。',
+            correction: '增加十二帧，并从相邻镜头匀回。',
+            evidence: [
+              {
+                shotIndex: 0,
+                fieldPath: 'targetDurationFrames',
+                quote: String(candidate.shots[0]!.targetDurationFrames),
+                purpose: 'repair_target' as const,
+              },
+            ],
+          },
+        ],
+      },
+    })!;
+    expect(repair).not.toBeNull();
+    expect(repair.parameters.properties).toHaveProperty('durationChanges');
+    const first = candidate.shots[0]!;
+    const second = candidate.shots[1]!;
+    const changes = {
+      durationChanges: [
+        {
+          shotIndex: 0,
+          minimumDurationFrames: first.minimumDurationFrames,
+          targetDurationFrames: first.targetDurationFrames + 12,
+          maximumDurationFrames: first.maximumDurationFrames,
+        },
+        {
+          shotIndex: 1,
+          minimumDurationFrames: second.minimumDurationFrames,
+          targetDurationFrames: second.targetDurationFrames - 12,
+          maximumDurationFrames: second.maximumDurationFrames,
+        },
+      ],
+    };
+    const patched = repair.apply(changes) as typeof candidate;
+    expect(patched.shots.map((shot) => shot.targetDurationFrames)).toEqual([
+      first.targetDurationFrames + 12,
+      second.targetDurationFrames - 12,
+    ]);
+    expect(() =>
+      repair.apply({ durationChanges: changes.durationChanges.slice(0, 1) }),
+    ).toThrow(/全场仍须保持/u);
+  });
+
   it('repairs an incorrect action while retaining the correct state cited as support', () => {
     const candidate = perShotFullOutput(createTwoShotOutput());
     candidate.shots[0]!.performanceActions[0] = '左肩湿痕，推门进入。';
