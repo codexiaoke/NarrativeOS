@@ -65,6 +65,19 @@ describe('AutonomousSceneCreationService', () => {
       directing.makeReviewable();
       await waitFor(() => shots.startCount === attempt);
       if (attempt === 2) {
+        await expect
+          .poll(
+            async () =>
+              (
+                await service.get({
+                  projectId: fixture.projectId,
+                  runId: started.runId,
+                  scriptSceneId: sceneId,
+                })
+              ).childRunId,
+            { interval: 5, timeout: 2000 },
+          )
+          .not.toBeNull();
         await service.close();
         service = createService(fixture, { directing, shots, panels });
         await service.recover([fixture.projectId]);
