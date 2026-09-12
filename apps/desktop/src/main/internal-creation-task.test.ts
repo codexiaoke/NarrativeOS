@@ -27,7 +27,12 @@ async function fixture() {
     instruction: 'Write one scene',
     signal: new AbortController().signal,
   };
-  const options = { root, generate, modelConfigurationKey: async () => 'model-v1', timeoutMs: 50 };
+  const options = {
+    root,
+    generate,
+    modelConfigurationKey: async () => 'model-v1',
+    timeoutMs: 5000,
+  };
   const recipe = {
     kind: 'screenplay',
     scope: { episodeNumber: 1 },
@@ -138,6 +143,7 @@ test('changed formal sources and invalid generated shapes are never saved', asyn
 
 test('a hanging provider is bounded, cancelled, and its late response cannot save', async () => {
   const f = await fixture();
+  f.options.timeoutMs = 100;
   let finish!: (result: { text: string }) => void;
   f.generate.mockImplementationOnce(
     () =>

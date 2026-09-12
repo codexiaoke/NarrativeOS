@@ -56,11 +56,64 @@ test('uncertainties alone do not trigger a rewrite or imply full literary qualit
   });
   expect(f.generate).toHaveBeenCalledTimes(1);
 });
+
+test('repairs every evidenced occurrence of one fact while preserving a different use of the same word', async () => {
+  const f = fixture();
+  const candidate = {
+    synopsis: '租客最后住在客厅。',
+    ending: '租客在客厅住了一年。',
+    episode: '次卧按合同出租，租客一直住在次卧。',
+    other: '父亲坐在客厅里。',
+  };
+  f.generate
+    .mockReset()
+    .mockResolvedValueOnce({
+      issues: [
+        {
+          path: ['synopsis'],
+          kind: 'continuity',
+          candidateQuote: candidate.synopsis,
+          relatedCandidateQuote: candidate.episode,
+          reason: '租客最终住房与租约和正文不一致。',
+          affectedTexts: [
+            { path: ['ending'], quote: candidate.ending },
+            { path: ['synopsis'], quote: candidate.synopsis },
+          ],
+        },
+      ],
+      uncertainties: [],
+    })
+    .mockResolvedValueOnce({
+      replacements: [
+        { field: 'text_1', text: '租客最后住在次卧。' },
+        { field: 'text_2', text: '租客在次卧住了一年。' },
+      ],
+    })
+    .mockResolvedValueOnce({ issues: [], uncertainties: [] });
+  const result = await reviewCreationCandidate({
+    ...f,
+    candidate,
+    schema: z
+      .object({ synopsis: z.string(), ending: z.string(), episode: z.string(), other: z.string() })
+      .strict(),
+  });
+  expect(result.candidate).toEqual({
+    ...candidate,
+    synopsis: '租客最后住在次卧。',
+    ending: '租客在次卧住了一年。',
+  });
+  const fields = JSON.parse(f.generate.mock.calls[1]![0].userPrompt).fields;
+  expect(fields.map((field: { path: string[] }) => field.path)).toEqual([['synopsis'], ['ending']]);
+  expect(fields[0].issues).toHaveLength(1);
+  expect(f.generate).toHaveBeenCalledTimes(3);
+});
 test.each([
   { candidateQuote: '不存在的引文' },
   { path: ['missing'] },
   { sourceQuote: '捏造的正式原文' },
   { relatedCandidateQuote: '捏造的第二处动作' },
+  { affectedTexts: [{ path: ['title'], quote: '捏造的原句' }] },
+  { affectedTexts: [{ path: ['missing'], quote: '不存在的字段' }] },
 ])('rejects unsupported review evidence before paying for repair: %j', async (change) => {
   const f = fixture();
   f.generate
@@ -221,7 +274,7 @@ test('semantic review repairs one evidenced action and rechecks without changing
   expect(result.candidate).toEqual({ ...candidate, action: repaired });
   expect(candidate.action).not.toBe(repaired);
   expect(result.quality).toMatchObject({
-    policy: 'semantic-narrative-state-v1',
+    policy: 'semantic-narrative-state-v2',
     repairAttempts: 1,
   });
   expect(f.generate).toHaveBeenCalledTimes(3);
@@ -262,7 +315,10 @@ test('recorded real-model screenplay review, local repair and recheck pass produ
       .strict(),
     policy: NARRATIVE_CONTINUITY_REVIEW,
   });
-  expect(result).toEqual(data.result);
+  expect(result).toEqual({
+    ...data.result,
+    quality: { ...data.result.quality, policy: NARRATIVE_CONTINUITY_REVIEW.policy },
+  });
   expect(result.candidate.scenes.slice(0, 3)).toEqual(data.candidate.scenes.slice(0, 3));
   expect(f.generate).toHaveBeenCalledTimes(3);
 });
