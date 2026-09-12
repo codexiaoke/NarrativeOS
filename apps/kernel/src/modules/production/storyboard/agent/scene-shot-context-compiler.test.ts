@@ -249,6 +249,15 @@ describe('Scene Shot requested duration', () => {
     ).toBe(480);
   });
 
+  it('accepts concise consumer wording without requiring the phrase total duration', () => {
+    const request =
+      '三场还没达到90秒，请继续处理好：第1场40秒，第2场30秒，第3场20秒。你自己按故事把镜头整理顺。';
+    const frameRate = { denominator: 1, numerator: 24 };
+    expect(extractRequestedTotalDurationFrames(request, frameRate, 0)).toBe(960);
+    expect(extractRequestedTotalDurationFrames(request, frameRate, 1)).toBe(720);
+    expect(extractRequestedTotalDurationFrames(request, frameRate, 2)).toBe(480);
+  });
+
   it('extracts only explicitly requested continuity dimensions', () => {
     expect(
       extractRequestedContinuityDimensions(

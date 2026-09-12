@@ -491,7 +491,8 @@ export function extractRequestedTotalDurationFrames(
       const strongTarget = /目标|硬性|必须|精确|等于|做到|收敛到|调整为|合计\s*[=:：]/u.test(
         prefix,
       );
-      const totalCue = /总时长|总计|合计|本场|全场|整场/u.test(prefix);
+      const totalCue =
+        /总时长|总计|合计|本场|全场|整场/u.test(prefix) || numberedScene !== undefined;
       // A per-shot duration (including an exact one) is not a scene-total request.
       // Require a scene/aggregate scope and reject a later, more specific shot scope.
       const totalScopeIndex =
