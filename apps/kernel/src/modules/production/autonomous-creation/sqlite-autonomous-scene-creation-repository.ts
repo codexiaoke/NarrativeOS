@@ -384,6 +384,59 @@ export class SqliteAutonomousSceneCreationRepository {
     })();
   }
 
+  public getSourceRepairCount(runId: string): number {
+    const row = this.database
+      .prepare(
+        `SELECT COUNT(*) AS count
+      FROM production_autonomous_scene_creation_events
+      WHERE project_id = ? AND run_id = ? AND event_type = 'StageRetried' AND json_extract(payload_json, '$.sourceRepair') = 1`,
+      )
+      .get(this.projectId, runId) as { count: number };
+    return row.count;
+  }
+
+  public repairDirectingSource(input: {
+    readonly expectedVersion: number;
+    readonly occurredAt: string;
+    readonly reason: string;
+    readonly runId: string;
+    readonly scriptSceneId: string;
+  }): boolean {
+    return this.database.transaction(() => {
+      const row = this.#assertVersion(input.runId, input.scriptSceneId, input.expectedVersion);
+      assertMutable(row);
+      if (row.activeStageId !== 'shots' || row.childRunId === null)
+        conflict('Source repair requires a failed shot child.');
+      // Count durable events, so restart or a return to Shots never resets this allowance.
+      if (this.getSourceRepairCount(input.runId) >= 2) return false;
+      const result = this.database
+        .prepare(
+          `UPDATE production_autonomous_scene_creation_runs
+        SET active_stage_id = 'directing', child_run_id = NULL,
+          completed_stage_ids_json = '[]', stage_attempt = 0,
+          directing_scope = 'full', version = version + 1, updated_at = ?
+        WHERE project_id = ? AND script_scene_id = ? AND run_id = ? AND version = ?`,
+        )
+        .run(
+          input.occurredAt,
+          this.projectId,
+          input.scriptSceneId,
+          input.runId,
+          input.expectedVersion,
+        );
+      assertChanged(result.changes);
+      this.#recordEvent({
+        eventType: 'StageRetried',
+        stageId: 'directing',
+        occurredAt: input.occurredAt,
+        runId: input.runId,
+        scriptSceneId: input.scriptSceneId,
+        payload: { reason: input.reason, sourceRepair: true },
+      });
+      return true;
+    })();
+  }
+
   public getRetryFeedback(input: {
     readonly runId: string;
     readonly stageId: AutonomousSceneCreationStageId;
@@ -394,11 +447,12 @@ export class SqliteAutonomousSceneCreationRepository {
         `SELECT json_extract(payload_json, '$.reason') AS reason
          FROM production_autonomous_scene_creation_events
          WHERE project_id = ? AND run_id = ? AND stage_id = ?
-           AND event_type = 'StageRetried'
-           AND json_extract(payload_json, '$.attempt') = ?
+           AND ((event_type = 'StageRetried'
+           AND json_extract(payload_json, '$.attempt') = ?)
+           OR (event_type = 'StageRetried' AND json_extract(payload_json, '$.sourceRepair') = 1 AND ? = 0))
          ORDER BY occurred_at DESC, rowid DESC LIMIT 1`,
       )
-      .get(this.projectId, input.runId, input.stageId, input.stageAttempt) as
+      .get(this.projectId, input.runId, input.stageId, input.stageAttempt, input.stageAttempt) as
       { readonly reason: unknown } | undefined;
     return typeof row?.reason === 'string' ? row.reason : null;
   }

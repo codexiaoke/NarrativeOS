@@ -43,6 +43,73 @@ afterEach(async () => {
 });
 
 describe('AutonomousSceneCreationService', () => {
+  it('repairs upstream staging within one task and keeps a durable two-repair limit', async () => {
+    const fixture = await createFixture();
+    const directing = new FakeStageAgent(fixture.projectId);
+    const shots = new FakeStageAgent(fixture.projectId);
+    const panels = new FakeStageAgent(fixture.projectId);
+    let service = createService(fixture, { directing, shots, panels });
+    const sceneId = randomUUID();
+    const started = await service.start({
+      idempotencyKey: randomUUID(),
+      instruction: '把第一场分镜做好给我看。',
+      projectId: fixture.projectId,
+      provider,
+      scriptSceneId: sceneId,
+      target: 'storyboard_formal',
+    });
+    const detail = '陈晓带来的箱子与租客的旧箱子必须区分。';
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await waitFor(() => directing.startCount === attempt);
+      if (attempt > 1) expect(directing.latestInstruction).toContain(detail);
+      directing.makeReviewable();
+      await waitFor(() => shots.startCount === attempt);
+      if (attempt === 2) {
+        await service.close();
+        service = createService(fixture, { directing, shots, panels });
+        await service.recover([fixture.projectId]);
+      }
+      shots.makeFailed(detail, 'SHOT_STAGING_SOURCE_CONFLICT');
+    }
+    const blocked = await waitForRun(service, fixture.projectId, sceneId, started.runId, 'blocked');
+    expect(blocked.blocked?.code).toBe('SHOT_STAGING_SOURCE_CONFLICT');
+    expect(directing.startCount).toBe(3);
+    expect(panels.startCount).toBe(0);
+    await service.close();
+    await fixture.projects.close();
+  });
+
+  it('continues to formal storyboard after the source repair passes', async () => {
+    const fixture = await createFixture();
+    const directing = new FakeStageAgent(fixture.projectId);
+    const shots = new FakeStageAgent(fixture.projectId);
+    const panels = new FakeStageAgent(fixture.projectId);
+    const service = createService(fixture, { directing, shots, panels });
+    const sceneId = randomUUID();
+    const started = await service.start({
+      idempotencyKey: randomUUID(),
+      instruction: '把第一场分镜做好给我看。',
+      projectId: fixture.projectId,
+      provider,
+      scriptSceneId: sceneId,
+      target: 'storyboard_formal',
+    });
+    await waitFor(() => directing.startCount === 1);
+    directing.makeReviewable();
+    await waitFor(() => shots.startCount === 1);
+    shots.makeFailed('父亲放回水壶的终点需要按原文核对。', 'SHOT_STAGING_SOURCE_CONFLICT');
+    await waitFor(() => directing.startCount === 2);
+    directing.makeReviewable();
+    await waitFor(() => shots.startCount === 2);
+    shots.makeReviewable();
+    await waitFor(() => panels.startCount === 1);
+    panels.makeReviewable();
+    await waitForRun(service, fixture.projectId, sceneId, started.runId, 'completed');
+    expect(directing.adoptCount).toBe(2);
+    await service.close();
+    await fixture.projects.close();
+  });
+
   it('retains a child start conflict without cancelling or adopting the independent active task', async () => {
     const fixture = await createFixture();
     const directing = new FakeStageAgent(fixture.projectId);
