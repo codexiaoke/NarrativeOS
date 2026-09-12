@@ -86,5 +86,8 @@ describe('presentCreatorText', () => {
         'The two previous dispatches used the same instruction. Stop and report. 系统已经自动接续过一次，本轮没有生成新候选。',
       ),
     ).toBe('系统已经自动接续过一次，本轮没有生成新候选。');
+    expect(presentCreatorText('Report. 第 1 场没有生成可采纳的候选。')).toBe(
+      '第 1 场没有生成可采纳的候选。',
+    );
   });
 });
