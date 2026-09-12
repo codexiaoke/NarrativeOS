@@ -74,4 +74,17 @@ describe('presentCreatorText', () => {
 当前作品立场已更新为“有些告别不是失败”，其余内容保持不变。`),
     ).toBe('作品立场已更新：\n\n当前作品立场已更新为“有些告别不是失败”，其余内容保持不变。');
   });
+
+  it('removes leaked English runtime deliberation while preserving the creator-facing receipt', () => {
+    expect(
+      presentCreatorText(
+        'Got repeatedDispatch=true, which means the dispatch was throttled. I need to wait/check the existing task. Let me use get_scene_task to check progress.',
+      ),
+    ).toBe('');
+    expect(
+      presentCreatorText(
+        'The two previous dispatches used the same instruction. Stop and report. 系统已经自动接续过一次，本轮没有生成新候选。',
+      ),
+    ).toBe('系统已经自动接续过一次，本轮没有生成新候选。');
+  });
 });
