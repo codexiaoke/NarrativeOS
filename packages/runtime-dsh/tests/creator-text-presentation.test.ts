@@ -89,5 +89,8 @@ describe('presentCreatorText', () => {
     expect(presentCreatorText('Report. 第 1 场没有生成可采纳的候选。')).toBe(
       '第 1 场没有生成可采纳的候选。',
     );
+    expect(
+      presentCreatorText('Dispatch scene 1 from shots — hidden internal instruction.'),
+    ).toBe('');
   });
 });
