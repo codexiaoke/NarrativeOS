@@ -41,6 +41,7 @@ describe('formal staging source review', () => {
     expect(review.userPrompt).not.toMatch(/旧候选|写分镜|无关装造/);
     expect(review.systemPrompt).toContain('隔案板接触物件');
     expect(review.systemPrompt).toContain('不能把执行者的身体锚点改成对方座位');
+    expect(review.systemPrompt).toContain('多条 movement 共同覆盖');
     expect(review.parse(blocked)).toEqual(blocked);
     expect(review.parse({ verdict: 'consistent', findings: [] })).toEqual({
       verdict: 'consistent',
