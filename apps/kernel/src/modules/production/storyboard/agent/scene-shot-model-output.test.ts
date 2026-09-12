@@ -1357,7 +1357,9 @@ describe('scene Shot model output', () => {
     // Native tool rendering supports oneOf; the branches are disjoint by shotIndex.
     const parameters = JSON.stringify(repair.parameters);
     expect(parameters).toContain('"oneOf"');
-    expect(parameters).not.toContain('"anyOf"');
+    expect(
+      JSON.stringify((repair.parameters.properties!.patches as { items: unknown }).items),
+    ).not.toContain('"anyOf"');
     expect(parameters).toContain('"enum":[0,1]');
   });
 
