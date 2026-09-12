@@ -148,3 +148,29 @@ test('task state survives restart and an old completion cannot replace a newer r
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('current explicit project edit does not inherit the previous answer-only restriction', () => {
+  const previous = createTaskRecord(
+    { text: '为什么不能生成图片？', projectId },
+    { ...edit, mode: 'answer', deliverable: 'answer', writeDomains: [], authorizationQuote: '' },
+    'task-test',
+    randomUUID(),
+  );
+  const input = {
+    text: '我授权你，你可以把创作简报里不生成图片的限制删除了。',
+    projectId,
+    previous,
+  };
+  const intent = resolveTaskIntent(input, {
+    objective: '删除创作简报中的图片排除项',
+    mode: 'edit',
+    deliverable: 'project',
+    writeDomains: ['project'],
+    authorizationSource: 'current_message',
+    continuesPrevious: true,
+    constraints: [],
+  });
+  const current = createTaskRecord(input, intent, 'task-test', randomUUID());
+  expect(current.authorizationSource).toBe(input.text);
+  expect(current.intent.writeDomains).toEqual(['project']);
+});
