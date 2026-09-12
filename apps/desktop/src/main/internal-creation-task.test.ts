@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -465,7 +465,9 @@ test('resuming a failed second review keeps the repaired candidate and cannot re
     { outputTool: { name: string }; userPrompt: string },
   ][];
   expect(calls.at(-1)![0].outputTool.name).toBe('submit_creation_review');
-  expect(JSON.parse(calls.at(-1)![0].userPrompt).candidate).toEqual({ text: '[c1]A corrected scene.' });
+  expect(JSON.parse(calls.at(-1)![0].userPrompt).candidate).toEqual({
+    text: '[c1]A corrected scene.',
+  });
   expect(f.save).not.toHaveBeenCalled();
 });
 
@@ -593,3 +595,68 @@ test('a long creation recipe can exceed the short-task deadline and still save o
   expect(saved).toMatchObject({ status: 'saved' });
   expect(f.save).toHaveBeenCalledTimes(1);
 });
+
+test.each([
+  { phase: 'submit_creation_review', legacy: false },
+  { phase: 'submit_creation_repairs', legacy: false },
+  { phase: 'submit_creation_repairs', legacy: true },
+])(
+  'new user task resumes cancelled $phase (legacy=$legacy) without reusing old opinions',
+  async ({ phase, legacy }) => {
+    const f = await fixture();
+    const abort = new AbortController();
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let resuming = false;
+    const calls: { name: string; prompt: string }[] = [];
+    const service = new InternalCreationTaskService({
+      ...f.options,
+      generate: async (request) => {
+        calls.push({ name: request.outputTool.name, prompt: request.userPrompt });
+        if (request.outputTool.name === 'submit_creation') return { text: 'A grounded scene.' };
+        if (resuming) return { issues: [], uncertainties: [] };
+        if (request.outputTool.name === phase) {
+          entered();
+          return new Promise(() => undefined);
+        }
+        return {
+          issues: [
+            {
+              path: ['text'],
+              kind: 'continuity',
+              candidateQuote: 'A grounded scene.',
+              reason: 'Review opinion',
+            },
+          ],
+          uncertainties: [],
+        };
+      },
+    });
+    const recipe = { ...f.recipe, review: { policy: 'review-v1', systemPrompt: 'Review' } };
+    const running = service.run({ ...f.task, signal: abort.signal }, recipe);
+    const cancelled = expect(running).rejects.toThrow();
+    await started;
+    abort.abort();
+    await cancelled;
+    if (legacy) {
+      const directory = join(f.root, f.task.projectId);
+      const file = (await readdir(directory)).find((name) => /^[a-f0-9]{64}\.json$/.test(name))!;
+      const checkpoint = JSON.parse(await readFile(join(directory, file), 'utf8'));
+      checkpoint.state = 'failed';
+      delete checkpoint.failureCode;
+      await writeFile(join(directory, file), JSON.stringify(checkpoint));
+    }
+    await expect(service.run(f.task, recipe)).rejects.toMatchObject({
+      code: 'INTERNAL_CREATION_STOPPED',
+    });
+    resuming = true;
+    expect(await service.run({ ...f.task, parentTaskId: randomUUID() }, recipe)).toMatchObject({
+      resumedReview: true,
+    });
+    expect(calls.filter((call) => call.name === 'submit_creation')).toHaveLength(1);
+    expect(JSON.parse(calls.at(-1)!.prompt).previousIssues).toBeUndefined();
+    expect(f.save).toHaveBeenCalledWith({ text: 'A grounded scene.' }, expect.any(String));
+  },
+);

@@ -59,7 +59,7 @@ const checkpointSchema = z.object({
       uncertainties: z.array(z.string()),
     })
     .optional(),
-  state: z.enum(['generating', 'failed', 'prepared', 'saving', 'saved']),
+  state: z.enum(['generating', 'failed', 'cancelled', 'prepared', 'saving', 'saved']),
   output: z.unknown().optional(),
   afterSourceKey: z.string().optional(),
   receipt: z.record(z.string(), z.unknown()).optional(),
@@ -113,12 +113,38 @@ export class InternalCreationTaskService {
       configurationKey,
     });
     const path = join(this.options.root, task.projectId, `${key}.json`);
-    const previous = await readCheckpoint(path);
+    let previous = await readCheckpoint(path);
+    // Older cancellations retained a failed checkpoint without a failure code;
+    // recognize them only when the matching audit explicitly confirms cancel.
+    if (
+      previous?.state === 'failed' &&
+      !previous.failureCode &&
+      ['submit_creation_review', 'submit_creation_repairs'].includes(previous.failedPhase ?? '')
+    ) {
+      const audit = await readCheckpoint(
+        join(
+          this.options.root,
+          task.projectId,
+          `${previous.runId}${previous.reviewContinuationCount ? `.continuation-${previous.reviewContinuationCount}` : ''}.json`,
+        ),
+      );
+      if (
+        audit?.state === 'cancelled' &&
+        audit.parentTaskId === previous.parentTaskId &&
+        audit.sourceKey === previous.sourceKey
+      )
+        previous = { ...previous, state: 'cancelled' };
+    }
     const requestFingerprint = creationFingerprint({
       inputPolicy: 2,
       userRequest: task.originalRequest ?? task.instruction,
     });
     task.signal.throwIfAborted();
+    if (previous?.state === 'cancelled' && previous.parentTaskId === task.parentTaskId)
+      throw new ProjectAgentToolError(
+        'INTERNAL_CREATION_STOPPED',
+        '本任务已取消；保留候选，等待新的用户任务后再继续。',
+      );
     if (
       previous?.state === 'failed' &&
       [
@@ -163,16 +189,21 @@ export class InternalCreationTaskService {
 
     const resumableReview =
       !task.regenerate &&
-      previous?.state === 'failed' &&
-      [
-        'AGENT_OUTPUT_REJECTED',
-        'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
-        'AGENT_OUTPUT_LIMIT',
-        'TIMEOUT',
-        'QUALITY_EVIDENCE_INVALID',
-        'QUALITY_NOT_ACCEPTED',
-      ].includes(previous.failureCode ?? '') &&
-      previous.failedPhase === 'submit_creation_review' &&
+      previous &&
+      ((previous.state === 'failed' &&
+        [
+          'AGENT_OUTPUT_REJECTED',
+          'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+          'AGENT_OUTPUT_LIMIT',
+          'TIMEOUT',
+          'QUALITY_EVIDENCE_INVALID',
+          'QUALITY_NOT_ACCEPTED',
+        ].includes(previous.failureCode ?? '') &&
+        previous.failedPhase === 'submit_creation_review') ||
+        (previous.state === 'cancelled' &&
+          ['submit_creation_review', 'submit_creation_repairs'].includes(
+            previous.failedPhase ?? '',
+          ))) &&
       previous.parentTaskId !== task.parentTaskId &&
       previous.sourceKey === recipe.sourceKey &&
       previous.requestFingerprint === requestFingerprint &&
@@ -180,8 +211,8 @@ export class InternalCreationTaskService {
       previous.reviewPolicy === recipe.review.policy &&
       previous.reviewAttempt !== undefined &&
       previous.output !== undefined;
-    const continuingRepair = resumableReview && previous.failureCode === 'QUALITY_NOT_ACCEPTED';
-    if (continuingRepair && (previous.reviewContinuationCount ?? 0) >= 1)
+    const continuingRepair = resumableReview && previous?.failureCode === 'QUALITY_NOT_ACCEPTED';
+    if (continuingRepair && (previous?.reviewContinuationCount ?? 0) >= 1)
       throw new ProjectAgentToolError(
         'QUALITY_NOT_ACCEPTED',
         '候选已完成一次续接返修，仍未通过审读；候选和问题已保留，不再重复调用。请调整创作要求后再修改。',
@@ -232,7 +263,8 @@ export class InternalCreationTaskService {
     let saved: Record<string, unknown> | undefined;
     let saving = false;
     let quality = resumable ? previous!.quality : undefined;
-    let reviewFeedback = resumable ? previous!.reviewFeedback : undefined;
+    let reviewFeedback =
+      resumable && previous!.state !== 'cancelled' ? previous!.reviewFeedback : undefined;
     let reviewAttempt: 0 | 1 = resumableReview && !continuingRepair ? previous!.reviewAttempt! : 0;
     let failedPhase: string | undefined;
     const phaseRunIds: string[] = resumable ? (previous!.phaseRunIds ?? []) : [];
@@ -379,7 +411,7 @@ export class InternalCreationTaskService {
       if (!saving && (await readCheckpoint(path))?.state === 'generating')
         await writeCheckpoint(path, {
           ...metadata,
-          state: 'failed',
+          state: task.signal.aborted ? 'cancelled' : 'failed',
           output,
           quality,
           phaseRunIds,
