@@ -329,7 +329,7 @@ ${canRevise ? '仅 full/split 使用切点：3 镜只有 afterShotIndex=0 和 1 
 
 视线引用：空间锚点必须按正式标签所指的具体位置核对，不能因为靠近或同属工作区就用另一位置代替真实视线目标。缺少真实目标的正式主体或锚点引用时，保留准确的文字视线状态，省略无法准确绑定的 eyeline；不得为填满列表而绑定邻近但不真实的位置。已有且有原文依据的其他视线必须保留。eyelines 的 fromSubjectIndex 只选 canOriginateEyeline=true 的人物，target 使用真实 subjects 或 spatialAnchors 索引。允许 []，不要求每个角色每镜都有绑定。
 
-正文与声音：scene.scriptElements 是动作、表演和对白按原文排序的统一编号表。每镜 scriptElementIndices 精确选择本镜呈现的正文，coverageUnitIndices 只说明它为哪些叙事目标服务，不代表每镜都重演整个覆盖单元。sound.dialogueElementIndices 只填写本镜实际发声的 dialogue 正文 index；这些发声正文也必须在同一镜的 scriptElementIndices 中。无声反应填 []。不要重复原文台词或颠倒发声顺序。相邻 J/L-cut 如需延续同一句，须明确 preLapFrames/postLapFrames；它是同一段对白延续。完整新镜头（full 或 split）的发声索引只能写在 shots[].sound.dialogueElementIndices，不能同时写在 shots[] 根部。
+正文与声音：scene.scriptElements 是动作、表演和对白按原文排序的统一编号表。每镜 scriptElementIndices 精确选择本镜呈现的正文，coverageUnitIndices 只说明它为哪些叙事目标服务，不代表每镜都重演整个覆盖单元。sound.dialogueElementIndices 只填写本镜实际发声的 dialogue 正文 index；这些发声正文也必须在同一镜的 scriptElementIndices 中。无声反应填 []。不要重复原文台词或颠倒发声顺序。镜头必须按实际播放顺序设计，不能按人物或覆盖单元归堆：父亲答一句、女儿追问、父亲再答时，不得把父亲散落的三句合进一个镜头先说完，再让女儿补问。可以持续双人镜头按原文完成整轮对话，也可以按原文轮次正反打；覆盖单元可跨多个镜头完成，不等于一个单元只拍一个镜头。提交前按 shots 顺序展开全部 sound.dialogueElementIndices，核对它与原文对白顺序一致，每句只发声一次。相邻 J/L-cut 如需延续同一句，须明确 preLapFrames/postLapFrames；它是同一段对白延续。完整新镜头（full 或 split）的发声索引只能写在 shots[].sound.dialogueElementIndices，不能同时写在 shots[] 根部。
 
 ${
   canRevise
