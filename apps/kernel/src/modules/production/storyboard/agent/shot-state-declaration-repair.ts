@@ -38,21 +38,33 @@ export function createShotStateDeclarationRepair(options: {
       return state === undefined || (shotIndex === 0 && !('entryState' in state)) ? [shotIndex] : [];
     }),
   }));
-  const targetSchema = z
-    .object({
-      dimension: z.literal(dimensions),
-      states: z
-        .array(
-          z
-            .object({
-              shotIndex: z.number().int().nonnegative(),
-              state: fullShotStateSchema,
-            })
-            .strict(),
-        )
-        .max(candidate.shots.length),
-    })
-    .strict();
+  const targetSchemas = targets.map((target) =>
+    z
+      .object({
+        dimension: z.literal(target.dimension),
+        states: z
+          .array(
+            z
+              .object({
+                shotIndex: z.literal(target.shotIndices),
+                state: fullShotStateSchema,
+              })
+              .strict(),
+          )
+          .length(target.shotIndices.length),
+      })
+      .strict(),
+  );
+  const targetSchema =
+    targetSchemas.length === 1
+      ? targetSchemas[0]!
+      : z.union(
+          targetSchemas as [
+            (typeof targetSchemas)[number],
+            (typeof targetSchemas)[number],
+            ...(typeof targetSchemas)[number][],
+          ],
+        );
   const schema = z
     .object({
       repairs: z
