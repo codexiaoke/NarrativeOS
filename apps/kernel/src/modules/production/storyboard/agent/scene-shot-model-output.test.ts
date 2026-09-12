@@ -28,6 +28,28 @@ import {
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it('infers omitted shot control capabilities from concrete shot content', () => {
+    const candidate = perShotFullOutput(createOutput());
+    const { controlCapabilities: _omitted, ...shot } = candidate.shots[0]!;
+    const input = { ...candidate, shots: [shot] };
+    const validate = new Ajv2020({ strict: false }).compile(
+      createSceneShotOutputParameters(1, false),
+    );
+
+    expect(validate(input), JSON.stringify(validate.errors)).toBe(true);
+    const compiled = compileSceneShotModelOutput(
+      parseSceneShotToolOutput(input, false),
+      createReferences(),
+    );
+    expect(compiled.shots[0]!.capabilityRequirement.controlCapabilities).toEqual([
+      'character_reference',
+      'depth',
+      'layout',
+      'location_reference',
+      'pose',
+    ]);
+  });
+
   it.each([false, true])(
     'rejects silent shots with spoken dialogue in the loaded tool (revision %s)',
     (revision) => {

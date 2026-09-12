@@ -259,7 +259,11 @@ const shotSchema = z
         ]),
       )
       .max(8)
-      .refine((values) => new Set(values).size === values.length),
+      .refine((values) => new Set(values).size === values.length)
+      .optional()
+      .describe(
+        '本镜生成时需要的控制输入。建议明确填写；若整镜遗漏，宿主会根据人物、空间、动作、景深和运镜确定性补齐。',
+      ),
     coverageUnitIndices: uniqueIndices(100)
       .min(1)
       .describe(
@@ -1933,7 +1937,7 @@ function compileShot(
     },
     capabilityRequirement: {
       cancellation: 'preferred',
-      controlCapabilities: output.controlCapabilities,
+      controlCapabilities: resolveShotControlCapabilities(output),
       heightPixels: references.heightPixels,
       maximumReferenceCount: Math.min(100, Math.max(4, lockedReferenceIds.length)),
       privacy: references.privacy,
@@ -1990,6 +1994,20 @@ function compileShot(
       forbiddenDimensions: ['story', 'look', 'continuity'],
     },
   };
+}
+
+function resolveShotControlCapabilities(
+  output: SceneShotModelOutput['shots'][number],
+): ShotPlanDraft['capabilityRequirement']['controlCapabilities'] {
+  if (output.controlCapabilities !== undefined) return output.controlCapabilities;
+  return [
+    ...(output.camera.movementTechniqueIndices.length > 0 ? (['camera_path'] as const) : []),
+    ...(output.subjectIndices.length > 0 ? (['character_reference'] as const) : []),
+    ...(output.camera.depthOfFieldIntent.length > 0 ? (['depth'] as const) : []),
+    ...(output.spatialAnchorIndices.length > 0 ? (['layout'] as const) : []),
+    ...(output.spatialAnchorIndices.length > 0 ? (['location_reference'] as const) : []),
+    ...(output.performanceActions.length > 0 ? (['pose'] as const) : []),
+  ];
 }
 
 function compileScriptElements(
