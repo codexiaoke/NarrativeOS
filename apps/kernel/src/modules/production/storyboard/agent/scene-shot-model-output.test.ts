@@ -1279,6 +1279,33 @@ describe('scene Shot model output', () => {
     });
   });
 
+  it('requires every missing coverage binding while preserving creative choice and unchanged bindings', () => {
+    const candidate = compactFullOutput(createTwoShotOutput());
+    candidate.shots[0]!.coverageUnitIndices = [0];
+    candidate.shots[1]!.coverageUnitIndices = [0];
+    const repair = createShotCoverageBindingRepair({
+      candidate,
+      allowExistingRevision: false,
+      sourcePrompt: '正式原文',
+      coverageUnitCount: 2,
+      error: new ShotScreenplayCoverageError('missing', true, false, {
+        shots: [
+          { shotIndex: 0, eligibleUnitIndices: [0, 1] },
+          { shotIndex: 1, eligibleUnitIndices: [0, 1] },
+        ],
+        requirements: [
+          { unitIndex: 0, kind: 'action', elementIndex: 0, eligibleShotIndices: [0] },
+          { unitIndex: 1, kind: 'action', elementIndex: 1, eligibleShotIndices: [0, 1] },
+        ],
+      }),
+    })!;
+    const validate = new Ajv2020({ strict: false }).compile(repair.parameters);
+    expect(validate({ patches: [] })).toBe(false);
+    expect(validate({ patches: [{ shotIndex: 1, coverageUnitIndices: [1] }] })).toBe(true);
+    expect(validate({ patches: [{ shotIndex: 0, coverageUnitIndices: [0, 1] }] })).toBe(true);
+    expect(validate({ patches: [{ shotIndex: 0, coverageUnitIndices: [1] }] })).toBe(false);
+  });
+
   it('only removes unsupported coverage and adds uniquely forced evidence without changing creative fields', () => {
     const candidate = compactFullOutput(createTwoShotOutput());
     candidate.shots[0]!.coverageUnitIndices = [1, 0, 2];

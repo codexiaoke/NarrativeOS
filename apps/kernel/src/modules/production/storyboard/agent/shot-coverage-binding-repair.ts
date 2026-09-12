@@ -70,6 +70,44 @@ export function createShotCoverageBindingRepair(options: {
     })
     .strict();
   const parameters = z.toJSONSchema(schema);
+  if (evidence) {
+    const patches = parameters.properties!.patches as { allOf?: unknown[] };
+    patches.allOf = evidence.requirements.flatMap((requirement) => {
+      const current = requirement.eligibleShotIndices.filter((index) =>
+        parsed.shots[index]!.coverageUnitIndices.includes(requirement.unitIndex),
+      );
+      if (additionOnly && current.length > 0) return [];
+      return [
+        {
+          anyOf: [
+            {
+              contains: {
+                type: 'object',
+                required: ['shotIndex', 'coverageUnitIndices'],
+                properties: {
+                  shotIndex: { enum: requirement.eligibleShotIndices },
+                  coverageUnitIndices: {
+                    type: 'array',
+                    contains: { const: requirement.unitIndex },
+                  },
+                },
+              },
+            },
+            ...current.map((index) => ({
+              not: {
+                contains: {
+                  type: 'object',
+                  required: ['shotIndex'],
+                  properties: { shotIndex: { const: index } },
+                },
+              },
+            })),
+          ],
+        },
+      ];
+    });
+    if (patches.allOf.length === 0) delete patches.allOf;
+  }
   return {
     name: 'submit_shot_coverage_bindings',
     label: '修正镜头覆盖关联',
