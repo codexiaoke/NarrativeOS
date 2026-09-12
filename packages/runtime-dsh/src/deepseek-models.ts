@@ -3,10 +3,15 @@ import type { AiProviderProfile } from '@narrativeos/contracts';
 /** Repair an older capability snapshot without changing saved model preferences. */
 export function prepareDeepSeekProfile(profile: AiProviderProfile): AiProviderProfile {
   const endpoint = new URL(profile.baseUrl);
+  const officialProtocol =
+    profile.protocol === 'openai-completions' ||
+    (profile.protocol === 'dsh-catalog' &&
+      profile.source === 'dsh-catalog' &&
+      (profile.catalogProviderId ?? profile.id) === 'deepseek');
   // Only the verified official Flash endpoint. Proxies and other model versions
   // retain their own declared capabilities.
   if (
-    profile.protocol !== 'openai-completions' ||
+    !officialProtocol ||
     endpoint.protocol !== 'https:' ||
     endpoint.hostname !== 'api.deepseek.com'
   )

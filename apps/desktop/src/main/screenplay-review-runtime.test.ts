@@ -118,7 +118,9 @@ test('official Flash review uses low even when an older stored snapshot omitted 
     profiles: [
       {
         id: 'deepseek',
-        protocol: 'openai-completions',
+        protocol: 'dsh-catalog',
+        source: 'dsh-catalog',
+        catalogProviderId: 'deepseek',
         baseUrl: 'https://api.deepseek.com',
         authentication: { kind: 'none' },
         models: [{ id: 'deepseek-v4-flash', reasoningEfforts: ['off', 'high', 'medium', 'max'] }],

@@ -9,12 +9,21 @@ const profile = {
   models: [{ id: 'deepseek-v4-flash', reasoningEfforts: ['off', 'high', 'max', 'medium'] }],
 } as AiProviderProfile;
 
-test('official Flash adds its verified low capability without changing stored aliases or preferences', () => {
-  const prepared = prepareDeepSeekProfile(profile);
-  expect(prepared.models[0]!.reasoningEfforts).toEqual(['off', 'high', 'max', 'medium', 'low']);
-  expect(profile.models[0]!.reasoningEfforts).not.toContain('low');
-  expect(prepareDeepSeekProfile(prepared)).toBe(prepared);
-});
+test.each(['openai-completions', 'dsh-catalog'] as const)(
+  'official Flash %s adds low without changing stored preferences',
+  (protocol) => {
+    const original = {
+      ...profile,
+      protocol,
+      source: 'dsh-catalog' as const,
+      catalogProviderId: 'deepseek',
+    };
+    const prepared = prepareDeepSeekProfile(original);
+    expect(prepared.models[0]!.reasoningEfforts).toEqual(['off', 'high', 'max', 'medium', 'low']);
+    expect(original.models[0]!.reasoningEfforts).not.toContain('low');
+    expect(prepareDeepSeekProfile(prepared)).toBe(prepared);
+  },
+);
 
 test.each([
   { baseUrl: 'https://proxy.example.test/v1' },
