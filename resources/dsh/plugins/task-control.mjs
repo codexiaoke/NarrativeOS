@@ -20,18 +20,22 @@ export function createFailureTracker() {
           .map(([key, value]) => [key, normalize(value)]),
       );
     };
+    const error = result.error instanceof Error ? result.error.message : (result.error ?? result.content);
+    const errorText = typeof error === 'string' ? error : JSON.stringify(error);
+    const connectionUnavailable =
+      errorText.includes('SERVICE_UNAVAILABLE') && errorText.includes('CONNECTION_FAILED');
     const key = createHash('sha256')
       .update(
         JSON.stringify([
           exec.name,
-          normalize(exec.arguments),
-          result.error instanceof Error ? result.error.message : (result.error ?? result.content),
+          connectionUnavailable ? 'any-connection' : normalize(exec.arguments),
+          connectionUnavailable ? 'SERVICE_UNAVAILABLE/CONNECTION_FAILED' : error,
         ]),
       )
       .digest('hex');
     repeats = key === previous ? repeats + 1 : 1;
     previous = key;
-    return repeats >= 3;
+    return repeats >= (connectionUnavailable ? 2 : 3);
   };
 }
 

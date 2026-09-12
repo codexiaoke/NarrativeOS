@@ -55,6 +55,31 @@ test('identical failed arguments stop after two retries, while actual correction
   expect(failed(exec, result)).toBe(false);
 });
 
+test('stops after two unavailable ComfyUI connections even when their ids differ', () => {
+  const failed = createFailureTracker();
+  const unavailable = {
+    isError: true,
+    content: [
+      {
+        type: 'text',
+        text: 'Error: {"code":"SERVICE_UNAVAILABLE","message":"CONNECTION_FAILED"}',
+      },
+    ],
+  };
+  expect(
+    failed(
+      { name: 'media_generation.validate_workflow', arguments: { connectionId: 'first' } },
+      unavailable,
+    ),
+  ).toBe(false);
+  expect(
+    failed(
+      { name: 'media_generation.validate_workflow', arguments: { connectionId: 'second' } },
+      unavailable,
+    ),
+  ).toBe(true);
+});
+
 test('read-only tasks never receive a save reminder', () => {
   const tracker = createCompletionTracker({ ...config, completionTools: [] });
   expect(tracker.reminder()).toBeUndefined();
