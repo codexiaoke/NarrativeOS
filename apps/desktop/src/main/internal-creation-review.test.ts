@@ -416,6 +416,95 @@ test('semantic evidence failure stops before repair or acceptance', async () => 
   expect(f.generate).toHaveBeenCalledTimes(1);
 });
 
+test('semantic state evidence resolves omitted leaf indexes and shifted state indexes without rewriting prose', async () => {
+  const f = fixture();
+  const candidate = {
+    events: [
+      {
+        learns: ['子女已经知道余额和缺口', '儿子已经撑不住了'],
+        changes: [{ after: '缺口被摊在家人面前' }, { after: '三人开始共担' }],
+      },
+    ],
+  };
+  const source = { facts: ['原始账目是十二万元'] };
+  const checks = [
+    {
+      subject: '父亲',
+      dimension: 'knowledge',
+      before: null,
+      after: '知道子女已经知情',
+      reading: 'enacted',
+      status: 'consistent',
+      explanation: '账目已被当面公开',
+      evidence: [
+        {
+          origin: 'candidate',
+          path: ['events', 0, 'learns'],
+          quote: candidate.events[0]!.learns[0],
+        },
+        {
+          origin: 'candidate',
+          path: ['events', 0, 'changes', 1, 'after'],
+          quote: candidate.events[0]!.changes[0]!.after,
+        },
+        { origin: 'source', path: ['facts'], quote: source.facts[0] },
+      ],
+    },
+  ];
+  f.generate.mockReset().mockResolvedValue({ issues: [], uncertainties: [], stateChecks: checks });
+  const result = await reviewCreationCandidate({
+    ...f,
+    candidate,
+    source,
+    schema: z.object({
+      events: z.array(
+        z.object({
+          learns: z.array(z.string()),
+          changes: z.array(z.object({ after: z.string() })),
+        }),
+      ),
+    }),
+    policy: NARRATIVE_CONTINUITY_REVIEW,
+  });
+  expect(result.candidate).toEqual(candidate);
+  expect(f.generate).toHaveBeenCalledTimes(1);
+  expect(f.record).toHaveBeenCalledWith(
+    'review-evidence-locations-0',
+    expect.arrayContaining([
+      expect.objectContaining({
+        original: ['events', 0, 'learns'],
+        resolved: ['events', 0, 'learns', 0],
+        origin: 'candidate',
+      }),
+      expect.objectContaining({
+        original: ['events', 0, 'changes', 1, 'after'],
+        resolved: ['events', 0, 'changes', 0, 'after'],
+        origin: 'candidate',
+      }),
+      expect.objectContaining({ original: ['facts'], resolved: ['facts', 0], origin: 'source' }),
+    ]),
+  );
+  f.generate.mockResolvedValue({
+    issues: [],
+    uncertainties: [],
+    stateChecks: [
+      {
+        ...checks[0],
+        evidence: [{ origin: 'candidate', path: ['events', 0, 'learns'], quote: '并不存在的原句' }],
+      },
+    ],
+  });
+  await expect(
+    reviewCreationCandidate({
+      ...f,
+      candidate,
+      source,
+      schema: z.unknown(),
+      policy: NARRATIVE_CONTINUITY_REVIEW,
+    }),
+  ).rejects.toMatchObject({ code: 'QUALITY_EVIDENCE_INVALID' });
+});
+
 test('recorded real-model screenplay review, local repair and recheck pass production guards', async () => {
   const { readFileSync } = await import('node:fs');
   const data = JSON.parse(

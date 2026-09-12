@@ -109,12 +109,17 @@ export async function reviewCreationCandidate<T>(options: {
       original: (string | number)[];
       resolved: (string | number)[];
       quote: string;
+      origin?: 'candidate' | 'source';
     }[] = [];
-    const locate = (path: (string | number)[], quote: string) => {
-      const resolved = resolveQuotedTextPath(candidate, path, quote);
+    const locate = (path: (string | number)[], quote: string, origin?: 'candidate' | 'source') => {
+      const resolved = resolveQuotedTextPath(
+        origin === 'source' ? options.source : candidate,
+        path,
+        quote,
+      );
       if (!resolved) return path;
       if (JSON.stringify(path) !== JSON.stringify(resolved))
-        corrections.push({ original: path, resolved, quote });
+        corrections.push({ original: path, resolved, quote, ...(origin ? { origin } : {}) });
       return resolved;
     };
     const review = {
@@ -132,15 +137,21 @@ export async function reviewCreationCandidate<T>(options: {
           : {}),
       })),
     };
+    const stateChecks = options.policy.semanticStates
+      ? narrativeStateChecksSchema
+          .parse('stateChecks' in review ? review.stateChecks : undefined)
+          .map((check) => ({
+            ...check,
+            evidence: check.evidence.map((evidence) => ({
+              ...evidence,
+              path: locate(evidence.path, evidence.quote, evidence.origin),
+            })),
+          }))
+      : undefined;
     if (corrections.length)
       await options.record(`review-evidence-locations-${attempt}`, corrections);
-    if (options.policy.semanticStates) {
-      validateNarrativeStateChecks(
-        candidate,
-        options.source,
-        narrativeStateChecksSchema.parse('stateChecks' in review ? review.stateChecks : undefined),
-        review.issues,
-      );
+    if (stateChecks) {
+      validateNarrativeStateChecks(candidate, options.source, stateChecks, review.issues);
     }
     for (const issue of review.issues) {
       const value = atPath(candidate, issue.path);
