@@ -2191,6 +2191,39 @@ describe('scene Shot model output', () => {
     ).toThrow('Shot index 0 speaks dialogue element indices [1] without anchoring them');
   });
 
+  it('anchors a newly assigned revision dialogue without requiring duplicate index input', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(createTwoShotOutput(), references);
+    makeCurrent(references, initial.shots);
+    const current = references.currentShots![0]!;
+    references.currentShots = [
+      {
+        ...current,
+        plan: {
+          ...current.plan,
+          anchors: { ...current.plan.anchors, scriptDialogueLineIds: [] },
+          sound: { ...current.plan.sound, dialogueLineIds: [] },
+        },
+      },
+      ...references.currentShots!.slice(1),
+    ];
+
+    const revised = compileSceneShotModelOutput(
+      {
+        ...createOutput(),
+        proposalKind: 'revision',
+        shots: [],
+        sceneStartStates: [],
+        sceneEndStates: [],
+        shotChanges: [{ shotIndex: 0, dialogueElementIndices: [1] }],
+      },
+      references,
+    );
+    expect(revised.shots[0]!.anchors.scriptDialogueLineIds).toEqual([
+      references.scriptElements[1]!.elementId,
+    ]);
+  });
+
   it('rejects a duplicated line and permits an explicitly timed adjacent audio continuation', () => {
     const output = createTwoShotOutput();
     output.shots[1]!.sound.dialogueElementIndices = [1];

@@ -1364,7 +1364,11 @@ function compileRevision(
         change?.scriptElementIndices === undefined
           ? null
           : compileScriptElements(change.scriptElementIndices, references);
-      const anchors = {
+      const selectedDialogueLineIds =
+        change?.dialogueElementIndices === undefined
+          ? null
+          : compileDialogueElements(change.dialogueElementIndices, references);
+      const baseAnchors = {
         ...current.plan.anchors,
         ...(selected ?? {}),
         ...(change?.coverageUnitIndices === undefined
@@ -1375,13 +1379,21 @@ function compileRevision(
               ),
             }),
       };
+      const anchors =
+        selectedDialogueLineIds === null
+          ? baseAnchors
+          : {
+              ...baseAnchors,
+              scriptDialogueLineIds: unique([
+                ...baseAnchors.scriptDialogueLineIds,
+                ...selectedDialogueLineIds,
+              ]),
+            };
       const sound = {
         ...current.plan.sound,
-        ...(change?.dialogueElementIndices === undefined
+        ...(selectedDialogueLineIds === null
           ? {}
-          : {
-              dialogueLineIds: compileDialogueElements(change.dialogueElementIndices, references),
-            }),
+          : { dialogueLineIds: selectedDialogueLineIds }),
       };
       assertShotSoundAnchors({ anchors, sound }, shotIndex, references);
       return draftFromPlan(current.plan, {
