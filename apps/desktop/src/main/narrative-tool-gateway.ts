@@ -157,6 +157,7 @@ import {
 import {
   mediaGenerationAdoptCandidateArgumentsSchema,
   mediaGenerationCreateJobArgumentsSchema,
+  generateCharacterImageArgumentsSchema,
   mediaGenerationGetWorkspaceArgumentsSchema,
   mediaGenerationJobActionArgumentsSchema,
   ProjectMediaGenerationToolService,
@@ -2313,10 +2314,24 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       async (input) => runTool(() => mediaGeneration.getAgentWorkspace(input)),
     );
     server.registerTool(
+      'media_generation.generate_character_image',
+      {
+        description:
+          '生成人物图片的首选入口。只传人物姓名和图片用途（默认三视图），可选已有预设名称。宿主读取已保存提示词、锁定视觉版本、判断首次设计或同人物图生图、选择兼容预设并绑定参考图。不必读取整套提示词、不传模型参数或内部编号。每个人物调用一次，结果供用户选择，不能自行采用。',
+        inputSchema: generateCharacterImageArgumentsSchema,
+      },
+      (input) =>
+        runTool(() => {
+          if (!capability.task)
+            throw new ProjectAgentToolError('SCOPE_REQUIRED', '请先明确人物图片任务。');
+          return mediaGeneration.generateCharacterImage(input, capability.task.runId);
+        }),
+    );
+    server.registerTool(
       'media_generation.create_job',
       {
         description:
-          '仅当用户明确要求实际生成图片或视频时调用。必须使用工作区中已发布且适配当前对象的 presetVersionId，并提交经过该工作流能力检查、可直接执行的完整英文提示词。人物图先读取 character_visual.get_context 的 imageGenerationTargets，使用其中的 targetId 和 role，不得自行起名；context 中保留 promptId、visualVersionId 和 lookId。人物派生图默认 reference 模式，必须选择检查过的同人物当前视觉／装造版本 characterReferenceCandidateId；省略时仅使用已采用的唯一主三视图。当前优先使用已有模型图生图，系统自动绑定 source_image 或 character_reference 端口，无需先下载新模型；图生图默认 denoise 0.30，保留明确指定的有效参数。只有无图片人物的首次三视图可用 characterGenerationMode: initial_design；禁止派生图退回纯文生图。工作流不支持 negative_prompt 时 negativePrompt 必须为空。参考图或编辑必须按 get_workspace 返回的 inputSlots 为每个图片端口提供 referenceImages，使用同项目素材 artifactId 和真实 sha256；不得复用模板文件名。成功后会由桌面执行器真实提交到 ComfyUI，不是只保存数据。requestKey 在同一用户意图内保持稳定，重试已有失败任务应改用 media_generation.retry_job。',
+          '仅当用户明确要求实际生成图片或视频时调用。必须使用工作区中已发布且适配当前对象的 presetVersionId，并提交经过该工作流能力检查、可直接执行的完整英文提示词。人物图优先调用 media_generation.generate_character_image；仅需要显式控制参数或裁切参考图时用本工具。人物图先读取 character_visual.get_context 的 imageGenerationTargets，使用其中的 targetId 和 role，不得自行起名；context 中保留 promptId、visualVersionId 和 lookId。人物派生图默认 reference 模式，必须选择检查过的同人物当前视觉／装造版本 characterReferenceCandidateId；省略时仅使用已采用的唯一主三视图。当前优先使用已有模型图生图，系统自动绑定 source_image 或 character_reference 端口，无需先下载新模型；图生图默认 denoise 0.30，保留明确指定的有效参数。只有无图片人物的首次三视图可用 characterGenerationMode: initial_design；禁止派生图退回纯文生图。工作流不支持 negative_prompt 时 negativePrompt 必须为空。参考图或编辑必须按 get_workspace 返回的 inputSlots 为每个图片端口提供 referenceImages，使用同项目素材 artifactId 和真实 sha256；不得复用模板文件名。成功后会由桌面执行器真实提交到 ComfyUI，不是只保存数据。requestKey 在同一用户意图内保持稳定，重试已有失败任务应改用 media_generation.retry_job。',
         inputSchema: mediaGenerationCreateJobArgumentsSchema.shape,
       },
       async (input) => runTool(() => mediaGeneration.createJob(input)),
@@ -2343,7 +2358,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'media_generation.adopt_candidate',
       {
         description:
-          '仅当用户明确选择某个真实候选，或在发起生成时已明确授权自动采用时调用。把候选登记为版本化正式素材并绑定回人物、场景、道具或分镜；不得仅因任务完成就自行采用。',
+          '仅当用户明确选择某个真实候选，或在发起生成时已明确授权自动采用时调用。只需 candidateId，可选素材名称；正式素材编号、版本与人物/场景/道具/分镜绑定由宿主自动处理，不传 artifactId 或 assetId，不必预先创建素材。不得仅因任务完成就自行采用。',
         inputSchema: mediaGenerationAdoptCandidateArgumentsSchema.shape,
       },
       async (input) => runTool(() => mediaGeneration.adoptCandidate(input)),

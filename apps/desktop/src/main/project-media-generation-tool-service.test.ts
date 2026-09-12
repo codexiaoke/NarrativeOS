@@ -409,6 +409,78 @@ describe('ProjectMediaGenerationToolService', () => {
     ).toBe(false);
   });
 
+  it('shows existing current candidates without submitting duplicate generation', async () => {
+    const job = generationJob('completed', true);
+    const request = vi.fn(async (message: { operation: string }) =>
+      message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION
+        ? success(message.operation, workspace(job))
+        : success(message.operation, workflowCatalog()),
+    );
+    const executor = generationExecutor();
+    const service = createService(request, executor);
+    const result = await service.generateCharacterImage(
+      { character: 'lin-wanqiu', role: '正面全身标准图' },
+      'show-existing',
+    );
+    expect(result).toMatchObject({ reused: true, job: { id: JOB_ID, status: 'completed' } });
+    expect(executor.execute).not.toHaveBeenCalled();
+    expect(
+      request.mock.calls.every(
+        ([message]) => message.operation !== MEDIA_GENERATION_CREATE_JOB_OPERATION,
+      ),
+    ).toBe(true);
+  });
+
+  it('generates a first character image from a name without copying prompts or choosing technical modes', async () => {
+    const job = generationJob('preparing');
+    const state = workspace(job);
+    state.jobs = [{ ...generationJob('completed', true), targetId: 'another-person' }];
+    const catalog = workflowCatalog();
+    catalog.profiles[0]!.manifest.inputSlots = [catalog.profiles[0]!.manifest.inputSlots[0]!];
+    const request = vi.fn(async (message: { operation: string }) => {
+      if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION)
+        return success(message.operation, state);
+      if (message.operation === EXECUTION_GET_WORKFLOW_CATALOG_OPERATION)
+        return success(message.operation, catalog);
+      if (message.operation === MEDIA_GENERATION_CREATE_JOB_OPERATION)
+        return success(message.operation, job);
+      throw new Error('Unexpected operation');
+    });
+    const visual = characterVisualFixture();
+    const character = visual.current.content.characters[0]!;
+    character.prompts[0]!.effectivePositivePrompt = 'A realistic character turnaround sheet';
+    character.prompts[0]!.effectiveNegativePrompt = 'watermark';
+    character.prompts.push({
+      ...character.prompts[0]!,
+      promptId: 'sheet-prompt',
+      view: 'turnaround_sheet',
+    });
+    const service = new ProjectMediaGenerationToolService(
+      { request } as unknown as KernelClient,
+      PROJECT_ID,
+      generationExecutor(),
+      async () => visual,
+    );
+    await service.generateCharacterImage(
+      { character: character.name, role: '人物三视图合图' },
+      'user-turn-1',
+    );
+    expect(request).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        operation: MEDIA_GENERATION_CREATE_JOB_OPERATION,
+        payload: expect.objectContaining({
+          effectivePositivePrompt: character.prompts[0]!.effectivePositivePrompt,
+          effectiveNegativePrompt: '',
+          contextSnapshot: expect.objectContaining({
+            characterGenerationMode: 'initial_design',
+            promptId: 'sheet-prompt',
+          }),
+          parametersSnapshot: expect.objectContaining({ candidateCount: 1 }),
+        }),
+      }),
+    );
+  });
+
   it('submits a turnaround sheet as one candidate in one job and keeps legacy roles distinct', async () => {
     const job = generationJob('preparing');
     const request = vi.fn(async (message: { operation: string }) => {
@@ -565,7 +637,6 @@ describe('ProjectMediaGenerationToolService', () => {
       });
       await expect(
         createService(request, generationExecutor()).adoptCandidate({
-          assetId: null,
           assetName: '人物正面全身',
           candidateId: CANDIDATE_ID,
           isPrimary: true,
@@ -609,8 +680,6 @@ describe('ProjectMediaGenerationToolService', () => {
     const service = createService(request, generationExecutor());
 
     await service.adoptCandidate({
-      assetId: null,
-      assetName: '林晚秋正面全身图',
       candidateId: CANDIDATE_ID,
       isPrimary: true,
     });
@@ -620,6 +689,8 @@ describe('ProjectMediaGenerationToolService', () => {
         operation: MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION,
         payload: expect.objectContaining({
           role: '林晚秋正面全身参考图',
+          assetId: null,
+          assetName: '林晚秋正面全身参考图',
           targetId: 'lin-wanqiu',
           targetType: 'character',
         }),

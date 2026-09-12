@@ -103,10 +103,21 @@ export const mediaGenerationJobActionArgumentsSchema = z.object({ jobId: stableI
 
 export const mediaGenerationAdoptCandidateArgumentsSchema = z
   .object({
-    assetId: stableIdSchema.nullable().default(null),
-    assetName: z.string().trim().min(1).max(255),
+    assetName: z.string().trim().min(1).max(255).optional(),
     candidateId: stableIdSchema,
     isPrimary: z.boolean().default(true),
+  })
+  .strict();
+
+export const generateCharacterImageArgumentsSchema = z
+  .object({
+    character: z.string().trim().min(1).max(120).describe('正式人物名称，例如陈晓。'),
+    role: z.string().trim().min(1).max(120).default('人物三视图合图'),
+    presetName: z.string().trim().min(1).max(120).optional(),
+    regenerate: z
+      .boolean()
+      .optional()
+      .describe('仅用户明确要求再画一张或重新生成时为 true；默认复用当前版本已完成的同用途候选。'),
   })
   .strict();
 
@@ -536,6 +547,101 @@ export class ProjectMediaGenerationToolService {
     };
   }
 
+  public async generateCharacterImage(
+    input: z.infer<typeof generateCharacterImageArgumentsSchema>,
+    taskId: string,
+  ) {
+    const target = await this.resolveCharacterTarget(input.character, input.role);
+    const [workspace, catalog] = await Promise.all([
+      this.loadWorkspace(),
+      this.loadWorkflowCatalog(),
+    ]);
+    const reusable = workspace.jobs
+      .filter(
+        (job) =>
+          job.targetType === 'character' &&
+          target.targetIds.includes(job.targetId) &&
+          characterImageRoleMatches(job.role, target.prompt, target.name) &&
+          characterImageSourceStatus(job.contextSnapshot, target.context) !== 'outdated' &&
+          job.status === 'completed' &&
+          job.candidates.some((c) => c.mediaKind === 'image' && c.status !== 'rejected'),
+      )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    if (!input.regenerate && reusable)
+      return {
+        contractVersion: 1,
+        reused: true,
+        message: '当前版本已有同用途图片，直接展示已有候选；没有重复生成，也没有代替用户采用。',
+        job: {
+          id: reusable.id,
+          status: reusable.status,
+          targetId: reusable.targetId,
+          role: reusable.role,
+          candidates: reusable.candidates.filter(
+            (c) => c.mediaKind === 'image' && c.status !== 'rejected',
+          ),
+        },
+      };
+    const hasImage = workspace.jobs.some(
+      (job) =>
+        job.targetType === 'character' &&
+        target.targetIds.includes(job.targetId) &&
+        job.candidates.some((c) => c.mediaKind === 'image' && c.status !== 'rejected'),
+    );
+    const initial = !hasImage && target.prompt.view === 'turnaround_sheet';
+    const presets = workspace.presets.filter((preset) => {
+      if (preset.mediaKind !== 'image' || (input.presetName && preset.name !== input.presetName))
+        return false;
+      if (!preset.current.supportedTargetTypes.includes('character')) return false;
+      const profile = catalog.profiles.find(
+        (p) =>
+          p.profileVersionId === preset.current.workflowProfileVersionId &&
+          p.status === 'published',
+      );
+      if (!profile) return false;
+      const reference = characterReferenceInputSlot(profile.manifest);
+      return initial ? reference === undefined : reference !== undefined;
+    });
+    if (presets.length !== 1)
+      throw new ProjectAgentToolError(
+        'VALIDATION_ERROR',
+        presets.length === 0
+          ? '没有适合该人物当前状态的已发布图片预设，请检查现有预设。'
+          : `有多个可用方案，请选择 presetName：${presets.map((p) => p.name).join('、')}`,
+      );
+    const preset = presets[0]!;
+    const capabilities = promptCapabilitiesForPreset(
+      catalog,
+      preset.current.workflowProfileVersionId,
+    );
+    const result = await this.createJob(
+      mediaGenerationCreateJobArgumentsSchema.parse({
+        targetType: 'character',
+        targetId: target.targetId,
+        role: target.role,
+        presetVersionId: preset.current.versionId,
+        requestKey: `character.${stableUuid(`${taskId}:${target.targetId}:${target.prompt.promptId}`)}`,
+        positivePrompt: target.prompt.effectivePositivePrompt,
+        negativePrompt: capabilities.availableInputSlots.includes('negative_prompt')
+          ? target.prompt.effectiveNegativePrompt
+          : '',
+        context: target.context,
+        characterGenerationMode: initial ? 'initial_design' : 'reference',
+      }),
+    );
+    return {
+      contractVersion: result.contractVersion,
+      message: result.message,
+      job: {
+        id: result.job.id,
+        status: result.job.status,
+        targetId: result.job.targetId,
+        role: result.job.role,
+        candidates: result.job.candidates,
+      },
+    };
+  }
+
   public async adoptCandidate(input: z.infer<typeof mediaGenerationAdoptCandidateArgumentsSchema>) {
     const projectId = this.requireProject();
     const workspace = await this.loadWorkspace();
@@ -577,9 +683,8 @@ export class ProjectMediaGenerationToolService {
     const response = mediaGenerationAdoptCandidateResponseSchema.parse(
       await this.kernel.request(
         createMediaGenerationAdoptCandidateRequest(randomUUID(), {
-          assetId:
-            input.assetId ?? (input.isPrimary ? (existingCharacterBinding?.assetId ?? null) : null),
-          assetName: input.assetName,
+          assetId: input.isPrimary ? (existingCharacterBinding?.assetId ?? null) : null,
+          assetName: input.assetName ?? job.role,
           candidateId: input.candidateId,
           isPrimary: input.isPrimary,
           projectId,

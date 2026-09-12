@@ -2492,6 +2492,7 @@ describe('NarrativeToolGateway', () => {
         'media_generation.adopt_candidate',
         'media_generation.cancel_job',
         'media_generation.create_job',
+        'media_generation.generate_character_image',
         'media_generation.prepare_image_prompt',
         'media_generation.get_workspace',
         'media_generation.retry_job',
@@ -2550,6 +2551,12 @@ describe('NarrativeToolGateway', () => {
         ['story.save_design', 'story.revise_design'].includes(tool.name),
       ),
     ).toBe(false);
+    const adoptionSchema = catalog.tools.find(
+      (tool) => tool.name === 'media_generation.adopt_candidate',
+    )!.inputSchema;
+    expect(adoptionSchema.properties).not.toHaveProperty('assetId');
+    expect(adoptionSchema.properties).not.toHaveProperty('artifactId');
+    expect(adoptionSchema.required).toEqual(['candidateId']);
     const formalWorldSave = catalog.tools.find((tool) => tool.name === 'world.save');
     expect(formalWorldSave?.description).toContain('右侧“世界”');
     expect(formalWorldSave?.description).toContain('必须优先调用本工具');
@@ -4595,7 +4602,10 @@ describe('NarrativeToolGateway', () => {
       automaticReviewStopped: true,
       nextRequiredAction: expect.stringContaining('同一任务不再重跑'),
     });
-    const repeatedReview = await client.callTool({ name: 'screenplay.check_quality', arguments: {} });
+    const repeatedReview = await client.callTool({
+      name: 'screenplay.check_quality',
+      arguments: {},
+    });
     expect(repeatedReview.isError).toBe(true);
     expect(JSON.parse(toolText(repeatedReview)).code).toBe('QUALITY_REVIEW_STOPPED');
     const repeatedWrite = await client.callTool({
@@ -4958,7 +4968,10 @@ describe('NarrativeToolGateway', () => {
         const repeated = await client.callTool({ name: 'screenplay.check_quality', arguments: {} });
         expect(JSON.parse(toolText(repeated)).code).toBe('QUALITY_REVIEW_STOPPED');
         binding.beginTurn?.({ allowWrites: false });
-        await client.callTool({ name: 'skill.activate', arguments: { name: 'screenplay-writing' } });
+        await client.callTool({
+          name: 'skill.activate',
+          arguments: { name: 'screenplay-writing' },
+        });
         await client.callTool({ name: 'screenplay.get_context', arguments: { episodeNumber: 1 } });
       } else {
         finish({ accepted: true } as ScreenplayEditorialReview);

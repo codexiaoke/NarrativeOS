@@ -282,7 +282,6 @@ export async function evaluateImageWorkflows(options: {
       if (name === 'text' && job.candidates[0]) secondReference = job.candidates[0];
       // The user explicitly authorized running all image functions in this isolated acceptance project.
       const adopted = await service.adoptCandidate({
-        assetId: adoptedAssetId ?? null,
         assetName: '图片功能验收素材',
         candidateId: job.candidates[0]!.id,
         isPrimary: true,
