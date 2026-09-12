@@ -582,11 +582,6 @@ ${JSON.stringify(lastModelOutput)}`,
                 }
                 if (error instanceof ProductionShotError) {
                   localRepair =
-                    createShotStateDeclarationRepair({
-                      candidate: output,
-                      allowExistingRevision: canReviseCurrentShotSources(references),
-                      sourcePrompt: execution.userPrompt,
-                    }) ??
                     createShotContinuityRepair({
                       candidate: output,
                       error,
@@ -599,7 +594,14 @@ ${JSON.stringify(lastModelOutput)}`,
                       allowExistingRevision: canReviseCurrentShotSources(references),
                       coverageUnitCount: references.coverageUnits.length,
                       sourcePrompt: execution.userPrompt,
-                    });
+                    }) ??
+                    (error instanceof MissingShotContinuityError
+                      ? createShotStateDeclarationRepair({
+                          candidate: output,
+                          allowExistingRevision: canReviseCurrentShotSources(references),
+                          sourcePrompt: execution.userPrompt,
+                        })
+                      : null);
                   return {
                     detail: error.message,
                     errorCode: 'MODEL_OUTPUT_GROUNDING_INVALID',
