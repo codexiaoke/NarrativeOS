@@ -149,6 +149,7 @@ export function compileSceneShotContext(input: {
     requestedTotalDurationFrames: resolveSceneTargetDurationFrames({
       frameRate: delivery.deliverySpecification.frameRate,
       instruction: input.instruction,
+      sceneOrder: scriptScene.order,
       sceneCount: script.scenes.length,
       structure: delivery.deliveryClassification.structure,
     }),
@@ -428,6 +429,7 @@ export function compileShotBaselineContext(references: SceneShotReferenceContext
 export function extractRequestedTotalDurationFrames(
   instruction: string,
   frameRate: { readonly denominator: number; readonly numerator: number },
+  sceneOrder?: number,
 ): number | null {
   // Host delegation carries user wording separately from optional Agent advice and
   // automatic retry feedback. Only the user can establish a hard scene duration.
@@ -453,6 +455,15 @@ export function extractRequestedTotalDurationFrames(
       const projectTarget =
         /全片|整片|整部|全剧|单集|整集|项目|交付/u.test(prefix) &&
         !/本场|这一场|此场/u.test(prefix);
+      const numberedScene = [...prefix.matchAll(/第\s*(\d{1,4})\s*场/gu)].at(-1)?.[1];
+      const wrongNumberedScene =
+        sceneOrder !== undefined &&
+        numberedScene !== undefined &&
+        Number(numberedScene) !== sceneOrder + 1;
+      const matchingNumberedScene =
+        sceneOrder !== undefined &&
+        numberedScene !== undefined &&
+        Number(numberedScene) === sceneOrder + 1;
       const strongTarget = /目标|硬性|必须|精确|等于|做到|收敛到|调整为|合计\s*[=:：]/u.test(
         prefix,
       );
@@ -472,9 +483,12 @@ export function extractRequestedTotalDurationFrames(
       return {
         ordinal,
         score:
-          nonExact || projectTarget || !totalCue || localShotDuration
+          nonExact || projectTarget || !totalCue || localShotDuration || wrongNumberedScene
             ? -100
-            : (strongTarget ? 6 : 0) + (totalCue ? 2 : 0) - (deltaOrBaseline ? 10 : 0),
+            : (strongTarget ? 6 : 0) +
+              (totalCue ? 2 : 0) +
+              (matchingNumberedScene ? 20 : 0) -
+              (deltaOrBaseline ? 10 : 0),
         value: match[1],
       };
     });
@@ -536,12 +550,17 @@ function authoritativeCreatorText(instruction: string): string {
 export function resolveSceneTargetDurationFrames(input: {
   readonly frameRate: { readonly denominator: number; readonly numerator: number };
   readonly instruction: string;
+  readonly sceneOrder?: number;
   readonly sceneCount: number;
   readonly structure: SceneShotAgentContextSource['delivery']['deliveryClassification']['structure'];
 }): number | null {
   // A delivery target is not evidence that the current scene can sustain it,
   // even when this is the only scene written so far.
-  return extractRequestedTotalDurationFrames(input.instruction, input.frameRate);
+  return extractRequestedTotalDurationFrames(
+    input.instruction,
+    input.frameRate,
+    input.sceneOrder,
+  );
 }
 
 export function extractRequestedContinuityDimensions(

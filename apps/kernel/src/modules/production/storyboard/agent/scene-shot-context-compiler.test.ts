@@ -217,6 +217,20 @@ describe('Scene Shot requested duration', () => {
     ).toBe(1_800);
   });
 
+  it('binds multiple numbered scene durations to the current scene', () => {
+    const instruction =
+      '第1场总时长调整为40秒，第2场总时长调整为30秒，第3场总时长调整为20秒，三场合计正好90秒。';
+    expect(
+      extractRequestedTotalDurationFrames(instruction, { denominator: 1, numerator: 24 }, 0),
+    ).toBe(960);
+    expect(
+      extractRequestedTotalDurationFrames(instruction, { denominator: 1, numerator: 24 }, 1),
+    ).toBe(720);
+    expect(
+      extractRequestedTotalDurationFrames(instruction, { denominator: 1, numerator: 24 }, 2),
+    ).toBe(480);
+  });
+
   it('extracts only explicitly requested continuity dimensions', () => {
     expect(
       extractRequestedContinuityDimensions(
