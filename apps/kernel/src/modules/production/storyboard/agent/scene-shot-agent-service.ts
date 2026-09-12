@@ -454,6 +454,7 @@ export class SceneShotAgentService {
                 })
               : null;
           return executeWithGroundingRepair({
+            nextLocalRepairKey: () => localRepair?.name ?? null,
             execute: (userPrompt) =>
               executeRuntime(
                 agentRuntimeExecuteRequestSchema.parse({

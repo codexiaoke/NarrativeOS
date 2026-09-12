@@ -18,13 +18,17 @@ export type GroundedOutputExecution<T> =
 export async function executeWithGroundingRepair<T>(options: {
   readonly execute: (userPrompt: string) => Promise<AgentRuntimeExecuteResponse>;
   readonly userPrompt: string;
+  /** Allows newly exposed, distinct field repairs after the ordinary correction. Never a full retry. */
+  readonly nextLocalRepairKey?: () => string | null;
   readonly validate: (output: unknown) => GroundedOutputValidation<T>;
 }): Promise<GroundedOutputExecution<T>> {
   let userPrompt = options.userPrompt;
   let lastValidationFailure:
     Extract<GroundedOutputValidation<T>, { readonly ok: false }> | undefined;
 
-  for (let attempt = 1; attempt <= MAX_GROUNDED_OUTPUT_ATTEMPTS; attempt += 1) {
+  const usedLocalRepairs = new Set<string>();
+  const maximum = options.nextLocalRepairKey ? 4 : MAX_GROUNDED_OUTPUT_ATTEMPTS;
+  for (let attempt = 1; attempt <= maximum; attempt += 1) {
     const response = await options.execute(userPrompt);
     if (!response.ok)
       return { errorCode: response.error.code, detail: response.error.message, kind: 'failed' };
@@ -33,9 +37,14 @@ export async function executeWithGroundingRepair<T>(options: {
     const validation = options.validate(response.result.output);
     if (validation.ok) return { kind: 'completed', value: validation.value };
     lastValidationFailure = validation;
-    if (attempt < MAX_GROUNDED_OUTPUT_ATTEMPTS) {
-      userPrompt = repairPrompt(options.userPrompt, validation.detail, response.result.output);
-    }
+    const nextKey = options.nextLocalRepairKey?.() ?? null;
+    if (
+      attempt >= MAX_GROUNDED_OUTPUT_ATTEMPTS &&
+      (nextKey === null || usedLocalRepairs.has(nextKey))
+    )
+      break;
+    if (nextKey !== null) usedLocalRepairs.add(nextKey);
+    userPrompt = repairPrompt(options.userPrompt, validation.detail, response.result.output);
   }
 
   return lastValidationFailure === undefined
