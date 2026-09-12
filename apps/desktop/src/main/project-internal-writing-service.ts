@@ -238,6 +238,11 @@ export class ProjectInternalWritingService {
     if (!context.story) throw new ProjectAgentToolError('DEPENDENCY_ERROR', '请先完成正式故事。');
     const characters = context.characters?.current.content.characters ?? [];
     const relationships = context.characterRelationships?.current.content.relationships ?? [];
+    if (!characters.length && (input.character !== undefined || input.fields !== undefined))
+      throw new ProjectAgentToolError(
+        'VALIDATION_ERROR',
+        '当前还没有正式人物包，不能修改单个人物。首次完整设计请省略 character 和 fields，内部会按正式故事建立人物与关系；未调用模型或保存。',
+      );
     const episodes = context.story.current.content.completeStory.episodes;
     const singleEpisode = episodes.length === 1 ? episodes[0]!.episodeNumber : undefined;
     const characterSchema =

@@ -256,6 +256,26 @@ test.each([1, 2])(
   },
 );
 
+test('an empty cast returns correctable scope feedback and then accepts whole-cast creation', async () => {
+  const f = fixture();
+  f.context.characters = null;
+  f.context.characterRelationships = null;
+  await expect(
+    f.service.characters(f.task, {
+      character: '陈立川',
+      fields: ['description'],
+      instruction: '建立完整人物包',
+      regenerate: false,
+    }),
+  ).rejects.toMatchObject({
+    code: 'VALIDATION_ERROR',
+    message: expect.stringContaining('省略 character 和 fields'),
+  });
+  expect(f.runner.run).not.toHaveBeenCalled();
+  await f.service.characters(f.task, { instruction: '建立完整人物包', regenerate: false });
+  expect(f.runner.run).toHaveBeenCalledTimes(1);
+});
+
 test('targeted character refinement excludes unrelated character dossiers and fixes its stable key at save time', async () => {
   const f = fixture();
   await f.service.characters(f.task, {
