@@ -1519,7 +1519,10 @@ export class DshRuntimeAdapter {
         const cause = asRecord(reason.reason);
         const message =
           cause?.reason === 'narrativeos-repeated-identical-tool-failure'
-            ? '连续使用相同参数重试仍然失败，已停止本次操作。此前的正式版本和工作草稿保留，可以修正后继续。'
+            ? active.failedWriteFingerprint?.includes('SERVICE_UNAVAILABLE') &&
+              active.failedWriteFingerprint.includes('CONNECTION_FAILED')
+              ? '图片或视频生成服务连接不上，已停止重复尝试。本轮没有生成新素材，也没有开始生成视频；此前保存的内容保留。'
+              : '连续使用相同参数重试仍然失败，已停止本次操作。此前的正式版本和工作草稿保留，可以修正后继续。'
             : '本次任务已中断，此前的正式版本和工作草稿保留。';
         this.#stopRepeatedWriteFailure(slot, active, message);
         return;
