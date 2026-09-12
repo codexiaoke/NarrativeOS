@@ -1445,6 +1445,79 @@ describe('NarrativeToolGateway', () => {
     seed.clear();
   });
 
+  it('identifies an extra repair path and permits a corrected retry without changing valid content', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      name: 'submit_creation',
+      label: '故事',
+      description: '提交故事',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['storyCore', 'completeStory'],
+        properties: {
+          storyCore: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['premise', 'dramaticQuestion'],
+            properties: { premise: { type: 'string' }, dramaticQuestion: { type: 'string' } },
+          },
+          completeStory: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['synopsis'],
+            properties: { synopsis: { type: 'string' } },
+          },
+        },
+      },
+    });
+    const client = await connect(binding);
+    const rejected = await client.callTool({
+      name: 'submit_creation',
+      arguments: { storyCore: { premise: '原故事前提' } },
+    });
+    const repair = JSON.parse((rejected.content as { text: string }[])[0]!.text).repair;
+    const fields = [
+      { path: '$/completeStory', value: { synopsis: '完整故事' } },
+      { path: '$/storyCore/dramaticQuestion', value: '能否一起承担？' },
+    ];
+    const invalid = await client.callTool({
+      name: 'submit_output_field_repair',
+      arguments: {
+        candidateId: repair.candidateId,
+        fields: [
+          { path: '$/storyCore/premise', value: '擅自改写' },
+          { path: '$/completeStory', value: { synopsis: '完整故事', synopsisNote: '多余字段' } },
+          fields[1],
+        ],
+      },
+    });
+    expect(invalid.isError).toBe(true);
+    const feedback = JSON.parse((invalid.content as { text: string }[])[0]!.text);
+    expect(feedback).toMatchObject({
+      code: 'OUTPUT_REPAIR_INVALID',
+      repair: { candidateId: repair.candidateId, paths: repair.paths },
+    });
+    expect(feedback.message).toContain('"unlistedPaths":["$/storyCore/premise"]');
+    expect(feedback.issues).toContainEqual(
+      expect.objectContaining({
+        keyword: 'additionalProperties',
+        path: '$/completeStory/synopsisNote',
+      }),
+    );
+    expect(binding.readAgentOutput()).toBeUndefined();
+    const accepted = await client.callTool({
+      name: 'submit_output_field_repair',
+      arguments: { candidateId: feedback.repair.candidateId, fields },
+    });
+    expect(accepted.isError).not.toBe(true);
+    expect(binding.readAgentOutput()).toEqual({
+      storyCore: { premise: '原故事前提', dramaticQuestion: '能否一起承担？' },
+      completeStory: { synopsis: '完整故事' },
+    });
+    binding.release();
+  });
+
   it('merges missing output fields across MCP clients and still enforces the full schema', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({

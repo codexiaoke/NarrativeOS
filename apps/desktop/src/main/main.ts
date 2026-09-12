@@ -299,7 +299,7 @@ if (!hasSingleInstanceLock) {
                 reasoningEffort: task.selection.reasoningEffort,
               },
             },
-            { ...request, maxModelSteps: 2 },
+            { ...request, maxModelSteps: 3 },
             task.signal,
           );
         },

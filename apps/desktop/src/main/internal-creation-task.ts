@@ -188,6 +188,7 @@ export class InternalCreationTaskService {
     };
     const source = {
       userRequest: task.originalRequest ?? task.instruction,
+      currentTask: { kind: recipe.kind, scope: recipe.scope },
       context: recipe.context,
     };
     const userPrompt = JSON.stringify(source);
@@ -261,7 +262,7 @@ export class InternalCreationTaskService {
         await writeCheckpoint(path, { ...metadata, state: 'generating', output });
         const reviewed = await reviewCreationCandidate({
           candidate: output,
-          source: { userRequest: source.userRequest, context: recipe.context },
+          source,
           schema: recipe.schema,
           policy: recipe.review,
           initialAttempt: reviewAttempt,

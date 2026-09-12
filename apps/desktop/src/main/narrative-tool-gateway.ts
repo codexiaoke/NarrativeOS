@@ -2443,11 +2443,36 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           capability.fieldRepair?.clear();
         }
       } catch (error) {
+        // Report schema problems in allowed replacements in the same rejected receipt.
+        // This preview never enters capture and never changes the pending candidate.
+        const preview = capability.fieldRepair?.preview({
+          _outputRepair: request.params.arguments ?? {},
+        });
+        const issues =
+          preview && !capability.validateOutput(preview)
+            ? ajvOutputIssues(
+                selectAgentOutputErrors(
+                  capability.validateOutput.errors ?? [],
+                  capability.outputTool.parameters,
+                  preview,
+                ),
+                preview,
+                capability.outputTool.parameters,
+              )
+            : [];
         return {
           content: [
             {
               type: 'text',
-              text: error instanceof Error ? error.message : 'OUTPUT_REPAIR_INVALID',
+              text: JSON.stringify({
+                code: 'OUTPUT_REPAIR_INVALID',
+                message: error instanceof Error ? error.message : 'Invalid repair request.',
+                issues: issues.slice(0, 64),
+                totalIssueCount: issues.length,
+                ...(capability.fieldRepair?.feedback()
+                  ? { repair: capability.fieldRepair.feedback() }
+                  : {}),
+              }),
             },
           ],
           isError: true,

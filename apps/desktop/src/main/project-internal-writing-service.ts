@@ -184,7 +184,7 @@ export class ProjectInternalWritingService {
       review: CREATION_GROUNDING_REVIEW,
       scope: { episodeNumber: input.episodeNumber ?? null, rewriteWhole: input.rewriteWhole },
       ...this.source(task, context),
-      systemPrompt: `${COMMON}\n故事必须有清楚的欲望、阻力、选择、代价和结果，完整兑现正式结局。世界设定与项目时代地域一致。修改单集时保持其他集原文，遵守全剧因果与伏笔回收。`,
+      systemPrompt: `${COMMON}\n本步骤只创作故事：用完整因果梗概交付，不在 synopsis 中混入人物档案、故事线表格或分场剧本。故事必须有清楚的欲望、阻力、选择、代价和结果，完整兑现正式结局。世界设定与项目时代地域一致。首次原创时可以在用户要求内建立人物与事实；修改单集时保持其他集原文，遵守全剧因果与伏笔回收。`,
     };
     if (selected && current)
       return this.runner.run(task, {
@@ -219,6 +219,7 @@ export class ProjectInternalWritingService {
       });
     return this.runner.run(task, {
       ...base,
+      systemPrompt: `${base.systemPrompt}\n提交前按工具 schema 检查完整结构：根对象必须同时包含 title、logline、themeDirection、world、storyCore、completeStory。storyCore 的八项 centralConflict、dramaticQuestion、emotionalPromise、premise、protagonistDrive、stakes、storyEngine、thematicArgument 都要完整；completeStory 必须包含 synopsis、causalSpine、ending、episodes，集数与项目规格一致。不能只交付故事开头或部分字段。`,
       context: {
         project: context.project,
         current: current?.current.content ?? null,

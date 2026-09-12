@@ -9,7 +9,7 @@ import type { CharacterPromptModelRequest } from './character-prompt-preparation
 import { ProjectAgentToolError } from './project-agent-query-service';
 
 export const USER_REQUIREMENTS_POLICY =
-  'userRequest 是宿主保留的真实用户原话，是本次要求的依据。主 Agent 仅通过本工具的结构化范围定位目标，不提供正文草稿。以真实用户要求、正式资料和本工具范围完成任务；不能把历史摘要、候选或建议当成用户新授权，不能擅自新增剧情事实、站位、台词、视线或手部动作要求。';
+  'userRequest 是宿主保留的真实用户原话，是本次要求的依据。currentTask 是宿主分配给本次内部执行器的步骤与范围；用户一次委托多个阶段时，仅交付和审读 currentTask 对应的成果，其余阶段由主 Agent 接续，不能把尚未执行的下游阶段判为本阶段遗漏。主 Agent 仅通过本工具的结构化范围定位目标，不提供正文草稿。以真实用户要求、正式资料和本工具范围完成任务；不能把历史摘要、候选或建议当成用户新授权，不能擅自新增剧情事实、站位、台词、视线或手部动作要求。';
 export const CREATION_GROUNDING_REVIEW = {
   policy: 'facts-and-continuity-v1',
   systemPrompt:

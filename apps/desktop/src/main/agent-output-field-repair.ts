@@ -126,6 +126,44 @@ export class AgentOutputFieldRepair {
     this.#pending = undefined;
   }
 
+  public feedback() {
+    if (!this.#pending) return undefined;
+    return {
+      candidateId: this.#pending.candidateId,
+      paths: [...this.#pending.paths],
+      toolName: OUTPUT_FIELD_REPAIR_TOOL,
+      instruction:
+        'Submit exactly one field for each listed path, and no other fields. Do not revise an already valid field, even to improve the wording. Nothing from the rejected repair was applied; resend all listed fields with this candidateId. Also correct the supplied schema issues inside those replacements; do not add their nested paths to fields. The full original output schema still applies.',
+    };
+  }
+
+  /** Diagnostics only: inspect allowed replacements without accepting or consuming a repair. */
+  public preview(input: Record<string, unknown>): Record<string, unknown> | undefined {
+    const parsed = envelopeSchema.safeParse(input);
+    const pending = this.#pending;
+    if (
+      !parsed.success ||
+      !pending ||
+      parsed.data._outputRepair.candidateId !== pending.candidateId
+    )
+      return undefined;
+    const fields = parsed.data._outputRepair.fields.map((field) => ({
+      ...field,
+      path: field.path.startsWith('/') ? `$${field.path}` : field.path,
+    }));
+    if (new Set(fields.map((field) => field.path)).size !== fields.length) return undefined;
+    const output = structuredClone(pending.output);
+    for (const field of fields) {
+      if (!pending.paths.includes(field.path)) continue;
+      const parent = fieldParent(output, field.path);
+      if (!parent) return undefined;
+      parent[segments(field.path)!.at(-1)!] = Object.hasOwn(field, 'arrayValue')
+        ? field.arrayValue
+        : field.value;
+    }
+    return output;
+  }
+
   public offer(output: Record<string, unknown>, issues: readonly Issue[]) {
     this.clear();
     const resolved = issues.map((issue) => repairPath(output, issue));
@@ -169,13 +207,13 @@ export class AgentOutputFieldRepair {
       ...field,
       path: field.path.startsWith('/') ? `$${field.path}` : field.path,
     }));
-    if (
-      fields.length !== pending.paths.length ||
-      new Set(fields.map((field) => field.path)).size !== fields.length ||
-      fields.some((field) => !pending.paths.includes(field.path))
-    )
+    const received = fields.map((field) => field.path);
+    const missingPaths = pending.paths.filter((path) => !received.includes(path));
+    const unlistedPaths = [...new Set(received.filter((path) => !pending.paths.includes(path)))];
+    const duplicatePaths = [...new Set(received.filter((path, i) => received.indexOf(path) !== i))];
+    if (missingPaths.length || unlistedPaths.length || duplicatePaths.length)
       throw new Error(
-        'OUTPUT_REPAIR_INVALID: correct each listed field exactly once; unlisted fields cannot be changed.',
+        `OUTPUT_REPAIR_INVALID: ${JSON.stringify({ missingPaths, unlistedPaths, duplicatePaths })}. Remove unlisted and duplicate entries, include every missing path. No changes were applied.`,
       );
     const output = structuredClone(pending.output);
     for (const field of fields) {

@@ -68,6 +68,36 @@ test('creates once with a parent-linked checkpoint and reuses only a verified cu
   );
 });
 
+test('carries the assigned stage alongside the complete user request into creation and review', async () => {
+  const f = await fixture();
+  const requests: { userPrompt: string; outputTool: { name: string } }[] = [];
+  const service = new InternalCreationTaskService({
+    ...f.options,
+    generate: async (request) => {
+      requests.push(request);
+      return request.outputTool.name === 'submit_creation'
+        ? { text: 'A grounded scene.' }
+        : { issues: [], uncertainties: [] };
+    },
+  });
+  const originalRequest = '完成故事、人物、故事线和剧本，分别正式保存。';
+  await service.run(
+    { ...f.task, originalRequest },
+    {
+      ...f.recipe,
+      review: { policy: 'test-stage', systemPrompt: 'Review this stage.' },
+    },
+  );
+  const creation = JSON.parse(requests[0]!.userPrompt);
+  expect(creation).toMatchObject({
+    userRequest: originalRequest,
+    currentTask: { kind: 'screenplay', scope: { episodeNumber: 1 } },
+    context: f.recipe.context,
+  });
+  expect(JSON.parse(requests[1]!.userPrompt).source).toEqual(creation);
+  expect(f.save).toHaveBeenCalledOnce();
+});
+
 test('a definite save rejection keeps validated output for retry without spending on creation again', async () => {
   const f = await fixture();
   f.save.mockRejectedValueOnce(
