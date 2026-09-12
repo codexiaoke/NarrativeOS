@@ -20,6 +20,14 @@ type ReviewRequest = {
   };
 };
 
+const REVIEW_OUTPUT_TOOLS = new Set([
+  'submit_creation_review',
+  'submit_screenplay_fact_review',
+  'submit_focused_fact_check',
+  'submit_fact_conflict_verification',
+  'submit_editorial_review',
+]);
+
 export async function executeStructuredTextTask(
   runtime: Pick<DshRuntimeAdapter, 'handleAgentRuntimeRequest'>,
   settings: TextModelSettings,
@@ -37,7 +45,7 @@ export async function executeStructuredTextTask(
   // reasoning tier; medium aliases high on some providers. Do not silently
   // disable reasoning selected by the user merely to make reviews faster.
   const reasoningEffort =
-    request.outputTool.name === 'submit_creation_review' &&
+    REVIEW_OUTPUT_TOOLS.has(request.outputTool.name) &&
     ['medium', 'high', 'xhigh', 'max'].includes(selectedEffort)
       ? supportedEfforts?.includes('low')
         ? 'low'

@@ -36,6 +36,17 @@ test('preserves exhausted output validation as a typed domain error without retr
 });
 
 test.each([
+  ...[
+    'submit_screenplay_fact_review',
+    'submit_focused_fact_check',
+    'submit_fact_conflict_verification',
+    'submit_editorial_review',
+  ].map((tool) => ({
+    tool,
+    selected: 'high',
+    supported: ['off', 'low', 'high'],
+    expected: 'low',
+  })),
   {
     tool: 'submit_creation_review',
     selected: 'high',
