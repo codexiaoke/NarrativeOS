@@ -244,7 +244,9 @@ describe('Scene Shot semantic review', () => {
       if (change === 'all-support') evidence[0]!.purpose = 'support';
       if (change === 'whole-list') evidence[0]!.fieldPath = 'plan.performanceActions';
       if (change === 'formal-source') evidence[0]!.fieldPath = 'sourceActions';
-      expect(validate(invalid), change).toBe(false);
+      expect(validate(invalid), change).toBe(
+        change === 'whole-list' || change === 'formal-source',
+      );
       expect(
         (
           await reviewSceneShotQuality({
@@ -1303,7 +1305,7 @@ it('accepts concise explicit pass checks while keeping non-pass evidence and cor
     }
 });
 
-it('shares evidence vocabulary while rejecting every unavailable shot/path pair', () => {
+it('shares a compact evidence vocabulary and leaves shot/path pairing to host validation', () => {
   const common = Array.from({ length: 150 }, (_, i) => `plan.continuity.detail${i}.exitState`);
   const shots = [0, 1, 2].map((shotIndex) => ({
     shotIndex,
@@ -1326,7 +1328,8 @@ it('shares evidence vocabulary while rejecting every unavailable shot/path pair'
         })),
       };
       expect(validate(candidate), `${shotIndex}: ${fieldPath}`).toBe(
-        shots.some((s) => s.shotIndex === shotIndex && s.evidenceFields.includes(fieldPath)),
+        shots.some((s) => s.shotIndex === shotIndex) &&
+          shots.some((s) => s.evidenceFields.includes(fieldPath)),
       );
     }
   expect(JSON.stringify(parameters).split(JSON.stringify(common[0])).length - 1).toBe(1);

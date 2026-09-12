@@ -126,38 +126,11 @@ export function createBatchShotReviewParameters(
       .max(dimensions.length * reviewShotIndices.length),
   });
   const parameters = z.toJSONSchema(schema, { io: 'input' });
-  // Share the large path vocabulary once. Per-shot exclusions retain exactly the
-  // former pair constraint without repeating hundreds of identical path strings.
-  const evidenceItems = (
-    parameters.properties!.checks as {
-      items: { properties: { evidence: { items: Record<string, unknown> } } };
-    }
-  ).items.properties.evidence.items;
-  const perShotConstraints = shots.flatMap((shot) => {
-    const unavailable = fieldPaths.filter((path) => !shot.evidenceFields.includes(path));
-    return unavailable.length === 0
-      ? []
-      : [
-          {
-            if: { properties: { shotIndex: { const: shot.shotIndex } }, required: ['shotIndex'] },
-            then: { properties: { fieldPath: { not: { enum: unavailable } } } },
-          },
-        ];
-  });
-  evidenceItems.allOf = [
-    ...perShotConstraints,
-    {
-      if: { properties: { purpose: { const: 'repair_target' } }, required: ['purpose'] },
-      then: {
-        properties: {
-          fieldPath: {
-            pattern: '^(plan\\.|targetDurationFrames$)',
-            not: { enum: ['plan.performanceActions', 'plan.sound.soundIntents'] },
-          },
-        },
-      },
-    },
-  ];
+  // Keep the output tool compact: it exposes the exact global path vocabulary,
+  // while the validator below checks each shot/path pair and repair-target scope
+  // against the captured material. Encoding those cross-field rules as nested
+  // JSON-Schema conditionals causes some providers to reject otherwise repairable
+  // reviews before the host can return a precise grounding error.
   const checks = parameters.properties!.checks as {
     items: Record<string, unknown>;
     allOf?: Record<string, unknown>[];
