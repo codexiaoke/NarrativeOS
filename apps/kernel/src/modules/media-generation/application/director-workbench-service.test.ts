@@ -126,6 +126,56 @@ async function fixture() {
   };
   return { service, root, workspace, shot, projectId, confirmInput, manifest, input, approve };
 }
+describe('director workspace loading', () => {
+  it('keeps all undesigned formal scenes visible without resolving per-scene downstream work', async () => {
+    const f = await fixture();
+    const scenes = Array.from({ length: 12 }, (_, index) => ({
+      coveragePlan: null,
+      dramaticAnalysis: null,
+      stagingPlan: null,
+      freshness: {
+        assessedAt: new Date().toISOString(),
+        freshness: 'blocked',
+        reasons: ['尚未设计'],
+      },
+      scene: {
+        scriptSceneId: randomUUID(),
+        version: 1,
+        heading: `第${index + 1}场`,
+        order: index,
+        actionBlockIds: [],
+        dialogueLineIds: [],
+        propositionIds: [],
+        scriptBeatIds: [],
+        storyEntityIds: [],
+      },
+    }));
+    const shots = { getWorkspace: vi.fn().mockResolvedValue({ currentSequences: [] }) };
+    const panels = { getWorkspace: vi.fn() },
+      handoffs = { getWorkspace: vi.fn() };
+    const service = new DirectorWorkbenchService({
+      projectScopes: { resolveProjectScope: vi.fn().mockResolvedValue({ projectRoot: f.root }) },
+      directing: { getWorkspace: vi.fn().mockResolvedValue({ scenes }) },
+      shots,
+      panels,
+      handoffs,
+    });
+    const result = await service.getWorkspace(f.projectId);
+    expect(result.scenes).toHaveLength(12);
+    expect(
+      result.scenes.every(
+        (scene) => scene.shots.length === 0 && scene.generationHandoffVersionId === null,
+      ),
+    ).toBe(true);
+    expect(shots.getWorkspace).toHaveBeenCalledExactlyOnceWith({
+      projectId: f.projectId,
+      scriptSceneId: null,
+    });
+    expect(panels.getWorkspace).not.toHaveBeenCalled();
+    expect(handoffs.getWorkspace).not.toHaveBeenCalled();
+  });
+});
+
 describe('director confirmation boundary', () => {
   it('pins prompt edits and workflow provenance, while preserving exact save retries', async () => {
     const f = await fixture();

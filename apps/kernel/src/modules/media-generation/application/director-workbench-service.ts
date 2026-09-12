@@ -47,15 +47,30 @@ export class DirectorWorkbenchService {
     const db = await this.open(projectId);
     try {
       const before = this.stamp(db);
-      const directing = await this.options.directing.getWorkspace({
-        projectId,
-        scriptSceneId: null,
-      });
+      const [directing, shotIndex] = await Promise.all([
+        this.options.directing.getWorkspace({ projectId, scriptSceneId: null }),
+        this.options.shots.getWorkspace({ projectId, scriptSceneId: null }),
+      ]);
+      const designedScenes =
+        shotIndex.currentSequences === undefined
+          ? null
+          : new Set(
+              shotIndex.currentSequences.map((sequence) => sequence.scriptSceneRef.scriptSceneId),
+            );
       const scenes: DirectorWorkspace['scenes'] = [];
       // Bound simultaneous domain queries; a failed scene must not look empty or ready.
       for (let offset = 0; offset < directing.scenes.length; offset += 4) {
         const batch = await Promise.all(
           directing.scenes.slice(offset, offset + 4).map(async (scene) => {
+            // No current sequence means no frame pair or video handoff can be ready.
+            // Keep the formal scene visible without recursively resolving nonexistent downstream work.
+            if (designedScenes && !designedScenes.has(scene.scene.scriptSceneId))
+              return {
+                directing: scene,
+                shots: [],
+                issues: ['本场尚未设计镜头。'],
+                generationHandoffVersionId: null,
+              };
             const input = { projectId, scriptSceneId: scene.scene.scriptSceneId };
             const [shots, panels, handoffs] = await Promise.all([
               this.options.shots.getWorkspace(input),
