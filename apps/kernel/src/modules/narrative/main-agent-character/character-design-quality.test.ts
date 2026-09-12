@@ -8,6 +8,12 @@ describe('characterDesignQualityError', () => {
     expect(characterDesignQualityError(characterDesign(), 3)).toBeNull();
   });
 
+  it('accepts a two-person drama whose supporting character supplies relationship pressure', () => {
+    const design = characterDesign();
+    design.characters[1] = { ...design.characters[1]!, role: 'supporting' };
+    expect(characterDesignQualityError(design, 3)).toBeNull();
+  });
+
   it('reports every isolated functional character in one rejection', () => {
     const design = characterDesign();
     design.characters.push(

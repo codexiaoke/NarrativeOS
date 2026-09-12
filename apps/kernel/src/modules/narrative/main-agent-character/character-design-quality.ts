@@ -7,7 +7,6 @@ export function characterDesignQualityError(
   const keys = new Set<string>();
   const names = new Set<string>();
   let protagonistKey: string | null = null;
-  const pressureKeys = new Set<string>();
 
   for (const character of content.characters) {
     const normalizedName = character.name.trim().toLocaleLowerCase('zh-CN');
@@ -18,9 +17,6 @@ export function characterDesignQualityError(
     if (character.role === 'protagonist') {
       if (protagonistKey !== null) return '完整人物设计只能有一个主角。';
       protagonistKey = character.characterKey;
-    }
-    if (character.role === 'opponent' || character.role === 'pressure') {
-      pressureKeys.add(character.characterKey);
     }
     let previousEpisodeNumber = 0;
     for (const state of character.episodeStates) {
@@ -34,12 +30,11 @@ export function characterDesignQualityError(
     }
   }
   if (protagonistKey === null) return '完整人物设计必须有一个主角。';
-  if (pressureKeys.size === 0) return '完整人物设计必须有一个对手或压力角色。';
 
   const relationshipKeys = new Set<string>();
   const relationshipPairs = new Set<string>();
   const connectedCharacters = new Set<string>();
-  let protagonistPressureConnected = false;
+  let protagonistConnected = false;
   for (const relationship of content.relationships) {
     if (relationshipKeys.has(relationship.relationshipKey)) return '关系稳定键不能重复。';
     relationshipKeys.add(relationship.relationshipKey);
@@ -55,13 +50,10 @@ export function characterDesignQualityError(
     connectedCharacters.add(relationship.fromCharacterKey);
     connectedCharacters.add(relationship.toCharacterKey);
     if (
-      (relationship.fromCharacterKey === protagonistKey &&
-        pressureKeys.has(relationship.toCharacterKey)) ||
-      (relationship.toCharacterKey === protagonistKey &&
-        pressureKeys.has(relationship.fromCharacterKey))
-    ) {
-      protagonistPressureConnected = true;
-    }
+      relationship.fromCharacterKey === protagonistKey ||
+      relationship.toCharacterKey === protagonistKey
+    )
+      protagonistConnected = true;
     const changeEpisodes = new Set<number>();
     for (const change of relationship.changes) {
       if (change.episodeNumber > expectedEpisodeCount) {
@@ -76,7 +68,7 @@ export function characterDesignQualityError(
       return `关系“${relationship.label}”必须产生可见变化。`;
     }
   }
-  if (!protagonistPressureConnected) return '主角必须与对手或压力角色建立核心关系。';
+  if (!protagonistConnected) return '主角必须与另一人物建立具有张力和变化的核心关系。';
   const isolated = content.characters.filter(
     (character) => !connectedCharacters.has(character.characterKey),
   );
