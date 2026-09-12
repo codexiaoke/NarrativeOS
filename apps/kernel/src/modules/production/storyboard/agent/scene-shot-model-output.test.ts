@@ -1566,6 +1566,24 @@ describe('scene Shot model output', () => {
     ).toThrow('must not also appear');
   });
 
+  it('removes exact redundant per-shot declarations of a scene constant', () => {
+    const original = createTwoShotOutput();
+    const constantState = '人物位于过道中部。';
+    original.sceneStartStates = [{ dimension: 'spatial', state: constantState }];
+    original.sceneEndStates = [{ dimension: 'spatial', state: constantState }];
+    original.boundaries[0]!.dimensions = [
+      { dimension: 'spatial', state: constantState, transition: 'maintain' },
+    ];
+    const input = {
+      ...perShotFullOutput(original),
+      sceneConstantStates: [{ dimension: 'spatial' as const, state: constantState }],
+    };
+    const before = structuredClone(input);
+
+    expect(parseSceneShotToolOutput(input, false)).toEqual(original);
+    expect(input).toEqual(before);
+  });
+
   it('requires explicit first entry, every dynamic dimension, and one unambiguous entry form', () => {
     const input = perShotFullOutput(createTwoShotOutput());
     const first = input.shots[0]!.continuityStates[0]!;

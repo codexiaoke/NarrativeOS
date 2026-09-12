@@ -543,18 +543,41 @@ export function parseSceneShotToolOutput(
     return parseLegacyFullSceneShotOutput(output);
   const full = fullSceneShotToolOutputSchema.parse(output);
   const constants = full.sceneConstantStates ?? [];
-  const constantDimensions = new Set(constants.map((state) => state.dimension));
-  const dynamicDimensions = [
-    ...new Set(full.shots.flatMap((shot) => shot.continuityStates.map((state) => state.dimension))),
-  ];
-  if (dynamicDimensions.some((dimension) => constantDimensions.has(dimension)))
+  const constantStates = new Map(constants.map((state) => [state.dimension, state.state] as const));
+  const repeatedConstantDimensions = new Set(
+    full.shots
+      .flatMap((shot) => shot.continuityStates.map((state) => state.dimension))
+      .filter((dimension) => constantStates.has(dimension)),
+  );
+  const conflictingConstantDimensions = [...repeatedConstantDimensions].filter((dimension) => {
+    const constant = constantStates.get(dimension)!;
+    return full.shots.some((shot) => {
+      const repeated = shot.continuityStates.find((state) => state.dimension === dimension);
+      if (!repeated) return false;
+      return (
+        ('entryState' in repeated &&
+          normalizeContinuityState(repeated.entryState) !== normalizeContinuityState(constant)) ||
+        normalizeContinuityState(repeated.exitState) !== normalizeContinuityState(constant)
+      );
+    });
+  });
+  if (conflictingConstantDimensions.length > 0)
     throw new ProductionShotError(
       'VALIDATION_ERROR',
-      'Scene constant dimensions must not also appear in shot continuityStates.',
+      `Scene constant dimensions must not also appear in shot continuityStates with conflicting values: ${conflictingConstantDimensions.join(', ')}.`,
     );
+  const normalizedShots = full.shots.map((shot) => ({
+    ...shot,
+    continuityStates: shot.continuityStates.filter(
+      (state) => !repeatedConstantDimensions.has(state.dimension),
+    ),
+  }));
+  const dynamicDimensions = [
+    ...new Set(normalizedShots.flatMap((shot) => shot.continuityStates.map((state) => state.dimension))),
+  ];
   type Dimension = z.infer<typeof continuitySchema>['dimension'];
   const states: Map<Dimension, { entryState: string; exitState: string }>[] = [];
-  const shots = full.shots.map(({ continuityStates, ...shot }, shotIndex) => {
+  const shots = normalizedShots.map(({ continuityStates, ...shot }, shotIndex) => {
     const mapped = new Map<Dimension, { entryState: string; exitState: string }>(
       constants.map(({ dimension, state }) => [dimension, { entryState: state, exitState: state }]),
     );
