@@ -28,6 +28,23 @@ import {
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it('accepts an omitted eyeline list without inventing a gaze target', () => {
+    const candidate = perShotFullOutput(createOutput());
+    const { eyelines: _omitted, ...shot } = candidate.shots[0]!;
+    const input = { ...candidate, shots: [shot] };
+    const references = createReferences();
+    const validate = new Ajv2020({ strict: false }).compile(
+      createSceneShotOutputParameters(1, false),
+    );
+
+    expect(validate(input), JSON.stringify(validate.errors)).toBe(true);
+    const compiled = compileSceneShotModelOutput(
+      parseSceneShotToolOutput(input, false),
+      references,
+    );
+    expect(compiled.shots[0]!.eyelines).toEqual([]);
+  });
+
   it('infers omitted shot control capabilities from concrete shot content', () => {
     const candidate = perShotFullOutput(createOutput());
     const { controlCapabilities: _omitted, ...shot } = candidate.shots[0]!;

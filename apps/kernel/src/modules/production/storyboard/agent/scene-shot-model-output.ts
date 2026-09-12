@@ -285,7 +285,12 @@ const shotSchema = z
       })
       .strict(),
     emotionalTarget: text(1_000),
-    eyelines: z.array(eyelineSchema).max(20),
+    eyelines: z
+      .array(eyelineSchema)
+      .max(20)
+      .describe(
+        '本镜明确的视线绑定。建议填写；若整镜遗漏，宿主补为空列表并交由质量检查，不猜测人物正在看谁。',
+      ),
     explorationDirections: z.array(text(500)).max(10),
     handleInFrames: z.number().int().min(0).max(10_000),
     handleOutFrames: z.number().int().min(0).max(10_000),
@@ -545,7 +550,7 @@ export function parseSceneShotToolOutput(
     ('boundaries' in output || 'sceneStartStates' in output)
   )
     return parseLegacyFullSceneShotOutput(output);
-  const full = fullSceneShotToolOutputSchema.parse(output);
+  const full = fullSceneShotToolOutputSchema.parse(fillOmittedFullShotEyelines(output));
   const constants = full.sceneConstantStates ?? [];
   const constantStates = new Map(constants.map((state) => [state.dimension, state.state] as const));
   const repeatedConstantDimensions = new Set(
@@ -1684,6 +1689,12 @@ export function createSceneShotOutputParameters(
   const schema = z.toJSONSchema(
     allowExistingRevision ? sceneShotModelOutputSchema : fullSceneShotToolOutputSchema,
   );
+  if (!allowExistingRevision) {
+    const shots = schema.properties!.shots as {
+      items: { properties: Record<string, unknown>; required: string[] };
+    };
+    shots.items.required = shots.items.required.filter((key) => key !== 'eyelines');
+  }
   // Reject this local contradiction in the output tool, before a later missing
   // continuity declaration can consume the sole grounding-repair attempt.
   const sound = (
@@ -2020,6 +2031,20 @@ function resolveShotControlCapabilities(
     ...(output.spatialAnchorIndices.length > 0 ? (['location_reference'] as const) : []),
     ...(output.performanceActions.length > 0 ? (['pose'] as const) : []),
   ];
+}
+
+function fillOmittedFullShotEyelines(output: unknown): unknown {
+  if (typeof output !== 'object' || output === null || !('shots' in output)) return output;
+  const shots = (output as { readonly shots?: unknown }).shots;
+  if (!Array.isArray(shots)) return output;
+  return {
+    ...output,
+    shots: shots.map((shot) =>
+      typeof shot === 'object' && shot !== null && !Object.hasOwn(shot, 'eyelines')
+        ? { ...shot, eyelines: [] }
+        : shot,
+    ),
+  };
 }
 
 function compileScriptElements(
