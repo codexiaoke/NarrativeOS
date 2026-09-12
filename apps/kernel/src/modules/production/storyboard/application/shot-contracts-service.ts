@@ -434,9 +434,13 @@ export class ShotContractsService {
       } catch {
         resolved = null;
       }
+      const currentSequencePlanIds = new Set(
+        currentSequence?.items.map((item) => item.shotPlanVersionId) ?? [],
+      );
       const currentPlans = plans.filter(
         (plan) =>
-          repository.getCurrentPlan(plan.shotId)?.shotPlanVersionId === plan.shotPlanVersionId,
+          repository.getCurrentPlan(plan.shotId)?.shotPlanVersionId === plan.shotPlanVersionId &&
+          (currentSequence === null || currentSequencePlanIds.has(plan.shotPlanVersionId)),
       );
       const stale =
         resolved !== null &&

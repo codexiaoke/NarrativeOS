@@ -197,6 +197,94 @@ describe('Production Shot contracts', () => {
     await fixture.projects.close();
   });
 
+  it('ignores orphaned stale plans after replacing the current sequence', async () => {
+    const fixture = await createFixture();
+    const oldService = createService(fixture);
+    const oldPlan = await oldService.createPlan({
+      draft: createDraft(fixture, fixture.ids.shotA),
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '建立随后会被整场替换的旧镜头。',
+    });
+    const oldSequence = await oldService.createSequence({
+      draft: {
+        expectedCurrentVersionId: null,
+        items: [
+          {
+            existingSequenceItemId: null,
+            shotPlanVersionId: oldPlan.shotPlanVersionId,
+            targetDurationFrames: oldPlan.timing.targetDurationFrames,
+            transitionIn: 'cut',
+            transitionOut: 'cut',
+          },
+        ],
+        scriptSceneRef: { scriptSceneId: fixture.ids.scene, version: 1 },
+        shotSequenceId: fixture.ids.sequence,
+      },
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '采用旧镜头序列。',
+    });
+    const nextRulePack = randomUUID();
+    const nextShotUpstream = {
+      ...fixture.shotUpstream,
+      directingRulePackReleaseId: nextRulePack,
+    };
+    const nextFixture: typeof fixture = {
+      ...fixture,
+      directingWorkspace: {
+        ...fixture.directingWorkspace,
+        upstream: {
+          cinematicVocabularyReleaseId: nextShotUpstream.cinematicVocabularyReleaseId,
+          deliveryBriefReleaseId: nextShotUpstream.deliveryBriefReleaseId,
+          directingKnowledgeBindingVersionId:
+            nextShotUpstream.directingKnowledgeBindingVersionId,
+          directingRulePackReleaseId: nextShotUpstream.directingRulePackReleaseId,
+          scriptReleaseId: nextShotUpstream.scriptReleaseId,
+          visualBibleReleaseId: nextShotUpstream.visualBibleReleaseId,
+        },
+      } as DirectingWorkspace,
+      shotUpstream: nextShotUpstream,
+    };
+    const currentService = createService(nextFixture);
+    const currentPlan = await currentService.createPlan({
+      draft: createDraft(nextFixture, fixture.ids.shotB),
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '按新导演来源建立替换镜头。',
+    });
+    const currentSequence = await currentService.createSequence({
+      draft: {
+        expectedCurrentVersionId: oldSequence.shotSequenceVersionId,
+        items: [
+          {
+            existingSequenceItemId: null,
+            shotPlanVersionId: currentPlan.shotPlanVersionId,
+            targetDurationFrames: currentPlan.timing.targetDurationFrames,
+            transitionIn: 'cut',
+            transitionOut: 'cut',
+          },
+        ],
+        scriptSceneRef: { scriptSceneId: fixture.ids.scene, version: 1 },
+        shotSequenceId: fixture.ids.sequence,
+      },
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '整场替换为新来源镜头。',
+    });
+    const workspace = await currentService.getWorkspace({
+      projectId: fixture.projectId,
+      scriptSceneId: fixture.ids.scene,
+    });
+    expect(workspace.state).toBe('ready');
+    expect(workspace.currentSequence?.shotSequenceVersionId).toBe(
+      currentSequence.shotSequenceVersionId,
+    );
+    expect(workspace.planVersions).toEqual(expect.arrayContaining([oldPlan, currentPlan]));
+    await fixture.library.close();
+    await fixture.projects.close();
+  });
+
   it('persists and reloads canonical document provenance without legacy release bindings', async () => {
     const fixture = await createFixture();
     const sourceDocumentId = randomUUID();
