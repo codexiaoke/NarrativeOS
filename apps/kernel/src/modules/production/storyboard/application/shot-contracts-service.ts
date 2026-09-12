@@ -749,7 +749,7 @@ export class ShotContractsService {
     ) {
       throw new ProductionShotError(
         'DEPENDENCY_ERROR',
-        'Current fresh Profile, Analysis, Staging and Coverage plans are required.',
+        '本场还没有完整且有效的导演方案，需要先完成导演意图、戏剧分析、场面调度和镜头覆盖设计，再继续分镜。',
       );
     }
     if (directing.upstream.creativeSource !== undefined) {
