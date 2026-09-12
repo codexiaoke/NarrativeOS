@@ -5,6 +5,7 @@ import {
   compactShotContinuityStates,
   extractRequestedContinuityDimensions,
   extractRequestedTotalDurationFrames,
+  requestsFullShotReplacement,
   resolveSceneTargetDurationFrames,
 } from './scene-shot-context-compiler';
 
@@ -32,6 +33,15 @@ describe('current Shot continuity context', () => {
 });
 
 describe('Scene Shot requested duration', () => {
+  it('recognizes consumer requests that require a replacement shot sequence', () => {
+    expect(requestsFullShotReplacement('把功能重复或同义的镜头合并，整场压到40秒。')).toBe(
+      true,
+    );
+    expect(requestsFullShotReplacement('删掉重复镜头，核心对白保留。')).toBe(true);
+    expect(requestsFullShotReplacement('不要合并镜头，只调整每镜时长。')).toBe(false);
+    expect(requestsFullShotReplacement('镜头保持不变，只调整到自然节奏。')).toBe(false);
+  });
+
   it('derives hard timing only from host-owned user wording, never delegation or retry suggestions', () => {
     const frameRate = { denominator: 1, numerator: 24 };
     const envelope = (creatorRequest: string, latestUserMessage?: string) =>

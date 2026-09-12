@@ -102,6 +102,23 @@ export function compileSceneShotContext(input: {
   const techniques = activeConcepts
     .filter((concept) => !scaleConcepts.some((scale) => scale.conceptId === concept.conceptId))
     .slice(0, MAX_TECHNIQUES);
+  const currentShots =
+    input.source.currentShotWorkspace.currentSequence === null
+      ? null
+      : input.source.currentShotWorkspace.currentSequence.items.map((item) => {
+          const plan = input.source.currentShotWorkspace.planVersions.find(
+            (candidate) => candidate.shotPlanVersionId === item.shotPlanVersionId,
+          );
+          if (plan === undefined) {
+            throw new ProductionShotError(
+              'DEPENDENCY_ERROR',
+              'Current Shot sequence references a missing Shot Plan version.',
+            );
+          }
+          return { plan, sequenceItem: item };
+        });
+  const replaceCurrentShots =
+    currentShots !== null && requestsFullShotReplacement(input.instruction);
   const references: SceneShotReferenceContext = {
     scriptElements: scriptElements.map(({ elementId, kind, scriptBeatId }) => ({
       elementId,
@@ -119,21 +136,10 @@ export function compileSceneShotContext(input: {
       required: unit.required,
       scriptBeatIds: unit.coveredScriptBeatIds,
     })),
-    currentShots:
-      input.source.currentShotWorkspace.currentSequence === null
-        ? null
-        : input.source.currentShotWorkspace.currentSequence.items.map((item) => {
-            const plan = input.source.currentShotWorkspace.planVersions.find(
-              (candidate) => candidate.shotPlanVersionId === item.shotPlanVersionId,
-            );
-            if (plan === undefined) {
-              throw new ProductionShotError(
-                'DEPENDENCY_ERROR',
-                'Current Shot sequence references a missing Shot Plan version.',
-              );
-            }
-            return { plan, sequenceItem: item };
-          }),
+    // A request to merge or remove Shots needs a replacement sequence. Keeping
+    // the old sequence here would expose only incremental revision tools and
+    // can overflow the context with continuity cells that are about to be replaced.
+    currentShots: replaceCurrentShots ? null : currentShots,
     frameRate: delivery.deliverySpecification.frameRate,
     heightPixels: delivery.deliverySpecification.heightPixels,
     privacy:
@@ -343,11 +349,10 @@ currentShots.eyelines 中可解析项已映射为当前 scene 的索引。requir
 
 重排现有镜头：使用 revision 的 shotOrder，按最终播放顺序列出修改前 currentShots.index，每镜恰好一次。不要重建镜头。shotChanges.shotIndex 仍引用修改前索引，包括 continuityStates；检查新的相邻入口/出口并修改必要维度，原文对白不得重复或倒序。只重排且内容无变化时 shotChanges 可为空。
 
-拆分现有镜头：proposalKind="split"，splitSourceShotIndex 引用修改前 currentShots.index；shots 恰好两项完整子镜头，shotChanges 为空，不传 shotOrder。sceneStartStates/sceneEndStates 在此模式对应原镜头的入口/出口，必须原样保留；boundaries 仅有两个子镜头之间的 afterShotIndex=0。两镜合计帧数等于原镜头，逐项分配原有动作、对白覆盖和实际发声，不能漏掉、引入或重复念原文，不能顺带改邻镜。外侧剪切关系由程序保留。若还需改时长或外侧状态，应先完成独立 revision，再拆分。新镜头身份和 split 来源由程序保存，不由模型编造。`
-    : ''
-}
-
-输出模式：${
+	拆分现有镜头：proposalKind="split"，splitSourceShotIndex 引用修改前 currentShots.index；shots 恰好两项完整子镜头，shotChanges 为空，不传 shotOrder。sceneStartStates/sceneEndStates 在此模式对应原镜头的入口/出口，必须原样保留；boundaries 仅有两个子镜头之间的 afterShotIndex=0。两镜合计帧数等于原镜头，逐项分配原有动作、对白覆盖和实际发声，不能漏掉、引入或重复念原文，不能顺带改邻镜。外侧剪切关系由程序保留。若还需改时长或外侧状态，应先完成独立 revision，再拆分。新镜头身份和 split 来源由程序保存，不由模型编造。`
+	    : ''
+	}
+	输出模式：${
     canRevise
       ? '当前已有镜头。普通改版/重排用 proposalKind="revision"，shots、boundaries、sceneStartStates、sceneEndStates 为空，所有改动写 shotChanges。只修改摄影必须用 proposalKind="camera_patch"：每项只传 shotIndex、camera 的改动字段、本镜 cameraEntryState 和 cameraExitState；其他数组均为空且不传 shotOrder，程序保留邻镜，更新摄影切点关系。明确的一拆二用 proposalKind="split"，按上述拆镜规则提交两个完整子镜。不得重抄未改的摄影、声音、覆盖或状态；不会因场首尾变化传播全场状态，也不会替你重写邻镜。内核合并后验收最终完整连续链，语义审读检查实际动作与各镜开始/结束事实。'
       : `${hasCurrentShots ? '当前旧镜头的剧本、视觉或交付来源已经变化，不支持增量修改直接重绑来源；可参考原设计，但必须根据当前正式来源重新设计完整候选。' : '当前没有镜头。'}必须使用 proposalKind="full"，不要填写 shotChanges、shotOrder 或 splitSourceShotIndex；每镜 shots[].continuityStates 写全部动态维度的开始前和结束后状态；首镜用 entryState，后续连续承接用 entryFromPreviousExit=true，每镜仍必须写自己的 exitState。只有切接确实跳变才给新的 entryState。全场始终不变的维度可在 sceneConstantStates 各写一次完整 state，由宿主展开；该维度不得再写入镜头状态。有任何镜内变化的维度必须逐镜说明，不能作为常量或省略。不填写 boundaries、sceneStartStates、sceneEndStates。内核生成切点和正式连续状态，沿用引用、覆盖、时长与语义校验。`
@@ -362,6 +367,15 @@ currentShots.eyelines 中可解析项已映射为当前 scene 的索引。requir
     systemPrompt,
     userPrompt,
   };
+}
+
+export function requestsFullShotReplacement(instruction: string): boolean {
+  const clauses = authoritativeCreatorText(instruction).split(/[。；;\n]/u);
+  const replacement =
+    /(?:合并|删(?:掉|除)?|减少|精简|重做|重建|重新设计).{0,12}镜头|镜头.{0,12}(?:合并|删(?:掉|除)?|减少|精简|重做|重建|重新设计)/u;
+  const negated =
+    /(?:不要|不用|不能|别|无需|不必).{0,12}(?:合并|删(?:掉|除)?|减少|精简|重做|重建|重新设计).{0,12}镜头|(?:不要|不用|不能|别|无需|不必).{0,12}镜头.{0,12}(?:合并|删(?:掉|除)?|减少|精简|重做|重建|重新设计)/u;
+  return clauses.some((clause) => replacement.test(clause) && !negated.test(clause));
 }
 
 /** Old execution facts cannot become formal input after screenplay/visual/delivery changes. */
