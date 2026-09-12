@@ -58,11 +58,12 @@ export function ProjectSettingsCard({
     input: ProjectUpdateSettingsRequest['payload'];
   } | null>(null);
   const generation = useRef(0);
+  const getSettings = bridge.getSettings;
   useEffect(() => {
     if (draft !== undefined) return;
     let active = true;
     const request = ++generation.current;
-    void bridge.getSettings(projectId).then(
+    void getSettings(projectId).then(
       (value) => {
         if (active && request === generation.current) {
           setCurrent(value);
@@ -78,7 +79,7 @@ export function ProjectSettingsCard({
       active = false;
       generation.current += 1;
     };
-  }, [bridge, projectId, contentRevision, reload, draft]);
+  }, [getSettings, projectId, contentRevision, reload, draft]);
   async function edit() {
     generation.current += 1;
     setBusy(true);

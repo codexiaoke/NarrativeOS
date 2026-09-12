@@ -32,6 +32,31 @@ const project: ProjectDetails = {
   },
 };
 
+test.each([false, true])(
+  'streaming parent renders do not repeat settings reads (failure=%s)',
+  async (failure) => {
+    const getSettings = vi.fn<ProjectSettingsBridge['getSettings']>();
+    if (failure) getSettings.mockRejectedValue(new Error('KERNEL_TIMEOUT'));
+    else getSettings.mockResolvedValue({ project, revision: 0 });
+    const updateSettings = vi.fn<ProjectSettingsBridge['updateSettings']>();
+    const view = (contentRevision = 0) => (
+      <ProjectSettingsCard
+        bridge={{ getSettings, updateSettings }}
+        projectId={project.projectId}
+        contentRevision={contentRevision}
+        onSaved={() => {}}
+      />
+    );
+    const { rerender } = render(view());
+    if (failure) await screen.findByRole('alert');
+    else await screen.findByText(project.name);
+    for (let i = 0; i < 50; i++) rerender(view());
+    expect(getSettings).toHaveBeenCalledTimes(1);
+    rerender(view(1));
+    await waitFor(() => expect(getSettings).toHaveBeenCalledTimes(2));
+  },
+);
+
 test('edits name and duration with a minimal patch and reuses the command after a lost response', async () => {
   let current = { project, revision: 0 };
   const getSettings = vi.fn(async () => current);
