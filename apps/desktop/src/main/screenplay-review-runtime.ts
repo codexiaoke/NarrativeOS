@@ -37,8 +37,7 @@ export async function executeStructuredTextTask(
   const reasoningEffort =
     request.outputTool.name === 'submit_creation_review' &&
     ['medium', 'high', 'xhigh', 'max'].includes(selectedEffort)
-      ? ((['low', 'medium'] as const).find((effort) => supportedEfforts?.includes(effort)) ??
-        selectedEffort)
+      ? (supportedEfforts?.includes('low') ? 'low' : selectedEffort)
       : selectedEffort;
   const runId = request.runId ?? randomUUID();
   const cancel = () => {

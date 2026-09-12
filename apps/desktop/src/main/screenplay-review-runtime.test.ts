@@ -51,7 +51,7 @@ test.each([
   {
     tool: 'submit_creation_review',
     selected: 'high',
-    supported: ['off', 'high'],
+    supported: ['off', 'high', 'medium'],
     expected: 'high',
   },
   {
