@@ -27,6 +27,55 @@ afterEach(async () => {
 });
 
 describe('character visual documents', () => {
+  it('creates one character first and adds another while preserving the first visual and profile', async () => {
+    const f = await createFixture();
+    const input = {
+      assetKinds: ['turnaround'] as const,
+      changeSummary: '建立指定人物视觉',
+      expectedCurrentVersionId: null,
+      idempotencyKey: randomUUID(),
+      modelId: 'test',
+      projectId: f.projectId,
+      providerId: 'xiaomi' as const,
+      skillName: 'character-visual-development' as const,
+      skillVersion: '2',
+      projectProfile: projectVisualProfile(),
+      targetCharacterKeys: ['lin'],
+      characterDirections: [characterVisualDirection('lin')],
+    };
+    const first = await f.visuals.write({ ...input, assetKinds: ['turnaround'] });
+    expect(first.document.current.content.characters.map((c) => c.characterKey)).toEqual(['lin']);
+    expect(first.document.current.content.characters[0]!.prompts.length).toBeGreaterThan(0);
+    const second = await f.visuals.write({
+      ...input,
+      assetKinds: ['turnaround'],
+      idempotencyKey: randomUUID(),
+      expectedCurrentVersionId: first.document.current.versionId,
+      targetCharacterKeys: ['zhou'],
+      characterDirections: [characterVisualDirection('zhou')],
+    });
+    expect(second.document.current.content.characters.map((c) => c.characterKey)).toEqual([
+      'lin',
+      'zhou',
+    ]);
+    expect(second.document.current.content.characters[0]).toEqual(
+      first.document.current.content.characters[0],
+    );
+    expect(second.document.current.content.projectProfile).toEqual(
+      first.document.current.content.projectProfile,
+    );
+    expect(second.document.current.content.characters[1]!.prompts.length).toBeGreaterThan(0);
+    await expect(
+      f.visuals.write({
+        ...input,
+        assetKinds: ['turnaround'],
+        idempotencyKey: randomUUID(),
+        expectedCurrentVersionId: second.document.current.versionId,
+        targetCharacterKeys: ['unknown'],
+      }),
+    ).rejects.toThrow('准确对应');
+  });
+
   it('reviews narrative-only source changes without regenerating visuals, preserves replay, and rejects stale or visual changes', async () => {
     const fixture = await createFixture();
     const metadata = {

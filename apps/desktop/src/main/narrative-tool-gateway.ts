@@ -1802,7 +1802,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'character_visual.develop',
       {
         description:
-          '内部建立整套人物视觉或局部修改一个人物的身份、装造。用户原话由宿主注入，不传 instruction 或正文。已有设计传准确人物和 fields，明确完整复核才用 rewriteWhole；首次整套设计省略人物和字段，媒介继承项目。内部读取正式事实、创作审读、编译各图片用途并保存；无需预读全文或逐字段拼装。其他人物和手工提示词保留，受影响手工提示词标待复核。只写文字设计，不生成或确认图片。仅调整单张构图光线用 prepare_prompt。',
+          '内部建立指定人物或整套人物视觉，或局部修改一个人物的身份、装造。用户原话由宿主注入，不传 instruction 或正文。已有该人物设计时传准确人物和 fields，明确完整复核才用 rewriteWhole；首次或补建指定人物只传 character，不传 fields，无需重写其他人物；整套首次设计省略人物和字段，媒介继承项目。内部读取正式事实、创作审读、编译各图片用途并保存；无需预读全文或逐字段拼装。其他人物和手工提示词保留，受影响手工提示词标待复核。只写文字设计，不生成或确认图片。仅调整单张构图光线用 prepare_prompt。',
         inputSchema: developCharacterVisualSchema,
       },
       (input) =>
@@ -1953,8 +1953,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           });
           if (result.automaticRepairStopped === true)
             capability.screenplayRepairStopped.add(input.episodeNumber);
-          if (result.qualityPending === true)
-            stoppedReviews.add(input.episodeNumber);
+          if (result.qualityPending === true) stoppedReviews.add(input.episodeNumber);
           return result;
         }),
     );

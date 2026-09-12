@@ -251,3 +251,53 @@ test('first design uses project medium, requires complete directions and checkpo
   expect(f.save.mock.calls[0]![0].characterDirections).toHaveLength(2);
   expect(f.generate).toHaveBeenCalledTimes(2);
 });
+
+test('creates only the requested first character together with the project profile', async () => {
+  const f = await fixture();
+  f.data.characterVisual = null;
+  f.generate.mockResolvedValueOnce({
+    characters: { lin: direction },
+    projectProfile: profile,
+  } as never);
+  const result = await f.service.develop(
+    f.task,
+    developCharacterVisualSchema.parse({ character: '小林' }),
+  );
+  expect(result).toMatchObject({ status: 'saved', mediaGenerated: false });
+  expect(f.save.mock.calls[0]![0]).toMatchObject({
+    targetCharacterKeys: ['lin'],
+    expectedCurrentVersionId: null,
+    projectProfile: profile,
+  });
+  expect(f.save.mock.calls[0]![0].characterDirections).toEqual([
+    { ...direction, characterKey: 'lin' },
+  ]);
+});
+
+test('adds a missing character without requiring the existing cast to be rewritten', async () => {
+  const f = await fixture();
+  f.data.characterVisual!.current.content.characters =
+    f.data.characterVisual!.current.content.characters.filter((c) => c.characterKey !== 'lin');
+  f.generate.mockResolvedValueOnce(direction as never);
+  await f.service.develop(f.task, developCharacterVisualSchema.parse({ character: '小林' }));
+  expect(f.save.mock.calls[0]![0].characterDirections).toEqual([
+    { ...direction, characterKey: 'lin' },
+  ]);
+  expect(f.save.mock.calls[0]![0].projectProfile).toEqual(profile);
+});
+
+test('rejects partial fields for an uninitialized character before generating or saving', async () => {
+  const f = await fixture();
+  f.data.characterVisual = null;
+  await expect(
+    f.service.develop(
+      f.task,
+      developCharacterVisualSchema.parse({ character: '小林', fields: ['wardrobe'] }),
+    ),
+  ).rejects.toMatchObject({
+    code: 'VALIDATION_ERROR',
+    message: expect.stringContaining('省略 fields'),
+  });
+  expect(f.generate).not.toHaveBeenCalled();
+  expect(f.save).not.toHaveBeenCalled();
+});

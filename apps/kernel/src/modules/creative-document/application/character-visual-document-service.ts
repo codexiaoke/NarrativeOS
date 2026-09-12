@@ -111,23 +111,26 @@ export class CharacterVisualDocumentService {
     const selectedKeys = input.targetCharacterKeys ? new Set(input.targetCharacterKeys) : null;
     if (selectedKeys) {
       if (
-        !oldContent ||
         selectedKeys.size !== input.targetCharacterKeys!.length ||
         [...selectedKeys].some(
-          (key) => !oldContent.characters.some((character) => character.characterKey === key),
+          (key) => !characterContent.characters.some((character) => character.characterKey === key),
         ) ||
         input.characterDirections.length !== selectedKeys.size ||
         input.characterDirections.some((direction) => !selectedKeys.has(direction.characterKey))
       ) {
         throw new CreativeDocumentError(
           'VALIDATION_ERROR',
-          '局部视觉修改必须准确对应已有目标人物。',
+          '人物视觉写入必须准确对应正式目标人物。',
         );
       }
-      if (canonicalJson(oldContent.projectProfile) !== canonicalJson(input.projectProfile)) {
+      if (
+        oldContent &&
+        canonicalJson(oldContent.projectProfile) !== canonicalJson(input.projectProfile)
+      ) {
         throw new CreativeDocumentError('VALIDATION_ERROR', '局部人物修改不能改变项目视觉配置。');
       }
       if (
+        current &&
         [story, characters].some(
           (source) =>
             !current!.current.dependencies.some(
@@ -186,12 +189,15 @@ export class CharacterVisualDocumentService {
       const identity = buildIdentity(character, direction);
       const look = buildCurrentLook(character);
       // Scoped edits retain the exact existing views, including legacy/manual prompts.
-      const targets = selectedKeys
-        ? oldContent!.characters.find((item) => item.characterKey === character.characterKey)!
-            .prompts
-        : [...new Set(input.assetKinds)].flatMap((assetKind) =>
-            ASSET_VIEWS[assetKind].map((view) => ({ assetKind, view })),
-          );
+      const existingPrompts = selectedKeys
+        ? oldContent?.characters.find((item) => item.characterKey === character.characterKey)
+            ?.prompts
+        : undefined;
+      const targets =
+        existingPrompts ??
+        [...new Set(input.assetKinds)].flatMap((assetKind) =>
+          ASSET_VIEWS[assetKind].map((view) => ({ assetKind, view })),
+        );
       return targets.map(({ assetKind, view }) => ({
         assetKind,
         character,
@@ -283,27 +289,39 @@ export class CharacterVisualDocumentService {
       promptIndex.set(item.character.characterKey, prompts);
     });
     const content = characterVisualDocumentContentSchema.parse({
-      characters: characterContent.characters.map((character) => {
-        if (selectedKeys && !selectedKeys.has(character.characterKey)) {
-          return oldContent!.characters.find(
-            (item) => item.characterKey === character.characterKey,
-          )!;
-        }
-        const direction = directions.get(character.characterKey);
-        return {
-          characterId: stableUuid(`${input.projectId}:character:${character.characterKey}`),
-          characterKey: character.characterKey,
-          identity: buildIdentity(character, direction),
-          look: buildCurrentLook(character),
-          name: character.name,
-          prompts: promptIndex.get(character.characterKey) ?? [],
-          sourceFingerprint: hash(character),
-        };
-      }),
+      characters: characterContent.characters
+        .filter(
+          (character) =>
+            !selectedKeys ||
+            selectedKeys.has(character.characterKey) ||
+            oldContent?.characters.some((item) => item.characterKey === character.characterKey),
+        )
+        .map((character) => {
+          if (selectedKeys && !selectedKeys.has(character.characterKey)) {
+            return oldContent!.characters.find(
+              (item) => item.characterKey === character.characterKey,
+            )!;
+          }
+          const direction = directions.get(character.characterKey);
+          return {
+            characterId: stableUuid(`${input.projectId}:character:${character.characterKey}`),
+            characterKey: character.characterKey,
+            identity: buildIdentity(character, direction),
+            look: buildCurrentLook(character),
+            name: character.name,
+            prompts: promptIndex.get(character.characterKey) ?? [],
+            sourceFingerprint: hash(character),
+          };
+        }),
       projectProfile: input.projectProfile,
-      summary: selectedKeys
-        ? oldContent!.summary
-        : `已为 ${String(characterContent.characters.length)} 位人物建立稳定视觉身份、基础装造与可编辑图片提示词。`,
+      summary:
+        selectedKeys &&
+        oldContent &&
+        selectedCharacters.every((character) =>
+          oldContent.characters.some((item) => item.characterKey === character.characterKey),
+        )
+          ? oldContent.summary
+          : `已为 ${String(selectedKeys ? new Set([...(oldContent?.characters.map((c) => c.characterKey) ?? []), ...selectedKeys]).size : characterContent.characters.length)} 位人物建立稳定视觉身份、基础装造与可编辑图片提示词。`,
     });
     const result = await this.documents.commit({
       authorType: 'agent',

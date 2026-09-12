@@ -37,7 +37,7 @@ export const developCharacterVisualSchema = z
       .min(1)
       .max(120)
       .optional()
-      .describe('已有视觉局部修改指定人物准确名称；首次整套设计可省略。'),
+      .describe('指定要创建或修改的正式人物名称；省略表示整套人物。首次可只建立一个人物。'),
     fields: z
       .array(z.enum(fields))
       .min(1)
@@ -99,25 +99,23 @@ export class ProjectInternalCharacterVisualService {
       (!input.character || input.rewriteWhole || new Set(input.fields).size !== input.fields.length)
     )
       throw new ProjectAgentToolError(
-        'SCOPE_REQUIRED',
+        'VALIDATION_ERROR',
         '局部字段修改需指定一个人物，与完整复核互斥；未调用模型。',
       );
-    if (validateScope && current && !input.fields && !input.rewriteWhole)
+    const hasSelectedVisual = current?.characters.some((c) =>
+      selected.some((selectedCharacter) => selectedCharacter.characterKey === c.characterKey),
+    );
+    if (validateScope && hasSelectedVisual && !input.fields && !input.rewriteWhole)
       throw new ProjectAgentToolError(
         'SCOPE_REQUIRED',
         '已有视觉须指定修改字段或明确完整复核；未调用模型。',
       );
-    if (validateScope && !current && (input.fields || input.character))
+    if (validateScope && !hasSelectedVisual && input.fields)
       throw new ProjectAgentToolError(
-        'SCOPE_REQUIRED',
-        '首次建立整套人物视觉无需人物或局部字段；未调用模型。',
+        'VALIDATION_ERROR',
+        '该人物尚无视觉设计，请省略 fields 创建完整人物视觉；未调用模型。',
       );
     if (validateScope && current && input.character) {
-      if (!current.characters.some((c) => c.characterKey === selected[0]!.characterKey))
-        throw new ProjectAgentToolError(
-          'DEPENDENCY_ERROR',
-          '该人物尚无视觉设计，请完整复核整套人物视觉。',
-        );
       if (
         [series.story, series.characters].some(
           (source) =>
@@ -186,7 +184,8 @@ export class ProjectInternalCharacterVisualService {
           : {}),
       })
       .strict();
-    const schema: z.ZodType<Record<string, unknown>> = input.character
+    const singleDirection = Boolean(input.character && current);
+    const schema: z.ZodType<Record<string, unknown>> = singleDirection
       ? directionsSchema.shape[selected[0]!.characterKey]!
       : fullSchema;
     const relevantScenes = series.screenplays.flatMap((doc) =>
@@ -226,7 +225,7 @@ export class ProjectInternalCharacterVisualService {
           ...(before.find((v) => v.characterKey === c.characterKey)
             ? currentDirection(before.find((v) => v.characterKey === c.characterKey)!)
             : {}),
-          ...(input.character
+          ...(singleDirection
             ? output
             : (output.characters as Record<string, Record<string, unknown>>)[c.characterKey]),
           characterKey: c.characterKey,
@@ -263,10 +262,10 @@ export class ProjectInternalCharacterVisualService {
       review: {
         ...CREATION_GROUNDING_REVIEW,
         policy: 'character-visual-facts-v2',
-        systemPrompt: `${CREATION_GROUNDING_REVIEW.systemPrompt} 单人候选直接包含所选字段，整套候选的 characters 键是正式人物键；当前视觉在 currentVisuals。只审读提交字段；其余字段由宿主保留。按明确用户要求作美术设计选择是允许的，但不能改变正式年龄、身份、来历或剧情事实。检查服装、头发、面部与身份标记是否自相矛盾，不把抽象背景转成可见道具。`,
+        systemPrompt: `${CREATION_GROUNDING_REVIEW.systemPrompt} 已有项目视觉配置时单人候选直接包含所选字段；首次候选包含 projectProfile 与 characters，characters 键是正式人物键；当前视觉在 currentVisuals。只审读提交字段；其余字段由宿主保留。按明确用户要求作美术设计选择是允许的，但不能改变正式年龄、身份、来历或剧情事实。检查服装、头发、面部与身份标记是否自相矛盾，不把抽象背景转成可见道具。`,
       },
       systemPrompt:
-        '你是人物视觉设计师。单个人物任务只输出指定字段（如 wardrobe 字符串数组），不套人物键、characters 或 item 对象；整套任务按工具定义提交。依据真实用户要求和正式故事、人物外观、相关剧本与已有视觉，输出完整英文可视化字段。只修改 editableFields；其他字段由宿主保留。保留已锁定媒介及未要求变化的年龄感、脸型、发型、体型、肤色、服装和配饰；稳定身份与当前装造分开。不把姓名、关系、经历、用途说明或物件来历写进出图字段。不能把角色职业自动变成随身道具，不能把一次剧情动作固化为永久外观。没有正式依据的文化、城市、年份不要编为确定设定。首次设计可提出与用户方向兼容的具体美术选择，既有视觉只在用户要求范围内修改。宿主将编译各图片用途，保留其他人物、图片视角和手工提示词。本工具不生成图片视频，也不确认任何图片。',
+        '你是人物视觉设计师。严格按输出工具结构提交：首次建立项目视觉（包括只创建一个人物）须提交 projectProfile 和 characters；已有项目视觉配置时单个人物任务只输出指定字段（如 wardrobe 字符串数组），不套人物键、characters 或 item 对象；整套任务按工具定义提交。依据真实用户要求和正式故事、人物外观、相关剧本与已有视觉，输出完整英文可视化字段。只修改 editableFields；其他字段由宿主保留。保留已锁定媒介及未要求变化的年龄感、脸型、发型、体型、肤色、服装和配饰；稳定身份与当前装造分开。不把姓名、关系、经历、用途说明或物件来历写进出图字段。不能把角色职业自动变成随身道具，不能把一次剧情动作固化为永久外观。没有正式依据的文化、城市、年份不要编为确定设定。首次设计可提出与用户方向兼容的具体美术选择，既有视觉只在用户要求范围内修改。宿主将编译各图片用途，保留其他人物、图片视角和手工提示词。本工具不生成图片视频，也不确认任何图片。',
       validate: (output) => {
         loaded.merge(output);
       },
