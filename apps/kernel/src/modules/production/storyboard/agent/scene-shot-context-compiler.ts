@@ -479,15 +479,17 @@ export function extractRequestedTotalDurationFrames(
       const projectTarget =
         /全片|整片|整部|全剧|单集|整集|项目|交付/u.test(prefix) &&
         !/本场|这一场|此场/u.test(prefix);
-      const numberedScene = [...prefix.matchAll(/第\s*(\d{1,4})\s*场/gu)].at(-1)?.[1];
+      const numberedScene = parseSceneOrdinal(
+        [...prefix.matchAll(/第\s*([零〇一二两三四五六七八九十百\d]{1,8})\s*场/gu)].at(-1)?.[1],
+      );
       const wrongNumberedScene =
         sceneOrder !== undefined &&
         numberedScene !== undefined &&
-        Number(numberedScene) !== sceneOrder + 1;
+        numberedScene !== sceneOrder + 1;
       const matchingNumberedScene =
         sceneOrder !== undefined &&
         numberedScene !== undefined &&
-        Number(numberedScene) === sceneOrder + 1;
+        numberedScene === sceneOrder + 1;
       const strongTarget = /目标|硬性|必须|精确|等于|做到|收敛到|调整为|合计\s*[=:：]/u.test(
         prefix,
       );
@@ -533,6 +535,45 @@ export function extractRequestedTotalDurationFrames(
   if (!Number.isFinite(seconds) || seconds <= 0) return null;
   const frames = Math.round((seconds * frameRate.numerator) / frameRate.denominator);
   return Number.isSafeInteger(frames) && frames > 0 ? frames : null;
+}
+
+function parseSceneOrdinal(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (/^\d+$/u.test(value)) return Number(value);
+
+  const digits: Record<string, number> = {
+    零: 0,
+    〇: 0,
+    一: 1,
+    二: 2,
+    两: 2,
+    三: 3,
+    四: 4,
+    五: 5,
+    六: 6,
+    七: 7,
+    八: 8,
+    九: 9,
+  };
+  const units: Record<string, number> = { 十: 10, 百: 100 };
+  if (![...value].some((character) => character in units)) {
+    const numeric = [...value].map((character) => digits[character]).join('');
+    return numeric.includes('undefined') ? undefined : Number(numeric);
+  }
+
+  let total = 0;
+  let current = 0;
+  for (const character of value) {
+    if (character in digits) {
+      current = digits[character]!;
+      continue;
+    }
+    const unit = units[character];
+    if (unit === undefined) return undefined;
+    total += (current === 0 ? 1 : current) * unit;
+    current = 0;
+  }
+  return total + current;
 }
 
 function authoritativeCreatorText(instruction: string): string {

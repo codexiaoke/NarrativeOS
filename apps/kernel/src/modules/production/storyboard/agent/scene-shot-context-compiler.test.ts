@@ -247,6 +247,18 @@ describe('Scene Shot requested duration', () => {
     expect(
       extractRequestedTotalDurationFrames(instruction, { denominator: 1, numerator: 24 }, 2),
     ).toBe(480);
+
+    const consumerInstruction =
+      '第一场40秒，第二场30秒，第三场20秒，镜头和人物动作你自己接顺。';
+    expect(
+      extractRequestedTotalDurationFrames(consumerInstruction, { denominator: 1, numerator: 24 }, 0),
+    ).toBe(960);
+    expect(
+      extractRequestedTotalDurationFrames(consumerInstruction, { denominator: 1, numerator: 24 }, 1),
+    ).toBe(720);
+    expect(
+      extractRequestedTotalDurationFrames(consumerInstruction, { denominator: 1, numerator: 24 }, 2),
+    ).toBe(480);
   });
 
   it('accepts concise consumer wording without requiring the phrase total duration', () => {
