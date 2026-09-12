@@ -1,5 +1,9 @@
+import { readFileSync } from 'node:fs';
 import {
   EXECUTION_GET_WORKFLOW_CATALOG_OPERATION,
+  PRODUCTION_GET_SCENE_MEDIA_HANDOFF_OPERATION,
+  MEDIA_GENERATION_SAVE_PRESET_OPERATION,
+  sceneMediaGenerationHandoffSchema,
   MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION,
   MEDIA_GENERATION_CANCEL_JOB_OPERATION,
   MEDIA_GENERATION_CREATE_JOB_OPERATION,
@@ -96,6 +100,176 @@ describe('ProjectMediaGenerationToolService', () => {
       expect(executor.execute).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    'reference',
+    'text_fallback',
+    'missing',
+    'outdated',
+    'full_denoise',
+    'conflicting_image',
+    'stale_handoff',
+  ] as const)('binds storyboard characters at the host boundary: %s', async (mode) => {
+    const handoff = sceneMediaGenerationHandoffSchema.parse(
+      JSON.parse(
+        readFileSync(
+          'docs/evaluations/2026-09-07/tide-text-production/fifth-current-formal-production.json',
+          'utf8',
+        ),
+      ).handoff,
+    );
+    const unit = handoff.units.find((u) => u.kind === 'panel_image')!;
+    unit.textSpecification!.subjects = [
+      {
+        ...unit.textSpecification!.subjects[0]!,
+        kind: 'character',
+        name: '林晚秋',
+        storyEntityId: ASSET_ID,
+      },
+    ];
+    const job = generationJob('completed', mode !== 'missing');
+    job.role = '人物三视图合图';
+    if (mode === 'outdated') job.contextSnapshot.lookId = 'old-look';
+    const state = workspace(job);
+    state.presets[0]!.current.supportedTargetTypes = ['storyboard_panel'];
+    const catalog = workflowCatalog();
+    catalog.profiles[0]!.manifest.inputSlots = [
+      catalog.profiles[0]!.manifest.inputSlots[0]!,
+      {
+        slotId: 'source_image',
+        nodeId: '3',
+        inputName: 'image',
+        required: true,
+        valueType: 'artifact',
+      },
+      {
+        slotId: 'denoise',
+        nodeId: '10',
+        inputName: 'denoise',
+        required: false,
+        valueType: 'number',
+      },
+    ];
+    let selectedVersion = PRESET_VERSION_ID;
+    if (mode === 'text_fallback') {
+      const textProfile = structuredClone(catalog.profiles[0]!);
+      textProfile.profileVersionId = PROJECT_ID;
+      textProfile.manifest.inputSlots = [textProfile.manifest.inputSlots[0]!];
+      catalog.profiles.push(textProfile);
+      const textPreset = structuredClone(state.presets[0]!);
+      textPreset.current.versionId = PROJECT_ID;
+      textPreset.current.workflowProfileVersionId = PROJECT_ID;
+      state.presets.push(textPreset);
+      selectedVersion = PROJECT_ID;
+      state.presets[0]!.current.supportedTargetTypes = ['character'];
+    }
+    const visual = characterVisualFixture();
+    visual.current.content.characters[0]!.prompts[0]!.view = 'turnaround_sheet';
+    const request = vi.fn(async (message: { operation: string; payload?: unknown }) => {
+      if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION)
+        return success(message.operation, state);
+      if (message.operation === EXECUTION_GET_WORKFLOW_CATALOG_OPERATION)
+        return success(message.operation, catalog);
+      if (message.operation === PRODUCTION_GET_SCENE_MEDIA_HANDOFF_OPERATION)
+        return success(message.operation, {
+          projectId: PROJECT_ID,
+          scriptSceneRef: handoff.scriptSceneRef,
+          history: [],
+          issues: [],
+          currentHandoff: handoff,
+          state: mode === 'stale_handoff' ? 'stale' : 'ready',
+        });
+      if (message.operation === MEDIA_GENERATION_SAVE_PRESET_OPERATION) {
+        const preset = structuredClone(state.presets[0]!);
+        preset.current.supportedTargetTypes = ['storyboard_panel'];
+        return success(message.operation, preset);
+      }
+      if (message.operation === MEDIA_GENERATION_CREATE_JOB_OPERATION)
+        return success(message.operation, job);
+      throw new Error(`Unexpected ${message.operation}`);
+    });
+    const executor = generationExecutor();
+    const service = new ProjectMediaGenerationToolService(
+      { request } as unknown as KernelClient,
+      PROJECT_ID,
+      executor,
+      async () => visual,
+    );
+    const result = service.createJob({
+      targetType: 'storyboard_panel',
+      targetId: unit.panelVersionIds[0]!,
+      context: {
+        scriptSceneId: handoff.scriptSceneRef.scriptSceneId,
+        generationHandoffVersionId: handoff.generationHandoffVersionId,
+      },
+      presetVersionId: selectedVersion,
+      role: '首帧',
+      requestKey: 'consumer-frame',
+      positivePrompt: 'The woman enters the apartment.',
+      negativePrompt: '',
+      parameters: { seed: 23, ...(mode === 'full_denoise' ? { denoise: 1 } : {}) },
+      ...(mode === 'conflicting_image'
+        ? {
+            referenceImages: [
+              {
+                nodeId: '3',
+                inputName: 'image',
+                artifactId: JOB_ID,
+                expectedSha256: 'b'.repeat(64),
+              },
+            ],
+          }
+        : {}),
+    });
+    if (!['reference', 'text_fallback'].includes(mode)) {
+      await expect(result).rejects.toMatchObject({
+        message: expect.stringContaining(
+          mode === 'stale_handoff'
+            ? '生成规格已经变化'
+            : mode === 'conflicting_image'
+              ? '参考图冲突'
+              : mode === 'full_denoise'
+                ? '重绘强度'
+                : '缺少当前装造',
+        ),
+      });
+      expect(executor.execute).not.toHaveBeenCalled();
+      expect(
+        request.mock.calls.some(([m]) => m.operation === MEDIA_GENERATION_CREATE_JOB_OPERATION),
+      ).toBe(false);
+      return;
+    }
+    await result;
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: MEDIA_GENERATION_CREATE_JOB_OPERATION,
+        payload: expect.objectContaining({
+          presetVersionId: PRESET_VERSION_ID,
+          parametersSnapshot: { candidateCount: 2, seed: 23, denoise: 0.3 },
+          contextSnapshot: expect.objectContaining({
+            characterReferenceMethod: 'img2img',
+            storyboardCharacterReferences: [
+              expect.objectContaining({
+                characterId: ASSET_ID,
+                candidateId: CANDIDATE_ID,
+                artifactId: ARTIFACT_ID,
+              }),
+            ],
+            workflowInputArtifacts: [
+              {
+                nodeId: '3',
+                inputName: 'image',
+                artifactId: ARTIFACT_ID,
+                expectedSha256: 'a'.repeat(64),
+              },
+            ],
+          }),
+        }),
+      }),
+    );
+    expect(executor.execute).toHaveBeenCalledOnce();
+    expect(job.candidates[0]!.status).toBe('pending');
+  });
 
   it('waits once for a requested active job to reach a durable terminal state', async () => {
     vi.useFakeTimers();

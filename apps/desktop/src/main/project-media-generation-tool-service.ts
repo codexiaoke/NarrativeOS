@@ -1,5 +1,9 @@
 import {
   comfyUiImageBindingsSchema,
+  createProductionGetSceneMediaHandoffRequest,
+  productionGetSceneMediaHandoffResponseSchema,
+  createMediaGenerationSavePresetRequest,
+  mediaGenerationSavePresetResponseSchema,
   imageCropReceiptSchema,
   characterReferenceInputIssue,
   characterReferenceFramingIssue,
@@ -68,7 +72,7 @@ export const mediaGenerationCreateJobArgumentsSchema = z
       .uuid()
       .optional()
       .describe(
-        '仅适用于 targetType=character。已检查的同一人物参考图片候选的 candidateId（候选 id），不是 artifactId。可从 get_workspace 的 characterReferenceCandidates 获取。系统校验来源并自动绑定图生图原图或人物参考端口；不会自动采用。场景和分镜必须使用 referenceImages 显式绑定真实图片端口。省略时仅使用已采用的主三视图。',
+        '仅适用于 targetType=character。已检查的同一人物参考图片候选的 candidateId（候选 id），不是 artifactId。可从 get_workspace 的 characterReferenceCandidates 获取。系统校验来源并自动绑定图生图原图或人物参考端口；不会自动采用。分镜的人物图片由宿主从正式镜头自动定位并绑定；其他参考图使用 referenceImages。省略时仅使用已采用的主三视图。',
       ),
     characterGenerationMode: z
       .enum(['reference', 'initial_design'])
@@ -259,11 +263,16 @@ export class ProjectMediaGenerationToolService {
       this.loadWorkspace(),
       this.loadWorkflowCatalog(),
     ]);
-    const preset = workspace.presets.find(
+    let preset = workspace.presets.find(
       (candidate) => candidate.current.versionId === input.presetVersionId,
     );
     if (preset === undefined) {
       throw new ProjectAgentToolError('NOT_FOUND', '生成预设不存在。');
+    }
+    if (input.targetType === 'storyboard_panel') {
+      const resolved = await this.bindStoryboardCharacters(input, workspace, catalog, preset);
+      input = resolved.input;
+      preset = resolved.preset;
     }
     if (input.targetType === 'character' && preset.mediaKind !== 'image') {
       throw new ProjectAgentToolError('CONFLICT', '人物图片槽位必须使用图片预设。');
@@ -456,6 +465,202 @@ export class ProjectMediaGenerationToolService {
       contractVersion: 1,
       job: response.result,
       message: '生成任务已提交到 ComfyUI，可按任务编号查询真实进度和候选结果。',
+    };
+  }
+
+  /** Resolve references from the formal shot, never from character names in generated prose. */
+  private async bindStoryboardCharacters(
+    input: z.infer<typeof mediaGenerationCreateJobArgumentsSchema>,
+    workspace: Awaited<ReturnType<ProjectMediaGenerationToolService['loadWorkspace']>>,
+    catalog: WorkflowCatalog,
+    selected: Awaited<
+      ReturnType<ProjectMediaGenerationToolService['loadWorkspace']>
+    >['presets'][number],
+  ) {
+    const projectId = this.requireProject();
+    const source = z
+      .object({ scriptSceneId: z.uuid(), generationHandoffVersionId: z.uuid() })
+      .safeParse(input.context);
+    if (!source.success)
+      throw new ProjectAgentToolError('CONFLICT', '缺少本镜头的正式生成规格，请先读取当前分镜。');
+    const response = productionGetSceneMediaHandoffResponseSchema.parse(
+      await this.kernel.request(
+        createProductionGetSceneMediaHandoffRequest(randomUUID(), {
+          projectId,
+          scriptSceneId: source.data.scriptSceneId,
+        }),
+      ),
+    );
+    if (!response.ok) throw new ProjectAgentToolError(response.error.code, response.error.message);
+    const handoff = response.result.currentHandoff;
+    const unit = handoff?.units.find(
+      (u) => u.kind === 'panel_image' && u.panelVersionIds.includes(input.targetId),
+    );
+    if (
+      response.result.state !== 'ready' ||
+      handoff?.generationHandoffVersionId !== source.data.generationHandoffVersionId ||
+      !unit?.textSpecification
+    )
+      throw new ProjectAgentToolError('CONFLICT', '本镜头生成规格已经变化，请读取当前版本后继续。');
+    const subjects = unit.textSpecification.subjects.filter((s) => s.kind === 'character');
+    if (!subjects.length) return { input, preset: selected };
+    const references = [];
+    for (const subject of subjects) {
+      const target = await this.resolveCharacterTarget(subject.name, '人物三视图合图');
+      const jobs = workspace.jobs.filter(
+        (j) =>
+          j.targetType === 'character' &&
+          target.targetIds.includes(j.targetId) &&
+          j.status === 'completed' &&
+          j.role === '人物三视图合图' &&
+          j.contextSnapshot.visualVersionId === target.context.visualVersionId &&
+          j.contextSnapshot.lookId === target.context.lookId,
+      );
+      const candidates = jobs.flatMap((job) =>
+        job.candidates
+          .filter((c) => c.mediaKind === 'image' && c.status !== 'rejected')
+          .map((candidate) => ({ job, candidate })),
+      );
+      const primaryIds = workspace.bindings
+        .filter(
+          (b) =>
+            b.isPrimary &&
+            b.targetType === 'character' &&
+            target.targetIds.includes(b.targetId) &&
+            b.role === '人物三视图合图',
+        )
+        .flatMap((b) =>
+          workspace.assets
+            .filter((a) => a.id === b.assetId && a.state === 'active' && a.mediaKind === 'image')
+            .map((a) => a.current.candidateId),
+        );
+      const preferred = candidates.filter((c) => primaryIds.includes(c.candidate.id));
+      const choices = preferred.length ? preferred : candidates;
+      if (choices.length !== 1)
+        throw new ProjectAgentToolError(
+          'REFERENCE_REQUIRED',
+          choices.length
+            ? `${target.name}有多张人物参考图，请先选用一张再画本镜头。`
+            : `${target.name}缺少当前装造的人物参考图，请先生成人物图片，再继续本镜头。`,
+        );
+      const { job, candidate } = choices[0]!;
+      references.push({
+        characterId: subject.storyEntityId,
+        visualLookVersionId: subject.visualLookVersionId,
+        ...target.context,
+        candidateId: candidate.id,
+        sourceJobId: job.id,
+        artifactId: candidate.artifactId,
+        sha256: candidate.sha256,
+      });
+    }
+    // A source_image port accepts one actual image; it is not multi-character conditioning.
+    if (references.length !== 1)
+      throw new ProjectAgentToolError(
+        'REFERENCE_CAPACITY_REQUIRED',
+        `本镜头需要${references.length}个人物参考图，当前自动绑定只支持单人物图片输入，未提交生成。需要配置并接入多人参考工作流，不能漏掉人物后继续生成。`,
+      );
+    const compatible = (p: typeof selected) =>
+      p.mediaKind === 'image' &&
+      catalog.profiles.some(
+        (profile) =>
+          profile.profileVersionId === p.current.workflowProfileVersionId &&
+          profile.status === 'published' &&
+          characterReferenceInputSlot(profile.manifest) !== undefined,
+      );
+    let preset = selected;
+    if (!compatible(preset)) {
+      const options = workspace.presets.filter(
+        (p) =>
+          compatible(p) &&
+          p.current.connectionId === selected.current.connectionId &&
+          (p.current.supportedTargetTypes.includes('storyboard_panel') ||
+            p.current.supportedTargetTypes.includes('character')),
+      );
+      const storyboard = options.filter((p) =>
+        p.current.supportedTargetTypes.includes('storyboard_panel'),
+      );
+      const choices = storyboard.length ? storyboard : options;
+      if (choices.length !== 1)
+        throw new ProjectAgentToolError(
+          'REFERENCE_WORKFLOW_REQUIRED',
+          '本镜头有人物，必须使用可接人物图片的工作流；没有唯一兼容的图片参考预设，未提交纯文生图。',
+        );
+      preset = choices[0]!;
+    }
+    if (!preset.current.supportedTargetTypes.includes('storyboard_panel')) {
+      const result = mediaGenerationSavePresetResponseSchema.parse(
+        await this.kernel.request(
+          createMediaGenerationSavePresetRequest(randomUUID(), {
+            projectId,
+            id: stableUuid(`${projectId}:storyboard-reference:${preset.current.versionId}`),
+            expectedCurrentVersionId: null,
+            name: `分镜人物参考 · ${preset.name}`.slice(0, 120),
+            mediaKind: 'image',
+            connectionId: preset.current.connectionId,
+            workflowProfileVersionId: preset.current.workflowProfileVersionId,
+            promptTemplateVersionId: preset.current.promptTemplateVersionId,
+            defaultParameters: preset.current.defaultParameters,
+            supportedTargetTypes: ['storyboard_panel'],
+            changeSummary: '复用现有人物图片工作流，为分镜自动绑定真实人物原图。',
+          }),
+        ),
+      );
+      if (!result.ok) throw new ProjectAgentToolError(result.error.code, result.error.message);
+      preset = result.result;
+    }
+    const profile = catalog.profiles.find(
+      (p) => p.profileVersionId === preset.current.workflowProfileVersionId,
+    )!;
+    const slot = characterReferenceInputSlot(profile.manifest)!;
+    const reference = references[0]!;
+    const explicit = input.referenceImages ?? [];
+    if (
+      explicit.some(
+        (b) =>
+          b.nodeId === slot.nodeId &&
+          b.inputName === slot.inputName &&
+          (b.artifactId !== reference.artifactId ||
+            b.expectedSha256 !== reference.sha256 ||
+            b.crop !== undefined),
+      )
+    )
+      throw new ProjectAgentToolError(
+        'CONFLICT',
+        '传入原图与本镜头的人物参考图冲突，未替换或丢弃任何参考图。',
+      );
+    const parameters = { ...input.parameters };
+    if (slot.slotId === 'source_image') {
+      const denoise = parameters.denoise ?? preset.current.defaultParameters.denoise ?? 0.3;
+      if (typeof denoise !== 'number' || !Number.isFinite(denoise) || denoise < 0 || denoise >= 1)
+        throw new ProjectAgentToolError(
+          'CONFLICT',
+          '人物参考图生图的重绘强度必须小于 1，不能完全丢弃人物原图。',
+        );
+      parameters.denoise = denoise;
+    }
+    return {
+      preset,
+      input: {
+        ...input,
+        presetVersionId: preset.current.versionId,
+        context: {
+          ...input.context,
+          storyboardCharacterReferences: references,
+          characterReferenceMethod:
+            slot.slotId === 'source_image' ? 'img2img' : 'reference_conditioning',
+        },
+        parameters,
+        referenceImages: [
+          ...explicit.filter((b) => b.nodeId !== slot.nodeId || b.inputName !== slot.inputName),
+          {
+            nodeId: slot.nodeId,
+            inputName: slot.inputName,
+            artifactId: reference.artifactId,
+            expectedSha256: reference.sha256,
+          },
+        ],
+      },
     };
   }
 
