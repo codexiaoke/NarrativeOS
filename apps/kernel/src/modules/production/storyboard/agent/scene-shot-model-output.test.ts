@@ -2856,6 +2856,50 @@ describe('scene Shot model output', () => {
     ).toThrow();
   });
 
+  it('uses the exact previous exit when a current revision preserves a maintain cut', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(createTwoShotOutput(), references);
+    makeCurrent(references, initial.shots);
+    const previousExit = initial.shots[0]!.continuityIntents.find(
+      (state) => state.dimension === 'spatial',
+    )!.exitState;
+    const currentExit = initial.shots[1]!.continuityIntents.find(
+      (state) => state.dimension === 'spatial',
+    )!.exitState;
+    const result = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse({
+        proposalKind: 'revision',
+        summary: '保留连续切接，只修改本镜文字状态。',
+        openQuestions: [],
+        shots: [],
+        boundaries: [],
+        sceneStartStates: [],
+        sceneEndStates: [],
+        shotChanges: [
+          {
+            shotIndex: 1,
+            continuityStates: [
+              {
+                dimension: 'spatial',
+                entryState: '人物仍在过道中部，但模型换了一种说法。',
+                exitState: currentExit,
+                note: '沿用前镜位置。',
+              },
+            ],
+          },
+        ],
+      }),
+      references,
+    );
+    expect(result.shots[0]!.continuityIntents).toContainEqual(
+      expect.objectContaining({
+        dimension: 'spatial',
+        entryState: previousExit,
+        transition: 'maintain',
+      }),
+    );
+  });
+
   it('resolves an explicit entry alias against the final prior exit without rewriting unrelated facts', () => {
     const references = createReferences();
     const initial = compileSceneShotModelOutput(

@@ -7,6 +7,7 @@ import {
   extractRequestedTotalDurationFrames,
   requestsFullShotReplacement,
   resolveSceneTargetDurationFrames,
+  shouldReplaceCurrentShots,
 } from './scene-shot-context-compiler';
 
 describe('current Shot continuity context', () => {
@@ -40,6 +41,23 @@ describe('Scene Shot requested duration', () => {
     expect(requestsFullShotReplacement('删掉重复镜头，核心对白保留。')).toBe(true);
     expect(requestsFullShotReplacement('不要合并镜头，只调整每镜时长。')).toBe(false);
     expect(requestsFullShotReplacement('镜头保持不变，只调整到自然节奏。')).toBe(false);
+  });
+
+  it('rebuilds an existing sequence when a consumer asks for a shorter exact scene', () => {
+    expect(
+      shouldReplaceCurrentShots({
+        currentTotalDurationFrames: 1_020,
+        instruction: '这一场调整到30秒，细节你自己按故事处理。',
+        requestedTotalDurationFrames: 720,
+      }),
+    ).toBe(true);
+    expect(
+      shouldReplaceCurrentShots({
+        currentTotalDurationFrames: 720,
+        instruction: '这一场保持30秒，只修一下对白。',
+        requestedTotalDurationFrames: 720,
+      }),
+    ).toBe(false);
   });
 
   it('derives hard timing only from host-owned user wording, never delegation or retry suggestions', () => {

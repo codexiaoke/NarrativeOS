@@ -1110,6 +1110,30 @@ function compileRevision(
       });
     }
   }
+  // Current-tool revisions that omit entryCut are preserving the existing cut.
+  // When that cut is a maintain edge, an LLM often paraphrases the inherited
+  // entry and creates a false continuity conflict. Reuse the exact final prior
+  // exit deterministically; an intentional jump must be declared as must_change.
+  for (const change of output.shotChanges) {
+    if (change.shotIndex === 0) continue;
+    for (const state of change.continuityStates ?? []) {
+      if (
+        !('entryState' in state) ||
+        'transition' in state ||
+        ('entryCut' in state && state.entryCut !== undefined)
+      )
+        continue;
+      const previousIndex = change.shotIndex - 1;
+      const previous = at(continuityByShot, previousIndex, '前镜连续状态').get(state.dimension);
+      const current = at(continuityByShot, change.shotIndex, '本镜连续状态').get(state.dimension);
+      if (previous?.transition !== 'maintain' || previous.exitState === null || current === undefined)
+        continue;
+      at(continuityByShot, change.shotIndex, '本镜连续状态').set(state.dimension, {
+        ...current,
+        entryState: previous.exitState,
+      });
+    }
+  }
   // Resolve explicit aliases after every proposed exit is known, using final
   // sequence order. No prose similarity or creative state is inferred.
   const inheritanceIssues: string[] = [];

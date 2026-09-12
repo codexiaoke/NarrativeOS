@@ -117,8 +117,22 @@ export function compileSceneShotContext(input: {
           }
           return { plan, sequenceItem: item };
         });
-  const replaceCurrentShots =
-    currentShots !== null && requestsFullShotReplacement(input.instruction);
+  const requestedTotalDurationFrames = resolveSceneTargetDurationFrames({
+    frameRate: delivery.deliverySpecification.frameRate,
+    instruction: input.instruction,
+    sceneOrder: scriptScene.order,
+    sceneCount: script.scenes.length,
+    structure: delivery.deliveryClassification.structure,
+  });
+  const replaceCurrentShots = shouldReplaceCurrentShots({
+    currentTotalDurationFrames:
+      currentShots?.reduce(
+        (total, shot) => total + shot.sequenceItem.targetDurationFrames,
+        0,
+      ) ?? null,
+    instruction: input.instruction,
+    requestedTotalDurationFrames,
+  });
   const references: SceneShotReferenceContext = {
     scriptElements: scriptElements.map(({ elementId, kind, scriptBeatId }) => ({
       elementId,
@@ -146,13 +160,7 @@ export function compileSceneShotContext(input: {
       delivery.deliveryClassification.privacy === 'local-only' ? 'local_only' : 'cloud_allowed',
     propositionIds,
     requiredContinuityDimensions: extractRequestedContinuityDimensions(input.instruction),
-    requestedTotalDurationFrames: resolveSceneTargetDurationFrames({
-      frameRate: delivery.deliverySpecification.frameRate,
-      instruction: input.instruction,
-      sceneOrder: scriptScene.order,
-      sceneCount: script.scenes.length,
-      structure: delivery.deliveryClassification.structure,
-    }),
+    requestedTotalDurationFrames,
     scaleConceptIds: scaleConcepts.map((concept) => concept.conceptId),
     sceneRef: {
       scriptSceneId: scene.scene.scriptSceneId,
@@ -377,6 +385,22 @@ export function requestsFullShotReplacement(instruction: string): boolean {
   const negated =
     /(?:不要|不用|不能|别|无需|不必).{0,12}(?:合并|删(?:掉|除)?|减少|精简|重做|重建|重新设计).{0,12}镜头|(?:不要|不用|不能|别|无需|不必).{0,12}镜头.{0,12}(?:合并|删(?:掉|除)?|减少|精简|重做|重建|重新设计)/u;
   return clauses.some((clause) => replacement.test(clause) && !negated.test(clause));
+}
+
+export function shouldReplaceCurrentShots(options: {
+  readonly currentTotalDurationFrames: number | null;
+  readonly instruction: string;
+  readonly requestedTotalDurationFrames: number | null;
+}): boolean {
+  if (options.currentTotalDurationFrames === null) return false;
+  if (requestsFullShotReplacement(options.instruction)) return true;
+  // A materially shorter exact target is a sequence-level editorial request. Rebuilding
+  // keeps obsolete per-shot state out of the model context and lets it merge coverage
+  // naturally, without requiring a consumer to know that they must ask for a rebuild.
+  return (
+    options.requestedTotalDurationFrames !== null &&
+    options.requestedTotalDurationFrames < options.currentTotalDurationFrames
+  );
 }
 
 /** Old execution facts cannot become formal input after screenplay/visual/delivery changes. */
