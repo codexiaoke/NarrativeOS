@@ -155,7 +155,11 @@ test('a hanging provider is bounded, cancelled, and its late response cannot sav
   finish({ text: 'Late content' });
   await new Promise((resolve) => setImmediate(resolve));
   expect(f.save).not.toHaveBeenCalled();
-  expect(await f.service.run(f.task, f.recipe)).toMatchObject({ status: 'saved' });
+  await expect(f.service.run(f.task, f.recipe)).rejects.toMatchObject({ code: 'TIMEOUT' });
+  expect(f.generate).toHaveBeenCalledOnce();
+  expect(await f.service.run({ ...f.task, parentTaskId: randomUUID() }, f.recipe)).toMatchObject({
+    status: 'saved',
+  });
 });
 
 test('oversized context fails without silently truncating or invoking a model', async () => {
@@ -348,6 +352,8 @@ test('the aggregate generation and review deadline cannot be reset for the next 
 test.each([
   'AGENT_OUTPUT_REJECTED',
   'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+  'AGENT_OUTPUT_LIMIT',
+  'TIMEOUT',
   'QUALITY_EVIDENCE_INVALID',
 ])('retains a candidate after %s and blocks same-task regeneration after restart', async (code) => {
   const f = await fixture();
@@ -384,6 +390,8 @@ test.each([
 test.each([
   'AGENT_OUTPUT_REJECTED',
   'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+  'AGENT_OUTPUT_LIMIT',
+  'TIMEOUT',
   'QUALITY_EVIDENCE_INVALID',
 ])(
   'a new matching user task resumes review after %s without recreating the candidate',

@@ -34,3 +34,75 @@ test('preserves exhausted output validation as a typed domain error without retr
   });
   expect(handleAgentRuntimeRequest).toHaveBeenCalledOnce();
 });
+
+test.each([
+  {
+    tool: 'submit_creation_review',
+    selected: 'high',
+    supported: ['off', 'low', 'high'],
+    expected: 'low',
+  },
+  {
+    tool: 'submit_creation_review',
+    selected: 'xhigh',
+    supported: ['low', 'medium', 'xhigh'],
+    expected: 'medium',
+  },
+  {
+    tool: 'submit_creation_review',
+    selected: 'high',
+    supported: ['off', 'high'],
+    expected: 'high',
+  },
+  {
+    tool: 'submit_creation_review',
+    selected: 'off',
+    supported: ['off', 'low', 'high'],
+    expected: 'off',
+  },
+  {
+    tool: 'submit_creation',
+    selected: 'high',
+    supported: ['off', 'low', 'high'],
+    expected: 'high',
+  },
+])(
+  'uses supported bounded reasoning only for review: $tool $selected → $expected',
+  async ({ tool, selected, supported, expected }) => {
+    const handleAgentRuntimeRequest = vi.fn(async () => ({
+      ok: true as const,
+      operation: 'agent-runtime.execute' as const,
+      requestId: randomUUID(),
+      result: { stopReason: 'completed' as const, output: { issues: [], uncertainties: [] } },
+    }));
+    const settings = {
+      profiles: [
+        {
+          id: 'test',
+          baseUrl: 'https://example.test/v1',
+          authentication: { kind: 'none' },
+          models: [{ id: 'test', reasoningEfforts: supported }],
+        },
+      ],
+      selection: { providerId: 'test', modelId: 'test', reasoningEffort: selected },
+    } as TextModelSettings;
+    await executeStructuredTextTask({ handleAgentRuntimeRequest }, settings, {
+      systemPrompt: 'Review',
+      userPrompt: 'Full source and candidate',
+      outputTool: {
+        name: tool,
+        label: '提交',
+        description: '提交',
+        parameters: { type: 'object' },
+      },
+    });
+    expect(handleAgentRuntimeRequest).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          model: expect.objectContaining({ id: 'test', reasoningEffort: expected }),
+        }),
+      }),
+    );
+    expect(settings.selection.reasoningEffort).toBe(selected);
+  },
+);

@@ -124,6 +124,8 @@ export class InternalCreationTaskService {
       [
         'AGENT_OUTPUT_REJECTED',
         'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+        'AGENT_OUTPUT_LIMIT',
+        'TIMEOUT',
         'QUALITY_EVIDENCE_INVALID',
         'QUALITY_NOT_ACCEPTED',
       ].includes(previous.failureCode ?? '') &&
@@ -165,6 +167,8 @@ export class InternalCreationTaskService {
       [
         'AGENT_OUTPUT_REJECTED',
         'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+        'AGENT_OUTPUT_LIMIT',
+        'TIMEOUT',
         'QUALITY_EVIDENCE_INVALID',
         'QUALITY_NOT_ACCEPTED',
       ].includes(previous.failureCode ?? '') &&

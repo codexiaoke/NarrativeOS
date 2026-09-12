@@ -2262,6 +2262,26 @@ test('settles a structured terminal event even when the prompt RPC never acknowl
   }
 }, 5000);
 
+test('stops a truncated structured tool call immediately without accepting the streamed fragment', async () => {
+  const source = structuredRuntimeSource(`
+    notify('session.event', { sessionId, event: { type: 'assistant/chunk', data: { chunk: { type: 'block-end', block: { type: 'tool-call', name: 'mcp__narrativeos__submit_candidate', arguments: '{"title":' } } } } });
+    notify('session.event', { sessionId, event: { type: 'assistant/chunk', data: { chunk: { type: 'finish', reason: { kind: 'max-tokens' } } } } });
+  `);
+  const fixture = await createStructuredAgentFixture(source);
+  try {
+    expect(
+      await fixture.runtime.handleAgentRuntimeRequest(
+        structuredAgentRequest(
+          '50000000-0000-4000-8000-000000000088',
+          '50000000-0000-4000-8000-000000000089',
+        ),
+      ),
+    ).toMatchObject({ ok: false, error: { code: 'AGENT_OUTPUT_LIMIT' } });
+  } finally {
+    await fixture.close();
+  }
+}, 5000);
+
 test('accepts the gateway-validated merged output from the isolated repair tool', async () => {
   const source = structuredRuntimeSource(`
     const completionTools = JSON.parse(process.env.NARRATIVEOS_TASK_CONTROL_JSON).completionTools;

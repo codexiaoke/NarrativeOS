@@ -27,6 +27,18 @@ export async function executeStructuredTextTask(
   signal?: AbortSignal,
 ) {
   const profile = settings.profiles.find((item) => item.id === settings.selection.providerId)!;
+  const selectedEffort = settings.selection.reasoningEffort;
+  const supportedEfforts = profile.models?.find(
+    (model) => model.id === settings.selection.modelId,
+  )?.reasoningEfforts;
+  // Verification already receives complete formal context. Keep generation and
+  // the visible agent's selection intact; avoid unbounded deliberation in review.
+  const reasoningEffort =
+    request.outputTool.name === 'submit_creation_review' &&
+    ['high', 'xhigh', 'max'].includes(selectedEffort)
+      ? ((['medium', 'low'] as const).find((effort) => supportedEfforts?.includes(effort)) ??
+        selectedEffort)
+      : selectedEffort;
   const runId = request.runId ?? randomUUID();
   const cancel = () => {
     void runtime
@@ -52,7 +64,7 @@ export async function executeStructuredTextTask(
               baseUrl: profile.baseUrl,
               id: settings.selection.modelId,
               providerId: profile.id,
-              reasoningEffort: settings.selection.reasoningEffort,
+              reasoningEffort,
               authentication:
                 profile.authentication.kind === 'api-key'
                   ? { kind: 'credential_ref', credentialRef: profile.authentication.credentialRef }
@@ -65,9 +77,11 @@ export async function executeStructuredTextTask(
     if (!response.ok)
       throw new ProjectAgentToolError(
         response.error.code,
-        response.error.code === 'AGENT_OUTPUT_REJECTED'
-          ? '内部创作或审读输出未通过结构校验，已达到本次修正上限；不是网络故障，请勿重复生成。'
-          : `内部文字任务失败：${response.error.code}。请核对任务记录，不自动重跑。`,
+        response.error.code === 'AGENT_OUTPUT_LIMIT'
+          ? '内部输出被模型额度截断，已停止重复思考；候选保留，未自动重新生成。'
+          : response.error.code === 'AGENT_OUTPUT_REJECTED'
+            ? '内部创作或审读输出未通过结构校验，已达到本次修正上限；不是网络故障，请勿重复生成。'
+            : `内部文字任务失败：${response.error.code}。请核对任务记录，不自动重跑。`,
       );
     if (response.result.stopReason !== 'completed')
       throw new ProjectAgentToolError(

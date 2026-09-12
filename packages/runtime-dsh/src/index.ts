@@ -864,6 +864,16 @@ export class DshRuntimeAdapter {
     const event = asRecord(notification.params.event);
     const data = asRecord(event?.data);
     if (typeof event?.type !== 'string' || data === undefined) return;
+    if (event.type === 'assistant/chunk') {
+      const chunk = asRecord(data.chunk);
+      if (chunk?.type === 'finish' && asRecord(chunk.reason)?.kind === 'max-tokens') {
+        // A streamed tool-call fragment is not a submitted output. Stop before
+        // completion reminders can restart the same exhausted reasoning pass.
+        settleAgentExecution(slot, agentRuntimeError(slot.requestId, 'AGENT_OUTPUT_LIMIT'));
+        void slot.client?.cancel(slot.sessionId).catch(() => undefined);
+      }
+      return;
+    }
     if (event.type === 'step/start') {
       slot.modelSteps += 1;
       if (slot.modelSteps > slot.maxModelSteps) {
