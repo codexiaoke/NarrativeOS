@@ -1,3 +1,4 @@
+import Ajv2020 from 'ajv/dist/2020.js';
 import { expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import {
@@ -658,4 +659,39 @@ test('reference protocol cannot use affected targets to edit stable keys', async
     }),
   ).rejects.toThrow('稳定引用');
   expect(f.generate).toHaveBeenCalledTimes(1);
+});
+
+test('live JSON schema rejects a vacuous semantic review and unknown IDs before tool acceptance', async () => {
+  const f = fixture();
+  f.generate.mockReset().mockImplementation(async (request) => {
+    const validate = new Ajv2020({ strict: false }).compile(request.outputTool.parameters);
+    expect(validate({ issues: [], uncertainties: [], stateChecks: [] })).toBe(false);
+    const review = {
+      issues: [],
+      uncertainties: [],
+      stateChecks: [
+        {
+          subject: '黄伞',
+          dimension: 'possession',
+          before: null,
+          after: '手中',
+          reading: 'enacted',
+          status: 'consistent',
+          evidence: [{ textId: 'c1' }],
+          explanation: '实际持有。',
+        },
+      ],
+    };
+    expect(validate(review)).toBe(true);
+    expect(
+      validate({
+        ...review,
+        stateChecks: [{ ...review.stateChecks[0], evidence: [{ textId: 'c999' }] }],
+      }),
+    ).toBe(false);
+    return review;
+  });
+  expect(
+    await reviewCreationCandidate({ ...f, policy: NARRATIVE_CONTINUITY_REVIEW }),
+  ).toMatchObject({ quality: { accepted: true } });
 });

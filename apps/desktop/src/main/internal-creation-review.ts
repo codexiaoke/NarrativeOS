@@ -108,7 +108,15 @@ function createReferenceReviewProtocol(
   const base = reviewSchema.extend({
     issues: z.array(semanticStates ? issue.extend({ stateCheck: interpretation }) : issue).max(6),
   });
-  const schema = semanticStates ? base.extend({ stateChecks: z.array(check).max(24) }) : base;
+  const schema = semanticStates
+    ? z.union([
+        base.extend({ issues: base.shape.issues.min(1), stateChecks: z.array(check).max(24) }),
+        base.extend({
+          issues: base.shape.issues.length(0),
+          stateChecks: z.array(check).min(1).max(24),
+        }),
+      ])
+    : base;
   return {
     schema,
     resolve(output: unknown): unknown {
