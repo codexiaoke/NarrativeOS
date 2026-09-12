@@ -2318,13 +2318,32 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'media_generation.generate_character_image',
       {
         description:
-          '生成人物图片的首选入口。只传人物姓名和图片用途（默认三视图），可选已有预设名称。宿主读取已保存提示词、锁定视觉版本、判断首次设计或同人物图生图、选择兼容预设并绑定参考图。不必读取整套提示词、不传模型参数或内部编号。每个人物调用一次，结果供用户选择，不能自行采用。',
+          '生成人物图片的首选入口。只传人物姓名和图片用途（默认三视图），可选已有预设名称。用户同时授权人物视觉时，宿主会为尚无视觉目标的人物先建立完整视觉与提示词，再锁定视觉版本、判断首次设计或同人物图生图、选择兼容预设并绑定参考图。不必读取整套提示词、不传模型参数或内部编号。每个人物调用一次，结果供用户选择，不能自行采用。',
         inputSchema: generateCharacterImageArgumentsSchema,
       },
       (input) =>
-        runTool(() => {
+        runTool(async () => {
           if (!capability.task)
             throw new ProjectAgentToolError('SCOPE_REQUIRED', '请先明确人物图片任务。');
+          const visualContext = await mainAgentCharacterVisual.readContext();
+          const hasCharacterTarget = visualContext.imageGenerationTargets.some((target) =>
+            [target.targetId, target.name].includes(input.character),
+          );
+          if (
+            !hasCharacterTarget &&
+            capability.task.intent.writeDomains.includes('character_visual')
+          ) {
+            if (!this.#internalCharacterVisual)
+              throw new ProjectAgentToolError(
+                'SERVICE_UNAVAILABLE',
+                '内部人物视觉服务尚未就绪。',
+              );
+            await this.#internalCharacterVisual.develop(creationTask({ regenerate: false }), {
+              character: input.character,
+              regenerate: false,
+              rewriteWhole: false,
+            });
+          }
           return mediaGeneration.generateCharacterImage(input, capability.task.runId);
         }),
     );

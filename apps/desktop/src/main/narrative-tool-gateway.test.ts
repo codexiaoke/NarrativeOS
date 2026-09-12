@@ -102,6 +102,8 @@ import type { ProjectInternalCharacterVisualService } from './project-internal-c
 import type { ProjectInternalDirectorService } from './project-internal-director-service';
 import type { ProjectInternalProductionDesignService } from './project-internal-production-design-service';
 import type { ProjectInternalWritingService } from './project-internal-writing-service';
+import { ProjectMainAgentCharacterVisualToolService } from './project-main-agent-character-visual-tool-service';
+import { ProjectMediaGenerationToolService } from './project-media-generation-tool-service';
 
 import {
   NarrativeToolGateway,
@@ -981,6 +983,72 @@ describe('NarrativeToolGateway', () => {
       ).isError,
     ).toBe(true);
     expect(prepareCharacterPrompt).toHaveBeenCalledTimes(1);
+  });
+  it('builds a missing character visual inside the simple image generation entrypoint', async () => {
+    const internalCharacterVisual = {
+      develop: vi.fn().mockResolvedValue({ status: 'saved', versionNumber: 1 }),
+    } as unknown as ProjectInternalCharacterVisualService;
+    const readContext = vi
+      .spyOn(ProjectMainAgentCharacterVisualToolService.prototype, 'readContext')
+      .mockResolvedValue({ imageGenerationTargets: [] } as never);
+    const generate = vi
+      .spyOn(ProjectMediaGenerationToolService.prototype, 'generateCharacterImage')
+      .mockResolvedValue({ status: 'queued' } as never);
+    const gateway = await startGateway(kernelRequest(), undefined, { internalCharacterVisual });
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'character-image-bootstrap');
+    binding.beginTurn?.({ allowWrites: true });
+    const runId = randomUUID();
+    binding.setTask?.({
+      version: 1,
+      runId,
+      sessionId: 'character-image-bootstrap',
+      projectId: PROJECT_ID,
+      userMessage: '给陈桂芳画一张真人三视图',
+      authorizationSource: '给陈桂芳画一张真人三视图',
+      intent: {
+        objective: '生成人物三视图',
+        mode: 'edit',
+        deliverable: 'media_generation',
+        writeDomains: ['character_visual', 'media_generation'],
+        authorizationQuote: '给陈桂芳画一张真人三视图',
+        continuesPrevious: false,
+        constraints: [],
+        adoptMediaCandidates: false,
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const client = await connect(binding);
+    await client.callTool({
+      name: 'tool.load',
+      arguments: { domains: ['character_visual', 'media_generation'] },
+    });
+    const result = await client.callTool({
+      name: 'media_generation.generate_character_image',
+      arguments: { character: '陈桂芳' },
+    });
+    expect(result.isError).not.toBe(true);
+    expect(readContext).toHaveBeenCalledOnce();
+    expect(internalCharacterVisual.develop).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        projectId: PROJECT_ID,
+        parentTaskId: runId,
+        instruction: '给陈桂芳画一张真人三视图',
+      }),
+      {
+        character: '陈桂芳',
+        regenerate: false,
+        rewriteWhole: false,
+      },
+    );
+    expect(generate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        character: '陈桂芳',
+        role: '人物三视图合图',
+      }),
+      runId,
+    );
   });
   it('keeps task write domains host-owned when skills are loaded', async () => {
     const request = kernelRequest();
