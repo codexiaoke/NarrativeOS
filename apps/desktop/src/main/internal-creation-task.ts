@@ -43,7 +43,7 @@ const checkpointSchema = z.object({
   failureCode: z.string().optional(),
   failedPhase: z.string().optional(),
   reviewPolicy: z.string().optional(),
-  reviewAttempt: z.union([z.literal(0), z.literal(1)]).optional(),
+  reviewAttempt: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
   reviewContinuationCount: z.number().int().min(0).max(1).optional(),
   reviewFeedback: z.unknown().optional(),
   originParentTaskId: z.string().optional(),
@@ -267,7 +267,8 @@ export class InternalCreationTaskService {
     let quality = resumable ? previous!.quality : undefined;
     let reviewFeedback =
       resumable && previous!.state !== 'cancelled' ? previous!.reviewFeedback : undefined;
-    let reviewAttempt: 0 | 1 = resumableReview && !continuingRepair ? previous!.reviewAttempt! : 0;
+    let reviewAttempt: 0 | 1 | 2 =
+      resumableReview && !continuingRepair ? previous!.reviewAttempt! : continuingRepair ? 1 : 0;
     let failedPhase: string | undefined;
     const phaseRunIds: string[] = resumable ? (previous!.phaseRunIds ?? []) : [];
     const generate = async (request: CharacterPromptModelRequest) => {
@@ -337,6 +338,9 @@ export class InternalCreationTaskService {
             if (stage === 'candidate-0' || stage === 'candidate-1') {
               output = recipe.schema.parse(value);
               reviewAttempt = stage === 'candidate-1' ? 1 : 0;
+            } else if (stage === 'candidate-2') {
+              output = recipe.schema.parse(value);
+              reviewAttempt = 2;
             }
             const recordedStage = metadata.reviewContinuationCount
               ? `continuation-${metadata.reviewContinuationCount}.${stage}`

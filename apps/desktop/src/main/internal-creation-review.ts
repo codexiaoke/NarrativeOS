@@ -72,6 +72,8 @@ export interface CreationReviewPolicy {
   systemPrompt: string;
 }
 
+const MAX_INTERNAL_REPAIR_ATTEMPTS = 2;
+
 function createReferenceReviewProtocol(
   references: ReturnType<typeof createReviewTextReferences>,
   semanticStates: boolean | undefined,
@@ -194,7 +196,7 @@ export async function reviewCreationCandidate<T>(options: {
   source: unknown;
   schema: z.ZodType<T>;
   policy: CreationReviewPolicy;
-  initialAttempt?: 0 | 1;
+  initialAttempt?: 0 | 1 | 2;
   previousIssues?: unknown;
   validate?(value: T): void;
   generate(request: CharacterPromptModelRequest): Promise<unknown>;
@@ -207,7 +209,7 @@ export async function reviewCreationCandidate<T>(options: {
   let previousIssues = options.previousIssues
     ? reviewSchema.shape.issues.parse(options.previousIssues)
     : undefined;
-  for (let attempt = options.initialAttempt ?? 0; attempt < 2; attempt++) {
+  for (let attempt = options.initialAttempt ?? 0; attempt <= MAX_INTERNAL_REPAIR_ATTEMPTS; attempt++) {
     await options.record(`candidate-${attempt}`, candidate);
     const references = createReviewTextReferences(options.source, candidate);
     const protocol = createReferenceReviewProtocol(references, options.policy.semanticStates);
@@ -308,10 +310,10 @@ export async function reviewCreationCandidate<T>(options: {
           uncertainties: review.uncertainties,
         },
       };
-    if (attempt === 1)
+    if (attempt === MAX_INTERNAL_REPAIR_ATTEMPTS)
       throw new ProjectAgentToolError(
         'QUALITY_NOT_ACCEPTED',
-        `已完成一次内部返修，仍未通过事实与连续性检查，候选保留但未保存正式版本：${review.issues.map((i) => i.reason).join('；')}`,
+        `已完成两次内部返修，仍未通过事实与连续性检查，候选保留但未保存正式版本：${review.issues.map((i) => i.reason).join('；')}`,
       );
     const targets = new Map<
       string,

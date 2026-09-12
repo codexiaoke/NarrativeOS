@@ -140,15 +140,35 @@ test('repair cannot rewrite an unflagged field', async () => {
   await expect(reviewCreationCandidate(f)).rejects.toThrow();
   expect(f.generate).toHaveBeenCalledTimes(2);
 });
-test('an unresolved second review stops instead of starting another repair', async () => {
+test('a remaining cross-field issue after the first repair gets one more targeted repair', async () => {
   const f = fixture();
   f.generate
     .mockReset()
     .mockResolvedValueOnce({ issues: [f.issue], uncertainties: [] })
     .mockResolvedValueOnce({ replacements: [{ field: 'text_1', text: f.candidate.synopsis }] })
-    .mockResolvedValue({ issues: [f.issue], uncertainties: [] });
-  await expect(reviewCreationCandidate(f)).rejects.toThrow('已完成一次内部返修');
-  expect(f.generate).toHaveBeenCalledTimes(3);
+    .mockResolvedValueOnce({ issues: [f.issue], uncertainties: [] })
+    .mockResolvedValueOnce({
+      replacements: [{ field: 'text_1', text: '他拿起黄伞，走进雨里。' }],
+    })
+    .mockResolvedValueOnce({ issues: [], uncertainties: [] });
+  await expect(reviewCreationCandidate(f)).resolves.toMatchObject({
+    candidate: { synopsis: '他拿起黄伞，走进雨里。' },
+    quality: { accepted: true, repairAttempts: 2 },
+  });
+  expect(f.generate).toHaveBeenCalledTimes(5);
+});
+
+test('an unresolved third review stops after two internal repairs', async () => {
+  const f = fixture();
+  f.generate
+    .mockReset()
+    .mockResolvedValueOnce({ issues: [f.issue], uncertainties: [] })
+    .mockResolvedValueOnce({ replacements: [{ field: 'text_1', text: f.candidate.synopsis }] })
+    .mockResolvedValueOnce({ issues: [f.issue], uncertainties: [] })
+    .mockResolvedValueOnce({ replacements: [{ field: 'text_1', text: f.candidate.synopsis }] })
+    .mockResolvedValueOnce({ issues: [f.issue], uncertainties: [] });
+  await expect(reviewCreationCandidate(f)).rejects.toThrow('已完成两次内部返修');
+  expect(f.generate).toHaveBeenCalledTimes(5);
 });
 
 test('nested array paths are canonicalized and multiple issues repair the same field once', async () => {

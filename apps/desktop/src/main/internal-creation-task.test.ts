@@ -296,15 +296,19 @@ test('an unaccepted review never saves and retains both candidate and critic evi
     .mockResolvedValueOnce({
       replacements: [{ field: 'text_1', text: 'A grounded scene.' }],
     } as never)
+    .mockResolvedValueOnce({ issues: [issue], uncertainties: [] } as never)
+    .mockResolvedValueOnce({
+      replacements: [{ field: 'text_1', text: 'A grounded scene.' }],
+    } as never)
     .mockResolvedValueOnce({ issues: [issue], uncertainties: [] } as never);
   await expect(
     f.service.run(f.task, { ...f.recipe, review: { policy: 'v1', systemPrompt: 'Review' } }),
-  ).rejects.toThrow('已完成一次内部返修');
+  ).rejects.toThrow('已完成两次内部返修');
   expect(f.save).not.toHaveBeenCalled();
-  expect(f.generate).toHaveBeenCalledTimes(4);
+  expect(f.generate).toHaveBeenCalledTimes(6);
   const files = await readdir(join(f.root, f.task.projectId));
   expect(files.some((p) => p.endsWith('.candidate-0.json'))).toBe(true);
-  expect(files.some((p) => p.endsWith('.review-1.json'))).toBe(true);
+  expect(files.some((p) => p.endsWith('.review-2.json'))).toBe(true);
 });
 
 test('formal changes during review stop before a repair model is called', async () => {
@@ -431,7 +435,7 @@ test.each([
   },
 );
 
-test('resuming a failed second review keeps the repaired candidate and cannot replenish the repair allowance', async () => {
+test('resuming a failed second review keeps the repaired candidate and uses the remaining repair', async () => {
   const f = await fixture();
   const issue = {
     path: ['text'],
@@ -452,25 +456,30 @@ test('resuming a failed second review keeps the repaired candidate and cannot re
   await expect(f.service.run(f.task, recipe)).rejects.toMatchObject({
     code: 'AGENT_OUTPUT_REJECTED',
   });
-  f.generate.mockResolvedValueOnce({
-    issues: [{ ...issue, candidateQuote: 'corrected' }],
-    uncertainties: [],
-  } as never);
+  f.generate
+    .mockResolvedValueOnce({
+      issues: [{ ...issue, candidateQuote: 'corrected' }],
+      uncertainties: [],
+    } as never)
+    .mockResolvedValueOnce({
+      replacements: [{ field: 'text_1', text: 'A final scene.' }],
+    } as never)
+    .mockResolvedValueOnce({ issues: [], uncertainties: [] } as never);
   await expect(
     new InternalCreationTaskService(f.options).run(
       { ...f.task, parentTaskId: randomUUID() },
       recipe,
     ),
-  ).rejects.toMatchObject({ code: 'QUALITY_NOT_ACCEPTED' });
-  expect(f.generate).toHaveBeenCalledTimes(5);
+  ).resolves.toMatchObject({ resumedReview: true, quality: { repairAttempts: 2 } });
+  expect(f.generate).toHaveBeenCalledTimes(7);
   const calls = f.generate.mock.calls as unknown as [
     { outputTool: { name: string }; userPrompt: string },
   ][];
   expect(calls.at(-1)![0].outputTool.name).toBe('submit_creation_review');
   expect(JSON.parse(calls.at(-1)![0].userPrompt).candidate).toEqual({
-    text: '[c1]A corrected scene.',
+    text: '[c1]A final scene.',
   });
-  expect(f.save).not.toHaveBeenCalled();
+  expect(f.save).toHaveBeenCalledTimes(1);
 });
 
 test.each(['source', 'request', 'policy'])(
@@ -532,6 +541,8 @@ test.each([true, false])(
       .mockResolvedValueOnce({ text: 'A grounded scene.' })
       .mockResolvedValueOnce(review as never)
       .mockResolvedValueOnce(patch as never)
+      .mockResolvedValueOnce(review as never)
+      .mockResolvedValueOnce(patch as never)
       .mockResolvedValueOnce(review as never);
     const recipe = { ...f.recipe, review: { policy: 'review-v1', systemPrompt: 'Review' } };
     await expect(f.service.run(f.task, recipe)).rejects.toMatchObject({
@@ -540,7 +551,7 @@ test.each([true, false])(
     await expect(
       new InternalCreationTaskService(f.options).run(f.task, recipe),
     ).rejects.toMatchObject({ code: 'QUALITY_NOT_ACCEPTED' });
-    expect(f.generate).toHaveBeenCalledTimes(4);
+    expect(f.generate).toHaveBeenCalledTimes(6);
     f.generate
       .mockResolvedValueOnce(review as never)
       .mockResolvedValueOnce(patch as never)
@@ -563,17 +574,17 @@ test.each([true, false])(
       ).rejects.toMatchObject({ code: 'QUALITY_NOT_ACCEPTED' });
       expect(f.save).not.toHaveBeenCalled();
     }
-    expect(f.generate).toHaveBeenCalledTimes(7);
+    expect(f.generate).toHaveBeenCalledTimes(9);
     const calls = f.generate.mock.calls as unknown as [
       { outputTool: { name: string }; userPrompt: string },
     ][];
-    expect(JSON.parse(calls[4]![0].userPrompt).previousIssues).toEqual([issue]);
+    expect(JSON.parse(calls[6]![0].userPrompt).previousIssues).toEqual([issue]);
     expect(calls.filter(([request]) => request.outputTool.name === 'submit_creation')).toHaveLength(
       1,
     );
     const files = await readdir(join(f.root, f.task.projectId));
-    expect(files.filter((name) => name.endsWith('.candidate-0.json'))).toHaveLength(2);
-    expect(files.some((name) => name.includes('.continuation-1.review-1.json'))).toBe(true);
+    expect(files.filter((name) => name.endsWith('.candidate-0.json'))).toHaveLength(1);
+    expect(files.some((name) => name.includes('.continuation-1.review-2.json'))).toBe(true);
     const originalCandidate = files.find(
       (name) => name.endsWith('.candidate-0.json') && !name.includes('.continuation-'),
     )!;
