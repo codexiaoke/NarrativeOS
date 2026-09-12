@@ -299,6 +299,7 @@ interface ProjectCapability {
   screenplayQualityCheckRequired: boolean;
   screenplaySourceBlocked: Set<number>;
   screenplayRepairStopped: Set<number>;
+  screenplayReviewStopped: Set<number>;
   screenplayRevisionFailures: number;
   seriesCastMissing: boolean | null;
   seriesContinuityCheckRequired: boolean;
@@ -517,6 +518,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       screenplayQualityCheckRequired: false,
       screenplaySourceBlocked: new Set(),
       screenplayRepairStopped: new Set(),
+      screenplayReviewStopped: new Set(),
       screenplayRevisionFailures: 0,
       seriesCastMissing: null,
       seriesContinuityCheckRequired: false,
@@ -543,6 +545,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.detailedToolDomains.clear();
         capability.screenplaySourceBlocked.clear();
         capability.screenplayRepairStopped.clear();
+        capability.screenplayReviewStopped = new Set();
         if (validated.intent.deliverable !== 'answer')
           capability.loadedToolDomains.add(validated.intent.deliverable);
         if (this.#internalWriting && validated.intent.mode !== 'answer')
@@ -563,6 +566,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.detailedToolDomains.clear();
         capability.screenplaySourceBlocked.clear();
         capability.screenplayRepairStopped.clear();
+        capability.screenplayReviewStopped = new Set();
         capability.activeSkill = null;
         capability.allowWrites = access?.allowWrites ?? true;
         capability.allowProjectCreation = access?.allowProjectCreation ?? false;
@@ -1746,11 +1750,24 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           .map(({ sceneKey, kind, before, after }) => ({ sceneKey, kind, before, after })),
       };
     };
-    const checkScreenplayQuality = () =>
-      boundedReview(
-        inspectScreenplayQuality,
-        AbortSignal.any([capability.abort.signal, requestSignal]),
-      );
+    const checkScreenplayQuality = async () => {
+      const episodeNumber = capability.screenplayContext?.episodeNumber;
+      const stoppedReviews = capability.screenplayReviewStopped;
+      if (episodeNumber !== undefined && stoppedReviews.has(episodeNumber))
+        throw new ProjectAgentToolError(
+          'QUALITY_REVIEW_STOPPED',
+          '本任务的正式审读已停止，不能重复审查或重新生成；请报告已保存版本与审读失败原因，等待新的用户任务。',
+        );
+      try {
+        return await boundedReview(
+          inspectScreenplayQuality,
+          AbortSignal.any([capability.abort.signal, requestSignal]),
+        );
+      } catch (error) {
+        if (episodeNumber !== undefined) stoppedReviews.add(episodeNumber);
+        throw error;
+      }
+    };
     server.registerTool(
       'screenplay.check_quality',
       {
@@ -1874,12 +1891,16 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       (input) =>
         runTool(async () => {
           const task = creationTask(input);
+          const stoppedReviews = capability.screenplayReviewStopped;
           if (capability.screenplaySourceBlocked.has(input.episodeNumber))
             throw new ProjectAgentToolError(
               'SOURCE_REVIEW_OUTSIDE_SCOPE',
               '本场已保存，上游来源待复核且超出本轮范围。不要再次生成；请报告已完成内容和待复核缺项。',
             );
-          if (capability.screenplayRepairStopped.has(input.episodeNumber))
+          if (
+            capability.screenplayRepairStopped.has(input.episodeNumber) ||
+            capability.screenplayReviewStopped.has(input.episodeNumber)
+          )
             throw new ProjectAgentToolError(
               'REPAIR_LIMIT_REACHED',
               '本集内部返修已停止，不能在同一任务重新生成；请报告已保存内容与具体待解决问题。',
@@ -1932,6 +1953,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           });
           if (result.automaticRepairStopped === true)
             capability.screenplayRepairStopped.add(input.episodeNumber);
+          if (result.qualityPending === true)
+            stoppedReviews.add(input.episodeNumber);
           return result;
         }),
     );

@@ -97,7 +97,8 @@ test('preserves a successful repair receipt when the second review is unavailabl
     version: 2,
     episodeAccepted: false,
     qualityPending: true,
-    nextRequiredAction: 'screenplay.check_quality',
+    automaticReviewStopped: true,
+    nextRequiredAction: expect.stringContaining('同一任务不再重跑'),
   });
   expect(f.repair).toHaveBeenCalledTimes(1);
 });

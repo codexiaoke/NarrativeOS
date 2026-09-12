@@ -1798,7 +1798,7 @@ describe('NarrativeToolGateway', () => {
       ],
     };
     const accepted = await client.callTool({ name: 'submit_candidate', arguments: repaired });
-    expect(accepted.isError).not.toBe(true);
+    expect(accepted.isError, toolText(accepted)).not.toBe(true);
     expect(binding.readAgentOutput?.()).toEqual(repaired);
     expect(mixed.boundaries[0]?.state).toBe('多余');
   });
@@ -1880,7 +1880,12 @@ describe('NarrativeToolGateway', () => {
     const repaired = candidate({ shotIndex: 2, fieldPath: 'targetDurationFrames' });
     repaired.checks[0]!.verdict = 'blocking';
     repaired.checks[0]!.correction = '修正本镜与邻镜的衔接。';
-    repaired.checks[0]!.evidence.push({ shotIndex: 3, fieldPath: 'plan.performanceActions.0' });
+    repaired.checks[0]!.evidence[0]!.purpose = 'repair_target';
+    repaired.checks[0]!.evidence.push({
+      shotIndex: 3,
+      fieldPath: 'plan.performanceActions.0',
+      purpose: 'support',
+    });
     const duplicateDimension = structuredClone(repaired);
     duplicateDimension.checks[1]!.dimension = 'source_fidelity';
     const missingDimension = await client.callTool({
@@ -1897,7 +1902,7 @@ describe('NarrativeToolGateway', () => {
     ).toBe(true);
     expect(binding.readAgentOutput?.()).toBeUndefined();
     const accepted = await client.callTool({ name: 'submit_review', arguments: repaired });
-    expect(accepted.isError).not.toBe(true);
+    expect(accepted.isError, toolText(accepted)).not.toBe(true);
     expect(binding.readAgentOutput?.()).toEqual(repaired);
   });
 
@@ -4587,8 +4592,18 @@ describe('NarrativeToolGateway', () => {
       version: 2,
       qualityPending: true,
       episodeAccepted: false,
-      nextRequiredAction: 'screenplay.check_quality',
+      automaticReviewStopped: true,
+      nextRequiredAction: expect.stringContaining('同一任务不再重跑'),
     });
+    const repeatedReview = await client.callTool({ name: 'screenplay.check_quality', arguments: {} });
+    expect(repeatedReview.isError).toBe(true);
+    expect(JSON.parse(toolText(repeatedReview)).code).toBe('QUALITY_REVIEW_STOPPED');
+    const repeatedWrite = await client.callTool({
+      name: 'screenplay.develop',
+      arguments: { episodeNumber: 1, instruction: '再试一次' },
+    });
+    expect(repeatedWrite.isError).toBe(true);
+    expect(JSON.parse(toolText(repeatedWrite)).code).toBe('REPAIR_LIMIT_REACHED');
     expect(internalWriting.screenplay).toHaveBeenCalledTimes(1);
   });
 
@@ -4829,7 +4844,7 @@ describe('NarrativeToolGateway', () => {
   );
 
   it.each(['cancel', 'timeout'])(
-    'propagates MCP %s to the isolated review and permits a fresh check',
+    'propagates MCP %s, blocks same-task retries and permits a new user turn',
     async (mode) => {
       let entered!: () => void;
       let stopped!: () => void;
@@ -4856,7 +4871,7 @@ describe('NarrativeToolGateway', () => {
             }),
         )
         .mockResolvedValue({ accepted: true } as ScreenplayEditorialReview);
-      const { client } = await prepareQualityTransport(review);
+      const { client, binding } = await prepareQualityTransport(review);
       const abort = new AbortController();
       const call = client.callTool({ name: 'screenplay.check_quality', arguments: {} }, undefined, {
         signal: abort.signal,
@@ -4867,6 +4882,12 @@ describe('NarrativeToolGateway', () => {
       if (mode === 'cancel') abort.abort();
       await failed;
       await aborted;
+      const repeated = await client.callTool({ name: 'screenplay.check_quality', arguments: {} });
+      expect(JSON.parse(toolText(repeated)).code).toBe('QUALITY_REVIEW_STOPPED');
+      expect(review).toHaveBeenCalledTimes(1);
+      binding.beginTurn?.({ allowWrites: false });
+      await client.callTool({ name: 'skill.activate', arguments: { name: 'screenplay-writing' } });
+      await client.callTool({ name: 'screenplay.get_context', arguments: { episodeNumber: 1 } });
       const fresh = await client.callTool({ name: 'screenplay.check_quality', arguments: {} });
       expect(fresh.isError, toolText(fresh)).not.toBe(true);
       expect(review).toHaveBeenCalledTimes(2);
@@ -4934,6 +4955,11 @@ describe('NarrativeToolGateway', () => {
         expect(cancellation.status).toBe(202);
         await cancelled;
         await vi.waitFor(() => expect(observedSignal?.aborted).toBe(true));
+        const repeated = await client.callTool({ name: 'screenplay.check_quality', arguments: {} });
+        expect(JSON.parse(toolText(repeated)).code).toBe('QUALITY_REVIEW_STOPPED');
+        binding.beginTurn?.({ allowWrites: false });
+        await client.callTool({ name: 'skill.activate', arguments: { name: 'screenplay-writing' } });
+        await client.callTool({ name: 'screenplay.get_context', arguments: { episodeNumber: 1 } });
       } else {
         finish({ accepted: true } as ScreenplayEditorialReview);
       }

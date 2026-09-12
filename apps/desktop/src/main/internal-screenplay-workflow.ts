@@ -28,7 +28,9 @@ export async function runInternalScreenplayWorkflow(options: {
         qualityPending: true,
         episodeAccepted: false,
         qualityError: error instanceof Error ? error.message.slice(0, 500) : '审读失败',
-        nextRequiredAction: 'screenplay.check_quality',
+        automaticReviewStopped: true,
+        nextRequiredAction:
+          '报告已保存的正式版本和本次审读失败原因；同一任务不再重跑审读或创作，等待新的用户任务。',
         recoveryWarning: '剧本已保存，审读尚未完成；请检查正式版本，不要重新生成。',
       };
     }
