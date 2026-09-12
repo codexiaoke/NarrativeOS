@@ -611,6 +611,97 @@ test('reports a redacted phase diagnostic when a structured Agent cannot start',
   });
 });
 
+test('starts project creation with a fresh DSH history and retains the source project and model', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nos-project-isolation-'));
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'cordis.yml',
+    structuredRuntimeSource(`
+    require('node:fs').appendFileSync('prompt-scopes.jsonl', JSON.stringify({ ...frame.params, task: JSON.parse(process.env.NARRATIVEOS_TASK_CONTROL_JSON), effort: process.env.DSH_REASONING_EFFORT }) + String.fromCharCode(10));
+    if (frame.params.contentBlocks[0].text === '创建一个全新项目') {
+      notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'create', name: 'mcp__narrativeos__project_create_fixture', arguments: '{}' } } });
+      notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'create' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'created' }] }] } } } });
+    }
+    notify('session.status', { sessionId, status: 'idle' });
+  `),
+  );
+  const base = toolBindingProvider();
+  const issue = vi.fn(
+    (
+      projectId: string | null,
+      selection?: RuntimeModelSelection,
+      creation?: { onProjectCreated: (project: RuntimeCreatedProject) => void },
+    ) => {
+      void projectId;
+      void selection;
+      void creation;
+      return base.issue();
+    },
+  );
+  const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
+    credentialResolver: { resolve: async () => 'test-key' },
+    dataRoot: join(root, 'sessions'),
+    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: root,
+    toolBindingProvider: { ...base, issue },
+    workspaceRoot: root,
+  });
+  const events: RuntimeEvent[] = [];
+  runtime.onEvent((event) => events.push(event));
+  const waitDone = async (runId: string) =>
+    vi.waitFor(() =>
+      expect(events).toContainEqual(expect.objectContaining({ type: 'run.completed', runId })),
+    );
+  try {
+    const source = runtime.startSession('old-project', PROJECT_ID);
+    const selection = await runtime.selectModel(source, {
+      provider: 'deepseek-official',
+      modelId: 'deepseek-v4-flash',
+      reasoningEffort: 'high',
+    });
+    await waitDone((await runtime.sendMessage(source, '旧项目的专属信息')).runId);
+    const creationText = '创建一个全新项目';
+    const result = await runtime.sendMessage(source, creationText);
+    const target = result.sessionId!;
+    expect(target).not.toBe(source);
+    expect(issue.mock.calls[1]?.[0]).toBeNull();
+    expect(issue.mock.calls[1]?.[1]).toEqual(selection);
+    issue.mock.calls[1]?.[2]?.onProjectCreated({
+      createdAt: '2026-09-12T00:00:00.000Z',
+      formatVersion: 1,
+      name: '新项目',
+      projectId: '22222222-2222-4222-8222-222222222222',
+      status: 'active',
+    });
+    await waitDone(result.runId);
+    await waitDone((await runtime.sendMessage(source, '继续查看旧项目')).runId);
+    expect(issue.mock.calls[2]?.[0]).toBe(PROJECT_ID);
+    const prompts = (await readFile(join(root, 'prompt-scopes.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(prompts.map((prompt) => prompt.sessionId)).toEqual([source, target, source]);
+    expect(prompts[1].contentBlocks).toEqual([{ type: 'text', text: creationText }]);
+    expect(prompts[1].task.originalRequest).toBe(creationText);
+    const savedTask = JSON.parse(
+      await readFile(join(root, 'tasks-v1', target, 'current.json'), 'utf8'),
+    );
+    expect(savedTask).toMatchObject({
+      sessionId: target,
+      userMessage: creationText,
+      authorizationSource: creationText,
+      intent: { continuesPrevious: false },
+    });
+    expect(JSON.stringify(prompts[1])).not.toContain('旧项目的专属信息');
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
 test.each([
   { editing: false, text: '帮我创建一个项目' },
   { editing: true, text: '把项目改名为雾城来信' },
@@ -658,6 +749,17 @@ test.each([
     runtime.onEvent((event) => events.push(event));
     const sessionId = runtime.startSession('story-project-create', editing ? PROJECT_ID : null);
     const first = await runtime.sendMessage(sessionId, text);
+    const createdSessionId = first.sessionId ?? sessionId;
+    if (!editing) {
+      expect(createdSessionId).not.toBe(sessionId);
+      expect(events).toContainEqual({
+        type: 'session.isolated',
+        sessionId: createdSessionId,
+        sourceSessionId: sessionId,
+        runId: first.runId,
+      });
+      expect(issue.mock.calls[0]?.[0]).toBeNull();
+    }
     const creation = issue.mock.calls[0]?.[2];
     expect(creation?.idempotencyKey).toBe(first.runId);
     (editing ? creation?.onProjectUpdated : creation?.onProjectCreated)?.({
@@ -680,11 +782,11 @@ test.each([
     expect(events).toContainEqual(
       expect.objectContaining({
         type: editing ? 'project.updated' : 'project.created',
-        sessionId,
+        sessionId: createdSessionId,
         project: expect.objectContaining({ projectId: PROJECT_ID }),
       }),
     );
-    await runtime.sendMessage(sessionId, '查看项目');
+    await runtime.sendMessage(createdSessionId, '查看项目');
     expect(issue.mock.calls[1]?.[0]).toBe(PROJECT_ID);
     expect(base.beginTurn).toHaveBeenLastCalledWith({ allowWrites: false });
   } finally {

@@ -228,12 +228,14 @@ export const runtimeSessionStartedSchema = z.object({ sessionId: runtimeSessionI
 export interface RuntimeMessageAccepted {
   readonly messageId: string;
   readonly runId: string;
+  readonly sessionId?: string | undefined;
 }
 
 export const runtimeMessageAcceptedSchema = z
   .object({
     messageId: z.string().min(1).max(160),
     runId: z.uuid(),
+    sessionId: runtimeSessionIdSchema.optional(),
   })
   .strict();
 
@@ -274,6 +276,12 @@ export const runtimeWebResultSchema = z.discriminatedUnion('kind', [
 export type RuntimeWebResult = z.infer<typeof runtimeWebResultSchema>;
 
 export type RuntimeEvent =
+  | {
+      readonly type: 'session.isolated';
+      readonly sessionId: string;
+      readonly sourceSessionId: string;
+      readonly runId: string;
+    }
   | {
       readonly type: 'project.created' | 'project.updated';
       readonly sessionId: string;
@@ -524,6 +532,14 @@ const runtimeClosedEventSchema = z
   .strict();
 
 export const runtimeEventSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('session.isolated'),
+      sessionId: runtimeSessionIdSchema,
+      sourceSessionId: runtimeSessionIdSchema,
+      runId: z.uuid(),
+    })
+    .strict(),
   z
     .object({
       type: z.enum(['project.created', 'project.updated']),

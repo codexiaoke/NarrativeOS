@@ -406,7 +406,7 @@ export class DshRuntimeAdapter {
   }
 
   public async sendMessage(sessionId: string, textInput: string): Promise<RuntimeMessageAccepted> {
-    const slot = this.#requiredSession(sessionId);
+    let slot = this.#requiredSession(sessionId);
     while (slot.cancelling !== undefined) await slot.cancelling;
     const text = textInput.trim();
     if (text.length === 0) throw new Error('消息内容不能为空。');
@@ -460,7 +460,35 @@ export class DshRuntimeAdapter {
         ? await this.#options.taskPlanner.plan(input)
         : await this.#planTask(slot, active, input);
       if (slot.active !== active) return cancelledMessageAcceptance(runId);
-      const task = createTaskRecord(input, intent, sessionId, runId);
+      // A project creation must never rebind an existing conversation or replay
+      // its DSH history. Move only this still-unprompted turn to a fresh session.
+      if (intent.mode === 'create_project') {
+        await this.#hydrateSelection(slot);
+        if (slot.active !== active) return cancelledMessageAcceptance(runId);
+        const source = slot;
+        const targetId = this.startSession();
+        const target = this.#requiredSession(targetId);
+        target.selection = source.selection;
+        if (target.selection) await this.#modelSelections.save(targetId, target.selection);
+        if (source.active !== active) return cancelledMessageAcceptance(runId);
+        source.active = undefined;
+        target.active = active;
+        slot = target;
+        this.#emit({
+          type: 'session.isolated',
+          sessionId: targetId,
+          sourceSessionId: sessionId,
+          runId,
+        });
+      }
+      const task = createTaskRecord(
+        intent.mode === 'create_project' ? { text, projectId: null } : input,
+        intent.mode === 'create_project'
+          ? { ...intent, continuesPrevious: false, authorizationQuote: text.slice(0, 4000) }
+          : intent,
+        slot.sessionId,
+        runId,
+      );
       active.task = task;
       active.requestedFormalWrite = task.intent.mode !== 'answer';
       active.requestedProjectCreation = task.intent.mode === 'create_project';
@@ -477,7 +505,11 @@ export class DshRuntimeAdapter {
       await this.#ensureClient(slot);
       if (slot.active?.runId !== runId) return cancelledMessageAcceptance(runId);
       const messageId = await requiredClient(slot).prompt(slot.sessionId, text);
-      return { messageId, runId };
+      return {
+        messageId,
+        runId,
+        ...(slot.sessionId !== sessionId ? { sessionId: slot.sessionId } : {}),
+      };
     } catch (error) {
       if (slot.active?.runId !== runId) return cancelledMessageAcceptance(runId);
       this.#reportAgentRuntimeFailure(runId, 'visible-chat-start', error);

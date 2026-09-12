@@ -13,6 +13,34 @@ function setup() {
 }
 
 describe('MessageQueue', () => {
+  it('follows an isolated creation turn and keeps already queued messages in their original session', async () => {
+    const { queue, dispatch } = setup();
+    let accept!: (value: { runId: string }) => void;
+    queue.enqueue(
+      message('create'),
+      () =>
+        new Promise((resolve) => {
+          accept = resolve;
+        }),
+    );
+    queue.enqueue(message('old-project-followup'), dispatch);
+    await flush();
+    queue.observe({
+      type: 'session.isolated',
+      sourceSessionId: 'session-a',
+      sessionId: 'new-project',
+      runId: 'create-run',
+    });
+    expect(queue.getSnapshot().activeSessionId).toBe('new-project');
+    expect(queue.getSnapshot().pending[0]?.sessionId).toBe('session-a');
+    queue.observe({ type: 'run.completed', sessionId: 'new-project', runId: 'create-run' });
+    await flush();
+    expect(dispatch).not.toHaveBeenCalled();
+    accept({ runId: 'create-run' });
+    await flush();
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(queue.getSnapshot().activeSessionId).toBe('session-a');
+  });
   it('serializes rapid submissions across sessions and ignores intermediate idle and stale terminals', async () => {
     const { queue, dispatch } = setup();
     queue.enqueue(message('one'), dispatch);

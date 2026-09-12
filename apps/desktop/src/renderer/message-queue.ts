@@ -9,7 +9,7 @@ export interface QueuedMessage {
 type Dispatch = () => Promise<{ readonly runId: string } | undefined>;
 type Terminal = Extract<RuntimeEvent, { type: 'run.completed' | 'run.cancelled' | 'run.failed' }>;
 interface ActiveMessage {
-  readonly message: QueuedMessage;
+  message: QueuedMessage;
   readonly earlyTerminals: Map<string, Terminal>;
   runId?: string;
   closed?: boolean;
@@ -66,6 +66,14 @@ export class MessageQueue {
   }
 
   observe(event: RuntimeEvent): void {
+    if (event.type === 'session.isolated') {
+      if (this.active?.message.sessionId === event.sourceSessionId) {
+        this.runningSessions.delete(event.sourceSessionId);
+        this.active.message = { ...this.active.message, sessionId: event.sessionId };
+        this.publish();
+      }
+      return;
+    }
     if (event.type === 'runtime.closed') {
       this.runningSessions.clear();
       if (this.active) this.active.closed = true;

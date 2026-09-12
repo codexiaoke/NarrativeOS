@@ -582,7 +582,84 @@ describe('App', () => {
     expect(screen.getAllByText('欢迎回来！')).toHaveLength(1);
   });
 
-  it('binds an Agent-created project to the current conversation without losing its messages', async () => {
+  it('isolates a new project from existing messages and preserves the old project conversation', async () => {
+    const runtime = fakeBridge();
+    render(<App bridge={runtime.bridge} />);
+    const sourceSessionId = await boundSessionId(runtime, projects[0]?.projectId);
+    const runId = '870dc547-1cd8-42ae-87d2-08a6ed3c4257';
+    fireEvent.change(screen.getByRole('textbox', { name: '描述你想创作的内容' }), {
+      target: { value: '旧项目的专属设定' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledOnce());
+    act(() => {
+      runtime.emit({
+        type: 'message.completed',
+        sessionId: sourceSessionId,
+        runId,
+        text: '仅属于旧项目的答复',
+      });
+      runtime.emit({ type: 'run.completed', sessionId: sourceSessionId, runId });
+    });
+    await screen.findByText('仅属于旧项目的答复');
+    fireEvent.change(screen.getByRole('textbox', { name: '描述你想创作的内容' }), {
+      target: { value: '创建一个独立新项目' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledTimes(2));
+    const targetSessionId = 'story-isolated';
+    const project = {
+      createdAt: createdProject.createdAt,
+      formatVersion: 1 as const,
+      name: '独立新项目',
+      projectId: createdProject.projectId,
+      status: 'active' as const,
+    };
+    act(() => {
+      runtime.emit({
+        type: 'session.isolated',
+        sourceSessionId,
+        sessionId: targetSessionId,
+        runId,
+      });
+      runtime.emit({
+        type: 'session.isolated',
+        sourceSessionId,
+        sessionId: targetSessionId,
+        runId,
+      });
+      runtime.emit({ type: 'project.created', sessionId: targetSessionId, runId, project });
+      runtime.emit({
+        type: 'message.completed',
+        sessionId: targetSessionId,
+        runId,
+        text: '新项目已创建',
+      });
+      runtime.emit({ type: 'run.completed', sessionId: targetSessionId, runId });
+    });
+    expect(await screen.findByText('新项目已创建')).toBeTruthy();
+    expect(screen.getAllByText('创建一个独立新项目')).toHaveLength(1);
+    expect(screen.queryByText('旧项目的专属设定')).toBeNull();
+    expect(screen.queryByText('仅属于旧项目的答复')).toBeNull();
+    expect(readSessionProjectBinding(window.localStorage, sourceSessionId)).toBe(
+      projects[0]?.projectId,
+    );
+    expect(readSessionProjectBinding(window.localStorage, targetSessionId)).toBe(project.projectId);
+    fireEvent.click(screen.getByRole('button', { name: '打开项目：雾灯' }));
+    expect(await screen.findByText('旧项目的专属设定')).toBeTruthy();
+    expect(screen.getByText('仅属于旧项目的答复')).toBeTruthy();
+    expect(screen.queryByText('创建一个独立新项目')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '打开项目：独立新项目' }));
+    expect(await screen.findByText('新项目已创建')).toBeTruthy();
+    fireEvent.change(screen.getByRole('textbox', { name: '描述你想创作的内容' }), {
+      target: { value: '继续新项目' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledTimes(3));
+    expect(runtime.bridge.dsh.sendMessage.mock.calls[2]?.[0].sessionId).toBe(targetSessionId);
+  });
+
+  it('binds an Agent-created project to its creation conversation', async () => {
     const runtime = fakeBridge();
     runtime.bridge.projects.list.mockResolvedValue([]);
     render(<App bridge={runtime.bridge} />);

@@ -263,6 +263,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const pendingProjectFocusByToolCall = useRef(new Map<string, ProjectSpaceFocusRequest>());
   const completedProjectFocusByRun = useRef(new Map<string, ProjectSpaceFocusRequest>());
   const projectIdByRun = useRef(new Map<string, string | null>());
+  const isolatedSessionBySource = useRef(new Map<string, string>());
   const sessionsRef = useRef(sessions);
   const selectedProjectIdRef = useRef(selectedProjectId);
   const selectedSessionIdRef = useRef(selectedSessionId);
@@ -456,6 +457,47 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     () =>
       bridge.dsh.onEvent((event) => {
         if (messageQueue.isStaleEvent(event)) return;
+        if (event.type === 'session.isolated') {
+          isolatedSessionBySource.current.set(event.sourceSessionId, event.sessionId);
+          writeSessionProjectBinding(window.localStorage, event.sessionId, null);
+          setSessions((current) => {
+            if (current.some((session) => session.id === event.sessionId)) return current;
+            const source = current.find((session) => session.id === event.sourceSessionId);
+            if (!source) return current;
+            const pending = source.messages.slice(-2);
+            const history = source.messages.slice(0, -2);
+            const next = [
+              {
+                ...newSession(null),
+                id: event.sessionId,
+                blank: false,
+                messages: pending,
+                title: titleFrom(pending[0]?.text ?? ''),
+              },
+              ...current.map((session) =>
+                session.id === source.id
+                  ? { ...session, messages: history, blank: history.length === 0 }
+                  : session,
+              ),
+            ];
+            sessionsRef.current = next;
+            return next;
+          });
+          setRunningSessions((current) => ({
+            ...current,
+            [event.sourceSessionId]: false,
+            [event.sessionId]: true,
+          }));
+          if (selectedSessionIdRef.current === event.sourceSessionId) {
+            sessionLoadSequence.current += 1;
+            selectedSessionIdRef.current = event.sessionId;
+            selectedProjectIdRef.current = null;
+            setSelectedSessionId(event.sessionId);
+            setSelectedProjectId(null);
+          }
+          messageQueue.observe(event);
+          return;
+        }
         if ('runId' in event) {
           const runKey = projectSpaceRunKey(event);
           if (!projectIdByRun.current.has(runKey)) {
@@ -694,6 +736,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
 
   const dispatchMessage = useCallback(
     async ({ sessionId, text }: QueuedMessage) => {
+      isolatedSessionBySource.current.delete(sessionId);
       const userMessage: ConversationMessage = {
         id: crypto.randomUUID(),
         role: 'user',
@@ -745,12 +788,23 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
             );
             return;
           }
-          projectIdByRun.current.set(
-            projectSpaceRunKey({ runId: result.accepted.runId, sessionId }),
-            projectId,
-          );
+          const actualSessionId =
+            result.accepted.sessionId ??
+            isolatedSessionBySource.current.get(sessionId) ??
+            sessionId;
+          const runKey = projectSpaceRunKey({
+            runId: result.accepted.runId,
+            sessionId: actualSessionId,
+          });
+          if (!projectIdByRun.current.has(runKey))
+            projectIdByRun.current.set(
+              runKey,
+              actualSessionId === sessionId
+                ? projectId
+                : projectIdForSession(sessionsRef.current, actualSessionId),
+            );
           setSessions((current) =>
-            updatePendingAssistant(current, sessionId, (message) => ({
+            updatePendingAssistant(current, actualSessionId, (message) => ({
               ...message,
               runId: result.accepted.runId,
             })),
@@ -758,11 +812,12 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           return result.accepted;
         })
         .catch((error: unknown) => {
+          const actualSessionId = isolatedSessionBySource.current.get(sessionId) ?? sessionId;
           const message = errorMessage(error);
           setRuntimeError(message);
-          setRunningSessions((current) => ({ ...current, [sessionId]: false }));
+          setRunningSessions((current) => ({ ...current, [actualSessionId]: false }));
           setSessions((current) =>
-            updatePendingAssistant(current, sessionId, (assistant) => ({
+            updatePendingAssistant(current, actualSessionId, (assistant) => ({
               ...assistant,
               status: 'error',
               items: [contentItem('text', message)],
