@@ -2104,7 +2104,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyboard.start_scene_shots',
       {
         description:
-          '生成或修改一场戏的文字分镜／镜头方案候选：把正式剧本和已采用导演方案转成镜头顺序、景别、机位、动作与对白覆盖、每镜起止状态及连续性。用户从剧本开始做文字分镜时使用此工具，无需已有正式镜头表。只传集数、场次；内部读取正式资料，宿主等待结果。不生成图片或视频，不自动采用。仅在已有正式镜头表上安排画板密度或关键画面才用 start_scene_board。每次用户请求只启动一次；授权自动采用并完成下游时用 autonomously_remake_scene。',
+          '仅当用户明确说“先出候选，不要采用”或“每一步等我确认”时，生成未采用的镜头候选。普通“把这场分镜做好给我看”“先看文字方案”“先不用出图”必须使用 autonomously_remake_scene，不能选本工具替代完整制作。本工具只处理正式剧本与已采用导演方案后的镜头候选，不补前置、不保存为正式镜头、不完成分镜板。只传集数、场次；宿主等待结果。一次请求只启动一次。',
         inputSchema: sceneCandidateStartArgumentsSchema.shape,
       },
       async ({ episodeNumber, instruction, sceneNumber }) =>
