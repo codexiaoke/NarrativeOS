@@ -11,6 +11,8 @@ import {
   directorConfirmShotResponseSchema,
 } from '@narrativeos/contracts';
 
+const DIRECTOR_WORKSPACE_KERNEL_TIMEOUT_MILLISECONDS = 30_000;
+
 export function registerDirectorWorkbenchIpc(kernel: KernelClient) {
   ipcMain.handle(DIRECTOR_GET_WORKSPACE_CHANNEL, async (_event, payload: unknown) => {
     return directorGetWorkspaceResponseSchema.parse(
@@ -21,6 +23,7 @@ export function registerDirectorWorkbenchIpc(kernel: KernelClient) {
           operation: 'director.getWorkspace',
           payload,
         }),
+        { timeoutMilliseconds: DIRECTOR_WORKSPACE_KERNEL_TIMEOUT_MILLISECONDS },
       ),
     );
   });
