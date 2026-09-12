@@ -34,6 +34,8 @@ it('removes only undeclared fields rejected by the selected strict schema branch
         beatIndex_repeat: 1,
         audienceIntentNote: '给观众看的解释。',
         dialogueElementIndicesNote: '对白索引说明。',
+        depthNote: '景深说明。',
+        continuityNote: '连续性说明。',
         purposeNote: '用途解释。',
         exitFromPreviousExit: true,
         turningPointNote: '模型的解释，不属于正式候选。',
@@ -50,6 +52,8 @@ it('removes only undeclared fields rejected by the selected strict schema branch
       '/movements/0/beatIndex_repeat',
       '/movements/0/audienceIntentNote',
       '/movements/0/dialogueElementIndicesNote',
+      '/movements/0/depthNote',
+      '/movements/0/continuityNote',
       '/movements/0/purposeNote',
       '/movements/0/exitFromPreviousExit',
       '/movements/0/turningPointNote',
@@ -57,4 +61,41 @@ it('removes only undeclared fields rejected by the selected strict schema branch
   });
   expect(original.movements[0]).toHaveProperty('index');
   expect(validate(normalized.output)).toBe(true);
+});
+
+it('keeps explicit continuity inheritance and discards a conflicting helper entry state', () => {
+  const schema = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['entryFromPreviousExit', 'exitState'],
+    properties: {
+      entryFromPreviousExit: { const: true },
+      exitState: { type: 'string' },
+    },
+  };
+  const validate = new Ajv2020({ strict: false, allErrors: true }).compile(schema);
+  const original = {
+    entryFromPreviousExit: true,
+    entryState: '重复描述的前镜出口。',
+    exitState: '本镜完成后状态。',
+  };
+  expect(validate(original)).toBe(false);
+  const path = '/shots/2/continuityStates/0';
+  const errors = (validate.errors ?? []).map((error) => ({ ...error, instancePath: path }));
+  const normalized = removeAgentOutputAdditionalProperties(
+    { shots: [{}, {}, { continuityStates: [original] }] },
+    errors,
+  );
+  expect(normalized.output).toEqual({
+    shots: [
+      {},
+      {},
+      {
+        continuityStates: [
+          { entryFromPreviousExit: true, exitState: '本镜完成后状态。' },
+        ],
+      },
+    ],
+  });
+  expect(normalized.paths).toEqual(['/shots/2/continuityStates/0/entryState']);
 });

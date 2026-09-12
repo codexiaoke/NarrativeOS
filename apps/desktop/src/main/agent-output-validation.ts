@@ -68,6 +68,8 @@ export function removeAgentOutputAdditionalProperties(
   const harmlessModelNotes = new Set([
     'audienceIntentNote',
     'continuityStatesNote',
+    'continuityNote',
+    'depthNote',
     'dialogueElementIndicesNote',
     'purposeNote',
     'targetDurationNote',
@@ -82,6 +84,9 @@ export function removeAgentOutputAdditionalProperties(
       property === 'exitFromPreviousExit' ||
       property.endsWith('_repeat') ||
       harmlessModelNotes.has(property) ||
+      (property === 'entryState' &&
+        error.instancePath.match(/^\/shots\/\d+\/continuityStates\/\d+$/u) !== null &&
+        record(pointer(next, error.instancePath))?.entryFromPreviousExit === true) ||
       (error.instancePath === '/analysis' && property === 'subtext');
     if (!safeHelperField) continue;
     const parent = pointer(next, error.instancePath);
