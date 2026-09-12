@@ -1609,6 +1609,7 @@ export function createSceneShotOutputParameters(
   cameraTechniqueIndices?: ShotCameraTechniqueIndices,
   scriptElements?: SceneShotReferenceContext['scriptElements'],
   propositionCount?: number,
+  requiredDialogueIndices?: readonly number[],
 ): Readonly<Record<string, unknown>> {
   const schema = z.toJSONSchema(
     allowExistingRevision ? sceneShotModelOutputSchema : fullSceneShotToolOutputSchema,
@@ -1629,6 +1630,23 @@ export function createSceneShotOutputParameters(
       then: { properties: { silenceRequired: { const: false } } },
     },
   ];
+  if (!allowExistingRevision && requiredDialogueIndices?.length) {
+    const shots = schema.properties!.shots as { allOf?: unknown[]; description?: string };
+    shots.description = `完整场景镜头，必须实际发声的原文对白下标：${requiredDialogueIndices.join(', ')}。不能只提交开头镜头。`;
+    shots.allOf = requiredDialogueIndices.map((index) => ({
+      contains: {
+        type: 'object',
+        required: ['sound'],
+        properties: {
+          sound: {
+            type: 'object',
+            required: ['dialogueElementIndices'],
+            properties: { dialogueElementIndices: { type: 'array', contains: { const: index } } },
+          },
+        },
+      },
+    }));
+  }
   if (propositionCount !== undefined) {
     if (!Number.isSafeInteger(propositionCount) || propositionCount < 0)
       throw new Error('The formal proposition count must be a nonnegative integer.');

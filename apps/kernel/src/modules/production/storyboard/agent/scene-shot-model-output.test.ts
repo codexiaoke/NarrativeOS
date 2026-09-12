@@ -693,6 +693,27 @@ describe('scene Shot model output', () => {
     expect(references.currentShots).toEqual(original);
   });
 
+  it('rejects incomplete spoken coverage at the output tool before spending state repairs', () => {
+    const candidate = perShotFullOutput(createTwoShotOutput());
+    const validate = new Ajv2020({ strict: false }).compile(
+      createSceneShotOutputParameters(0, false, undefined, undefined, undefined, [7, 8]),
+    );
+    candidate.shots[0]!.sound = {
+      ...candidate.shots[0]!.sound,
+      silenceRequired: false,
+      dialogueElementIndices: [7],
+    };
+    candidate.shots[1]!.sound = {
+      ...candidate.shots[1]!.sound,
+      silenceRequired: false,
+      dialogueElementIndices: [8],
+    };
+    expect(validate(candidate)).toBe(true);
+    candidate.shots[1]!.sound.dialogueElementIndices = [];
+    expect(validate(candidate)).toBe(false);
+    expect(validate.errors?.some((error) => error.keyword === 'contains')).toBe(true);
+  });
+
   it('repairs conflicting per-shot declarations without replacing other shot decisions', () => {
     const base = perShotFullOutput(createTwoShotOutput());
     const candidate = {

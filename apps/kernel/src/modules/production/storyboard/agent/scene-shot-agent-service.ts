@@ -477,6 +477,15 @@ export class SceneShotAgentService {
                               references.cameraTechniqueIndices,
                               references.scriptElements,
                               references.propositionIds.length,
+                              references.scriptElements.flatMap((element, index) =>
+                                references.coverageUnits.some(
+                                  (unit) =>
+                                    unit.required &&
+                                    unit.dialogueLineIds.includes(element.elementId),
+                                )
+                                  ? [index]
+                                  : [],
+                              ),
                             ),
                           }
                         : {
