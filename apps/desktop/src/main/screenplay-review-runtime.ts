@@ -24,6 +24,7 @@ const REVIEW_OUTPUT_TOOLS = new Set([
   'submit_creation_review',
   'submit_screenplay_fact_review',
   'submit_focused_fact_check',
+  'submit_screenplay_constraint_batch',
   'submit_fact_conflict_verification',
   'submit_editorial_review',
 ]);

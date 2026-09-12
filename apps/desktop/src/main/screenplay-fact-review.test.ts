@@ -94,7 +94,7 @@ it('bounds concurrent rule readers and cancels active readers without starting p
   const review = reviewScreenplayConstraints(
     { handleAgentRuntimeRequest },
     settings,
-    Array.from({ length: 5 }, (_, index) => ({
+    Array.from({ length: 25 }, (_, index) => ({
       source: `rule.${index}`,
       text: `第${index}条规则。`,
     })),
@@ -207,4 +207,61 @@ it('keeps character tendencies as literary findings and cannot downgrade world c
   await expect(review('characters[xiaolin].prohibitedBehaviors[0]')).rejects.toThrow(
     'constraintNature',
   );
+});
+
+it('reviews every rule once in bounded batches while preserving subject, order and exact evidence', async () => {
+  const constraints = Array.from({ length: 17 }, (_, index) => ({
+    source: `rule.${index}`,
+    text: `规则${index}`,
+    subject: `人物${index}`,
+  }));
+  const seen: typeof constraints = [];
+  let omitLast = false;
+  const handleAgentRuntimeRequest = vi.fn(async (value: unknown) => {
+    const request = agentRuntimeExecuteRequestSchema.parse(value);
+    expect(request.payload.outputTool.name).toBe('submit_screenplay_constraint_batch');
+    const material = JSON.parse(request.payload.userPrompt);
+    expect(material.screenplay).toBe('[1] 回到家，钥匙仍在父亲手中。');
+    expect(material.reference).toBe('完整正式来源');
+    const rules = Object.entries(material.rules) as [string, (typeof constraints)[number]][];
+    expect(rules.length).toBeLessThanOrEqual(8);
+    seen.push(...rules.map(([, rule]) => rule));
+    return {
+      ok: true as const,
+      operation: 'agent-runtime.execute' as const,
+      requestId: request.requestId,
+      result: {
+        stopReason: 'completed' as const,
+        output: Object.fromEntries(
+          (omitLast ? rules.slice(0, -1) : rules).map(([key]) => [
+            key,
+            {
+              status: 'consistent',
+              explanation: '已核对人物、条件和先后动作。',
+              evidenceLineNumbers: [1],
+            },
+          ]),
+        ),
+      },
+    };
+  });
+  const run = () =>
+    reviewScreenplayConstraints(
+      { handleAgentRuntimeRequest },
+      settings,
+      constraints,
+      '回到家，钥匙仍在父亲手中。',
+      { reference: '完整正式来源' },
+    );
+  const result = await run();
+  expect(seen).toEqual(constraints);
+  expect(handleAgentRuntimeRequest).toHaveBeenCalledTimes(3);
+  expect(result.map(({ source, text, subject }) => ({ source, text, subject }))).toEqual(
+    constraints,
+  );
+  expect(result.every((item) => item.evidenceQuotes[0] === '回到家，钥匙仍在父亲手中。')).toBe(
+    true,
+  );
+  omitLast = true;
+  await expect(run()).rejects.toThrow('rule_8');
 });

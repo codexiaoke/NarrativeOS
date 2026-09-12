@@ -93,7 +93,7 @@ describe('independent screenplay review', () => {
     material.characters!.current.content.characters[0]!.limitations = ['习惯用做事代替说话。'];
     const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
       const request = agentRuntimeExecuteRequestSchema.parse(input);
-      const focused = request.payload.outputTool.name === 'submit_focused_fact_check';
+      const focused = request.payload.outputTool.name === 'submit_screenplay_constraint_batch';
       if (request.payload.outputTool.name === 'submit_editorial_review') {
         const audit = JSON.parse(request.payload.userPrompt).factualAudit;
         expect(audit.confirmedConflicts).toEqual([]);
@@ -108,10 +108,12 @@ describe('independent screenplay review', () => {
           stopReason: 'completed' as const,
           output: focused
             ? {
-                status: 'contradicted',
-                constraintNature: 'character_tendency',
-                explanation: '这句对白是否适合其声线需要文学审读。',
-                evidenceLineNumbers: [4],
+                rule_1: {
+                  status: 'contradicted',
+                  constraintNature: 'character_tendency',
+                  explanation: '这句对白是否适合其声线需要文学审读。',
+                  evidenceLineNumbers: [4],
+                },
               }
             : outputFor(request),
         },
@@ -268,6 +270,32 @@ describe('independent screenplay review', () => {
         required: string[];
         properties: Record<string, { type: string }>;
       };
+      if (request.payload.outputTool.name === 'submit_screenplay_constraint_batch') {
+        const rules = JSON.parse(request.payload.userPrompt).rules as Record<
+          string,
+          { text: string }
+        >;
+        expect(Object.keys(rules)).toHaveLength(7);
+        expect(schema.required).toEqual(Object.keys(rules));
+        return {
+          ok: true as const,
+          operation: 'agent-runtime.execute' as const,
+          requestId: request.requestId,
+          result: {
+            stopReason: 'completed' as const,
+            output: Object.fromEntries(
+              Object.entries(rules).map(([key, rule]) => [
+                key,
+                {
+                  status: rule.text === '只有许宁一位乘客。' ? 'contradicted' : 'consistent',
+                  explanation: rule.text === '只有许宁一位乘客。' ? '出现了额外乘客。' : '已核对。',
+                  ...(omitEvidence ? {} : { evidenceLineNumbers: [6] }),
+                },
+              ]),
+            ),
+          },
+        };
+      }
       if (
         ['submit_focused_fact_check', 'submit_fact_conflict_verification'].includes(
           request.payload.outputTool.name,
@@ -324,11 +352,11 @@ describe('independent screenplay review', () => {
     expect(result.canonConflicts[0]).toContain('几个乘客下船');
     expect(result.constraintResults).toHaveLength(7);
     expect(result.canonChecks).toHaveLength(10);
-    expect(handleAgentRuntimeRequest).toHaveBeenCalledTimes(10);
+    expect(handleAgentRuntimeRequest).toHaveBeenCalledTimes(4);
     const calls = handleAgentRuntimeRequest.mock.calls.map(([value]) =>
       agentRuntimeExecuteRequestSchema.parse(value),
     );
-    expect(new Set(calls.map((call) => call.payload.runId)).size).toBe(10);
+    expect(new Set(calls.map((call) => call.payload.runId)).size).toBe(4);
 
     omitEvidence = true;
     await expect(
