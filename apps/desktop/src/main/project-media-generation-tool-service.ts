@@ -16,6 +16,7 @@ import {
   creativeDocumentGetSeriesContextResponseSchema,
   type CharacterVisualCreativeDocument,
   type ImageCropReceipt,
+  type MediaGenerationJob,
 } from '@narrativeos/contracts';
 import { verifyImageCrop } from './reference-image-crop';
 import { createHash, randomUUID } from 'node:crypto';
@@ -413,7 +414,8 @@ export class ProjectMediaGenerationToolService {
         );
         if (
           characterImageSourceStatus(sourceJob.contextSnapshot, currentReferenceTarget.context) ===
-          'outdated'
+            'outdated' &&
+          !characterReferencePromptStillMatches(sourceJob, currentReferenceTarget)
         )
           throw new ProjectAgentToolError(
             'CONFLICT',
@@ -1215,6 +1217,24 @@ function characterExecutionPrompt(value: string, view: string): string {
     'single square front-facing head-and-shoulders portrait of the same person',
   );
   return `${withoutSheetLayout}. Generate exactly one person, one face and one view in this branch. The workflow assigns the expression and assembles the six branches into a 3 by 2 sheet.`;
+}
+
+function characterReferencePromptStillMatches(
+  sourceJob: Pick<MediaGenerationJob, 'contextSnapshot' | 'effectivePositivePrompt'>,
+  currentTarget: {
+    readonly context: { readonly lookId: string; readonly promptId: string };
+    readonly prompt: CharacterVisualCreativeDocument['current']['content']['characters'][number]['prompts'][number];
+  },
+): boolean {
+  return (
+    sourceJob.contextSnapshot.promptId === currentTarget.context.promptId &&
+    sourceJob.contextSnapshot.lookId === currentTarget.context.lookId &&
+    sourceJob.effectivePositivePrompt ===
+      characterExecutionPrompt(
+        currentTarget.prompt.effectivePositivePrompt,
+        currentTarget.prompt.view,
+      )
+  );
 }
 
 function isTerminalJobStatus(status: string): boolean {

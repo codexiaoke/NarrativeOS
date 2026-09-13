@@ -405,6 +405,50 @@ describe('ProjectMediaGenerationToolService', () => {
     );
   });
 
+  it('keeps a reference after confirmation changes only its prompt revision', async () => {
+    const job = generationJob('completed', true);
+    const state = workspace(job);
+    const request = vi.fn(async (message: { readonly operation: string }) => {
+      if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION) {
+        return success(MEDIA_GENERATION_GET_WORKSPACE_OPERATION, state);
+      }
+      if (message.operation === EXECUTION_GET_WORKFLOW_CATALOG_OPERATION) {
+        return success(EXECUTION_GET_WORKFLOW_CATALOG_OPERATION, workflowCatalog());
+      }
+      if (message.operation === MEDIA_GENERATION_CREATE_JOB_OPERATION) {
+        return success(MEDIA_GENERATION_CREATE_JOB_OPERATION, job);
+      }
+      throw new Error(`unexpected operation ${message.operation}`);
+    });
+    const executor = generationExecutor();
+    const visual = characterVisualFixture();
+    const prompt = visual.current.content.characters[0]!.prompts[0]!;
+    prompt.revision = 2;
+    prompt.effectivePositivePrompt = job.effectivePositivePrompt;
+    const service = new ProjectMediaGenerationToolService(
+      { request } as unknown as KernelClient,
+      PROJECT_ID,
+      executor,
+      async () => visual,
+    );
+
+    await expect(
+      service.createJob({
+        characterReferenceCandidateId: CANDIDATE_ID,
+        context: {},
+        negativePrompt: '',
+        parameters: {},
+        positivePrompt: 'A new portrait based on the unchanged character reference.',
+        presetVersionId: PRESET_VERSION_ID,
+        requestKey: 'confirmed-reference',
+        role: '正面全身标准图',
+        targetId: 'lin-wanqiu',
+        targetType: 'character',
+      }),
+    ).resolves.toMatchObject({ job: { id: JOB_ID } });
+    expect(executor.execute).toHaveBeenCalledWith(JOB_ID, PROJECT_ID);
+  });
+
   it.each([
     { presetDenoise: undefined, requestedDenoise: undefined, expected: 0.3 },
     { presetDenoise: 0.4, requestedDenoise: undefined, expected: 0.4 },
