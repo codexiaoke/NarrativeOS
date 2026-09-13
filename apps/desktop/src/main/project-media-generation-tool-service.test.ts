@@ -30,6 +30,7 @@ const CANDIDATE_ID = '10000000-0000-4000-8000-000000000005';
 const ARTIFACT_ID = '10000000-0000-4000-8000-000000000006';
 const ASSET_ID = '10000000-0000-4000-8000-000000000007';
 const BINDING_ID = '10000000-0000-4000-8000-000000000008';
+const CURRENT_VISUAL_VERSION_ID = '10000000-0000-4000-8000-000000000018';
 const NOW = '2026-09-04T03:00:00.000Z';
 
 describe('ProjectMediaGenerationToolService', () => {
@@ -315,7 +316,7 @@ describe('ProjectMediaGenerationToolService', () => {
     }
   });
 
-  it('creates a durable job through the Kernel and starts the desktop executor', async () => {
+  it('keeps a valid character reference when an unrelated visual document edit advanced the version', async () => {
     const job = generationJob('completed', true);
     const request = vi.fn(async (message: { readonly operation: string }) => {
       if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION) {
@@ -330,7 +331,14 @@ describe('ProjectMediaGenerationToolService', () => {
       throw new Error(`unexpected operation ${message.operation}`);
     });
     const executor = generationExecutor();
-    const service = createService(request, executor);
+    const visual = characterVisualFixture();
+    visual.current.versionId = CURRENT_VISUAL_VERSION_ID;
+    const service = new ProjectMediaGenerationToolService(
+      { request } as unknown as KernelClient,
+      PROJECT_ID,
+      executor,
+      async () => visual,
+    );
 
     expect((await service.getWorkspace({ waitSeconds: 0 })).characterReferenceCandidates).toEqual([
       expect.objectContaining({
@@ -363,7 +371,7 @@ describe('ProjectMediaGenerationToolService', () => {
           targetId: 'lin-wanqiu',
           contextSnapshot: expect.objectContaining({
             promptId: 'front-prompt',
-            visualVersionId: WORKFLOW_VERSION_ID,
+            visualVersionId: CURRENT_VISUAL_VERSION_ID,
             lookId: 'base-look',
           }),
           projectId: PROJECT_ID,
@@ -381,6 +389,7 @@ describe('ProjectMediaGenerationToolService', () => {
               candidateId: CANDIDATE_ID,
               sourceJobId: JOB_ID,
               artifactId: ARTIFACT_ID,
+              visualVersionId: WORKFLOW_VERSION_ID,
             }),
             workflowInputArtifacts: [
               {

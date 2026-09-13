@@ -143,7 +143,7 @@ describe('character reference input contract', () => {
       },
     ],
     [
-      'outdated visual',
+      'target visual version changed without current host validation',
       (v: ReturnType<typeof input>) => {
         v.contextSnapshot.visualVersionId = id(9);
       },
@@ -154,9 +154,14 @@ describe('character reference input contract', () => {
         v.contextSnapshot.lookId = 'evening';
       },
     ],
-  ])('rejects %s', (_name, change) => {
+  ])('rejects %s', (name, change) => {
     const v = input();
     change(v);
+    if (name === 'target visual version changed without current host validation') {
+      expect(characterReferenceInputIssue(manifest, v)).toBeNull();
+      expect(characterReferenceInputIssue(img2imgManifest, v)).toBeNull();
+      return;
+    }
     expect(characterReferenceInputIssue(manifest, v)).not.toBeNull();
     expect(characterReferenceInputIssue(img2imgManifest, v)).not.toBeNull();
   });

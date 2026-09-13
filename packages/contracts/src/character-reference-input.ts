@@ -65,10 +65,9 @@ export function characterReferenceInputIssue(
   if (!source.success || !bindings.success || source.data.targetId !== input.targetId)
     return '请先选择当前人物的参考图片，不能仅凭文字生成派生资产。';
   if (
-    source.data.lookId !== input.contextSnapshot?.lookId ||
-    source.data.visualVersionId !== input.contextSnapshot?.visualVersionId
+    source.data.lookId !== input.contextSnapshot?.lookId
   )
-    return '人物参考图来源已过期，请按当前视觉版本重新选择参考图。';
+    return '人物参考图来源的装造已过期，请按当前人物装造重新选择参考图。';
   if (
     !bindings.data.some(
       (binding) =>

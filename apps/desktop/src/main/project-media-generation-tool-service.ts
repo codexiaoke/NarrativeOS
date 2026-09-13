@@ -431,7 +431,7 @@ export class ProjectMediaGenerationToolService {
           artifactId: candidate.artifactId,
           sha256: candidate.sha256,
           targetId: characterTarget.targetId,
-          visualVersionId: characterTarget.context.visualVersionId,
+          visualVersionId: stableIdSchema.parse(sourceJob.contextSnapshot.visualVersionId),
           lookId: characterTarget.context.lookId,
         };
         context.characterReferenceMethod =

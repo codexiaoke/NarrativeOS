@@ -1175,8 +1175,7 @@ export class MediaGenerationService {
     if (
       sourceContext.lookId !== source.lookId ||
       sourceContext.visualVersionId !== source.visualVersionId ||
-      input.contextSnapshot.lookId !== source.lookId ||
-      input.contextSnapshot.visualVersionId !== source.visualVersionId
+      input.contextSnapshot.lookId !== source.lookId
     )
       conflict('人物参考图的装造或视觉版本不匹配。');
     const artifact = project
