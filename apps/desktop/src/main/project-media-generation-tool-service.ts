@@ -1212,11 +1212,27 @@ export function assertEnglishExecutionPrompt(value: string, label: string): void
 
 function characterExecutionPrompt(value: string, view: string): string {
   if (view !== 'expression_sheet') return value;
-  const withoutSheetLayout = value.replace(
-    /six-panel front-facing expression sheet:\s*neutral, joy, anger, sadness, fear, and suspicion;\s*identical head angle and facial identity in every panel/iu,
-    'single square front-facing head-and-shoulders portrait of the same person',
-  );
-  return `${withoutSheetLayout}. Generate exactly one person, one face and one view in this branch. The workflow assigns the expression and assembles the six branches into a 3 by 2 sheet.`;
+  const identityPrompt = value
+    .split(/\n{2,}/u)
+    .filter((paragraph) => !/\bPanels read left to right\b|\bPanel one:/iu.test(paragraph))
+    .join('\n\n')
+    .replace(
+      /(?:^|\s)[^.]*\b(?:contact sheet,\s*)?six-panel grid,\s*three panels per row,\s*two rows,[^.]*\.\s*/giu,
+      ' ',
+    )
+    .replace(
+      /six-panel front-facing expression sheet:\s*neutral, joy, anger, sadness, fear, and suspicion;\s*identical head angle and facial identity in every panel/giu,
+      'single square front-facing head-and-shoulders portrait of the same person',
+    )
+    .replace(
+      /Same person, same wardrobe, same camera height and lens in every panel\./giu,
+      'Preserve the same person, wardrobe, camera height and lens from the reference image.',
+    )
+    .replace(/across all panels/giu, 'in this portrait')
+    .replace(/identical across all panels/giu, 'consistent')
+    .replace(/\n{3,}/gu, '\n\n')
+    .trim();
+  return `${identityPrompt}. Generate exactly one person, one face and one view in this branch. The workflow assigns the expression and assembles the six branches into a 3 by 2 sheet.`;
 }
 
 function characterReferencePromptStillMatches(

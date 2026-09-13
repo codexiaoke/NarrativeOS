@@ -741,7 +741,8 @@ describe('ProjectMediaGenerationToolService', () => {
     const prompt = visual.current.content.characters[0]!.prompts[0]!;
     prompt.assetKind = 'expression_sheet';
     prompt.view = 'expression_sheet';
-    prompt.effectivePositivePrompt = 'Expression sheet using the current character reference';
+    prompt.effectivePositivePrompt =
+      'Live-action night contact sheet, six-panel grid, three panels per row, two rows, evenly spaced and equal in size. Same person, same wardrobe, same camera height and lens in every panel. Subject: a tired young courier in a grey-green jacket.\n\nHead turned front-facing to camera. Panels read left to right, top to bottom. Panel one: neutral. Panel two: joy. Panel three: anger. Panel four: sadness. Panel five: fear. Panel six: suspicion. All six expressions are restrained.';
     prompt.effectiveNegativePrompt = 'different person';
     const obsoleteExpression = structuredClone(source);
     obsoleteExpression.id = '10000000-0000-4000-8000-000000000095';
@@ -849,8 +850,13 @@ describe('ProjectMediaGenerationToolService', () => {
       expect.objectContaining({
         characterReferenceCrop: crop,
         context: expect.objectContaining({ characterPromptView: 'expression_sheet' }),
-        positivePrompt: expect.stringContaining('Generate exactly one person'),
+        positivePrompt: expect.stringMatching(
+          /Subject: a tired young courier[\s\S]*Generate exactly one person/u,
+        ),
       }),
+    );
+    expect(create.mock.calls[0]![0].positivePrompt).not.toMatch(
+      /six-panel grid|Panels read left to right|Panel one:/u,
     );
     expect(executor.execute).not.toHaveBeenCalled();
   });
