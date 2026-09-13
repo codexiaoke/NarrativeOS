@@ -92,6 +92,7 @@ const DEFAULT_AGENT_RUN_TIMEOUT_MILLISECONDS = 600_000;
 const STORY_DESIGN_AGENT_RUN_TIMEOUT_MILLISECONDS = 240_000;
 const DEFAULT_AGENT_OUTPUT_GRACE_MILLISECONDS = 250;
 const VISIBLE_CHAT_IDLE_GRACE_MILLISECONDS = 250;
+const MAX_SCENE_STATUS_READ_CORRECTIONS = 2;
 const PROVIDER_API_KEY_ENV = 'NARRATIVEOS_DSH_PROVIDER_API_KEY';
 
 export const MAIN_AGENT_SYSTEM_PROMPT =
@@ -257,6 +258,8 @@ interface VisibleChatExecution {
   planningRunId: string | undefined;
   screenplayQualityAccepted: boolean;
   screenplayTimingReviewPending: boolean;
+  sceneStatusReadFailure: string | undefined;
+  sceneStatusReadSucceeded: boolean;
   skillName: NarrativeSkillName | undefined;
   storylineContextCaptured: boolean;
   successfulWrite: boolean;
@@ -451,6 +454,8 @@ export class DshRuntimeAdapter {
       runId,
       screenplayQualityAccepted: false,
       screenplayTimingReviewPending: false,
+      sceneStatusReadFailure: undefined,
+      sceneStatusReadSucceeded: false,
       skillName: undefined,
       storylineContextCaptured: false,
       storylineEvents: new Map(),
@@ -1087,7 +1092,7 @@ export class DshRuntimeAdapter {
         {
           ...(slot.active?.task ? { task: slot.active.task } : {}),
           systemPrompt: slot.active?.task
-            ? `${MAIN_AGENT_SYSTEM_PROMPT}\n\n${currentModelInputContext(configured.profile, configured.selection)}\n\n<current_task>\n以下是宿主从真实用户消息解释的当前任务。原始消息是目标依据，禁止用历史自动提醒替代它。只完成此目标；发现范围外问题先提出建议。\n${JSON.stringify(slot.active.task)}\n</current_task>`
+            ? visibleTaskSystemPrompt(slot.active.task, configured.profile, configured.selection)
             : MAIN_AGENT_SYSTEM_PROMPT,
         },
       );
@@ -1341,6 +1346,10 @@ export class DshRuntimeAdapter {
         active.failedWriteAttemptCount = 0;
         active.failedWriteFingerprint = undefined;
         const toolName = toolCall.name;
+        if (toolNameMatches(toolName, 'storyboard.get_scene_task')) {
+          active.sceneStatusReadSucceeded = true;
+          active.sceneStatusReadFailure = undefined;
+        }
         if (toolNameMatches(toolName, 'storyline.get_context')) {
           captureStorylineRevisionContext(active, result.output);
         }
@@ -1408,6 +1417,13 @@ export class DshRuntimeAdapter {
             checked.repairRequired === false &&
             asRecord(checked.editorial)?.durationSupport === 'uncertain';
         }
+      }
+      if (
+        result.failed &&
+        toolCall !== undefined &&
+        toolNameMatches(toolCall.name, 'storyboard.get_scene_task')
+      ) {
+        active.sceneStatusReadFailure = presentNarrativeToolFailure(result.output);
       }
       this.#emit({
         callId: result.callId,
@@ -1603,6 +1619,12 @@ export class DshRuntimeAdapter {
       this.#stopRepeatedWriteFailure(slot, active);
       return;
     }
+    if (sceneStatusReadRequired(active) && !active.sceneStatusReadSucceeded) {
+      active.pendingText = '';
+      active.deferredText = '';
+      this.#requestSceneStatusReadCorrection(slot, active);
+      return;
+    }
     if (!visibleChatCompletionSatisfied(active)) {
       active.pendingText = '';
       active.deferredText = '';
@@ -1616,6 +1638,35 @@ export class DshRuntimeAdapter {
     slot.pendingFormalWriteContinuation = false;
     slot.active = undefined;
     this.#emit({ runId: active.runId, sessionId: slot.sessionId, type: 'run.completed' });
+  }
+
+  #requestSceneStatusReadCorrection(slot: SessionSlot, active: VisibleChatExecution): void {
+    if (active.correctionPromptCount >= MAX_SCENE_STATUS_READ_CORRECTIONS) {
+      this.#stopRepeatedWriteFailure(
+        slot,
+        active,
+        active.sceneStatusReadFailure === undefined
+          ? '自动核对制作进度已尝试 2 次，但模型仍未读取真实任务状态。本轮已停止，项目内容和后台任务不受影响。'
+          : `自动核对制作进度已尝试 2 次，仍无法读取真实任务状态：${active.sceneStatusReadFailure}`,
+      );
+      return;
+    }
+    active.correctionPromptCount += 1;
+    active.correctionInFlight = true;
+    void requiredClient(slot)
+      .prompt(
+        slot.sessionId,
+        '自动核对：这是制作进度查询。回答前必须调用当前可用的“读取本场制作进度”工具取得本轮真实回执，不能引用旧聊天结论。用户说“刚才那场”时按最近一次已启动的场次定位。读取后只用两三句中文说明当前阶段、自动修复次数和最后原因，不展示内部编号，不要求用户重置任务。',
+      )
+      .catch((error: unknown) => {
+        if (slot.active?.runId !== active.runId) return;
+        this.#reportAgentRuntimeFailure(active.runId, 'scene-status-correction', error);
+        this.#stopRepeatedWriteFailure(
+          slot,
+          active,
+          '自动核对制作进度时连接中断。本轮已停止，项目内容和后台任务不受影响。',
+        );
+      });
   }
 
   #requestMissingFormalWriteCorrection(slot: SessionSlot, active: VisibleChatExecution): void {
@@ -2357,6 +2408,7 @@ function isFormalWriteContinuation(text: string): boolean {
 }
 
 function visibleChatCompletionSatisfied(active: VisibleChatExecution): boolean {
+  if (sceneStatusReadRequired(active) && !active.sceneStatusReadSucceeded) return false;
   if (!active.requestedFormalWrite) return true;
   if (active.failedWriteToolName !== undefined) return false;
   if (!active.successfulWrite || !active.formalWriteConstraintsSatisfied) return false;
@@ -2366,6 +2418,30 @@ function visibleChatCompletionSatisfied(active: VisibleChatExecution): boolean {
     active.screenplayQualityAccepted ||
     active.screenplayTimingReviewPending
   );
+}
+
+function sceneStatusReadRequired(active: VisibleChatExecution): boolean {
+  return active.task !== undefined && sceneProductionStatusTask(active.task);
+}
+
+function sceneProductionStatusTask(task: RuntimeTaskRecord): boolean {
+  if (task.intent.mode !== 'answer') return false;
+  const text = `${task.userMessage}\n${task.intent.objective}`;
+  return (
+    /(?:刚才|上一|这|当前|第\s*\d+)?\s*(?:场|分镜|镜头|导演|文字制作)/u.test(text) &&
+    /(?:怎么样|如何|进度|状态|结果|完成|做好|好了|失败|报错|卡住|还在|结束|停止)/u.test(text)
+  );
+}
+
+function visibleTaskSystemPrompt(
+  task: RuntimeTaskRecord,
+  profile: AiProviderProfile,
+  selection: RuntimeModelSelection,
+): string {
+  const evidenceContract = sceneProductionStatusTask(task)
+    ? '\n\n<required_current_evidence>\n本轮是制作进度查询。回答前必须调用 storyboard.get_scene_task 对应的当前可用工具，取得本轮真实回执；禁止凭历史聊天、旧摘要或已有作品内容推测状态。没有本轮成功回执就不能回答完成、失败、阶段或解决办法。用户说“刚才那场”时按最近一次已启动的场次定位。\n</required_current_evidence>'
+    : '';
+  return `${MAIN_AGENT_SYSTEM_PROMPT}\n\n${currentModelInputContext(profile, selection)}${evidenceContract}\n\n<current_task>\n以下是宿主从真实用户消息解释的当前任务。原始消息是目标依据，禁止用历史自动提醒替代它。只完成此目标；发现范围外问题先提出建议。\n${JSON.stringify(task)}\n</current_task>`;
 }
 
 function screenplayQualityAccepted(output: string): boolean {
