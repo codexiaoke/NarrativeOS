@@ -985,7 +985,7 @@ describe('NarrativeToolGateway', () => {
     ).toBe(true);
     expect(prepareCharacterPrompt).toHaveBeenCalledTimes(1);
   });
-  it('reroutes a consumer image request away from prompt editing', async () => {
+  it('routes a consumer image request directly through high-level generation', async () => {
     const prepareCharacterPrompt = vi.fn().mockResolvedValue({ status: 'saved', versionNumber: 6 });
     const generate = vi
       .spyOn(ProjectMediaGenerationToolService.prototype, 'generateCharacterImage')
@@ -1006,8 +1006,8 @@ describe('NarrativeToolGateway', () => {
       intent: {
         objective: '补齐人物表情图',
         mode: 'edit',
-        deliverable: 'character_visual',
-        writeDomains: ['character_visual', 'media_generation'],
+        deliverable: 'media_generation',
+        writeDomains: ['media_generation'],
         authorizationQuote: '把周扬还没做的表情图做出来',
         continuesPrevious: false,
         constraints: [],
@@ -1018,18 +1018,20 @@ describe('NarrativeToolGateway', () => {
       detail: '',
     });
     const client = await connect(binding);
+    const toolNames = (await client.listTools()).tools.map((tool) => tool.name);
+    expect(toolNames).toContain('media_generation.generate_character_image');
+    expect(toolNames).not.toContain('character_visual.prepare_prompt');
     const result = await client.callTool({
-      name: 'character_visual.prepare_prompt',
+      name: 'media_generation.generate_character_image',
       arguments: {
         character: '周扬',
-        view: 'expression_sheet',
-        instruction: '重新整理一份人物表情提示词',
+        role: '六宫格表情表',
       },
     });
     expect(result.isError).not.toBe(true);
     expect(prepareCharacterPrompt).not.toHaveBeenCalled();
     expect(generate).toHaveBeenCalledExactlyOnceWith(
-      { character: '周扬', role: '六宫格表情表', regenerate: false },
+      { character: '周扬', role: '六宫格表情表' },
       runId,
     );
   });
@@ -2243,7 +2245,7 @@ describe('NarrativeToolGateway', () => {
     expect(mixed.boundaries[0]?.state).toBe('多余');
   });
 
-  it('enforces each review shot’s actual evidence paths in the real MCP output tool', async () => {
+  it('enforces the visible review evidence vocabulary in the real MCP output tool', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({
       description: '审读当前批次的镜头。',
@@ -2277,8 +2279,8 @@ describe('NarrativeToolGateway', () => {
       ),
     });
     for (const evidence of [
-      { shotIndex: 2, fieldPath: 'plan.performanceActions.0' },
       { shotIndex: 4, fieldPath: 'targetDurationFrames' },
+      { shotIndex: 2, fieldPath: 'plan.notVisible.0' },
       { shotIndex: 2, evidenceIndex: 124 },
     ]) {
       const invalid = await client.callTool({
@@ -3976,19 +3978,19 @@ describe('NarrativeToolGateway', () => {
       });
     const initialNames = (await client.listTools()).tools.map((t) => t.name);
     expect(initialNames).toContain('storyboard.start_scene_shots');
+    expect(initialNames).toContain('storyboard.get_scene_task');
     for (const name of [
       'series.read_context',
       'storyboard.get_scene',
       'directing.get_scene',
       'storyboard.get_shot_candidate',
-      'storyboard.get_scene_task',
     ])
       expect(initialNames).not.toContain(name);
     const result = await call(client);
     const afterNames = (await client.listTools()).tools.map((t) => t.name);
     expect(afterNames).toContain('storyboard.get_shot_candidate');
+    expect(afterNames).toContain('storyboard.get_scene_task');
     expect(afterNames).not.toContain('directing.get_scene');
-    expect(afterNames).not.toContain('storyboard.get_scene_task');
     expect(result.structuredContent).toMatchObject({
       status: 'failed',
       candidate: null,
