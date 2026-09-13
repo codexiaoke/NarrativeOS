@@ -1467,6 +1467,7 @@ describe('NarrativeToolGateway', () => {
         tools.find((tool) => tool.name === 'storyboard.get_scene_task')?.inputSchema.properties
           ?.waitForCompletion,
       ).toMatchObject({ type: 'boolean' });
+      expect(tools.some((tool) => tool.name === 'storyboard.cancel_scene_task')).toBe(false);
       const mutation = tools.find((tool) => tool.name === 'storyboard.autonomously_remake_scene');
       expect(mutation !== undefined).toBe(mode === 'edit');
       const design = tools.find((tool) => tool.name === 'production_design.save_location');
@@ -1490,6 +1491,48 @@ describe('NarrativeToolGateway', () => {
       expect(result.isError === true, toolText(result)).toBe(mode === 'answer');
       if (mode === 'answer') expect(request).not.toHaveBeenCalled();
       else expect(result.structuredContent).toMatchObject({ status: 'completed' });
+    },
+  );
+
+  it.each([
+    ['继续完成第一场文字制作', false],
+    ['不要停止，继续完成第一场文字制作', false],
+    ['我已经停下来了，现在看看第一场做到哪里', false],
+    ['停止第一场的文字制作任务', true],
+    ['先停下来', true],
+  ] as const)(
+    'exposes scene cancellation only for an explicit user request: %s',
+    async (message, allowed) => {
+      const gateway = await startGateway(directingRequest());
+      const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'production-cancel-scope');
+      binding.beginTurn?.({ allowWrites: true });
+      binding.setTask?.({
+        version: 1,
+        runId: randomUUID(),
+        sessionId: 'production-cancel-scope',
+        projectId: PROJECT_ID,
+        userMessage: message,
+        authorizationSource: message,
+        intent: {
+          objective: message,
+          mode: 'edit',
+          deliverable: 'production',
+          writeDomains: ['production'],
+          authorizationQuote: message,
+          continuesPrevious: false,
+          constraints: [],
+        },
+        status: 'running',
+        updatedAt: NOW,
+        detail: '',
+      });
+      const client = await connect(binding);
+      await client.callTool({ name: 'tool.load', arguments: { domains: ['production'] } });
+      expect(
+        (await client.listTools()).tools.some(
+          (tool) => tool.name === 'storyboard.cancel_scene_task',
+        ),
+      ).toBe(allowed);
     },
   );
 
@@ -1723,10 +1766,7 @@ describe('NarrativeToolGateway', () => {
         properties: {
           sceneNumber: { type: 'integer', minimum: 1 },
           targetDurationMilliseconds: {
-            anyOf: [
-              { type: 'integer', minimum: 100, maximum: 120_000 },
-              { type: 'null' },
-            ],
+            anyOf: [{ type: 'integer', minimum: 100, maximum: 120_000 }, { type: 'null' }],
           },
         },
       },

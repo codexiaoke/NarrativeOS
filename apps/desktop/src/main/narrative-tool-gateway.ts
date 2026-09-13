@@ -2952,13 +2952,12 @@ function normalizeReviewSchemaContainers(
       }
       if (
         (expected === 'array' && Array.isArray(parsed)) ||
-        (expected === 'object' && parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed))
+        (expected === 'object' &&
+          parsed !== null &&
+          typeof parsed === 'object' &&
+          !Array.isArray(parsed))
       )
-        return normalizeReviewSchemaContainers(
-          parsed,
-          containerAlternatives[0],
-          rootSchema,
-        );
+        return normalizeReviewSchemaContainers(parsed, containerAlternatives[0], rootSchema);
     }
     return value;
   }
@@ -3022,7 +3021,8 @@ function resolveOutputSchema(
       .slice(2)
       .split('/')
       .map((value) => value.replaceAll('~1', '/').replaceAll('~0', '~'))) {
-      if (target === null || typeof target !== 'object' || !Object.hasOwn(target, part)) return current;
+      if (target === null || typeof target !== 'object' || !Object.hasOwn(target, part))
+        return current;
       target = (target as Readonly<Record<string, unknown>>)[part];
     }
     if (target === null || typeof target !== 'object') return current;
@@ -3864,10 +3864,31 @@ function assertCapabilityActive(capability: ProjectCapability): void {
 function taskAllowsTool(task: RuntimeTaskRecord, name: string): boolean {
   if (name === 'media_generation.adopt_candidate' && task.intent.adoptMediaCandidates !== true)
     return false;
+  if (
+    name === 'storyboard.cancel_scene_task' &&
+    !taskExplicitlyRequestsCancellation(task.userMessage)
+  )
+    return false;
   const writes = new Set<string>([...NARRATIVE_WRITE_TOOL_NAMES]);
   if (!writes.has(name)) return true;
   const domain = runtimeToolDomain(name);
   return domain !== undefined && task.intent.writeDomains.includes(domain);
+}
+
+function taskExplicitlyRequestsCancellation(message: string): boolean {
+  const compact = message.replace(/\s+/gu, '');
+  if (/(?:不要|别|不用|无需|不必)(?:再)?(?:停止|取消|终止|停下)/u.test(compact)) {
+    return false;
+  }
+  if (/\b(?:do not|don't|dont)\s+(?:cancel|stop|abort|terminate)\b/iu.test(message)) {
+    return false;
+  }
+  return (
+    /^(?:请|请先|先|立即|马上|帮我|麻烦)?(?:停止|取消|终止)/u.test(compact) ||
+    /^(?:请|请先|先)?停(?:一下|下来|止)(?:[，。！？,.!]|$)/u.test(compact) ||
+    /(?:别|不要|不用)(?:再)?继续/u.test(compact) ||
+    /^(?:please\s+)?(?:cancel|stop|abort|terminate)\b/iu.test(message.trim())
+  );
 }
 
 function assertSkillToolsRegistered(registeredTools: ReadonlyMap<string, RegisteredTool>): void {
