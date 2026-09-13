@@ -532,6 +532,9 @@ test('semantic evidence failure stops before repair or acceptance', async () => 
     reviewCreationCandidate({ ...f, policy: NARRATIVE_CONTINUITY_REVIEW }),
   ).rejects.toThrow();
   expect(f.generate).toHaveBeenCalledTimes(1);
+  expect(f.generate.mock.calls[0]?.[0].systemPrompt).toContain(
+    '即使 issues=[]，也至少提交一项有原文编号证据的实际状态核对',
+  );
 });
 
 test('semantic state evidence resolves omitted leaf indexes and shifted state indexes without rewriting prose', async () => {

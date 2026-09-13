@@ -218,7 +218,7 @@ export async function reviewCreationCandidate<T>(options: {
     const protocol = createReferenceReviewProtocol(references, options.policy.semanticStates);
     const output = await options.generate({
       runId: randomUUID(),
-      systemPrompt: `${USER_REQUIREMENTS_POLICY}\n${options.policy.systemPrompt}\n${CROSS_FIELD_REPAIR_POLICY}\n${TEXT_REFERENCE_POLICY}\npreviousIssues 是此前已经验证证据的问题，用于逐项检查本次候选是否真正修好；不能直接沿用旧引文、旧路径或旧结论。仍有问题时必须选择当前 candidate 的原文编号，已经修好不重复报错，同时检查修复有无引入新矛盾。每次输出必须同时包含 issues 和 uncertainties 两个数组；无实质问题时 issues=[]，无不确定项时 uncertainties=[]。若反馈仅缺少字段，保留已完成的审读结论并补齐空数组，不能为了满足格式临时编造实质问题。`,
+      systemPrompt: `${USER_REQUIREMENTS_POLICY}\n${options.policy.systemPrompt}\n${CROSS_FIELD_REPAIR_POLICY}\n${TEXT_REFERENCE_POLICY}\npreviousIssues 是此前已经验证证据的问题，用于逐项检查本次候选是否真正修好；不能直接沿用旧引文、旧路径或旧结论。仍有问题时必须选择当前 candidate 的原文编号，已经修好不重复报错，同时检查修复有无引入新矛盾。每次输出必须同时包含 issues 和 uncertainties 两个数组；无实质问题时 issues=[]，无不确定项时 uncertainties=[]。${options.policy.semanticStates ? '语义审读还必须包含非空 stateChecks 数组；即使 issues=[]，也至少提交一项有原文编号证据的实际状态核对。' : ''}若反馈仅缺少字段，保留已完成的审读结论并补齐空数组，不能为了满足格式临时编造实质问题。`,
       userPrompt: JSON.stringify({
         source: references.source,
         candidate: references.candidate,
