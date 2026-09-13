@@ -43,9 +43,9 @@
     "inputs": {
       "image": ["4", 0],
       "upscale_method": "lanczos",
-      "width": 512,
-      "height": 768,
-      "crop": "center"
+      "width": 320,
+      "height": 1024,
+      "crop": "disabled"
     },
     "_meta": {
       "title": "05 · 统一单格全身画布"
@@ -118,7 +118,7 @@
       "cfg": 1.0,
       "sampler_name": "res_multistep",
       "scheduler": "simple",
-      "denoise": 0.48,
+      "denoise": 0.62,
       "model": ["9", 0],
       "positive": ["11", 0],
       "negative": ["7", 0],
@@ -166,7 +166,7 @@
       "cfg": 1.0,
       "sampler_name": "res_multistep",
       "scheduler": "simple",
-      "denoise": 0.48,
+      "denoise": 0.62,
       "model": ["9", 0],
       "positive": ["21", 0],
       "negative": ["7", 0],
@@ -214,7 +214,7 @@
       "cfg": 1.0,
       "sampler_name": "res_multistep",
       "scheduler": "simple",
-      "denoise": 0.48,
+      "denoise": 0.62,
       "model": ["9", 0],
       "positive": ["31", 0],
       "negative": ["7", 0],
@@ -262,7 +262,7 @@
       "cfg": 1.0,
       "sampler_name": "res_multistep",
       "scheduler": "simple",
-      "denoise": 0.48,
+      "denoise": 0.62,
       "model": ["9", 0],
       "positive": ["41", 0],
       "negative": ["7", 0],

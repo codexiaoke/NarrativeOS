@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { decodedImage, persistImageCrop } from './reference-image-crop';
 import { bundledImageWorkflows, importBundledImageWorkflow } from './bundled-image-workflows';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   PROTOCOL_VERSION,
   characterReferenceInputSlot,
@@ -49,6 +49,12 @@ export type BundledCharacterReferenceWorkflow =
   | 'character-expression-sheet'
   | 'character-pose-sheet'
   | 'character-costume-sheet';
+
+export function bundledCharacterWorkflowHash(workflow: BundledCharacterReferenceWorkflow) {
+  return createHash('sha256')
+    .update(JSON.stringify(bundledImageWorkflows[workflow].graph))
+    .digest('hex');
+}
 
 export function ensureBundledCharacterReferencePreset(
   kernel: KernelClient,

@@ -266,4 +266,17 @@ describe('bundled Qwen character reference workflows', () => {
       inputs: { direction: 'down', image1: ['60', 0], image2: ['61', 0] },
     });
   });
+
+  it('preserves the full-body source aspect ratio and gives pose branches room to change action', () => {
+    const graph = bundledImageWorkflows['character-pose-sheet'].graph;
+    expect(graph['5']).toMatchObject({
+      class_type: 'ImageScale',
+      inputs: { image: ['4', 0], width: 320, height: 1024, crop: 'disabled' },
+    });
+    const samplers = Object.values(graph).filter(
+      (node) => node.class_type === 'KSampler',
+    ) as unknown as Array<{ inputs: { denoise: number } }>;
+    expect(samplers).toHaveLength(4);
+    expect(samplers.every((node) => node.inputs.denoise === 0.62)).toBe(true);
+  });
 });

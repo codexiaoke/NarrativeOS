@@ -20,7 +20,11 @@ import type { KernelClient } from '@narrativeos/kernel-client';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { MediaGenerationJobExecutor } from './media-generation-executor';
-import { ProjectMediaGenerationToolService } from './project-media-generation-tool-service';
+import { bundledCharacterWorkflowHash } from './project-image-tools';
+import {
+  ProjectMediaGenerationToolService,
+  characterExecutionPrompt,
+} from './project-media-generation-tool-service';
 
 const PROJECT_ID = '10000000-0000-4000-8000-000000000001';
 const JOB_ID = '10000000-0000-4000-8000-000000000002';
@@ -34,6 +38,15 @@ const CURRENT_VISUAL_VERSION_ID = '10000000-0000-4000-8000-000000000018';
 const NOW = '2026-09-04T03:00:00.000Z';
 
 describe('ProjectMediaGenerationToolService', () => {
+  it('removes whole-sheet pose directions before independent branch generation', () => {
+    const prompt =
+      'Live-action realism. Four-panel full-body pose sheet, identical person repeated across all four panels. Subject identity and grey jacket stay fixed. Panel 1, neutral standing with hands down. Panel 2, natural walking stride. Panel 3, alert stance. Panel 4, contained emotional outburst. Lighting across the sheet consistent and restrained.';
+    const result = characterExecutionPrompt(prompt, 'pose_sheet');
+    expect(result).toContain('Subject identity and grey jacket stay fixed.');
+    expect(result).toContain('Generate exactly one complete full-body person and one view');
+    expect(result).not.toMatch(/Four-panel|Panel [1-4],|across all four panels/u);
+  });
+
   it('keeps polling compact while preserving exact generation evidence on explicit job lookup', async () => {
     const job = generationJob('completed', true);
     job.effectivePositivePrompt = '完整生成提示词'.repeat(8_000);
@@ -767,6 +780,9 @@ describe('ProjectMediaGenerationToolService', () => {
       const profile = structuredClone(catalog.profiles[0]!);
       profile.profileVersionId = '10000000-0000-4000-8000-000000000098';
       profile.manifest.displayName = '人物表情表 · Z-Image 六分支';
+      profile.manifest.apiWorkflowArtifact.expectedSha256 = bundledCharacterWorkflowHash(
+        'character-expression-sheet',
+      );
       profile.manifest.inputSlots.push({
         inputName: 'image',
         nodeId: '41',

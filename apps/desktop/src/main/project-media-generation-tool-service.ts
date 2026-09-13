@@ -47,6 +47,7 @@ import {
   CHARACTER_FACE_CLOSEUP_PRESET_NAME,
   CHARACTER_POSE_SHEET_PRESET_NAME,
   CHARACTER_REFERENCE_PRESET_NAME,
+  bundledCharacterWorkflowHash,
   type BundledCharacterReferenceWorkflow,
 } from './project-image-tools';
 import { ProjectAgentToolError } from './project-agent-query-service';
@@ -834,13 +835,23 @@ export class ProjectMediaGenerationToolService {
     const preferredPresetName = workflow.presetName;
     const preferredWorkflow = workflow.workflow;
     const preferredWorkflowName = workflow.workflowName;
+    const preferredWorkflowHash = bundledCharacterWorkflowHash(preferredWorkflow);
     let [workspace, catalog] = await Promise.all([
       this.loadWorkspace(),
       this.loadWorkflowCatalog(),
     ]);
     const preferredPresetVersionIds = new Set(
       workspace.presets
-        .filter((preset) => preset.name === preferredPresetName)
+        .filter(
+          (preset) =>
+            preset.name === preferredPresetName &&
+            catalog.profiles.some(
+              (profile) =>
+                profile.profileVersionId === preset.current.workflowProfileVersionId &&
+                profile.status === 'published' &&
+                profile.manifest.apiWorkflowArtifact.expectedSha256 === preferredWorkflowHash,
+            ),
+        )
         .map((preset) => preset.current.versionId),
     );
     const reusable = workspace.jobs
@@ -898,6 +909,8 @@ export class ProjectMediaGenerationToolService {
           p.status === 'published',
       );
       if (!profile) return false;
+      if (!initial && profile.manifest.apiWorkflowArtifact.expectedSha256 !== preferredWorkflowHash)
+        return false;
       const reference = characterReferenceInputSlot(profile.manifest);
       return initial ? reference === undefined : reference !== undefined;
     });
@@ -930,6 +943,7 @@ export class ProjectMediaGenerationToolService {
         (profile) =>
           profile.status === 'published' &&
           profile.manifest.displayName === preferredWorkflowName &&
+          profile.manifest.apiWorkflowArtifact.expectedSha256 === preferredWorkflowHash &&
           characterReferenceInputSlot(profile.manifest) !== undefined,
       );
       if (!connection || !templatePreset || !sourceCandidate)
@@ -964,7 +978,11 @@ export class ProjectMediaGenerationToolService {
             item.profileVersionId === preset.current.workflowProfileVersionId &&
             item.status === 'published',
         );
-        return profile !== undefined && characterReferenceInputSlot(profile.manifest) !== undefined;
+        return (
+          profile !== undefined &&
+          profile.manifest.apiWorkflowArtifact.expectedSha256 === preferredWorkflowHash &&
+          characterReferenceInputSlot(profile.manifest) !== undefined
+        );
       });
     }
     if (presets.length === 0)
@@ -1246,10 +1264,10 @@ function characterWorkflowForView(view: string): CharacterWorkflowSelection {
         defaultParameters: {
           candidateCount: 1,
           cfg: 1,
-          denoise: 0.48,
-          height: 768,
+          denoise: 0.62,
+          height: 1024,
           steps: 12,
-          width: 512,
+          width: 320,
         },
         presetName: CHARACTER_POSE_SHEET_PRESET_NAME,
         setupMessage:
@@ -1277,7 +1295,7 @@ function characterWorkflowForView(view: string): CharacterWorkflowSelection {
   }
 }
 
-function characterExecutionPrompt(value: string, view: string): string {
+export function characterExecutionPrompt(value: string, view: string): string {
   if (!['expression_sheet', 'pose_sheet', 'costume_reference'].includes(view)) return value;
   const identityPrompt = value
     .split(/\n{2,}/u)
@@ -1303,6 +1321,11 @@ function characterExecutionPrompt(value: string, view: string): string {
     )
     .replace(/Composition:\s*four-panel full-body pose sheet:[^.]*\.\s*/giu, '')
     .replace(/Composition:\s*costume breakdown sheet showing[^.]*\.\s*/giu, '')
+    .replace(/Four-panel full-body pose sheet[^.]*\.\s*/giu, '')
+    .replace(/Panel\s+[1-4],\s*[^.]*\.\s*/giu, '')
+    .replace(/Lighting across the sheet consistent/giu, 'Lighting consistent with the reference')
+    .replace(/repeated across all four panels/giu, 'preserved from the reference')
+    .replace(/identically in every panel/giu, 'exactly as shown in the reference')
     .replace(/across all panels/giu, 'in this portrait')
     .replace(/identical across all panels/giu, 'consistent')
     .replace(/\n{3,}/gu, '\n\n')
