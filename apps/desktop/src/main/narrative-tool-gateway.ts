@@ -2889,9 +2889,10 @@ const STRUCTURED_REVIEW_OUTPUT_TOOLS = new Set([
 
 /**
  * Compatible tool providers sometimes serialize nested arrays/objects as JSON
- * strings even though the surrounding tool call is valid JSON. Only coerce a
- * value when the loaded schema requires that exact container type, then keep
- * the normal AJV and semantic validation as the adoption authority.
+ * strings or object wrappers even though the surrounding tool call is valid
+ * JSON. Only coerce a value when the loaded schema requires that exact
+ * container type, then keep the normal AJV and semantic validation as the
+ * adoption authority.
  */
 function normalizeReviewSchemaContainers(
   value: unknown,
@@ -2903,6 +2904,18 @@ function normalizeReviewSchemaContainers(
   const arraySchema = alternatives.find((candidate) => candidate.type === 'array');
   if (arraySchema && value !== null && typeof value === 'object' && !Array.isArray(value)) {
     const entries = Object.entries(value);
+    const itemSchema = resolveOutputSchema(arraySchema.items, rootSchema);
+    if (
+      itemSchema.type === 'string' &&
+      entries.length > 0 &&
+      entries.every(([, item]) => item === '')
+    ) {
+      return normalizeReviewSchemaContainers(
+        entries.map(([key]) => key),
+        arraySchema,
+        rootSchema,
+      );
+    }
     if (entries.length === 1 && ['item', 'items', 'entries'].includes(entries[0]![0])) {
       const wrapped = entries[0]![1];
       return normalizeReviewSchemaContainers(

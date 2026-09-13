@@ -1841,7 +1841,7 @@ describe('NarrativeToolGateway', () => {
     const result = await client.callTool({
       name: 'submit_creation_review',
       arguments: {
-        issues: JSON.stringify([{ counterEvidenceTextIds: { item: 'c2' } }]),
+        issues: JSON.stringify([{ counterEvidenceTextIds: { c2: '' } }]),
         uncertainties: '[]',
         stateChecks: JSON.stringify([{ evidence: { item: { textId: 'c1' } } }]),
       },
