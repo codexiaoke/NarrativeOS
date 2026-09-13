@@ -94,6 +94,10 @@ export function resumeIncompleteTask(input: TaskPlanningInput): RuntimeTaskInten
     ...previous.intent,
     authorizationQuote: previous.authorizationSource,
     continuesPrevious: true,
+    objective: `${previous.intent.objective}；从上次未完成处继续。上次结果：${previous.detail}`.slice(
+      0,
+      4_000,
+    ),
   });
 }
 

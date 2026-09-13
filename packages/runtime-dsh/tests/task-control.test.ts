@@ -99,6 +99,7 @@ test('resumes an incomplete write deterministically for consumer continuation wo
     ...previous.intent,
     authorizationQuote: previous.authorizationSource,
     continuesPrevious: true,
+    objective: `${previous.intent.objective}；从上次未完成处继续。上次结果：${previous.detail}`,
   });
   expect(resumeIncompleteTask({ text: '继续', projectId: randomUUID(), previous })).toBeUndefined();
   expect(

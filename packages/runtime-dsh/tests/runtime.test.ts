@@ -400,6 +400,12 @@ test('allows story development to continue toward the requested screenplay', asy
   expect(skillDocument).toContain('失败按最新回执停止');
 });
 
+test('requires consumer continuations to resume the earliest missing formal stage', () => {
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('current_task.continuesPrevious=true');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('还没有正式剧本，必须先调用 screenplay.develop');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不要求用户重述需求');
+});
+
 test('requires the episode storyline skill to inspect full events and actually save revisions', async () => {
   const skillRoot = new URL('../../../resources/dsh/skills/episode-storyline/', import.meta.url);
   const skillDocument = await readFile(new URL('SKILL.md', skillRoot), 'utf8');
