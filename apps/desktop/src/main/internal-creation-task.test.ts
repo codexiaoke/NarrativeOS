@@ -556,7 +556,13 @@ test.each([true, false])(
       .mockResolvedValueOnce(review as never)
       .mockResolvedValueOnce(patch as never)
       .mockResolvedValueOnce((accepted ? { issues: [], uncertainties: [] } : review) as never);
-    const continuationTask = { ...f.task, parentTaskId: randomUUID() };
+    const continuationTask = {
+      ...f.task,
+      parentTaskId: randomUUID(),
+      instruction: '继续',
+      originalRequest: f.task.instruction,
+      continuesPrevious: true,
+    };
     const result = new InternalCreationTaskService(f.options).run(continuationTask, recipe);
     if (accepted) {
       await expect(result).resolves.toMatchObject({

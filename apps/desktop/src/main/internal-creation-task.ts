@@ -18,6 +18,7 @@ export interface InternalCreationTask {
   selection: RuntimeModelSelection;
   instruction: string;
   originalRequest?: string;
+  continuesPrevious?: boolean;
   regenerate?: boolean;
   signal: AbortSignal;
 }
@@ -104,11 +105,12 @@ export class InternalCreationTaskService {
 
   private async execute<T>(task: InternalCreationTask, recipe: InternalCreationRecipe<T>) {
     const configurationKey = await this.options.modelConfigurationKey(task);
+    const authoritativeInstruction = task.originalRequest ?? task.instruction;
     const key = creationFingerprint({
       policy: 1,
       kind: recipe.kind,
       scope: recipe.scope,
-      instruction: task.instruction,
+      instruction: authoritativeInstruction,
       selection: task.selection,
       configurationKey,
     });

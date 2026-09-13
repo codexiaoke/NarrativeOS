@@ -395,6 +395,37 @@ test('storyline creation shares semantic review and formal episode context', asy
     '每个事件至少有一名 role=actor',
   );
 });
+
+test('a plain-user continuation resumes an uncommitted whole episode instead of resolving internal event keys', async () => {
+  const f = fixture();
+  await f.service.storyline(
+    {
+      ...f.task,
+      instruction: '继续',
+      originalRequest: '真人写实的，一集大概两分钟',
+      continuesPrevious: true,
+    },
+    {
+      instruction: '修复事件内部字段',
+      episodeNumber: 1,
+      events: ['impersonate_luxun'],
+      fields: ['outcome'],
+      regenerate: false,
+      rewriteWhole: false,
+    },
+  );
+  expect(f.recipeCalls).toHaveLength(1);
+  expect(f.recipeCalls[0]!.scope).toEqual({
+    episodeNumber: 1,
+    events: null,
+    fields: null,
+  });
+  expect(f.recipeCalls[0]!.context).toMatchObject({
+    current: null,
+    selectedEvents: null,
+    editableFields: null,
+  });
+});
 test('local scene review includes nonadjacent actual text when returning to an action line', async () => {
   const f = fixture();
   await f.service.screenplay(

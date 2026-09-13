@@ -424,18 +424,21 @@ export class ProjectInternalWritingService {
     const current = context.storylines.find(
       (d) => d.current.content.episodeNumber === input.episodeNumber,
     );
-    if (input.events && input.rewriteWhole)
+    const resumesUncommittedEpisode = current === undefined && task.continuesPrevious === true;
+    const requestedEvents = resumesUncommittedEpisode ? undefined : input.events;
+    const requestedFields = resumesUncommittedEpisode ? undefined : input.fields;
+    if (requestedEvents && input.rewriteWhole)
       throw new ProjectAgentToolError('SCOPE_CONFLICT', '局部事件修改与整集重写不能同时指定。');
-    if (input.events && !input.fields)
+    if (requestedEvents && !requestedFields)
       throw new ProjectAgentToolError('SCOPE_REQUIRED', '局部故事线修改需要 fields 限定修改字段。');
-    if (input.fields && !input.events)
+    if (requestedFields && !requestedEvents)
       throw new ProjectAgentToolError('SCOPE_REQUIRED', '指定 fields 时必须同时指定 events。');
-    if (current && !input.events && !input.rewriteWhole)
+    if (current && !requestedEvents && !input.rewriteWhole)
       throw new ProjectAgentToolError(
         'SCOPE_REQUIRED',
         '已有故事线：局部修改指定 events 和 fields；仅明确整集重写时使用 rewriteWhole=true。',
       );
-    const selected = input.events?.map((name) => {
+    const selected = requestedEvents?.map((name) => {
       const matches =
         current?.current.content.events.filter((e) => e.eventKey === name || e.title === name) ??
         [];
@@ -455,7 +458,7 @@ export class ProjectInternalWritingService {
       scope: {
         episodeNumber: input.episodeNumber,
         events: selected?.map((e) => e.eventKey).toSorted() ?? null,
-        fields: input.fields?.toSorted() ?? null,
+        fields: requestedFields?.toSorted() ?? null,
       },
       ...this.source(task, context),
       systemPrompt: `${COMMON}\n把本集故事拆成有明确前后状态变化、行动与反作用的因果事件。每个事件的 participants 至少有一名 role=actor 的实际行动者；本集至少一个事件的 stateChanges 必须记录 kind=decision 的人物决定。按 events 数组顺序建立因果链：第一个事件 predecessorEventKeys=[]，后续事件至少引用一个已经出现的 eventKey；只有最后一个事件填写非空 episodeEndHook，前面的事件全部填写 null。人物参与、道具转移、认知变化和保留信息必须对应实际发生的事；不用空泛概述代替事件。序号与集号由宿主添加。`,
@@ -478,7 +481,7 @@ export class ProjectInternalWritingService {
         relationships: context.characterRelationships.current.content,
         current: current?.current.content ?? null,
         selectedEvents: selected ?? null,
-        editableFields: input.fields ?? null,
+        editableFields: requestedFields ?? null,
         previousEnd:
           events
             .filter((e) => e.episodeNumber < input.episodeNumber)
@@ -549,7 +552,7 @@ export class ProjectInternalWritingService {
     if (selected) {
       const patchSchema = mainAgentStorylineEventSchema
         .pick(
-          Object.fromEntries(input.fields!.map((field) => [field, true])) as Partial<
+          Object.fromEntries(requestedFields!.map((field) => [field, true])) as Partial<
             Record<keyof z.infer<typeof mainAgentStorylineEventSchema>, true>
           >,
         )
