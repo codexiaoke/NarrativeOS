@@ -61,7 +61,8 @@ export function characterImageGenerationTargets(document: CharacterVisualCreativ
   }));
 }
 
-// Exact historical labels only; never infer a view from a vague role or another character.
+// Exact formal labels and a bounded set of unambiguous consumer aliases; never infer from a vague
+// role or another character.
 export function characterImageRoleMatches(
   role: string,
   prompt: CharacterVisualCreativeDocument['current']['content']['characters'][number]['prompts'][number],
@@ -74,8 +75,25 @@ export function characterImageRoleMatches(
     label,
     prompt.view,
     `${angle}参考图`,
+    ...naturalCharacterImageRoleAliases(prompt.view),
   ];
   return aliases.some((alias) => role === alias || role === `${characterName}${alias}`);
+}
+
+function naturalCharacterImageRoleAliases(
+  view: CharacterVisualCreativeDocument['current']['content']['characters'][number]['prompts'][number]['view'],
+): readonly string[] {
+  return {
+    turnaround_sheet: ['人物三视图', '三视图'],
+    back_full_body: ['背面全身图'],
+    costume_reference: ['服装拆解图', '服装参考图'],
+    expression_sheet: ['表情表', '六宫格表情图'],
+    face_closeup: ['脸部近景', '正面脸部图'],
+    front_full_body: ['正面全身图'],
+    pose_sheet: ['动作表', '动作姿态图'],
+    side_full_body: ['侧面全身图'],
+    three_quarter: ['四分之三全身图'],
+  }[view];
 }
 
 export function characterImageSourceStatus(
