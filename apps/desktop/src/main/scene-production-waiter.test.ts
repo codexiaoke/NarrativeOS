@@ -57,6 +57,19 @@ it('returns the running checkpoint before the transport deadline without cancell
   expect(read).toHaveBeenCalledTimes(1);
 });
 
+it('returns a durable background task after the default visible wait', async () => {
+  vi.useFakeTimers();
+  const read = vi.fn(async () => initial);
+  const waiting = waitForSceneProduction({
+    initial,
+    read,
+    signal: new AbortController().signal,
+  });
+  await vi.advanceTimersByTimeAsync(90_000);
+  await expect(waiting).resolves.toEqual({ run: initial, waitExpired: true });
+  expect(read).toHaveBeenCalled();
+});
+
 it('detaches immediately on cancellation even while a kernel read is pending', async () => {
   const abort = new AbortController();
   const waiting = waitForSceneProduction({

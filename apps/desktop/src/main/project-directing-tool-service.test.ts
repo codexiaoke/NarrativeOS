@@ -149,6 +149,20 @@ it.each([false, true])(
     await expect(service.getScene({ episodeNumber: 2, sceneNumber: 2 })).rejects.toMatchObject({
       code: 'SCRIPT_SCENE_NOT_FOUND',
     });
+    const skipped = await service.autonomouslyRemakeScene(
+      { episodeNumber: 2, sceneNumber: 1 },
+      '继续做下一场。',
+      { baseUrl: 'http://127.0.0.1:11434/v1', modelId: 'qwen3', providerId: 'loopback_openai' },
+      null,
+      new AbortController().signal,
+      'auto',
+      () => 'skip',
+    );
+    expect(skipped).toMatchObject({
+      status: 'ignored',
+      repeatedDispatch: true,
+      message: expect.stringContaining('没有启动这场'),
+    });
     const task = await service.getSceneTask(
       { episodeNumber: 2, sceneNumber: 1 },
       wait ? new AbortController().signal : undefined,

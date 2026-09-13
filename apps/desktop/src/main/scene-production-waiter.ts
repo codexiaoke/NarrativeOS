@@ -1,6 +1,8 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
-/** Host-owned waiting, below the visible MCP client's 15-minute request timeout.
+const DEFAULT_VISIBLE_WAIT_MILLISECONDS = 90_000;
+
+/** Host-owned waiting that returns control to the visible Agent promptly.
  * Disconnecting a waiter never cancels the independently persisted production run. */
 export async function waitForSceneProduction<
   Run extends { runId: string; version: number; status: string },
@@ -12,7 +14,8 @@ export async function waitForSceneProduction<
   pollMilliseconds?: number;
   onChange?: (run: Run) => void;
 }): Promise<{ run: Run; waitExpired: boolean }> {
-  const deadline = Date.now() + (options.maximumWaitMilliseconds ?? 14 * 60_000);
+  const deadline =
+    Date.now() + (options.maximumWaitMilliseconds ?? DEFAULT_VISIBLE_WAIT_MILLISECONDS);
   const terminal = new Set(['completed', 'failed', 'blocked', 'cancelled']);
   let run = options.initial;
   options.onChange?.(run);

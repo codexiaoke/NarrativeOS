@@ -4403,16 +4403,14 @@ describe('NarrativeToolGateway', () => {
     ).toHaveLength(2);
   });
 
-  it('allows one scene task per user turn and rejects skipping to another scene', () => {
+  it('allows one scene task per user turn and ignores attempts to skip to another scene', () => {
     const taskRunId = randomUUID();
     const dispatches = new Set<string>();
     const firstSceneId = randomUUID();
 
-    expect(claimSingleSceneDispatch(dispatches, taskRunId, firstSceneId)).toBe(true);
-    expect(claimSingleSceneDispatch(dispatches, taskRunId, firstSceneId)).toBe(false);
-    expect(() => claimSingleSceneDispatch(dispatches, taskRunId, randomUUID())).toThrowError(
-      /本轮已经处理了另一场/u,
-    );
+    expect(claimSingleSceneDispatch(dispatches, taskRunId, firstSceneId)).toBe('start');
+    expect(claimSingleSceneDispatch(dispatches, taskRunId, firstSceneId)).toBe('repeat');
+    expect(claimSingleSceneDispatch(dispatches, taskRunId, randomUUID())).toBe('skip');
     expect(dispatches).toEqual(new Set([`${taskRunId}:${firstSceneId}`]));
   });
 

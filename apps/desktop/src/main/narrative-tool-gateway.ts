@@ -2253,7 +2253,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyboard.autonomously_remake_scene',
       {
         description:
-          '用户委托完成、设计或重做某一场文字制作时的默认入口，例如“帮我把开头这场设计成分镜，先看文字方案”；内部补齐导演设计等前置步骤并保存文字结果。仅用户明确要求每步确认或不要采用时改走候选入口。一次请求只调用一次。首次完成、取消后继续或失败恢复用 restartFrom=continue，程序核对版本并从缺失或过期阶段接续，保留有效成果。用户明确修改导演表达用 directing，修改镜头数量、内容、表演、摄影或声音用 shots，只修改文字关键画面用 storyboard_panels。明确指定阶段时，过期上游会返回缺项并停止，不能改用 continue 或更早阶段绕过原始保留范围；自动补齐下游、采用通过校验的文字方案、检查连续性并保存文字时间轴。不会生成图片或视频。宿主等待任务终态，不消耗模型步骤轮询；用户仍可输入并排队。运行中的同一任务用 get_scene_task 的 waitForCompletion=true 继续等待，不重新启动。返回 completed 后读取正式结果。超过等待时限返回真实后台进度，不代表失败。',
+          '用户委托完成、设计或重做某一场文字制作时的默认入口，例如“帮我把开头这场设计成分镜，先看文字方案”；内部补齐导演设计等前置步骤并保存文字结果。仅用户明确要求每步确认或不要采用时改走候选入口。一次请求只调用一次。首次完成、取消后继续或失败恢复用 restartFrom=continue，程序核对版本并从缺失或过期阶段接续，保留有效成果。用户明确修改导演表达用 directing，修改镜头数量、内容、表演、摄影或声音用 shots，只修改文字关键画面用 storyboard_panels。明确指定阶段时，过期上游会返回缺项并停止，不能改用 continue 或更早阶段绕过原始保留范围；自动补齐下游、采用通过校验的文字方案、检查连续性并保存文字时间轴。不会生成图片或视频。宿主等待一段时间且不消耗模型步骤轮询；用户仍可输入并排队。超过等待时限时任务继续在后台自动修复，直接告知用户仍在处理并结束本轮，不要继续等待、重复启动或处理下一场。用户后续询问进度时再用 get_scene_task；返回 completed 后读取正式结果。',
         inputSchema: storyboardAutonomousRemakeSceneArgumentsSchema.shape,
       },
       async ({ episodeNumber, instruction, restartFrom, sceneNumber, directingScope }) =>
@@ -2270,7 +2270,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             AbortSignal.any([capability.abort.signal, requestSignal]),
             directingScope,
             (scriptSceneId) => {
-              if (taskRunId === undefined) return true;
+              if (taskRunId === undefined) return 'start';
               const key = `${taskRunId}:${scriptSceneId}`;
               const candidateQuery = capability.sceneCandidateDispatches.get(key);
               if (candidateQuery)
@@ -2278,12 +2278,14 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                   'SCENE_ALREADY_DISPATCHED',
                   `本轮已派发候选任务，不能改用整场制作重新生成。只用 ${candidateQuery} 读取本次候选结果，不要查询或取消历史整场任务。`,
                 );
-              if (
-                !claimSingleSceneDispatch(capability.sceneTaskDispatches, taskRunId, scriptSceneId)
-              )
-                return false;
-              for (const refresh of capability.toolScopeRefreshers) refresh();
-              return true;
+              const claim = claimSingleSceneDispatch(
+                capability.sceneTaskDispatches,
+                taskRunId,
+                scriptSceneId,
+              );
+              if (claim === 'start')
+                for (const refresh of capability.toolScopeRefreshers) refresh();
+              return claim;
             },
           );
         }),
@@ -3906,18 +3908,14 @@ export function claimSingleSceneDispatch(
   dispatches: Set<string>,
   taskRunId: string,
   scriptSceneId: string,
-): boolean {
+): 'start' | 'repeat' | 'skip' {
   const key = `${taskRunId}:${scriptSceneId}`;
   const prefix = `${taskRunId}:`;
-  if ([...dispatches].some((claimed) => claimed.startsWith(prefix) && claimed !== key)) {
-    throw new ProjectAgentToolError(
-      'SCENE_TASK_ALREADY_DISPATCHED',
-      '本轮已经处理了另一场。先等待并汇报该场结果；若已达到自动修复上限，直接告诉用户具体原因，不得跳过到下一场。下一场由后续用户请求继续。',
-    );
-  }
-  if (dispatches.has(key)) return false;
+  if ([...dispatches].some((claimed) => claimed.startsWith(prefix) && claimed !== key))
+    return 'skip';
+  if (dispatches.has(key)) return 'repeat';
   dispatches.add(key);
-  return true;
+  return 'start';
 }
 
 function assertSkillToolsRegistered(registeredTools: ReadonlyMap<string, RegisteredTool>): void {
