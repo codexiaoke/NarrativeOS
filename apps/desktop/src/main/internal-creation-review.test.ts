@@ -66,6 +66,100 @@ test('uncertainties alone do not trigger a rewrite or imply full literary qualit
   expect(f.generate).toHaveBeenCalledTimes(1);
 });
 
+test('does not reject a storyline because outcome omits or repeats action wording', async () => {
+  const f = fixture();
+  const candidate = {
+    events: [
+      {
+        action: '林书白当场写下自证，交给探目。',
+        outcome: '林书白的退路被封死，只能去茶楼赴约。',
+      },
+    ],
+  };
+  f.generate.mockReset().mockResolvedValueOnce({
+    issues: [
+      {
+        path: ['events', 0, 'outcome'],
+        kind: 'continuity',
+        candidateQuote: candidate.events[0]!.outcome,
+        relatedCandidateQuote: candidate.events[0]!.action,
+        reason: 'outcome 省略了 action 已经写明的写作动作。',
+      },
+    ],
+    uncertainties: [],
+  });
+  const result = await reviewCreationCandidate({
+    ...f,
+    candidate,
+    schema: z
+      .object({
+        events: z.array(z.object({ action: z.string(), outcome: z.string() }).strict()),
+      })
+      .strict(),
+  });
+  expect(result).toMatchObject({
+    candidate,
+    quality: {
+      accepted: true,
+      repairAttempts: 0,
+      uncertainties: [expect.stringContaining('行动与结果字段的表达分工待编辑复核')],
+    },
+  });
+  expect(f.generate).toHaveBeenCalledTimes(1);
+});
+
+test('gives each storyline field semantic guidance during a cross-field repair', async () => {
+  const f = fixture();
+  const candidate = {
+    events: [
+      {
+        action: '林书白接过纸笔。',
+        outcome: '林书白只能去茶楼赴约。',
+      },
+    ],
+  };
+  f.generate
+    .mockReset()
+    .mockResolvedValueOnce({
+      issues: [
+        {
+          path: ['events', 0, 'action'],
+          kind: 'continuity',
+          candidateQuote: candidate.events[0]!.action,
+          relatedCandidateQuote: candidate.events[0]!.outcome,
+          affectedTexts: [
+            { path: ['events', 0, 'outcome'], quote: candidate.events[0]!.outcome },
+          ],
+          reason: '行动没有兑现正式故事要求，后果也需要同步衔接。',
+        },
+      ],
+      uncertainties: [],
+    })
+    .mockResolvedValueOnce({
+      replacements: [
+        { field: 'text_1', text: '林书白接过纸笔，当场写下自证。' },
+        { field: 'text_2', text: '林书白的退路被封死，只能去茶楼赴约。' },
+      ],
+    })
+    .mockResolvedValueOnce({ issues: [], uncertainties: [] });
+  await reviewCreationCandidate({
+    ...f,
+    candidate,
+    schema: z
+      .object({
+        events: z.array(z.object({ action: z.string(), outcome: z.string() }).strict()),
+      })
+      .strict(),
+  });
+  const repairRequest = f.generate.mock.calls[1]![0];
+  const fields = JSON.parse(repairRequest.userPrompt).fields;
+  expect(fields).toEqual([
+    expect.objectContaining({ field: 'text_1', guidance: expect.stringContaining('实际发生') }),
+    expect.objectContaining({ field: 'text_2', guidance: expect.stringContaining('新局面') }),
+  ]);
+  expect(repairRequest.systemPrompt).toContain('不能为了补足 action 而把同一动作再复制进 outcome');
+});
+
 test('repairs every evidenced occurrence of one fact while preserving a different use of the same word', async () => {
   const f = fixture();
   const candidate = {
