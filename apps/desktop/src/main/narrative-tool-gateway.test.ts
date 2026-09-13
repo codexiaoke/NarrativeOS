@@ -1032,7 +1032,7 @@ describe('NarrativeToolGateway', () => {
       runId,
     );
   });
-  it('reroutes a consumer character request away from a model-selected low-level preset', async () => {
+  it('exposes only the high-level media path for a consumer character image request', async () => {
     const generate = vi
       .spyOn(ProjectMediaGenerationToolService.prototype, 'generateCharacterImage')
       .mockResolvedValue({ status: 'queued' } as never);
@@ -1066,7 +1066,26 @@ describe('NarrativeToolGateway', () => {
       detail: '',
     });
     const client = await connect(binding);
+    const initialTools = (await client.listTools()).tools.map((tool) => tool.name);
+    expect(initialTools).toEqual(
+      expect.arrayContaining([
+        'media_generation.generate_character_image',
+        'media_generation.get_workspace',
+      ]),
+    );
+    for (const toolName of [
+      'media_generation.import_image_workflow',
+      'media_generation.crop_reference_image',
+      'media_generation.inspect_image',
+      'media_generation.create_job',
+      'character_visual.prepare_prompt',
+      'character_visual.develop',
+    ])
+      expect(initialTools).not.toContain(toolName);
     await client.callTool({ name: 'tool.load', arguments: { domains: ['media_generation'] } });
+    const loadedTools = (await client.listTools()).tools.map((tool) => tool.name);
+    expect(loadedTools).toEqual(expect.arrayContaining(initialTools));
+    expect(loadedTools).not.toContain('media_generation.import_image_workflow');
     const result = await client.callTool({
       name: 'media_generation.create_job',
       arguments: {
@@ -1083,21 +1102,44 @@ describe('NarrativeToolGateway', () => {
         characterReferenceCandidateId: randomUUID(),
       },
     });
-    expect(result.isError).not.toBe(true);
+    expect(result.isError).toBe(true);
     expect(create).not.toHaveBeenCalled();
-    expect(generate).toHaveBeenCalledExactlyOnceWith(
-      { character: '周扬', role: '六宫格表情表', regenerate: false },
-      runId,
-    );
+    expect(generate).not.toHaveBeenCalled();
   });
   it('refreshes unchanged visual sources and continues the same character image request', async () => {
     const readContext = vi
       .spyOn(ProjectMainAgentCharacterVisualToolService.prototype, 'readContext')
       .mockResolvedValue({
         imageGenerationTargets: [{ name: '周扬', targetId: 'zhou_yang' }],
+        characterVisual: {
+          current: {
+            content: {
+              characters: [
+                {
+                  characterId: 'character-zhou-yang',
+                  characterKey: 'zhou_yang',
+                  name: '周扬',
+                  prompts: [
+                    {
+                      assetKind: 'expression_sheet',
+                      editScope: 'one_image',
+                      effectiveNegativePrompt: 'different person',
+                      effectivePositivePrompt: 'Six expressions of the current character.',
+                      status: 'review_required',
+                      view: 'expression_sheet',
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        },
       } as never);
     const reviewSources = vi
       .spyOn(ProjectMainAgentCharacterVisualToolService.prototype, 'reviewSources')
+      .mockResolvedValue({ status: 'saved' } as never);
+    const revisePrompt = vi
+      .spyOn(ProjectMainAgentCharacterVisualToolService.prototype, 'revisePrompt')
       .mockResolvedValue({ status: 'saved' } as never);
     const generate = vi
       .spyOn(ProjectMediaGenerationToolService.prototype, 'generateCharacterImage')
@@ -1142,10 +1184,20 @@ describe('NarrativeToolGateway', () => {
     });
     expect(result.isError).not.toBe(true);
     expect(generate).toHaveBeenCalledTimes(2);
-    expect(readContext).toHaveBeenCalledTimes(2);
+    expect(readContext).toHaveBeenCalledTimes(3);
     expect(reviewSources).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         reviewSummary: expect.stringContaining('身份、装造和现有图片提示词保持不变'),
+      }),
+    );
+    expect(revisePrompt).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        assetKind: 'expression_sheet',
+        characterKey: 'zhou_yang',
+        positivePrompt: 'Six expressions of the current character.',
+        negativePrompt: 'different person',
+        promptSide: 'both',
+        view: 'expression_sheet',
       }),
     );
   });

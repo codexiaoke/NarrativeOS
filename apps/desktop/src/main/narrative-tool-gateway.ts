@@ -1170,6 +1170,28 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           reviewSummary:
             '为当前人物图片生成核对正式故事与人物来源；身份、装造和现有图片提示词保持不变。',
         });
+        const refreshed = await mainAgentCharacterVisual.readContext();
+        const requestedRole = input.role ?? '人物三视图合图';
+        const character = refreshed.characterVisual?.current.content.characters.find((item) =>
+          [item.characterId, item.characterKey, item.name].includes(input.character),
+        );
+        const prompt = character?.prompts.find(
+          (item) => characterImagePromptGenerationRole(item.view) === requestedRole,
+        );
+        if (character && prompt?.status === 'review_required') {
+          await mainAgentCharacterVisual.revisePrompt({
+            assetKind: prompt.assetKind,
+            changeKey: `character-prompt-review-${taskId.replaceAll('-', '').slice(0, 24)}`,
+            characterKey: character.characterKey,
+            editNote: '生成前复核：继续使用当前人物身份、装造和图片提示词。',
+            editScope: prompt.editScope,
+            instruction: '保持当前人物身份、装造和图片提示词不变，确认用于本次图片生成。',
+            negativePrompt: prompt.effectiveNegativePrompt,
+            positivePrompt: prompt.effectivePositivePrompt,
+            promptSide: 'both',
+            view: prompt.view,
+          });
+        }
         return mediaGeneration.generateCharacterImage(input, taskId);
       }
     };
@@ -2391,7 +2413,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'media_generation.get_workspace',
       {
         description:
-          '读取当前项目的 ComfyUI 连接、预设、提示词模板和任务状态摘要。开始生成前先读取；追踪任务传 jobId 和 waitSeconds（最多 45 秒），避免反复查询。只有核对某次生成的完整提示词、来源和参考绑定证据时，同时传 jobId 与 includeDetails=true；摘要不等于已核对绑定或图像质量。',
+          '读取当前项目的 ComfyUI 连接、预设、提示词模板和任务状态摘要。人物图片直接先调用 media_generation.generate_character_image，无需预读工作区；拿到 jobId 后追踪任务传 jobId 和 waitSeconds（最多 45 秒），避免反复查询。只有核对某次生成的完整提示词、来源和参考绑定证据时，同时传 jobId 与 includeDetails=true；摘要不等于已核对绑定或图像质量。',
         inputSchema: mediaGenerationGetWorkspaceArgumentsSchema.shape,
       },
       async (input) => runTool(() => mediaGeneration.getAgentWorkspace(input)),
@@ -3457,6 +3479,12 @@ function originalSeriesNextRequiredStatus(action: OriginalSeriesNextRequiredActi
 
 function scopedProjectToolNames(capability: ProjectCapability): Set<string> | undefined {
   if (capability.task) {
+    if (isCharacterImageGenerationOnly(capability.task.userMessage)) {
+      return new Set([
+        'media_generation.generate_character_image',
+        'media_generation.get_workspace',
+      ]);
+    }
     // Skills never change authority. Start with the deliverable's complete
     // definitions, then explicitly load other authorized domains when needed.
     const modern = NARRATIVE_SKILL_NAMES.flatMap((name) => [...narrativeSkillToolNames(name)]);
