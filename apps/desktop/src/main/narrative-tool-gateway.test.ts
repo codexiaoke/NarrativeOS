@@ -984,6 +984,53 @@ describe('NarrativeToolGateway', () => {
     ).toBe(true);
     expect(prepareCharacterPrompt).toHaveBeenCalledTimes(1);
   });
+  it('reroutes a consumer image request away from prompt editing', async () => {
+    const prepareCharacterPrompt = vi.fn().mockResolvedValue({ status: 'saved', versionNumber: 6 });
+    const generate = vi
+      .spyOn(ProjectMediaGenerationToolService.prototype, 'generateCharacterImage')
+      .mockResolvedValue({ status: 'queued' } as never);
+    const gateway = await startGateway(kernelRequest(), undefined, { prepareCharacterPrompt });
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'prompt-reroute-test');
+    binding.beginTurn?.({ allowWrites: true });
+    const runId = randomUUID();
+    binding.setTask?.({
+      version: 1,
+      runId,
+      sessionId: 'prompt-reroute-test',
+      projectId: PROJECT_ID,
+      userMessage: '先把周扬还没做的表情图做出来，沿用现在三视图里的人和衣服，别重新设计。做完给我看。',
+      authorizationSource:
+        '先把周扬还没做的表情图做出来，沿用现在三视图里的人和衣服，别重新设计。做完给我看。',
+      intent: {
+        objective: '补齐人物表情图',
+        mode: 'edit',
+        deliverable: 'character_visual',
+        writeDomains: ['character_visual', 'media_generation'],
+        authorizationQuote: '把周扬还没做的表情图做出来',
+        continuesPrevious: false,
+        constraints: [],
+        adoptMediaCandidates: false,
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const client = await connect(binding);
+    const result = await client.callTool({
+      name: 'character_visual.prepare_prompt',
+      arguments: {
+        character: '周扬',
+        view: 'expression_sheet',
+        instruction: '重新整理一份人物表情提示词',
+      },
+    });
+    expect(result.isError).not.toBe(true);
+    expect(prepareCharacterPrompt).not.toHaveBeenCalled();
+    expect(generate).toHaveBeenCalledExactlyOnceWith(
+      { character: '周扬', role: '六宫格表情表', regenerate: false },
+      runId,
+    );
+  });
   it('builds a missing character visual inside the simple image generation entrypoint', async () => {
     const internalCharacterVisual = {
       develop: vi.fn().mockResolvedValue({ status: 'saved', versionNumber: 1 }),

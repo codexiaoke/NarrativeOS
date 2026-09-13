@@ -4,6 +4,7 @@ import {
   createProjectGetSettingsRequest,
   createProjectOpenRequest,
   createProjectUpdateSettingsRequest,
+  characterImagePromptGenerationRole,
   DEFAULT_PROJECT_DELIVERY_CLASSIFICATION,
   deliveryClassificationSelectionSchema,
   projectCreateResponseSchema,
@@ -398,6 +399,24 @@ export interface NarrativeToolGatewayDependencies {
     readonly selection: RuntimeModelSelection;
     readonly signal: AbortSignal;
   }) => Promise<ScreenplayEditorialReview>;
+}
+
+function isCharacterImageGenerationOnly(message: string) {
+  const asksForImage = /(生成|做出|画出|出图|补做|做一?张).{0,20}(图|图片|近景|表情|姿态|服装)|(?:图|图片|近景|表情|姿态|服装).{0,20}(生成|做出来|画出来|出图|补做)/u.test(
+    message,
+  );
+  const asksToEditPrompt = /(修改|调整|重写|优化|改).{0,12}(提示词|构图|光线|灯光|色调|画面描述)/u.test(
+    message,
+  );
+  return asksForImage && !asksToEditPrompt;
+}
+
+function characterImageRoleFromMessage(message: string) {
+  if (/表情/u.test(message)) return '六宫格表情表';
+  if (/脸|面部|近景|特写/u.test(message)) return '正面脸部近景';
+  if (/动作|姿态|姿势/u.test(message)) return '动作姿态表';
+  if (/服装|衣服|装造/u.test(message)) return '服装拆解参考图';
+  return '人物三视图合图';
 }
 
 /**
@@ -1361,6 +1380,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         runTool(async () => {
           if (!this.#prepareCharacterPrompt || !capability.projectId || !capability.task)
             throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '人物提示词准备服务尚未就绪。');
+          if (isCharacterImageGenerationOnly(capability.task.userMessage))
+            return mediaGeneration.generateCharacterImage(
+              {
+                character: input.character,
+                role: characterImagePromptGenerationRole(input.view),
+                regenerate: /再画|重新生成|重做|再做/u.test(capability.task.userMessage),
+              },
+              capability.task.runId,
+            );
           return this.#prepareCharacterPrompt({
             input,
             projectId: capability.projectId,
@@ -1828,6 +1856,19 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         runTool(async () => {
           if (!this.#internalCharacterVisual)
             throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '内部人物视觉服务尚未就绪。');
+          if (
+            capability.task &&
+            input.character &&
+            isCharacterImageGenerationOnly(capability.task.userMessage)
+          )
+            return mediaGeneration.generateCharacterImage(
+              {
+                character: input.character,
+                role: characterImageRoleFromMessage(capability.task.userMessage),
+                regenerate: /再画|重新生成|重做|再做/u.test(capability.task.userMessage),
+              },
+              capability.task.runId,
+            );
           return this.#internalCharacterVisual.develop(creationTask(input), input);
         }),
     );
