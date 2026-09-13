@@ -78,8 +78,12 @@ function createReferenceReviewProtocol(
   references: ReturnType<typeof createReviewTextReferences>,
   semanticStates: boolean | undefined,
 ) {
-  const textId = z.enum(references.ids());
-  const candidateId = z.enum(references.ids('candidate'));
+  // Keep the provider-facing schema compact. Enumerating every source and
+  // candidate ID can add hundreds of enum values and causes some tool-calling
+  // models to lose the surrounding array/object shape. The resolver below is
+  // still the authority and rejects IDs that do not exist in this review.
+  const textId = z.string().regex(/^[sc][1-9]\d*$/u);
+  const candidateId = z.string().regex(/^c[1-9]\d*$/u);
   const interpretation = narrativeStateChecksSchema.element.omit({
     status: true,
     evidence: true,
@@ -110,14 +114,13 @@ function createReferenceReviewProtocol(
   const base = reviewSchema.extend({
     issues: z.array(semanticStates ? issue.extend({ stateCheck: interpretation }) : issue).max(6),
   });
+  // A top-level union turns the generated JSON Schema into `anyOf`, which is
+  // interpreted poorly by several compatible providers. One explicit object
+  // shape is enough. An issue contributes its inline contradicted state check;
+  // a passing review must supply at least one top-level check, which the host
+  // enforces after resolving both sources into the canonical review schema.
   const schema = semanticStates
-    ? z.union([
-        base.extend({ issues: base.shape.issues.min(1), stateChecks: z.array(check).max(24) }),
-        base.extend({
-          issues: base.shape.issues.length(0),
-          stateChecks: z.array(check).min(1).max(24),
-        }),
-      ])
+    ? base.extend({ stateChecks: z.array(check).max(24) })
     : base;
   return {
     schema,

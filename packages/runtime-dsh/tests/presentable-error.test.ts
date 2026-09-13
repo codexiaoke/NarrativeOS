@@ -83,4 +83,13 @@ describe('presentNarrativeToolFailure', () => {
     expect(message).toContain('故事线还没有正式保存');
     expect(message).not.toContain('未唯一匹配');
   });
+
+  it('hides structured-agent retry budget codes', () => {
+    const raw =
+      'Error: {"code":"AGENT_MODEL_STEP_BUDGET_EXCEEDED","message":"内部文字任务失败：AGENT_MODEL_STEP_BUDGET_EXCEEDED。请核对任务记录，不自动重跑。","retryable":false}';
+    const message = presentNarrativeToolFailure(raw);
+    expect(message).toContain('系统已保留候选');
+    expect(message).toContain('继续');
+    expect(message).not.toContain('AGENT_MODEL_STEP_BUDGET_EXCEEDED');
+  });
 });

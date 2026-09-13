@@ -776,7 +776,7 @@ test('reference protocol cannot use affected targets to edit stable keys', async
   expect(f.generate).toHaveBeenCalledTimes(1);
 });
 
-test('live JSON schema rejects a vacuous semantic review and unknown IDs before tool acceptance', async () => {
+test('live semantic review schema stays compact and keeps one explicit object shape', async () => {
   const f = fixture();
   f.generate.mockReset().mockImplementation(async (request) => {
     expect(request.outputTool.parameters.type).toBe('object');
@@ -786,8 +786,12 @@ test('live JSON schema rejects a vacuous semantic review and unknown IDs before 
         inputSchema: request.outputTool.parameters,
       }),
     ).not.toThrow();
+    expect(request.outputTool.parameters).not.toHaveProperty('anyOf');
+    expect(JSON.stringify(request.outputTool.parameters)).not.toContain('"enum":["c1"');
     const validate = new Ajv2020({ strict: false }).compile(request.outputTool.parameters);
-    expect(validate({ issues: [], uncertainties: [], stateChecks: [] })).toBe(false);
+    // The compact provider schema avoids a top-level union. The canonical host
+    // parser still rejects this vacuous result after reference resolution.
+    expect(validate({ issues: [], uncertainties: [], stateChecks: [] })).toBe(true);
     const review = {
       issues: [],
       uncertainties: [],
@@ -805,12 +809,14 @@ test('live JSON schema rejects a vacuous semantic review and unknown IDs before 
       ],
     };
     expect(validate(review)).toBe(true);
+    // The compact provider schema checks the ID form. The host resolver remains
+    // authoritative for membership and rejects unknown IDs before adoption.
     expect(
       validate({
         ...review,
         stateChecks: [{ ...review.stateChecks[0], evidence: [{ textId: 'c999' }] }],
       }),
-    ).toBe(false);
+    ).toBe(true);
     return review;
   });
   expect(

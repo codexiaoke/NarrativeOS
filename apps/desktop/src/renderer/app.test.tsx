@@ -1441,6 +1441,24 @@ describe('App', () => {
     expect(view.container.textContent).not.toContain('QUALITY_NOT_ACCEPTED');
   });
 
+  it('hides internal structured-agent budget codes from creation failures', async () => {
+    const runtime = fakeBridge();
+    const view = render(<App bridge={runtime.bridge} />);
+    const input = await screen.findByRole('textbox', { name: '描述你想创作的内容' });
+    fireEvent.change(input, { target: { value: '继续把故事做完' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledOnce());
+    const sessionId = runtime.bridge.dsh.sendMessage.mock.calls[0]![0].sessionId;
+    const runId = '870dc547-1cd8-42ae-87d2-08a6ed3c4257';
+    const raw =
+      'Error: {"code":"AGENT_MODEL_STEP_BUDGET_EXCEEDED","message":"内部文字任务失败：AGENT_MODEL_STEP_BUDGET_EXCEEDED。","retryable":false}';
+    act(() => {
+      runtime.emit({ type: 'run.failed', message: raw, runId, sessionId });
+    });
+    expect(await screen.findAllByText(/内部检查没有顺利完成/)).toHaveLength(2);
+    expect(view.container.textContent).not.toContain('AGENT_MODEL_STEP_BUDGET_EXCEEDED');
+  });
+
   it('restores the latest durable DSH conversation on startup', async () => {
     const sessionId = 'story-restored';
     const runId = '870dc547-1cd8-42ae-87d2-08a6ed3c4257';
