@@ -1292,7 +1292,7 @@ function characterWorkflowForView(view: string): CharacterWorkflowSelection {
         defaultParameters: {
           candidateCount: 1,
           cfg: 1,
-          denoise: 0.62,
+          denoise: 0.82,
           height: 1024,
           steps: 12,
           width: 320,

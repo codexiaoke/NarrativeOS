@@ -277,6 +277,7 @@ describe('bundled Qwen character reference workflows', () => {
       (node) => node.class_type === 'KSampler',
     ) as unknown as Array<{ inputs: { denoise: number } }>;
     expect(samplers).toHaveLength(4);
-    expect(samplers.every((node) => node.inputs.denoise === 0.62)).toBe(true);
+    expect(samplers.every((node) => node.inputs.denoise === 0.82)).toBe(true);
+    expect(graph['20'].inputs.text).toMatch(/do not copy[\s\S]*mid-stride forward walk/u);
   });
 });

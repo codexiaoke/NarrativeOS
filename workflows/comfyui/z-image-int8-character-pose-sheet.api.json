@@ -93,7 +93,7 @@
   "10": {
     "class_type": "CLIPTextEncode",
     "inputs": {
-      "text": "Exactly one complete full-body view of the same person, head and footwear visible, anatomically natural, no panel or text. Pose: relaxed neutral standing pose, weight balanced, arms naturally separated from the torso.",
+      "text": "Change the body pose while preserving the same person's identity and costume. Exactly one complete full-body person, head and footwear visible, anatomically natural, no panel or text. Pose: relaxed neutral standing, weight balanced, both arms naturally separated from the torso.",
       "clip": ["2", 0]
     },
     "_meta": {
@@ -118,7 +118,7 @@
       "cfg": 1.0,
       "sampler_name": "res_multistep",
       "scheduler": "simple",
-      "denoise": 0.62,
+      "denoise": 0.82,
       "model": ["9", 0],
       "positive": ["11", 0],
       "negative": ["7", 0],
@@ -141,7 +141,7 @@
   "20": {
     "class_type": "CLIPTextEncode",
     "inputs": {
-      "text": "Exactly one complete full-body view of the same person, head and footwear visible, anatomically natural, no panel or text. Pose: believable mid-stride walk, natural opposing arm swing, clear balance and grounded feet.",
+      "text": "Change the body pose substantially; do not copy the straight standing pose from the reference. Exactly one complete full-body person, head and footwear visible, anatomically natural, no panel or text. Pose: unmistakable mid-stride forward walk, one foot lifted ahead, the other pushing off behind, strong opposing arm swing.",
       "clip": ["2", 0]
     },
     "_meta": {
@@ -166,7 +166,7 @@
       "cfg": 1.0,
       "sampler_name": "res_multistep",
       "scheduler": "simple",
-      "denoise": 0.62,
+      "denoise": 0.82,
       "model": ["9", 0],
       "positive": ["21", 0],
       "negative": ["7", 0],
@@ -189,7 +189,7 @@
   "30": {
     "class_type": "CLIPTextEncode",
     "inputs": {
-      "text": "Exactly one complete full-body view of the same person, head and footwear visible, anatomically natural, no panel or text. Pose: alert ready stance, weight shifted, torso engaged, hands responding naturally without holding a new prop.",
+      "text": "Change the body pose substantially; do not copy the straight standing pose from the reference. Exactly one complete full-body person, head and footwear visible, anatomically natural, no panel or text. Pose: unmistakable alert defensive stance, weight shifted sideways, knees bent, torso turned, both hands raised naturally without a new prop, eyes scanning off-camera.",
       "clip": ["2", 0]
     },
     "_meta": {
@@ -214,7 +214,7 @@
       "cfg": 1.0,
       "sampler_name": "res_multistep",
       "scheduler": "simple",
-      "denoise": 0.62,
+      "denoise": 0.82,
       "model": ["9", 0],
       "positive": ["31", 0],
       "negative": ["7", 0],
@@ -237,7 +237,7 @@
   "40": {
     "class_type": "CLIPTextEncode",
     "inputs": {
-      "text": "Exactly one complete full-body view of the same person, head and footwear visible, anatomically natural, no panel or text. Pose: strong but believable emotional outburst expressed through face, shoulders, arms and stance.",
+      "text": "Change the body pose substantially; do not copy the straight standing pose from the reference. Exactly one complete full-body person, head and footwear visible, anatomically natural, no panel or text. Pose: unmistakable contained emotional outburst, torso leaning forward, shoulders tense, one hand clenched near the chest and the other arm gesturing outward, mouth open mid-sentence.",
       "clip": ["2", 0]
     },
     "_meta": {
@@ -262,7 +262,7 @@
       "cfg": 1.0,
       "sampler_name": "res_multistep",
       "scheduler": "simple",
-      "denoise": 0.62,
+      "denoise": 0.82,
       "model": ["9", 0],
       "positive": ["41", 0],
       "negative": ["7", 0],
