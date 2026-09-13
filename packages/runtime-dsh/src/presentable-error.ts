@@ -43,3 +43,23 @@ export function presentRuntimeError(error: unknown): string {
   if (!/[\u3400-\u9fff]/u.test(firstLine)) return 'AI 执行失败，请重试。';
   return firstLine.length <= 120 ? firstLine : `${firstLine.slice(0, 117)}…`;
 }
+
+export function presentNarrativeToolFailure(output: string): string {
+  try {
+    const parsed = JSON.parse(output.replace(/^Error:\s*/u, '').trim()) as {
+      readonly code?: unknown;
+      readonly message?: unknown;
+    };
+    const code = typeof parsed.code === 'string' ? parsed.code : '';
+    const message = typeof parsed.message === 'string' ? parsed.message : '';
+    if (code === 'QUALITY_NOT_ACCEPTED')
+      return '这次内容没有通过内部一致性检查，系统已保留候选。请直接说“继续”，系统会从保留内容继续修正。';
+    if (code === 'NOT_FOUND' && message.includes('本集尚无故事线'))
+      return '本集故事线还没有正式保存。请直接说“继续”，系统会从上次保留的候选继续处理。';
+    if (code === 'SCOPE_REQUIRED' || code === 'SCOPE_CONFLICT')
+      return '系统没有正确理解这次修改范围，请用日常语言再说一次想改什么。';
+    return presentRuntimeError(message || code);
+  } catch {
+    return presentRuntimeError(output);
+  }
+}

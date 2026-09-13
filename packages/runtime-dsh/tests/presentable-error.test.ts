@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   isAiCreditExhaustedRuntimeError,
   isAiModelNotActivatedRuntimeError,
+  presentNarrativeToolFailure,
   presentRuntimeError,
 } from '../src/presentable-error.ts';
 
@@ -61,5 +62,25 @@ describe('presentRuntimeError', () => {
     }
     expect(isAiModelNotActivatedRuntimeError('400: invalid max_tokens')).toBe(false);
     expect(isAiModelNotActivatedRuntimeError('invalid API key')).toBe(false);
+  });
+});
+
+describe('presentNarrativeToolFailure', () => {
+  it('hides review field IDs and gives a plain continuation action', () => {
+    const raw =
+      'Error: {"code":"QUALITY_NOT_ACCEPTED","message":"事件impersonate_luxun的action[c52]和outcome[c76]重复。","retryable":false}';
+    const message = presentNarrativeToolFailure(raw);
+    expect(message).toContain('系统已保留候选');
+    expect(message).toContain('继续');
+    expect(message).not.toContain('impersonate_luxun');
+    expect(message).not.toContain('[c52]');
+  });
+
+  it('does not ask a user to choose an internal event when no storyline was saved', () => {
+    const raw =
+      'Error: {"code":"NOT_FOUND","message":"事件未唯一匹配。可选事件：本集尚无故事线。","retryable":false}';
+    const message = presentNarrativeToolFailure(raw);
+    expect(message).toContain('故事线还没有正式保存');
+    expect(message).not.toContain('未唯一匹配');
   });
 });

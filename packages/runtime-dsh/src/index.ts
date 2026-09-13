@@ -58,11 +58,13 @@ import { presentCreatorText } from './creator-text-presentation.ts';
 import {
   isAiCreditExhaustedRuntimeError,
   isAiModelNotActivatedRuntimeError,
+  presentNarrativeToolFailure,
   presentRuntimeError,
 } from './presentable-error.ts';
 export {
   isAiCreditExhaustedRuntimeError,
   isAiModelNotActivatedRuntimeError,
+  presentNarrativeToolFailure,
 } from './presentable-error.ts';
 import { DshSessionCatalogReader } from './session-catalog.ts';
 import { DshSessionModelSelectionStore } from './session-model-selection-store.ts';
@@ -2520,7 +2522,8 @@ function toolArguments(value: unknown): Readonly<Record<string, unknown>> | unde
 function nonRetryableWriteFailure(output: string): string | undefined {
   try {
     const failure = asRecord(JSON.parse(output.replace(/^Error:\s*/u, '').trim()));
-    if (failure?.retryable === false && typeof failure.message === 'string') return failure.message;
+    if (failure?.retryable === false && typeof failure.message === 'string')
+      return presentNarrativeToolFailure(output);
   } catch {
     /* Plain schema-validation errors remain correctable. */
   }

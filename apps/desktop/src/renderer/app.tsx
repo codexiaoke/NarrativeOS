@@ -1590,14 +1590,15 @@ function handleRuntimeEvent(
     return;
   }
   if (event.type === 'run.failed') {
-    setRuntimeError(event.message);
+    const message = presentConversationFailure(event.message);
+    setRuntimeError(message);
     setRunningSessions((current) => ({ ...current, [event.sessionId]: false }));
     setSessions((current) =>
       updatePendingAssistant(current, event.sessionId, (message) => ({
         ...message,
         items: appendFailureExplanation(
           finishPendingActivities(message.items ?? []),
-          event.message,
+          presentConversationFailure(event.message),
         ),
         runId: event.runId,
         status: 'error',
@@ -1787,7 +1788,10 @@ function projectAssistantEvent(
   if (event.type === 'run.failed') {
     return {
       ...message,
-      items: appendFailureExplanation(finishPendingActivities(message.items ?? []), event.message),
+      items: appendFailureExplanation(
+        finishPendingActivities(message.items ?? []),
+        presentConversationFailure(event.message),
+      ),
       runId: event.runId,
       status: 'error',
       text: '',
@@ -1988,7 +1992,15 @@ function toolLabel(name: string): string {
 function toolDetails(
   item: AssistantToolItem,
 ): readonly { readonly label: string; readonly value: string }[] {
-  if (item.status === 'error' && item.output) return [{ label: '失败原因', value: item.output }];
+  if (item.status === 'error' && item.output)
+    return [
+      {
+        label: '失败原因',
+        value: isNarrativeProjectTool(item.name)
+          ? presentNarrativeToolFailure(item.output)
+          : item.output,
+      },
+    ];
   if (item.name === 'skill') {
     const skillName = item.input?.name;
     return typeof skillName === 'string' ? [{ label: '技能', value: skillName }] : [];
@@ -1999,6 +2011,34 @@ function toolDetails(
     { label: 'Input', value: formatValue(item.input) },
     { label: 'Output', value: item.output ?? '' },
   ];
+}
+
+function presentNarrativeToolFailure(output: string): string {
+  try {
+    const parsed = JSON.parse(output.replace(/^Error:\s*/u, '').trim()) as {
+      readonly code?: unknown;
+      readonly message?: unknown;
+    };
+    const code = typeof parsed.code === 'string' ? parsed.code : '';
+    const message = typeof parsed.message === 'string' ? parsed.message : '';
+    if (code === 'QUALITY_NOT_ACCEPTED')
+      return '这次内容没有通过内部一致性检查，系统已保留候选。直接说“继续”即可接着修正。';
+    if (code === 'NOT_FOUND' && message.includes('本集尚无故事线'))
+      return '本集故事线还没有正式保存。直接说“继续”即可从上次保留的候选接着处理。';
+    if (code === 'SCOPE_REQUIRED' || code === 'SCOPE_CONFLICT')
+      return '系统没有正确理解这次修改范围，请用日常语言再说一次想改什么。';
+    return message.length <= 120 ? message : `${message.slice(0, 117)}…`;
+  } catch {
+    return '这次操作没有完成，请重试。';
+  }
+}
+
+function presentConversationFailure(message: string): string {
+  if (/QUALITY_NOT_ACCEPTED|action\[c\d+\]|outcome\[c\d+\]|事件[“"]?[a-z][a-z0-9_]+/iu.test(message))
+    return '这次内容没有通过内部一致性检查，系统已保留候选。直接说“继续”即可接着修正。';
+  if (/本集尚无故事线|未唯一匹配/u.test(message))
+    return '本集故事线还没有正式保存。直接说“继续”即可从上次保留的候选接着处理。';
+  return message;
 }
 
 function isNarrativeProjectTool(name: string): boolean {

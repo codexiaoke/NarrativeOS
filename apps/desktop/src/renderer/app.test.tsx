@@ -1404,6 +1404,43 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: '停止回答' })).toBeNull();
   });
 
+  it('presents internal storyline review failures in plain user language', async () => {
+    const runtime = fakeBridge();
+    const view = render(<App bridge={runtime.bridge} />);
+    const input = await screen.findByRole('textbox', { name: '描述你想创作的内容' });
+    fireEvent.change(input, { target: { value: '继续把故事做完' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledOnce());
+    const sessionId = runtime.bridge.dsh.sendMessage.mock.calls[0]![0].sessionId;
+    const runId = '870dc547-1cd8-42ae-87d2-08a6ed3c4257';
+    const raw =
+      'Error: {"code":"QUALITY_NOT_ACCEPTED","message":"事件impersonate_luxun的action[c52]和outcome[c76]重复。","retryable":false}';
+    act(() => {
+      runtime.emit({
+        type: 'tool.started',
+        callId: 'storyline',
+        toolName: 'mcp__narrativeos__storyline_develop_episode_abc',
+        input: { episodeNumber: 1 },
+        runId,
+        sessionId,
+      });
+      runtime.emit({
+        type: 'tool.completed',
+        callId: 'storyline',
+        failed: true,
+        output: raw,
+        runId,
+        sessionId,
+      });
+      runtime.emit({ type: 'run.failed', message: raw, runId, sessionId });
+    });
+    expect(await screen.findAllByText(/系统已保留候选/)).toHaveLength(2);
+    expect(view.container.textContent).toContain('系统已保留候选');
+    expect(view.container.textContent).not.toContain('impersonate_luxun');
+    expect(view.container.textContent).not.toContain('action[c52]');
+    expect(view.container.textContent).not.toContain('QUALITY_NOT_ACCEPTED');
+  });
+
   it('restores the latest durable DSH conversation on startup', async () => {
     const sessionId = 'story-restored';
     const runId = '870dc547-1cd8-42ae-87d2-08a6ed3c4257';
@@ -1517,7 +1554,7 @@ describe('App', () => {
     );
     await screen.findByText('两人在最后一班车前错身。');
     expect(screen.getByText('写一个雨夜车站重逢场景')).toBeTruthy();
-    expect(screen.getByText('先确认人物冲突。')).toBeTruthy();
+    expect(screen.queryByText('先确认人物冲突。')).toBeNull();
     expect(screen.getAllByText('子 Agent 工具')).toHaveLength(1);
     expect(screen.getAllByText('工作流 · 双版本冲突')).toHaveLength(1);
     expect(screen.getByText('两人在最后一班车前错身。')).toBeTruthy();
@@ -1730,7 +1767,7 @@ describe('App', () => {
     expect(runtime.bridge.dsh.cancel).toHaveBeenLastCalledWith({ sessionId: sessionA });
   });
 
-  it('switches models and renders reasoning, tools, subagents, and workflows in the chat flow', async () => {
+  it('switches models and renders tools, subagents, and workflows without private reasoning', async () => {
     const runtime = fakeBridge();
     render(<App bridge={runtime.bridge} />);
     const input = screen.getByRole('textbox', { name: '描述你想创作的内容' });
@@ -1913,8 +1950,8 @@ describe('App', () => {
 
     expect(screen.getAllByText('一名女孩在雨夜车站等待失踪的哥哥。')).toHaveLength(1);
     expect(screen.getByText('我们先确定这场等待会改变什么。')).toBeTruthy();
-    expect(screen.getByText('Think')).toBeTruthy();
-    expect(screen.getByText('先检查人物动机与冲突是否成立。')).toBeTruthy();
+    expect(screen.queryByText('Think')).toBeNull();
+    expect(screen.queryByText('先检查人物动机与冲突是否成立。')).toBeNull();
     expect(screen.getAllByText('子 Agent 工具')).toHaveLength(1);
     expect(screen.getAllByText('子 Agent')).toHaveLength(1);
     const workflowTitle = screen.getByText('工作流 · 雨夜车站双版本');
