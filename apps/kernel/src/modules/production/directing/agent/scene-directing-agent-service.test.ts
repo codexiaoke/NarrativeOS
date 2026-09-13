@@ -151,6 +151,49 @@ describe('SceneDirectingAgentService', () => {
     await fixture.projects.close();
   });
 
+  it('preserves the runtime failure reason for bounded parent retries and the final user error', async () => {
+    const fixture = await createFixture();
+    const runtime: AgentRuntimePort = {
+      cancel: () => Promise.resolve(true),
+      execute: (request) =>
+        Promise.resolve({
+          error: {
+            code: 'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+            message: '模型多次提交了错误字段格式，已达到本次内部修补上限。',
+          },
+          ok: false,
+          operation: 'agent-runtime.execute',
+          requestId: request.requestId,
+        }),
+    };
+    const service = createService(fixture, runtime);
+    await service.start({
+      idempotencyKey: randomUUID(),
+      instruction: '继续完成这一场的导演设计。',
+      projectId: fixture.projectId,
+      provider: {
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        modelId: 'local-scene-director',
+        providerId: 'loopback_openai',
+      },
+      scriptSceneId: fixture.sceneId,
+    });
+
+    const failed = await waitForWorkspace(
+      service,
+      fixture.projectId,
+      fixture.sceneId,
+      (item) => item.activeRun?.status === 'failed',
+    );
+    expect(failed.activeRun).toMatchObject({
+      errorCode: 'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+      errorMessage: '模型多次提交了错误字段格式，已达到本次内部修补上限。',
+      status: 'failed',
+    });
+    await service.close();
+    await fixture.projects.close();
+  });
+
   it('requires a complete directing profile when no formal profile exists', async () => {
     const fixture = await createFixture();
     const output = modelOutput();

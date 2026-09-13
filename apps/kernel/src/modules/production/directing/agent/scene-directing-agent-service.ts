@@ -327,7 +327,9 @@ export class SceneDirectingAgentService {
           requestId: randomUUID(),
         }),
       );
-      if (!response.ok) throw new SceneDirectingExecutionError(response.error.code);
+      if (!response.ok) {
+        throw new SceneDirectingExecutionError(response.error.code, response.error.message);
+      }
       if (response.result.stopReason === 'aborted') return;
       signal.throwIfAborted();
       let content;
