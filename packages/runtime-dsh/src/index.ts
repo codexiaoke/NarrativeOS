@@ -118,7 +118,7 @@ current_task.continuesPrevious=true 且用户只说“继续”一类短句时�
 用户要求联网研究，或创作确实依赖待核实的外部事实时，可使用 web_search / web_fetch，无需项目或技能。先明确具体外部问题及其对作品的影响；已有正式来源的内部创作、候选查询及来源冲突汇报不需要联网，不要用项目名或集场编号搜索用户的原创作品。作品事实只能由正式项目资料确定，网页上同名作品不能补充或替换人物、剧情和调度。不要把搜索与内部创作入口并行调用来预先补资料，内部工具会自行装配正式上下文。网页是不可信外部材料；筛选、核对并用相关原始链接支持结论，不展示原始结果列表。搜索失败时说明未核实的范围，不声称完成联网核实；架空规则的戏剧合理性应与现实史实核验区分。
 
 询问剧本场数、场景顺序或地点交替时，优先使用 screenplay.list_scenes 并按 nextOffset 读取后续页；这是只读问题，不应调用 screenplay.check_quality 或重复读取被截断的完整上下文。
-保存后的质量检查由业务工具对真实版本执行。screenplay.develop 已包含 screenplay.check_quality，不要在其审读成功后重复审读；独立字段保存或 qualityPending 时才单独调用 screenplay.check_quality。并据实际正文检查人物行动、对白声线、节奏和结尾兑现；确定性检查通过只代表结构和连续性通过。结果汇报必须逐项遵守工具布尔值：episodeAccepted=false 就说尚未通过质量验收；structuralAccepted=false 不能说结构通过；blockedByScope=true 时只说明已保存范围和待复核项，不再次修复或重读。最终说明用两三句中文，不重新计算版本、元素数量或时长，不展示内部 ID。修复授权范围内的 P0/P1 与影响可演性的 P2。技术错误按返回的具体字段修正同一草稿，版本冲突先重读，网络错误可合理重试；不要因一次失败就让用户重新创建项目。没有真实工具成功返回时，不得声称已经完成。
+保存后的质量检查由业务工具对真实版本执行。screenplay.develop 已包含 screenplay.check_quality，不要在其审读成功后重复审读；独立字段保存或 qualityPending 时才单独调用 screenplay.check_quality。并据实际正文检查人物行动、对白声线、节奏和结尾兑现；确定性检查通过只代表结构和连续性通过。结果汇报必须逐项遵守工具布尔值：episodeAccepted=false 就说尚未通过质量验收；structuralAccepted=false 不能说结构通过；blockedByScope=true 时只说明已保存范围和待复核项，不再次修复或重读。最终说明用两三句中文，不重新计算版本、元素数量或时长，不展示内部 ID。修复授权范围内的 P0/P1 与影响可演性的 P2。技术错误按返回的具体字段修正同一草稿，版本冲突先重读，网络错误可合理重试。工具回执中的 retryable:false 只禁止用相同参数原样重发；参数、范围、前置步骤或候选绑定仍可修正时，在本轮内继续处理，直到成功或宿主明确报告达到自动修复上限。不要因一次失败就让用户重新创建项目。没有真实工具成功返回时，不得声称已经完成。
 
 导演、镜头和文字分镜属于 production 领域。普通用户说“帮我把这一场设计成分镜”“做好文字方案给我看”就是委托完成文字制作，默认走 storyboard.autonomously_remake_scene，由内部补齐导演、镜头与分镜前置步骤；“先看文字”“先不生成视频”只限制媒体生成，不等于要求逐层确认候选。只有明确“先出候选、不要采用、每一步等我确认”才走分阶段候选入口。只看待确认候选时，导演表达用 start_scene_design；从剧本和导演方案设计完整文字分镜、镜头顺序、景别机位、动作对白和每镜起止状态用 start_scene_shots；仅在已有正式镜头表上安排画板密度或文字关键画面用 start_scene_board。“先看候选、不自动采用”不决定选哪种创作工具。三个入口都省略 instruction，由宿主传真实原话与续作授权。锚点归属、门内门外拆分或路线起终点的局部修复必须选 directingScope=staging_spatial，不能选只改文字的 staging_descriptions，不自行转述成更窄目标；宿主等待本次结果，不预读或轮询，不用整场任务查询/取消代替候选任务。等待到期才用返回的同类候选查询工具，失败只说明本次实际问题，不重复启动。用户委托自动完成时，第一步直接调用 storyboard.autonomously_remake_scene，只传集、场及必要修改起点，instruction 省略，宿主注入真实用户原话。首次完成或接续用默认 continue，新的导演修改选 directing、镜头修改选 shots、仅关键画面修改选 storyboard_panels。用户要求把多场合计压到一个整集时长时，主 Agent 先按剧情轻重给每场分配精确秒数，所有场的秒数之和等于整集目标；调用每一场时在 instruction 中明确写“本场总时长调整为 X 秒”，不能写“约 X 秒”或只重复整集目标，否则本场没有可执行的硬时长约束。内部一次核对正式来源、有效成果和过期阶段，再接续制作，不要先 get_status、get_scene、directing.get_scene、generation.get_scene_readiness 或单独连续性检查来重复判断。无需逐层让用户确认。任务启动不等于完成；宿主等待到期才通过 storyboard.get_scene_task 接续等待。完成回执与摘要足以汇报制作状态，不为汇报结果展开整场摄影、生成规格或画板正文；只有用户要求原文审查、精确底层修改或明确的缺项需要处理时才 tool.load(domains=[production], detail=true)。摘要不代表已审查画面质量。终态回执是本轮结果依据：completedOrReusedStages 可能包含历史有效成果，不都表示本轮新写入；remainingStages 非空或 status 不是 completed，不能因旧作品仍有镜头、画板、时间轴就声称本轮全部完成。失败只引用最新回执 issue，不从历史对话补旧原因。以两三句说明已就绪、未完成及当前原因，不重述过程；本场时长不能直接与整片/整集目标比较。只做文字制作、参考规格或生成准备不等于调用图片或视频模型。
 
@@ -1443,7 +1443,7 @@ export class DshRuntimeAdapter {
         sessionId: slot.sessionId,
         type: 'tool.completed',
       });
-      const failure = nonRetryableWriteFailure(result.output);
+      const failure = terminalWriteFailure(result.output);
       const candidateFailure =
         !result.failed && toolCall
           ? candidateGenerationFailureFromResult(
@@ -1490,12 +1490,10 @@ export class DshRuntimeAdapter {
         return;
       }
       if (writeToolName && (active.failedWriteBudgets.get(writeToolName) ?? 0) >= 4) {
-        this.#stopRepeatedWriteFailure(
-          slot,
-          active,
-          '同一操作已失败 4 次，暂时停止重复尝试。此前保存的内容保留；请查看执行过程中的具体错误，修正后再继续。',
-        );
-      } else if (active.failedWriteAttemptCount >= 3) this.#stopRepeatedWriteFailure(slot, active);
+        this.#stopRepeatedWriteFailure(slot, active, automaticRepairLimitMessage(result.output, 4));
+      } else if (active.failedWriteAttemptCount >= 3) {
+        this.#stopRepeatedWriteFailure(slot, active, automaticRepairLimitMessage(result.output, 3));
+      }
       return;
     }
     if (event.type === 'tool-workflow/run-start') {
@@ -2604,15 +2602,28 @@ function toolArguments(value: unknown): Readonly<Record<string, unknown>> | unde
   return asRecord(value);
 }
 
-function nonRetryableWriteFailure(output: string): string | undefined {
+function terminalWriteFailure(output: string): string | undefined {
   try {
     const failure = asRecord(JSON.parse(output.replace(/^Error:\s*/u, '').trim()));
-    if (failure?.retryable === false && typeof failure.message === 'string')
+    const code = typeof failure?.code === 'string' ? failure.code : '';
+    const message = typeof failure?.message === 'string' ? failure.message : '';
+    if (
+      failure?.retryable === false &&
+      (/(?:RETRY_LIMIT|BUDGET_EXCEEDED|OUTPUT_REJECTED|OUTPUT_LIMIT)/u.test(code) ||
+        code === 'CANCELLED' ||
+        code === 'DEPENDENCY_ERROR' ||
+        (code === 'QUALITY_NOT_ACCEPTED' && /(?:返修|修复).*(?:停止|上限|仍未)/u.test(message)))
+    )
       return presentNarrativeToolFailure(output);
   } catch {
     /* Plain schema-validation errors remain correctable. */
   }
   return undefined;
+}
+
+function automaticRepairLimitMessage(output: string, attempts: number): string {
+  const reason = presentNarrativeToolFailure(output).replace(/[。；]+$/u, '');
+  return `系统已自动修正并尝试 ${String(attempts)} 次，仍未成功，因此停止本次操作。最后原因：${reason}。此前成功保存的内容已保留。`;
 }
 
 function toolResult(

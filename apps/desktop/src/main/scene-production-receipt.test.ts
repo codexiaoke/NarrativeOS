@@ -41,19 +41,21 @@ describe('scene production receipt', () => {
     expect(receipt).toMatchObject({
       status: 'blocked',
       currentStage: '镜头设计',
+      stageAttempt: 1,
       completedOrReusedStages: ['场面导演'],
       remainingStages: ['镜头设计', '文字分镜、连续性与文字时间轴'],
-      issue: 'camera.angleTechniqueIndex 必须是 null。',
+      issue: '系统已自动尝试 1 次，模型生成的镜头机位仍未符合拍摄规则。',
       issueCode: 'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
     });
     expect(receipt.message).toContain('本次文字流程未完成');
     expect(receipt.message).toContain('已有镜头、画板或时间轴不能当成本次全部完成');
     expect(receipt.message).not.toContain('继续等待');
+    expect(receipt.issue).not.toContain('angleTechniqueIndex');
   });
 
   it('distinguishes running, cancelled and failed tasks from completion', () => {
     const running = run({ status: 'running', blocked: null, childRunId: randomUUID() });
-    expect(sceneProductionReceipt(running, true).message).toContain('仍在后台执行');
+    expect(sceneProductionReceipt(running, true).message).toContain('仍在后台自动修复');
     expect(sceneProductionReceipt(running, false).message).toContain('任务尚在执行');
     const cancelled = run({
       status: 'cancelled',

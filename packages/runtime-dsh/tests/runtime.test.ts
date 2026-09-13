@@ -1652,7 +1652,7 @@ test('recovers from unknown historical tool names without spending the content r
   }
 });
 
-test('does not turn a non-retryable flat character failure into a correction prompt', async () => {
+test('stops when a character tool reports that its own repair limit is exhausted', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-nonretryable-'));
   const source = structuredRuntimeSource(`
     notify('session.status', { sessionId, status: 'running' });
@@ -1695,6 +1695,64 @@ test('does not turn a non-retryable flat character failure into a correction pro
       ),
     ).toHaveLength(1);
     expect(events).not.toContainEqual(expect.objectContaining({ type: 'run.completed' }));
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test('corrects a non-retryable scope error inside the same user task', async () => {
+  const toolName = narrativeCallableToolName('characters.develop');
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-correctable-nonretryable-'));
+  const source = structuredRuntimeSource(`
+    notify('session.status', { sessionId, status: 'running' });
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'wrong-scope', name: '${toolName}', arguments: '{"character":"陈桂芳"}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'wrong-scope' }, content: [{ type: 'tool-result', isError: true, content: [{ type: 'text', text: 'Error: {"code":"SCOPE_REQUIRED","message":"首次建立整套人物视觉无需人物或局部字段。","retryable":false}' }] }] } } } });
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'corrected-scope', name: '${toolName}', arguments: '{}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'corrected-scope' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"characterCount":2}' }] }] } } } });
+    notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '人物设定已经建立完成。' }] } } } });
+    notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
+    notify('session.status', { sessionId, status: 'idle' });
+  `);
+  const { executable, resources } = await installFakeDshRuntime(root, 'cordis.yml', source);
+  const runtime = new DshRuntimeAdapter({
+    taskPlanner: {
+      async plan({ text }) {
+        return {
+          objective: text,
+          mode: 'edit',
+          deliverable: 'characters',
+          writeDomains: ['characters'],
+          authorizationQuote: text,
+          continuesPrevious: false,
+          constraints: [],
+        };
+      },
+    },
+    credentialResolver: { resolve: async () => 'test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: toolBindingProvider(),
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('correctable-nonretryable', PROJECT_ID);
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+    const accepted = await runtime.sendMessage(sessionId, '帮我把人物设定做好。');
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({ runId: accepted.runId, type: 'run.completed' }),
+      ),
+    );
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'run.failed' }));
+    expect(events.filter((event) => event.type === 'tool.completed')).toHaveLength(2);
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'message.completed', text: '人物设定已经建立完成。' }),
+    );
   } finally {
     await runtime.close();
     await rm(root, { force: true, recursive: true });
@@ -1781,9 +1839,15 @@ test('bounds failed writes even when the model guesses new arguments and rereads
       expect(events).toContainEqual(
         expect.objectContaining({
           type: 'run.failed',
-          message: expect.stringContaining('同一操作已失败 4 次'),
+          message: expect.stringContaining('系统已自动修正并尝试 4 次'),
         }),
       ),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'run.failed',
+        message: expect.stringContaining('正式数据在处理期间发生变化'),
+      }),
     );
   } finally {
     await runtime.close();

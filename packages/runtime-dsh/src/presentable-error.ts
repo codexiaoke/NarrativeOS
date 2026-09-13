@@ -53,19 +53,24 @@ export function presentNarrativeToolFailure(output: string): string {
     const code = typeof parsed.code === 'string' ? parsed.code : '';
     const message = typeof parsed.message === 'string' ? parsed.message : '';
     if (code === 'QUALITY_NOT_ACCEPTED')
-      return '这次内容没有通过内部一致性检查，系统已保留候选。请直接说“继续”，系统会从保留内容继续修正。';
+      return /(?:返修|修复).*(?:停止|上限|仍未)/u.test(message)
+        ? '内容经过内部自动修复后仍未通过一致性检查，系统已保留候选'
+        : '内容没有通过内部一致性检查，系统将继续修正保留的候选';
     if (
       ['AGENT_MODEL_STEP_BUDGET_EXCEEDED', 'AGENT_OUTPUT_REJECTED', 'AGENT_OUTPUT_LIMIT'].includes(
         code,
       )
     )
-      return '内部检查没有顺利完成，系统已保留候选。请直接说“继续”，系统会从保留内容继续处理。';
+      return '内部创作已达到本轮自动处理上限，系统已保留候选';
     if (code === 'NOT_FOUND' && message.includes('本集尚无故事线'))
-      return '本集故事线还没有正式保存。请直接说“继续”，系统会从上次保留的候选继续处理。';
+      return '本集故事线还没有正式保存';
     if (code === 'SCOPE_REQUIRED' || code === 'SCOPE_CONFLICT')
-      return '系统没有正确理解这次修改范围，请用日常语言再说一次想改什么。';
+      return '系统没有正确确定这次修改范围';
     return presentRuntimeError(message || code);
   } catch {
+    if (/\bCONFLICT\b/iu.test(output)) return '正式数据在处理期间发生变化';
+    if (/(?:schema|validation|invalid|required|must be)/iu.test(output))
+      return '生成内容没有通过结构校验';
     return presentRuntimeError(output);
   }
 }

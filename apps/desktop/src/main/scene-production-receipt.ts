@@ -8,17 +8,24 @@ const STAGES = ['directing', 'shots', 'storyboard_panels'] as const;
 export function sceneProductionReceipt(run: AutonomousSceneCreationRun, waitExpired: boolean) {
   const stopped = ['blocked', 'failed', 'cancelled'].includes(run.status);
   const currentStage = run.activeStageId === null ? null : stageLabel(run.activeStageId);
+  const issueCode = run.blocked?.code ?? run.failure?.code ?? null;
+  const issue = presentSceneProductionIssue(
+    issueCode,
+    run.blocked?.message ?? run.failure?.message ?? null,
+    run.stageAttempt,
+  );
   return {
     contractVersion: 1,
     status: run.status,
     currentStage,
+    stageAttempt: run.stageAttempt,
     progress: run.progress,
     completedOrReusedStages: run.completedStageIds.map(stageLabel),
     remainingStages: STAGES.filter((stage) => !run.completedStageIds.includes(stage)).map(
       stageLabel,
     ),
-    issue: run.blocked?.message ?? run.failure?.message ?? null,
-    issueCode: run.blocked?.code ?? run.failure?.code ?? null,
+    issue,
+    issueCode,
     completedAt: run.completedAt,
     waitExpired,
     message:
@@ -30,6 +37,28 @@ export function sceneProductionReceipt(run: AutonomousSceneCreationRun, waitExpi
             ? '任务仍在后台自动修复。现在直接告诉用户仍在处理中并结束本轮，不要在同一回复继续等待、重复启动或处理下一场；用户后续询问进度时再调用 storyboard.get_scene_task。'
             : '任务尚在执行，已就绪阶段可能来自本次更新或复用。需要继续等待时调用 storyboard.get_scene_task 并设置 waitForCompletion=true；不要重复启动。',
   };
+}
+
+function presentSceneProductionIssue(
+  code: string | null,
+  message: string | null,
+  attempts: number,
+): string | null {
+  if (message === null) return null;
+  const attemptText = attempts > 0 ? `系统已自动尝试 ${String(attempts)} 次，` : '';
+  if (/(?:angleTechniqueIndex|camera\/|must be null)/iu.test(message))
+    return `${attemptText}模型生成的镜头机位仍未符合拍摄规则。`;
+  if (/(?:required coverage|dialogue line|对白.*覆盖|覆盖.*对白)/iu.test(message))
+    return `${attemptText}镜头方案仍未覆盖剧本要求的全部对白。`;
+  if (
+    code === 'STAGE_RETRY_LIMIT' ||
+    /(?:MODEL_OUTPUT|结构校验|schema|validation|invalid|required)/iu.test(message)
+  )
+    return `${attemptText}本阶段生成内容仍未通过结构与连续性检查。`;
+  const firstLine = message.split('\n', 1)[0]?.trim() ?? '';
+  if (firstLine === '' || !/[\u3400-\u9fff]/u.test(firstLine))
+    return `${attemptText}本阶段没有得到可采用的结果。`;
+  return firstLine.length <= 180 ? firstLine : `${firstLine.slice(0, 177)}…`;
 }
 
 function stageLabel(stageId: AutonomousSceneCreationStageId): string {

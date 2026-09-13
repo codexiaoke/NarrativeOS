@@ -66,30 +66,40 @@ describe('presentRuntimeError', () => {
 });
 
 describe('presentNarrativeToolFailure', () => {
-  it('hides review field IDs and gives a plain continuation action', () => {
+  it('hides review field IDs and explains that correction stays inside the task', () => {
     const raw =
       'Error: {"code":"QUALITY_NOT_ACCEPTED","message":"事件impersonate_luxun的action[c52]和outcome[c76]重复。","retryable":false}';
     const message = presentNarrativeToolFailure(raw);
-    expect(message).toContain('系统已保留候选');
-    expect(message).toContain('继续');
+    expect(message).toContain('系统将继续修正');
     expect(message).not.toContain('impersonate_luxun');
     expect(message).not.toContain('[c52]');
   });
 
-  it('does not ask a user to choose an internal event when no storyline was saved', () => {
+  it('reports an exhausted quality repair without asking the user to restart it', () => {
+    const raw =
+      'Error: {"code":"QUALITY_NOT_ACCEPTED","message":"已完成两次内部返修，仍未通过检查。","retryable":false}';
+    const message = presentNarrativeToolFailure(raw);
+    expect(message).toContain('经过内部自动修复后仍未通过');
+    expect(message).toContain('系统已保留候选');
+    expect(message).not.toContain('继续');
+  });
+
+  it('does not ask a user to choose or restart an internal event when no storyline was saved', () => {
     const raw =
       'Error: {"code":"NOT_FOUND","message":"事件未唯一匹配。可选事件：本集尚无故事线。","retryable":false}';
     const message = presentNarrativeToolFailure(raw);
     expect(message).toContain('故事线还没有正式保存');
     expect(message).not.toContain('未唯一匹配');
+    expect(message).not.toContain('继续');
   });
 
   it('hides structured-agent retry budget codes', () => {
     const raw =
       'Error: {"code":"AGENT_MODEL_STEP_BUDGET_EXCEEDED","message":"内部文字任务失败：AGENT_MODEL_STEP_BUDGET_EXCEEDED。请核对任务记录，不自动重跑。","retryable":false}';
     const message = presentNarrativeToolFailure(raw);
+    expect(message).toContain('自动处理上限');
     expect(message).toContain('系统已保留候选');
-    expect(message).toContain('继续');
+    expect(message).not.toContain('继续');
     expect(message).not.toContain('AGENT_MODEL_STEP_BUDGET_EXCEEDED');
   });
 });
