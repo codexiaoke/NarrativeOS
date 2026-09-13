@@ -1338,7 +1338,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'character_visual.prepare_prompt',
       {
         description:
-          '为已有正式人物准备或修改一种图片用途的英文提示词并保存。只传人物名称、view 与要求，内部自动读取身份装造、调用当前模型并校验版本；无需先 get_context 或手写提示词。默认只改正向，反向用 side=negative。重复同一要求自动复用，明确再写一版用 regenerate=true。此工具不创建人物身份，不修改身份装造，不生成图片。',
+          '仅当用户明确要求修改某种人物图片的构图、光线或提示词时使用，为已有正式人物重写该用途的英文提示词并保存。只是生成图片时不要调用；media_generation.generate_character_image 会直接使用已经保存的当前提示词。只传人物名称、view 与修改要求，内部自动读取身份装造、调用当前模型并校验版本；无需先 get_context 或手写提示词。默认只改正向，反向用 side=negative。重复同一要求自动复用，明确再写一版用 regenerate=true。此工具不创建人物身份，不修改身份装造，不生成图片。',
         inputSchema: prepareCharacterPromptSchema.shape,
       },
       (input) =>

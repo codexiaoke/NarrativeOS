@@ -82,7 +82,11 @@ export function characterImageSourceStatus(
   snapshot: Readonly<Record<string, unknown>>,
   current: { promptId: string; promptRevision: number; visualVersionId: string; lookId: string },
 ): 'current' | 'outdated' | 'unrecorded' {
-  const keys = ['promptId', 'promptRevision', 'visualVersionId', 'lookId'] as const;
-  if (keys.every((key) => snapshot[key] === undefined)) return 'unrecorded';
-  return keys.every((key) => snapshot[key] === current[key]) ? 'current' : 'outdated';
+  const sourceKeys = ['promptId', 'promptRevision', 'lookId'] as const;
+  if ([...sourceKeys, 'visualVersionId'].every((key) => snapshot[key] === undefined))
+    return 'unrecorded';
+  // The document version advances when any character prompt changes. A picture only becomes
+  // stale when its own prompt or the character's look changes; unrelated prompt edits must not
+  // invalidate an otherwise identical reference image.
+  return sourceKeys.every((key) => snapshot[key] === current[key]) ? 'current' : 'outdated';
 }

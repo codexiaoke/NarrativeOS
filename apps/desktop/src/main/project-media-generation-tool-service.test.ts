@@ -503,6 +503,12 @@ describe('ProjectMediaGenerationToolService', () => {
     });
     const visual = characterVisualFixture();
     const prompt = visual.current.content.characters[0]!.prompts[0]!;
+    visual.current.content.characters[0]!.prompts.push({
+      ...prompt,
+      promptId: 'front-prompt',
+      view: 'turnaround_sheet',
+      assetKind: 'turnaround',
+    });
     prompt.view = 'face_closeup';
     prompt.assetKind = 'face_closeup';
     const executor = generationExecutor();
@@ -549,7 +555,7 @@ describe('ProjectMediaGenerationToolService', () => {
     const job = generationJob('completed', true);
     if (reason === 'other-character') job.targetId = 'other-character';
     if (reason === 'old-version')
-      job.contextSnapshot = { ...job.contextSnapshot, visualVersionId: ARTIFACT_ID };
+      job.contextSnapshot = { ...job.contextSnapshot, promptRevision: 99 };
     if (reason === 'rejected') job.candidates[0]!.status = 'rejected';
     const catalog = workflowCatalog();
     if (reason === 'text-only')

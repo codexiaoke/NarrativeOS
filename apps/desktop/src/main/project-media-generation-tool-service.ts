@@ -385,10 +385,11 @@ export class ProjectMediaGenerationToolService {
             'CONFLICT',
             `请选择同一人物的参考候选 candidateId，不是 artifactId；显式指定候选无需先采用。可选参考：${JSON.stringify(jobs.flatMap((job) => job.candidates.filter((entry) => entry.mediaKind === 'image' && entry.status !== 'rejected').map((entry) => ({ candidateId: entry.id, artifactId: entry.artifactId, role: job.role }))))}`,
           );
-        if (
-          sourceJob.contextSnapshot.visualVersionId !== characterTarget.context.visualVersionId ||
-          sourceJob.contextSnapshot.lookId !== characterTarget.context.lookId
-        )
+        const currentReferenceTarget = await this.resolveCharacterTarget(
+          characterTarget.targetId,
+          sourceJob.role,
+        );
+        if (characterImageSourceStatus(sourceJob.contextSnapshot, currentReferenceTarget.context) === 'outdated')
           throw new ProjectAgentToolError(
             'CONFLICT',
             '参考图不属于当前人物视觉与装造版本，请先复核来源。',
@@ -531,8 +532,7 @@ export class ProjectMediaGenerationToolService {
           target.targetIds.includes(j.targetId) &&
           j.status === 'completed' &&
           j.role === '人物三视图合图' &&
-          j.contextSnapshot.visualVersionId === target.context.visualVersionId &&
-          j.contextSnapshot.lookId === target.context.lookId,
+          characterImageSourceStatus(j.contextSnapshot, target.context) !== 'outdated',
       );
       const candidates = jobs.flatMap((job) =>
         job.candidates
