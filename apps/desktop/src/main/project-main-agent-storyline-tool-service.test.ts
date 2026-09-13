@@ -15,6 +15,7 @@ import { ProjectCreativeDocumentToolService } from './project-creative-document-
 import { ProjectAgentToolError } from './project-agent-query-service';
 import {
   createStorylineContextView,
+  normalizeStorylineEpisodeEndHooks,
   ProjectMainAgentStorylineToolService,
   mergeStorylineDesignContent,
   storylineReviseDesignArgumentsSchema,
@@ -25,6 +26,17 @@ const PROJECT_ID = 'b899d28e-e9e5-4cb8-b45e-458944fa12f2';
 const NOW = '2026-09-03T00:00:00.000Z';
 
 describe('mergeStorylineDesignContent', () => {
+  it('normalizes model null sentinels and removes premature episode-end hooks', () => {
+    const [first, second] = storyline().events;
+    expect(
+      normalizeStorylineEpisodeEndHooks([
+        { ...first!, episodeEndHook: 'null' },
+        { ...second!, episodeEndHook: 'premature duplicate' },
+        { ...second!, eventKey: 'e1c', episodeEndHook: 'real ending' },
+      ]).map((event) => event.episodeEndHook),
+    ).toEqual([null, null, 'real ending']);
+  });
+
   it('writes the formal storyline through the versioned episode document operation', async () => {
     const request = vi.fn(async (input: InternalKernelRequest): Promise<InternalKernelResponse> => {
       if (input.operation === CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION) {

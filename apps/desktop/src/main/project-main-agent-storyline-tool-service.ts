@@ -82,6 +82,19 @@ export const storylineSaveDesignArgumentsSchema = z
   })
   .strict();
 
+export function normalizeStorylineEpisodeEndHooks<
+  T extends { readonly episodeEndHook: string | null },
+>(events: readonly T[]): T[] {
+  const lastIndex = events.length - 1;
+  return events.map((event, index) => {
+    const nullSentinel =
+      typeof event.episodeEndHook === 'string' &&
+      event.episodeEndHook.trim().toLowerCase() === 'null';
+    if ((!nullSentinel && index === lastIndex) || event.episodeEndHook === null) return event;
+    return { ...event, episodeEndHook: null };
+  });
+}
+
 const storylineKnowledgeChangeUpdatesSchema = mainAgentStorylineKnowledgeChangeSchema
   .partial()
   .strict()
@@ -176,7 +189,7 @@ export class ProjectMainAgentStorylineToolService {
     const current = await this.getDesign();
     const batchContent = mainAgentStorylineDesignContentSchema.parse({
       events: input.episodes.flatMap((episode) =>
-        episode.events.map((event, eventIndex) => ({
+        normalizeStorylineEpisodeEndHooks(episode.events).map((event, eventIndex) => ({
           ...event,
           episodeNumber: episode.episodeNumber,
           sequenceInEpisode: eventIndex + 1,

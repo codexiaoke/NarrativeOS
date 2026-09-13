@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto';
 import type { ScreenplayRepairFeedback } from './internal-screenplay-workflow';
 import { CREATION_GROUNDING_REVIEW, NARRATIVE_CONTINUITY_REVIEW } from './internal-creation-review';
 import { ProjectCreativeDocumentToolService } from './project-creative-document-tool-service';
+import { normalizeStorylineEpisodeEndHooks } from './project-main-agent-storyline-tool-service';
 import { ProjectMainAgentScreenplayToolService } from './project-main-agent-screenplay-tool-service';
 import { createEditableCreativeScreenplayEpisode } from './project-main-agent-screenplay-context';
 import { ProjectAgentToolError } from './project-agent-query-service';
@@ -506,13 +507,14 @@ export class ProjectInternalWritingService {
       })
       .strict();
     const save = async (output: z.infer<typeof schema>, runId: string) => {
+      const normalizedEvents = normalizeStorylineEpisodeEndHooks(output.events);
       const response = creativeDocumentWriteStorylineResponseSchema.parse(
         await this.kernel.request(
           createCreativeDocumentWriteStorylineRequest(randomUUID(), {
             projectId: task.projectId,
             content: {
               summary: output.summary,
-              events: output.events.map((e, i) => ({
+              events: normalizedEvents.map((e, i) => ({
                 ...e,
                 episodeNumber: input.episodeNumber,
                 sequenceInEpisode: i + 1,
