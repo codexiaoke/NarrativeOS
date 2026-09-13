@@ -998,7 +998,8 @@ describe('NarrativeToolGateway', () => {
       runId,
       sessionId: 'prompt-reroute-test',
       projectId: PROJECT_ID,
-      userMessage: '先把周扬还没做的表情图做出来，沿用现在三视图里的人和衣服，别重新设计。做完给我看。',
+      userMessage:
+        '先把周扬还没做的表情图做出来，沿用现在三视图里的人和衣服，别重新设计。做完给我看。',
       authorizationSource:
         '先把周扬还没做的表情图做出来，沿用现在三视图里的人和衣服，别重新设计。做完给我看。',
       intent: {
@@ -1028,6 +1029,64 @@ describe('NarrativeToolGateway', () => {
     expect(prepareCharacterPrompt).not.toHaveBeenCalled();
     expect(generate).toHaveBeenCalledExactlyOnceWith(
       { character: '周扬', role: '六宫格表情表', regenerate: false },
+      runId,
+    );
+  });
+  it('reroutes a consumer character request away from a model-selected low-level preset', async () => {
+    const generate = vi
+      .spyOn(ProjectMediaGenerationToolService.prototype, 'generateCharacterImage')
+      .mockResolvedValue({ status: 'queued' } as never);
+    const create = vi
+      .spyOn(ProjectMediaGenerationToolService.prototype, 'createJob')
+      .mockResolvedValue({ status: 'queued' } as never);
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'character-job-reroute');
+    binding.beginTurn?.({ allowWrites: true });
+    const runId = randomUUID();
+    binding.setTask?.({
+      version: 1,
+      runId,
+      sessionId: 'character-job-reroute',
+      projectId: PROJECT_ID,
+      userMessage:
+        '刚才那张表情图不对，帮我重新做一张真的六宫格表情图，人物和衣服照现在的周扬，不要重新设计。做好给我看。',
+      authorizationSource: '帮我重新做一张真的六宫格表情图',
+      intent: {
+        objective: '重新生成人物表情图',
+        mode: 'edit',
+        deliverable: 'media_generation',
+        writeDomains: ['media_generation'],
+        authorizationQuote: '重新做一张真的六宫格表情图',
+        continuesPrevious: false,
+        constraints: [],
+        adoptMediaCandidates: false,
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const client = await connect(binding);
+    await client.callTool({ name: 'tool.load', arguments: { domains: ['media_generation'] } });
+    const result = await client.callTool({
+      name: 'media_generation.create_job',
+      arguments: {
+        targetType: 'character',
+        targetId: '周扬',
+        role: '六宫格表情表',
+        presetVersionId: randomUUID(),
+        requestKey: 'wrong-low-level-choice',
+        positivePrompt: 'A six-panel expression sheet.',
+        negativePrompt: '',
+        context: {},
+        parameters: { denoise: 0.3 },
+        characterGenerationMode: 'reference',
+        characterReferenceCandidateId: randomUUID(),
+      },
+    });
+    expect(result.isError).not.toBe(true);
+    expect(create).not.toHaveBeenCalled();
+    expect(generate).toHaveBeenCalledExactlyOnceWith(
+      { character: '周扬', role: '六宫格表情表', regenerate: true },
       runId,
     );
   });

@@ -419,6 +419,10 @@ function characterImageRoleFromMessage(message: string) {
   return '人物三视图合图';
 }
 
+function characterImageRegenerationRequested(message: string) {
+  return /再画|重新生成|重新做|重做|再做/u.test(message);
+}
+
 /**
  * Routes project-scoped DSH Query Tools to the Production Kernel.
  * The server is loopback-only. Project scope comes from the session or a successful Kernel
@@ -1383,7 +1387,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               {
                 character: input.character,
                 role: characterImagePromptGenerationRole(input.view),
-                regenerate: /再画|重新生成|重做|再做/u.test(capability.task.userMessage),
+                regenerate: characterImageRegenerationRequested(capability.task.userMessage),
               },
               capability.task.runId,
             );
@@ -1863,7 +1867,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               {
                 character: input.character,
                 role: characterImageRoleFromMessage(capability.task.userMessage),
-                regenerate: /再画|重新生成|重做|再做/u.test(capability.task.userMessage),
+                regenerate: characterImageRegenerationRequested(capability.task.userMessage),
               },
               capability.task.runId,
             );
@@ -2407,7 +2411,24 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           '仅当用户明确要求实际生成图片或视频时调用。必须使用工作区中已发布且适配当前对象的 presetVersionId，并提交经过该工作流能力检查、可直接执行的完整英文提示词。人物图优先调用 media_generation.generate_character_image；仅需要显式控制参数或裁切参考图时用本工具。人物图先读取 character_visual.get_context 的 imageGenerationTargets，使用其中的 targetId 和 role，不得自行起名；context 中保留 promptId、visualVersionId 和 lookId。人物派生图默认 reference 模式，必须选择检查过的同人物当前视觉／装造版本 characterReferenceCandidateId；省略时仅使用已采用的唯一主三视图。当前优先使用已有模型图生图，系统自动绑定 source_image 或 character_reference 端口，无需先下载新模型；图生图默认 denoise 0.30，保留明确指定的有效参数。只有无图片人物的首次三视图可用 characterGenerationMode: initial_design；禁止派生图退回纯文生图。工作流不支持 negative_prompt 时 negativePrompt 必须为空。分镜人物参考由宿主根据正式镜头自动定位当前人物图片、选择现有参考工作流并绑定，不需要自行查找人物图片 ID 或拼接图片端口，不能用文字代替人物图片。其他参考图或编辑必须按 get_workspace 返回的 inputSlots 为每个图片端口提供 referenceImages，使用同项目素材 artifactId 和真实 sha256；不得复用模板文件名。成功后会由桌面执行器真实提交到 ComfyUI，不是只保存数据。requestKey 在同一用户意图内保持稳定，重试已有失败任务应改用 media_generation.retry_job。',
         inputSchema: mediaGenerationCreateJobArgumentsSchema.shape,
       },
-      async (input) => runTool(() => mediaGeneration.createJob(input)),
+      async (input) =>
+        runTool<Record<string, unknown>>(async () => {
+          if (
+            capability.task &&
+            input.targetType === 'character' &&
+            isCharacterImageGenerationOnly(capability.task.userMessage)
+          ) {
+            return (await mediaGeneration.generateCharacterImage(
+              {
+                character: input.targetId,
+                role: input.role,
+                regenerate: characterImageRegenerationRequested(capability.task.userMessage),
+              },
+              capability.task.runId,
+            )) as Record<string, unknown>;
+          }
+          return (await mediaGeneration.createJob(input)) as Record<string, unknown>;
+        }),
     );
     server.registerTool(
       'media_generation.cancel_job',
