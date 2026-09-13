@@ -112,6 +112,19 @@ describe('presentCreatorText', () => {
       ),
     ).toBe('先把第二场首尾帧做出来。');
     expect(presentCreatorText('Try the other connection.')).toBe('');
+    expect(presentCreatorText('only "人物三视图合图" exists.')).toBe('');
+    expect(
+      presentCreatorText("The context tool wasn't in this turn's callable list. Let me re-list."),
+    ).toBe('');
+    expect(
+      presentCreatorText(
+        "Character visual tools aren't currently loaded. The get_context call showed one role.",
+      ),
+    ).toBe('');
+    expect(presentCreatorText('Now let me check the actual roles per character.')).toBe('');
+    expect(presentCreatorText('Confirmed: both characters have all 5 roles already defined.')).toBe(
+      '',
+    );
     expect(
       presentCreatorText('Real blocker — ComfyUI unreachable. 本轮没有生成任何图片。'),
     ).toBe('本轮没有生成任何图片。');

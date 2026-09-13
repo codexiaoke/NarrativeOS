@@ -248,6 +248,18 @@ export class ProjectMediaGenerationToolService {
 
   public async createJob(input: z.infer<typeof mediaGenerationCreateJobArgumentsSchema>) {
     const projectId = this.requireProject();
+    if (input.targetType === 'storyboard_panel') {
+      // Older or weaker models sometimes copy character-only arguments into a panel request.
+      // Panel references are resolved from the formal shot below, so these hints must never
+      // bypass or block the host-owned artifact binding.
+      const {
+        characterReferenceCandidateId: _characterReferenceCandidateId,
+        characterGenerationMode: _characterGenerationMode,
+        characterReferenceCrop: _characterReferenceCrop,
+        ...storyboardInput
+      } = input;
+      input = storyboardInput;
+    }
     if (
       input.targetType !== 'character' &&
       (input.characterReferenceCandidateId !== undefined ||
@@ -803,7 +815,14 @@ export class ProjectMediaGenerationToolService {
           job.candidates.some((c) => c.mediaKind === 'image' && c.status !== 'rejected'),
       )
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-    if (!input.regenerate && reusable)
+    const namedPreset = input.presetName
+      ? workspace.presets.find((preset) => preset.name === input.presetName)
+      : undefined;
+    if (
+      !input.regenerate &&
+      reusable &&
+      (input.presetName === undefined || reusable.presetVersionId === namedPreset?.current.versionId)
+    )
       return {
         contractVersion: 1,
         reused: true,
@@ -838,12 +857,17 @@ export class ProjectMediaGenerationToolService {
       const reference = characterReferenceInputSlot(profile.manifest);
       return initial ? reference === undefined : reference !== undefined;
     });
+    if (presets.length === 0)
+      throw new ProjectAgentToolError(
+        initial ? 'WORKFLOW_REQUIRED' : 'REFERENCE_WORKFLOW_REQUIRED',
+        initial
+          ? '当前还没有可用的人物文生图预设，请先准备一条已真实试跑并发布的图片工作流。'
+          : '人物三视图已经存在，但还没有可使用真实人物参考图的图生图预设。请准备应用内置“人物图生图 · 现有 Z-Image”工作流；新建文生图预设不能保持人物一致性，也不要重复提交同一生成请求。',
+      );
     if (presets.length !== 1)
       throw new ProjectAgentToolError(
         'VALIDATION_ERROR',
-        presets.length === 0
-          ? '没有适合该人物当前状态的已发布图片预设，请检查现有预设。'
-          : `有多个可用方案，请选择 presetName：${presets.map((p) => p.name).join('、')}`,
+        `有多个可用方案，请选择 presetName：${presets.map((p) => p.name).join('、')}`,
       );
     const preset = presets[0]!;
     const capabilities = promptCapabilitiesForPreset(

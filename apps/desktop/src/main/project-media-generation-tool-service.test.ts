@@ -71,7 +71,7 @@ describe('ProjectMediaGenerationToolService', () => {
     ).rejects.toThrow('jobId');
   });
 
-  it.each(['scene', 'storyboard_panel'] as const)(
+  it.each(['scene'] as const)(
     'rejects character-only reference arguments on %s instead of silently dropping them',
     async (targetType) => {
       const request = vi.fn();
@@ -214,6 +214,7 @@ describe('ProjectMediaGenerationToolService', () => {
       role: '首帧',
       requestKey: 'consumer-frame',
       ...(mode === 'latest' ? { characterReferenceChoice: 'latest' as const } : {}),
+      ...(mode === 'reference' ? { characterReferenceCandidateId: CANDIDATE_ID } : {}),
       positivePrompt: 'The woman enters the apartment.',
       negativePrompt: '',
       parameters: { seed: 23, ...(mode === 'full_denoise' ? { denoise: 1 } : {}) },
