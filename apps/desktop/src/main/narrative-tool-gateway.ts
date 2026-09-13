@@ -2634,6 +2634,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       let output = normalizeAgentOutputArguments(
         request.params.arguments ?? {},
         capability.outputTool.name,
+        capability.outputTool.parameters,
       );
       try {
         if (request.params.name === OUTPUT_FIELD_REPAIR_TOOL) {
@@ -2862,13 +2863,148 @@ function semanticAgentOutputSchema(name: string): z.ZodType | undefined {
 function normalizeAgentOutputArguments(
   output: Readonly<Record<string, unknown>>,
   toolName: string,
+  schema: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> {
   const keys = Object.keys(output);
-  if (keys.length !== 1 || keys[0] !== toolName) return output;
-  const nested = output[toolName];
-  return typeof nested === 'object' && nested !== null && !Array.isArray(nested)
-    ? (nested as Readonly<Record<string, unknown>>)
-    : output;
+  const nested = keys.length === 1 && keys[0] === toolName ? output[toolName] : undefined;
+  const unwrapped =
+    typeof nested === 'object' && nested !== null && !Array.isArray(nested)
+      ? (nested as Readonly<Record<string, unknown>>)
+      : output;
+  return STRUCTURED_REVIEW_OUTPUT_TOOLS.has(toolName)
+    ? (normalizeReviewSchemaContainers(unwrapped, schema, schema) as Readonly<
+        Record<string, unknown>
+      >)
+    : unwrapped;
+}
+
+const STRUCTURED_REVIEW_OUTPUT_TOOLS = new Set([
+  'submit_creation_review',
+  'submit_screenplay_fact_review',
+  'submit_focused_fact_check',
+  'submit_screenplay_constraint_batch',
+  'submit_fact_conflict_verification',
+  'submit_editorial_review',
+]);
+
+/**
+ * Compatible tool providers sometimes serialize nested arrays/objects as JSON
+ * strings even though the surrounding tool call is valid JSON. Only coerce a
+ * value when the loaded schema requires that exact container type, then keep
+ * the normal AJV and semantic validation as the adoption authority.
+ */
+function normalizeReviewSchemaContainers(
+  value: unknown,
+  schema: unknown,
+  rootSchema: Readonly<Record<string, unknown>>,
+): unknown {
+  const resolved = resolveOutputSchema(schema, rootSchema);
+  const alternatives = schemaAlternatives(resolved, rootSchema);
+  const arraySchema = alternatives.find((candidate) => candidate.type === 'array');
+  if (arraySchema && value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    const entries = Object.entries(value);
+    if (entries.length === 1 && ['item', 'items', 'entries'].includes(entries[0]![0])) {
+      const wrapped = entries[0]![1];
+      return normalizeReviewSchemaContainers(
+        Array.isArray(wrapped) ? wrapped : [wrapped],
+        arraySchema,
+        rootSchema,
+      );
+    }
+  }
+  if (typeof value === 'string') {
+    const containerAlternatives = alternatives.filter((candidate) => {
+      const type = candidate.type;
+      return type === 'array' || type === 'object';
+    });
+    const types = new Set(containerAlternatives.map((candidate) => candidate.type));
+    if (types.size === 1) {
+      const expected = containerAlternatives[0]!.type;
+      let parsed: unknown;
+      try {
+        parsed = value.trim() === '' && expected === 'array' ? [] : JSON.parse(value);
+      } catch {
+        return value;
+      }
+      if (
+        (expected === 'array' && Array.isArray(parsed)) ||
+        (expected === 'object' && parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed))
+      )
+        return normalizeReviewSchemaContainers(
+          parsed,
+          containerAlternatives[0],
+          rootSchema,
+        );
+    }
+    return value;
+  }
+  const selected =
+    alternatives.find((candidate) =>
+      Array.isArray(value)
+        ? candidate.type === 'array'
+        : value !== null && typeof value === 'object'
+          ? candidate.type === 'object'
+          : false,
+    ) ?? resolved;
+  if (Array.isArray(value)) {
+    const items = selected.items;
+    return items === undefined
+      ? value
+      : value.map((item) => normalizeReviewSchemaContainers(item, items, rootSchema));
+  }
+  if (value !== null && typeof value === 'object') {
+    const properties =
+      selected.properties !== null && typeof selected.properties === 'object'
+        ? (selected.properties as Readonly<Record<string, unknown>>)
+        : {};
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        properties[key] === undefined
+          ? item
+          : normalizeReviewSchemaContainers(item, properties[key], rootSchema),
+      ]),
+    );
+  }
+  return value;
+}
+
+function schemaAlternatives(
+  schema: Readonly<Record<string, unknown>>,
+  rootSchema: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>>[] {
+  const alternatives = Array.isArray(schema.anyOf)
+    ? schema.anyOf
+    : Array.isArray(schema.oneOf)
+      ? schema.oneOf
+      : undefined;
+  return alternatives
+    ? alternatives.map((item) => resolveOutputSchema(item, rootSchema))
+    : [schema];
+}
+
+function resolveOutputSchema(
+  schema: unknown,
+  rootSchema: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  let current =
+    schema !== null && typeof schema === 'object'
+      ? (schema as Readonly<Record<string, unknown>>)
+      : {};
+  for (let depth = 0; depth < 8 && typeof current.$ref === 'string'; depth += 1) {
+    if (!current.$ref.startsWith('#/')) break;
+    let target: unknown = rootSchema;
+    for (const part of current.$ref
+      .slice(2)
+      .split('/')
+      .map((value) => value.replaceAll('~1', '/').replaceAll('~0', '~'))) {
+      if (target === null || typeof target !== 'object' || !Object.hasOwn(target, part)) return current;
+      target = (target as Readonly<Record<string, unknown>>)[part];
+    }
+    if (target === null || typeof target !== 'object') return current;
+    current = target as Readonly<Record<string, unknown>>;
+  }
+  return current;
 }
 
 export function assertStorylineContextAvailable(contextRead: boolean): void {

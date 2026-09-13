@@ -1792,6 +1792,69 @@ describe('NarrativeToolGateway', () => {
     expect(binding.readAgentOutput?.()).toEqual(repaired);
   });
 
+  it('normalizes encoded and wrapped containers in internal review output before validation', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      description: '提交内部审读。',
+      label: '审读',
+      name: 'submit_creation_review',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['issues', 'uncertainties', 'stateChecks'],
+        properties: {
+          issues: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['counterEvidenceTextIds'],
+              properties: {
+                counterEvidenceTextIds: { type: 'array', items: { type: 'string' } },
+              },
+            },
+          },
+          uncertainties: { type: 'array', items: { type: 'string' } },
+          stateChecks: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['evidence'],
+              properties: {
+                evidence: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    additionalProperties: false,
+                    required: ['textId'],
+                    properties: { textId: { type: 'string' } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    const client = await connect(binding);
+    const result = await client.callTool({
+      name: 'submit_creation_review',
+      arguments: {
+        issues: JSON.stringify([{ counterEvidenceTextIds: { item: 'c2' } }]),
+        uncertainties: '[]',
+        stateChecks: JSON.stringify([{ evidence: { item: { textId: 'c1' } } }]),
+      },
+    });
+    expect(result.isError).not.toBe(true);
+    expect(binding.readAgentOutput?.()).toEqual({
+      issues: [{ counterEvidenceTextIds: ['c2'] }],
+      uncertainties: [],
+      stateChecks: [{ evidence: [{ textId: 'c1' }] }],
+    });
+    binding.release();
+  });
+
   it('seeds an evaluation candidate through the real gateway before the model starts', async () => {
     const gateway = await startGateway(kernelRequest());
     const seed = new SeededOutputReplay(gateway);
