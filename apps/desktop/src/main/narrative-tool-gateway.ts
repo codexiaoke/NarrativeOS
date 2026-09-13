@@ -2296,7 +2296,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyboard.get_scene_task',
       {
         description:
-          '读取指定集、场的自动文字制作任务真实进度、当前阶段及失败原因。仅查询进度时 waitForCompletion=false；已授权完成任务但前次宿主等待到时限时，用 true 继续等待同一后台任务，不能重新启动。等待由宿主执行，不需要模型轮询。只有 completed 才表示文字流程完成，图片视频另行生成。',
+          '读取指定集、场的自动文字制作任务真实进度、当前阶段及失败原因，是回答“刚才那场怎么样”“分镜做好了吗”等状态问题的唯一依据。仅查询进度时 waitForCompletion=false；已授权完成任务但前次宿主等待到时限时，用 true 继续等待同一后台任务，不能重新启动。等待由宿主执行，不需要模型轮询。只有 completed 才表示文字流程完成，图片视频另行生成。向用户说明作品阶段与可理解的具体原因，不展示内部编号，也不要要求用户重置任务。',
         inputSchema: directingSceneArgumentsSchema.extend({
           waitForCompletion: z
             .boolean()
@@ -3673,6 +3673,12 @@ function scopedProjectToolNames(capability: ProjectCapability): Set<string> | un
         'media_generation.generate_character_image',
         'media_generation.get_workspace',
       ]);
+    }
+    if (
+      capability.task.intent.mode === 'answer' &&
+      sceneProductionStatusRequested(capability.task)
+    ) {
+      return new Set(['screenplay.list_scenes', 'storyboard.get_scene_task']);
     }
     // Skills never change authority. Start with the deliverable's complete
     // definitions, then explicitly load other authorized domains when needed.

@@ -892,6 +892,8 @@ describe('NarrativeToolGateway', () => {
     const tools = (await client.listTools()).tools.map((tool) => tool.name);
     expect(tools).toContain('storyboard.get_scene_task');
     expect(tools).not.toContain('storyboard.autonomously_remake_scene');
+    expect(tools).not.toContain('storyboard.get_scene');
+    expect(tools).not.toContain('directing.get_scene');
   });
   it('delegates character visual design with host-owned project and cancellation, while blocking read-only calls', async () => {
     const internalCharacterVisual = {
