@@ -1121,11 +1121,19 @@ describe('NarrativeToolGateway', () => {
                   name: '周扬',
                   prompts: [
                     {
+                      assetKind: 'turnaround',
+                      editScope: 'one_image',
+                      effectiveNegativePrompt: 'different person',
+                      effectivePositivePrompt: 'Turnaround of the current character.',
+                      status: 'review_required',
+                      view: 'turnaround_sheet',
+                    },
+                    {
                       assetKind: 'expression_sheet',
                       editScope: 'one_image',
                       effectiveNegativePrompt: 'different person',
                       effectivePositivePrompt: 'Six expressions of the current character.',
-                      status: 'review_required',
+                      status: 'confirmed',
                       view: 'expression_sheet',
                     },
                   ],
@@ -1192,12 +1200,12 @@ describe('NarrativeToolGateway', () => {
     );
     expect(revisePrompt).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
-        assetKind: 'expression_sheet',
+        assetKind: 'turnaround',
         characterKey: 'zhou_yang',
-        positivePrompt: 'Six expressions of the current character.',
+        positivePrompt: 'Turnaround of the current character.',
         negativePrompt: 'different person',
         promptSide: 'both',
-        view: 'expression_sheet',
+        view: 'turnaround_sheet',
       }),
     );
   });

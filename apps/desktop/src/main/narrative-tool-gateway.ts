@@ -1175,14 +1175,18 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         const character = refreshed.characterVisual?.current.content.characters.find((item) =>
           [item.characterId, item.characterKey, item.name].includes(input.character),
         );
-        const prompt = character?.prompts.find(
-          (item) => characterImagePromptGenerationRole(item.view) === requestedRole,
-        );
-        if (character && prompt?.status === 'review_required') {
+        const prompts =
+          character?.prompts.filter(
+            (item) =>
+              item.status === 'review_required' &&
+              (item.view === 'turnaround_sheet' ||
+                characterImagePromptGenerationRole(item.view) === requestedRole),
+          ) ?? [];
+        for (const [index, prompt] of prompts.entries())
           await mainAgentCharacterVisual.revisePrompt({
             assetKind: prompt.assetKind,
-            changeKey: `character-prompt-review-${taskId.replaceAll('-', '').slice(0, 24)}`,
-            characterKey: character.characterKey,
+            changeKey: `character-prompt-review-${taskId.replaceAll('-', '').slice(0, 24)}-${String(index + 1)}`,
+            characterKey: character!.characterKey,
             editNote: '生成前复核：继续使用当前人物身份、装造和图片提示词。',
             editScope: prompt.editScope,
             instruction: '保持当前人物身份、装造和图片提示词不变，确认用于本次图片生成。',
@@ -1191,7 +1195,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             promptSide: 'both',
             view: prompt.view,
           });
-        }
         return mediaGeneration.generateCharacterImage(input, taskId);
       }
     };
