@@ -759,7 +759,10 @@ describe('ProjectMediaGenerationToolService', () => {
     prompt.effectivePositivePrompt =
       'Live-action night contact sheet, six-panel grid, three panels per row, two rows, evenly spaced and equal in size. Same person, same wardrobe, same camera height and lens in every panel. Subject: a tired young courier in a grey-green jacket.\n\nHead turned front-facing to camera. Panels read left to right, top to bottom. Panel one: neutral. Panel two: joy. Panel three: anger. Panel four: sadness. Panel five: fear. Panel six: suspicion. All six expressions are restrained.';
     prompt.effectiveNegativePrompt = 'different person';
-    const obsoleteExpression = structuredClone(source);
+    const obsoleteExpression = {
+      ...structuredClone(source),
+      createdAt: '2026-09-04T04:00:00.000Z',
+    };
     obsoleteExpression.id = '10000000-0000-4000-8000-000000000095';
     obsoleteExpression.role = '六宫格表情表';
     obsoleteExpression.contextSnapshot = {
@@ -872,6 +875,10 @@ describe('ProjectMediaGenerationToolService', () => {
           height: 512,
           steps: 12,
           width: 512,
+        },
+        reference: {
+          artifactId: ARTIFACT_ID,
+          expectedSha256: 'a'.repeat(64),
         },
       }),
     );

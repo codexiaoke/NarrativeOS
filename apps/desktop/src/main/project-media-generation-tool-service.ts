@@ -946,18 +946,8 @@ export class ProjectMediaGenerationToolService {
         workspace.presets.find((preset) =>
           characterImageRoleMatches(preset.name, target.prompt, target.name),
         ) ?? workspace.presets.find((preset) => preset.mediaKind === 'image');
-      const sourceJob = workspace.jobs
-        .filter(
-          (job) =>
-            job.targetType === 'character' &&
-            target.targetIds.includes(job.targetId) &&
-            job.status === 'completed' &&
-            job.candidates.some((candidate) => candidate.mediaKind === 'image'),
-        )
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-      const sourceCandidate = sourceJob?.candidates.find(
-        (candidate) => candidate.mediaKind === 'image' && candidate.status !== 'rejected',
-      );
+      const sourceReference = selectCharacterReference(workspace.jobs, target.targetIds);
+      const sourceCandidate = sourceReference?.candidate;
       const existingProfile = catalog.profiles.find(
         (profile) =>
           profile.status === 'published' &&
@@ -1031,22 +1021,7 @@ export class ProjectMediaGenerationToolService {
     const preset = presets[0]!;
     const referenceSelection = initial
       ? undefined
-      : workspace.jobs
-          .filter(
-            (job) =>
-              job.targetType === 'character' &&
-              target.targetIds.includes(job.targetId) &&
-              job.status === 'completed',
-          )
-          .sort((a, b) => {
-            const rolePriority =
-              Number(b.role === '人物三视图合图') - Number(a.role === '人物三视图合图');
-            return rolePriority || b.createdAt.localeCompare(a.createdAt);
-          })
-          .flatMap((job) => job.candidates.map((candidate) => ({ candidate, job })))
-          .find(
-            ({ candidate }) => candidate.mediaKind === 'image' && candidate.status !== 'rejected',
-          );
+      : selectCharacterReference(workspace.jobs, target.targetIds);
     if (!initial && !referenceSelection)
       throw new ProjectAgentToolError(
         'DEPENDENCY_ERROR',
@@ -1251,6 +1226,28 @@ interface CharacterWorkflowSelection {
   readonly setupMessage: string;
   readonly workflow: BundledCharacterReferenceWorkflow;
   readonly workflowName: string;
+}
+
+function selectCharacterReference(
+  jobs: readonly MediaGenerationJob[],
+  targetIds: readonly string[],
+) {
+  return jobs
+    .filter(
+      (job) =>
+        job.targetType === 'character' &&
+        targetIds.includes(job.targetId) &&
+        job.status === 'completed',
+    )
+    .sort((a, b) => {
+      const rolePriority =
+        Number(b.role === '人物三视图合图') - Number(a.role === '人物三视图合图');
+      return rolePriority || b.createdAt.localeCompare(a.createdAt);
+    })
+    .flatMap((job) => job.candidates.map((candidate) => ({ candidate, job })))
+    .find(
+      ({ candidate }) => candidate.mediaKind === 'image' && candidate.status !== 'rejected',
+    );
 }
 
 function characterWorkflowForView(view: string): CharacterWorkflowSelection {
