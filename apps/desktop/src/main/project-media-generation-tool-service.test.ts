@@ -40,11 +40,13 @@ const NOW = '2026-09-04T03:00:00.000Z';
 describe('ProjectMediaGenerationToolService', () => {
   it('removes whole-sheet pose directions before independent branch generation', () => {
     const prompt =
-      'Live-action realism. Four-panel full-body pose sheet, identical person repeated across all four panels. Subject identity and grey jacket stay fixed. Panel 1, neutral standing with hands down. Panel 2, natural walking stride. Panel 3, alert stance. Panel 4, contained emotional outburst. Lighting across the sheet consistent and restrained.';
+      'Live-action realism. Four-panel full-body pose sheet, identical person repeated across all four panels. Subject identity and grey jacket stay fixed. Accessories present in every panel. Panel 1, neutral standing with hands down. Panel 2, natural walking stride. Panel 3, alert stance. Panel 4, contained emotional outburst. Lighting across the sheet consistent and restrained. Identical casting across all four frames.';
     const result = characterExecutionPrompt(prompt, 'pose_sheet');
     expect(result).toContain('Subject identity and grey jacket stay fixed.');
     expect(result).toContain('Generate exactly one complete full-body person and one view');
-    expect(result).not.toMatch(/Four-panel|Panel [1-4],|across all four panels/u);
+    expect(result).not.toMatch(
+      /Four-panel|Panel [1-4],|across all four panels|every panel|all four frames/u,
+    );
   });
 
   it('keeps polling compact while preserving exact generation evidence on explicit job lookup', async () => {
