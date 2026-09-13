@@ -112,10 +112,19 @@ export function bundledImageWorkflowManifest(
   analyzed: WorkflowManifest,
 ): WorkflowManifest {
   const item = bundledImageWorkflows[workflow];
-  const manifest = {
+  const analyzedWithLimitations = {
     ...analyzed,
     knownLimitations: [...analyzed.knownLimitations, item.limitations],
   };
+  const manifest =
+    workflow === 'character-costume-sheet'
+      ? {
+          ...analyzedWithLimitations,
+          inputSlots: analyzedWithLimitations.inputSlots.filter(
+            (slot) => slot.slotId !== 'width' && slot.slotId !== 'height',
+          ),
+        }
+      : analyzedWithLimitations;
   if (!('characterReferenceNodeId' in item)) return manifest;
   const slot = manifest.inputSlots.find(
     (entry) =>

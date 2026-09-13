@@ -252,7 +252,22 @@ describe('bundled Qwen character reference workflows', () => {
   });
 
   it('uses real turnaround regions for the costume sheet branches', () => {
-    const graph = bundledImageWorkflows['character-costume-sheet'].graph;
+    const item = bundledImageWorkflows['character-costume-sheet'];
+    const graph = item.graph;
+    const analysis = analyzeComfyUiWorkflow({
+      artifactId: randomUUID(),
+      artifactSha256: 'a'.repeat(64),
+      displayName: item.name,
+      generateId: randomUUID,
+      mediaKind: 'image',
+      text: JSON.stringify(graph),
+    });
+    const manifest = bundledImageWorkflowManifest(
+      'character-costume-sheet',
+      analysis.suggestedManifest!,
+    );
+    expect(manifest.inputSlots.some((slot) => slot.slotId === 'width')).toBe(false);
+    expect(manifest.inputSlots.some((slot) => slot.slotId === 'height')).toBe(false);
     expect(graph['8']).toMatchObject({
       class_type: 'ImageCrop',
       inputs: { image: ['5', 0], width: 512, height: 768, x: 0, y: 0 },
