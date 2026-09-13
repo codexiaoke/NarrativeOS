@@ -194,6 +194,20 @@ test('loads formal context once internally, limits output fields, reviews, pins 
   expect(await f.service.develop(f.task, input)).toMatchObject({ reused: true });
   expect(f.generate).toHaveBeenCalledTimes(2);
 });
+test('does not save a new visual version when the model returns no actual change', async () => {
+  const f = await fixture();
+  f.generate.mockImplementation(async (request: { outputTool: { name: string } }) =>
+    request.outputTool.name === 'submit_creation_review'
+      ? ({ issues: [], uncertainties: [] } as never)
+      : ({ wardrobe: direction.wardrobe } as never),
+  );
+  const result = await f.service.develop(
+    { ...f.task, instruction: '核对现有服装但没有提出修改' },
+    developCharacterVisualSchema.parse({ character: '小林', fields: ['wardrobe'] }),
+  );
+  expect(result).toMatchObject({ status: 'reused', changes: [{ fields: [] }] });
+  expect(f.save).not.toHaveBeenCalled();
+});
 test('rejects missing scope, medium changes and stale sources before spending tokens', async () => {
   const f = await fixture();
   await expect(

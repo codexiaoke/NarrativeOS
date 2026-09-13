@@ -15,6 +15,7 @@ import {
   createCreativeDocumentGetSeriesContextRequest,
   creativeDocumentGetSeriesContextResponseSchema,
   type CharacterVisualCreativeDocument,
+  type ImageCropReceipt,
 } from '@narrativeos/contracts';
 import { verifyImageCrop } from './reference-image-crop';
 import { createHash, randomUUID } from 'node:crypto';
@@ -137,6 +138,18 @@ export class ProjectMediaGenerationToolService {
     private readonly projectId: string | null,
     private readonly executor: MediaGenerationJobExecutor | undefined,
     private readonly loadCharacterVisual?: () => Promise<CharacterVisualCreativeDocument | null>,
+    private readonly ensureCharacterReferencePreset?: (input: {
+      readonly connectionId: string;
+      readonly existingProfileVersionId?: string;
+      readonly projectId: string;
+      readonly promptTemplateVersionId: string;
+      readonly reference: { readonly artifactId: string; readonly expectedSha256: string };
+    }) => Promise<void>,
+    private readonly cropTurnaroundFaceReference?: (input: {
+      readonly artifactId: string;
+      readonly expectedSha256: string;
+      readonly projectId: string;
+    }) => Promise<ImageCropReceipt>,
   ) {}
 
   public async getWorkspace(input: z.infer<typeof mediaGenerationGetWorkspaceArgumentsSchema>) {
@@ -277,7 +290,7 @@ export class ProjectMediaGenerationToolService {
     if (this.executor === undefined) {
       throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '桌面生成执行器尚未就绪。');
     }
-    const [workspace, catalog] = await Promise.all([
+    let [workspace, catalog] = await Promise.all([
       this.loadWorkspace(),
       this.loadWorkflowCatalog(),
     ]);
@@ -800,7 +813,7 @@ export class ProjectMediaGenerationToolService {
     taskId: string,
   ) {
     const target = await this.resolveCharacterTarget(input.character, input.role);
-    const [workspace, catalog] = await Promise.all([
+    let [workspace, catalog] = await Promise.all([
       this.loadWorkspace(),
       this.loadWorkflowCatalog(),
     ]);
@@ -844,7 +857,7 @@ export class ProjectMediaGenerationToolService {
         job.candidates.some((c) => c.mediaKind === 'image' && c.status !== 'rejected'),
     );
     const initial = !hasImage && target.prompt.view === 'turnaround_sheet';
-    const presets = workspace.presets.filter((preset) => {
+    let presets = workspace.presets.filter((preset) => {
       if (preset.mediaKind !== 'image' || (input.presetName && preset.name !== input.presetName))
         return false;
       if (!preset.current.supportedTargetTypes.includes('character')) return false;
@@ -857,6 +870,62 @@ export class ProjectMediaGenerationToolService {
       const reference = characterReferenceInputSlot(profile.manifest);
       return initial ? reference === undefined : reference !== undefined;
     });
+    if (
+      presets.length === 0 &&
+      !initial &&
+      input.presetName === undefined &&
+      this.ensureCharacterReferencePreset
+    ) {
+      const connection =
+        workspace.connections.find((item) => item.isDefault && item.status === 'available') ??
+        workspace.connections.find((item) => item.status === 'available');
+      const templatePreset =
+        workspace.presets.find((preset) =>
+          characterImageRoleMatches(preset.name, target.prompt, target.name),
+        ) ?? workspace.presets.find((preset) => preset.mediaKind === 'image');
+      const sourceJob = workspace.jobs
+        .filter(
+          (job) =>
+            job.targetType === 'character' &&
+            target.targetIds.includes(job.targetId) &&
+            job.status === 'completed' &&
+            job.candidates.some((candidate) => candidate.mediaKind === 'image'),
+        )
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+      const sourceCandidate = sourceJob?.candidates.find(
+        (candidate) => candidate.mediaKind === 'image' && candidate.status !== 'rejected',
+      );
+      const existingProfile = catalog.profiles.find(
+        (profile) =>
+          profile.status === 'published' && characterReferenceInputSlot(profile.manifest) !== undefined,
+      );
+      if (!connection || !templatePreset || !sourceCandidate)
+        throw new ProjectAgentToolError(
+          'DEPENDENCY_ERROR',
+          '人物参考图、当前图片连接或图片提示模板不完整，未提交生成任务。',
+        );
+      await this.ensureCharacterReferencePreset({
+        projectId: this.requireProject(),
+        connectionId: connection.id,
+        ...(existingProfile ? { existingProfileVersionId: existingProfile.profileVersionId } : {}),
+        promptTemplateVersionId: templatePreset.current.promptTemplateVersionId,
+        reference: {
+          artifactId: sourceCandidate.artifactId,
+          expectedSha256: sourceCandidate.sha256,
+        },
+      });
+      [workspace, catalog] = await Promise.all([this.loadWorkspace(), this.loadWorkflowCatalog()]);
+      presets = workspace.presets.filter((preset) => {
+        if (preset.mediaKind !== 'image') return false;
+        if (!preset.current.supportedTargetTypes.includes('character')) return false;
+        const profile = catalog.profiles.find(
+          (item) =>
+            item.profileVersionId === preset.current.workflowProfileVersionId &&
+            item.status === 'published',
+        );
+        return profile !== undefined && characterReferenceInputSlot(profile.manifest) !== undefined;
+      });
+    }
     if (presets.length === 0)
       return {
         contractVersion: 1,
@@ -873,6 +942,37 @@ export class ProjectMediaGenerationToolService {
         `有多个可用方案，请选择 presetName：${presets.map((p) => p.name).join('、')}`,
       );
     const preset = presets[0]!;
+    const referenceSelection = initial
+      ? undefined
+      : workspace.jobs
+          .filter(
+            (job) =>
+              job.targetType === 'character' &&
+              target.targetIds.includes(job.targetId) &&
+              job.status === 'completed',
+          )
+          .sort((a, b) => {
+            const rolePriority = Number(b.role === '人物三视图合图') - Number(a.role === '人物三视图合图');
+            return rolePriority || b.createdAt.localeCompare(a.createdAt);
+          })
+          .flatMap((job) =>
+            job.candidates.map((candidate) => ({ candidate, job })),
+          )
+          .find(
+            ({ candidate }) => candidate.mediaKind === 'image' && candidate.status !== 'rejected',
+          );
+    if (!initial && !referenceSelection)
+      throw new ProjectAgentToolError('DEPENDENCY_ERROR', '当前人物没有可用参考图片，未提交生成任务。');
+    const referenceCrop =
+      referenceSelection?.job.role === '人物三视图合图' &&
+      target.prompt.view === 'face_closeup' &&
+      this.cropTurnaroundFaceReference
+        ? await this.cropTurnaroundFaceReference({
+            projectId: this.requireProject(),
+            artifactId: referenceSelection.candidate.artifactId,
+            expectedSha256: referenceSelection.candidate.sha256,
+          })
+        : undefined;
     const capabilities = promptCapabilitiesForPreset(
       catalog,
       preset.current.workflowProfileVersionId,
@@ -890,6 +990,10 @@ export class ProjectMediaGenerationToolService {
           : '',
         context: target.context,
         characterGenerationMode: initial ? 'initial_design' : 'reference',
+        ...(referenceSelection
+          ? { characterReferenceCandidateId: referenceSelection.candidate.id }
+          : {}),
+        ...(referenceCrop ? { characterReferenceCrop: referenceCrop } : {}),
       }),
     );
     return {

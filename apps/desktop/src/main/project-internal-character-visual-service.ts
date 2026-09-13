@@ -272,6 +272,34 @@ export class ProjectInternalCharacterVisualService {
       canReuse: async (receipt) => receipt.versionId === loaded.visual?.current.versionId,
       save: async (output, runId) => {
         const { directions, profile } = loaded.merge(output);
+        const changes = directions.map((d) => {
+          const previous = loaded.before.find((c) => c.characterKey === d.characterKey);
+          const before: Record<string, unknown> = previous ? currentDirection(previous) : {};
+          return {
+            character: loaded.selected.find((c) => c.characterKey === d.characterKey)!.name,
+            fields: Object.entries(d)
+              .filter(
+                ([field, value]) =>
+                  field !== 'characterKey' &&
+                  creationFingerprint(value) !== creationFingerprint(before[field]),
+              )
+              .map(([field, after]) => ({ field, before: before[field] ?? null, after })),
+          };
+        });
+        if (
+          loaded.visual &&
+          changes.every((change) => change.fields.length === 0) &&
+          creationFingerprint(profile) === creationFingerprint(loaded.current?.projectProfile)
+        )
+          return {
+            status: 'reused',
+            versionId: loaded.visual.current.versionId,
+            version: loaded.visual.current.versionNumber,
+            changes,
+            promptsRequiringReview: [],
+            reportingInstruction: '人物视觉没有实际变化，没有保存空版本，也没有生成图片。',
+            mediaGenerated: false,
+          };
         const response = await this.sources.save({
           projectId: task.projectId,
           expectedCurrentVersionId: loaded.visual?.current.versionId ?? null,
@@ -300,20 +328,7 @@ export class ProjectInternalCharacterVisualService {
           status: 'saved',
           versionId: doc.current.versionId,
           version: doc.current.versionNumber,
-          changes: directions.map((d) => {
-            const previous = loaded.before.find((c) => c.characterKey === d.characterKey);
-            const before: Record<string, unknown> = previous ? currentDirection(previous) : {};
-            return {
-              character: loaded.selected.find((c) => c.characterKey === d.characterKey)!.name,
-              fields: Object.entries(d)
-                .filter(
-                  ([field, value]) =>
-                    field !== 'characterKey' &&
-                    creationFingerprint(value) !== creationFingerprint(before[field]),
-                )
-                .map(([field, after]) => ({ field, before: before[field] ?? null, after })),
-            };
-          }),
+          changes,
           promptsRequiringReview: doc.current.content.characters
             .filter((c) => loaded.selected.some((s) => s.characterKey === c.characterKey))
             .flatMap((c) =>

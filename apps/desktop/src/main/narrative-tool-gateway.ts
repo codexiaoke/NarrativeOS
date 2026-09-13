@@ -58,7 +58,11 @@ import {
   prepareImagePromptSchema,
   type ProjectImagePromptService,
 } from './project-image-prompt-service';
-import { registerProjectImageTools } from './project-image-tools';
+import {
+  ensureBundledCharacterReferencePreset,
+  registerProjectImageTools,
+} from './project-image-tools';
+import { persistTurnaroundFaceCrop } from './reference-image-crop';
 import {
   developCharacterVisualSchema,
   type ProjectInternalCharacterVisualService,
@@ -1084,6 +1088,18 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       this.#kernel,
       capability.projectId,
       this.#mediaGenerationExecutor,
+      undefined,
+      (input) =>
+        ensureBundledCharacterReferencePreset(this.#kernel, this.#validateWorkflow, input),
+      async (input) =>
+        (
+          await persistTurnaroundFaceCrop(
+            this.#kernel,
+            input.projectId,
+            input.artifactId,
+            input.expectedSha256,
+          )
+        ).crop,
     );
     registerDirectorWorkbenchTools(
       server,
@@ -1805,7 +1821,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'character_visual.develop',
       {
         description:
-          '内部建立指定人物或整套人物视觉，或局部修改一个人物的身份、装造。用户原话由宿主注入，不传 instruction 或正文。已有该人物设计时传准确人物和 fields，明确完整复核才用 rewriteWhole；首次或补建指定人物只传 character，不传 fields，无需重写其他人物；整套首次设计省略人物和字段，媒介继承项目。内部读取正式事实、创作审读、编译各图片用途并保存；无需预读全文或逐字段拼装。其他人物和手工提示词保留，受影响手工提示词标待复核。只写文字设计，不生成或确认图片。仅调整单张构图光线用 prepare_prompt。',
+          '仅当用户明确要求新建或修改人物身份、脸型、发型、体型、肤色、服装或配饰时使用。不能用来读取、核对或为图片生成做准备；生成已有用途的图片直接调用 media_generation.generate_character_image。用户原话由宿主注入，不传 instruction 或正文。已有该人物设计时传准确人物和 fields，明确完整复核才用 rewriteWhole；首次或补建指定人物只传 character，不传 fields，无需重写其他人物；整套首次设计省略人物和字段，媒介继承项目。内部读取正式事实、创作审读、编译各图片用途并保存。其他人物和手工提示词保留，受影响手工提示词标待复核。只写文字设计，不生成或确认图片。',
         inputSchema: developCharacterVisualSchema,
       },
       (input) =>
@@ -2319,7 +2335,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'media_generation.generate_character_image',
       {
         description:
-          '生成人物图片的首选入口。只传人物姓名和图片用途（默认三视图），可选已有预设名称。用户同时授权人物视觉时，宿主会为尚无视觉目标的人物先建立完整视觉与提示词，再锁定视觉版本、判断首次设计或同人物图生图、选择兼容预设并绑定参考图。不必读取整套提示词、不传模型参数或内部编号，也不要为了生成已有用途而调用 prepare_prompt。若返回 setupRequired，按 requiredWorkflow 使用内置工作流完成导入、依赖审核、真实试跑、发布和预设，再重新调用一次；不要新建文生图预设代替人物参考图。每个人物调用一次，结果供用户选择，不能自行采用。',
+          '生成人物图片的首选入口，也是实际生成请求的第一步。只传人物姓名和图片用途（默认三视图），可选已有预设名称。宿主会为尚无视觉目标的人物建立完整视觉与提示词，并自动准备已授权的内置文生图或人物图生图工作流、真实试跑、发布预设、选择当前人物参考图；脸部近景需要时自动制作可追溯裁切。不必先读取图片工作区或整套提示词，不传模型参数或内部编号，不调用 develop 或 prepare_prompt 做生成准备，也不要手工配置工作流。每个人物和用途调用一次，结果供用户选择，不能自行采用。',
         inputSchema: generateCharacterImageArgumentsSchema,
       },
       (input) =>

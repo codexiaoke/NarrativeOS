@@ -114,3 +114,25 @@ export async function persistImageCrop(
     await rm(directory, { recursive: true, force: true });
   }
 }
+
+/** Deterministic upper-body crop from the front panel of a three-view sheet. */
+export async function persistTurnaroundFaceCrop(
+  kernel: KernelClient,
+  projectId: string,
+  artifactId: string,
+  expectedSha256: string,
+) {
+  const original = await read(kernel, projectId, artifactId, expectedSha256);
+  const size = (await decodedImage(original.bytes)).getSize();
+  const panelWidth = Math.max(1, Math.floor(size.width / 3));
+  const horizontalInset = Math.floor(panelWidth * 0.1);
+  return persistImageCrop(kernel, projectId, artifactId, expectedSha256, {
+    x: horizontalInset,
+    y: 0,
+    width: Math.max(1, panelWidth - horizontalInset * 2),
+    height: Math.max(1, Math.min(size.height, Math.floor(size.height * 0.48))),
+    sourceWidth: size.width,
+    sourceHeight: size.height,
+    purpose: 'face',
+  });
+}

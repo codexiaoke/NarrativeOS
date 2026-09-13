@@ -634,6 +634,8 @@ describe('ProjectMediaGenerationToolService', () => {
     const prompt = visual.current.content.characters[0]!.prompts[0]!;
     prompt.assetKind = 'face_closeup';
     prompt.view = 'face_closeup';
+    prompt.effectivePositivePrompt = 'Close-up using the current character reference';
+    prompt.effectiveNegativePrompt = 'different person';
     const request = vi.fn(async (message: { operation: string }) =>
       message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION
         ? success(message.operation, state)
@@ -657,6 +659,96 @@ describe('ProjectMediaGenerationToolService', () => {
       requiredWorkflow: 'character-img2img',
     });
     expect(executor.execute).not.toHaveBeenCalled();
+  });
+
+  it('prepares one reference workflow internally and continues the requested character image', async () => {
+    const source = generationJob('completed', true);
+    source.role = '人物三视图合图';
+    source.contextSnapshot.promptId = 'turnaround-prompt';
+    const created = { ...generationJob('preparing'), role: '六宫格表情表' };
+    const state = workspace(source);
+    state.connections.push({
+      baseUrl: 'http://127.0.0.1:8188',
+      capabilitySnapshot: {},
+      connectorType: 'comfyui',
+      createdAt: NOW,
+      credentialConfigured: false,
+      deploymentMode: 'local',
+      id: '10000000-0000-4000-8000-000000000099',
+      isDefault: true,
+      lastCheckedAt: NOW,
+      name: '本机 ComfyUI',
+      proxyUrl: 'http://127.0.0.1:8189',
+      status: 'available',
+      updatedAt: NOW,
+    } as never);
+    const catalog = workflowCatalog();
+    catalog.profiles[0]!.manifest.inputSlots = [catalog.profiles[0]!.manifest.inputSlots[0]!];
+    const visual = characterVisualFixture();
+    const prompt = visual.current.content.characters[0]!.prompts[0]!;
+    prompt.assetKind = 'expression_sheet';
+    prompt.view = 'expression_sheet';
+    prompt.effectivePositivePrompt = 'Expression sheet using the current character reference';
+    prompt.effectiveNegativePrompt = 'different person';
+    visual.current.content.characters[0]!.prompts.push({
+      ...prompt,
+      assetKind: 'turnaround',
+      promptId: 'turnaround-prompt',
+      view: 'turnaround_sheet',
+    });
+    const ensure = vi.fn(async () => {
+      const profile = structuredClone(catalog.profiles[0]!);
+      profile.profileVersionId = '10000000-0000-4000-8000-000000000098';
+      profile.manifest.inputSlots.push({
+        inputName: 'image',
+        nodeId: '41',
+        required: true,
+        slotId: 'source_image',
+        valueType: 'artifact',
+      });
+      profile.manifest.inputSlots.push({
+        inputName: 'denoise',
+        nodeId: '22',
+        required: false,
+        slotId: 'denoise',
+        valueType: 'number',
+      });
+      catalog.profiles.push(profile);
+      state.presets.push({
+        ...structuredClone(state.presets[0]!),
+        name: '人物参考图 · 现有 Z-Image',
+        current: {
+          ...state.presets[0]!.current,
+          versionId: '10000000-0000-4000-8000-000000000097',
+          workflowProfileVersionId: profile.profileVersionId,
+        },
+      });
+    });
+    const request = vi.fn(async (message: { operation: string }) => {
+      if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION)
+        return success(message.operation, state);
+      if (message.operation === EXECUTION_GET_WORKFLOW_CATALOG_OPERATION)
+        return success(message.operation, catalog);
+      if (message.operation === MEDIA_GENERATION_CREATE_JOB_OPERATION)
+        return success(message.operation, created);
+      throw new Error('Unexpected operation');
+    });
+    const executor = generationExecutor();
+    const service = new ProjectMediaGenerationToolService(
+      { request } as unknown as KernelClient,
+      PROJECT_ID,
+      executor,
+      async () => visual,
+      ensure,
+    );
+    await expect(
+      service.generateCharacterImage(
+        { character: 'lin-wanqiu', role: '六宫格表情表' },
+        'derive-expression-automatically',
+      ),
+    ).resolves.toMatchObject({ job: { status: 'preparing' } });
+    expect(ensure).toHaveBeenCalledTimes(1);
+    expect(executor.execute).toHaveBeenCalledTimes(1);
   });
 
   it('generates a first character image from a name without copying prompts or choosing technical modes', async () => {

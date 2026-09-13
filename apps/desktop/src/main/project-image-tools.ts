@@ -4,6 +4,10 @@ import { bundledImageWorkflows, importBundledImageWorkflow } from './bundled-ima
 import { randomUUID } from 'node:crypto';
 import {
   PROTOCOL_VERSION,
+  characterReferenceInputSlot,
+  createExecutionPublishWorkflowProfileRequest,
+  createExecutionReviewWorkflowDependencyRequest,
+  createMediaGenerationSavePresetRequest,
   imageCropRegionSchema,
   executionGetWorkflowCatalogRequestSchema,
   executionGetWorkflowCatalogResponseSchema,
@@ -31,6 +35,114 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import { ProjectAgentToolError } from './project-agent-query-service';
 import type { ComfyUiWorkflowValidator } from './workflow-validation';
+
+const characterReferencePresetSetups = new Map<string, Promise<void>>();
+
+export function ensureBundledCharacterReferencePreset(
+  kernel: KernelClient,
+  validateWorkflow: ComfyUiWorkflowValidator | undefined,
+  input: {
+    readonly connectionId: string;
+    readonly existingProfileVersionId?: string;
+    readonly projectId: string;
+    readonly promptTemplateVersionId: string;
+    readonly reference: { readonly artifactId: string; readonly expectedSha256: string };
+  },
+) {
+  const running = characterReferencePresetSetups.get(input.projectId);
+  if (running) return running;
+  const setup = (async () => {
+    if (!validateWorkflow)
+      throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '人物图生图试跑服务尚未就绪。');
+    let profileVersionId = input.existingProfileVersionId;
+    if (!profileVersionId) {
+      const imported = await importBundledImageWorkflow(
+        kernel,
+        input.projectId,
+        'character-img2img',
+      );
+      for (const dependency of imported.candidate.manifest.dependencies) {
+        const reviewed = executionReviewWorkflowDependencyResponseSchema.parse(
+          await kernel.request(
+            createExecutionReviewWorkflowDependencyRequest(randomUUID(), {
+              projectId: input.projectId,
+              candidateId: imported.candidate.candidateId,
+              dependencyId: dependency.dependencyId,
+              decision: 'approved',
+              idempotencyKey: randomUUID(),
+              reason:
+                '用户请求使用当前本机人物图片功能；依赖来自应用内置工作流并由真实试跑核对，不下载或替换模型。',
+            }),
+          ),
+        );
+        if (!reviewed.ok)
+          throw new ProjectAgentToolError(reviewed.error.code, reviewed.error.message);
+      }
+      const slot = characterReferenceInputSlot(imported.candidate.manifest);
+      if (!slot)
+        throw new ProjectAgentToolError('VALIDATION_ERROR', '人物图生图工作流缺少参考图片端口。');
+      const validation = await validateWorkflow({
+        projectId: input.projectId,
+        candidateId: imported.candidate.candidateId,
+        connectionId: input.connectionId,
+        referenceImages: [
+          {
+            nodeId: slot.nodeId,
+            inputName: slot.inputName,
+            artifactId: input.reference.artifactId,
+            expectedSha256: input.reference.expectedSha256,
+          },
+        ],
+      });
+      if (!validation.ok)
+        throw new ProjectAgentToolError(validation.error.code, validation.error.message);
+      if (validation.result.status !== 'passed')
+        throw new ProjectAgentToolError(
+          'WORKFLOW_REQUIRED',
+          '人物图生图工作流真实试跑未通过，未发布也未提交正式图片。',
+        );
+      const published = executionPublishWorkflowProfileResponseSchema.parse(
+        await kernel.request(
+          createExecutionPublishWorkflowProfileRequest(randomUUID(), {
+            projectId: input.projectId,
+            candidateId: imported.candidate.candidateId,
+            idempotencyKey: randomUUID(),
+            profileId: null,
+          }),
+        ),
+      );
+      if (!published.ok)
+        throw new ProjectAgentToolError(published.error.code, published.error.message);
+      profileVersionId = published.result.profileVersionId;
+    }
+    const preset = mediaGenerationSavePresetResponseSchema.parse(
+      await kernel.request(
+        createMediaGenerationSavePresetRequest(randomUUID(), {
+          projectId: input.projectId,
+          changeSummary: '自动准备使用当前人物图片作为真实输入的图生图预设',
+          connectionId: input.connectionId,
+          defaultParameters: {
+            candidateCount: 1,
+            cfg: 1,
+            denoise: 0.3,
+            height: 1024,
+            steps: 12,
+            width: 1024,
+          },
+          expectedCurrentVersionId: null,
+          mediaKind: 'image',
+          name: '人物参考图 · 现有 Z-Image',
+          promptTemplateVersionId: input.promptTemplateVersionId,
+          supportedTargetTypes: ['character'],
+          workflowProfileVersionId: profileVersionId,
+        }),
+      ),
+    );
+    if (!preset.ok) throw new ProjectAgentToolError(preset.error.code, preset.error.message);
+  })().finally(() => characterReferencePresetSetups.delete(input.projectId));
+  characterReferencePresetSetups.set(input.projectId, setup);
+  return setup;
+}
 
 // Explicit operation allowlist. Project identity always comes from the active session.
 export const imageConfigurationTools = {
