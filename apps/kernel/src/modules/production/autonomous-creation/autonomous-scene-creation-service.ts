@@ -32,6 +32,18 @@ const ACTIVE_CHILD_STATUSES = new Set(['prepared', 'running', 'reviewable']);
 const TERMINAL_RUN_STATUSES = new Set(['blocked', 'cancelled', 'completed', 'failed']);
 const MAX_STAGE_ATTEMPTS = 3;
 const ACTIVE_CHILD_POLL_INTERVAL_MILLISECONDS = 2_000;
+const RETRYABLE_CHILD_ERROR_CODES = new Set([
+  'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+  'AGENT_OUTPUT_LIMIT',
+  'AGENT_OUTPUT_MISSING',
+  'AGENT_OUTPUT_REJECTED',
+  'AGENT_RUNTIME_CLOSED',
+  'AGENT_RUNTIME_FAILED',
+  'AGENT_RUNTIME_TIMEOUT',
+  'AGENT_RUNTIME_UNAVAILABLE',
+  'AGENT_RUN_FAILED',
+  'CHILD_RUN_UNAVAILABLE',
+]);
 
 type StageWorkspace =
   SceneDirectingAgentWorkspace | SceneShotAgentWorkspace | StoryboardPanelAgentWorkspace;
@@ -389,6 +401,14 @@ export class AutonomousSceneCreationService {
       } else {
         await this.#block(execution, childError, childDetail, signal);
       }
+      return;
+    }
+    if (RETRYABLE_CHILD_ERROR_CODES.has(childError)) {
+      await this.#retryOrBlock(
+        execution,
+        childDetail ?? `“${stageLabel(stageId)}”运行时中断，系统已保留此前结果并自动重试。`,
+        signal,
+      );
       return;
     }
     await this.#block(

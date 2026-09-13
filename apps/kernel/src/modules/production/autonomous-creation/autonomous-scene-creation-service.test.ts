@@ -251,6 +251,62 @@ describe('AutonomousSceneCreationService', () => {
     await fixture.projects.close();
   });
 
+  it.each(['directing', 'shots', 'storyboard_panels'] as const)(
+    'retries a transient %s child failure three times before explaining why it stopped',
+    async (stageId) => {
+      const fixture = await createFixture();
+      const directing = new FakeStageAgent(fixture.projectId);
+      const shots = new FakeStageAgent(fixture.projectId);
+      const panels = new FakeStageAgent(fixture.projectId);
+      const children = { directing, shots, panels };
+      const releases = new FakeReleaseWorkflow(() => panels.adoptCount > 0);
+      const service = createService(fixture, children, releases);
+      const sceneId = randomUUID();
+      const started = await service.start({
+        idempotencyKey: randomUUID(),
+        instruction: '把这一场从导演设计做到分镜板。',
+        projectId: fixture.projectId,
+        provider,
+        scriptSceneId: sceneId,
+        target: 'storyboard_formal',
+      });
+      await waitFor(() => directing.startCount === 1);
+      if (stageId !== 'directing') {
+        directing.makeReviewable();
+        await waitFor(() => shots.startCount === 1);
+      }
+      if (stageId === 'storyboard_panels') {
+        shots.makeReviewable();
+        await waitFor(() => panels.startCount === 1);
+      }
+      const child =
+        stageId === 'directing' ? directing : stageId === 'shots' ? shots : panels;
+      const detail = '模型服务在返回结果时中断。';
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        await waitFor(() => child.startCount === attempt);
+        child.makeFailed(detail, 'AGENT_RUN_FAILED');
+      }
+
+      const stopped = await waitForRun(
+        service,
+        fixture.projectId,
+        sceneId,
+        started.runId,
+        'blocked',
+      );
+      expect(stopped.blocked).toMatchObject({
+        code: 'STAGE_RETRY_LIMIT',
+        message: detail,
+        stageId,
+      });
+      expect(child.startCount).toBe(3);
+      expect(child.adoptCount).toBe(0);
+      expect(releases.publishCount).toBe(0);
+      await service.close();
+      await fixture.projects.close();
+    },
+  );
+
   it('runs directing, shots and complete storyboard Panels with gated auto-adoption', async () => {
     const fixture = await createFixture();
     const directing = new FakeStageAgent(fixture.projectId);
