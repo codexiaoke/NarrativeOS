@@ -200,4 +200,70 @@ describe('bundled Qwen character reference workflows', () => {
     });
     expect(item.graph['80'].inputs.images).toEqual(['74', 0]);
   });
+
+  it.each([
+    {
+      workflow: 'character-face-closeup' as const,
+      samplerCount: 1,
+      outputNodeId: '12',
+      sourceNodeId: '4',
+    },
+    {
+      workflow: 'character-pose-sheet' as const,
+      samplerCount: 4,
+      outputNodeId: '60',
+      sourceNodeId: '4',
+    },
+    {
+      workflow: 'character-costume-sheet' as const,
+      samplerCount: 4,
+      outputNodeId: '70',
+      sourceNodeId: '4',
+    },
+  ])('provides a dedicated $workflow character asset workflow', (expected) => {
+    const item = bundledImageWorkflows[expected.workflow];
+    const text = JSON.stringify(item.graph);
+    const analysis = analyzeComfyUiWorkflow({
+      artifactId: randomUUID(),
+      artifactSha256: 'a'.repeat(64),
+      displayName: item.name,
+      generateId: randomUUID,
+      mediaKind: 'image',
+      text,
+    });
+    expect(analysis.executable).toBe(true);
+    const manifest = bundledImageWorkflowManifest(expected.workflow, analysis.suggestedManifest!);
+    expect(
+      validateWorkflowManifest(manifest, parseWorkflowGraphs({ apiText: text, authorText: text })),
+    ).toEqual([]);
+    expect(manifest.inputSlots).toContainEqual(
+      expect.objectContaining({
+        inputName: 'image',
+        nodeId: expected.sourceNodeId,
+        slotId: 'source_image',
+      }),
+    );
+    expect(manifest.outputSlots).toEqual([
+      expect.objectContaining({ nodeId: expected.outputNodeId, slotId: 'primary_image' }),
+    ]);
+    expect(Object.values(item.graph).filter((node) => node.class_type === 'KSampler')).toHaveLength(
+      expected.samplerCount,
+    );
+  });
+
+  it('uses real turnaround regions for the costume sheet branches', () => {
+    const graph = bundledImageWorkflows['character-costume-sheet'].graph;
+    expect(graph['8']).toMatchObject({
+      class_type: 'ImageCrop',
+      inputs: { image: ['5', 0], width: 512, height: 768, x: 0, y: 0 },
+    });
+    expect(graph['9']).toMatchObject({
+      class_type: 'ImageCrop',
+      inputs: { image: ['5', 0], width: 512, height: 768, x: 1024, y: 0 },
+    });
+    expect(graph['62']).toMatchObject({
+      class_type: 'ImageStitch',
+      inputs: { direction: 'down', image1: ['60', 0], image2: ['61', 0] },
+    });
+  });
 });

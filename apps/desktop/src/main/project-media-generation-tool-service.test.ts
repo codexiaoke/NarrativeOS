@@ -709,7 +709,7 @@ describe('ProjectMediaGenerationToolService', () => {
     ).resolves.toMatchObject({
       ready: false,
       setupRequired: true,
-      requiredWorkflow: 'character-img2img',
+      requiredWorkflow: 'character-face-closeup',
     });
     expect(executor.execute).not.toHaveBeenCalled();
   });

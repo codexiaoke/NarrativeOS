@@ -26,7 +26,10 @@ import graph9 from '../../../../workflows/comfyui/z-image-int8-reference-canny.a
 import qwenQuality from '../../../../workflows/comfyui/qwen-image-edit-2511-character-quality-bf16.api.json';
 import qwenPreview from '../../../../workflows/comfyui/qwen-image-edit-2511-character-preview-int8.api.json';
 import characterImg2img from '../../../../workflows/comfyui/z-image-int8-character-img2img.api.json';
+import characterFaceCloseup from '../../../../workflows/comfyui/z-image-int8-character-face-closeup.api.json';
 import characterExpressionSheet from '../../../../workflows/comfyui/z-image-int8-character-expression-sheet.api.json';
+import characterPoseSheet from '../../../../workflows/comfyui/z-image-int8-character-pose-sheet.api.json';
+import characterCostumeSheet from '../../../../workflows/comfyui/z-image-int8-character-costume-sheet.api.json';
 export const bundledImageWorkflows = {
   text: {
     name: '文生图',
@@ -40,11 +43,29 @@ export const bundledImageWorkflows = {
       '当前人物派生图优先方案，复用已有模型；默认重绘强度 0.30，保留原图构图。三视图裁近景需另有明确裁切步骤，不能只靠提示词。发型、服装、表情仍需逐张检查。',
     graph: characterImg2img,
   },
+  'character-face-closeup': {
+    name: '人物脸部近景 · Z-Image',
+    limitations:
+      '从已采用的人物三视图确定性裁取正面头肩参考，再生成单张脸部近景。五官、年龄、发型和领口装造仍需逐张检查，不能自动代替用户采用。',
+    graph: characterFaceCloseup,
+  },
   'character-expression-sheet': {
     name: '人物表情表 · Z-Image 六分支',
     limitations:
       '从已采用的人物三视图确定性裁取正面头肩参考，同一参考进入六个独立表情分支并拼成 3×2。表情强度、五官和装造一致性仍需逐张检查，不能自动代替用户采用。',
     graph: characterExpressionSheet,
+  },
+  'character-pose-sheet': {
+    name: '人物动作姿态表 · Z-Image 四分支',
+    limitations:
+      '从已采用的人物三视图确定性裁取正面全身参考，四个独立分支生成站立、行走、警觉和情绪动作并拼成 2×2。动作幅度、肢体完整性和装造一致性仍需逐格检查。',
+    graph: characterPoseSheet,
+  },
+  'character-costume-sheet': {
+    name: '人物服装拆解 · Z-Image 四分支',
+    limitations:
+      '以已采用的整张人物三视图为服装结构依据，分别生成正面、背面、上身结构和下身配件细节并拼成 2×2。隐藏结构由模型推断，必须逐格检查后才能采用。',
+    graph: characterCostumeSheet,
   },
   'local-edit': {
     name: '局部编辑',

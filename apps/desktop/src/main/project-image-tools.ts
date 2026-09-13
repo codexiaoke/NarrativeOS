@@ -39,8 +39,16 @@ import type { ComfyUiWorkflowValidator } from './workflow-validation';
 const characterReferencePresetSetups = new Map<string, Promise<void>>();
 
 export const CHARACTER_REFERENCE_PRESET_NAME = '人物参考图 · 现有 Z-Image';
+export const CHARACTER_FACE_CLOSEUP_PRESET_NAME = '人物脸部近景 · Z-Image';
 export const CHARACTER_EXPRESSION_PRESET_NAME = '人物表情表 · Z-Image 六分支';
-export type BundledCharacterReferenceWorkflow = 'character-img2img' | 'character-expression-sheet';
+export const CHARACTER_POSE_SHEET_PRESET_NAME = '人物动作姿态表 · Z-Image 四分支';
+export const CHARACTER_COSTUME_SHEET_PRESET_NAME = '人物服装拆解 · Z-Image 四分支';
+export type BundledCharacterReferenceWorkflow =
+  | 'character-img2img'
+  | 'character-face-closeup'
+  | 'character-expression-sheet'
+  | 'character-pose-sheet'
+  | 'character-costume-sheet';
 
 export function ensureBundledCharacterReferencePreset(
   kernel: KernelClient,

@@ -160,3 +160,25 @@ export async function persistTurnaroundExpressionCrop(
     purpose: 'face',
   });
 }
+
+/** Deterministic full-body crop from the front panel of a three-view sheet. */
+export async function persistTurnaroundFullBodyCrop(
+  kernel: KernelClient,
+  projectId: string,
+  artifactId: string,
+  expectedSha256: string,
+) {
+  const original = await read(kernel, projectId, artifactId, expectedSha256);
+  const size = (await decodedImage(original.bytes)).getSize();
+  const panelWidth = Math.max(1, Math.floor(size.width / 3));
+  const horizontalInset = Math.floor(panelWidth * 0.04);
+  return persistImageCrop(kernel, projectId, artifactId, expectedSha256, {
+    x: horizontalInset,
+    y: 0,
+    width: Math.max(1, panelWidth - horizontalInset * 2),
+    height: size.height,
+    sourceWidth: size.width,
+    sourceHeight: size.height,
+    purpose: 'full_body',
+  });
+}

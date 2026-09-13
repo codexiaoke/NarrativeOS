@@ -1,0 +1,337 @@
+{
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "z_image_turbo_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "_meta": {
+      "title": "01 · Z-Image Turbo INT8"
+    }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen_3_4b_fp8_mixed.safetensors",
+      "type": "lumina2",
+      "device": "default"
+    },
+    "_meta": {
+      "title": "02 · 文本编码器"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "ae.safetensors"
+    },
+    "_meta": {
+      "title": "03 · VAE"
+    }
+  },
+  "4": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "CHOOSE_CHARACTER_REFERENCE.png"
+    },
+    "_meta": {
+      "title": "04 · 正面全身参考（正式三视图裁切绑定）"
+    }
+  },
+  "5": {
+    "class_type": "ImageScale",
+    "inputs": {
+      "image": ["4", 0],
+      "upscale_method": "lanczos",
+      "width": 512,
+      "height": 768,
+      "crop": "center"
+    },
+    "_meta": {
+      "title": "05 · 统一单格全身画布"
+    }
+  },
+  "6": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "Preserve the established character identity, age, hairstyle, costume construction, accessories, body proportions, realistic skin and the approved visual style from the reference image.",
+      "clip": ["2", 0]
+    },
+    "_meta": {
+      "title": "06 · 人物身份与正式设定（由宿主绑定）"
+    }
+  },
+  "7": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": ["6", 0]
+    },
+    "_meta": {
+      "title": "07 · Turbo 零化负向条件"
+    }
+  },
+  "8": {
+    "class_type": "VAEEncode",
+    "inputs": {
+      "pixels": ["5", 0],
+      "vae": ["3", 0]
+    },
+    "_meta": {
+      "title": "08 · 编码同一人物全身参考"
+    }
+  },
+  "9": {
+    "class_type": "ModelSamplingAuraFlow",
+    "inputs": {
+      "shift": 3.0,
+      "model": ["1", 0]
+    },
+    "_meta": {
+      "title": "09 · 采样配置"
+    }
+  },
+  "10": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "Exactly one complete full-body view of the same person, head and footwear visible, anatomically natural, no panel or text. Pose: relaxed neutral standing pose, weight balanced, arms naturally separated from the torso.",
+      "clip": ["2", 0]
+    },
+    "_meta": {
+      "title": "中性站立 · 单格动作要求"
+    }
+  },
+  "11": {
+    "class_type": "ConditioningConcat",
+    "inputs": {
+      "conditioning_to": ["6", 0],
+      "conditioning_from": ["10", 0]
+    },
+    "_meta": {
+      "title": "中性站立 · 合并身份与动作"
+    }
+  },
+  "12": {
+    "class_type": "KSampler",
+    "inputs": {
+      "seed": 2026091321,
+      "steps": 6,
+      "cfg": 1.0,
+      "sampler_name": "res_multistep",
+      "scheduler": "simple",
+      "denoise": 0.48,
+      "model": ["9", 0],
+      "positive": ["11", 0],
+      "negative": ["7", 0],
+      "latent_image": ["8", 0]
+    },
+    "_meta": {
+      "title": "中性站立 · 独立动作分支"
+    }
+  },
+  "13": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": ["12", 0],
+      "vae": ["3", 0]
+    },
+    "_meta": {
+      "title": "中性站立 · 解码"
+    }
+  },
+  "20": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "Exactly one complete full-body view of the same person, head and footwear visible, anatomically natural, no panel or text. Pose: believable mid-stride walk, natural opposing arm swing, clear balance and grounded feet.",
+      "clip": ["2", 0]
+    },
+    "_meta": {
+      "title": "自然行走 · 单格动作要求"
+    }
+  },
+  "21": {
+    "class_type": "ConditioningConcat",
+    "inputs": {
+      "conditioning_to": ["6", 0],
+      "conditioning_from": ["20", 0]
+    },
+    "_meta": {
+      "title": "自然行走 · 合并身份与动作"
+    }
+  },
+  "22": {
+    "class_type": "KSampler",
+    "inputs": {
+      "seed": 2026091322,
+      "steps": 6,
+      "cfg": 1.0,
+      "sampler_name": "res_multistep",
+      "scheduler": "simple",
+      "denoise": 0.48,
+      "model": ["9", 0],
+      "positive": ["21", 0],
+      "negative": ["7", 0],
+      "latent_image": ["8", 0]
+    },
+    "_meta": {
+      "title": "自然行走 · 独立动作分支"
+    }
+  },
+  "23": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": ["22", 0],
+      "vae": ["3", 0]
+    },
+    "_meta": {
+      "title": "自然行走 · 解码"
+    }
+  },
+  "30": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "Exactly one complete full-body view of the same person, head and footwear visible, anatomically natural, no panel or text. Pose: alert ready stance, weight shifted, torso engaged, hands responding naturally without holding a new prop.",
+      "clip": ["2", 0]
+    },
+    "_meta": {
+      "title": "警觉准备 · 单格动作要求"
+    }
+  },
+  "31": {
+    "class_type": "ConditioningConcat",
+    "inputs": {
+      "conditioning_to": ["6", 0],
+      "conditioning_from": ["30", 0]
+    },
+    "_meta": {
+      "title": "警觉准备 · 合并身份与动作"
+    }
+  },
+  "32": {
+    "class_type": "KSampler",
+    "inputs": {
+      "seed": 2026091323,
+      "steps": 6,
+      "cfg": 1.0,
+      "sampler_name": "res_multistep",
+      "scheduler": "simple",
+      "denoise": 0.48,
+      "model": ["9", 0],
+      "positive": ["31", 0],
+      "negative": ["7", 0],
+      "latent_image": ["8", 0]
+    },
+    "_meta": {
+      "title": "警觉准备 · 独立动作分支"
+    }
+  },
+  "33": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": ["32", 0],
+      "vae": ["3", 0]
+    },
+    "_meta": {
+      "title": "警觉准备 · 解码"
+    }
+  },
+  "40": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "Exactly one complete full-body view of the same person, head and footwear visible, anatomically natural, no panel or text. Pose: strong but believable emotional outburst expressed through face, shoulders, arms and stance.",
+      "clip": ["2", 0]
+    },
+    "_meta": {
+      "title": "情绪动作 · 单格动作要求"
+    }
+  },
+  "41": {
+    "class_type": "ConditioningConcat",
+    "inputs": {
+      "conditioning_to": ["6", 0],
+      "conditioning_from": ["40", 0]
+    },
+    "_meta": {
+      "title": "情绪动作 · 合并身份与动作"
+    }
+  },
+  "42": {
+    "class_type": "KSampler",
+    "inputs": {
+      "seed": 2026091324,
+      "steps": 6,
+      "cfg": 1.0,
+      "sampler_name": "res_multistep",
+      "scheduler": "simple",
+      "denoise": 0.48,
+      "model": ["9", 0],
+      "positive": ["41", 0],
+      "negative": ["7", 0],
+      "latent_image": ["8", 0]
+    },
+    "_meta": {
+      "title": "情绪动作 · 独立动作分支"
+    }
+  },
+  "43": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": ["42", 0],
+      "vae": ["3", 0]
+    },
+    "_meta": {
+      "title": "情绪动作 · 解码"
+    }
+  },
+  "50": {
+    "class_type": "ImageStitch",
+    "inputs": {
+      "image1": ["13", 0],
+      "image2": ["23", 0],
+      "direction": "right",
+      "match_image_size": true,
+      "spacing_width": 8,
+      "spacing_color": "white"
+    },
+    "_meta": {
+      "title": "上排：中性站立 / 自然行走"
+    }
+  },
+  "51": {
+    "class_type": "ImageStitch",
+    "inputs": {
+      "image1": ["33", 0],
+      "image2": ["43", 0],
+      "direction": "right",
+      "match_image_size": true,
+      "spacing_width": 8,
+      "spacing_color": "white"
+    },
+    "_meta": {
+      "title": "下排：警觉准备 / 情绪动作"
+    }
+  },
+  "52": {
+    "class_type": "ImageStitch",
+    "inputs": {
+      "image1": ["50", 0],
+      "image2": ["51", 0],
+      "direction": "down",
+      "match_image_size": true,
+      "spacing_width": 8,
+      "spacing_color": "white"
+    },
+    "_meta": {
+      "title": "动作姿态表 2×2"
+    }
+  },
+  "60": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": ["52", 0],
+      "filename_prefix": "NarrativeOS/character_pose_sheet"
+    },
+    "_meta": {
+      "title": "正式候选 · 动作姿态表"
+    }
+  }
+}

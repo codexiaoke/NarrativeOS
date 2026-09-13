@@ -42,7 +42,10 @@ import { z } from 'zod';
 
 import type { MediaGenerationJobExecutor } from './media-generation-executor';
 import {
+  CHARACTER_COSTUME_SHEET_PRESET_NAME,
   CHARACTER_EXPRESSION_PRESET_NAME,
+  CHARACTER_FACE_CLOSEUP_PRESET_NAME,
+  CHARACTER_POSE_SHEET_PRESET_NAME,
   CHARACTER_REFERENCE_PRESET_NAME,
   type BundledCharacterReferenceWorkflow,
 } from './project-image-tools';
@@ -158,7 +161,7 @@ export class ProjectMediaGenerationToolService {
       readonly artifactId: string;
       readonly expectedSha256: string;
       readonly projectId: string;
-      readonly view: 'expression_sheet' | 'face_closeup';
+      readonly view: 'expression_sheet' | 'face_closeup' | 'pose_sheet';
     }) => Promise<ImageCropReceipt>,
   ) {}
 
@@ -827,16 +830,10 @@ export class ProjectMediaGenerationToolService {
     taskId: string,
   ) {
     const target = await this.resolveCharacterTarget(input.character, input.role);
-    const expressionSheet = target.prompt.view === 'expression_sheet';
-    const preferredPresetName = expressionSheet
-      ? CHARACTER_EXPRESSION_PRESET_NAME
-      : CHARACTER_REFERENCE_PRESET_NAME;
-    const preferredWorkflow: BundledCharacterReferenceWorkflow = expressionSheet
-      ? 'character-expression-sheet'
-      : 'character-img2img';
-    const preferredWorkflowName = expressionSheet
-      ? CHARACTER_EXPRESSION_PRESET_NAME
-      : '人物图生图 · 现有 Z-Image';
+    const workflow = characterWorkflowForView(target.prompt.view);
+    const preferredPresetName = workflow.presetName;
+    const preferredWorkflow = workflow.workflow;
+    const preferredWorkflowName = workflow.workflowName;
     let [workspace, catalog] = await Promise.all([
       this.loadWorkspace(),
       this.loadWorkflowCatalog(),
@@ -852,7 +849,8 @@ export class ProjectMediaGenerationToolService {
           job.targetType === 'character' &&
           target.targetIds.includes(job.targetId) &&
           characterImageRoleMatches(job.role, target.prompt, target.name) &&
-          (!expressionSheet || preferredPresetVersionIds.has(job.presetVersionId)) &&
+          (workflow.workflow === 'character-img2img' ||
+            preferredPresetVersionIds.has(job.presetVersionId)) &&
           characterImageSourceStatus(job.contextSnapshot, target.context) !== 'outdated' &&
           job.status === 'completed' &&
           job.candidates.some((c) => c.mediaKind === 'image' && c.status !== 'rejected'),
@@ -891,10 +889,8 @@ export class ProjectMediaGenerationToolService {
     let presets = workspace.presets.filter((preset) => {
       if (preset.mediaKind !== 'image' || (input.presetName && preset.name !== input.presetName))
         return false;
-      if (input.presetName === undefined) {
-        if (expressionSheet && preset.name !== CHARACTER_EXPRESSION_PRESET_NAME) return false;
-        if (!expressionSheet && preset.name === CHARACTER_EXPRESSION_PRESET_NAME) return false;
-      }
+      if (!initial && input.presetName === undefined && preset.name !== preferredPresetName)
+        return false;
       if (!preset.current.supportedTargetTypes.includes('character')) return false;
       const profile = catalog.profiles.find(
         (p) =>
@@ -946,16 +942,9 @@ export class ProjectMediaGenerationToolService {
         connectionId: connection.id,
         workflow: preferredWorkflow,
         presetName: preferredPresetName,
-        ...(expressionSheet
+        ...(workflow.defaultParameters
           ? {
-              defaultParameters: {
-                candidateCount: 1,
-                cfg: 1,
-                denoise: 0.48,
-                height: 512,
-                steps: 12,
-                width: 512,
-              },
+              defaultParameters: workflow.defaultParameters,
             }
           : {}),
         ...(existingProfile ? { existingProfileVersionId: existingProfile.profileVersionId } : {}),
@@ -986,9 +975,7 @@ export class ProjectMediaGenerationToolService {
         requiredWorkflow: initial ? 'text' : preferredWorkflow,
         message: initial
           ? '当前还没有可用的人物文生图预设。请准备应用内置“文生图”工作流，完成真实试跑、发布和预设后再调用本工具。'
-          : expressionSheet
-            ? '人物三视图已经存在，但还没有可用的六分支表情表工作流。请准备应用内置“人物表情表 · Z-Image 六分支”工作流；它会用同一人物正面参考生成六个表情并拼成 3×2。'
-            : '人物三视图已经存在，但还没有可使用真实人物参考图的图生图预设。请准备应用内置“人物图生图 · 现有 Z-Image”工作流，完成真实试跑、发布和预设后再调用本工具；新建文生图预设不能保持人物一致性。',
+          : workflow.setupMessage,
       };
     if (presets.length !== 1)
       throw new ProjectAgentToolError(
@@ -1021,7 +1008,9 @@ export class ProjectMediaGenerationToolService {
       );
     const referenceCrop =
       referenceSelection?.job.role === '人物三视图合图' &&
-      (target.prompt.view === 'face_closeup' || target.prompt.view === 'expression_sheet') &&
+      (target.prompt.view === 'face_closeup' ||
+        target.prompt.view === 'expression_sheet' ||
+        target.prompt.view === 'pose_sheet') &&
       this.cropTurnaroundFaceReference
         ? await this.cropTurnaroundFaceReference({
             projectId: this.requireProject(),
@@ -1210,11 +1199,95 @@ export function assertEnglishExecutionPrompt(value: string, label: string): void
   }
 }
 
+interface CharacterWorkflowSelection {
+  readonly defaultParameters?: Record<string, string | number | boolean | null>;
+  readonly presetName: string;
+  readonly setupMessage: string;
+  readonly workflow: BundledCharacterReferenceWorkflow;
+  readonly workflowName: string;
+}
+
+function characterWorkflowForView(view: string): CharacterWorkflowSelection {
+  switch (view) {
+    case 'face_closeup':
+      return {
+        defaultParameters: {
+          candidateCount: 1,
+          cfg: 1,
+          denoise: 0.32,
+          height: 768,
+          steps: 12,
+          width: 768,
+        },
+        presetName: CHARACTER_FACE_CLOSEUP_PRESET_NAME,
+        setupMessage:
+          '人物三视图已经存在，但还没有可用的脸部近景工作流。系统需要从正面视图裁取头肩参考，再生成单张脸部近景。',
+        workflow: 'character-face-closeup',
+        workflowName: CHARACTER_FACE_CLOSEUP_PRESET_NAME,
+      };
+    case 'expression_sheet':
+      return {
+        defaultParameters: {
+          candidateCount: 1,
+          cfg: 1,
+          denoise: 0.48,
+          height: 512,
+          steps: 12,
+          width: 512,
+        },
+        presetName: CHARACTER_EXPRESSION_PRESET_NAME,
+        setupMessage:
+          '人物三视图已经存在，但还没有可用的六分支表情表工作流。系统需要用同一人物正面参考生成六个表情并拼成 3×2。',
+        workflow: 'character-expression-sheet',
+        workflowName: CHARACTER_EXPRESSION_PRESET_NAME,
+      };
+    case 'pose_sheet':
+      return {
+        defaultParameters: {
+          candidateCount: 1,
+          cfg: 1,
+          denoise: 0.48,
+          height: 768,
+          steps: 12,
+          width: 512,
+        },
+        presetName: CHARACTER_POSE_SHEET_PRESET_NAME,
+        setupMessage:
+          '人物三视图已经存在，但还没有可用的四分支动作姿态工作流。系统需要从正面视图裁取全身参考，再生成四个动作并拼成 2×2。',
+        workflow: 'character-pose-sheet',
+        workflowName: CHARACTER_POSE_SHEET_PRESET_NAME,
+      };
+    case 'costume_reference':
+      return {
+        defaultParameters: { candidateCount: 1, cfg: 1, denoise: 0.4, steps: 12 },
+        presetName: CHARACTER_COSTUME_SHEET_PRESET_NAME,
+        setupMessage:
+          '人物三视图已经存在，但还没有可用的四分支服装拆解工作流。系统需要读取整张三视图的正面、背面和服装细节，再拼成 2×2。',
+        workflow: 'character-costume-sheet',
+        workflowName: CHARACTER_COSTUME_SHEET_PRESET_NAME,
+      };
+    default:
+      return {
+        presetName: CHARACTER_REFERENCE_PRESET_NAME,
+        setupMessage:
+          '人物三视图已经存在，但还没有可使用真实人物参考图的图生图预设。系统需要准备应用内置“人物图生图 · 现有 Z-Image”工作流；纯文生图不能保持人物一致性。',
+        workflow: 'character-img2img',
+        workflowName: '人物图生图 · 现有 Z-Image',
+      };
+  }
+}
+
 function characterExecutionPrompt(value: string, view: string): string {
-  if (view !== 'expression_sheet') return value;
+  if (!['expression_sheet', 'pose_sheet', 'costume_reference'].includes(view)) return value;
   const identityPrompt = value
     .split(/\n{2,}/u)
-    .filter((paragraph) => !/\bPanels read left to right\b|\bPanel one:/iu.test(paragraph))
+    .filter(
+      (paragraph) =>
+        !/\bPanels read left to right\b|\bPanel one:/iu.test(paragraph) &&
+        !/^\s*Composition:\s*(?:four-panel full-body pose sheet|costume breakdown sheet)\b/iu.test(
+          paragraph,
+        ),
+    )
     .join('\n\n')
     .replace(
       /(?:^|\s)[^.]*\b(?:contact sheet,\s*)?six-panel grid,\s*three panels per row,\s*two rows,[^.]*\.\s*/giu,
@@ -1228,11 +1301,17 @@ function characterExecutionPrompt(value: string, view: string): string {
       /Same person, same wardrobe, same camera height and lens in every panel\./giu,
       'Preserve the same person, wardrobe, camera height and lens from the reference image.',
     )
+    .replace(/Composition:\s*four-panel full-body pose sheet:[^.]*\.\s*/giu, '')
+    .replace(/Composition:\s*costume breakdown sheet showing[^.]*\.\s*/giu, '')
     .replace(/across all panels/giu, 'in this portrait')
     .replace(/identical across all panels/giu, 'consistent')
     .replace(/\n{3,}/gu, '\n\n')
     .trim();
-  return `${identityPrompt}. Generate exactly one person, one face and one view in this branch. The workflow assigns the expression and assembles the six branches into a 3 by 2 sheet.`;
+  if (view === 'expression_sheet')
+    return `${identityPrompt}. Generate exactly one person, one face and one view in this branch. The workflow assigns the expression and assembles the six branches into a 3 by 2 sheet.`;
+  if (view === 'pose_sheet')
+    return `${identityPrompt}. Generate exactly one complete full-body person and one view in this branch. The workflow assigns the pose and assembles the four branches into a 2 by 2 sheet.`;
+  return `${identityPrompt}. Generate exactly one costume study and one view in this branch. The workflow assigns the garment view or detail and assembles the four branches into a 2 by 2 sheet.`;
 }
 
 function characterReferencePromptStillMatches(

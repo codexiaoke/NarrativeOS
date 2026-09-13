@@ -80,7 +80,7 @@ export function characterReferenceInputIssue(
   return null;
 }
 
-/** Plain img2img preserves framing; a turnaround sheet is not a face or expression reference. */
+/** Plain img2img preserves framing; derived close-up and pose assets need a matching crop. */
 export function characterReferenceFramingIssue(
   manifest: CharacterReferenceManifest,
   sourceRole: string,
@@ -90,9 +90,11 @@ export function characterReferenceFramingIssue(
   if (
     characterReferenceInputSlot(manifest)?.slotId === 'source_image' &&
     sourceRole === '人物三视图合图' &&
-    (targetRole === '正面脸部近景' || targetRole === '六宫格表情表') &&
+    (targetRole === '正面脸部近景' ||
+      targetRole === '六宫格表情表' ||
+      targetRole === '动作姿态表') &&
     !hasCrop
   )
-    return '三视图不能整张作为脸部近景或表情表的图生图输入。请将 crop_reference_image 返回的完整 crop 记录传入 characterReferenceCrop，并保留原始 characterReferenceCandidateId；若已裁切，重试时也不能漏带该记录。也可选择已有的同人物脸部近景候选。';
+    return '三视图不能整张作为脸部近景、表情表或动作表的图生图输入。请将 crop_reference_image 返回的完整 crop 记录传入 characterReferenceCrop，并保留原始 characterReferenceCandidateId；若已裁切，重试时也不能漏带该记录。';
   return null;
 }

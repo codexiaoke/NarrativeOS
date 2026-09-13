@@ -63,7 +63,11 @@ import {
   ensureBundledCharacterReferencePreset,
   registerProjectImageTools,
 } from './project-image-tools';
-import { persistTurnaroundExpressionCrop, persistTurnaroundFaceCrop } from './reference-image-crop';
+import {
+  persistTurnaroundExpressionCrop,
+  persistTurnaroundFaceCrop,
+  persistTurnaroundFullBodyCrop,
+} from './reference-image-crop';
 import {
   developCharacterVisualSchema,
   type ProjectInternalCharacterVisualService,
@@ -1118,7 +1122,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           await (
             input.view === 'expression_sheet'
               ? persistTurnaroundExpressionCrop
-              : persistTurnaroundFaceCrop
+              : input.view === 'face_closeup'
+                ? persistTurnaroundFaceCrop
+                : persistTurnaroundFullBodyCrop
           )(this.#kernel, input.projectId, input.artifactId, input.expectedSha256)
         ).crop,
     );
