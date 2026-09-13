@@ -352,6 +352,7 @@ export interface ProjectToolBinding {
   readonly expiresAt: number;
   readonly url: string;
   activateSkill?(name: NarrativeSkillName): void;
+  readTaskContext?(): Promise<string | undefined>;
   setTask?(task: RuntimeTaskRecord): void;
   cancel?(): Promise<void>;
   beginTurn?(access?: {
@@ -576,9 +577,24 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       toolScopeRefreshers: new Set(),
     };
     const binding = this.#issueCapability(capability);
+    const statusReader = new ProjectDirectingToolService(this.#kernel, projectId);
     return {
       ...binding,
       activateSkill: (name) => activateProjectSkill(capability, name),
+      readTaskContext: async () => {
+        if (capability.task === undefined || !sceneProductionStatusRequested(capability.task)) {
+          return undefined;
+        }
+        let latestError: unknown;
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            return JSON.stringify(await statusReader.getLatestSceneTask());
+          } catch (error) {
+            latestError = error;
+          }
+        }
+        throw latestError;
+      },
       setTask: (task) => {
         const validated = runtimeTaskRecordSchema.parse(task);
         if (
@@ -3915,12 +3931,8 @@ function taskExplicitlyRequestsCancellation(message: string): boolean {
 function sceneProductionStatusRequested(task: RuntimeTaskRecord): boolean {
   const text = `${task.userMessage} ${task.intent.objective}`.replace(/\s+/gu, '');
   return (
-    /(?:刚才|上次|上一|当前|这|那|第\d+)?场(?:次|戏|任务)?|导演|镜头|分镜|文字制作/u.test(
-      text,
-    ) &&
-    /(?:怎么样|如何|进度|状态|结果|完成|做好|好了|失败|报错|卡住|还在|结束|停止)/u.test(
-      text,
-    )
+    /(?:刚才|上次|上一|当前|这|那|第\d+)?场(?:次|戏|任务)?|导演|镜头|分镜|文字制作/u.test(text) &&
+    /(?:怎么样|如何|进度|状态|结果|完成|做好|好了|失败|报错|卡住|还在|结束|停止)/u.test(text)
   );
 }
 

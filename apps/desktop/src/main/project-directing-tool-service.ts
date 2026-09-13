@@ -310,6 +310,44 @@ export class ProjectDirectingToolService {
     return { ...sceneProductionReceipt(run, waitExpired), scene: publicScene(scene) };
   }
 
+  public async getLatestSceneTask() {
+    const scenes = await this.#listScenes();
+    const tasks = await Promise.all(
+      scenes.map(async (scene) => {
+        const response = productionGetAutonomousSceneCreationResponseSchema.parse(
+          await this.#kernel.request(
+            createProductionGetAutonomousSceneCreationRequest(randomUUID(), {
+              projectId: this.#requireProjectId(),
+              scriptSceneId: scene.scriptSceneId,
+              runId: null,
+            }),
+          ),
+        );
+        if (!response.ok) {
+          if (response.error.code === 'NOT_FOUND') return null;
+          throw kernelFailure(response.error);
+        }
+        return { run: response.result, scene };
+      }),
+    );
+    const latest = tasks
+      .filter((item): item is NonNullable<typeof item> => item !== null)
+      .toSorted(
+        (left, right) => Date.parse(right.run.updatedAt) - Date.parse(left.run.updatedAt),
+      )[0];
+    if (latest === undefined) {
+      return {
+        contractVersion: 1,
+        status: 'idle',
+        message: '当前项目还没有启动过单场自动文字制作任务。',
+      };
+    }
+    return {
+      ...sceneProductionReceipt(latest.run, false),
+      scene: publicScene(latest.scene),
+    };
+  }
+
   public async cancelSceneTask(locator: OrdinarySceneLocator) {
     const scene = await this.#resolveScene(locator);
     const projectId = this.#requireProjectId();
@@ -762,6 +800,22 @@ export class ProjectDirectingToolService {
   }
 
   async #resolveScene(locator: OrdinarySceneLocator): Promise<ResolvedScene> {
+    const ordered = await this.#listScenes(locator.episodeNumber);
+    const selected = ordered[locator.sceneNumber - 1];
+    if (selected === undefined) {
+      const scope =
+        locator.episodeNumber === undefined
+          ? '当前正式剧本'
+          : `第 ${String(locator.episodeNumber)} 集`;
+      throw new ProjectAgentToolError(
+        'SCRIPT_SCENE_NOT_FOUND',
+        `${scope}没有第 ${String(locator.sceneNumber)} 场。`,
+      );
+    }
+    return selected;
+  }
+
+  async #listScenes(episodeNumber?: number): Promise<readonly ResolvedScene[]> {
     const production = productionGetDirectingWorkspaceResponseSchema.parse(
       await this.#kernel.request(
         createProductionGetDirectingWorkspaceRequest(randomUUID(), {
@@ -772,32 +826,23 @@ export class ProjectDirectingToolService {
     );
     if (!production.ok) throw kernelFailure(production.error);
     if (production.result.upstream?.creativeSource !== undefined) {
-      const candidates = production.result.scenes
+      return production.result.scenes
         .map((item) => item.scene)
         .filter(
           (scene) =>
-            locator.episodeNumber === undefined || scene.episodeNumber === locator.episodeNumber,
+            (episodeNumber === undefined || scene.episodeNumber === episodeNumber) &&
+            scene.episodeNumber !== undefined &&
+            scene.sceneNumber !== undefined &&
+            scene.episodeTitle !== undefined,
         )
-        .sort((left, right) => left.order - right.order);
-      const scene = candidates[locator.sceneNumber - 1];
-      if (
-        scene === undefined ||
-        scene.episodeNumber === undefined ||
-        scene.sceneNumber === undefined ||
-        scene.episodeTitle === undefined
-      ) {
-        throw new ProjectAgentToolError(
-          'SCRIPT_SCENE_NOT_FOUND',
-          `当前正式剧本没有所指定的第 ${locator.sceneNumber} 场，请读取正式剧本中的集号与场次。`,
-        );
-      }
-      return {
-        episodeNumber: scene.episodeNumber,
-        episodeTitle: scene.episodeTitle,
-        heading: scene.heading,
-        sceneNumber: scene.sceneNumber,
-        scriptSceneId: scene.scriptSceneId,
-      };
+        .sort((left, right) => left.order - right.order)
+        .map((scene) => ({
+          episodeNumber: scene.episodeNumber!,
+          episodeTitle: scene.episodeTitle!,
+          heading: scene.heading,
+          sceneNumber: scene.sceneNumber!,
+          scriptSceneId: scene.scriptSceneId,
+        }));
     }
     const [screenplay, scripts] = await Promise.all([
       this.#loadScreenplayWorkspace(),
@@ -822,13 +867,13 @@ export class ProjectDirectingToolService {
       (left, right) => left.episodeNumber - right.episodeNumber,
     );
     const selectedEpisodes =
-      locator.episodeNumber === undefined
+      episodeNumber === undefined
         ? episodes
-        : episodes.filter((episode) => episode.episodeNumber === locator.episodeNumber);
+        : episodes.filter((episode) => episode.episodeNumber === episodeNumber);
     if (selectedEpisodes.length === 0) {
       throw new ProjectAgentToolError(
         'EPISODE_NOT_FOUND',
-        `当前剧情规划中没有第 ${String(locator.episodeNumber)} 集。`,
+        `当前剧情规划中没有第 ${String(episodeNumber)} 集。`,
       );
     }
     const ordered = selectedEpisodes.flatMap((episode) =>
@@ -849,18 +894,7 @@ export class ProjectDirectingToolService {
             ];
       }),
     );
-    const selected = ordered[locator.sceneNumber - 1];
-    if (selected === undefined) {
-      const scope =
-        locator.episodeNumber === undefined
-          ? '当前正式剧本'
-          : `第 ${String(locator.episodeNumber)} 集`;
-      throw new ProjectAgentToolError(
-        'SCRIPT_SCENE_NOT_FOUND',
-        `${scope}没有第 ${String(locator.sceneNumber)} 场。`,
-      );
-    }
-    return selected;
+    return ordered;
   }
 
   async #loadScreenplayWorkspace(): Promise<ScreenplayAgentWorkspace> {

@@ -523,6 +523,7 @@ function toolBindingProvider(
     | Readonly<Record<string, unknown>>
     | (() => Readonly<Record<string, unknown>> | undefined)
     | null = { title: 'off' },
+  taskContext?: string,
 ) {
   const activateSkill = vi.fn();
   const beginTurn = vi.fn();
@@ -531,6 +532,7 @@ function toolBindingProvider(
     authorization: 'Bearer test_capability_token_12345678901234567890',
     beginTurn,
     expiresAt: Date.now() + 60_000,
+    ...(taskContext === undefined ? {} : { readTaskContext: vi.fn(async () => taskContext) }),
     release,
     url: 'http://127.0.0.1:43199/mcp',
   });
@@ -1475,29 +1477,29 @@ test('stops on director prerequisite failure without accepting or continuing cre
   }
 });
 
-test('automatically corrects a scene status answer that skipped the durable task reader', async () => {
-  const toolName = narrativeCallableToolName('storyboard.get_scene_task');
-  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-scene-status-correction-'));
+test('injects the host-read latest scene task so a status answer needs no model tool call', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-scene-status-context-'));
+  const taskContext = JSON.stringify({
+    status: 'blocked',
+    currentStage: '镜头设计',
+    progress: { completed: 1, total: 3 },
+    issue: '自动修复三次后，机位要求仍未通过校验。',
+    scene: { episodeNumber: 1, sceneNumber: 3, heading: '馆里的告密' },
+  });
   const { executable, resources } = await installFakeDshRuntime(
     root,
     'cordis.yml',
     structuredRuntimeSource(`
       notify('session.status', { sessionId, status: 'running' });
-      if (promptCount === 1) {
-        notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '错误地沿用旧聊天结论。' }] } } } });
-      } else {
-        if (!frame.params.contentBlocks[0].text.includes('${toolName}')) throw new Error('automatic correction must name the current callable task reader');
-        notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'scene-status', name: '${toolName}', arguments: '{"sceneNumber":3}' } } });
-        notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'scene-status' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"status":"blocked","currentStage":"shots","issue":"镜头机位字段连续三次未通过校验"}' }] }] } } } });
-        notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '第3场已在镜头设计阶段自动修复三次，仍有机位要求不合格，因此已停止。' }] } } } });
-      }
+      if (!process.env.DSH_SYSTEM_PROMPT.includes(${JSON.stringify(taskContext)})) throw new Error('latest scene task context missing');
+      notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '第3场停在镜头设计阶段；自动修复三次后机位要求仍未通过，系统已停止并保留导演方案。' }] } } } });
       notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
       notify('session.status', { sessionId, status: 'idle' });
     `),
   );
   const runtime = new DshRuntimeAdapter({
     taskPlanner: {
-      async plan({ text }) {
+      async plan() {
         return {
           objective: '询问刚才那场文字制作的处理结果与当前状态',
           mode: 'answer',
@@ -1515,11 +1517,11 @@ test('automatically corrects a scene status answer that skipped the durable task
     modelConfigurationProvider: modelConfigurationProvider(),
     resourceRoot: resources,
     sourceRoot: join(root, 'source'),
-    toolBindingProvider: toolBindingProvider(),
+    toolBindingProvider: toolBindingProvider(() => {}, null, taskContext),
     workspaceRoot: root,
   });
   try {
-    const sessionId = runtime.startSession('scene-status-correction', PROJECT_ID);
+    const sessionId = runtime.startSession('scene-status-context', PROJECT_ID);
     const events: RuntimeEvent[] = [];
     runtime.onEvent((event) => events.push(event));
     const accepted = await runtime.sendMessage(sessionId, '刚才那场怎么样了？');
@@ -1528,72 +1530,13 @@ test('automatically corrects a scene status answer that skipped the durable task
         expect.objectContaining({ type: 'run.completed', runId: accepted.runId }),
       ),
     );
-    expect(events).toContainEqual(expect.objectContaining({ type: 'tool.started', toolName }));
     expect(events).toContainEqual(
       expect.objectContaining({
         type: 'message.completed',
-        text: '第3场已在镜头设计阶段自动修复三次，仍有机位要求不合格，因此已停止。',
+        text: '第3场停在镜头设计阶段；自动修复三次后机位要求仍未通过，系统已停止并保留导演方案。',
       }),
     );
-    expect(events).not.toContainEqual(
-      expect.objectContaining({ type: 'message.completed', text: '错误地沿用旧聊天结论。' }),
-    );
-  } finally {
-    await runtime.close();
-    await rm(root, { force: true, recursive: true });
-  }
-});
-
-test('stops after two automatic corrections when scene status evidence is still missing', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-scene-status-exhausted-'));
-  const { executable, resources } = await installFakeDshRuntime(
-    root,
-    'cordis.yml',
-    structuredRuntimeSource(`
-      notify('session.status', { sessionId, status: 'running' });
-      notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '仍未读取真实状态。' }] } } } });
-      notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
-      notify('session.status', { sessionId, status: 'idle' });
-    `),
-  );
-  const runtime = new DshRuntimeAdapter({
-    taskPlanner: {
-      async plan() {
-        return {
-          objective: '查询当前分镜制作进度',
-          mode: 'answer',
-          authorizationQuote: '',
-          deliverable: 'answer',
-          writeDomains: [],
-          continuesPrevious: false,
-          constraints: [],
-        };
-      },
-    },
-    credentialResolver: { resolve: async () => 'test-only' },
-    dataRoot: join(root, 'sessions'),
-    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
-    modelConfigurationProvider: modelConfigurationProvider(),
-    resourceRoot: resources,
-    sourceRoot: join(root, 'source'),
-    toolBindingProvider: toolBindingProvider(),
-    workspaceRoot: root,
-  });
-  try {
-    const sessionId = runtime.startSession('scene-status-exhausted', PROJECT_ID);
-    const events: RuntimeEvent[] = [];
-    runtime.onEvent((event) => events.push(event));
-    const accepted = await runtime.sendMessage(sessionId, '这场分镜做好了吗？');
-    await vi.waitFor(() =>
-      expect(events).toContainEqual(
-        expect.objectContaining({
-          type: 'run.failed',
-          runId: accepted.runId,
-          message: expect.stringContaining('自动核对制作进度已尝试 2 次'),
-        }),
-      ),
-    );
-    expect(events).not.toContainEqual(expect.objectContaining({ type: 'message.completed' }));
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'tool.started' }));
   } finally {
     await runtime.close();
     await rm(root, { force: true, recursive: true });

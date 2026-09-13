@@ -189,3 +189,148 @@ it.each([false, true])(
     expect(taskReads).toBe(2);
   },
 );
+
+it('reads the most recently updated scene task without asking the model for a scene number', async () => {
+  const projectId = randomUUID();
+  const documentId = randomUUID();
+  const versionId = randomUUID();
+  const sceneIds = [randomUUID(), randomUUID()];
+  const creativeSource = productionCreativeSourceSchema.parse({
+    kind: 'creative_documents',
+    documents: [{ documentId, versionId, documentType: 'episode_screenplay' }],
+    deliveryClassificationVersionId: randomUUID(),
+    designFingerprint: 'a'.repeat(64),
+    fingerprint: 'b'.repeat(64),
+    scenes: sceneIds.map((scriptSceneId, index) => ({
+      documentId,
+      versionId,
+      episodeNumber: 1,
+      episodeTitle: '第一集',
+      sceneNumber: index + 1,
+      sceneKey: `scene_${String(index + 1)}`,
+      scriptSceneId,
+      revision: 1,
+      contentHash: String(index + 1).repeat(64),
+    })),
+  });
+  const scenes = sceneIds.map((scriptSceneId, order) => ({
+    scene: {
+      scriptSceneId,
+      version: 1,
+      order,
+      heading: order === 0 ? '报馆 门口 夜' : '报馆 内 夜',
+      actionBlockIds: [],
+      dialogueLineIds: [],
+      propositionIds: [],
+      scriptBeatIds: [],
+      storyEntityIds: [],
+      episodeNumber: 1,
+      sceneNumber: order + 1,
+      sceneKey: `scene_${String(order + 1)}`,
+      episodeTitle: '第一集',
+    },
+    dramaticAnalysis: null,
+    stagingPlan: null,
+    coveragePlan: null,
+    freshness: { assessedAt: '2026-09-07T00:00:00.000Z', freshness: 'unknown', reasons: [] },
+  }));
+  const request = vi.fn(
+    async (message: {
+      operation: string;
+      requestId: string;
+      payload: { scriptSceneId?: string };
+    }) => {
+      if (message.operation === PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION) {
+        return {
+          ok: true,
+          operation: message.operation,
+          requestId: message.requestId,
+          protocolVersion: PROTOCOL_VERSION,
+          result: {
+            projectId,
+            state: 'empty',
+            currentProfile: null,
+            profileVersions: [],
+            dramaticAnalysisVersions: [],
+            stagingPlanVersions: [],
+            coveragePlanVersions: [],
+            scenes,
+            freshness: {
+              assessedAt: '2026-09-07T00:00:00.000Z',
+              freshness: 'unknown',
+              reasons: [],
+            },
+            upstream: {
+              creativeSource,
+              scriptReleaseId: null,
+              visualBibleReleaseId: null,
+              deliveryBriefReleaseId: null,
+              directingKnowledgeBindingVersionId: null,
+              cinematicVocabularyReleaseId: 'cinema-v1',
+              directingRulePackReleaseId: 'rules-v1',
+            },
+          },
+        };
+      }
+      if (message.operation !== PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_OPERATION) {
+        throw new Error(`Unexpected operation: ${message.operation}`);
+      }
+      if (message.payload.scriptSceneId === sceneIds[0]) {
+        return {
+          ok: false,
+          operation: message.operation,
+          requestId: message.requestId,
+          protocolVersion: PROTOCOL_VERSION,
+          error: {
+            code: 'NOT_FOUND',
+            message: 'No scene task.',
+            retryable: false,
+            traceId: randomUUID(),
+          },
+        };
+      }
+      return {
+        ok: true,
+        operation: message.operation,
+        requestId: message.requestId,
+        protocolVersion: PROTOCOL_VERSION,
+        result: {
+          runId: randomUUID(),
+          projectId,
+          scriptSceneId: sceneIds[1],
+          activeStageId: 'shots',
+          authorization: 'user_scoped_auto_adopt',
+          policy: 'auto_adopt_with_gates',
+          blocked: {
+            code: 'STAGE_RETRY_LIMIT',
+            message: '镜头机位要求连续三次未通过校验。',
+            stageId: 'shots',
+          },
+          failure: null,
+          childRunId: null,
+          createdAt: '2026-09-07T00:00:00.000Z',
+          updatedAt: '2026-09-07T00:05:00.000Z',
+          completedAt: null,
+          completedStageIds: ['directing'],
+          progress: { completed: 1, total: 3 },
+          resumeCount: 0,
+          stageAttempt: 3,
+          status: 'blocked',
+          target: 'storyboard_formal',
+          version: 4,
+        },
+      };
+    },
+  );
+  const service = new ProjectDirectingToolService(
+    { request } as unknown as KernelClient,
+    projectId,
+  );
+
+  await expect(service.getLatestSceneTask()).resolves.toMatchObject({
+    status: 'blocked',
+    currentStage: '镜头设计',
+    issueCode: 'STAGE_RETRY_LIMIT',
+    scene: { episodeNumber: 1, sceneNumber: 2, heading: '报馆 内 夜' },
+  });
+});
