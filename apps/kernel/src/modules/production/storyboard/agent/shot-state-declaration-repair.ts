@@ -31,13 +31,20 @@ export function createShotStateDeclarationRepair(options: {
       }),
   );
   if (dimensions.length === 0) return null;
-  const targets = dimensions.map((dimension) => ({
-    dimension,
-    shotIndices: candidate.shots.flatMap((shot, shotIndex) => {
-      const state = shot.continuityStates.find((item) => item.dimension === dimension);
-      return state === undefined || (shotIndex === 0 && !('entryState' in state)) ? [shotIndex] : [];
-    }),
-  }));
+  const targets = dimensions
+    .map((dimension) => ({
+      dimension,
+      shotIndices: candidate.shots.flatMap((shot, shotIndex) => {
+        const state = shot.continuityStates.find((item) => item.dimension === dimension);
+        return state === undefined || (shotIndex === 0 && !('entryState' in state))
+          ? [shotIndex]
+          : [];
+      }),
+    }))
+    // A conflicting scene constant can be removed deterministically when every
+    // shot already declares that dimension. Do not turn that host-only cleanup
+    // into an empty enum that makes the repair tool itself invalid.
+    .filter((target) => target.shotIndices.length > 0);
   const targetSchemas = targets.map((target) =>
     z
       .object({
@@ -56,22 +63,24 @@ export function createShotStateDeclarationRepair(options: {
       .strict(),
   );
   const targetSchema =
-    targetSchemas.length === 1
-      ? targetSchemas[0]!
-      : z.union(
-          targetSchemas as [
-            (typeof targetSchemas)[number],
-            (typeof targetSchemas)[number],
-            ...(typeof targetSchemas)[number][],
-          ],
-        );
+    targetSchemas.length === 0
+      ? z.never()
+      : targetSchemas.length === 1
+        ? targetSchemas[0]!
+        : z.union(
+            targetSchemas as [
+              (typeof targetSchemas)[number],
+              (typeof targetSchemas)[number],
+              ...(typeof targetSchemas)[number][],
+            ],
+          );
   const schema = z
     .object({
       repairs: z
         .array(targetSchema)
-        .length(dimensions.length)
+        .length(targets.length)
         .superRefine((repairs, context) => {
-          if (new Set(repairs.map((item) => item.dimension)).size !== dimensions.length)
+          if (new Set(repairs.map((item) => item.dimension)).size !== targets.length)
             context.addIssue({ code: 'custom', message: '每个指定维度必须且只能修复一次。' });
           for (const [index, repair] of repairs.entries()) {
             const expected = targets.find((target) => target.dimension === repair.dimension);
@@ -93,11 +102,7 @@ export function createShotStateDeclarationRepair(options: {
                 path: [index, 'states'],
                 message: '不能修改其他维度。',
               });
-            if (
-              repair.states.some(
-                (item) => item.shotIndex === 0 && !('entryState' in item.state),
-              )
-            )
+            if (repair.states.some((item) => item.shotIndex === 0 && !('entryState' in item.state)))
               context.addIssue({
                 code: 'custom',
                 path: [index, 'states'],

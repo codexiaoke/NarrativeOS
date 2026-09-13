@@ -989,6 +989,28 @@ describe('scene Shot model output', () => {
     }
   });
 
+  it('removes a conflicting constant without asking the model for already complete shot states', () => {
+    const base = perShotFullOutput(createTwoShotOutput());
+    const candidate = {
+      ...structuredClone(base),
+      sceneConstantStates: [{ dimension: 'spatial' as const, state: '误写为全场不变。' }],
+    };
+    const repair = createShotStateDeclarationRepair({
+      candidate,
+      allowExistingRevision: false,
+      sourcePrompt: '<scene_context>{}</scene_context>',
+    });
+
+    expect(repair).not.toBeNull();
+    expect(repair!.parameters).toMatchObject({
+      properties: { repairs: { maxItems: 0, minItems: 0 } },
+    });
+    const patched = repair!.apply({ repairs: [] }) as typeof candidate;
+    expect(patched.sceneConstantStates).toEqual([]);
+    expect(patched.shots).toEqual(base.shots);
+    expect(parseSceneShotToolOutput(patched, false)).toEqual(createTwoShotOutput());
+  });
+
   it.each(['maintain', 'must_change'] as const)(
     'preserves an unreviewed cut side even when its original relation is %s',
     (transition) => {
