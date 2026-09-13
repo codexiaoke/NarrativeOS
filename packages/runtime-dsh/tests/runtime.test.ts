@@ -464,6 +464,18 @@ test('compiles one catalog Provider route without putting the API key in configu
   expect(serialized).toContain('NARRATIVEOS_DSH_PROVIDER_API_KEY');
   expect(serialized).not.toContain('sk-test-only');
   expect(serialized).not.toContain('nos.credential');
+  expect(providers.openai).not.toHaveProperty('retryPolicy');
+  expect(
+    compilePiAiProviders(
+      profile,
+      {
+        modelId: 'gpt-test',
+        provider: 'openai-main',
+        reasoningEffort: 'xhigh',
+      },
+      { maxRetries: 1 },
+    ).openai,
+  ).toMatchObject({ retryPolicy: { maxRetries: 1, mode: 'normal' } });
 });
 
 test('compiles an explicit custom Anthropic protocol and non-reasoning model', () => {
@@ -3189,6 +3201,7 @@ test.each(['visible', 'structured'] as const)(
       mode === 'visible' ? 'cordis.yml' : 'agent-runtime.yml',
       structuredRuntimeSource(`
     require('node:fs').writeFileSync('context-budget.json', process.env.NARRATIVEOS_DSH_CONTEXT_BUDGET_JSON);
+    require('node:fs').writeFileSync('providers.json', process.env.NARRATIVEOS_DSH_PI_PROVIDERS_JSON);
     notify('session.event', { sessionId, event: { type: 'step/start', data: { turn: 1, step: 1 } } });
     notify('session.event', { sessionId, event: { type: 'step/start', data: { turn: 1, step: 2 } } });
     ${
@@ -3234,6 +3247,11 @@ test.each(['visible', 'structured'] as const)(
       const budget = JSON.parse(await readFile(join(root, 'context-budget.json'), 'utf8'));
       expect(budget.summaryMaxTokens).toBe(mode === 'visible' ? 4096 : 8192);
       expect(budget.retainRatio).toBeLessThan(budget.thresholdRatio);
+      const providers = JSON.parse(await readFile(join(root, 'providers.json'), 'utf8'));
+      expect(Object.values(providers)[0]).toMatchObject(
+        mode === 'visible' ? {} : { retryPolicy: { maxRetries: 1, mode: 'normal' } },
+      );
+      if (mode === 'visible') expect(Object.values(providers)[0]).not.toHaveProperty('retryPolicy');
       expect(onModelStepStarted.mock.calls).toEqual(
         Array.from({ length: observedSteps }, () => []),
       );

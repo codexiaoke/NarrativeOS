@@ -466,7 +466,7 @@ export class DshRuntimeAdapter {
         currentTask === undefined ||
         currentTask.intent.mode === 'answer' ||
         isTaskContinuation(currentTask.authorizationSource)
-          ? (await this.#taskStore.loadLatestActionable(sessionId, slot.projectId)) ?? currentTask
+          ? ((await this.#taskStore.loadLatestActionable(sessionId, slot.projectId)) ?? currentTask)
           : currentTask;
       if (slot.active !== active) return cancelledMessageAcceptance(runId);
       const input: TaskPlanningInput = {
@@ -1864,7 +1864,11 @@ function runtimeEnvironment(
   environment.NARRATIVEOS_DSH_SKILL_ROOT = join(options.resourceRoot, 'skills');
   environment.DSH_REASONING_EFFORT = selection.reasoningEffort;
   environment.NARRATIVEOS_DSH_PI_PROVIDERS_JSON = JSON.stringify(
-    compilePiAiProviders(profile, selection),
+    compilePiAiProviders(
+      profile,
+      selection,
+      overrides.configName === 'agent-runtime.yml' ? { maxRetries: 1 } : {},
+    ),
   );
   environment.NARRATIVEOS_DSH_CONTEXT_BUDGET_JSON = JSON.stringify(
     contextBudget(
@@ -1916,6 +1920,7 @@ function dshProfileArguments(configPath: string): readonly string[] {
 export function compilePiAiProviders(
   profile: AiProviderProfile,
   selection: RuntimeModelSelection,
+  options: { readonly maxRetries?: number } = {},
 ): Readonly<Record<string, Readonly<Record<string, unknown>>>> {
   if (selection.provider !== profile.id) {
     throw new Error('Runtime model selection does not belong to the Provider Profile.');
@@ -1951,6 +1956,9 @@ export function compilePiAiProviders(
       },
     ],
     reasoning: selection.reasoningEffort,
+    ...(options.maxRetries === undefined
+      ? {}
+      : { retryPolicy: { maxRetries: options.maxRetries, mode: 'normal' } }),
     timeoutMs: profile.requestTimeoutMs,
   };
   return { [runtimeProviderRoute(profile)]: provider };
