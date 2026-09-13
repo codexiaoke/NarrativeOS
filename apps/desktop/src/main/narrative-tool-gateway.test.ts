@@ -862,6 +862,37 @@ describe('NarrativeToolGateway', () => {
       'storyboard.autonomously_remake_scene',
     );
   });
+  it('loads the real scene task reader for an ordinary status question', async () => {
+    const gateway = await startGateway(directingRequest(), undefined, {
+      internalProductionDesign: { develop: vi.fn() } as unknown as ProjectInternalProductionDesignService,
+    });
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'scene-status-question');
+    binding.beginTurn?.({ allowWrites: false });
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'scene-status-question',
+      projectId: PROJECT_ID,
+      userMessage: '刚才那场怎么样了？',
+      authorizationSource: '刚才那场怎么样了？',
+      intent: {
+        objective: '查询刚才那场文字制作的实际状态',
+        mode: 'answer',
+        deliverable: 'answer',
+        writeDomains: [],
+        authorizationQuote: '',
+        continuesPrevious: false,
+        constraints: [],
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const client = await connect(binding);
+    const tools = (await client.listTools()).tools.map((tool) => tool.name);
+    expect(tools).toContain('storyboard.get_scene_task');
+    expect(tools).not.toContain('storyboard.autonomously_remake_scene');
+  });
   it('delegates character visual design with host-owned project and cancellation, while blocking read-only calls', async () => {
     const internalCharacterVisual = {
       develop: vi.fn().mockResolvedValue({ status: 'saved', videoGenerated: false }),

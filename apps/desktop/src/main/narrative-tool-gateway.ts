@@ -594,6 +594,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.screenplayReviewStopped = new Set();
         if (validated.intent.deliverable !== 'answer')
           capability.loadedToolDomains.add(validated.intent.deliverable);
+        else if (sceneProductionStatusRequested(validated))
+          capability.loadedToolDomains.add('production');
         if (this.#internalWriting && validated.intent.mode !== 'answer')
           for (const domain of validated.intent.writeDomains)
             if (['story', 'characters', 'storyline', 'screenplay'].includes(domain))
@@ -3901,6 +3903,18 @@ function taskExplicitlyRequestsCancellation(message: string): boolean {
     /^(?:请|请先|先)?停(?:一下|下来|止)(?:[，。！？,.!]|$)/u.test(compact) ||
     /(?:别|不要|不用)(?:再)?继续/u.test(compact) ||
     /^(?:please\s+)?(?:cancel|stop|abort|terminate)\b/iu.test(message.trim())
+  );
+}
+
+function sceneProductionStatusRequested(task: RuntimeTaskRecord): boolean {
+  const text = `${task.userMessage} ${task.intent.objective}`.replace(/\s+/gu, '');
+  return (
+    /(?:刚才|上次|上一|当前|这|那|第\d+)?场(?:次|戏|任务)?|导演|镜头|分镜|文字制作/u.test(
+      text,
+    ) &&
+    /(?:怎么样|如何|进度|状态|结果|完成|做好|好了|失败|报错|卡住|还在|结束|停止)/u.test(
+      text,
+    )
   );
 }
 
