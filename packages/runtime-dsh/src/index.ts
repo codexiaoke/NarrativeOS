@@ -1653,10 +1653,11 @@ export class DshRuntimeAdapter {
     }
     active.correctionPromptCount += 1;
     active.correctionInFlight = true;
+    const taskReaderName = narrativeCallableToolName('storyboard.get_scene_task');
     void requiredClient(slot)
       .prompt(
         slot.sessionId,
-        '自动核对：这是制作进度查询。回答前必须调用当前可用的“读取本场制作进度”工具取得本轮真实回执，不能引用旧聊天结论。用户说“刚才那场”时按最近一次已启动的场次定位。读取后只用两三句中文说明当前阶段、自动修复次数和最后原因，不展示内部编号，不要求用户重置任务。',
+        `自动核对：这是制作进度查询。现在必须调用本轮已加载的 ${taskReaderName} 取得真实回执，禁止调用历史名称或其他分镜读取工具，也不能引用旧聊天结论。用户说“刚才那场”时按最近一次已启动的场次定位。读取后只用两三句中文说明当前阶段、自动修复次数和最后原因，不展示内部编号，不要求用户重置任务。`,
       )
       .catch((error: unknown) => {
         if (slot.active?.runId !== active.runId) return;

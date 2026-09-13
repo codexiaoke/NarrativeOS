@@ -1486,6 +1486,7 @@ test('automatically corrects a scene status answer that skipped the durable task
       if (promptCount === 1) {
         notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '错误地沿用旧聊天结论。' }] } } } });
       } else {
+        if (!frame.params.contentBlocks[0].text.includes('${toolName}')) throw new Error('automatic correction must name the current callable task reader');
         notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'scene-status', name: '${toolName}', arguments: '{"sceneNumber":3}' } } });
         notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'scene-status' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"status":"blocked","currentStage":"shots","issue":"镜头机位字段连续三次未通过校验"}' }] }] } } } });
         notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '第3场已在镜头设计阶段自动修复三次，仍有机位要求不合格，因此已停止。' }] } } } });
