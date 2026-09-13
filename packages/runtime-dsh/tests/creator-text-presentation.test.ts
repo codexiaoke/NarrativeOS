@@ -56,6 +56,16 @@ describe('presentCreatorText', () => {
     ).toBe('故事、人物与关系一致，可以进入下一步。');
   });
 
+  it('keeps the retry count and plain reason while removing a technical field aside', () => {
+    expect(
+      presentCreatorText(
+        '第3场“馆里的告密”停在镜头设计阶段：系统已自动尝试3次，模型生成的镜头机位（如 camera.angleTechniqueIndex 等字段）始终不符合拍摄规则，达到本阶段重试上限后停止。导演方案已就绪，但镜头、分镜与时间轴未能落地。',
+      ),
+    ).toBe(
+      '第3场“馆里的告密”停在镜头设计阶段：系统已自动尝试3次，模型生成的镜头机位始终不符合拍摄规则，达到本阶段重试上限后停止。导演方案已就绪，但镜头、分镜与时间轴未能落地。',
+    );
+  });
+
   it('removes prose that exposes formal story schema keys', () => {
     expect(
       presentCreatorText(
@@ -89,9 +99,9 @@ describe('presentCreatorText', () => {
     expect(presentCreatorText('Report. 第 1 场没有生成可采纳的候选。')).toBe(
       '第 1 场没有生成可采纳的候选。',
     );
-    expect(
-      presentCreatorText('Dispatch scene 1 from shots — hidden internal instruction.'),
-    ).toBe('');
+    expect(presentCreatorText('Dispatch scene 1 from shots — hidden internal instruction.')).toBe(
+      '',
+    );
     expect(
       presentCreatorText(
         '第一场重新做，动作要拍清楚。 Dispatch scene 1 from shots — hidden internal instruction.',
@@ -125,8 +135,8 @@ describe('presentCreatorText', () => {
     expect(presentCreatorText('Confirmed: both characters have all 5 roles already defined.')).toBe(
       '',
     );
-    expect(
-      presentCreatorText('Real blocker — ComfyUI unreachable. 本轮没有生成任何图片。'),
-    ).toBe('本轮没有生成任何图片。');
+    expect(presentCreatorText('Real blocker — ComfyUI unreachable. 本轮没有生成任何图片。')).toBe(
+      '本轮没有生成任何图片。',
+    );
   });
 });

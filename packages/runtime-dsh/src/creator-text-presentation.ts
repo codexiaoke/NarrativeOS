@@ -23,12 +23,18 @@ function presentCreatorLine(line: string): string | undefined {
   const withoutInternalPrefix = stripInternalEnglishPrefix(line);
   if (withoutInternalPrefix === undefined) return undefined;
   if (withoutInternalPrefix === '') return '';
+  const withoutInternalAside = withoutInternalPrefix.replace(
+    /[（(](?:如)?[^（）()]{0,120}(?:\b[a-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)+\b|\b(?:schema|field)\b|字段)[^（）()]{0,40}[）)]/giu,
+    '',
+  );
   if (
-    withoutInternalPrefix.includes('|') &&
-    INTERNAL_CREATOR_LINE_PATTERN.test(withoutInternalPrefix)
+    withoutInternalAside.includes('|') &&
+    INTERNAL_CREATOR_LINE_PATTERN.test(withoutInternalAside)
   )
     return undefined;
-  const sentences = withoutInternalPrefix.match(/[^。！？!?]+[。！？!?]?/gu) ?? [withoutInternalPrefix];
+  const sentences = withoutInternalAside.match(/[^。！？!?]+[。！？!?]?/gu) ?? [
+    withoutInternalAside,
+  ];
   const visible = sentences
     .filter(
       (sentence) => !UUID_PATTERN.test(sentence) && !INTERNAL_CREATOR_LINE_PATTERN.test(sentence),
