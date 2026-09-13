@@ -403,7 +403,7 @@ export interface NarrativeToolGatewayDependencies {
 
 function isCharacterImageGenerationOnly(message: string) {
   const asksForImage =
-    /(生成|做出|画出|出图|补做|做一?张).{0,20}(图|图片|近景|表情|姿态|服装)|(?:图|图片|近景|表情|姿态|服装).{0,20}(生成|做出来|画出来|出图|补做)/u.test(
+    /(生成|做出|做好|做成|画出|画好|出图|补做|补一?张|缺一?张|来一?张|要一?张|做一?张|重新做|重做).{0,30}(图|图片|近景|表情|六宫格|姿态|服装)|(?:图|图片|近景|表情|六宫格|姿态|服装).{0,30}(生成|做出来|做好|做成|画出来|画好|出图|补做|重新做|重做)/u.test(
       message,
     );
   const asksToEditPrompt =
@@ -1151,6 +1151,28 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       async () => creativeDocuments.readSeriesContext(),
       capability.characterVisualReviewState,
     );
+    const generateCharacterImage = async (
+      input: z.infer<typeof generateCharacterImageArgumentsSchema>,
+      taskId: string,
+    ) => {
+      try {
+        return await mediaGeneration.generateCharacterImage(input, taskId);
+      } catch (error) {
+        if (
+          !(error instanceof ProjectAgentToolError) ||
+          error.code !== 'CONFLICT' ||
+          !error.message.includes('图片提示词受上游修改影响')
+        )
+          throw error;
+        await mainAgentCharacterVisual.readContext();
+        await mainAgentCharacterVisual.reviewSources({
+          changeKey: `character-generation-review-${taskId.replaceAll('-', '').slice(0, 24)}`,
+          reviewSummary:
+            '为当前人物图片生成核对正式故事与人物来源；身份、装造和现有图片提示词保持不变。',
+        });
+        return mediaGeneration.generateCharacterImage(input, taskId);
+      }
+    };
     const mainAgentStoryline = new ProjectMainAgentStorylineToolService(
       this.#kernel,
       capability.projectId,
@@ -1383,7 +1405,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           if (!this.#prepareCharacterPrompt || !capability.projectId || !capability.task)
             throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '人物提示词准备服务尚未就绪。');
           if (isCharacterImageGenerationOnly(capability.task.userMessage))
-            return mediaGeneration.generateCharacterImage(
+            return generateCharacterImage(
               {
                 character: input.character,
                 role: characterImagePromptGenerationRole(input.view),
@@ -1863,7 +1885,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             input.character &&
             isCharacterImageGenerationOnly(capability.task.userMessage)
           )
-            return mediaGeneration.generateCharacterImage(
+            return generateCharacterImage(
               {
                 character: input.character,
                 role: characterImageRoleFromMessage(capability.task.userMessage),
@@ -2401,7 +2423,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               rewriteWhole: false,
             });
           }
-          return mediaGeneration.generateCharacterImage(input, capability.task.runId);
+          return generateCharacterImage(input, capability.task.runId);
         }),
     );
     server.registerTool(
@@ -2418,7 +2440,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             input.targetType === 'character' &&
             isCharacterImageGenerationOnly(capability.task.userMessage)
           ) {
-            return (await mediaGeneration.generateCharacterImage(
+            return (await generateCharacterImage(
               {
                 character: input.targetId,
                 role: input.role,

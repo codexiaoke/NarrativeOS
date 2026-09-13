@@ -174,3 +174,32 @@ test('current explicit project edit does not inherit the previous answer-only re
   expect(current.authorizationSource).toBe(input.text);
   expect(current.intent.writeDomains).toEqual(['project']);
 });
+
+test('a current consumer character image request cannot inherit an older visual-design task', () => {
+  const previous = record();
+  const input = {
+    text: '周扬现在缺一张真正的六宫格表情图。人物、头盔和衣服都照现有三视图，不要重新设计。做好直接给我看。',
+    projectId,
+    previous,
+  };
+  const intent = resolveTaskIntent(input, {
+    objective: '继续人物视觉设计',
+    mode: 'edit',
+    deliverable: 'character_visual',
+    writeDomains: ['character_visual', 'media_generation'],
+    authorizationSource: 'previous_task',
+    continuesPrevious: true,
+    constraints: [],
+    adoptMediaCandidates: false,
+  });
+  expect(intent).toMatchObject({
+    authorizationQuote: input.text,
+    continuesPrevious: false,
+    deliverable: 'media_generation',
+    mode: 'edit',
+    writeDomains: ['media_generation'],
+  });
+  expect(createTaskRecord(input, intent, 'task-test', randomUUID()).authorizationSource).toBe(
+    input.text,
+  );
+});

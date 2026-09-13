@@ -61,12 +61,38 @@ export function taskPlanningParameters(input: TaskPlanningInput) {
 
 export function resolveTaskIntent(input: TaskPlanningInput, output: unknown): RuntimeTaskIntent {
   const { authorizationSource, ...intent } = taskPlanningSchema(input).parse(output);
+  if (isCurrentCharacterImageGenerationRequest(input.text)) {
+    return runtimeTaskIntentSchema.parse({
+      ...intent,
+      authorizationQuote: input.text.slice(0, 4_000),
+      continuesPrevious: false,
+      deliverable: 'media_generation',
+      mode: 'edit',
+      writeDomains: ['media_generation'],
+    });
+  }
   const original =
     authorizationSource === 'previous_task' ? input.previous!.authorizationSource : input.text;
   return runtimeTaskIntentSchema.parse({
     ...intent,
     authorizationQuote: intent.mode === 'answer' ? '' : original.slice(0, 4000),
   });
+}
+
+function isCurrentCharacterImageGenerationRequest(text: string) {
+  const asksForCharacterImage =
+    /(?:人物|角色|三视图|表情(?:图|表)|六宫格|脸部|面部|近景|特写|姿态|姿势|服装(?:图|参考图)?)/u.test(
+      text,
+    ) &&
+    /(?:生成|出图|画(?:一|出|好|成)?|做(?:一|出|好|成)?|补(?:一|做|齐)?|缺一?张|来一?张|要一?张|重新(?:生成|画|做)|重做)/u.test(
+      text,
+    );
+  if (!asksForCharacterImage) return false;
+  const asksToChangeIdentity =
+    /(?:修改|调整|重写|重设|重新设计|换|改变).{0,16}(?:人物|角色|身份|长相|脸型|发型|体型|肤色|服装|衣服|装造|配饰)/u.test(
+      text.replaceAll(/(?:不要|不用|无需|别|不能|不可|禁止)(?:再|重新)?设计/gu, ''),
+    );
+  return !asksToChangeIdentity;
 }
 
 /** A plan may interpret user language, but cannot invent the evidence authorizing it. */

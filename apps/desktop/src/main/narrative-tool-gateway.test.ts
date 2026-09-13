@@ -1049,14 +1049,14 @@ describe('NarrativeToolGateway', () => {
       sessionId: 'character-job-reroute',
       projectId: PROJECT_ID,
       userMessage:
-        '刚才那张表情图不对，帮我重新做一张真的六宫格表情图，人物和衣服照现在的周扬，不要重新设计。做好给我看。',
+        '周扬现在缺一张真正的六宫格表情图。人物、头盔和衣服都照现有三视图，不要重新设计。做好直接给我看。',
       authorizationSource: '帮我重新做一张真的六宫格表情图',
       intent: {
         objective: '重新生成人物表情图',
         mode: 'edit',
         deliverable: 'media_generation',
         writeDomains: ['media_generation'],
-        authorizationQuote: '重新做一张真的六宫格表情图',
+        authorizationQuote: '缺一张真正的六宫格表情图',
         continuesPrevious: false,
         constraints: [],
         adoptMediaCandidates: false,
@@ -1086,8 +1086,67 @@ describe('NarrativeToolGateway', () => {
     expect(result.isError).not.toBe(true);
     expect(create).not.toHaveBeenCalled();
     expect(generate).toHaveBeenCalledExactlyOnceWith(
-      { character: '周扬', role: '六宫格表情表', regenerate: true },
+      { character: '周扬', role: '六宫格表情表', regenerate: false },
       runId,
+    );
+  });
+  it('refreshes unchanged visual sources and continues the same character image request', async () => {
+    const readContext = vi
+      .spyOn(ProjectMainAgentCharacterVisualToolService.prototype, 'readContext')
+      .mockResolvedValue({
+        imageGenerationTargets: [{ name: '周扬', targetId: 'zhou_yang' }],
+      } as never);
+    const reviewSources = vi
+      .spyOn(ProjectMainAgentCharacterVisualToolService.prototype, 'reviewSources')
+      .mockResolvedValue({ status: 'saved' } as never);
+    const generate = vi
+      .spyOn(ProjectMediaGenerationToolService.prototype, 'generateCharacterImage')
+      .mockRejectedValueOnce(
+        new ProjectAgentToolError(
+          'CONFLICT',
+          '该人物图片提示词受上游修改影响，请先复核人物视觉设定再生成。',
+        ),
+      )
+      .mockResolvedValueOnce({ status: 'queued' } as never);
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'character-source-refresh');
+    binding.beginTurn?.({ allowWrites: true });
+    const runId = randomUUID();
+    binding.setTask?.({
+      version: 1,
+      runId,
+      sessionId: 'character-source-refresh',
+      projectId: PROJECT_ID,
+      userMessage:
+        '周扬现在缺一张真正的六宫格表情图。人物、头盔和衣服都照现有三视图，不要重新设计。做好直接给我看。',
+      authorizationSource: '缺一张真正的六宫格表情图',
+      intent: {
+        objective: '生成周扬六宫格表情图',
+        mode: 'edit',
+        deliverable: 'media_generation',
+        writeDomains: ['media_generation'],
+        authorizationQuote: '缺一张真正的六宫格表情图',
+        continuesPrevious: false,
+        constraints: [],
+        adoptMediaCandidates: false,
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const client = await connect(binding);
+    await client.callTool({ name: 'tool.load', arguments: { domains: ['media_generation'] } });
+    const result = await client.callTool({
+      name: 'media_generation.generate_character_image',
+      arguments: { character: '周扬', role: '六宫格表情表' },
+    });
+    expect(result.isError).not.toBe(true);
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect(readContext).toHaveBeenCalledTimes(2);
+    expect(reviewSources).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        reviewSummary: expect.stringContaining('身份、装造和现有图片提示词保持不变'),
+      }),
     );
   });
   it('builds a missing character visual inside the simple image generation entrypoint', async () => {
