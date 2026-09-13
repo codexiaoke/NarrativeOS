@@ -1710,6 +1710,49 @@ describe('NarrativeToolGateway', () => {
     binding.release();
   });
 
+  it('normalizes screenplay duration strings without changing ordinary integer fields', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      name: 'submit_screenplay_timing',
+      label: '提交剧本时长',
+      description: '提交剧本对白时长。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['sceneNumber', 'targetDurationMilliseconds'],
+        properties: {
+          sceneNumber: { type: 'integer', minimum: 1 },
+          targetDurationMilliseconds: {
+            anyOf: [
+              { type: 'integer', minimum: 100, maximum: 120_000 },
+              { type: 'null' },
+            ],
+          },
+        },
+      },
+    });
+    const client = await connect(binding);
+    const rejected = await client.callTool({
+      name: 'submit_screenplay_timing',
+      arguments: { sceneNumber: '1', targetDurationMilliseconds: '6000' },
+    });
+    expect(rejected.isError).toBe(true);
+    expect(binding.readAgentOutput()).toBeUndefined();
+    const accepted = await client.callTool({
+      name: 'submit_screenplay_timing',
+      arguments: { sceneNumber: 1, targetDurationMilliseconds: '6000' },
+    });
+    expect(accepted.isError).not.toBe(true);
+    expect(binding.readAgentOutput()).toEqual({
+      sceneNumber: 1,
+      targetDurationMilliseconds: 6_000,
+    });
+    expect(accepted.content).toEqual([
+      expect.objectContaining({ text: expect.stringContaining('integerStringNormalizationCount') }),
+    ]);
+    binding.release();
+  });
+
   it('names undeclared and missing fields in actual output-tool repair feedback', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({

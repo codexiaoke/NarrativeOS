@@ -32,6 +32,7 @@ import {
   outputFieldRepairParameters,
   supportsOutputFieldRepair,
 } from './agent-output-field-repair';
+import { normalizeAgentOutputIntegerStrings } from './agent-output-integer-strings';
 import { normalizeAgentOutputNullCarriers } from './agent-output-null-carriers';
 import { normalizeAgentOutputNumericEnums } from './agent-output-numeric-enums';
 import {
@@ -2686,7 +2687,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         nullCarriers.output,
         capability.outputTool.parameters,
       );
-      output = normalized.output;
+      const integerStrings = normalizeAgentOutputIntegerStrings(
+        normalized.output,
+        capability.outputTool.parameters,
+      );
+      output = integerStrings.output;
       capability.validateOutput(output);
       const undeclared = removeAgentOutputAdditionalProperties(
         output,
@@ -2708,6 +2713,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           ? {
               numericEnumNormalizations: normalized.normalizations.slice(0, 32),
               numericEnumNormalizationCount: normalized.normalizations.length,
+            }
+          : {}),
+        ...(integerStrings.normalizations.length
+          ? {
+              integerStringNormalizations: integerStrings.normalizations.slice(0, 32),
+              integerStringNormalizationCount: integerStrings.normalizations.length,
             }
           : {}),
         ...(undeclared.paths.length
