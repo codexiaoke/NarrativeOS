@@ -1,6 +1,6 @@
 # Z-Image Turbo INT8 参考图工作流
 
-当前人物派生图优先使用 `z-image-int8-character-img2img.api.json`：复用原有 Z-Image、编码器和 VAE，默认 denoise 0.30；原图必须绑定正式素材，保持输入构图。[接入状态与剩余工作](../../docs/evaluations/2026-09-08/character-img2img-integration.md)。
+当前人物派生图优先使用 `z-image-int8-character-img2img.api.json`：复用原有 Z-Image、编码器和 VAE，默认 denoise 0.30；原图必须绑定正式素材，保持输入构图。[接入状态与剩余工作](../../docs/evaluations/2026-09-08/character-img2img-integration.md)。六宫格表情表使用 `z-image-int8-character-expression-sheet.api.json`：宿主先从正式三视图裁取正面方形头肩参考，再由六个独立表情分支生成并拼成 3×2，不能退回通用低强度重绘。
 
 备选保留：[Qwen Image Edit 2511 人物参考编辑安装包与接入说明](qwen-character-reference-README.md)。当前不要求下载新模型；该方案尚未安装或通过人物一致性实测。
 

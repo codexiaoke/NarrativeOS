@@ -63,7 +63,7 @@ import {
   ensureBundledCharacterReferencePreset,
   registerProjectImageTools,
 } from './project-image-tools';
-import { persistTurnaroundFaceCrop } from './reference-image-crop';
+import { persistTurnaroundExpressionCrop, persistTurnaroundFaceCrop } from './reference-image-crop';
 import {
   developCharacterVisualSchema,
   type ProjectInternalCharacterVisualService,
@@ -402,12 +402,12 @@ export interface NarrativeToolGatewayDependencies {
 }
 
 function isCharacterImageGenerationOnly(message: string) {
-  const asksForImage = /(生成|做出|画出|出图|补做|做一?张).{0,20}(图|图片|近景|表情|姿态|服装)|(?:图|图片|近景|表情|姿态|服装).{0,20}(生成|做出来|画出来|出图|补做)/u.test(
-    message,
-  );
-  const asksToEditPrompt = /(修改|调整|重写|优化|改).{0,12}(提示词|构图|光线|灯光|色调|画面描述)/u.test(
-    message,
-  );
+  const asksForImage =
+    /(生成|做出|画出|出图|补做|做一?张).{0,20}(图|图片|近景|表情|姿态|服装)|(?:图|图片|近景|表情|姿态|服装).{0,20}(生成|做出来|画出来|出图|补做)/u.test(
+      message,
+    );
+  const asksToEditPrompt =
+    /(修改|调整|重写|优化|改).{0,12}(提示词|构图|光线|灯光|色调|画面描述)/u.test(message);
   return asksForImage && !asksToEditPrompt;
 }
 
@@ -1108,16 +1108,14 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       capability.projectId,
       this.#mediaGenerationExecutor,
       undefined,
-      (input) =>
-        ensureBundledCharacterReferencePreset(this.#kernel, this.#validateWorkflow, input),
+      (input) => ensureBundledCharacterReferencePreset(this.#kernel, this.#validateWorkflow, input),
       async (input) =>
         (
-          await persistTurnaroundFaceCrop(
-            this.#kernel,
-            input.projectId,
-            input.artifactId,
-            input.expectedSha256,
-          )
+          await (
+            input.view === 'expression_sheet'
+              ? persistTurnaroundExpressionCrop
+              : persistTurnaroundFaceCrop
+          )(this.#kernel, input.projectId, input.artifactId, input.expectedSha256)
         ).crop,
     );
     registerDirectorWorkbenchTools(
@@ -2392,10 +2390,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             capability.task.intent.writeDomains.includes('character_visual')
           ) {
             if (!this.#internalCharacterVisual)
-              throw new ProjectAgentToolError(
-                'SERVICE_UNAVAILABLE',
-                '内部人物视觉服务尚未就绪。',
-              );
+              throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '内部人物视觉服务尚未就绪。');
             await this.#internalCharacterVisual.develop(creationTask({ regenerate: false }), {
               character: input.character,
               regenerate: false,

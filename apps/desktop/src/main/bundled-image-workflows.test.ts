@@ -159,4 +159,45 @@ describe('bundled Qwen character reference workflows', () => {
       characterReferenceInputIssue(manifest, { ...values, contextSnapshot: {} }),
     ).not.toBeNull();
   });
+
+  it('builds a dedicated 3 by 2 expression sheet from six independent reference branches', () => {
+    const item = bundledImageWorkflows['character-expression-sheet'];
+    const text = JSON.stringify(item.graph);
+    const analysis = analyzeComfyUiWorkflow({
+      artifactId: randomUUID(),
+      artifactSha256: 'a'.repeat(64),
+      displayName: item.name,
+      generateId: randomUUID,
+      mediaKind: 'image',
+      text,
+    });
+    expect(analysis.executable).toBe(true);
+    const manifest = bundledImageWorkflowManifest(
+      'character-expression-sheet',
+      analysis.suggestedManifest!,
+    );
+    expect(
+      validateWorkflowManifest(manifest, parseWorkflowGraphs({ apiText: text, authorText: text })),
+    ).toEqual([]);
+    expect(manifest.inputSlots.filter((slot) => slot.slotId === 'positive_prompt')).toEqual([
+      expect.objectContaining({ nodeId: '6', inputName: 'text' }),
+    ]);
+    expect(manifest.outputSlots).toEqual([
+      expect.objectContaining({ nodeId: '80', slotId: 'primary_image' }),
+    ]);
+    const samplers = Object.values(item.graph).filter(
+      (node) => node.class_type === 'KSampler',
+    ) as unknown as Array<{
+      inputs: { seed: number; latent_image: [string, number]; positive: [string, number] };
+    }>;
+    expect(samplers).toHaveLength(6);
+    expect(new Set(samplers.map((node) => node.inputs.seed)).size).toBe(6);
+    expect(samplers.every((node) => node.inputs.latent_image[0] === '8')).toBe(true);
+    expect(new Set(samplers.map((node) => node.inputs.positive[0])).size).toBe(6);
+    expect(item.graph['74']).toMatchObject({
+      class_type: 'ImageStitch',
+      inputs: { direction: 'down', image1: ['71', 0], image2: ['73', 0] },
+    });
+    expect(item.graph['80'].inputs.images).toEqual(['74', 0]);
+  });
 });

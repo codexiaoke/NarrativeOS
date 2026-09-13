@@ -699,6 +699,19 @@ describe('ProjectMediaGenerationToolService', () => {
     prompt.view = 'expression_sheet';
     prompt.effectivePositivePrompt = 'Expression sheet using the current character reference';
     prompt.effectiveNegativePrompt = 'different person';
+    const obsoleteExpression = structuredClone(source);
+    obsoleteExpression.id = '10000000-0000-4000-8000-000000000095';
+    obsoleteExpression.role = '六宫格表情表';
+    obsoleteExpression.contextSnapshot = {
+      ...obsoleteExpression.contextSnapshot,
+      promptId: prompt.promptId,
+      promptRevision: prompt.revision,
+      visualVersionId: visual.current.versionId,
+      lookId: visual.current.content.characters[0]!.look.lookId,
+    };
+    obsoleteExpression.candidates[0]!.id = '10000000-0000-4000-8000-000000000094';
+    obsoleteExpression.candidates[0]!.artifactId = '10000000-0000-4000-8000-000000000093';
+    state.jobs.push(obsoleteExpression);
     visual.current.content.characters[0]!.prompts.push({
       ...prompt,
       assetKind: 'turnaround',
@@ -708,6 +721,7 @@ describe('ProjectMediaGenerationToolService', () => {
     const ensure = vi.fn(async () => {
       const profile = structuredClone(catalog.profiles[0]!);
       profile.profileVersionId = '10000000-0000-4000-8000-000000000098';
+      profile.manifest.displayName = '人物表情表 · Z-Image 六分支';
       profile.manifest.inputSlots.push({
         inputName: 'image',
         nodeId: '41',
@@ -725,7 +739,7 @@ describe('ProjectMediaGenerationToolService', () => {
       catalog.profiles.push(profile);
       state.presets.push({
         ...structuredClone(state.presets[0]!),
-        name: '人物参考图 · 现有 Z-Image',
+        name: '人物表情表 · Z-Image 六分支',
         current: {
           ...state.presets[0]!.current,
           versionId: '10000000-0000-4000-8000-000000000097',
@@ -743,21 +757,58 @@ describe('ProjectMediaGenerationToolService', () => {
       throw new Error('Unexpected operation');
     });
     const executor = generationExecutor();
+    const crop = {
+      artifactId: '10000000-0000-4000-8000-000000000096',
+      sha256: 'c'.repeat(64),
+      x: 0,
+      y: 0,
+      width: 256,
+      height: 256,
+      sourceWidth: 768,
+      sourceHeight: 512,
+      purpose: 'face' as const,
+    };
     const service = new ProjectMediaGenerationToolService(
       { request } as unknown as KernelClient,
       PROJECT_ID,
       executor,
       async () => visual,
       ensure,
+      vi.fn(async () => crop),
     );
+    const create = vi.spyOn(service, 'createJob').mockResolvedValue({
+      contractVersion: 1,
+      job: created,
+      message: 'submitted',
+    });
     await expect(
       service.generateCharacterImage(
         { character: 'lin-wanqiu', role: '六宫格表情表' },
         'derive-expression-automatically',
       ),
     ).resolves.toMatchObject({ job: { status: 'preparing' } });
-    expect(ensure).toHaveBeenCalledTimes(1);
-    expect(executor.execute).toHaveBeenCalledTimes(1);
+    expect(ensure).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workflow: 'character-expression-sheet',
+        presetName: '人物表情表 · Z-Image 六分支',
+        defaultParameters: {
+          candidateCount: 1,
+          cfg: 1,
+          denoise: 0.48,
+          height: 512,
+          steps: 12,
+          width: 512,
+        },
+      }),
+    );
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        characterReferenceCrop: crop,
+        context: expect.objectContaining({ characterPromptView: 'expression_sheet' }),
+        positivePrompt: expect.stringContaining('Generate exactly one person'),
+      }),
+    );
+    expect(executor.execute).not.toHaveBeenCalled();
   });
 
   it('generates a first character image from a name without copying prompts or choosing technical modes', async () => {

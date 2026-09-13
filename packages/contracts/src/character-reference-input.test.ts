@@ -212,12 +212,18 @@ it('rejects a crop swapped or omitted from the actual reference input', () => {
   }
 });
 
-it('requires an explicit crop when img2img turns a turnaround into a face closeup', () => {
+it('requires an explicit crop when img2img turns a turnaround into a face-based asset', () => {
   expect(
     characterReferenceFramingIssue(img2imgManifest, '人物三视图合图', '正面脸部近景', false),
   ).toContain('characterReferenceCrop');
   expect(
     characterReferenceFramingIssue(img2imgManifest, '人物三视图合图', '正面脸部近景', true),
+  ).toBeNull();
+  expect(
+    characterReferenceFramingIssue(img2imgManifest, '人物三视图合图', '六宫格表情表', false),
+  ).toContain('characterReferenceCrop');
+  expect(
+    characterReferenceFramingIssue(img2imgManifest, '人物三视图合图', '六宫格表情表', true),
   ).toBeNull();
   expect(
     characterReferenceFramingIssue(manifest, '人物三视图合图', '正面脸部近景', false),

@@ -64,9 +64,7 @@ export function characterReferenceInputIssue(
   );
   if (!source.success || !bindings.success || source.data.targetId !== input.targetId)
     return '请先选择当前人物的参考图片，不能仅凭文字生成派生资产。';
-  if (
-    source.data.lookId !== input.contextSnapshot?.lookId
-  )
+  if (source.data.lookId !== input.contextSnapshot?.lookId)
     return '人物参考图来源的装造已过期，请按当前人物装造重新选择参考图。';
   if (
     !bindings.data.some(
@@ -82,7 +80,7 @@ export function characterReferenceInputIssue(
   return null;
 }
 
-/** Plain img2img preserves framing; a turnaround sheet is not a face crop. */
+/** Plain img2img preserves framing; a turnaround sheet is not a face or expression reference. */
 export function characterReferenceFramingIssue(
   manifest: CharacterReferenceManifest,
   sourceRole: string,
@@ -92,9 +90,9 @@ export function characterReferenceFramingIssue(
   if (
     characterReferenceInputSlot(manifest)?.slotId === 'source_image' &&
     sourceRole === '人物三视图合图' &&
-    targetRole === '正面脸部近景' &&
+    (targetRole === '正面脸部近景' || targetRole === '六宫格表情表') &&
     !hasCrop
   )
-    return '三视图不能整张作为脸部近景的图生图输入。请将 crop_reference_image 返回的完整 crop 记录传入 characterReferenceCrop，并保留原始 characterReferenceCandidateId；若已裁切，重试时也不能漏带该记录。也可选择已有的同人物脸部近景候选。';
+    return '三视图不能整张作为脸部近景或表情表的图生图输入。请将 crop_reference_image 返回的完整 crop 记录传入 characterReferenceCrop，并保留原始 characterReferenceCandidateId；若已裁切，重试时也不能漏带该记录。也可选择已有的同人物脸部近景候选。';
   return null;
 }

@@ -38,29 +38,34 @@ import type { ComfyUiWorkflowValidator } from './workflow-validation';
 
 const characterReferencePresetSetups = new Map<string, Promise<void>>();
 
+export const CHARACTER_REFERENCE_PRESET_NAME = '人物参考图 · 现有 Z-Image';
+export const CHARACTER_EXPRESSION_PRESET_NAME = '人物表情表 · Z-Image 六分支';
+export type BundledCharacterReferenceWorkflow = 'character-img2img' | 'character-expression-sheet';
+
 export function ensureBundledCharacterReferencePreset(
   kernel: KernelClient,
   validateWorkflow: ComfyUiWorkflowValidator | undefined,
   input: {
     readonly connectionId: string;
+    readonly workflow?: BundledCharacterReferenceWorkflow;
     readonly existingProfileVersionId?: string;
+    readonly presetName?: string;
+    readonly defaultParameters?: Record<string, string | number | boolean | null>;
     readonly projectId: string;
     readonly promptTemplateVersionId: string;
     readonly reference: { readonly artifactId: string; readonly expectedSha256: string };
   },
 ) {
-  const running = characterReferencePresetSetups.get(input.projectId);
+  const workflow = input.workflow ?? 'character-img2img';
+  const setupKey = `${input.projectId}:${workflow}`;
+  const running = characterReferencePresetSetups.get(setupKey);
   if (running) return running;
   const setup = (async () => {
     if (!validateWorkflow)
       throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '人物图生图试跑服务尚未就绪。');
     let profileVersionId = input.existingProfileVersionId;
     if (!profileVersionId) {
-      const imported = await importBundledImageWorkflow(
-        kernel,
-        input.projectId,
-        'character-img2img',
-      );
+      const imported = await importBundledImageWorkflow(kernel, input.projectId, workflow);
       for (const dependency of imported.candidate.manifest.dependencies) {
         const reviewed = executionReviewWorkflowDependencyResponseSchema.parse(
           await kernel.request(
@@ -121,17 +126,19 @@ export function ensureBundledCharacterReferencePreset(
           projectId: input.projectId,
           changeSummary: '自动准备使用当前人物图片作为真实输入的图生图预设',
           connectionId: input.connectionId,
-          defaultParameters: {
-            candidateCount: 1,
-            cfg: 1,
-            denoise: 0.3,
-            height: 1024,
-            steps: 12,
-            width: 1024,
-          },
+          defaultParameters:
+            input.defaultParameters ??
+            ({
+              candidateCount: 1,
+              cfg: 1,
+              denoise: 0.3,
+              height: 1024,
+              steps: 12,
+              width: 1024,
+            } as const),
           expectedCurrentVersionId: null,
           mediaKind: 'image',
-          name: '人物参考图 · 现有 Z-Image',
+          name: input.presetName ?? CHARACTER_REFERENCE_PRESET_NAME,
           promptTemplateVersionId: input.promptTemplateVersionId,
           supportedTargetTypes: ['character'],
           workflowProfileVersionId: profileVersionId,
@@ -139,8 +146,8 @@ export function ensureBundledCharacterReferencePreset(
       ),
     );
     if (!preset.ok) throw new ProjectAgentToolError(preset.error.code, preset.error.message);
-  })().finally(() => characterReferencePresetSetups.delete(input.projectId));
-  characterReferencePresetSetups.set(input.projectId, setup);
+  })().finally(() => characterReferencePresetSetups.delete(setupKey));
+  characterReferencePresetSetups.set(setupKey, setup);
   return setup;
 }
 

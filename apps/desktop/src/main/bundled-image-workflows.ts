@@ -26,6 +26,7 @@ import graph9 from '../../../../workflows/comfyui/z-image-int8-reference-canny.a
 import qwenQuality from '../../../../workflows/comfyui/qwen-image-edit-2511-character-quality-bf16.api.json';
 import qwenPreview from '../../../../workflows/comfyui/qwen-image-edit-2511-character-preview-int8.api.json';
 import characterImg2img from '../../../../workflows/comfyui/z-image-int8-character-img2img.api.json';
+import characterExpressionSheet from '../../../../workflows/comfyui/z-image-int8-character-expression-sheet.api.json';
 export const bundledImageWorkflows = {
   text: {
     name: '文生图',
@@ -38,6 +39,12 @@ export const bundledImageWorkflows = {
     limitations:
       '当前人物派生图优先方案，复用已有模型；默认重绘强度 0.30，保留原图构图。三视图裁近景需另有明确裁切步骤，不能只靠提示词。发型、服装、表情仍需逐张检查。',
     graph: characterImg2img,
+  },
+  'character-expression-sheet': {
+    name: '人物表情表 · Z-Image 六分支',
+    limitations:
+      '从已采用的人物三视图确定性裁取正面头肩参考，同一参考进入六个独立表情分支并拼成 3×2。表情强度、五官和装造一致性仍需逐张检查，不能自动代替用户采用。',
+    graph: characterExpressionSheet,
   },
   'local-edit': {
     name: '局部编辑',

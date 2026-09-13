@@ -136,3 +136,27 @@ export async function persistTurnaroundFaceCrop(
     purpose: 'face',
   });
 }
+
+/** Square face-and-shoulders crop for each independently generated expression panel. */
+export async function persistTurnaroundExpressionCrop(
+  kernel: KernelClient,
+  projectId: string,
+  artifactId: string,
+  expectedSha256: string,
+) {
+  const original = await read(kernel, projectId, artifactId, expectedSha256);
+  const size = (await decodedImage(original.bytes)).getSize();
+  const panelWidth = Math.max(1, Math.floor(size.width / 3));
+  const horizontalInset = Math.floor(panelWidth * 0.1);
+  const availableWidth = Math.max(1, panelWidth - horizontalInset * 2);
+  const side = Math.max(1, Math.min(availableWidth, size.height));
+  return persistImageCrop(kernel, projectId, artifactId, expectedSha256, {
+    x: horizontalInset + Math.floor((availableWidth - side) / 2),
+    y: 0,
+    width: side,
+    height: side,
+    sourceWidth: size.width,
+    sourceHeight: size.height,
+    purpose: 'face',
+  });
+}

@@ -40,6 +40,11 @@ import type { KernelClient } from '@narrativeos/kernel-client';
 import { z } from 'zod';
 
 import type { MediaGenerationJobExecutor } from './media-generation-executor';
+import {
+  CHARACTER_EXPRESSION_PRESET_NAME,
+  CHARACTER_REFERENCE_PRESET_NAME,
+  type BundledCharacterReferenceWorkflow,
+} from './project-image-tools';
 import { ProjectAgentToolError } from './project-agent-query-service';
 
 const jsonObjectSchema = z.record(z.string(), z.json());
@@ -140,7 +145,10 @@ export class ProjectMediaGenerationToolService {
     private readonly loadCharacterVisual?: () => Promise<CharacterVisualCreativeDocument | null>,
     private readonly ensureCharacterReferencePreset?: (input: {
       readonly connectionId: string;
+      readonly workflow?: BundledCharacterReferenceWorkflow;
       readonly existingProfileVersionId?: string;
+      readonly presetName?: string;
+      readonly defaultParameters?: Record<string, string | number | boolean | null>;
       readonly projectId: string;
       readonly promptTemplateVersionId: string;
       readonly reference: { readonly artifactId: string; readonly expectedSha256: string };
@@ -149,6 +157,7 @@ export class ProjectMediaGenerationToolService {
       readonly artifactId: string;
       readonly expectedSha256: string;
       readonly projectId: string;
+      readonly view: 'expression_sheet' | 'face_closeup';
     }) => Promise<ImageCropReceipt>,
   ) {}
 
@@ -402,7 +411,10 @@ export class ProjectMediaGenerationToolService {
           characterTarget.targetId,
           sourceJob.role,
         );
-        if (characterImageSourceStatus(sourceJob.contextSnapshot, currentReferenceTarget.context) === 'outdated')
+        if (
+          characterImageSourceStatus(sourceJob.contextSnapshot, currentReferenceTarget.context) ===
+          'outdated'
+        )
           throw new ProjectAgentToolError(
             'CONFLICT',
             '参考图不属于当前人物视觉与装造版本，请先复核来源。',
@@ -813,16 +825,32 @@ export class ProjectMediaGenerationToolService {
     taskId: string,
   ) {
     const target = await this.resolveCharacterTarget(input.character, input.role);
+    const expressionSheet = target.prompt.view === 'expression_sheet';
+    const preferredPresetName = expressionSheet
+      ? CHARACTER_EXPRESSION_PRESET_NAME
+      : CHARACTER_REFERENCE_PRESET_NAME;
+    const preferredWorkflow: BundledCharacterReferenceWorkflow = expressionSheet
+      ? 'character-expression-sheet'
+      : 'character-img2img';
+    const preferredWorkflowName = expressionSheet
+      ? CHARACTER_EXPRESSION_PRESET_NAME
+      : '人物图生图 · 现有 Z-Image';
     let [workspace, catalog] = await Promise.all([
       this.loadWorkspace(),
       this.loadWorkflowCatalog(),
     ]);
+    const preferredPresetVersionIds = new Set(
+      workspace.presets
+        .filter((preset) => preset.name === preferredPresetName)
+        .map((preset) => preset.current.versionId),
+    );
     const reusable = workspace.jobs
       .filter(
         (job) =>
           job.targetType === 'character' &&
           target.targetIds.includes(job.targetId) &&
           characterImageRoleMatches(job.role, target.prompt, target.name) &&
+          (!expressionSheet || preferredPresetVersionIds.has(job.presetVersionId)) &&
           characterImageSourceStatus(job.contextSnapshot, target.context) !== 'outdated' &&
           job.status === 'completed' &&
           job.candidates.some((c) => c.mediaKind === 'image' && c.status !== 'rejected'),
@@ -834,7 +862,8 @@ export class ProjectMediaGenerationToolService {
     if (
       !input.regenerate &&
       reusable &&
-      (input.presetName === undefined || reusable.presetVersionId === namedPreset?.current.versionId)
+      (input.presetName === undefined ||
+        reusable.presetVersionId === namedPreset?.current.versionId)
     )
       return {
         contractVersion: 1,
@@ -860,6 +889,10 @@ export class ProjectMediaGenerationToolService {
     let presets = workspace.presets.filter((preset) => {
       if (preset.mediaKind !== 'image' || (input.presetName && preset.name !== input.presetName))
         return false;
+      if (input.presetName === undefined) {
+        if (expressionSheet && preset.name !== CHARACTER_EXPRESSION_PRESET_NAME) return false;
+        if (!expressionSheet && preset.name === CHARACTER_EXPRESSION_PRESET_NAME) return false;
+      }
       if (!preset.current.supportedTargetTypes.includes('character')) return false;
       const profile = catalog.profiles.find(
         (p) =>
@@ -897,7 +930,9 @@ export class ProjectMediaGenerationToolService {
       );
       const existingProfile = catalog.profiles.find(
         (profile) =>
-          profile.status === 'published' && characterReferenceInputSlot(profile.manifest) !== undefined,
+          profile.status === 'published' &&
+          profile.manifest.displayName === preferredWorkflowName &&
+          characterReferenceInputSlot(profile.manifest) !== undefined,
       );
       if (!connection || !templatePreset || !sourceCandidate)
         throw new ProjectAgentToolError(
@@ -907,6 +942,20 @@ export class ProjectMediaGenerationToolService {
       await this.ensureCharacterReferencePreset({
         projectId: this.requireProject(),
         connectionId: connection.id,
+        workflow: preferredWorkflow,
+        presetName: preferredPresetName,
+        ...(expressionSheet
+          ? {
+              defaultParameters: {
+                candidateCount: 1,
+                cfg: 1,
+                denoise: 0.48,
+                height: 512,
+                steps: 12,
+                width: 512,
+              },
+            }
+          : {}),
         ...(existingProfile ? { existingProfileVersionId: existingProfile.profileVersionId } : {}),
         promptTemplateVersionId: templatePreset.current.promptTemplateVersionId,
         reference: {
@@ -917,6 +966,7 @@ export class ProjectMediaGenerationToolService {
       [workspace, catalog] = await Promise.all([this.loadWorkspace(), this.loadWorkflowCatalog()]);
       presets = workspace.presets.filter((preset) => {
         if (preset.mediaKind !== 'image') return false;
+        if (preset.name !== preferredPresetName) return false;
         if (!preset.current.supportedTargetTypes.includes('character')) return false;
         const profile = catalog.profiles.find(
           (item) =>
@@ -931,10 +981,12 @@ export class ProjectMediaGenerationToolService {
         contractVersion: 1,
         ready: false,
         setupRequired: true,
-        requiredWorkflow: initial ? 'text' : 'character-img2img',
+        requiredWorkflow: initial ? 'text' : preferredWorkflow,
         message: initial
           ? '当前还没有可用的人物文生图预设。请准备应用内置“文生图”工作流，完成真实试跑、发布和预设后再调用本工具。'
-          : '人物三视图已经存在，但还没有可使用真实人物参考图的图生图预设。请准备应用内置“人物图生图 · 现有 Z-Image”工作流，完成真实试跑、发布和预设后再调用本工具；新建文生图预设不能保持人物一致性。',
+          : expressionSheet
+            ? '人物三视图已经存在，但还没有可用的六分支表情表工作流。请准备应用内置“人物表情表 · Z-Image 六分支”工作流；它会用同一人物正面参考生成六个表情并拼成 3×2。'
+            : '人物三视图已经存在，但还没有可使用真实人物参考图的图生图预设。请准备应用内置“人物图生图 · 现有 Z-Image”工作流，完成真实试跑、发布和预设后再调用本工具；新建文生图预设不能保持人物一致性。',
       };
     if (presets.length !== 1)
       throw new ProjectAgentToolError(
@@ -952,25 +1004,28 @@ export class ProjectMediaGenerationToolService {
               job.status === 'completed',
           )
           .sort((a, b) => {
-            const rolePriority = Number(b.role === '人物三视图合图') - Number(a.role === '人物三视图合图');
+            const rolePriority =
+              Number(b.role === '人物三视图合图') - Number(a.role === '人物三视图合图');
             return rolePriority || b.createdAt.localeCompare(a.createdAt);
           })
-          .flatMap((job) =>
-            job.candidates.map((candidate) => ({ candidate, job })),
-          )
+          .flatMap((job) => job.candidates.map((candidate) => ({ candidate, job })))
           .find(
             ({ candidate }) => candidate.mediaKind === 'image' && candidate.status !== 'rejected',
           );
     if (!initial && !referenceSelection)
-      throw new ProjectAgentToolError('DEPENDENCY_ERROR', '当前人物没有可用参考图片，未提交生成任务。');
+      throw new ProjectAgentToolError(
+        'DEPENDENCY_ERROR',
+        '当前人物没有可用参考图片，未提交生成任务。',
+      );
     const referenceCrop =
       referenceSelection?.job.role === '人物三视图合图' &&
-      target.prompt.view === 'face_closeup' &&
+      (target.prompt.view === 'face_closeup' || target.prompt.view === 'expression_sheet') &&
       this.cropTurnaroundFaceReference
         ? await this.cropTurnaroundFaceReference({
             projectId: this.requireProject(),
             artifactId: referenceSelection.candidate.artifactId,
             expectedSha256: referenceSelection.candidate.sha256,
+            view: target.prompt.view,
           })
         : undefined;
     const capabilities = promptCapabilitiesForPreset(
@@ -984,11 +1039,14 @@ export class ProjectMediaGenerationToolService {
         role: target.role,
         presetVersionId: preset.current.versionId,
         requestKey: `character.${stableUuid(`${taskId}:${target.targetId}:${target.prompt.promptId}`)}`,
-        positivePrompt: target.prompt.effectivePositivePrompt,
+        positivePrompt: characterExecutionPrompt(
+          target.prompt.effectivePositivePrompt,
+          target.prompt.view,
+        ),
         negativePrompt: capabilities.availableInputSlots.includes('negative_prompt')
           ? target.prompt.effectiveNegativePrompt
           : '',
-        context: target.context,
+        context: { ...target.context, characterPromptView: target.prompt.view },
         characterGenerationMode: initial ? 'initial_design' : 'reference',
         ...(referenceSelection
           ? { characterReferenceCandidateId: referenceSelection.candidate.id }
@@ -1148,6 +1206,15 @@ export function assertEnglishExecutionPrompt(value: string, label: string): void
       `${label}必须使用英文；只有需要画面准确呈现的中文文字可以放在英文引号内。`,
     );
   }
+}
+
+function characterExecutionPrompt(value: string, view: string): string {
+  if (view !== 'expression_sheet') return value;
+  const withoutSheetLayout = value.replace(
+    /six-panel front-facing expression sheet:\s*neutral, joy, anger, sadness, fear, and suspicion;\s*identical head angle and facial identity in every panel/iu,
+    'single square front-facing head-and-shoulders portrait of the same person',
+  );
+  return `${withoutSheetLayout}. Generate exactly one person, one face and one view in this branch. The workflow assigns the expression and assembles the six branches into a 3 by 2 sheet.`;
 }
 
 function isTerminalJobStatus(status: string): boolean {
