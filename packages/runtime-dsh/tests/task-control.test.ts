@@ -6,6 +6,8 @@ import { expect, test } from 'vitest';
 import { runtimeTaskIntentSchema, type RuntimeTaskIntent } from '@narrativeos/runtime-contracts';
 import {
   createTaskRecord,
+  isTaskContinuation,
+  resumeIncompleteTask,
   RuntimeTaskStore,
   resolveTaskIntent,
   taskPlanningParameters,
@@ -86,6 +88,24 @@ test('continuations use the previous real request only in the same project', () 
   ).toThrow('authorization');
 });
 
+test('resumes an incomplete write deterministically for consumer continuation wording', () => {
+  const previous = {
+    ...record(),
+    status: 'incomplete' as const,
+    detail: '内部检查没有顺利完成。',
+  };
+  expect(isTaskContinuation('好滴，继续做吧')).toBe(true);
+  expect(resumeIncompleteTask({ text: '继续', projectId, previous })).toEqual({
+    ...previous.intent,
+    authorizationQuote: previous.authorizationSource,
+    continuesPrevious: true,
+  });
+  expect(resumeIncompleteTask({ text: '继续', projectId: randomUUID(), previous })).toBeUndefined();
+  expect(
+    resumeIncompleteTask({ text: '继续', projectId, previous: { ...previous, status: 'completed' } }),
+  ).toBeUndefined();
+});
+
 test('a new advice task does not inherit the previous write scope', () => {
   const task = createTaskRecord(
     { text: '先讨论一下要怎么改', projectId, previous: record() },
@@ -144,6 +164,50 @@ test('task state survives restart and an old completion cannot replace a newer r
       userMessage: request.text,
     });
     await expect(store.load('../escape')).rejects.toThrow();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('finds the latest actionable task across an intervening status answer', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nos-task-actionable-'));
+  try {
+    const store = new RuntimeTaskStore(join(root, 'sessions'));
+    const failed = {
+      ...record(),
+      status: 'incomplete' as const,
+      updatedAt: '2026-09-13T10:00:00.000Z',
+      detail: '内部检查没有顺利完成。',
+    };
+    await store.save(failed);
+    await store.save(
+      createTaskRecord(
+        { text: '到底是什么问题？', projectId, previous: failed },
+        {
+          ...edit,
+          mode: 'answer',
+          deliverable: 'answer',
+          writeDomains: [],
+          authorizationQuote: '',
+        },
+        'task-test',
+        randomUUID(),
+      ),
+    );
+    const resumed = await store.loadLatestActionable('task-test', projectId);
+    expect(resumed).toMatchObject({ runId: failed.runId, status: 'incomplete' });
+
+    await store.save({
+      ...failed,
+      runId: randomUUID(),
+      userMessage: '继续',
+      authorizationSource: '继续',
+      updatedAt: '2026-09-13T11:00:00.000Z',
+      intent: { ...failed.intent, continuesPrevious: true, authorizationQuote: '继续' },
+    });
+    expect(await store.loadLatestActionable('task-test', projectId)).toMatchObject({
+      runId: failed.runId,
+    });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -40,6 +40,8 @@ import type {
 import { runtimeToolDomain } from '@narrativeos/runtime-contracts';
 import {
   createTaskRecord,
+  isTaskContinuation,
+  resumeIncompleteTask,
   RuntimeTaskStore,
   TASK_PLANNING_PROMPT,
   taskPlanningParameters,
@@ -455,16 +457,24 @@ export class DshRuntimeAdapter {
     };
     try {
       const active = slot.active;
-      const previous = await this.#taskStore.load(sessionId);
+      const currentTask = await this.#taskStore.load(sessionId);
+      const previous =
+        currentTask === undefined ||
+        currentTask.intent.mode === 'answer' ||
+        isTaskContinuation(currentTask.authorizationSource)
+          ? (await this.#taskStore.loadLatestActionable(sessionId, slot.projectId)) ?? currentTask
+          : currentTask;
       if (slot.active !== active) return cancelledMessageAcceptance(runId);
       const input: TaskPlanningInput = {
         text,
         projectId: slot.projectId,
         ...(previous?.projectId === slot.projectId ? { previous } : {}),
       };
-      const intent = this.#options.taskPlanner
-        ? await this.#options.taskPlanner.plan(input)
-        : await this.#planTask(slot, active, input);
+      const intent =
+        resumeIncompleteTask(input) ??
+        (this.#options.taskPlanner
+          ? await this.#options.taskPlanner.plan(input)
+          : await this.#planTask(slot, active, input));
       if (slot.active !== active) return cancelledMessageAcceptance(runId);
       // A project creation must never rebind an existing conversation or replay
       // its DSH history. Move only this still-unprompted turn to a fresh session.
@@ -2331,9 +2341,7 @@ export function requestsFormalWriteForTurn(
 }
 
 function isFormalWriteContinuation(text: string): boolean {
-  return /^(?:好(?:的|滴)?[，,\s]*)?(?:继续(?:做|完成|处理|修改|创作)?(?:吧|一下)?|接着(?:做|完成|处理)?(?:吧|一下)?|再试(?:一次|一下)?|重试(?:一次|一下)?|把(?:它|这个|刚才的)?(?:继续)?做完)[。！!\s]*$/u.test(
-    text.trim(),
-  );
+  return isTaskContinuation(text);
 }
 
 function visibleChatCompletionSatisfied(active: VisibleChatExecution): boolean {

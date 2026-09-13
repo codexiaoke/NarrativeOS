@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import {
@@ -79,6 +79,30 @@ export function resolveTaskIntent(input: TaskPlanningInput, output: unknown): Ru
   });
 }
 
+export function resumeIncompleteTask(input: TaskPlanningInput): RuntimeTaskIntent | undefined {
+  const previous = input.previous;
+  if (
+    previous === undefined ||
+    previous.projectId !== input.projectId ||
+    previous.status !== 'incomplete' ||
+    previous.intent.mode !== 'edit' ||
+    !isTaskContinuation(input.text)
+  ) {
+    return undefined;
+  }
+  return runtimeTaskIntentSchema.parse({
+    ...previous.intent,
+    authorizationQuote: previous.authorizationSource,
+    continuesPrevious: true,
+  });
+}
+
+export function isTaskContinuation(text: string): boolean {
+  return /^(?:好(?:的|滴)?[，,\s]*)?(?:继续(?:做|完成|处理|修改|创作)?(?:吧|一下)?|接着(?:做|完成|处理)?(?:吧|一下)?|再试(?:一次|一下)?|重试(?:一次|一下)?|把(?:它|这个|刚才的)?(?:继续)?做完)[。！!\s]*$/u.test(
+    text.trim(),
+  );
+}
+
 function isCurrentCharacterImageGenerationRequest(text: string) {
   const asksForCharacterImage =
     /(?:人物|角色|三视图|表情(?:图|表)|六宫格|脸部|面部|近景|特写|姿态|姿势|服装(?:图|参考图)?)/u.test(
@@ -146,6 +170,42 @@ export class RuntimeTaskStore {
       if (missing(error)) return undefined;
       throw error;
     }
+  }
+  async loadLatestActionable(
+    sessionId: string,
+    projectId: string | null,
+  ): Promise<RuntimeTaskRecord | undefined> {
+    runtimeSessionInputSchema.parse({ sessionId });
+    await this.#writes;
+    let names: string[];
+    try {
+      names = await readdir(join(this.root, sessionId));
+    } catch (error) {
+      if (missing(error)) return undefined;
+      throw error;
+    }
+    const records = await Promise.all(
+      names
+        .filter((name) => name.endsWith('.json') && name !== 'current.json')
+        .map(async (name) => {
+          try {
+            return runtimeTaskRecordSchema.parse(
+              JSON.parse(await readFile(join(this.root, sessionId, name), 'utf8')),
+            );
+          } catch {
+            return undefined;
+          }
+        }),
+    );
+    return records
+      .filter(
+        (record): record is RuntimeTaskRecord =>
+          record !== undefined &&
+          record.projectId === projectId &&
+          record.intent.mode === 'edit' &&
+          !isTaskContinuation(record.authorizationSource),
+      )
+      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0];
   }
   save(input: RuntimeTaskRecord): Promise<void> {
     const record = runtimeTaskRecordSchema.parse(input);
