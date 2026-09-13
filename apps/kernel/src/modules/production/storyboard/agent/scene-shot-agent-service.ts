@@ -29,6 +29,7 @@ import type { Logger } from '@narrativeos/diagnostics';
 import { ZodError } from 'zod';
 
 import type { AgentRuntimePort } from '../../../../platform/agent-runtime/agent-runtime-port';
+import { agentExecutionFailureDetail } from '../../../../platform/agent-runtime/agent-execution-failure';
 import { IsolatedReviewRuntime } from '../../../../platform/agent-runtime/isolated-review-runtime';
 import {
   executeWithGroundingRepair,
@@ -654,7 +655,7 @@ ${JSON.stringify(lastModelOutput)}`,
           ? error.validationDetail
           : error instanceof ZodError
             ? zodValidationDetail(error)
-            : undefined;
+            : agentExecutionFailureDetail(error);
       await this.#withRepository(projectId, (repository) =>
         repository.failRun(runId, attemptId, errorCode, new Date().toISOString(), validationDetail),
       ).catch(() => undefined);

@@ -24,6 +24,7 @@ import type { Logger } from '@narrativeos/diagnostics';
 import { ZodError } from 'zod';
 
 import type { AgentRuntimePort } from '../../../../platform/agent-runtime/agent-runtime-port';
+import { agentExecutionFailureDetail } from '../../../../platform/agent-runtime/agent-execution-failure';
 import {
   executeWithGroundingRepair,
   zodValidationDetail,
@@ -342,22 +343,18 @@ export class StoryboardPanelAgentService {
     } catch (error) {
       const errorCode =
         error instanceof StoryboardPanelExecutionError ? error.code : 'AGENT_RUN_FAILED';
+      const failureDetail =
+        error instanceof StoryboardPanelExecutionError
+          ? error.validationDetail
+          : agentExecutionFailureDetail(error);
       await this.#withRepository(projectId, (repository) =>
-        repository.failRun(
-          runId,
-          attemptId,
-          errorCode,
-          new Date().toISOString(),
-          error instanceof StoryboardPanelExecutionError ? error.validationDetail : undefined,
-        ),
+        repository.failRun(runId, attemptId, errorCode, new Date().toISOString(), failureDetail),
       ).catch(() => undefined);
       this.options.logger.error('production.storyboard-panel-agent-run-failed', {
         errorCode,
         projectId,
         runId,
-        ...(error instanceof StoryboardPanelExecutionError && error.validationDetail !== undefined
-          ? { validationDetail: error.validationDetail }
-          : {}),
+        ...(failureDetail !== undefined ? { validationDetail: failureDetail } : {}),
       });
     }
   }

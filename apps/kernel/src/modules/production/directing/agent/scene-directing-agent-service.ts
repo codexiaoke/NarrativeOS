@@ -26,6 +26,7 @@ import { ZodError } from 'zod';
 
 import { zodValidationDetail } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { AgentRuntimePort } from '../../../../platform/agent-runtime/agent-runtime-port';
+import { agentExecutionFailureDetail } from '../../../../platform/agent-runtime/agent-execution-failure';
 import type { ProjectScopeResolver } from '../application/ports';
 import type { DirectingPlansService } from '../application/directing-plans-service';
 import { ProductionDirectingError } from '../domain/directing-plans';
@@ -455,19 +456,18 @@ export class SceneDirectingAgentService {
     } catch (error) {
       const errorCode =
         error instanceof SceneDirectingExecutionError ? error.code : 'AGENT_RUN_FAILED';
+      const failureDetail =
+        error instanceof SceneDirectingExecutionError
+          ? error.validationDetail
+          : agentExecutionFailureDetail(error);
       await this.#withRepository(projectId, (repository) =>
-        repository.failRun(
-          runId,
-          attemptId,
-          errorCode,
-          new Date().toISOString(),
-          error instanceof SceneDirectingExecutionError ? error.validationDetail : undefined,
-        ),
+        repository.failRun(runId, attemptId, errorCode, new Date().toISOString(), failureDetail),
       ).catch(() => undefined);
       this.options.logger.error('production.scene-directing-agent-run-failed', {
         errorCode,
         projectId,
         runId,
+        ...(failureDetail !== undefined ? { validationDetail: failureDetail } : {}),
       });
     }
   }
