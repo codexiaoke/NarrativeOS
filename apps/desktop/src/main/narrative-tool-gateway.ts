@@ -2319,7 +2319,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'media_generation.generate_character_image',
       {
         description:
-          '生成人物图片的首选入口。只传人物姓名和图片用途（默认三视图），可选已有预设名称。用户同时授权人物视觉时，宿主会为尚无视觉目标的人物先建立完整视觉与提示词，再锁定视觉版本、判断首次设计或同人物图生图、选择兼容预设并绑定参考图。不必读取整套提示词、不传模型参数或内部编号。每个人物调用一次，结果供用户选择，不能自行采用。',
+          '生成人物图片的首选入口。只传人物姓名和图片用途（默认三视图），可选已有预设名称。用户同时授权人物视觉时，宿主会为尚无视觉目标的人物先建立完整视觉与提示词，再锁定视觉版本、判断首次设计或同人物图生图、选择兼容预设并绑定参考图。不必读取整套提示词、不传模型参数或内部编号，也不要为了生成已有用途而调用 prepare_prompt。若返回 setupRequired，按 requiredWorkflow 使用内置工作流完成导入、依赖审核、真实试跑、发布和预设，再重新调用一次；不要新建文生图预设代替人物参考图。每个人物调用一次，结果供用户选择，不能自行采用。',
         inputSchema: generateCharacterImageArgumentsSchema,
       },
       (input) =>

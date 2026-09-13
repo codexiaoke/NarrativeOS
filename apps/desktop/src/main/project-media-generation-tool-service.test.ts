@@ -623,6 +623,42 @@ describe('ProjectMediaGenerationToolService', () => {
     ).toBe(true);
   });
 
+  it('returns one setup action instead of failing repeatedly when a derived image lacks a reference preset', async () => {
+    const job = generationJob('completed', true);
+    job.role = '人物三视图合图';
+    const state = workspace(job);
+    state.presets[0]!.name = '人物正面脸部近景-文生图';
+    const catalog = workflowCatalog();
+    catalog.profiles[0]!.manifest.inputSlots = [catalog.profiles[0]!.manifest.inputSlots[0]!];
+    const visual = characterVisualFixture();
+    const prompt = visual.current.content.characters[0]!.prompts[0]!;
+    prompt.assetKind = 'face_closeup';
+    prompt.view = 'face_closeup';
+    const request = vi.fn(async (message: { operation: string }) =>
+      message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION
+        ? success(message.operation, state)
+        : success(message.operation, catalog),
+    );
+    const executor = generationExecutor();
+    const service = new ProjectMediaGenerationToolService(
+      { request } as unknown as KernelClient,
+      PROJECT_ID,
+      executor,
+      async () => visual,
+    );
+    await expect(
+      service.generateCharacterImage(
+        { character: 'lin-wanqiu', role: '正面脸部近景' },
+        'derive-face',
+      ),
+    ).resolves.toMatchObject({
+      ready: false,
+      setupRequired: true,
+      requiredWorkflow: 'character-img2img',
+    });
+    expect(executor.execute).not.toHaveBeenCalled();
+  });
+
   it('generates a first character image from a name without copying prompts or choosing technical modes', async () => {
     const job = generationJob('preparing');
     const state = workspace(job);

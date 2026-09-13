@@ -858,12 +858,15 @@ export class ProjectMediaGenerationToolService {
       return initial ? reference === undefined : reference !== undefined;
     });
     if (presets.length === 0)
-      throw new ProjectAgentToolError(
-        initial ? 'WORKFLOW_REQUIRED' : 'REFERENCE_WORKFLOW_REQUIRED',
-        initial
-          ? '当前还没有可用的人物文生图预设，请先准备一条已真实试跑并发布的图片工作流。'
-          : '人物三视图已经存在，但还没有可使用真实人物参考图的图生图预设。请准备应用内置“人物图生图 · 现有 Z-Image”工作流；新建文生图预设不能保持人物一致性，也不要重复提交同一生成请求。',
-      );
+      return {
+        contractVersion: 1,
+        ready: false,
+        setupRequired: true,
+        requiredWorkflow: initial ? 'text' : 'character-img2img',
+        message: initial
+          ? '当前还没有可用的人物文生图预设。请准备应用内置“文生图”工作流，完成真实试跑、发布和预设后再调用本工具。'
+          : '人物三视图已经存在，但还没有可使用真实人物参考图的图生图预设。请准备应用内置“人物图生图 · 现有 Z-Image”工作流，完成真实试跑、发布和预设后再调用本工具；新建文生图预设不能保持人物一致性。',
+      };
     if (presets.length !== 1)
       throw new ProjectAgentToolError(
         'VALIDATION_ERROR',
