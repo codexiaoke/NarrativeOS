@@ -844,7 +844,11 @@ describe('ProjectMediaGenerationToolService', () => {
     });
     await expect(
       service.generateCharacterImage(
-        { character: 'lin-wanqiu', role: '六宫格表情表' },
+        {
+          character: 'lin-wanqiu',
+          role: '六宫格表情表',
+          presetName: '模型臆测的不存在预设',
+        },
         'derive-expression-automatically',
       ),
     ).resolves.toMatchObject({ job: { status: 'preparing' } });

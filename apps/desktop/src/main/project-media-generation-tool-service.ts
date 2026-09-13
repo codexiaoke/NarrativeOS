@@ -134,7 +134,15 @@ export const generateCharacterImageArgumentsSchema = z
   .object({
     character: z.string().trim().min(1).max(120).describe('正式人物名称，例如陈晓。'),
     role: z.string().trim().min(1).max(120).default('人物三视图合图'),
-    presetName: z.string().trim().min(1).max(120).optional(),
+    presetName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .optional()
+      .describe(
+        '通常省略，由宿主按人物资产类型选择正式工作流。仅首次三视图且用户明确选择已有方案时，传 get_workspace 返回的精确预设名；禁止编造名称。',
+      ),
     regenerate: z
       .boolean()
       .optional()
@@ -840,6 +848,12 @@ export class ProjectMediaGenerationToolService {
       this.loadWorkspace(),
       this.loadWorkflowCatalog(),
     ]);
+    const requestedPresetName =
+      target.prompt.view === 'turnaround_sheet' &&
+      input.presetName !== undefined &&
+      workspace.presets.some((preset) => preset.name === input.presetName)
+        ? input.presetName
+        : undefined;
     const preferredPresetVersionIds = new Set(
       workspace.presets
         .filter(
@@ -867,13 +881,13 @@ export class ProjectMediaGenerationToolService {
           job.candidates.some((c) => c.mediaKind === 'image' && c.status !== 'rejected'),
       )
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-    const namedPreset = input.presetName
-      ? workspace.presets.find((preset) => preset.name === input.presetName)
+    const namedPreset = requestedPresetName
+      ? workspace.presets.find((preset) => preset.name === requestedPresetName)
       : undefined;
     if (
       !input.regenerate &&
       reusable &&
-      (input.presetName === undefined ||
+      (requestedPresetName === undefined ||
         reusable.presetVersionId === namedPreset?.current.versionId)
     )
       return {
@@ -898,9 +912,12 @@ export class ProjectMediaGenerationToolService {
     );
     const initial = !hasImage && target.prompt.view === 'turnaround_sheet';
     let presets = workspace.presets.filter((preset) => {
-      if (preset.mediaKind !== 'image' || (input.presetName && preset.name !== input.presetName))
+      if (
+        preset.mediaKind !== 'image' ||
+        (requestedPresetName && preset.name !== requestedPresetName)
+      )
         return false;
-      if (!initial && input.presetName === undefined && preset.name !== preferredPresetName)
+      if (!initial && requestedPresetName === undefined && preset.name !== preferredPresetName)
         return false;
       if (!preset.current.supportedTargetTypes.includes('character')) return false;
       const profile = catalog.profiles.find(
@@ -917,7 +934,7 @@ export class ProjectMediaGenerationToolService {
     if (
       presets.length === 0 &&
       !initial &&
-      input.presetName === undefined &&
+      requestedPresetName === undefined &&
       this.ensureCharacterReferencePreset
     ) {
       const connection =
