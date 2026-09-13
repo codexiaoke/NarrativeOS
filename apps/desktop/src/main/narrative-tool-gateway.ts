@@ -407,13 +407,24 @@ export interface NarrativeToolGatewayDependencies {
 }
 
 function isCharacterImageGenerationOnly(message: string) {
+  if (
+    /(?:不要|不用|无需|不需要|先不|暂不|禁止)(?:再)?(?:生成|制作|做|画|出)?(?:任何)?(?:图片|图像|图|视频)/u.test(
+      message,
+    )
+  ) {
+    return false;
+  }
   const asksForImage =
     /(生成|做出|做好|做成|画出|画好|出图|补做|补一?张|缺一?张|来一?张|要一?张|做一?张|重新做|重做).{0,30}(图|图片|近景|表情|六宫格|姿态|服装)|(?:图|图片|近景|表情|六宫格|姿态|服装).{0,30}(生成|做出来|做好|做成|画出来|画好|出图|补做|重新做|重做)/u.test(
       message,
     );
   const asksToEditPrompt =
     /(修改|调整|重写|优化|改).{0,12}(提示词|构图|光线|灯光|色调|画面描述)/u.test(message);
-  return asksForImage && !asksToEditPrompt;
+  const hasCharacterVisualTarget =
+    /(人物|角色|主角|配角|演员|三视图|脸部|面部|近景|特写|表情|六宫格|动作姿态|姿势|服装|装造)/u.test(
+      message,
+    );
+  return asksForImage && hasCharacterVisualTarget && !asksToEditPrompt;
 }
 
 function characterImageRoleFromMessage(message: string) {
@@ -2267,8 +2278,10 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                   'SCENE_ALREADY_DISPATCHED',
                   `本轮已派发候选任务，不能改用整场制作重新生成。只用 ${candidateQuery} 读取本次候选结果，不要查询或取消历史整场任务。`,
                 );
-              if (capability.sceneTaskDispatches.has(key)) return false;
-              capability.sceneTaskDispatches.add(key);
+              if (
+                !claimSingleSceneDispatch(capability.sceneTaskDispatches, taskRunId, scriptSceneId)
+              )
+                return false;
               for (const refresh of capability.toolScopeRefreshers) refresh();
               return true;
             },
@@ -3701,14 +3714,12 @@ function scopedProjectToolNames(capability: ProjectCapability): Set<string> | un
           ) {
             if (domain === 'production') {
               // Creation entrypoints load formal data themselves. Only expose
-              // the exact task reader after dispatch; explicit detail loading
-              // and read-only work retain all inspection capabilities.
+              // the compact task reader up front because a long-running call
+              // can cross the host wait limit. Dynamic MCP catalog refreshes
+              // are not guaranteed to reach the model in the same turn.
               if (name === 'storyboard.get_scene') return false;
+              if (name === 'storyboard.get_scene_task') return true;
               const prefix = `${capability.task!.runId}:`;
-              if (name === 'storyboard.get_scene_task')
-                return [...capability.sceneTaskDispatches].some(
-                  (key) => key.startsWith(prefix) && !capability.sceneCandidateDispatches.has(key),
-                );
               if (SCENE_CANDIDATE_READ_TOOLS.has(name))
                 return [...capability.sceneCandidateDispatches].some(
                   ([key, reader]) => key.startsWith(prefix) && reader === name,
@@ -3889,6 +3900,24 @@ function taskExplicitlyRequestsCancellation(message: string): boolean {
     /(?:别|不要|不用)(?:再)?继续/u.test(compact) ||
     /^(?:please\s+)?(?:cancel|stop|abort|terminate)\b/iu.test(message.trim())
   );
+}
+
+export function claimSingleSceneDispatch(
+  dispatches: Set<string>,
+  taskRunId: string,
+  scriptSceneId: string,
+): boolean {
+  const key = `${taskRunId}:${scriptSceneId}`;
+  const prefix = `${taskRunId}:`;
+  if ([...dispatches].some((claimed) => claimed.startsWith(prefix) && claimed !== key)) {
+    throw new ProjectAgentToolError(
+      'SCENE_TASK_ALREADY_DISPATCHED',
+      '本轮已经处理了另一场。先等待并汇报该场结果；若已达到自动修复上限，直接告诉用户具体原因，不得跳过到下一场。下一场由后续用户请求继续。',
+    );
+  }
+  if (dispatches.has(key)) return false;
+  dispatches.add(key);
+  return true;
 }
 
 function assertSkillToolsRegistered(registeredTools: ReadonlyMap<string, RegisteredTool>): void {

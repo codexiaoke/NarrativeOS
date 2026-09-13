@@ -110,6 +110,7 @@ import {
   assertScreenplayRevisionRetryAvailable,
   assertScreenplaySaveAvailable,
   assertStorylineContextAvailable,
+  claimSingleSceneDispatch,
   compactCharacterContext,
   compactCharacterDesignForStoryline,
   compactStoryForStoryline,
@@ -4365,6 +4366,9 @@ describe('NarrativeToolGateway', () => {
     };
     startUserTurn();
     const firstClient = await connect(binding);
+    expect((await firstClient.listTools()).tools.map((tool) => tool.name)).toContain(
+      'storyboard.get_scene_task',
+    );
     const call = (client: Client, extra: Record<string, unknown> = {}) =>
       client.callTool({
         name: 'storyboard.autonomously_remake_scene',
@@ -4395,6 +4399,19 @@ describe('NarrativeToolGateway', () => {
         ([r]) => r.operation === PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION,
       ),
     ).toHaveLength(2);
+  });
+
+  it('allows one scene task per user turn and rejects skipping to another scene', () => {
+    const taskRunId = randomUUID();
+    const dispatches = new Set<string>();
+    const firstSceneId = randomUUID();
+
+    expect(claimSingleSceneDispatch(dispatches, taskRunId, firstSceneId)).toBe(true);
+    expect(claimSingleSceneDispatch(dispatches, taskRunId, firstSceneId)).toBe(false);
+    expect(() => claimSingleSceneDispatch(dispatches, taskRunId, randomUUID())).toThrowError(
+      /本轮已经处理了另一场/u,
+    );
+    expect(dispatches).toEqual(new Set([`${taskRunId}:${firstSceneId}`]));
   });
 
   it.each(['shots', 'continue'] as const)(
