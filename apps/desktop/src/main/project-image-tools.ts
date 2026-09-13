@@ -61,6 +61,8 @@ export function ensureBundledCharacterReferencePreset(
   validateWorkflow: ComfyUiWorkflowValidator | undefined,
   input: {
     readonly connectionId: string;
+    readonly expectedCurrentPresetVersionId?: string;
+    readonly existingPresetId?: string;
     readonly workflow?: BundledCharacterReferenceWorkflow;
     readonly existingProfileVersionId?: string;
     readonly presetName?: string;
@@ -150,7 +152,8 @@ export function ensureBundledCharacterReferencePreset(
               steps: 12,
               width: 1024,
             } as const),
-          expectedCurrentVersionId: null,
+          expectedCurrentVersionId: input.expectedCurrentPresetVersionId ?? null,
+          ...(input.existingPresetId ? { id: input.existingPresetId } : {}),
           mediaKind: 'image',
           name: input.presetName ?? CHARACTER_REFERENCE_PRESET_NAME,
           promptTemplateVersionId: input.promptTemplateVersionId,

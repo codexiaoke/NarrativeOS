@@ -158,6 +158,8 @@ export class ProjectMediaGenerationToolService {
     private readonly loadCharacterVisual?: () => Promise<CharacterVisualCreativeDocument | null>,
     private readonly ensureCharacterReferencePreset?: (input: {
       readonly connectionId: string;
+      readonly expectedCurrentPresetVersionId?: string;
+      readonly existingPresetId?: string;
       readonly workflow?: BundledCharacterReferenceWorkflow;
       readonly existingProfileVersionId?: string;
       readonly presetName?: string;
@@ -968,9 +970,18 @@ export class ProjectMediaGenerationToolService {
           'DEPENDENCY_ERROR',
           '人物参考图、当前图片连接或图片提示模板不完整，未提交生成任务。',
         );
+      const existingPreset = workspace.presets.find(
+        (preset) => preset.name === preferredPresetName,
+      );
       await this.ensureCharacterReferencePreset({
         projectId: this.requireProject(),
         connectionId: connection.id,
+        ...(existingPreset
+          ? {
+              existingPresetId: existingPreset.id,
+              expectedCurrentPresetVersionId: existingPreset.current.versionId,
+            }
+          : {}),
         workflow: preferredWorkflow,
         presetName: preferredPresetName,
         ...(workflow.defaultParameters

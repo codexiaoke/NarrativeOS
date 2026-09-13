@@ -770,6 +770,11 @@ describe('ProjectMediaGenerationToolService', () => {
     obsoleteExpression.candidates[0]!.id = '10000000-0000-4000-8000-000000000094';
     obsoleteExpression.candidates[0]!.artifactId = '10000000-0000-4000-8000-000000000093';
     state.jobs.push(obsoleteExpression);
+    const obsoletePreset = structuredClone(state.presets[0]!);
+    obsoletePreset.id = '10000000-0000-4000-8000-000000000091';
+    obsoletePreset.name = '人物表情表 · Z-Image 六分支';
+    obsoletePreset.current.versionId = '10000000-0000-4000-8000-000000000092';
+    state.presets.push(obsoletePreset);
     visual.current.content.characters[0]!.prompts.push({
       ...prompt,
       assetKind: 'turnaround',
@@ -854,6 +859,8 @@ describe('ProjectMediaGenerationToolService', () => {
     ).resolves.toMatchObject({ job: { status: 'preparing' } });
     expect(ensure).toHaveBeenCalledWith(
       expect.objectContaining({
+        existingPresetId: obsoletePreset.id,
+        expectedCurrentPresetVersionId: obsoletePreset.current.versionId,
         workflow: 'character-expression-sheet',
         presetName: '人物表情表 · Z-Image 六分支',
         defaultParameters: {
