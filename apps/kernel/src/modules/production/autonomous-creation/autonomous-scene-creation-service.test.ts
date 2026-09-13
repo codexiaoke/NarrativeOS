@@ -200,7 +200,7 @@ describe('AutonomousSceneCreationService', () => {
     ['shots', 'MODEL_OUTPUT_SCHEMA_INVALID'],
     ['storyboard_panels', 'MODEL_OUTPUT_GROUNDING_INVALID'],
     ['storyboard_panels', 'MODEL_OUTPUT_SCHEMA_INVALID'],
-  ] as const)('does not restart %s after the child exhausts %s repair', async (stageId, code) => {
+  ] as const)('retries %s three times after the child exhausts %s repair', async (stageId, code) => {
     const fixture = await createFixture();
     const directing = new FakeStageAgent(fixture.projectId);
     const shots = new FakeStageAgent(fixture.projectId);
@@ -226,12 +226,21 @@ describe('AutonomousSceneCreationService', () => {
     }
     const child = stageId === 'shots' ? shots : panels;
     const detail = '内部一次纠错后仍未满足正式镜头的引用与完整覆盖要求。';
-    child.makeFailed(detail, code);
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      expect(child.startCount).toBe(attempt);
+      if (attempt > 1) expect(child.latestInstruction).toContain(detail);
+      child.makeFailed(detail, code);
+      if (attempt < 3) await waitFor(() => child.startCount === attempt + 1);
+    }
     const stopped = await waitForRun(service, fixture.projectId, sceneId, started.runId, 'blocked');
-    expect(stopped.blocked).toMatchObject({ code, message: detail, stageId });
-    expect(child.startCount).toBe(1);
+    expect(stopped.blocked).toMatchObject({
+      code: 'STAGE_RETRY_LIMIT',
+      message: detail,
+      stageId,
+    });
+    expect(child.startCount).toBe(3);
     expect(child.adoptCount).toBe(0);
-    expect(panels.startCount).toBe(stageId === 'storyboard_panels' ? 1 : 0);
+    expect(panels.startCount).toBe(stageId === 'storyboard_panels' ? 3 : 0);
     expect(releases.publishCount).toBe(0);
     await service.close();
 
@@ -245,8 +254,11 @@ describe('AutonomousSceneCreationService', () => {
         runId: started.runId,
         scriptSceneId: sceneId,
       }),
-    ).toMatchObject({ status: 'blocked', blocked: { code, message: detail, stageId } });
-    expect(child.startCount).toBe(1);
+    ).toMatchObject({
+      status: 'blocked',
+      blocked: { code: 'STAGE_RETRY_LIMIT', message: detail, stageId },
+    });
+    expect(child.startCount).toBe(3);
     await resumed.close();
     await fixture.projects.close();
   });

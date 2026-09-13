@@ -391,16 +391,11 @@ export class AutonomousSceneCreationService {
       childDetail &&
       ['MODEL_OUTPUT_SCHEMA_INVALID', 'MODEL_OUTPUT_GROUNDING_INVALID'].includes(childError)
     ) {
-      // Shots and Panels already exhaust their bounded grounding repair inside
-      // the child. Starting another child here would reset that allowance (and
-      // potentially repeat Shot quality review) up to MAX_STAGE_ATTEMPTS times.
-      // Directing has no child grounding-repair loop, so its existing durable
-      // parent-stage allowance still owns this recovery.
-      if (stageId === 'directing') {
-        await this.#retryOrBlock(execution, childDetail, signal);
-      } else {
-        await this.#block(execution, childError, childDetail, signal);
-      }
+      // A child first spends its focused field-repair allowance. The durable
+      // stage then gets a separate bounded retry with the last validation issue
+      // fed back into the next attempt. This lets an ordinary user request
+      // recover without manual intervention while preserving a hard stop.
+      await this.#retryOrBlock(execution, childDetail, signal);
       return;
     }
     if (RETRYABLE_CHILD_ERROR_CODES.has(childError)) {
