@@ -1781,6 +1781,50 @@ test('stops when a character tool reports that its own repair limit is exhausted
   }
 });
 
+test('stops a timed-out internal write without letting the main Agent retry it', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-write-timeout-'));
+  const source = structuredRuntimeSource(`
+    notify('session.status', { sessionId, status: 'running' });
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'timed-out-write', name: 'mcp__narrativeos__characters_add_character_fixture', arguments: '{}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'timed-out-write' }, content: [{ type: 'tool-result', isError: true, content: [{ type: 'text', text: 'Error: {"code":"TIMEOUT","message":"内部创作超时，未保存","retryable":false}' }] }] } } } });
+    notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
+  `);
+  const { executable, resources } = await installFakeDshRuntime(root, 'cordis.yml', source);
+  const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
+    credentialResolver: { resolve: async () => 'sk-test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: toolBindingProvider(),
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('write-timeout', PROJECT_ID);
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+    const accepted = await runtime.sendMessage(sessionId, '请添加一位功能性配角');
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          runId: accepted.runId,
+          type: 'run.failed',
+          message: expect.stringContaining('模型在本轮时限内没有完成'),
+        }),
+      ),
+    );
+    expect(
+      events.filter((event) => event.type === 'tool.started' && event.callId === 'timed-out-write'),
+    ).toHaveLength(1);
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'run.completed' }));
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
 test('corrects a non-retryable scope error inside the same user task', async () => {
   const toolName = narrativeCallableToolName('characters.develop');
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-correctable-nonretryable-'));

@@ -366,6 +366,19 @@ test.each(['AGENT_OUTPUT_REJECTED', 'AGENT_MODEL_STEP_BUDGET_EXCEEDED', 'AGENT_O
   },
 );
 
+test('stops a structured correction when its independent retry times out', async () => {
+  const f = await fixture();
+  f.generate
+    .mockRejectedValueOnce(new ProjectAgentToolError('AGENT_OUTPUT_REJECTED', 'invalid output'))
+    .mockRejectedValueOnce(new ProjectAgentToolError('TIMEOUT', 'provider timed out'));
+
+  await expect(f.service.run(f.task, f.recipe)).rejects.toMatchObject({
+    code: 'INTERNAL_FORMAT_RETRY_EXHAUSTED',
+  });
+  expect(f.generate).toHaveBeenCalledTimes(2);
+  expect(f.save).not.toHaveBeenCalled();
+});
+
 test('the aggregate generation and review deadline cannot be reset for the next model', async () => {
   const f = await fixture();
   const now = vi.spyOn(Date, 'now').mockReturnValue(1000);

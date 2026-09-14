@@ -2102,6 +2102,7 @@ function presentNarrativeToolFailure(output: string): string {
         : '系统正在修正内容中的一致性问题。';
     if (code === 'INTERNAL_FORMAT_RETRY_EXHAUSTED')
       return '模型连续两次没有按要求返回可检查的数据。系统已停止格式校正以避免重复消耗，候选内容已经保留。';
+    if (code === 'TIMEOUT') return '模型在本轮时限内没有完成。系统已停止本次任务。';
     if (
       ['AGENT_MODEL_STEP_BUDGET_EXCEEDED', 'AGENT_OUTPUT_REJECTED', 'AGENT_OUTPUT_LIMIT'].includes(
         code,
@@ -2125,6 +2126,7 @@ function presentConversationFailure(message: string): string {
     return '内容经过自动修复后仍有一致性问题，候选已经保留。';
   if (/INTERNAL_FORMAT_RETRY_EXHAUSTED/u.test(message))
     return '模型连续两次没有按要求返回可检查的数据。系统已停止格式校正以避免重复消耗，候选内容已经保留。';
+  if (/\bTIMEOUT\b/u.test(message)) return '模型在本轮时限内没有完成。系统已停止本次任务。';
   if (/AGENT_MODEL_STEP_BUDGET_EXCEEDED|AGENT_OUTPUT_REJECTED|AGENT_OUTPUT_LIMIT/u.test(message))
     return '模型没有按要求返回可检查的数据，系统已保留候选。';
   if (/本集尚无故事线|未唯一匹配/u.test(message))

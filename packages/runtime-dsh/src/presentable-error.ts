@@ -61,6 +61,7 @@ export function presentNarrativeToolFailure(output: string): string {
     }
     if (code === 'INTERNAL_FORMAT_RETRY_EXHAUSTED')
       return '模型连续两次没有按要求返回可检查的数据，系统已停止格式校正以避免重复消耗，候选内容已经保留';
+    if (code === 'TIMEOUT') return '模型在本轮时限内没有完成，系统已停止本次任务';
     if (
       ['AGENT_MODEL_STEP_BUDGET_EXCEEDED', 'AGENT_OUTPUT_REJECTED', 'AGENT_OUTPUT_LIMIT'].includes(
         code,

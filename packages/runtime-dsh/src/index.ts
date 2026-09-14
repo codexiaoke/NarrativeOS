@@ -2666,6 +2666,7 @@ function terminalWriteFailure(output: string): string | undefined {
       failure?.retryable === false &&
       (/(?:RETRY_LIMIT|BUDGET_EXCEEDED|OUTPUT_REJECTED|OUTPUT_LIMIT)/u.test(code) ||
         code === 'INTERNAL_FORMAT_RETRY_EXHAUSTED' ||
+        code === 'TIMEOUT' ||
         code === 'CANCELLED' ||
         code === 'DEPENDENCY_ERROR' ||
         (code === 'QUALITY_NOT_ACCEPTED' && /(?:返修|修复).*(?:停止|上限|仍未)/u.test(message)))

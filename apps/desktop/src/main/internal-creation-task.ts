@@ -305,6 +305,7 @@ export class InternalCreationTaskService {
           '内部创作与审读已达到总时限，未调用下一阶段模型。',
         );
       failedPhase = request.outputTool.name;
+      let correctingStructuredOutput = false;
       for (let attempt = 0; attempt < MAX_STRUCTURED_PHASE_ATTEMPTS; attempt++) {
         const phaseRequest =
           attempt === 0
@@ -328,8 +329,18 @@ export class InternalCreationTaskService {
           const correctable =
             error instanceof ProjectAgentToolError &&
             STRUCTURED_PHASE_FAILURE_CODES.has(error.code);
+          if (
+            correctingStructuredOutput &&
+            error instanceof ProjectAgentToolError &&
+            error.code === 'TIMEOUT'
+          )
+            throw new ProjectAgentToolError(
+              'INTERNAL_FORMAT_RETRY_EXHAUSTED',
+              `模型首次提交的“${request.outputTool.label}”格式未通过，独立校正又未在本轮时限内完成；系统已停止本阶段，避免主 Agent 重复启动同一创作。`,
+            );
           if (!correctable || attempt + 1 < MAX_STRUCTURED_PHASE_ATTEMPTS) {
             if (!correctable) throw error;
+            correctingStructuredOutput = true;
             continue;
           }
           throw new ProjectAgentToolError(
