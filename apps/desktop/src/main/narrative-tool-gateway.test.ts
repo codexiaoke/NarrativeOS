@@ -2088,14 +2088,16 @@ describe('NarrativeToolGateway', () => {
       name: 'submit_creation_review',
       arguments: {
         issues: JSON.stringify([{ counterEvidenceTextIds: { c2: '' } }]),
-        uncertainties: '[]',
+        uncertainties: [
+          { status: 'uncertain', description: '还需在分镜阶段确认门口停顿的实际时长。' },
+        ],
         stateChecks: JSON.stringify([{ evidence: { item: { textId: 'c1' } } }]),
       },
     });
     expect(result.isError).not.toBe(true);
     expect(binding.readAgentOutput?.()).toEqual({
       issues: [{ counterEvidenceTextIds: ['c2'] }],
-      uncertainties: [],
+      uncertainties: ['还需在分镜阶段确认门口停顿的实际时长。'],
       stateChecks: [{ evidence: [{ textId: 'c1' }] }],
     });
     binding.release();

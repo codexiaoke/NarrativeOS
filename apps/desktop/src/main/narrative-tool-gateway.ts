@@ -2822,6 +2822,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       try {
         if (request.params.name === OUTPUT_FIELD_REPAIR_TOOL) {
           output = capability.fieldRepair!.apply({ _outputRepair: request.params.arguments ?? {} });
+          output = normalizeAgentOutputArguments(
+            output,
+            capability.outputTool.name,
+            capability.outputTool.parameters,
+          );
         } else {
           capability.fieldRepair?.clear();
         }
@@ -3143,6 +3148,21 @@ function normalizeReviewSchemaContainers(
     }
     return value;
   }
+  const stringSchema = alternatives.length === 1 ? alternatives[0] : undefined;
+  if (
+    stringSchema?.type === 'string' &&
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value)
+  ) {
+    const text = reviewTextFromObject(value as Readonly<Record<string, unknown>>);
+    if (
+      text !== undefined &&
+      (typeof stringSchema.minLength !== 'number' || text.length >= stringSchema.minLength) &&
+      (typeof stringSchema.maxLength !== 'number' || text.length <= stringSchema.maxLength)
+    )
+      return text;
+  }
   const selected =
     alternatives.find((candidate) =>
       Array.isArray(value)
@@ -3172,6 +3192,35 @@ function normalizeReviewSchemaContainers(
     );
   }
   return value;
+}
+
+function reviewTextFromObject(value: Readonly<Record<string, unknown>>): string | undefined {
+  const entries = Object.entries(value);
+  if (entries.length === 0 || entries.some(([, item]) => typeof item !== 'string'))
+    return undefined;
+  const preferred = [
+    'message',
+    'description',
+    'reason',
+    'uncertainty',
+    'text',
+    'explanation',
+    'summary',
+  ];
+  const preferredValues = preferred.flatMap((key) => {
+    const item = value[key];
+    return typeof item === 'string' && item.trim() !== '' ? [item.trim()] : [];
+  });
+  const values =
+    preferredValues.length > 0
+      ? preferredValues
+      : entries.flatMap(([key, item]) =>
+          ['kind', 'status', 'type'].includes(key) || typeof item !== 'string' || item.trim() === ''
+            ? []
+            : [item.trim()],
+        );
+  const unique = [...new Set(values)];
+  return unique.length === 0 ? undefined : unique.join('；');
 }
 
 function schemaAlternatives(
