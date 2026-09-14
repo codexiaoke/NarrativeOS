@@ -2103,6 +2103,58 @@ describe('NarrativeToolGateway', () => {
     binding.release();
   });
 
+  it('fills neutral review arrays and unwraps common review envelopes before validation', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      description: '提交内部审读。',
+      label: '审读',
+      name: 'submit_creation_review',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['issues', 'uncertainties', 'stateChecks'],
+        properties: {
+          issues: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['reason'],
+              properties: { reason: { type: 'string' } },
+            },
+          },
+          uncertainties: { type: 'array', items: { type: 'string' } },
+          stateChecks: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['textId'],
+              properties: { textId: { type: 'string' } },
+            },
+          },
+        },
+      },
+    });
+    const client = await connect(binding);
+    const result = await client.callTool({
+      name: 'submit_creation_review',
+      arguments: {
+        review: {
+          issues: { reason: '需要核对动作结果。' },
+          stateChecks: { 0: { textId: 'c1' } },
+        },
+      },
+    });
+    expect(result.isError).not.toBe(true);
+    expect(binding.readAgentOutput?.()).toEqual({
+      issues: [{ reason: '需要核对动作结果。' }],
+      uncertainties: [],
+      stateChecks: [{ textId: 'c1' }],
+    });
+    binding.release();
+  });
+
   it('seeds an evaluation candidate through the real gateway before the model starts', async () => {
     const gateway = await startGateway(kernelRequest());
     const seed = new SeededOutputReplay(gateway);

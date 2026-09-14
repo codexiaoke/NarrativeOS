@@ -70,7 +70,7 @@ describe('presentNarrativeToolFailure', () => {
     const raw =
       'Error: {"code":"QUALITY_NOT_ACCEPTED","message":"事件impersonate_luxun的action[c52]和outcome[c76]重复。","retryable":false}';
     const message = presentNarrativeToolFailure(raw);
-    expect(message).toContain('系统将继续修正');
+    expect(message).toContain('系统正在修正');
     expect(message).not.toContain('impersonate_luxun');
     expect(message).not.toContain('[c52]');
   });
@@ -97,9 +97,28 @@ describe('presentNarrativeToolFailure', () => {
     const raw =
       'Error: {"code":"AGENT_MODEL_STEP_BUDGET_EXCEEDED","message":"内部文字任务失败：AGENT_MODEL_STEP_BUDGET_EXCEEDED。请核对任务记录，不自动重跑。","retryable":false}';
     const message = presentNarrativeToolFailure(raw);
-    expect(message).toContain('自动处理上限');
+    expect(message).toContain('没有按要求返回可检查的数据');
     expect(message).toContain('系统已保留候选');
     expect(message).not.toContain('继续');
     expect(message).not.toContain('AGENT_MODEL_STEP_BUDGET_EXCEEDED');
+  });
+
+  it('explains exhausted format correction without exposing its internal code', () => {
+    const raw =
+      'Error: {"code":"INTERNAL_FORMAT_RETRY_EXHAUSTED","message":"模型连续 2 次没有按要求提交数据格式。","retryable":false}';
+    const message = presentNarrativeToolFailure(raw);
+    expect(message).toContain('连续两次');
+    expect(message).toContain('避免重复消耗');
+    expect(message).not.toContain('INTERNAL_FORMAT_RETRY_EXHAUSTED');
+  });
+
+  it('keeps the actionable quality reason while removing internal evidence ids', () => {
+    const raw =
+      'Error: {"code":"QUALITY_NOT_ACCEPTED","message":"已完成两次内部返修，仍未通过检查：事件impersonate_luxun的action[c52]与outcome[c76]时间矛盾。","retryable":false}';
+    const message = presentNarrativeToolFailure(raw);
+    expect(message).toContain('具体问题');
+    expect(message).toContain('时间矛盾');
+    expect(message).not.toContain('impersonate_luxun');
+    expect(message).not.toContain('[c52]');
   });
 });

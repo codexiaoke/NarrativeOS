@@ -52,16 +52,21 @@ export function presentNarrativeToolFailure(output: string): string {
     };
     const code = typeof parsed.code === 'string' ? parsed.code : '';
     const message = typeof parsed.message === 'string' ? parsed.message : '';
-    if (code === 'QUALITY_NOT_ACCEPTED')
-      return /(?:返修|修复).*(?:停止|上限|仍未)/u.test(message)
-        ? '内容经过内部自动修复后仍未通过一致性检查，系统已保留候选'
-        : '内容没有通过内部一致性检查，系统将继续修正保留的候选';
+    if (code === 'QUALITY_NOT_ACCEPTED') {
+      const exhausted = /(?:返修|修复).*(?:停止|上限|仍未)/u.test(message);
+      const detail = exhausted ? presentQualityFailureDetail(message) : '';
+      return exhausted
+        ? `内容经过内部自动修复后仍未通过一致性检查，系统已保留候选${detail}`
+        : '内容没有通过内部一致性检查，系统正在修正保留的候选';
+    }
+    if (code === 'INTERNAL_FORMAT_RETRY_EXHAUSTED')
+      return '模型连续两次没有按要求返回可检查的数据，系统已停止格式校正以避免重复消耗，候选内容已经保留';
     if (
       ['AGENT_MODEL_STEP_BUDGET_EXCEEDED', 'AGENT_OUTPUT_REJECTED', 'AGENT_OUTPUT_LIMIT'].includes(
         code,
       )
     )
-      return '内部创作已达到本轮自动处理上限，系统已保留候选';
+      return '模型没有按要求返回可检查的数据，系统已保留候选';
     if (code === 'NOT_FOUND' && message.includes('本集尚无故事线'))
       return '本集故事线还没有正式保存';
     if (code === 'SCOPE_REQUIRED' || code === 'SCOPE_CONFLICT')
@@ -73,4 +78,19 @@ export function presentNarrativeToolFailure(output: string): string {
       return '生成内容没有通过结构校验';
     return presentRuntimeError(output);
   }
+}
+
+function presentQualityFailureDetail(message: string): string {
+  const separator = message.indexOf('：');
+  if (separator < 0 || separator >= message.length - 1) return '';
+  const detail = message
+    .slice(separator + 1)
+    .replaceAll(/事件[“"]?[a-z][a-z0-9_]*[”"]?的?/giu, '故事事件中的')
+    .replaceAll(/action\[c\d+\]/giu, '行动')
+    .replaceAll(/outcome\[c\d+\]/giu, '结果')
+    .replaceAll(/\[c\d+\]/giu, '')
+    .replaceAll(/\s+/gu, ' ')
+    .trim();
+  if (detail === '') return '';
+  return `。具体问题：${detail.length <= 180 ? detail : `${detail.slice(0, 177)}…`}`;
 }

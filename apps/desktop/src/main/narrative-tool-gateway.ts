@@ -3064,16 +3064,26 @@ function normalizeAgentOutputArguments(
   schema: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> {
   const keys = Object.keys(output);
-  const nested = keys.length === 1 && keys[0] === toolName ? output[toolName] : undefined;
-  const unwrapped =
-    typeof nested === 'object' && nested !== null && !Array.isArray(nested)
-      ? (nested as Readonly<Record<string, unknown>>)
-      : output;
-  return STRUCTURED_REVIEW_OUTPUT_TOOLS.has(toolName)
-    ? (normalizeReviewSchemaContainers(unwrapped, schema, schema) as Readonly<
-        Record<string, unknown>
-      >)
-    : unwrapped;
+  const root = resolveOutputSchema(schema, schema);
+  const rootProperties =
+    root.properties !== null && typeof root.properties === 'object'
+      ? (root.properties as Readonly<Record<string, unknown>>)
+      : {};
+  const wrapperKey = keys.length === 1 ? keys[0] : undefined;
+  const nested = wrapperKey === undefined ? undefined : output[wrapperKey];
+  const canUnwrap =
+    nested !== null &&
+    typeof nested === 'object' &&
+    !Array.isArray(nested) &&
+    (wrapperKey === toolName ||
+      (['data', 'output', 'result', 'review'].includes(wrapperKey ?? '') &&
+        Object.keys(nested).some((key) => Object.hasOwn(rootProperties, key))));
+  const unwrapped = canUnwrap ? (nested as Readonly<Record<string, unknown>>) : output;
+  if (!STRUCTURED_REVIEW_OUTPUT_TOOLS.has(toolName)) return unwrapped;
+  const normalized = normalizeReviewSchemaContainers(unwrapped, schema, schema) as Readonly<
+    Record<string, unknown>
+  >;
+  return normalizeMissingReviewArrays(normalized, schema);
 }
 
 const STRUCTURED_REVIEW_OUTPUT_TOOLS = new Set([
@@ -3121,6 +3131,34 @@ function normalizeReviewSchemaContainers(
         arraySchema,
         rootSchema,
       );
+    }
+    if (
+      entries.length > 0 &&
+      entries.every(([key]) => /^(?:0|[1-9]\d*)$/u.test(key)) &&
+      entries
+        .map(([key]) => Number(key))
+        .sort((left, right) => left - right)
+        .every((index, position) => index === position)
+    ) {
+      return normalizeReviewSchemaContainers(
+        entries.sort(([left], [right]) => Number(left) - Number(right)).map(([, item]) => item),
+        arraySchema,
+        rootSchema,
+      );
+    }
+    if (itemSchema.type === 'string') {
+      const text = reviewTextFromObject(value as Readonly<Record<string, unknown>>);
+      if (text !== undefined)
+        return normalizeReviewSchemaContainers([text], arraySchema, rootSchema);
+    }
+    if (
+      itemSchema.type === 'object' &&
+      itemSchema.properties !== null &&
+      typeof itemSchema.properties === 'object' &&
+      entries.length > 0 &&
+      entries.every(([key]) => Object.hasOwn(itemSchema.properties as object, key))
+    ) {
+      return normalizeReviewSchemaContainers([value], arraySchema, rootSchema);
     }
   }
   if (typeof value === 'string') {
@@ -3192,6 +3230,25 @@ function normalizeReviewSchemaContainers(
     );
   }
   return value;
+}
+
+function normalizeMissingReviewArrays(
+  value: Readonly<Record<string, unknown>>,
+  schema: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  const root = resolveOutputSchema(schema, schema);
+  const required = new Set(Array.isArray(root.required) ? root.required : []);
+  const properties =
+    root.properties !== null && typeof root.properties === 'object'
+      ? (root.properties as Readonly<Record<string, unknown>>)
+      : {};
+  let result = value;
+  for (const key of ['issues', 'uncertainties']) {
+    const property = resolveOutputSchema(properties[key], schema);
+    if (!Object.hasOwn(result, key) && required.has(key) && property.type === 'array')
+      result = { ...result, [key]: [] };
+  }
+  return result;
 }
 
 function reviewTextFromObject(value: Readonly<Record<string, unknown>>): string | undefined {

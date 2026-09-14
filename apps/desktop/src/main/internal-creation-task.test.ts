@@ -338,6 +338,34 @@ test('formal changes during review stop before a repair model is called', async 
   expect(f.generate).toHaveBeenCalledTimes(2);
 });
 
+test.each(['AGENT_OUTPUT_REJECTED', 'AGENT_MODEL_STEP_BUDGET_EXCEEDED', 'AGENT_OUTPUT_LIMIT'])(
+  'retries a %s structured phase inside the same task without spending a content repair',
+  async (code) => {
+    const f = await fixture();
+    f.generate
+      .mockResolvedValueOnce({ text: 'A grounded scene.' })
+      .mockRejectedValueOnce(new ProjectAgentToolError(code, 'invalid review format'))
+      .mockResolvedValueOnce({ issues: [], uncertainties: [] } as never);
+    const result = await f.service.run(f.task, {
+      ...f.recipe,
+      review: { policy: 'v1', systemPrompt: 'Review' },
+    });
+    expect(result).toMatchObject({
+      status: 'saved',
+      quality: { accepted: true, repairAttempts: 0 },
+    });
+    expect(f.generate).toHaveBeenCalledTimes(3);
+    const retry = f.generate.mock.calls[2] as unknown as [
+      { runId: string; systemPrompt: string; outputTool: { name: string } },
+    ];
+    expect(retry[0].runId).not.toBe(
+      (f.generate.mock.calls[1] as unknown as [{ runId: string }])[0].runId,
+    );
+    expect(retry[0].systemPrompt).toContain('上一次提交只因结构格式没有通过');
+    expect(retry[0].outputTool.name).toBe('submit_creation_review');
+  },
+);
+
 test('the aggregate generation and review deadline cannot be reset for the next model', async () => {
   const f = await fixture();
   const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
@@ -366,15 +394,22 @@ test.each([
   'QUALITY_EVIDENCE_INVALID',
 ])('retains a candidate after %s and blocks same-task regeneration after restart', async (code) => {
   const f = await fixture();
+  const correctableFormatFailure = [
+    'AGENT_OUTPUT_REJECTED',
+    'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+    'AGENT_OUTPUT_LIMIT',
+  ].includes(code);
   f.generate
     .mockResolvedValueOnce({ text: 'A grounded scene.' })
     .mockRejectedValueOnce(new ProjectAgentToolError(code, 'review schema exhausted'));
+  if (correctableFormatFailure)
+    f.generate.mockRejectedValueOnce(new ProjectAgentToolError(code, 'review schema exhausted'));
   const recipe = {
     ...f.recipe,
     review: { policy: 'bounded-review', systemPrompt: 'Review the candidate' },
   };
   await expect(f.service.run(f.task, recipe)).rejects.toMatchObject({
-    code,
+    code: correctableFormatFailure ? 'INTERNAL_FORMAT_RETRY_EXHAUSTED' : code,
   });
   const records = await Promise.all(
     (await readdir(join(f.root, f.task.projectId))).map(async (name) =>
@@ -384,15 +419,17 @@ test.each([
   expect(records).toContainEqual(
     expect.objectContaining({
       state: 'failed',
-      failureCode: code,
+      failureCode: correctableFormatFailure ? 'INTERNAL_FORMAT_RETRY_EXHAUSTED' : code,
       output: { text: 'A grounded scene.' },
       parentTaskId: f.task.parentTaskId,
     }),
   );
   await expect(
     new InternalCreationTaskService(f.options).run({ ...f.task, regenerate: true }, recipe),
-  ).rejects.toMatchObject({ code });
-  expect(f.generate).toHaveBeenCalledTimes(2);
+  ).rejects.toMatchObject({
+    code: correctableFormatFailure ? 'INTERNAL_FORMAT_RETRY_EXHAUSTED' : code,
+  });
+  expect(f.generate).toHaveBeenCalledTimes(correctableFormatFailure ? 3 : 2);
   expect(f.save).not.toHaveBeenCalled();
 });
 
@@ -407,13 +444,20 @@ test.each([
   'a new matching user task resumes review after %s without recreating the candidate',
   async (code) => {
     const f = await fixture();
+    const correctableFormatFailure = [
+      'AGENT_OUTPUT_REJECTED',
+      'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+      'AGENT_OUTPUT_LIMIT',
+    ].includes(code);
     f.generate
       .mockResolvedValueOnce({ text: 'A grounded scene.' })
-      .mockRejectedValueOnce(new ProjectAgentToolError(code, 'review exhausted'))
-      .mockResolvedValueOnce({ issues: [], uncertainties: [] } as never);
+      .mockRejectedValueOnce(new ProjectAgentToolError(code, 'review exhausted'));
+    if (correctableFormatFailure)
+      f.generate.mockRejectedValueOnce(new ProjectAgentToolError(code, 'review exhausted'));
+    f.generate.mockResolvedValueOnce({ issues: [], uncertainties: [] } as never);
     const recipe = { ...f.recipe, review: { policy: 'review-v1', systemPrompt: 'Review' } };
     await expect(f.service.run(f.task, recipe)).rejects.toMatchObject({
-      code,
+      code: correctableFormatFailure ? 'INTERNAL_FORMAT_RETRY_EXHAUSTED' : code,
     });
     const result = await new InternalCreationTaskService(f.options).run(
       { ...f.task, parentTaskId: randomUUID() },
@@ -424,12 +468,21 @@ test.each([
       resumedReview: true,
       quality: { accepted: true, repairAttempts: 0 },
     });
-    expect(f.generate).toHaveBeenCalledTimes(3);
+    expect(f.generate).toHaveBeenCalledTimes(correctableFormatFailure ? 4 : 3);
     expect(
       (f.generate.mock.calls as unknown as [{ outputTool: { name: string } }][]).map(
         (c) => c[0].outputTool.name,
       ),
-    ).toEqual(['submit_creation', 'submit_creation_review', 'submit_creation_review']);
+    ).toEqual(
+      correctableFormatFailure
+        ? [
+            'submit_creation',
+            'submit_creation_review',
+            'submit_creation_review',
+            'submit_creation_review',
+          ]
+        : ['submit_creation', 'submit_creation_review', 'submit_creation_review'],
+    );
     expect(f.save).toHaveBeenCalledExactlyOnceWith(
       { text: 'A grounded scene.' },
       expect.any(String),
@@ -453,10 +506,13 @@ test('resuming a failed second review keeps the repaired candidate and uses the 
     } as never)
     .mockRejectedValueOnce(
       new ProjectAgentToolError('AGENT_OUTPUT_REJECTED', 'second review exhausted'),
+    )
+    .mockRejectedValueOnce(
+      new ProjectAgentToolError('AGENT_OUTPUT_REJECTED', 'second review exhausted'),
     );
   const recipe = { ...f.recipe, review: { policy: 'review-v1', systemPrompt: 'Review' } };
   await expect(f.service.run(f.task, recipe)).rejects.toMatchObject({
-    code: 'AGENT_OUTPUT_REJECTED',
+    code: 'INTERNAL_FORMAT_RETRY_EXHAUSTED',
   });
   f.generate
     .mockResolvedValueOnce({
@@ -473,7 +529,7 @@ test('resuming a failed second review keeps the repaired candidate and uses the 
       recipe,
     ),
   ).resolves.toMatchObject({ resumedReview: true, quality: { repairAttempts: 2 } });
-  expect(f.generate).toHaveBeenCalledTimes(7);
+  expect(f.generate).toHaveBeenCalledTimes(8);
   const calls = f.generate.mock.calls as unknown as [
     { outputTool: { name: string }; userPrompt: string },
   ][];
@@ -490,12 +546,13 @@ test.each(['source', 'request', 'policy'])(
     const f = await fixture();
     f.generate
       .mockResolvedValueOnce({ text: 'A grounded scene.' })
+      .mockRejectedValueOnce(new ProjectAgentToolError('AGENT_OUTPUT_REJECTED', 'review exhausted'))
       .mockRejectedValueOnce(
         new ProjectAgentToolError('AGENT_OUTPUT_REJECTED', 'review exhausted'),
       );
     const recipe = { ...f.recipe, review: { policy: 'review-v1', systemPrompt: 'Review' } };
     await expect(f.service.run(f.task, recipe)).rejects.toMatchObject({
-      code: 'AGENT_OUTPUT_REJECTED',
+      code: 'INTERNAL_FORMAT_RETRY_EXHAUSTED',
     });
     if (changed === 'source') f.setSource('v3');
     f.generate
@@ -517,7 +574,7 @@ test.each(['source', 'request', 'policy'])(
     );
     expect(result).not.toHaveProperty('resumedReview');
     expect(
-      (f.generate.mock.calls[2] as unknown as [{ outputTool: { name: string } }])[0].outputTool
+      (f.generate.mock.calls[3] as unknown as [{ outputTool: { name: string } }])[0].outputTool
         .name,
     ).toBe('submit_creation');
     expect(f.save).toHaveBeenCalledExactlyOnceWith(

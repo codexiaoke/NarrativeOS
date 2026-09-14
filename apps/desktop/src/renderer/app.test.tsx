@@ -1488,8 +1488,7 @@ describe('App', () => {
       });
       runtime.emit({ type: 'run.failed', message: raw, runId, sessionId });
     });
-    expect(await screen.findAllByText(/系统已保留候选/)).toHaveLength(2);
-    expect(view.container.textContent).toContain('系统已保留候选');
+    await waitFor(() => expect(view.container.textContent).toContain('一致性问题'));
     expect(view.container.textContent).not.toContain('impersonate_luxun');
     expect(view.container.textContent).not.toContain('action[c52]');
     expect(view.container.textContent).not.toContain('QUALITY_NOT_ACCEPTED');
@@ -1509,7 +1508,7 @@ describe('App', () => {
     act(() => {
       runtime.emit({ type: 'run.failed', message: raw, runId, sessionId });
     });
-    expect(await screen.findAllByText(/内部检查没有顺利完成/)).toHaveLength(2);
+    expect(await screen.findAllByText(/没有按要求返回可检查的数据/)).toHaveLength(2);
     expect(view.container.textContent).not.toContain('AGENT_MODEL_STEP_BUDGET_EXCEEDED');
   });
 

@@ -42,6 +42,14 @@ export interface InternalCreationRecipe<T> {
   save(output: T, runId: string): Promise<Record<string, unknown>>;
 }
 
+const STRUCTURED_PHASE_FAILURE_CODES = new Set([
+  'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+  'AGENT_OUTPUT_LIMIT',
+  'AGENT_OUTPUT_MISSING',
+  'AGENT_OUTPUT_REJECTED',
+]);
+const MAX_STRUCTURED_PHASE_ATTEMPTS = 2;
+
 const checkpointSchema = z.object({
   runId: z.uuid(),
   parentTaskId: z.string().optional(),
@@ -159,6 +167,7 @@ export class InternalCreationTaskService {
         'AGENT_OUTPUT_REJECTED',
         'AGENT_RUNTIME_FAILED',
         'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+        'INTERNAL_FORMAT_RETRY_EXHAUSTED',
         'AGENT_OUTPUT_LIMIT',
         'TIMEOUT',
         'QUALITY_EVIDENCE_INVALID',
@@ -204,6 +213,7 @@ export class InternalCreationTaskService {
           'AGENT_OUTPUT_REJECTED',
           'AGENT_RUNTIME_FAILED',
           'AGENT_MODEL_STEP_BUDGET_EXCEEDED',
+          'INTERNAL_FORMAT_RETRY_EXHAUSTED',
           'AGENT_OUTPUT_LIMIT',
           'TIMEOUT',
           'QUALITY_EVIDENCE_INVALID',
@@ -294,16 +304,41 @@ export class InternalCreationTaskService {
           'TIMEOUT',
           '内部创作与审读已达到总时限，未调用下一阶段模型。',
         );
-      phaseRunIds.push(request.runId);
       failedPhase = request.outputTool.name;
-      await writeCheckpoint(auditPath, { ...metadata, state: 'generating', phaseRunIds });
-      await writeCheckpoint(path, { ...metadata, state: 'generating', phaseRunIds, output });
-      return this.generate(
-        request,
-        task,
-        configurationKey,
-        Math.min(generationTimeoutMs, deadline - Date.now()),
-      );
+      for (let attempt = 0; attempt < MAX_STRUCTURED_PHASE_ATTEMPTS; attempt++) {
+        const phaseRequest =
+          attempt === 0
+            ? request
+            : {
+                ...request,
+                runId: randomUUID(),
+                systemPrompt: `${request.systemPrompt}\n上一次提交只因结构格式没有通过。重新独立完成本阶段，只调用一次 ${request.outputTool.name}，提交符合当前工具 Schema 的完整 JSON；不要解释失败、不要复述协议、不要省略必填字段。`,
+              };
+        phaseRunIds.push(phaseRequest.runId);
+        await writeCheckpoint(auditPath, { ...metadata, state: 'generating', phaseRunIds });
+        await writeCheckpoint(path, { ...metadata, state: 'generating', phaseRunIds, output });
+        try {
+          return await this.generate(
+            phaseRequest,
+            task,
+            configurationKey,
+            Math.min(generationTimeoutMs, deadline - Date.now()),
+          );
+        } catch (error) {
+          const correctable =
+            error instanceof ProjectAgentToolError &&
+            STRUCTURED_PHASE_FAILURE_CODES.has(error.code);
+          if (!correctable || attempt + 1 < MAX_STRUCTURED_PHASE_ATTEMPTS) {
+            if (!correctable) throw error;
+            continue;
+          }
+          throw new ProjectAgentToolError(
+            'INTERNAL_FORMAT_RETRY_EXHAUSTED',
+            `模型连续 ${String(MAX_STRUCTURED_PHASE_ATTEMPTS)} 次没有按要求提交“${request.outputTool.label}”的数据格式，系统已停止格式校正以避免重复消耗；候选内容已保留。`,
+          );
+        }
+      }
+      throw new Error('Unreachable structured phase retry state');
     };
     try {
       await writeCheckpoint(auditPath, {
