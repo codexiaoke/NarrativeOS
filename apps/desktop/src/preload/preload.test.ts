@@ -109,6 +109,7 @@ import {
 } from '@narrativeos/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  DSH_RUNTIME_ANSWER_QUESTION_CHANNEL,
   DSH_RUNTIME_EVENT_CHANNEL,
   DSH_RUNTIME_LIST_MODELS_CHANNEL,
   DSH_RUNTIME_LIST_STORED_SESSIONS_CHANNEL,
@@ -1214,6 +1215,7 @@ describe('NarrativeOS preload project bridge', () => {
       if (channel === DSH_RUNTIME_SEND_MESSAGE_CHANNEL) {
         return { messageId: 'message-1', runId };
       }
+      if (channel === DSH_RUNTIME_ANSWER_QUESTION_CHANNEL) return undefined;
       if (channel === DSH_RUNTIME_LIST_MODELS_CHANNEL) {
         return {
           models: [
@@ -1263,6 +1265,13 @@ describe('NarrativeOS preload project bridge', () => {
       messageId: 'message-1',
       runId,
     });
+    const answerInput = {
+      sessionId,
+      requestId: '492c5c73-b10c-4492-94b6-6b0b0b3704c6',
+      answer: { answers: [{ id: 'ending', selected: ['克制和解'] }] },
+    };
+    await expect(bridge.dsh.answerQuestion(answerInput)).resolves.toBeUndefined();
+    expect(electron.invoke).toHaveBeenCalledWith(DSH_RUNTIME_ANSWER_QUESTION_CHANNEL, answerInput);
     await expect(bridge.dsh.listModels({ sessionId })).resolves.toMatchObject({
       selection: { modelId: 'deepseek-v4-flash' },
     });

@@ -202,6 +202,129 @@ afterEach(async () => {
 });
 
 describe('NarrativeToolGateway', () => {
+  it('holds a DSH user question open until the desktop answers it', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'question-session');
+    let notify!: (value: { requestId: string; questions: readonly { id: string }[] }) => void;
+    const requested = new Promise<{ requestId: string; questions: readonly { id: string }[] }>(
+      (resolve) => {
+        notify = resolve;
+      },
+    );
+    const remove = binding.onQuestion?.(notify);
+    const endpoint = new URL(binding.url);
+    endpoint.pathname = '/user-questions';
+    const response = fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: binding.authorization,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        requestId: '492c5c73-b10c-4492-94b6-6b0b0b3704c6',
+        questions: [
+          {
+            id: 'ending',
+            question: '你希望父女最后怎样？',
+            options: [{ label: '克制和解' }, { label: '彻底决裂' }],
+          },
+        ],
+      }),
+    });
+    const question = await requested;
+    expect(question).toMatchObject({ requestId: '492c5c73-b10c-4492-94b6-6b0b0b3704c6' });
+    const decisions = binding.answerQuestion?.(question.requestId, {
+      answers: [{ id: 'ending', selected: ['克制和解'] }],
+    });
+    expect(decisions).toEqual([
+      { id: 'ending', question: '你希望父女最后怎样？', answer: '克制和解' },
+    ]);
+    await expect(response.then((value) => value.json())).resolves.toEqual({
+      answers: [{ id: 'ending', selected: ['克制和解'] }],
+    });
+    remove?.();
+  });
+
+  it('blocks creative writing until every planner-required DSH question is answered', async () => {
+    const internalWriting = {
+      story: vi.fn().mockResolvedValue({ status: 'saved' }),
+    } as unknown as ProjectInternalWritingService;
+    const gateway = await startGateway(kernelRequest(), undefined, { internalWriting });
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'required-question');
+    const requiredQuestion = {
+      id: 'ending',
+      question: '你希望父女最后怎样？',
+      options: [
+        { label: '克制和解 (Recommended)', description: '两人重新靠近，但保留现实代价。' },
+        { label: '彻底分开', description: '关系结束，结尾更冷峻。' },
+      ],
+    };
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'required-question',
+      projectId: PROJECT_ID,
+      userMessage: '把父女重逢的故事写出来，我还没想好最后和解还是分开。',
+      authorizationSource: '把父女重逢的故事写出来，我还没想好最后和解还是分开。',
+      intent: {
+        objective: '创作父女重逢的故事',
+        mode: 'edit',
+        deliverable: 'story',
+        writeDomains: ['story'],
+        authorizationQuote: '把父女重逢的故事写出来，我还没想好最后和解还是分开。',
+        continuesPrevious: false,
+        constraints: [],
+        requiredQuestions: [requiredQuestion],
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const client = await connect(binding);
+    const blocked = await client.callTool({ name: 'story.develop', arguments: {} });
+    expect(blocked.isError).toBe(true);
+    expect(toolText(blocked)).toContain('USER_DECISION_REQUIRED');
+    expect(internalWriting.story).not.toHaveBeenCalled();
+
+    let notify!: (value: { requestId: string }) => void;
+    const requested = new Promise<{ requestId: string }>((resolve) => {
+      notify = resolve;
+    });
+    const remove = binding.onQuestion?.(notify);
+    const endpoint = new URL(binding.url);
+    endpoint.pathname = '/user-questions';
+    const response = fetch(endpoint, {
+      method: 'POST',
+      headers: { Authorization: binding.authorization, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        requestId: 'f2bf02d4-8aba-437c-b452-e1b66ff8b512',
+        questions: [requiredQuestion],
+      }),
+    });
+    const question = await requested;
+    binding.answerQuestion?.(question.requestId, {
+      answers: [{ id: 'ending', selected: ['克制和解 (Recommended)'] }],
+    });
+    await response;
+    remove?.();
+
+    expect((await client.callTool({ name: 'story.develop', arguments: {} })).isError).not.toBe(
+      true,
+    );
+    expect(internalWriting.story).toHaveBeenCalledWith(
+      expect.objectContaining({
+        confirmedDecisions: [
+          {
+            id: 'ending',
+            question: '你希望父女最后怎样？',
+            answer: '克制和解 (Recommended)',
+          },
+        ],
+      }),
+      expect.anything(),
+    );
+  });
+
   it('retains the reviewed visual snapshot across stateless MCP calls and clears it next turn', async () => {
     const context = {
       characterVisual: {
@@ -450,6 +573,7 @@ describe('NarrativeToolGateway', () => {
       projectId: PROJECT_ID,
       userMessage: '完善小林的人物设定',
       authorizationSource: '完善小林的人物设定',
+      confirmedDecisions: [{ question: '人物表达更接近哪一种？', answer: '克制直接' }],
       intent: {
         objective: '完善人物',
         mode: 'edit',
@@ -489,6 +613,7 @@ describe('NarrativeToolGateway', () => {
         projectId: PROJECT_ID,
         instruction: '完善小林的人物设定',
         originalRequest: '完善小林的人物设定',
+        confirmedDecisions: [{ question: '人物表达更接近哪一种？', answer: '克制直接' }],
       }),
       expect.objectContaining({ character: '小林' }),
     );
@@ -864,7 +989,9 @@ describe('NarrativeToolGateway', () => {
   });
   it('loads the real scene task reader for an ordinary status question', async () => {
     const gateway = await startGateway(directingRequest(), undefined, {
-      internalProductionDesign: { develop: vi.fn() } as unknown as ProjectInternalProductionDesignService,
+      internalProductionDesign: {
+        develop: vi.fn(),
+      } as unknown as ProjectInternalProductionDesignService,
     });
     const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'scene-status-question');
     binding.beginTurn?.({ allowWrites: false });

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
 import {
+  DSH_RUNTIME_ANSWER_QUESTION_CHANNEL,
   DSH_RUNTIME_EVENT_CHANNEL,
   DSH_RUNTIME_LIST_MODELS_CHANNEL,
   DSH_RUNTIME_LIST_STORED_SESSIONS_CHANNEL,
@@ -48,7 +49,9 @@ describe('registerDshIpc', () => {
     } = {};
     const removeListener = vi.fn();
     const startSession = vi.fn(() => 'story-1');
+    const answerQuestion = vi.fn(async () => {});
     const runtime = {
+      answerQuestion,
       onEvent: vi.fn((listener) => {
         listenerHolder.current = listener;
         return removeListener;
@@ -150,6 +153,24 @@ describe('registerDshIpc', () => {
         { sessionId: 'story-1', text: '开始创作' },
       ),
     ).resolves.toMatchObject({ messageId: 'message-1' });
+    const questionAnswer = {
+      answers: [{ id: 'ending', selected: ['克制和解'] }],
+    };
+    await expect(
+      electron.handlers.get(DSH_RUNTIME_ANSWER_QUESTION_CHANNEL)?.(
+        {},
+        {
+          sessionId: 'story-1',
+          requestId: '492c5c73-b10c-4492-94b6-6b0b0b3704c6',
+          answer: questionAnswer,
+        },
+      ),
+    ).resolves.toBeUndefined();
+    expect(answerQuestion).toHaveBeenCalledWith(
+      'story-1',
+      '492c5c73-b10c-4492-94b6-6b0b0b3704c6',
+      questionAnswer,
+    );
     await expect(
       electron.handlers.get(DSH_RUNTIME_SELECT_MODEL_CHANNEL)?.(
         {},
@@ -186,6 +207,6 @@ describe('registerDshIpc', () => {
 
     dispose();
     expect(removeListener).toHaveBeenCalledOnce();
-    expect(electron.removeHandler).toHaveBeenCalledTimes(10);
+    expect(electron.removeHandler).toHaveBeenCalledTimes(11);
   });
 });

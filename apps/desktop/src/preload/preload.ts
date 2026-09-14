@@ -773,6 +773,7 @@ import {
   type TextModelSettings,
 } from '@narrativeos/contracts';
 import {
+  DSH_RUNTIME_ANSWER_QUESTION_CHANNEL,
   DSH_RUNTIME_CANCEL_CHANNEL,
   DSH_RUNTIME_EVENT_CHANNEL,
   DSH_RUNTIME_EXECUTE_COMMAND_CHANNEL,
@@ -785,6 +786,7 @@ import {
   DSH_RUNTIME_START_SESSION_CHANNEL,
   DSH_RUNTIME_STATUS_CHANNEL,
   runtimeCommandDescriptorSchema,
+  runtimeAnswerQuestionInputSchema,
   runtimeEventSchema,
   runtimeExecuteCommandInputSchema,
   runtimeMessageAcceptedSchema,
@@ -800,6 +802,7 @@ import {
   runtimeStatusSchema,
   type DshRuntimeBridge,
   type RuntimeCommandDescriptor,
+  type RuntimeAnswerQuestionInput,
   type RuntimeEvent,
   type RuntimeExecuteCommandInput,
   type RuntimeSendMessageInput,
@@ -1377,6 +1380,10 @@ const bridge: NarrativeOSBridge = Object.freeze({
     },
   }),
   dsh: Object.freeze({
+    answerQuestion: async (input: RuntimeAnswerQuestionInput): Promise<void> => {
+      const payload = runtimeAnswerQuestionInputSchema.parse(input);
+      await ipcRenderer.invoke(DSH_RUNTIME_ANSWER_QUESTION_CHANNEL, payload);
+    },
     cancel: async (input: RuntimeSessionInput): Promise<void> => {
       const payload = runtimeSessionInputSchema.parse(input);
       await ipcRenderer.invoke(DSH_RUNTIME_CANCEL_CHANNEL, payload);

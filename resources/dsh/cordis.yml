@@ -31,6 +31,15 @@
     - id: narrativeos-task-control
       name: './plugins/task-control.mjs'
 
+    - id: user-questions
+      name: '@deepseek-ai/dsh-user-questions'
+
+    - id: narrativeos-user-questions
+      name: './plugins/user-questions.mjs'
+
+    - id: tool-ask-user
+      name: '@deepseek-ai/dsh-tool-ask-user'
+
     - id: web
       name: '@deepseek-ai/dsh-web'
       config:

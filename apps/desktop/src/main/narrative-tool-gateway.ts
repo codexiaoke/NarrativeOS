@@ -19,8 +19,13 @@ import {
   runtimeTaskDomainSchema,
   runtimeTaskPlanningSchema,
   runtimeTaskRecordSchema,
+  runtimeQuestionAnswerSchema,
+  runtimeQuestionItemSchema,
   runtimeToolDomain,
+  type RuntimeConfirmedDecision,
   type RuntimeCreatedProject,
+  type RuntimeQuestionAnswer,
+  type RuntimeQuestionItem,
   type RuntimeTaskDomain,
   type RuntimeTaskRecord,
 } from '@narrativeos/runtime-contracts';
@@ -183,6 +188,7 @@ import {
 
 const LOOPBACK_HOST = '127.0.0.1';
 const MCP_PATH = '/mcp';
+const USER_QUESTIONS_PATH = '/user-questions';
 const CAPABILITY_LIFETIME_MILLISECONDS = 24 * 60 * 60 * 1_000;
 const MAX_SEARCH_RESULTS = 50;
 const MAX_SOURCE_RESULTS = 50;
@@ -281,6 +287,9 @@ interface ProjectCapability {
   readonly sceneCandidateDispatches: Map<string, string>;
   readonly pendingEditorialReviews: Map<string, Promise<ScreenplayEditorialReview>>;
   readonly requestControllers: Map<string | number, AbortController>;
+  readonly pendingQuestions: Map<string, PendingUserQuestion>;
+  readonly questionListeners: Set<(request: PendingUserQuestionRequest) => void>;
+  readonly confirmedDecisions: RuntimeConfirmedDecision[];
   revoked: boolean;
   readonly inFlight: Set<Promise<unknown>>;
   task: RuntimeTaskRecord | undefined;
@@ -324,6 +333,16 @@ interface ProjectCapability {
   readonly toolScopeRefreshers: Set<() => void>;
 }
 
+interface PendingUserQuestionRequest {
+  readonly requestId: string;
+  readonly questions: readonly RuntimeQuestionItem[];
+}
+
+interface PendingUserQuestion extends PendingUserQuestionRequest {
+  readonly reject: (reason: unknown) => void;
+  readonly resolve: (answer: RuntimeQuestionAnswer) => void;
+}
+
 const MAX_SCREENPLAY_REVISION_FAILURES = 3;
 
 interface ProjectMcpServerSession {
@@ -354,6 +373,11 @@ export interface ProjectToolBinding {
   activateSkill?(name: NarrativeSkillName): void;
   readTaskContext?(): Promise<string | undefined>;
   setTask?(task: RuntimeTaskRecord): void;
+  onQuestion?(listener: (request: PendingUserQuestionRequest) => void): () => void;
+  answerQuestion?(
+    requestId: string,
+    answer: RuntimeQuestionAnswer,
+  ): readonly RuntimeConfirmedDecision[];
   cancel?(): Promise<void>;
   beginTurn?(access?: {
     readonly allowWrites: boolean;
@@ -533,6 +557,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       sceneCandidateDispatches: new Map(),
       pendingEditorialReviews: new Map(),
       requestControllers: new Map(),
+      pendingQuestions: new Map(),
+      questionListeners: new Set(),
+      confirmedDecisions: [],
       revoked: false,
       inFlight: new Set(),
       task: undefined,
@@ -603,6 +630,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         )
           throw new Error('Task scope does not belong to this project session.');
         capability.task = validated;
+        capability.confirmedDecisions.splice(
+          0,
+          capability.confirmedDecisions.length,
+          ...(validated.confirmedDecisions ?? []),
+        );
         capability.loadedToolDomains.clear();
         capability.detailedToolDomains.clear();
         capability.screenplaySourceBlocked.clear();
@@ -624,6 +656,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       },
       beginTurn: (access) => {
         capability.task = undefined;
+        rejectPendingQuestions(
+          capability,
+          new Error('The user question was replaced by a new turn.'),
+        );
+        capability.confirmedDecisions.length = 0;
         capability.sceneTaskDispatches.clear();
         capability.sceneCandidateDispatches.clear();
         capability.loadedToolDomains.clear();
@@ -650,6 +687,19 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.storylineContextRead = false;
         capability.storylineSaveAttempts = 0;
         for (const refresh of capability.toolScopeRefreshers) refresh();
+      },
+      onQuestion: (listener) => {
+        capability.questionListeners.add(listener);
+        return () => capability.questionListeners.delete(listener);
+      },
+      answerQuestion: (requestId, input) => {
+        const pending = capability.pendingQuestions.get(requestId);
+        if (pending === undefined) throw new Error('这个问题已结束或不存在。');
+        const { answer, decisions } = validateUserQuestionAnswer(pending, input);
+        capability.pendingQuestions.delete(requestId);
+        capability.confirmedDecisions.push(...decisions);
+        pending.resolve(answer);
+        return [...capability.confirmedDecisions];
       },
     };
   }
@@ -695,6 +745,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         if (capability.kind === 'project') {
           capability.revoked = true;
           capability.abort.abort();
+          rejectPendingQuestions(capability, new Error('The runtime task ended.'));
         }
         this.#capabilities.delete(token);
       },
@@ -702,6 +753,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         if (capability.kind !== 'project') return;
         capability.revoked = true;
         capability.abort.abort();
+        rejectPendingQuestions(capability, new Error('The runtime task was cancelled.'));
         this.#capabilities.delete(token);
         await Promise.allSettled([...capability.inFlight]);
       },
@@ -710,6 +762,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
   }
 
   public async close(): Promise<void> {
+    for (const capability of this.#capabilities.values()) {
+      if (capability.kind !== 'project') continue;
+      capability.revoked = true;
+      capability.abort.abort();
+      rejectPendingQuestions(capability, new Error('The tool gateway closed.'));
+    }
     this.#capabilities.clear();
     const server = this.#server;
     this.#server = undefined;
@@ -726,7 +784,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
 
   async #handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = new URL(request.url ?? '/', `http://${LOOPBACK_HOST}`);
-    if (url.pathname !== MCP_PATH) {
+    if (url.pathname !== MCP_PATH && url.pathname !== USER_QUESTIONS_PATH) {
       response.writeHead(404).end();
       return;
     }
@@ -758,6 +816,10 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         response.writeHead(400).end();
         return;
       }
+    }
+    if (url.pathname === USER_QUESTIONS_PATH) {
+      await this.#handleUserQuestionRequest(request, response, capability, body);
+      return;
     }
     const message =
       typeof body === 'object' && body !== null
@@ -808,6 +870,79 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     });
     await mcp.connect(transport as Transport);
     await transport.handleRequest(request, response, body);
+  }
+
+  async #handleUserQuestionRequest(
+    request: IncomingMessage,
+    response: ServerResponse,
+    capability: ToolCapability,
+    body: unknown,
+  ): Promise<void> {
+    if (request.method !== 'POST' || capability.kind !== 'project') {
+      response.writeHead(405, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ error: 'QUESTION_PROVIDER_UNAVAILABLE' }));
+      return;
+    }
+    if (capability.revoked || capability.questionListeners.size === 0) {
+      response.writeHead(503, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ error: 'QUESTION_UI_UNAVAILABLE' }));
+      return;
+    }
+    const parsed = z
+      .object({
+        questions: runtimeQuestionItemSchema.array().min(1).max(3),
+        requestId: z.uuid(),
+      })
+      .strict()
+      .safeParse(body);
+    if (!parsed.success || capability.pendingQuestions.has(parsed.data.requestId)) {
+      response.writeHead(parsed.success ? 409 : 400, { 'Content-Type': 'application/json' });
+      response.end(
+        JSON.stringify({ error: parsed.success ? 'QUESTION_ALREADY_PENDING' : 'INVALID_QUESTION' }),
+      );
+      return;
+    }
+    let settled = false;
+    const answer = new Promise<RuntimeQuestionAnswer>((resolve, reject) => {
+      capability.pendingQuestions.set(parsed.data.requestId, {
+        ...parsed.data,
+        reject,
+        resolve,
+      });
+    });
+    const pending = capability.pendingQuestions.get(parsed.data.requestId)!;
+    const close = () => {
+      if (settled || capability.pendingQuestions.get(pending.requestId) !== pending) return;
+      capability.pendingQuestions.delete(pending.requestId);
+      pending.reject(new Error('The question connection closed before the user answered.'));
+    };
+    request.once('aborted', close);
+    response.once('close', close);
+    response.writeHead(200, {
+      'Cache-Control': 'no-store',
+      Connection: 'keep-alive',
+      'Content-Type': 'application/json; charset=utf-8',
+    });
+    response.write(' ');
+    const keepalive = setInterval(() => {
+      if (!response.destroyed && !response.writableEnded) response.write(' ');
+    }, 15_000);
+    keepalive.unref();
+    for (const listener of capability.questionListeners) listener(pending);
+    try {
+      const result = await answer;
+      settled = true;
+      response.end(JSON.stringify(result));
+    } catch (error) {
+      settled = true;
+      if (!response.writableEnded) response.end(JSON.stringify({ error: String(error) }));
+    } finally {
+      clearInterval(keepalive);
+      request.off('aborted', close);
+      response.off('close', close);
+      if (capability.pendingQuestions.get(pending.requestId) === pending)
+        capability.pendingQuestions.delete(pending.requestId);
+    }
   }
 
   #authenticate(authorization: string | undefined): ToolCapability | undefined {
@@ -1925,6 +2060,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         parentTaskId: capability.task.runId,
         selection: capability.modelSelection,
         instruction: capability.task.userMessage,
+        confirmedDecisions: [...capability.confirmedDecisions],
         originalRequest: capability.task.intent.continuesPrevious
           ? capability.task.authorizationSource
           : capability.task.userMessage,
@@ -2009,7 +2145,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           '按用户要求创建或优化正式故事。只传要求；指定 episodeNumber 时只改该集大纲，保留其他集与全局设定。内部读取正式资料、受控创作、校验和保存，无需先读全文或逐字段建草稿。',
         inputSchema: developStorySchema,
       },
-      (input) => runTool(async () => this.#internalWriting!.story(creationTask(input), input)),
+      (input) =>
+        runTool(async () => {
+          assertRequiredCreativeQuestionsResolved(capability);
+          return this.#internalWriting!.story(creationTask(input), input);
+        }),
     );
     server.registerTool(
       'characters.develop',
@@ -2018,7 +2158,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           '内部读取正式故事，为人物与关系建立或优化完整设计。只传要求；指定 character 名称时必须用 fields 明确用户要求修改的字段，内部输出只能包含这些字段，关系及其他人物保留。首次整套设计不填 character。无需先读人物包或逐字段写入，不生成图片。',
         inputSchema: developCharactersSchema,
       },
-      (input) => runTool(async () => this.#internalWriting!.characters(creationTask(input), input)),
+      (input) =>
+        runTool(async () => {
+          assertRequiredCreativeQuestionsResolved(capability);
+          return this.#internalWriting!.characters(creationTask(input), input);
+        }),
     );
     server.registerTool(
       'storyline.develop_episode',
@@ -2027,7 +2171,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           '为指定集创建或优化正式故事线。内部一次读取本集故事、人物关系、前集衔接和当前事件，编写状态与知情变化并校验保存。首次只传集号与要求；已有故事线局部修改使用 events（事件标题或键）和 fields，内部强制保留其他事件与字段。明确整集重写才用 rewriteWhole=true。不必预读全文或逐条填写事件。',
         inputSchema: developStorylineSchema,
       },
-      (input) => runTool(async () => this.#internalWriting!.storyline(creationTask(input), input)),
+      (input) =>
+        runTool(async () => {
+          assertRequiredCreativeQuestionsResolved(capability);
+          return this.#internalWriting!.storyline(creationTask(input), input);
+        }),
     );
     server.registerTool(
       'screenplay.develop',
@@ -2038,6 +2186,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       },
       (input) =>
         runTool(async () => {
+          assertRequiredCreativeQuestionsResolved(capability);
           const task = creationTask(input);
           const stoppedReviews = capability.screenplayReviewStopped;
           if (capability.screenplaySourceBlocked.has(input.episodeNumber))
@@ -4027,6 +4176,50 @@ async function withCharacterSaveBudget<T>(
   }
 }
 
+function rejectPendingQuestions(capability: ProjectCapability, reason: unknown): void {
+  const pending = [...capability.pendingQuestions.values()];
+  capability.pendingQuestions.clear();
+  for (const question of pending) question.reject(reason);
+}
+
+function assertRequiredCreativeQuestionsResolved(capability: ProjectCapability): void {
+  const required = capability.task?.intent.requiredQuestions ?? [];
+  const answeredIds = new Set(
+    capability.confirmedDecisions.flatMap((decision) =>
+      decision.id === undefined ? [] : [decision.id],
+    ),
+  );
+  const unresolved = required.filter((question) => !answeredIds.has(question.id));
+  if (unresolved.length === 0) return;
+  throw new ProjectAgentToolError(
+    'USER_DECISION_REQUIRED',
+    `正式创作前需要用户确认剧情方向。请立即调用 ask_user_question，并原样提交以下问题；得到回答后再重试本次创作工具：${JSON.stringify(unresolved)}`,
+  );
+}
+
+function validateUserQuestionAnswer(
+  request: PendingUserQuestionRequest,
+  input: RuntimeQuestionAnswer,
+): { readonly answer: RuntimeQuestionAnswer; readonly decisions: RuntimeConfirmedDecision[] } {
+  const answer = runtimeQuestionAnswerSchema.parse(input);
+  if (answer.answers.length !== request.questions.length) throw new Error('请回答或跳过每个问题。');
+  const answers = new Map(answer.answers.map((item) => [item.id, item]));
+  if (answers.size !== answer.answers.length) throw new Error('问题答案不能重复。');
+  const decisions: RuntimeConfirmedDecision[] = [];
+  for (const question of request.questions) {
+    const item = answers.get(question.id);
+    if (item === undefined) throw new Error('回答与当前问题不匹配。');
+    if (question.multiSelect !== true && item.selected.length > 1)
+      throw new Error('这个问题只能选择一个答案。');
+    const labels = new Set(question.options?.map((option) => option.label) ?? []);
+    if (item.selected.some((label) => !labels.has(label)))
+      throw new Error('选择项与当前问题不匹配。');
+    const resolved = item.custom?.trim() || item.selected.join('、') || '由 Agent 决定';
+    decisions.push({ answer: resolved, id: question.id, question: question.question });
+  }
+  return { answer, decisions };
+}
+
 async function runTool<T extends Record<string, unknown>>(operation: () => Promise<T>) {
   try {
     const result = await operation();
@@ -4064,6 +4257,7 @@ function toToolFailure(error: unknown): {
         error.code === 'VALIDATION_FAILED' ||
         error.code === 'CONFLICT' ||
         error.code === 'VERSION_CONFLICT' ||
+        error.code === 'USER_DECISION_REQUIRED' ||
         error.code.endsWith('CONTEXT_REQUIRED'),
     };
   }

@@ -11,6 +11,7 @@ import {
   DshUserBubble,
 } from '@narrativeos/dsh-webui/conversation/DshChatView';
 import { DshInputBar, DshModelSelect } from '@narrativeos/dsh-webui/conversation/DshInputBar';
+import { DshQuestionComposer } from '@narrativeos/dsh-webui/conversation/DshQuestionComposer';
 import { MessageIconActions } from '@narrativeos/dsh-webui/conversation/MessageIconActions';
 import { DshConversationRoot } from '@narrativeos/dsh-webui/conversation/DshConversationRoot';
 import { DshAppFrame } from '@narrativeos/dsh-webui/layout/DshAppFrame';
@@ -42,6 +43,8 @@ import type {
   RuntimeEvent,
   RuntimeModelCatalog,
   RuntimeModelSelection,
+  RuntimeQuestionAnswer,
+  RuntimeQuestionItem,
   RuntimeStoredConversation,
   RuntimeStoredSessionSummary,
   RuntimeStoredTurn,
@@ -130,6 +133,12 @@ interface ConversationMessage {
   readonly startedAt?: number | undefined;
   readonly text: string;
   readonly items?: readonly AssistantItem[] | undefined;
+}
+
+interface PendingRuntimeQuestion {
+  readonly requestId: string;
+  readonly runId: string;
+  readonly questions: readonly RuntimeQuestionItem[];
 }
 
 interface AssistantContentItem {
@@ -242,6 +251,9 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     requestId: number;
   } | null>(null);
   const [runningSessions, setRunningSessions] = useState<Readonly<Record<string, boolean>>>({});
+  const [pendingQuestions, setPendingQuestions] = useState<
+    Readonly<Record<string, PendingRuntimeQuestion>>
+  >({});
   const [messageQueue] = useState(() => new MessageQueue());
   const queue = useSyncExternalStore(messageQueue.subscribe, messageQueue.getSnapshot);
   const hasRunningSession =
@@ -308,6 +320,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const selectedSessionRunning =
     selectedSession !== undefined &&
     (queue.activeSessionId === selectedSession.id || runningSessions[selectedSession.id] === true);
+  const selectedQuestion = selectedSession ? pendingQuestions[selectedSession.id] : undefined;
   const projects = projectList.status === 'ready' ? projectList.items : [];
   const selectedProject = projects.find((project) => project.projectId === selectedProjectId);
 
@@ -457,6 +470,18 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     () =>
       bridge.dsh.onEvent((event) => {
         if (messageQueue.isStaleEvent(event)) return;
+        if (event.type === 'user.question.requested') {
+          setPendingQuestions((current) => ({
+            ...current,
+            [event.sessionId]: {
+              requestId: event.requestId,
+              runId: event.runId,
+              questions: event.questions,
+            },
+          }));
+          messageQueue.observe(event);
+          return;
+        }
         if (event.type === 'session.isolated') {
           isolatedSessionBySource.current.set(event.sourceSessionId, event.sessionId);
           writeSessionProjectBinding(window.localStorage, event.sessionId, null);
@@ -574,6 +599,13 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           event.type === 'run.cancelled' ||
           event.type === 'run.failed'
         ) {
+          setPendingQuestions((current) => {
+            const pending = current[event.sessionId];
+            if (pending?.runId !== event.runId) return current;
+            const next = { ...current };
+            delete next[event.sessionId];
+            return next;
+          });
           const runKey = projectSpaceRunKey(event);
           const focus = completedProjectFocusByRun.current.get(runKey);
           completedProjectFocusByRun.current.delete(runKey);
@@ -587,6 +619,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
             setProjectSpaceFocusRequest(focus);
           }
         } else if (event.type === 'runtime.closed') {
+          setPendingQuestions({});
           pendingProjectFocusByToolCall.current.clear();
           completedProjectFocusByRun.current.clear();
           projectIdByRun.current.clear();
@@ -875,6 +908,35 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     });
   }, [bridge, messageQueue, selectedSession, selectedSessionRunning]);
 
+  const answerQuestion = useCallback(
+    async (requestId: string, answer: RuntimeQuestionAnswer): Promise<void> => {
+      if (selectedSession === undefined || selectedQuestion?.requestId !== requestId)
+        throw new Error('这个问题已经结束。');
+      await bridge.dsh.answerQuestion({ sessionId: selectedSession.id, requestId, answer });
+      setPendingQuestions((current) => {
+        if (current[selectedSession.id]?.requestId !== requestId) return current;
+        const next = { ...current };
+        delete next[selectedSession.id];
+        return next;
+      });
+    },
+    [bridge, selectedQuestion, selectedSession],
+  );
+
+  const cancelQuestion = useCallback(
+    async (requestId: string): Promise<void> => {
+      if (selectedSession === undefined || selectedQuestion?.requestId !== requestId) return;
+      await bridge.dsh.cancel({ sessionId: selectedSession.id });
+      setPendingQuestions((current) => {
+        if (current[selectedSession.id]?.requestId !== requestId) return current;
+        const next = { ...current };
+        delete next[selectedSession.id];
+        return next;
+      });
+    },
+    [bridge, selectedQuestion, selectedSession],
+  );
+
   const selectedSessionLoading = selectedSession?.hydrated === false;
 
   const conversation = useMemo(
@@ -916,52 +978,63 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           </DshChatView>
         }
         composer={
-          <DshInputBar
-            ariaLabel="描述你想创作的内容"
-            disabled={
-              runtimeStatus?.availability !== 'ready' ||
-              selectedSessionLoading ||
-              selectedSession?.projectId !== selectedProjectId
-            }
-            footer={
-              <ComposerFooter
-                error={runtimeError}
-                queue={queue}
-                messageQueue={messageQueue}
-                sessionId={selectedSession?.id ?? null}
-                canResume={runtimeStatus?.availability === 'ready'}
-                waitingForOtherSession={hasRunningSession && !selectedSessionRunning}
-              />
-            }
-            onChange={setDraft}
-            onStop={stop}
-            onSubmit={submit}
-            placeholder="粘贴小说片段，或描述一个想做的场景…"
-            rightItems={
-              modelCatalog === null ? null : (
-                <DshModelSelect
-                  ariaLabel="选择模型和思考强度"
-                  disabled={hasRunningSession}
-                  models={modelCatalog.models}
-                  onChange={selectModel}
-                  selection={modelCatalog.selection}
+          selectedQuestion !== undefined ? (
+            <DshQuestionComposer
+              requestId={selectedQuestion.requestId}
+              questions={selectedQuestion.questions}
+              onAnswer={answerQuestion}
+              onCancel={cancelQuestion}
+            />
+          ) : (
+            <DshInputBar
+              ariaLabel="描述你想创作的内容"
+              disabled={
+                runtimeStatus?.availability !== 'ready' ||
+                selectedSessionLoading ||
+                selectedSession?.projectId !== selectedProjectId
+              }
+              footer={
+                <ComposerFooter
+                  error={runtimeError}
+                  queue={queue}
+                  messageQueue={messageQueue}
+                  sessionId={selectedSession?.id ?? null}
+                  canResume={runtimeStatus?.availability === 'ready'}
+                  waitingForOtherSession={hasRunningSession && !selectedSessionRunning}
                 />
-              )
-            }
-            running={selectedSessionRunning}
-            queueing={hasRunningSession || queue.pending.length > 0}
-            sessionId={selectedSession?.id ?? null}
-            submitShortcut={submitShortcut}
-            value={draft}
-            variant={
-              selectedProjectId === null && (selectedSession?.blank ?? true) ? 'hero' : 'composer'
-            }
-          />
+              }
+              onChange={setDraft}
+              onStop={stop}
+              onSubmit={submit}
+              placeholder="粘贴小说片段，或描述一个想做的场景…"
+              rightItems={
+                modelCatalog === null ? null : (
+                  <DshModelSelect
+                    ariaLabel="选择模型和思考强度"
+                    disabled={hasRunningSession}
+                    models={modelCatalog.models}
+                    onChange={selectModel}
+                    selection={modelCatalog.selection}
+                  />
+                )
+              }
+              running={selectedSessionRunning}
+              queueing={hasRunningSession || queue.pending.length > 0}
+              sessionId={selectedSession?.id ?? null}
+              submitShortcut={submitShortcut}
+              value={draft}
+              variant={
+                selectedProjectId === null && (selectedSession?.blank ?? true) ? 'hero' : 'composer'
+              }
+            />
+          )
         }
       />
     ),
     [
       draft,
+      answerQuestion,
+      cancelQuestion,
       queue,
       messageQueue,
       modelCatalog,
@@ -973,6 +1046,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       selectedSession,
       selectedSessionLoading,
       selectedSessionRunning,
+      selectedQuestion,
       stop,
       submit,
       submitShortcut,
@@ -1858,6 +1932,7 @@ function activitySummary(
 }
 
 function toolLabel(name: string): string {
+  if (name === 'ask_user_question') return '确认剧情方向';
   const mediaLabels = {
     story_develop: '创作故事',
     characters_develop: '完善人物',
@@ -2040,7 +2115,9 @@ function presentNarrativeToolFailure(output: string): string {
 }
 
 function presentConversationFailure(message: string): string {
-  if (/QUALITY_NOT_ACCEPTED|action\[c\d+\]|outcome\[c\d+\]|事件[“"]?[a-z][a-z0-9_]+/iu.test(message))
+  if (
+    /QUALITY_NOT_ACCEPTED|action\[c\d+\]|outcome\[c\d+\]|事件[“"]?[a-z][a-z0-9_]+/iu.test(message)
+  )
     return '这次内容没有通过内部一致性检查，系统已保留候选。直接说“继续”即可接着修正。';
   if (/AGENT_MODEL_STEP_BUDGET_EXCEEDED|AGENT_OUTPUT_REJECTED|AGENT_OUTPUT_LIMIT/u.test(message))
     return '内部检查没有顺利完成，系统已保留候选。直接说“继续”即可接着处理。';

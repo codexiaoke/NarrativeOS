@@ -86,8 +86,9 @@ test('carries the assigned stage alongside the complete user request into creati
     },
   });
   const originalRequest = '完成故事、人物、故事线和剧本，分别正式保存。';
+  const confirmedDecisions = [{ question: '结局方向？', answer: '克制和解' }];
   await service.run(
-    { ...f.task, originalRequest },
+    { ...f.task, originalRequest, confirmedDecisions },
     {
       ...f.recipe,
       review: { policy: 'test-stage', systemPrompt: 'Review this stage.' },
@@ -96,6 +97,7 @@ test('carries the assigned stage alongside the complete user request into creati
   const creation = JSON.parse(requests[0]!.userPrompt);
   expect(creation).toMatchObject({
     userRequest: originalRequest,
+    confirmedDecisions,
     currentTask: { kind: 'screenplay', scope: { episodeNumber: 1 } },
     context: f.recipe.context,
   });

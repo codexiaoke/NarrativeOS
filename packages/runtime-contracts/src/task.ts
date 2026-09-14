@@ -11,6 +11,40 @@ export const runtimeTaskDomainSchema = z.enum([
   'media_generation',
 ]);
 
+export const runtimeQuestionOptionSchema = z
+  .object({
+    description: z.string().trim().min(1).max(500).optional(),
+    label: z.string().trim().min(1).max(120),
+  })
+  .strict();
+
+export const runtimeQuestionItemSchema = z
+  .object({
+    detail: z.string().trim().min(1).max(20_000).optional(),
+    header: z.string().trim().min(1).max(80).optional(),
+    id: z.string().trim().min(1).max(120),
+    intent: z
+      .object({ kind: z.literal('plan-review'), approve: z.string().trim().min(1).max(120) })
+      .strict()
+      .optional(),
+    multiSelect: z.boolean().optional(),
+    options: runtimeQuestionOptionSchema.array().min(2).max(5).optional(),
+    question: z.string().trim().min(1).max(2_000),
+  })
+  .strict();
+
+export const runtimeQuestionAnswerItemSchema = z
+  .object({
+    custom: z.string().trim().min(1).max(2_000).optional(),
+    id: z.string().trim().min(1).max(120),
+    selected: z.array(z.string().trim().min(1).max(120)).max(5),
+  })
+  .strict();
+
+export const runtimeQuestionAnswerSchema = z
+  .object({ answers: runtimeQuestionAnswerItemSchema.array().min(1).max(3) })
+  .strict();
+
 /** Semantic interpretation is explicit; the original request remains host-owned. */
 export const runtimeTaskIntentSchema = z
   .object({
@@ -49,6 +83,14 @@ export const runtimeTaskIntentSchema = z
       .array(z.string().max(1000))
       .max(20)
       .describe('用户明确要求保留、禁止、时长和作品形态等限制。'),
+    requiredQuestions: runtimeQuestionItemSchema
+      .array()
+      .min(1)
+      .max(3)
+      .optional()
+      .describe(
+        '仅当故事方向存在会显著改变人物行动、冲突或结局的未决选择时填写。每题必须提供 2–3 个普通用户能理解的互斥选项；推荐项排第一。用户回答后继续原任务。',
+      ),
   })
   .strict()
   .superRefine((intent, context) => {
@@ -64,6 +106,8 @@ export const runtimeTaskIntentSchema = z
           'authorizationQuote',
           '只读咨询没有写入授权，authorizationQuote 必须填写空字符串 ""，不要摘录问题。',
         );
+      if (intent.requiredQuestions)
+        issue('requiredQuestions', '咨询任务直接回答，不创建创作方向问题。');
     } else {
       if (intent.deliverable === 'answer')
         issue('deliverable', '写入任务需要指定实际交付领域，不能填写 answer。');
@@ -74,6 +118,42 @@ export const runtimeTaskIntentSchema = z
     }
     if (intent.mode === 'create_project' && !intent.writeDomains.includes('project')) {
       issue('writeDomains', '创建项目时 writeDomains 必须包含 project，例如 ["project"]。');
+    }
+    if (intent.requiredQuestions) {
+      if (
+        !intent.writeDomains.some((domain) =>
+          ['story', 'characters', 'storyline', 'screenplay'].includes(domain),
+        )
+      )
+        issue('requiredQuestions', '创作方向问题只适用于故事、人物、故事线或剧本写入。');
+      const ids = new Set<string>();
+      for (const [index, question] of intent.requiredQuestions.entries()) {
+        if (ids.has(question.id))
+          context.addIssue({
+            code: 'custom',
+            path: ['requiredQuestions', index, 'id'],
+            message: '问题 id 不能重复。',
+          });
+        ids.add(question.id);
+        if (question.options === undefined || question.options.length > 3)
+          context.addIssue({
+            code: 'custom',
+            path: ['requiredQuestions', index, 'options'],
+            message: '剧情确认问题必须提供 2–3 个互斥选项。',
+          });
+        if (question.multiSelect === true)
+          context.addIssue({
+            code: 'custom',
+            path: ['requiredQuestions', index, 'multiSelect'],
+            message: '剧情方向问题只能单选。',
+          });
+        if (question.intent !== undefined)
+          context.addIssue({
+            code: 'custom',
+            path: ['requiredQuestions', index, 'intent'],
+            message: '剧情方向问题不能使用计划审批意图。',
+          });
+      }
     }
   });
 
@@ -113,6 +193,14 @@ export const runtimeTaskPlanningSchema = z
         context.addIssue({ code: 'custom', path: issue.path, message: issue.message });
   });
 
+export const runtimeConfirmedDecisionSchema = z
+  .object({
+    answer: z.string().trim().min(1).max(2_000),
+    id: z.string().trim().min(1).max(120).optional(),
+    question: z.string().trim().min(1).max(2_000),
+  })
+  .strict();
+
 export const runtimeTaskRecordSchema = z
   .object({
     version: z.literal(1),
@@ -121,6 +209,7 @@ export const runtimeTaskRecordSchema = z
     projectId: z.uuid().nullable(),
     userMessage: z.string().min(1),
     authorizationSource: z.string(),
+    confirmedDecisions: runtimeConfirmedDecisionSchema.array().max(20).optional(),
     intent: runtimeTaskIntentSchema,
     status: z.enum(['planning', 'running', 'completed', 'incomplete', 'cancelled']),
     updatedAt: z.iso.datetime(),
@@ -131,6 +220,11 @@ export const runtimeTaskRecordSchema = z
 export type RuntimeTaskIntent = z.infer<typeof runtimeTaskIntentSchema>;
 export type RuntimeTaskRecord = z.infer<typeof runtimeTaskRecordSchema>;
 export type RuntimeTaskDomain = z.infer<typeof runtimeTaskDomainSchema>;
+export type RuntimeConfirmedDecision = z.infer<typeof runtimeConfirmedDecisionSchema>;
+export type RuntimeQuestionOption = z.infer<typeof runtimeQuestionOptionSchema>;
+export type RuntimeQuestionItem = z.infer<typeof runtimeQuestionItemSchema>;
+export type RuntimeQuestionAnswerItem = z.infer<typeof runtimeQuestionAnswerItemSchema>;
+export type RuntimeQuestionAnswer = z.infer<typeof runtimeQuestionAnswerSchema>;
 
 export function runtimeToolDomain(name: string): RuntimeTaskDomain | undefined {
   if (name === 'media_generation.prepare_image_prompt') return 'production';

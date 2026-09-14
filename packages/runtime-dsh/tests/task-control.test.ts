@@ -55,6 +55,55 @@ test('copies authorization in the host instead of asking the model to reconstruc
   expect(JSON.stringify(taskPlanningParameters(request))).not.toContain('authorizationQuote');
 });
 
+test('preserves semantic story questions for the visible agent and rejects invalid question shapes', () => {
+  const text = '把父女重逢的故事写出来，我还没想好最后和解还是分开。';
+  const input = { text, projectId };
+  const question = {
+    id: 'ending',
+    question: '你希望父女最后怎样？',
+    options: [{ label: '克制和解 (Recommended)' }, { label: '彻底分开' }],
+  };
+  const intent = resolveTaskIntent(input, {
+    objective: '创作父女重逢故事',
+    mode: 'edit',
+    deliverable: 'story',
+    writeDomains: ['story'],
+    authorizationSource: 'current_message',
+    continuesPrevious: false,
+    constraints: [],
+    requiredQuestions: [question],
+  });
+  expect(
+    createTaskRecord(input, intent, 'task-test', randomUUID()).intent.requiredQuestions,
+  ).toEqual([question]);
+  expect(
+    runtimeTaskIntentSchema.safeParse({
+      ...intent,
+      requiredQuestions: [
+        {
+          ...question,
+          options: [...question.options, { label: '开放结局' }, { label: '重归于好' }],
+        },
+      ],
+    }).success,
+  ).toBe(false);
+});
+
+test('carries confirmed story choices only when the user continues the same task', () => {
+  const previous = {
+    ...record(),
+    confirmedDecisions: [{ question: '父女最后怎样？', answer: '和解，但留下现实代价' }],
+  };
+  const continued = createTaskRecord(
+    { text: '继续', projectId, previous },
+    { ...edit, authorizationQuote: edit.authorizationQuote, continuesPrevious: true },
+    'task-test',
+    randomUUID(),
+  );
+  expect(continued.confirmedDecisions).toEqual(previous.confirmedDecisions);
+  expect(record().confirmedDecisions).toBeUndefined();
+});
+
 test('an answer cannot acquire write access and every write requires user evidence', () => {
   expect(runtimeTaskIntentSchema.safeParse({ ...edit, mode: 'answer' }).success).toBe(false);
   expect(() =>
@@ -103,7 +152,11 @@ test('resumes an incomplete write deterministically for consumer continuation wo
   });
   expect(resumeIncompleteTask({ text: '继续', projectId: randomUUID(), previous })).toBeUndefined();
   expect(
-    resumeIncompleteTask({ text: '继续', projectId, previous: { ...previous, status: 'completed' } }),
+    resumeIncompleteTask({
+      text: '继续',
+      projectId,
+      previous: { ...previous, status: 'completed' },
+    }),
   ).toBeUndefined();
 });
 

@@ -251,6 +251,7 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
         }),
       },
       dsh: {
+        answerQuestion: vi.fn(async () => {}),
         cancel: vi.fn(async () => {}),
         executeCommand: vi.fn(async () => {}),
         listCommands: vi.fn(async () => [
@@ -580,6 +581,59 @@ describe('App', () => {
     });
     expect(screen.getAllByText('我先看看')).toHaveLength(1);
     expect(screen.getAllByText('欢迎回来！')).toHaveLength(1);
+  });
+
+  it('shows a native DSH story choice and resumes the same task after the user answers', async () => {
+    const runtime = fakeBridge();
+    render(<App bridge={runtime.bridge} />);
+    const sessionId = await boundSessionId(runtime, projects[0]?.projectId);
+    fireEvent.change(screen.getByRole('textbox', { name: '描述你想创作的内容' }), {
+      target: { value: '帮我写一个父女重逢的短剧' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledOnce());
+    const runId = '870dc547-1cd8-42ae-87d2-08a6ed3c4257';
+    const requestId = '492c5c73-b10c-4492-94b6-6b0b0b3704c6';
+    act(() => {
+      runtime.emit({
+        type: 'tool.started',
+        sessionId,
+        runId,
+        callId: 'question',
+        toolName: 'ask_user_question',
+      });
+      runtime.emit({
+        type: 'user.question.requested',
+        sessionId,
+        runId,
+        requestId,
+        questions: [
+          {
+            id: 'ending',
+            header: '结局方向',
+            question: '你希望父女最后怎样？',
+            options: [
+              { label: '克制和解 (Recommended)', description: '保留现实代价，也给关系出口。' },
+              { label: '彻底决裂', description: '冲突更强，结尾更冷。' },
+            ],
+          },
+        ],
+      });
+    });
+    expect(screen.getByRole('heading', { name: '你希望父女最后怎样？' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: '描述你想创作的内容' })).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: /克制和解/u }));
+    fireEvent.click(screen.getByRole('button', { name: '提交' }));
+    await waitFor(() =>
+      expect(runtime.bridge.dsh.answerQuestion).toHaveBeenCalledWith({
+        sessionId,
+        requestId,
+        answer: {
+          answers: [{ id: 'ending', selected: ['克制和解 (Recommended)'] }],
+        },
+      }),
+    );
+    expect(screen.getByRole('textbox', { name: '描述你想创作的内容' })).toBeTruthy();
   });
 
   it('isolates a new project from existing messages and preserves the old project conversation', async () => {

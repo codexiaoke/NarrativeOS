@@ -7,6 +7,7 @@ import type { KernelClient } from '@narrativeos/kernel-client';
 import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
 import {
   DSH_RUNTIME_CANCEL_CHANNEL,
+  DSH_RUNTIME_ANSWER_QUESTION_CHANNEL,
   DSH_RUNTIME_EVENT_CHANNEL,
   DSH_RUNTIME_EXECUTE_COMMAND_CHANNEL,
   DSH_RUNTIME_LIST_COMMANDS_CHANNEL,
@@ -18,6 +19,7 @@ import {
   DSH_RUNTIME_START_SESSION_CHANNEL,
   DSH_RUNTIME_STATUS_CHANNEL,
   runtimeExecuteCommandInputSchema,
+  runtimeAnswerQuestionInputSchema,
   runtimeSelectModelInputSchema,
   runtimeSendMessageInputSchema,
   runtimeSessionInputSchema,
@@ -52,6 +54,10 @@ export function registerDshIpc(runtime: DshRuntimeAdapter, kernel: KernelClient)
     const parsed = runtimeSessionInputSchema.parse(input);
     await runtime.cancel(parsed.sessionId);
   });
+  ipcMain.handle(DSH_RUNTIME_ANSWER_QUESTION_CHANNEL, async (_event, input: unknown) => {
+    const parsed = runtimeAnswerQuestionInputSchema.parse(input);
+    await runtime.answerQuestion(parsed.sessionId, parsed.requestId, parsed.answer);
+  });
   ipcMain.handle(DSH_RUNTIME_LIST_COMMANDS_CHANNEL, async (_event, input: unknown) => {
     const parsed = runtimeSessionInputSchema.parse(input);
     return runtime.listCommands(parsed.sessionId);
@@ -84,6 +90,7 @@ export function registerDshIpc(runtime: DshRuntimeAdapter, kernel: KernelClient)
     ipcMain.removeHandler(DSH_RUNTIME_START_SESSION_CHANNEL);
     ipcMain.removeHandler(DSH_RUNTIME_SEND_MESSAGE_CHANNEL);
     ipcMain.removeHandler(DSH_RUNTIME_CANCEL_CHANNEL);
+    ipcMain.removeHandler(DSH_RUNTIME_ANSWER_QUESTION_CHANNEL);
     ipcMain.removeHandler(DSH_RUNTIME_LIST_COMMANDS_CHANNEL);
     ipcMain.removeHandler(DSH_RUNTIME_EXECUTE_COMMAND_CHANNEL);
     ipcMain.removeHandler(DSH_RUNTIME_LIST_MODELS_CHANNEL);

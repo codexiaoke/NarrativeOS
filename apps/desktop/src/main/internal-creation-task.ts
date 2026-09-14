@@ -3,7 +3,10 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { MAX_AGENT_USER_PROMPT_CHARACTERS } from '@narrativeos/contracts/internal';
-import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
+import type {
+  RuntimeConfirmedDecision,
+  RuntimeModelSelection,
+} from '@narrativeos/runtime-contracts';
 import type { CharacterPromptModelRequest } from './character-prompt-preparation';
 import { ProjectAgentToolError } from './project-agent-query-service';
 import {
@@ -18,6 +21,7 @@ export interface InternalCreationTask {
   selection: RuntimeModelSelection;
   instruction: string;
   originalRequest?: string;
+  confirmedDecisions?: readonly RuntimeConfirmedDecision[];
   continuesPrevious?: boolean;
   regenerate?: boolean;
   signal: AbortSignal;
@@ -111,6 +115,7 @@ export class InternalCreationTaskService {
       kind: recipe.kind,
       scope: recipe.scope,
       instruction: authoritativeInstruction,
+      confirmedDecisions: task.confirmedDecisions ?? [],
       selection: task.selection,
       configurationKey,
     });
@@ -140,6 +145,7 @@ export class InternalCreationTaskService {
     const requestFingerprint = creationFingerprint({
       inputPolicy: 2,
       userRequest: task.originalRequest ?? task.instruction,
+      confirmedDecisions: task.confirmedDecisions ?? [],
     });
     task.signal.throwIfAborted();
     if (previous?.state === 'cancelled' && previous.parentTaskId === task.parentTaskId)
@@ -250,6 +256,7 @@ export class InternalCreationTaskService {
     };
     const source = {
       userRequest: task.originalRequest ?? task.instruction,
+      confirmedDecisions: task.confirmedDecisions ?? [],
       currentTask: { kind: recipe.kind, scope: recipe.scope },
       context: recipe.context,
     };

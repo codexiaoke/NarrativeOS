@@ -10,6 +10,7 @@ import type {
   RuntimeEvent,
   RuntimeCreatedProject,
   RuntimeModelSelection,
+  RuntimeQuestionItem,
 } from '@narrativeos/runtime-contracts';
 import type { AgentRuntimeExecuteRequest } from '@narrativeos/contracts/internal';
 
@@ -718,6 +719,83 @@ test('starts project creation with a fresh DSH history and retains the source pr
     expect(JSON.stringify(prompts[1])).not.toContain('旧项目的专属信息');
   } finally {
     await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test('forwards a DSH story question to the UI and persists the answer on the same task', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nos-runtime-user-question-'));
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'cordis.yml',
+    structuredRuntimeSource(`
+    notify('session.status', { sessionId, status: 'running' });
+  `),
+  );
+  const base = toolBindingProvider();
+  let notifyQuestion:
+    | ((request: { requestId: string; questions: readonly RuntimeQuestionItem[] }) => void)
+    | undefined;
+  const answerQuestion = vi.fn(() => [
+    { id: 'ending', question: '父女最后怎样？', answer: '克制和解' },
+  ]);
+  const unsubscribe = vi.fn();
+  const issue = vi.fn(() => ({
+    ...base.issue(),
+    answerQuestion,
+    onQuestion: (
+      listener: (request: { requestId: string; questions: readonly RuntimeQuestionItem[] }) => void,
+    ) => {
+      notifyQuestion = listener;
+      return unsubscribe;
+    },
+  }));
+  const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
+    credentialResolver: { resolve: async () => 'test-key' },
+    dataRoot: join(root, 'sessions'),
+    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: root,
+    toolBindingProvider: { ...base, issue },
+    workspaceRoot: root,
+  });
+  const events: RuntimeEvent[] = [];
+  runtime.onEvent((event) => events.push(event));
+  const sessionId = runtime.startSession('story-question', PROJECT_ID);
+  try {
+    const accepted = await runtime.sendMessage(sessionId, '创建故事');
+    const requestId = '492c5c73-b10c-4492-94b6-6b0b0b3704c6';
+    const questions: RuntimeQuestionItem[] = [
+      {
+        id: 'ending',
+        question: '父女最后怎样？',
+        options: [{ label: '克制和解' }, { label: '彻底决裂' }],
+      },
+    ];
+    expect(notifyQuestion).toBeTypeOf('function');
+    notifyQuestion?.({ requestId, questions });
+    expect(events).toContainEqual({
+      type: 'user.question.requested',
+      sessionId,
+      runId: accepted.runId,
+      requestId,
+      questions,
+    });
+
+    const answer = { answers: [{ id: 'ending', selected: ['克制和解'] }] };
+    await runtime.answerQuestion(sessionId, requestId, answer);
+    expect(answerQuestion).toHaveBeenCalledWith(requestId, answer);
+    await expect(
+      readFile(join(root, 'tasks-v1', sessionId, 'current.json'), 'utf8').then(JSON.parse),
+    ).resolves.toMatchObject({
+      runId: accepted.runId,
+      confirmedDecisions: [{ id: 'ending', question: '父女最后怎样？', answer: '克制和解' }],
+    });
+  } finally {
+    await runtime.close();
+    expect(unsubscribe).toHaveBeenCalledOnce();
     await rm(root, { force: true, recursive: true });
   }
 });

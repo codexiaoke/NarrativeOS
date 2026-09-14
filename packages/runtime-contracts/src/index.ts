@@ -1,13 +1,32 @@
 import { z } from 'zod';
+import {
+  runtimeQuestionAnswerSchema,
+  runtimeQuestionItemSchema,
+  type RuntimeQuestionItem,
+} from './task';
 export {
   runtimeTaskIntentSchema,
   runtimeTaskDomainSchema,
   runtimeTaskPlanningSchema,
   runtimeTaskRecordSchema,
+  runtimeConfirmedDecisionSchema,
+  runtimeQuestionAnswerItemSchema,
+  runtimeQuestionAnswerSchema,
+  runtimeQuestionItemSchema,
+  runtimeQuestionOptionSchema,
   runtimeTaskIntentJsonSchema,
   runtimeToolDomain,
 } from './task';
-export type { RuntimeTaskDomain, RuntimeTaskIntent, RuntimeTaskRecord } from './task';
+export type {
+  RuntimeConfirmedDecision,
+  RuntimeQuestionAnswer,
+  RuntimeQuestionAnswerItem,
+  RuntimeQuestionItem,
+  RuntimeQuestionOption,
+  RuntimeTaskDomain,
+  RuntimeTaskIntent,
+  RuntimeTaskRecord,
+} from './task';
 
 export type RuntimeAvailability = 'ready' | 'needs-build' | 'unavailable';
 
@@ -136,31 +155,6 @@ export interface RuntimeGoalSnapshot {
 
 export type RuntimeApprovalDecision = 'allowed-once' | 'rejected' | 'cancelled';
 
-export interface RuntimeQuestionOption {
-  readonly label: string;
-  readonly description?: string;
-}
-
-export interface RuntimeQuestionItem {
-  readonly id: string;
-  readonly question: string;
-  readonly detail?: string;
-  readonly header?: string;
-  readonly options?: readonly RuntimeQuestionOption[];
-  readonly multiSelect?: boolean;
-  readonly intent?: { readonly kind: 'plan-review'; readonly approve: string };
-}
-
-export interface RuntimeQuestionAnswerItem {
-  readonly id: string;
-  readonly selected: readonly string[];
-  readonly custom?: string;
-}
-
-export interface RuntimeQuestionAnswer {
-  readonly answers: readonly RuntimeQuestionAnswerItem[];
-}
-
 export const DSH_RUNTIME_STATUS_CHANNEL = 'narrativeos:dsh:status' as const;
 export const DSH_RUNTIME_START_SESSION_CHANNEL = 'narrativeos:dsh:start-session' as const;
 export const DSH_RUNTIME_SEND_MESSAGE_CHANNEL = 'narrativeos:dsh:send-message' as const;
@@ -173,6 +167,7 @@ export const DSH_RUNTIME_LIST_STORED_SESSIONS_CHANNEL =
 export const DSH_RUNTIME_LOAD_STORED_SESSION_CHANNEL =
   'narrativeos:dsh:load-stored-session' as const;
 export const DSH_RUNTIME_SELECT_MODEL_CHANNEL = 'narrativeos:dsh:select-model' as const;
+export const DSH_RUNTIME_ANSWER_QUESTION_CHANNEL = 'narrativeos:dsh:answer-question' as const;
 export const DSH_RUNTIME_EVENT_CHANNEL = 'narrativeos:dsh:event' as const;
 
 const runtimeSessionIdSchema = z
@@ -213,11 +208,20 @@ export const runtimeSelectModelInputSchema = z
   })
   .strict();
 
+export const runtimeAnswerQuestionInputSchema = z
+  .object({
+    answer: runtimeQuestionAnswerSchema,
+    requestId: z.uuid(),
+    sessionId: runtimeSessionIdSchema,
+  })
+  .strict();
+
 export type RuntimeStartSessionInput = z.infer<typeof runtimeStartSessionInputSchema>;
 export type RuntimeSendMessageInput = z.infer<typeof runtimeSendMessageInputSchema>;
 export type RuntimeSessionInput = z.infer<typeof runtimeSessionInputSchema>;
 export type RuntimeExecuteCommandInput = z.infer<typeof runtimeExecuteCommandInputSchema>;
 export type RuntimeSelectModelInput = z.infer<typeof runtimeSelectModelInputSchema>;
+export type RuntimeAnswerQuestionInput = z.infer<typeof runtimeAnswerQuestionInputSchema>;
 
 export interface RuntimeSessionStarted {
   readonly sessionId: string;
@@ -276,6 +280,13 @@ export const runtimeWebResultSchema = z.discriminatedUnion('kind', [
 export type RuntimeWebResult = z.infer<typeof runtimeWebResultSchema>;
 
 export type RuntimeEvent =
+  | {
+      readonly type: 'user.question.requested';
+      readonly sessionId: string;
+      readonly runId: string;
+      readonly requestId: string;
+      readonly questions: RuntimeQuestionItem[];
+    }
   | {
       readonly type: 'session.isolated';
       readonly sessionId: string;
@@ -397,6 +408,16 @@ const runtimeSessionStatusEventSchema = z
     sessionId: runtimeSessionIdSchema,
     status: z.enum(['idle', 'running']),
     type: z.literal('session.status'),
+  })
+  .strict();
+
+const runtimeQuestionRequestedEventSchema = z
+  .object({
+    questions: runtimeQuestionItemSchema.array().min(1).max(3),
+    requestId: z.uuid(),
+    runId: z.uuid(),
+    sessionId: runtimeSessionIdSchema,
+    type: z.literal('user.question.requested'),
   })
   .strict();
 
@@ -549,6 +570,7 @@ export const runtimeEventSchema = z.discriminatedUnion('type', [
     })
     .strict(),
   runtimeSessionStatusEventSchema,
+  runtimeQuestionRequestedEventSchema,
   runtimeTextEventSchema,
   runtimeMessageUpdatedEventSchema,
   runtimeToolStartedEventSchema,
@@ -609,6 +631,7 @@ export interface DshRuntimeBridge {
   listStoredSessions(): Promise<RuntimeStoredSessionCatalog>;
   loadStoredSession(input: RuntimeSessionInput): Promise<RuntimeStoredConversation>;
   sendMessage(input: RuntimeSendMessageInput): Promise<RuntimeMessageAccepted>;
+  answerQuestion(input: RuntimeAnswerQuestionInput): Promise<void>;
   cancel(input: RuntimeSessionInput): Promise<void>;
   listModels(input: RuntimeSessionInput): Promise<RuntimeModelCatalog>;
   selectModel(input: RuntimeSelectModelInput): Promise<RuntimeModelSelection>;

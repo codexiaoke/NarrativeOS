@@ -34,13 +34,15 @@ authorizationSource 只选择原话来源，不要复述或摘录文字。curren
 continuesPrevious 仅用于用户确实接续上一任务的消息，如“继续”“按刚才建议改好”。以前的自动提醒、工具结果、模型计划不是用户授权。新问题或新主题不能继承旧任务写入权限。当前消息已明确委托新的修改时优先选择 current_message。
 adoptMediaCandidates 必须明确填写：只有本轮用户明确要求采用图片/视频候选或授权自动采用时为 true。仅生成候选、先不要采用、供我选择时必须为 false，上一轮采用指令不能扩展到新候选。
 objective 用一句话精确描述当前要完成的事情；constraints 记录用户明确要求保留、禁止、时长和作品形态等约束，不自行增加。
+requiredQuestions 由你按整句含义判断，不按关键词匹配。只有用户要求写故事、人物、故事线或剧本，而且仍有会显著改变人物行动、核心冲突或结局的真实未决选择时才填写；每题提供 2–3 个互斥的普通用户选项，推荐项排第一并写清影响。用户已经给出方向、明确交给 Agent 决定，或只是缺少姓名、次要地点、道具和场次细节时省略。requiredQuestions 非空表示主 Agent 必须先用 ask_user_question 取得选择，再继续同一个写入任务。
 示例："网络调研一下故事是否合理，如果不合理怎么修改呢？" → answer。
 示例："新建《夜班》，先把项目建好，我们从故事开始" → create_project / deliverable=story / writeDomains=[project,story]；新项目创建后在同一轮继续写故事，不再要求用户回复“开始”。
 示例："给故事加一个叫陈姨的配角，保留现有角色，不要增加第二主角，请直接完成。" → edit / characters。
 示例："按调研结论修订世界观，人物图先不做" → edit / story，不能授权 character_visual。
 示例："我们做单部微短剧，不分集，10分钟" → edit / project。
 示例："目前可以修改项目基础信息吗？" → answer。
-示例："人物视觉原文全部保留，核对新故事和人物后保存来源复核版本，不生成图片视频" → edit / character_visual；故事和人物只读，不授权 media_generation。`;
+示例："人物视觉原文全部保留，核对新故事和人物后保存来源复核版本，不生成图片视频" → edit / character_visual；故事和人物只读，不授权 media_generation。
+示例："帮我把故事做出来：多年没见的父女在老屋门口重逢，我还没想好最后是和解还是彻底分开" → edit / story，并填写 requiredQuestions：询问父女最终关系，选项为“克制和解 (Recommended)”和“彻底分开”，不能擅自改成开放结局。`;
 
 /** The model selects provenance; only the host copies the original user text. */
 function taskPlanningSchema(input: TaskPlanningInput) {
@@ -94,10 +96,11 @@ export function resumeIncompleteTask(input: TaskPlanningInput): RuntimeTaskInten
     ...previous.intent,
     authorizationQuote: previous.authorizationSource,
     continuesPrevious: true,
-    objective: `${previous.intent.objective}；从上次未完成处继续。上次结果：${previous.detail}`.slice(
-      0,
-      4_000,
-    ),
+    objective:
+      `${previous.intent.objective}；从上次未完成处继续。上次结果：${previous.detail}`.slice(
+        0,
+        4_000,
+      ),
   });
 }
 
@@ -149,6 +152,9 @@ export function createTaskRecord(
     projectId: input.projectId,
     userMessage: input.text,
     authorizationSource,
+    ...(intent.continuesPrevious && previous?.confirmedDecisions
+      ? { confirmedDecisions: previous.confirmedDecisions }
+      : {}),
     intent,
     status: 'running',
     updatedAt: new Date().toISOString(),
