@@ -197,6 +197,36 @@ test('resumes an incomplete write deterministically for consumer continuation wo
   ).toBeUndefined();
 });
 
+test('upgrades legacy character image tasks to the complete visual and generation scope', () => {
+  const text = '我们来生成人物资产，先把主角做了，可以直接生成主角的全部资产。';
+  const previous = {
+    ...createTaskRecord(
+      { text, projectId },
+      {
+        objective: '生成主角全部人物资产',
+        mode: 'edit' as const,
+        deliverable: 'media_generation' as const,
+        writeDomains: ['media_generation'] as const,
+        authorizationQuote: text,
+        continuesPrevious: false,
+        constraints: [],
+        adoptMediaCandidates: false,
+      },
+      'task-test',
+      randomUUID(),
+    ),
+    status: 'incomplete' as const,
+    detail: '人物视觉目标尚未建立。',
+  };
+  expect(isTaskContinuation('进行')).toBe(true);
+  expect(resumeIncompleteTask({ text: '进行', projectId, previous })).toMatchObject({
+    authorizationQuote: text,
+    continuesPrevious: true,
+    deliverable: 'media_generation',
+    writeDomains: ['character_visual', 'media_generation'],
+  });
+});
+
 test('a new advice task does not inherit the previous write scope', () => {
   const task = createTaskRecord(
     { text: '先讨论一下要怎么改', projectId, previous: record() },
@@ -352,7 +382,7 @@ test('a current consumer character image request cannot inherit an older visual-
     continuesPrevious: false,
     deliverable: 'media_generation',
     mode: 'edit',
-    writeDomains: ['media_generation'],
+    writeDomains: ['character_visual', 'media_generation'],
   });
   expect(createTaskRecord(input, intent, 'task-test', randomUUID()).authorizationSource).toBe(
     input.text,
