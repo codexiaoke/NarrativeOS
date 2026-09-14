@@ -19,12 +19,7 @@ export function normalizeAgentOutputIntegerStrings(output: RecordValue, schema: 
     if (typeof value === 'string') {
       const integerShape = unambiguousIntegerShape(shape, value);
       const integer = canonicalInteger(value);
-      if (
-        isMeasurementPath(path) &&
-        integerShape &&
-        integer !== undefined &&
-        satisfiesIntegerShape(integer, integerShape)
-      ) {
+      if (integerShape && integer !== undefined && satisfiesIntegerShape(integer, integerShape)) {
         normalizations.push({ path, received: value, value: integer });
         return integer;
       }
@@ -51,11 +46,6 @@ export function normalizeAgentOutputIntegerStrings(output: RecordValue, schema: 
   };
 
   return { output: visit(output, schema, '$') as RecordValue, normalizations };
-}
-
-function isMeasurementPath(path: string): boolean {
-  const field = path.slice(path.lastIndexOf('/') + 1);
-  return /(?:Frames|Milliseconds|Seconds)$/u.test(field);
 }
 
 function unambiguousIntegerShape(shape: RecordValue, value: string): RecordValue | undefined {
@@ -106,7 +96,8 @@ function acceptsString(shape: unknown, value: string): boolean {
   if (Array.isArray(shape.enum) && !shape.enum.includes(value)) return false;
   if (typeof shape.minLength === 'number' && value.length < shape.minLength) return false;
   if (typeof shape.maxLength === 'number' && value.length > shape.maxLength) return false;
-  if (typeof shape.pattern === 'string' && !new RegExp(shape.pattern, 'u').test(value)) return false;
+  if (typeof shape.pattern === 'string' && !new RegExp(shape.pattern, 'u').test(value))
+    return false;
   return true;
 }
 

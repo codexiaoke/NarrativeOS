@@ -89,7 +89,10 @@ it('does not choose ambiguous unions or coerce numbers, booleans and text', () =
     properties: {
       integerOrTextMilliseconds: { anyOf: [{ type: 'integer' }, { type: 'string' }] },
       twoIntegerBranchesMilliseconds: {
-        oneOf: [{ type: 'integer', minimum: 0 }, { type: 'integer', maximum: 10 }],
+        oneOf: [
+          { type: 'integer', minimum: 0 },
+          { type: 'integer', maximum: 10 },
+        ],
       },
       numberMilliseconds: { type: 'number' },
       flagMilliseconds: { type: 'boolean' },
@@ -97,8 +100,49 @@ it('does not choose ambiguous unions or coerce numbers, booleans and text', () =
       shotIndex: { type: 'integer' },
     },
   });
-  expect(normalized.output).toEqual(original);
-  expect(normalized.normalizations).toEqual([]);
+  expect(normalized.output).toEqual({ ...original, shotIndex: 1 });
+  expect(normalized.normalizations).toEqual([{ path: '$/shotIndex', received: '1', value: 1 }]);
+});
+
+it('normalizes nested story episode and season numbers required by the schema', () => {
+  const normalized = normalizeAgentOutputIntegerStrings(
+    {
+      completeStory: {
+        episodes: [{ episodeNumber: '1', seasonNumber: '1', synopsis: '父女重逢。' }],
+      },
+    },
+    {
+      type: 'object',
+      properties: {
+        completeStory: {
+          type: 'object',
+          properties: {
+            episodes: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  episodeNumber: { type: 'integer', minimum: 1, maximum: 1_000 },
+                  seasonNumber: { type: 'integer', minimum: 1, maximum: 99 },
+                  synopsis: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  );
+
+  expect(normalized.output).toEqual({
+    completeStory: {
+      episodes: [{ episodeNumber: 1, seasonNumber: 1, synopsis: '父女重逢。' }],
+    },
+  });
+  expect(normalized.normalizations).toEqual([
+    { path: '$/completeStory/episodes/0/episodeNumber', received: '1', value: 1 },
+    { path: '$/completeStory/episodes/0/seasonNumber', received: '1', value: 1 },
+  ]);
 });
 
 it('traverses nested arrays while preserving unrelated creative fields', () => {
