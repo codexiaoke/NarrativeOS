@@ -469,6 +469,37 @@ describe('NarrativeToolGateway', () => {
       ).isError,
     ).not.toBe(true);
     expect(binding.readAgentOutput()).toMatchObject({ writeDomains: ['project'] });
+
+    const storyBinding = gateway.issueAgent({
+      name: 'submit_task_intent',
+      label: '解释任务',
+      description: '解释用户任务',
+      parameters: z.record(z.string(), z.json()).parse(
+        taskPlanningParameters({
+          text: '把父女重逢的故事继续做好，按我选的倾向和解来',
+          projectId: PROJECT_ID,
+        }),
+      ),
+    });
+    const storyClient = await connect(storyBinding);
+    expect(
+      (
+        await storyClient.callTool({
+          name: 'submit_task_intent',
+          arguments: {
+            objective: '完成父女重逢故事',
+            mode: 'edit',
+            deliverable: 'story',
+            writeDomains: ['story'],
+            authorizationSource: 'current_message',
+            continuesPrevious: false,
+            constraints: ['结局倾向和解'],
+            requiredQuestions: [],
+          },
+        })
+      ).isError,
+    ).not.toBe(true);
+    expect(storyBinding.readAgentOutput()).not.toHaveProperty('requiredQuestions');
   });
   it('never registers retired creation tools, including detailed loading and stale direct calls', async () => {
     const request = kernelRequest();

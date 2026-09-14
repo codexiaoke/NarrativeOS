@@ -3079,8 +3079,11 @@ function normalizeAgentOutputArguments(
       (['data', 'output', 'result', 'review'].includes(wrapperKey ?? '') &&
         Object.keys(nested).some((key) => Object.hasOwn(rootProperties, key))));
   const unwrapped = canUnwrap ? (nested as Readonly<Record<string, unknown>>) : output;
-  if (!STRUCTURED_REVIEW_OUTPUT_TOOLS.has(toolName)) return unwrapped;
-  const normalized = normalizeReviewSchemaContainers(unwrapped, schema, schema) as Readonly<
+  const optionalArrays = normalizeOptionalEmptyArrays(unwrapped, schema, schema) as Readonly<
+    Record<string, unknown>
+  >;
+  if (!STRUCTURED_REVIEW_OUTPUT_TOOLS.has(toolName)) return optionalArrays;
+  const normalized = normalizeReviewSchemaContainers(optionalArrays, schema, schema) as Readonly<
     Record<string, unknown>
   >;
   return normalizeMissingReviewArrays(normalized, schema);
@@ -3249,6 +3252,51 @@ function normalizeMissingReviewArrays(
       result = { ...result, [key]: [] };
   }
   return result;
+}
+
+/** Empty values for optional non-empty arrays mean "not applicable" on several providers. */
+function normalizeOptionalEmptyArrays(
+  value: unknown,
+  schema: unknown,
+  rootSchema: Readonly<Record<string, unknown>>,
+): unknown {
+  const resolved = resolveOutputSchema(schema, rootSchema);
+  const alternatives = schemaAlternatives(resolved, rootSchema);
+  const selected =
+    alternatives.find((candidate) =>
+      Array.isArray(value)
+        ? candidate.type === 'array'
+        : value !== null && typeof value === 'object'
+          ? candidate.type === 'object'
+          : false,
+    ) ?? resolved;
+  if (Array.isArray(value)) {
+    return value.map((item) => normalizeOptionalEmptyArrays(item, selected.items, rootSchema));
+  }
+  if (value === null || typeof value !== 'object') return value;
+  const properties =
+    selected.properties !== null && typeof selected.properties === 'object'
+      ? (selected.properties as Readonly<Record<string, unknown>>)
+      : {};
+  const required = new Set(Array.isArray(selected.required) ? selected.required : []);
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, item]) => {
+      const property = resolveOutputSchema(properties[key], rootSchema);
+      const arrayAlternatives = schemaAlternatives(property, rootSchema).filter(
+        (candidate) => candidate.type === 'array',
+      );
+      if (
+        Array.isArray(item) &&
+        item.length === 0 &&
+        !required.has(key) &&
+        arrayAlternatives.some(
+          (candidate) => typeof candidate.minItems === 'number' && candidate.minItems > 0,
+        )
+      )
+        return [];
+      return [[key, normalizeOptionalEmptyArrays(item, properties[key], rootSchema)]];
+    }),
+  );
 }
 
 function reviewTextFromObject(value: Readonly<Record<string, unknown>>): string | undefined {
