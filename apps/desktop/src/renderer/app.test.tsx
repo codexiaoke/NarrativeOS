@@ -1625,7 +1625,7 @@ describe('App', () => {
     );
     await screen.findByText('两人在最后一班车前错身。');
     expect(screen.getByText('写一个雨夜车站重逢场景')).toBeTruthy();
-    expect(screen.queryByText('先确认人物冲突。')).toBeNull();
+    expect(screen.getByText('先确认人物冲突。')).toBeTruthy();
     expect(screen.getAllByText('子 Agent 工具')).toHaveLength(1);
     expect(screen.getAllByText('工作流 · 双版本冲突')).toHaveLength(1);
     expect(screen.getByText('两人在最后一班车前错身。')).toBeTruthy();
@@ -1840,7 +1840,7 @@ describe('App', () => {
     expect(runtime.bridge.dsh.cancel).toHaveBeenLastCalledWith({ sessionId: sessionA });
   });
 
-  it('switches models and renders tools, subagents, and workflows without private reasoning', async () => {
+  it('switches models and renders reasoning, tools, subagents, and workflows', async () => {
     const runtime = fakeBridge();
     render(<App bridge={runtime.bridge} />);
     const input = screen.getByRole('textbox', { name: '描述你想创作的内容' });
@@ -2023,8 +2023,8 @@ describe('App', () => {
 
     expect(screen.getAllByText('一名女孩在雨夜车站等待失踪的哥哥。')).toHaveLength(1);
     expect(screen.getByText('我们先确定这场等待会改变什么。')).toBeTruthy();
-    expect(screen.queryByText('Think')).toBeNull();
-    expect(screen.queryByText('先检查人物动机与冲突是否成立。')).toBeNull();
+    expect(screen.getByText('Think')).toBeTruthy();
+    expect(screen.getByText('先检查人物动机与冲突是否成立。')).toBeTruthy();
     expect(screen.getAllByText('子 Agent 工具')).toHaveLength(1);
     expect(screen.getAllByText('子 Agent')).toHaveLength(1);
     const workflowTitle = screen.getByText('工作流 · 雨夜车站双版本');

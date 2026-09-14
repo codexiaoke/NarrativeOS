@@ -1,6 +1,5 @@
 // AssistantMarkdown: renders user-facing assistant blocks in order — markdown
-// text body and other-block JSON fallback. Private model reasoning stays in the
-// session audit stream and is never rendered in the consumer conversation.
+// text body, model reasoning disclosure, and other-block JSON fallback.
 // Tool-call heads are NOT rendered here: the chat
 // view groups them into tool rows through its keyed toolview slot (figma
 // step-summary flow). Shared by finalized nodes and the streaming partial;
@@ -16,6 +15,7 @@ import { JsonBlock, MarkdownText } from '../../primitives/index.ts';
 import type { MarkdownFileMentions } from '../../primitives/index.ts';
 import type { AssistantBlock, ConversationTranslate, RenderMessageImages } from '../contracts.ts';
 import css from './AssistantMarkdown.module.css';
+import { ReasoningRow } from './ReasoningRow.tsx';
 
 export interface AssistantMarkdownProps {
   blocks: readonly AssistantBlock[];
@@ -30,7 +30,7 @@ export interface AssistantMarkdownProps {
   t: ConversationTranslate;
 }
 
-/** User-facing assistant content. Private reasoning is intentionally omitted. */
+/** User-facing assistant content, including collapsible model reasoning. */
 export const AssistantMarkdown = memo(function AssistantMarkdown({
   blocks,
   streaming,
@@ -45,9 +45,7 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
   // Tool-call heads render as tool rows in the chat view's grouping pass, so
   // a node that is only those heads (or empty) would paint an empty root
   // between tool groups — skip the shell unless something visible remains.
-  const hasVisible =
-    interrupted === true ||
-    blocks.some((block) => block.kind !== 'tool-call' && block.kind !== 'reasoning');
+  const hasVisible = interrupted === true || blocks.some((block) => block.kind !== 'tool-call');
   if (!hasVisible) return null;
   const rendered: ReactNode[] = [];
   for (let i = 0; i < blocks.length; i++) {
@@ -66,6 +64,7 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
         );
         break;
       case 'reasoning':
+        rendered.push(<ReasoningRow key={i} text={block.text} running={streaming} t={t} />);
         break;
       case 'image': {
         // Consecutive image blocks share one gallery so several images tile
