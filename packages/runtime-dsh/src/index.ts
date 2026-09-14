@@ -40,7 +40,7 @@ import type {
   RuntimeStatus,
   RuntimeTaskRecord,
 } from '@narrativeos/runtime-contracts';
-import { runtimeToolDomain } from '@narrativeos/runtime-contracts';
+import { runtimeQuestionAnswerSchema, runtimeToolDomain } from '@narrativeos/runtime-contracts';
 import {
   createTaskRecord,
   isTaskContinuation,
@@ -252,6 +252,14 @@ interface VisibleChatExecution {
   readonly toolCalls: Map<string, TrackedVisibleToolCall>;
   readonly pendingCandidateScopes: Set<string>;
   readonly userText: string;
+  pendingHostQuestion:
+    | {
+        readonly questions: readonly RuntimeQuestionItem[];
+        readonly reject: (reason: unknown) => void;
+        readonly requestId: string;
+        readonly resolve: () => void;
+      }
+    | undefined;
   correctionInFlight: boolean;
   correctionPromptCount: number;
   deferredText: string;
@@ -480,6 +488,7 @@ export class DshRuntimeAdapter {
       successfulWrite: false,
       toolCalls: new Map(),
       pendingCandidateScopes: new Set(),
+      pendingHostQuestion: undefined,
       userText: text,
     };
     try {
@@ -540,6 +549,21 @@ export class DshRuntimeAdapter {
       this.#tasksByRun.set(runId, task);
       await this.#taskStore.save(task);
       if (slot.active !== active) return cancelledMessageAcceptance(runId);
+      const unanswered = unresolvedTaskQuestions(task);
+      if (unanswered.length > 0) {
+        const requestId = randomUUID();
+        await new Promise<void>((resolve, reject) => {
+          active.pendingHostQuestion = { questions: unanswered, reject, requestId, resolve };
+          this.#emit({
+            type: 'user.question.requested',
+            sessionId: slot.sessionId,
+            runId,
+            requestId,
+            questions: [...unanswered],
+          });
+        });
+        if (slot.active !== active) return cancelledMessageAcceptance(runId);
+      }
       // Each real task gets an immutable capability and a fresh MCP connection.
       // Skills do not change the tool schemas or permissions within that task.
       if (slot.client !== undefined || slot.toolBinding !== undefined) {
@@ -573,6 +597,8 @@ export class DshRuntimeAdapter {
     if (active === undefined) return;
     clearVisibleChatIdleTimer(slot);
     slot.active = undefined;
+    active.pendingHostQuestion?.reject(new Error('The user question was cancelled.'));
+    active.pendingHostQuestion = undefined;
     if (active.planningRunId !== undefined) {
       const planning = this.#agentExecutions.get(active.planningRunId);
       if (planning)
@@ -601,7 +627,15 @@ export class DshRuntimeAdapter {
     const slot = this.#requiredSession(sessionId);
     const active = slot.active;
     if (active?.task === undefined) throw new Error('当前没有等待回答的创作任务。');
-    const decisions = slot.toolBinding?.answerQuestion?.(requestId, answer);
+    const pendingHostQuestion = active.pendingHostQuestion;
+    const decisions =
+      pendingHostQuestion?.requestId === requestId
+        ? confirmedDecisionsFromAnswer(
+            active.task.confirmedDecisions ?? [],
+            pendingHostQuestion.questions,
+            answer,
+          )
+        : slot.toolBinding?.answerQuestion?.(requestId, answer);
     if (decisions === undefined) throw new Error('当前问题已结束或答题服务未连接。');
     const task = {
       ...active.task,
@@ -611,6 +645,10 @@ export class DshRuntimeAdapter {
     active.task = task;
     this.#tasksByRun.set(active.runId, task);
     await this.#taskStore.save(task);
+    if (pendingHostQuestion?.requestId === requestId) {
+      active.pendingHostQuestion = undefined;
+      pendingHostQuestion.resolve();
+    }
   }
 
   public async listModels(sessionId: string): Promise<RuntimeModelCatalog> {
@@ -705,6 +743,10 @@ export class DshRuntimeAdapter {
     const agentSlots = [...this.#agentExecutions.values()];
     this.#sessions.clear();
     this.#agentExecutions.clear();
+    for (const slot of slots) {
+      slot.active?.pendingHostQuestion?.reject(new Error('Runtime closed.'));
+      if (slot.active) slot.active.pendingHostQuestion = undefined;
+    }
     for (const slot of agentSlots) {
       settleAgentExecution(slot, agentRuntimeError(slot.requestId, 'AGENT_RUNTIME_CLOSED'));
     }
@@ -2655,6 +2697,42 @@ function toolArguments(value: unknown): Readonly<Record<string, unknown>> | unde
     }
   }
   return asRecord(value);
+}
+
+function unresolvedTaskQuestions(task: RuntimeTaskRecord): readonly RuntimeQuestionItem[] {
+  const answeredIds = new Set(
+    (task.confirmedDecisions ?? []).flatMap((decision) =>
+      decision.id === undefined ? [] : [decision.id],
+    ),
+  );
+  return (task.intent.requiredQuestions ?? []).filter((question) => !answeredIds.has(question.id));
+}
+
+function confirmedDecisionsFromAnswer(
+  existing: readonly RuntimeConfirmedDecision[],
+  questions: readonly RuntimeQuestionItem[],
+  input: RuntimeQuestionAnswer,
+): readonly RuntimeConfirmedDecision[] {
+  const answer = runtimeQuestionAnswerSchema.parse(input);
+  if (answer.answers.length !== questions.length) throw new Error('请回答或跳过每个问题。');
+  const answers = new Map(answer.answers.map((item) => [item.id, item]));
+  if (answers.size !== answer.answers.length) throw new Error('问题答案不能重复。');
+  const decisions: RuntimeConfirmedDecision[] = [];
+  for (const question of questions) {
+    const item = answers.get(question.id);
+    if (item === undefined) throw new Error('回答与当前问题不匹配。');
+    if (question.multiSelect !== true && item.selected.length > 1)
+      throw new Error('这个问题只能选择一个答案。');
+    const labels = new Set(question.options?.map((option) => option.label) ?? []);
+    if (item.selected.some((label) => !labels.has(label)))
+      throw new Error('选择项与当前问题不匹配。');
+    decisions.push({
+      answer: item.custom?.trim() || item.selected.join('、') || '由 Agent 决定',
+      id: question.id,
+      question: question.question,
+    });
+  }
+  return [...existing, ...decisions];
 }
 
 function terminalWriteFailure(output: string): string | undefined {

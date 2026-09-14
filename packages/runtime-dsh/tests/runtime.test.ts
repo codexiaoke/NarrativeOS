@@ -725,6 +725,84 @@ test('starts project creation with a fresh DSH history and retains the source pr
   }
 });
 
+test('asks planner-required story questions before launching the main Agent', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nos-runtime-host-question-'));
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'cordis.yml',
+    structuredRuntimeSource(`notify('session.status', { sessionId, status: 'running' });`),
+  );
+  const projectTools = toolBindingProvider();
+  const questions: RuntimeQuestionItem[] = [
+    {
+      id: 'father_absence_reason',
+      question: '父亲多年缺席的原因，你倾向哪一种？',
+      options: [{ label: '外出务工谋生' }, { label: '离异后各自生活' }],
+    },
+  ];
+  const runtime = new DshRuntimeAdapter({
+    taskPlanner: {
+      async plan({ text }) {
+        return {
+          objective: '完成人物设计',
+          mode: 'edit' as const,
+          deliverable: 'characters' as const,
+          writeDomains: ['characters' as const],
+          authorizationQuote: text,
+          continuesPrevious: false,
+          constraints: [],
+          requiredQuestions: questions,
+        };
+      },
+    },
+    credentialResolver: { resolve: async () => 'test-key' },
+    dataRoot: join(root, 'sessions'),
+    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: root,
+    toolBindingProvider: projectTools,
+    workspaceRoot: root,
+  });
+  const events: RuntimeEvent[] = [];
+  runtime.onEvent((event) => events.push(event));
+  const sessionId = runtime.startSession('host-story-question', PROJECT_ID);
+  try {
+    const sending = runtime.sendMessage(sessionId, '把人物设计一下');
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({ type: 'user.question.requested', questions }),
+      ),
+    );
+    expect(projectTools.issue).not.toHaveBeenCalled();
+    const questionEvent = events.find(
+      (event) => event.type === 'user.question.requested',
+    ) as Extract<RuntimeEvent, { type: 'user.question.requested' }>;
+    await runtime.answerQuestion(sessionId, questionEvent.requestId, {
+      answers: [{ id: 'father_absence_reason', selected: ['外出务工谋生'] }],
+    });
+    const accepted = await sending;
+
+    expect(accepted.runId).toBe(questionEvent.runId);
+    expect(projectTools.issue).toHaveBeenCalledOnce();
+    await expect(
+      readFile(join(root, 'tasks-v1', sessionId, 'current.json'), 'utf8').then(JSON.parse),
+    ).resolves.toMatchObject({
+      runId: accepted.runId,
+      confirmedDecisions: [
+        {
+          id: 'father_absence_reason',
+          question: '父亲多年缺席的原因，你倾向哪一种？',
+          answer: '外出务工谋生',
+        },
+      ],
+    });
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
 test('forwards a DSH story question to the UI and persists the answer on the same task', async () => {
   const root = await mkdtemp(join(tmpdir(), 'nos-runtime-user-question-'));
   const { executable, resources } = await installFakeDshRuntime(
