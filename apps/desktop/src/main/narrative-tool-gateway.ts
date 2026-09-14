@@ -902,6 +902,17 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       );
       return;
     }
+    const requiredQuestions = unresolvedRequiredCreativeQuestions(capability);
+    if (!sameQuestions(parsed.data.questions, requiredQuestions)) {
+      response.writeHead(422, { 'Content-Type': 'application/json' });
+      response.end(
+        JSON.stringify({
+          error: 'QUESTION_NOT_PLANNED',
+          message: '当前任务没有这些待确认的剧情选择；内部技术故障不能转成用户问题。',
+        }),
+      );
+      return;
+    }
     let settled = false;
     const answer = new Promise<RuntimeQuestionAnswer>((resolve, reject) => {
       capability.pendingQuestions.set(parsed.data.requestId, {
@@ -4337,18 +4348,31 @@ function rejectPendingQuestions(capability: ProjectCapability, reason: unknown):
 }
 
 function assertRequiredCreativeQuestionsResolved(capability: ProjectCapability): void {
+  const unresolved = unresolvedRequiredCreativeQuestions(capability);
+  if (unresolved.length === 0) return;
+  throw new ProjectAgentToolError(
+    'USER_DECISION_REQUIRED',
+    `正式创作前需要用户确认剧情方向。请立即调用 ask_user_question，并原样提交以下问题；得到回答后再重试本次创作工具：${JSON.stringify(unresolved)}`,
+  );
+}
+
+function unresolvedRequiredCreativeQuestions(
+  capability: ProjectCapability,
+): readonly RuntimeQuestionItem[] {
   const required = capability.task?.intent.requiredQuestions ?? [];
   const answeredIds = new Set(
     capability.confirmedDecisions.flatMap((decision) =>
       decision.id === undefined ? [] : [decision.id],
     ),
   );
-  const unresolved = required.filter((question) => !answeredIds.has(question.id));
-  if (unresolved.length === 0) return;
-  throw new ProjectAgentToolError(
-    'USER_DECISION_REQUIRED',
-    `正式创作前需要用户确认剧情方向。请立即调用 ask_user_question，并原样提交以下问题；得到回答后再重试本次创作工具：${JSON.stringify(unresolved)}`,
-  );
+  return required.filter((question) => !answeredIds.has(question.id));
+}
+
+function sameQuestions(
+  received: readonly RuntimeQuestionItem[],
+  expected: readonly RuntimeQuestionItem[],
+): boolean {
+  return JSON.stringify(received) === JSON.stringify(expected);
 }
 
 function validateUserQuestionAnswer(

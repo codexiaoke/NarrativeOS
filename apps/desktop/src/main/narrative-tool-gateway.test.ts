@@ -205,6 +205,32 @@ describe('NarrativeToolGateway', () => {
   it('holds a DSH user question open until the desktop answers it', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'question-session');
+    const requiredQuestion = {
+      id: 'ending',
+      question: '你希望父女最后怎样？',
+      options: [{ label: '克制和解' }, { label: '彻底决裂' }],
+    };
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'question-session',
+      projectId: PROJECT_ID,
+      userMessage: '把父女故事写出来，结局还没有决定。',
+      authorizationSource: '把父女故事写出来，结局还没有决定。',
+      intent: {
+        objective: '创作父女故事',
+        mode: 'edit',
+        deliverable: 'story',
+        writeDomains: ['story'],
+        authorizationQuote: '把父女故事写出来，结局还没有决定。',
+        continuesPrevious: false,
+        constraints: [],
+        requiredQuestions: [requiredQuestion],
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
     let notify!: (value: { requestId: string; questions: readonly { id: string }[] }) => void;
     const requested = new Promise<{ requestId: string; questions: readonly { id: string }[] }>(
       (resolve) => {
@@ -222,13 +248,7 @@ describe('NarrativeToolGateway', () => {
       },
       body: JSON.stringify({
         requestId: '492c5c73-b10c-4492-94b6-6b0b0b3704c6',
-        questions: [
-          {
-            id: 'ending',
-            question: '你希望父女最后怎样？',
-            options: [{ label: '克制和解' }, { label: '彻底决裂' }],
-          },
-        ],
+        questions: [requiredQuestion],
       }),
     });
     const question = await requested;
@@ -243,6 +263,56 @@ describe('NarrativeToolGateway', () => {
       answers: [{ id: 'ending', selected: ['克制和解'] }],
     });
     remove?.();
+  });
+
+  it('rejects a technical recovery choice that was not planned as a story question', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'unplanned-question');
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'unplanned-question',
+      projectId: PROJECT_ID,
+      userMessage: '按已经确认的和解结局继续完成故事。',
+      authorizationSource: '按已经确认的和解结局继续完成故事。',
+      intent: {
+        objective: '按已确认方向完成故事',
+        mode: 'edit',
+        deliverable: 'story',
+        writeDomains: ['story'],
+        authorizationQuote: '按已经确认的和解结局继续完成故事。',
+        continuesPrevious: false,
+        constraints: ['结局倾向和解'],
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    binding.onQuestion?.(() => {
+      throw new Error('Unplanned recovery question must not reach the UI.');
+    });
+    const endpoint = new URL(binding.url);
+    endpoint.pathname = '/user-questions';
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { Authorization: binding.authorization, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        requestId: '0f7fcbbe-063e-4650-b0a2-d5cb8464210c',
+        questions: [
+          {
+            id: 'technical-recovery',
+            question: '故事没有保存，你想怎么办？',
+            options: [{ label: '稍后重试' }, { label: '换个写法' }],
+          },
+        ],
+      }),
+    });
+
+    expect(response.status).toBe(422);
+    await expect(response.json()).resolves.toEqual({
+      error: 'QUESTION_NOT_PLANNED',
+      message: '当前任务没有这些待确认的剧情选择；内部技术故障不能转成用户问题。',
+    });
   });
 
   it('blocks creative writing until every planner-required DSH question is answered', async () => {
@@ -1947,7 +2017,7 @@ describe('NarrativeToolGateway', () => {
     binding.release();
   });
 
-  it('normalizes screenplay duration strings without changing ordinary integer fields', async () => {
+  it('normalizes every unambiguous screenplay integer string', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({
       name: 'submit_screenplay_timing',
@@ -1966,15 +2036,9 @@ describe('NarrativeToolGateway', () => {
       },
     });
     const client = await connect(binding);
-    const rejected = await client.callTool({
-      name: 'submit_screenplay_timing',
-      arguments: { sceneNumber: '1', targetDurationMilliseconds: '6000' },
-    });
-    expect(rejected.isError).toBe(true);
-    expect(binding.readAgentOutput()).toBeUndefined();
     const accepted = await client.callTool({
       name: 'submit_screenplay_timing',
-      arguments: { sceneNumber: 1, targetDurationMilliseconds: '6000' },
+      arguments: { sceneNumber: '1', targetDurationMilliseconds: '6000' },
     });
     expect(accepted.isError).not.toBe(true);
     expect(binding.readAgentOutput()).toEqual({
