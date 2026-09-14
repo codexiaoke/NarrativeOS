@@ -15,17 +15,27 @@ interface ActiveMessage {
   closed?: boolean;
 }
 
-/** One global FIFO: a turn ends on its run event, never on an intermediate idle status. */
+interface MessageQueueSnapshot {
+  readonly pending: readonly QueuedMessage[];
+  readonly activeSessionIds: readonly string[];
+  readonly pausedSessionIds: readonly string[];
+  readonly runtimePaused: boolean;
+}
+
+/** FIFO within each conversation; separate conversations can dispatch independently. */
 export class MessageQueue {
   private pending: { message: QueuedMessage; dispatch: Dispatch }[] = [];
-  private active: ActiveMessage | undefined;
+  private readonly activeBySession = new Map<string, ActiveMessage>();
   private readonly runningSessions = new Set<string>();
+  private readonly pausedSessions = new Set<string>();
   private readonly listeners = new Set<() => void>();
-  private snapshot: {
-    readonly pending: readonly QueuedMessage[];
-    readonly activeSessionId: string | null;
-    readonly paused: boolean;
-  } = { pending: [], activeSessionId: null, paused: false };
+  private runtimePaused = false;
+  private snapshot: MessageQueueSnapshot = {
+    pending: [],
+    activeSessionIds: [],
+    pausedSessionIds: [],
+    runtimePaused: false,
+  };
 
   readonly getSnapshot = () => this.snapshot;
   readonly subscribe = (listener: () => void) => {
@@ -36,9 +46,12 @@ export class MessageQueue {
   };
 
   enqueue(message: QueuedMessage, dispatch: Dispatch): void {
-    const startFresh = this.active === undefined && this.pending.length === 0;
+    const startFresh =
+      !this.activeBySession.has(message.sessionId) &&
+      !this.pending.some((entry) => entry.message.sessionId === message.sessionId);
+    if (startFresh) this.pausedSessions.delete(message.sessionId);
     this.pending.push({ message, dispatch });
-    this.publish(startFresh ? false : this.snapshot.paused);
+    this.publish();
     this.pump();
   }
 
@@ -47,38 +60,47 @@ export class MessageQueue {
     this.publish();
   }
 
-  pause(): void {
-    this.publish(true);
+  pause(sessionId?: string): void {
+    if (sessionId === undefined) this.runtimePaused = true;
+    else this.pausedSessions.add(sessionId);
+    this.publish();
   }
 
-  resume(): void {
-    this.publish(false);
+  resume(sessionId: string): void {
+    this.runtimePaused = false;
+    this.pausedSessions.delete(sessionId);
+    this.publish();
     this.pump();
   }
 
   isStaleEvent(event: RuntimeEvent): boolean {
-    return (
-      'runId' in event &&
-      this.active?.message.sessionId === event.sessionId &&
-      this.active.runId !== undefined &&
-      this.active.runId !== event.runId
-    );
+    if (!('runId' in event)) return false;
+    const active = this.activeBySession.get(event.sessionId);
+    return active !== undefined && active.runId !== undefined && active.runId !== event.runId;
   }
 
   observe(event: RuntimeEvent): void {
     if (event.type === 'session.isolated') {
-      if (this.active?.message.sessionId === event.sourceSessionId) {
+      const active = this.activeBySession.get(event.sourceSessionId);
+      if (active !== undefined) {
+        this.activeBySession.delete(event.sourceSessionId);
         this.runningSessions.delete(event.sourceSessionId);
-        this.active.message = { ...this.active.message, sessionId: event.sessionId };
+        active.message = { ...active.message, sessionId: event.sessionId };
+        this.activeBySession.set(event.sessionId, active);
         this.publish();
+        this.pump();
       }
       return;
     }
     if (event.type === 'runtime.closed') {
       this.runningSessions.clear();
-      if (this.active) this.active.closed = true;
-      this.pause();
-      if (this.active?.runId !== undefined) this.finish(this.active, true);
+      this.runtimePaused = true;
+      const activeMessages = [...this.activeBySession.values()];
+      for (const active of activeMessages) {
+        active.closed = true;
+        this.finish(active, true);
+      }
+      this.publish();
       return;
     }
     if (event.type === 'session.status') {
@@ -93,8 +115,8 @@ export class MessageQueue {
       event.type !== 'run.cancelled'
     )
       return;
-    const active = this.active;
-    if (active?.message.sessionId === event.sessionId) {
+    const active = this.activeBySession.get(event.sessionId);
+    if (active !== undefined) {
       if (active.runId === undefined) active.earlyTerminals.set(event.runId, event);
       else if (active.runId === event.runId) this.finish(active, event.type !== 'run.completed');
     } else {
@@ -103,25 +125,47 @@ export class MessageQueue {
     }
   }
 
-  private publish(paused = this.snapshot.paused): void {
+  private publish(): void {
     this.snapshot = {
       pending: this.pending.map((entry) => entry.message),
-      activeSessionId: this.active?.message.sessionId ?? null,
-      paused,
+      activeSessionIds: [...this.activeBySession.keys()],
+      pausedSessionIds: [...this.pausedSessions],
+      runtimePaused: this.runtimePaused,
     };
     for (const listener of this.listeners) listener();
   }
 
   private pump(): void {
-    if (this.active || this.snapshot.paused || this.runningSessions.size > 0) return;
-    const next = this.pending.shift();
-    if (!next) return;
-    const active: ActiveMessage = { message: next.message, earlyTerminals: new Map() };
-    this.active = active;
+    if (this.runtimePaused) return;
+    const blocked = new Set([
+      ...this.activeBySession.keys(),
+      ...this.runningSessions,
+      ...this.pausedSessions,
+    ]);
+    const ready: { message: QueuedMessage; dispatch: Dispatch }[] = [];
+    for (let index = 0; index < this.pending.length;) {
+      const entry = this.pending[index];
+      if (entry === undefined || blocked.has(entry.message.sessionId)) {
+        index += 1;
+        continue;
+      }
+      this.pending.splice(index, 1);
+      blocked.add(entry.message.sessionId);
+      ready.push(entry);
+    }
+    if (ready.length === 0) return;
+    for (const next of ready) {
+      const active: ActiveMessage = { message: next.message, earlyTerminals: new Map() };
+      this.activeBySession.set(next.message.sessionId, active);
+      this.dispatch(next.dispatch, active);
+    }
     this.publish();
+  }
+
+  private dispatch(dispatch: Dispatch, active: ActiveMessage): void {
     // Leave terminal event handlers time to finish the previous assistant message.
     void Promise.resolve()
-      .then(next.dispatch)
+      .then(dispatch)
       .then((accepted) => {
         if (accepted === undefined || active.closed) {
           this.finish(active, active.closed === true);
@@ -136,10 +180,12 @@ export class MessageQueue {
   }
 
   private finish(active: ActiveMessage, pause: boolean): void {
-    if (this.active !== active) return;
-    this.runningSessions.delete(active.message.sessionId);
-    this.active = undefined;
-    this.publish(this.snapshot.paused || pause);
+    const sessionId = active.message.sessionId;
+    if (this.activeBySession.get(sessionId) !== active) return;
+    this.runningSessions.delete(sessionId);
+    this.activeBySession.delete(sessionId);
+    if (pause) this.pausedSessions.add(sessionId);
+    this.publish();
     this.pump();
   }
 }

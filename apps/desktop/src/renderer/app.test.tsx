@@ -1711,7 +1711,7 @@ describe('App', () => {
     expect(runtime.bridge.dsh.sendMessage.mock.calls[2]![0]).toEqual({ sessionId, text: '第三条' });
   });
 
-  it('keeps queued messages bound to their original conversation after switching', async () => {
+  it('dispatches a message in another conversation without waiting for the first one', async () => {
     const runtime = fakeBridge();
     render(<App bridge={runtime.bridge} />);
     const input = screen.getByRole('textbox', { name: '描述你想创作的内容' });
@@ -1725,22 +1725,19 @@ describe('App', () => {
       expect(runtime.bridge.dsh.startSession.mock.calls.at(-1)?.[0]?.sessionId).not.toBe(sessionA),
     );
     const sessionB = runtime.bridge.dsh.startSession.mock.calls.at(-1)![0]!.sessionId!;
-    fireEvent.change(input, { target: { value: '对话B待发消息' } });
-    fireEvent.click(screen.getByRole('button', { name: '加入队列' }));
-    fireEvent.click(screen.getByRole('button', { name: '打开项目：雾灯' }));
-    await waitFor(() => expect(screen.getByText('其他对话还有 1 条待发消息')).toBeTruthy());
-    act(() =>
-      runtime.emit({
-        type: 'run.completed',
-        sessionId: sessionA,
-        runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
-      }),
+    expect(screen.queryByText(/另一个对话正在运行/u)).toBeNull();
+    expect(screen.getByRole('button', { name: '选择模型和思考强度' })).not.toHaveProperty(
+      'disabled',
+      true,
     );
+    fireEvent.change(input, { target: { value: '对话B立即发送' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
     await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledTimes(2));
     expect(runtime.bridge.dsh.sendMessage.mock.calls[1]![0]).toEqual({
       sessionId: sessionB,
-      text: '对话B待发消息',
+      text: '对话B立即发送',
     });
+    fireEvent.click(screen.getByRole('button', { name: '打开项目：雾灯' }));
     expect(screen.getByRole('button', { name: '打开项目：雾灯' })).toBeTruthy();
   });
 
@@ -1778,6 +1775,7 @@ describe('App', () => {
       });
       fireEvent.click(screen.getByRole('button', { name: '打开项目：雾灯' }));
       await waitFor(() => expect(screen.getByRole('button', { name: '停止回答' })).toBeTruthy());
+      if (status === 'failed') expect(screen.queryByText('B 已失败')).toBeNull();
       expect(screen.getByRole('button', { name: '选择模型和思考强度' })).toHaveProperty(
         'disabled',
         true,
@@ -1810,7 +1808,11 @@ describe('App', () => {
     );
     const sessionB = runtime.bridge.dsh.startSession.mock.calls.at(-1)![0]!.sessionId!;
     expect(input).not.toHaveProperty('disabled', true);
-    expect(screen.getByText(/另一个对话正在运行/u)).toBeTruthy();
+    expect(screen.queryByText(/另一个对话正在运行/u)).toBeNull();
+    expect(screen.getByRole('button', { name: '选择模型和思考强度' })).not.toHaveProperty(
+      'disabled',
+      true,
+    );
     // A restored draft must not hide the stop action when the selected session starts running.
     fireEvent.change(input, { target: { value: '待发送的草稿' } });
     act(() => runtime.emit({ type: 'session.status', sessionId: sessionB, status: 'running' }));
