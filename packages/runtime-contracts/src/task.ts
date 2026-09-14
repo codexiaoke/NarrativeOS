@@ -83,6 +83,12 @@ export const runtimeTaskIntentSchema = z
       .array(z.string().max(1000))
       .max(20)
       .describe('用户明确要求保留、禁止、时长和作品形态等限制。'),
+    allowDynamicCreativeQuestions: z
+      .boolean()
+      .optional()
+      .describe(
+        '用户明确希望在创作过程中讨论后来发现的重要剧情分歧时为 true。只允许询问会改变人物行动、核心冲突或结局的内容选择，不能用于技术故障、重试、模型或工具选择。',
+      ),
     requiredQuestions: runtimeQuestionItemSchema
       .array()
       .min(1)
@@ -108,6 +114,8 @@ export const runtimeTaskIntentSchema = z
         );
       if (intent.requiredQuestions)
         issue('requiredQuestions', '咨询任务直接回答，不创建创作方向问题。');
+      if (intent.allowDynamicCreativeQuestions)
+        issue('allowDynamicCreativeQuestions', '咨询任务直接回答，不等待创作过程中的剧情选择。');
     } else {
       if (intent.deliverable === 'answer')
         issue('deliverable', '写入任务需要指定实际交付领域，不能填写 answer。');
@@ -154,6 +162,17 @@ export const runtimeTaskIntentSchema = z
             message: '剧情方向问题不能使用计划审批意图。',
           });
       }
+    }
+    if (
+      intent.allowDynamicCreativeQuestions &&
+      !intent.writeDomains.some((domain) =>
+        ['story', 'characters', 'storyline', 'screenplay'].includes(domain),
+      )
+    ) {
+      issue(
+        'allowDynamicCreativeQuestions',
+        '过程中的剧情确认只适用于故事、人物、故事线或剧本写入。',
+      );
     }
   });
 

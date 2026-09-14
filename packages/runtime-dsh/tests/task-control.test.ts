@@ -89,6 +89,43 @@ test('preserves semantic story questions for the visible agent and rejects inval
   ).toBe(false);
 });
 
+test('keeps explicit permission for important creative questions discovered during writing', () => {
+  const text = '故事线也设计一下，有什么重要问题可以和我讨论。';
+  const intent = resolveTaskIntent(
+    { text, projectId },
+    {
+      objective: '设计故事线并讨论重要剧情分歧',
+      mode: 'edit',
+      deliverable: 'storyline',
+      writeDomains: ['storyline'],
+      authorizationSource: 'current_message',
+      continuesPrevious: false,
+      constraints: [],
+      allowDynamicCreativeQuestions: true,
+    },
+  );
+  expect(intent.allowDynamicCreativeQuestions).toBe(true);
+  expect(createTaskRecord({ text, projectId }, intent, 'task-test', randomUUID()).intent).toEqual(
+    intent,
+  );
+  expect(
+    runtimeTaskIntentSchema.safeParse({
+      ...intent,
+      mode: 'answer',
+      deliverable: 'answer',
+      writeDomains: [],
+      authorizationQuote: '',
+    }).success,
+  ).toBe(false);
+  expect(
+    runtimeTaskIntentSchema.safeParse({
+      ...intent,
+      deliverable: 'production',
+      writeDomains: ['production'],
+    }).success,
+  ).toBe(false);
+});
+
 test('carries confirmed story choices only when the user continues the same task', () => {
   const previous = {
     ...record(),

@@ -903,7 +903,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       return;
     }
     const requiredQuestions = unresolvedRequiredCreativeQuestions(capability);
-    if (!sameQuestions(parsed.data.questions, requiredQuestions)) {
+    const matchesRequired = sameQuestions(parsed.data.questions, requiredQuestions);
+    const allowsDynamic = permitsDynamicCreativeQuestions(capability, parsed.data.questions);
+    if (!matchesRequired && !allowsDynamic) {
       response.writeHead(422, { 'Content-Type': 'application/json' });
       response.end(
         JSON.stringify({
@@ -4373,6 +4375,51 @@ function sameQuestions(
   expected: readonly RuntimeQuestionItem[],
 ): boolean {
   return JSON.stringify(received) === JSON.stringify(expected);
+}
+
+function permitsDynamicCreativeQuestions(
+  capability: ProjectCapability,
+  questions: readonly RuntimeQuestionItem[],
+): boolean {
+  const intent = capability.task?.intent;
+  if (
+    intent?.mode !== 'edit' ||
+    intent.allowDynamicCreativeQuestions !== true ||
+    !intent.writeDomains.some((domain) =>
+      ['story', 'characters', 'storyline', 'screenplay'].includes(domain),
+    )
+  ) {
+    return false;
+  }
+  const answeredIds = new Set(
+    capability.confirmedDecisions.flatMap((decision) =>
+      decision.id === undefined ? [] : [decision.id],
+    ),
+  );
+  const answeredQuestions = new Set(
+    capability.confirmedDecisions.map((decision) => decision.question.trim()),
+  );
+  return questions.every(
+    (question) =>
+      question.options !== undefined &&
+      question.options.length <= 3 &&
+      question.multiSelect !== true &&
+      question.intent === undefined &&
+      !answeredIds.has(question.id) &&
+      !answeredQuestions.has(question.question.trim()) &&
+      !isTechnicalRecoveryQuestion(question),
+  );
+}
+
+function isTechnicalRecoveryQuestion(question: RuntimeQuestionItem): boolean {
+  const text = [
+    question.question,
+    question.detail ?? '',
+    ...(question.options ?? []).flatMap((option) => [option.label, option.description ?? '']),
+  ].join(' ');
+  return /(?:QUESTION_NOT_PLANNED|schema|timeout|retry|tool|model|api|接口|工具|模型|系统|调用|任务|请求|报错|错误|技术|未保存|没有保存|保存失败|生成失败|检查失败|校验失败|执行失败|超时|不可用|重试|稍后再试|换(?:个|一)?模型|换(?:个|一)?工具|重新调用)/iu.test(
+    text,
+  );
 }
 
 function validateUserQuestionAnswer(

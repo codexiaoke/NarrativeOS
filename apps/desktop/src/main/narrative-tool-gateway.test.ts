@@ -315,6 +315,128 @@ describe('NarrativeToolGateway', () => {
     });
   });
 
+  it('allows an important story choice discovered after creation when the user invited discussion', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'dynamic-story-question');
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'dynamic-story-question',
+      projectId: PROJECT_ID,
+      userMessage: '故事线也设计一下，有什么重要问题可以和我讨论。',
+      authorizationSource: '故事线也设计一下，有什么重要问题可以和我讨论。',
+      intent: {
+        objective: '设计故事线并讨论重要剧情分歧',
+        mode: 'edit',
+        deliverable: 'storyline',
+        writeDomains: ['storyline'],
+        authorizationQuote: '故事线也设计一下，有什么重要问题可以和我讨论。',
+        continuesPrevious: false,
+        constraints: [],
+        allowDynamicCreativeQuestions: true,
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const questions = [
+      {
+        id: 'daughter_knows_when',
+        header: '女儿何时知情',
+        question: '女儿什么时候知道父亲这些年一直在照顾母亲？',
+        options: [
+          {
+            label: '进门前已知道 (Recommended)',
+            description: '门口对峙更克制，重点落在她是否愿意接受父亲。',
+          },
+          {
+            label: '进门后才发现',
+            description: '发现会成为现场转折，情绪冲击更强。',
+          },
+        ],
+      },
+    ];
+    let notify!: (value: { requestId: string }) => void;
+    const requested = new Promise<{ requestId: string }>((resolve) => {
+      notify = resolve;
+    });
+    const remove = binding.onQuestion?.(notify);
+    const endpoint = new URL(binding.url);
+    endpoint.pathname = '/user-questions';
+    const response = fetch(endpoint, {
+      method: 'POST',
+      headers: { Authorization: binding.authorization, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        requestId: '3e563f7a-0fb2-419d-9a3d-210d148dc62d',
+        questions,
+      }),
+    });
+    const question = await requested;
+    expect(question.requestId).toBe('3e563f7a-0fb2-419d-9a3d-210d148dc62d');
+    expect(
+      binding.answerQuestion?.(question.requestId, {
+        answers: [{ id: 'daughter_knows_when', selected: ['进门前已知道 (Recommended)'] }],
+      }),
+    ).toEqual([
+      {
+        id: 'daughter_knows_when',
+        question: '女儿什么时候知道父亲这些年一直在照顾母亲？',
+        answer: '进门前已知道 (Recommended)',
+      },
+    ]);
+    await expect(response.then((value) => value.json())).resolves.toEqual({
+      answers: [{ id: 'daughter_knows_when', selected: ['进门前已知道 (Recommended)'] }],
+    });
+    remove?.();
+  });
+
+  it('still rejects technical recovery questions when dynamic story discussion is allowed', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'dynamic-technical-question');
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'dynamic-technical-question',
+      projectId: PROJECT_ID,
+      userMessage: '故事线有重要问题可以和我讨论。',
+      authorizationSource: '故事线有重要问题可以和我讨论。',
+      intent: {
+        objective: '设计故事线并讨论重要剧情分歧',
+        mode: 'edit',
+        deliverable: 'storyline',
+        writeDomains: ['storyline'],
+        authorizationQuote: '故事线有重要问题可以和我讨论。',
+        continuesPrevious: false,
+        constraints: [],
+        allowDynamicCreativeQuestions: true,
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    binding.onQuestion?.(() => {
+      throw new Error('Technical recovery must not reach the user question UI.');
+    });
+    const endpoint = new URL(binding.url);
+    endpoint.pathname = '/user-questions';
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { Authorization: binding.authorization, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        requestId: 'a46d2a98-bca3-43db-8f6d-bc052a75a191',
+        questions: [
+          {
+            id: 'technical-recovery',
+            question: '故事保存失败了，要怎么处理？',
+            options: [{ label: '稍后重试' }, { label: '换一个模型' }],
+          },
+        ],
+      }),
+    });
+    expect(response.status).toBe(422);
+    await expect(response.json()).resolves.toMatchObject({ error: 'QUESTION_NOT_PLANNED' });
+  });
+
   it('blocks creative writing until every planner-required DSH question is answered', async () => {
     const internalWriting = {
       story: vi.fn().mockResolvedValue({ status: 'saved' }),
