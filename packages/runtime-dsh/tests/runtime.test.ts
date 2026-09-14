@@ -210,6 +210,8 @@ test('keeps task intent, tool availability and creative methods separate', () =>
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('正式创作文档是作品真相源');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('单部和系列末集必须完成中心冲突');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('确定性检查通过只代表结构和连续性通过');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('尚未有同 id 的 current_task.confirmedDecisions');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('已有同 id 回答表示用户已经确认');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('每个用户回合只加载并激活一个');
 });
 
