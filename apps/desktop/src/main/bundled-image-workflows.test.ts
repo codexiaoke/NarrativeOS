@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { characterReferenceInputIssue, comfyUiWorkflowInputIssue } from '@narrativeos/contracts';
+import {
+  characterReferenceInputIssue,
+  characterReferenceInputSlot,
+  comfyUiWorkflowInputIssue,
+} from '@narrativeos/contracts';
 import {
   analyzeComfyUiWorkflow,
   parseWorkflowGraphs,
@@ -200,9 +204,16 @@ describe('bundled Qwen character reference workflows', () => {
         expect.objectContaining({ slotId: 'positive_prompt', nodeId: '6', inputName: 'text' }),
       ]),
     );
-    expect(
-      manifest.inputSlots.some((slot) => ['denoise', 'height', 'width'].includes(slot.slotId)),
-    ).toBe(false);
+    expect(characterReferenceInputSlot(manifest)).toMatchObject({
+      slotId: 'source_image',
+      nodeId: '4',
+    });
+    expect(manifest.inputSlots.filter((slot) => slot.slotId === 'denoise')).toEqual([
+      expect.objectContaining({ nodeId: '15', inputName: 'denoise' }),
+    ]);
+    expect(manifest.inputSlots.some((slot) => ['height', 'width'].includes(slot.slotId))).toBe(
+      false,
+    );
   });
 
   it('builds a dedicated 3 by 2 expression sheet from six independent reference branches', () => {

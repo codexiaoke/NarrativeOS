@@ -131,7 +131,9 @@ export function bundledImageWorkflowManifest(
             (slot) =>
               slot.slotId !== 'width' &&
               slot.slotId !== 'height' &&
-              (workflow !== 'storyboard-character-frame' || slot.slotId !== 'denoise'),
+              (workflow !== 'storyboard-character-frame' ||
+                slot.slotId !== 'denoise' ||
+                slot.nodeId === '15'),
           ),
         }
       : analyzedWithLimitations;

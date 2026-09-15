@@ -684,7 +684,7 @@ export class ProjectMediaGenerationToolService {
         ...(existingProfile ? { existingProfileVersionId: existingProfile.profileVersionId } : {}),
         workflow: storyboardWorkflow,
         presetName: STORYBOARD_CHARACTER_FRAME_PRESET_NAME,
-        defaultParameters: { candidateCount: 1, cfg: 1, steps: 12 },
+        defaultParameters: { candidateCount: 1, cfg: 1, denoise: 0.75, steps: 12 },
         promptTemplateVersionId: selected.current.promptTemplateVersionId,
         supportedTargetTypes: ['storyboard_panel'],
         reference: {
