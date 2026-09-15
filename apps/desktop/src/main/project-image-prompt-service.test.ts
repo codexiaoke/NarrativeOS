@@ -200,11 +200,13 @@ test('live director status changes do not invalidate unchanged formal frame vers
 
 test('shot frame generation prepares and submits start then end without exposing orchestration to agent', async () => {
   const f = await fixture();
-  const createJob = vi.fn(async (input: { role: string; targetId: string }) => ({
-    contractVersion: 1,
-    job: { id: randomUUID(), status: 'queued', targetId: input.targetId },
-    message: 'submitted',
-  }));
+  const createJob = vi.fn(
+    async (input: { requestKey: string; role: string; targetId: string }) => ({
+      contractVersion: 1,
+      job: { id: randomUUID(), status: 'queued', targetId: input.targetId },
+      message: 'submitted',
+    }),
+  );
   const receipt = await f.service.generateShotFrames(
     { ...f.task, instruction: '把这个镜头的首尾帧生成出来给我看。' },
     generateShotFramesSchema.parse({
@@ -229,6 +231,26 @@ test('shot frame generation prepares and submits start then end without exposing
   ]);
   expect(createJob.mock.calls.map(([input]) => input.role)).toEqual(['首帧', '尾帧']);
   expect(f.generate).toHaveBeenCalledTimes(2);
+
+  await f.service.generateShotFrames(
+    { ...f.task, instruction: '首帧再画一张。', regenerate: true },
+    generateShotFramesSchema.parse({
+      episodeNumber: 1,
+      sceneNumber: 1,
+      shotCode: 'SH001',
+      frames: 'start',
+      regenerate: true,
+    }),
+    { createJob } as unknown as Parameters<ProjectImagePromptService['generateShotFrames']>[2],
+  );
+  expect(createJob).toHaveBeenCalledTimes(3);
+  expect(createJob.mock.calls[0]![0].requestKey).not.toBe(createJob.mock.calls[2]![0].requestKey);
+  expect(createJob.mock.calls.map(([input]) => input.requestKey)).toEqual([
+    expect.stringMatching(/^frame\.[0-9a-f-]{36}\.start$/u),
+    expect.stringMatching(/^frame\.[0-9a-f-]{36}\.end$/u),
+    expect.stringMatching(/^frame\.[0-9a-f-]{36}\.start$/u),
+  ]);
+  expect(f.generate).toHaveBeenCalledTimes(3);
 });
 
 test('unsupported negatives and untranslated prompts are rejected before persistence', async () => {

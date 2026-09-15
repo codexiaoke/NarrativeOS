@@ -366,6 +366,7 @@ export class ProjectImagePromptService {
   ) {
     const frames =
       input.frames === 'both' ? (['start', 'end'] as const) : ([input.frames] as const);
+    const submissionId = randomUUID();
     const jobs = [];
     for (const frame of frames) {
       const prepared = await this.prepareDetailed(
@@ -397,7 +398,7 @@ export class ProjectImagePromptService {
         ...(input.characterReferenceChoice
           ? { characterReferenceChoice: input.characterReferenceChoice }
           : {}),
-        requestKey: `frame.${creationFingerprint({ task: task.parentTaskId, target: execution.targetId }).slice(0, 48)}`,
+        requestKey: `frame.${submissionId}.${frame}`,
         role: frame === 'start' ? '首帧' : '尾帧',
       });
       jobs.push({
