@@ -74,6 +74,7 @@ import {
   persistTurnaroundExpressionCrop,
   persistTurnaroundFaceCrop,
   persistTurnaroundFullBodyCrop,
+  persistTurnaroundStoryboardCanvas,
 } from './reference-image-crop';
 import {
   developCharacterVisualSchema,
@@ -1308,6 +1309,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                 : persistTurnaroundFullBodyCrop
           )(this.#kernel, input.projectId, input.artifactId, input.expectedSha256)
         ).crop,
+      (input) =>
+        persistTurnaroundStoryboardCanvas(
+          this.#kernel,
+          input.projectId,
+          input.artifactId,
+          input.expectedSha256,
+          input.width,
+          input.height,
+        ),
     );
     registerDirectorWorkbenchTools(
       server,

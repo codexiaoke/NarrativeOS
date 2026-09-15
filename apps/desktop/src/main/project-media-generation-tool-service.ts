@@ -19,6 +19,7 @@ import {
   type MediaGenerationJob,
 } from '@narrativeos/contracts';
 import { verifyImageCrop } from './reference-image-crop';
+import type { StoryboardReferenceCanvas } from './reference-image-crop';
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
@@ -172,8 +173,15 @@ export class ProjectMediaGenerationToolService {
       readonly artifactId: string;
       readonly expectedSha256: string;
       readonly projectId: string;
-      readonly view: 'expression_sheet' | 'face_closeup' | 'pose_sheet' | 'storyboard_frame';
+      readonly view: 'expression_sheet' | 'face_closeup' | 'pose_sheet';
     }) => Promise<ImageCropReceipt>,
+    private readonly prepareStoryboardCharacterReference?: (input: {
+      readonly artifactId: string;
+      readonly expectedSha256: string;
+      readonly height: number;
+      readonly projectId: string;
+      readonly width: number;
+    }) => Promise<StoryboardReferenceCanvas>,
   ) {}
 
   public async getWorkspace(input: z.infer<typeof mediaGenerationGetWorkspaceArgumentsSchema>) {
@@ -723,9 +731,9 @@ export class ProjectMediaGenerationToolService {
         );
       parameters.denoise = denoise;
     }
-    const referenceCrop =
+    const preparedReference =
       slot.slotId === 'source_image'
-        ? await this.requireStoryboardReferenceCrop(reference)
+        ? await this.requireStoryboardReference(reference, parameters)
         : undefined;
     return {
       preset,
@@ -735,6 +743,22 @@ export class ProjectMediaGenerationToolService {
         context: {
           ...input.context,
           storyboardCharacterReferences: references,
+          ...(preparedReference === undefined
+            ? {}
+            : {
+                storyboardCharacterReferencePreparation: {
+                  artifactId: preparedReference.artifactId,
+                  sha256: preparedReference.sha256,
+                  width: preparedReference.width,
+                  height: preparedReference.height,
+                  sourceArtifactId: preparedReference.sourceArtifactId,
+                  sourceSha256: preparedReference.sourceSha256,
+                  sourceRegion: {
+                    ...preparedReference.sourceRegion,
+                  },
+                  preparationVersion: preparedReference.preparationVersion,
+                },
+              }),
           characterReferenceMethod:
             slot.slotId === 'source_image' ? 'img2img' : 'reference_conditioning',
         },
@@ -744,29 +768,34 @@ export class ProjectMediaGenerationToolService {
           {
             nodeId: slot.nodeId,
             inputName: slot.inputName,
-            artifactId: reference.artifactId,
-            expectedSha256: reference.sha256,
-            ...(referenceCrop === undefined ? {} : { crop: referenceCrop }),
+            artifactId: preparedReference?.artifactId ?? reference.artifactId,
+            expectedSha256: preparedReference?.sha256 ?? reference.sha256,
           },
         ],
       },
     };
   }
 
-  private async requireStoryboardReferenceCrop(reference: {
-    readonly artifactId: string;
-    readonly sha256: string;
-  }): Promise<ImageCropReceipt> {
-    if (!this.cropTurnaroundFaceReference)
+  private async requireStoryboardReference(
+    reference: {
+      readonly artifactId: string;
+      readonly sha256: string;
+    },
+    parameters: Readonly<Record<string, unknown>>,
+  ): Promise<StoryboardReferenceCanvas> {
+    if (!this.prepareStoryboardCharacterReference)
       throw new ProjectAgentToolError(
         'SERVICE_UNAVAILABLE',
-        '人物三视图需要先裁成单人参考图，当前裁切服务尚未就绪，未提交会继承三联画排版的分镜图片。',
+        '人物三视图需要先整理成分镜画幅，当前参考图准备服务尚未就绪，未提交会继承三联画排版的分镜图片。',
       );
-    return this.cropTurnaroundFaceReference({
+    const width = typeof parameters.width === 'number' ? parameters.width : 1080;
+    const height = typeof parameters.height === 'number' ? parameters.height : 1920;
+    return this.prepareStoryboardCharacterReference({
       projectId: this.requireProject(),
       artifactId: reference.artifactId,
       expectedSha256: reference.sha256,
-      view: 'storyboard_frame',
+      width,
+      height,
     });
   }
 

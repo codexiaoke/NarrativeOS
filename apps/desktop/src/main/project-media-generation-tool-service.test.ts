@@ -213,25 +213,33 @@ describe('ProjectMediaGenerationToolService', () => {
       throw new Error(`Unexpected ${message.operation}`);
     });
     const executor = generationExecutor();
-    const referenceCrop = {
+    const preparedReference = {
       artifactId: '10000000-0000-4000-8000-000000000019',
       sha256: 'c'.repeat(64),
-      x: 12,
-      y: 0,
-      width: 296,
-      height: 960,
-      sourceWidth: 960,
-      sourceHeight: 960,
-      purpose: 'full_body' as const,
+      width: 1080,
+      height: 1920,
+      sourceArtifactId: ARTIFACT_ID,
+      sourceSha256: 'a'.repeat(64),
+      sourceRegion: {
+        x: 12,
+        y: 0,
+        width: 296,
+        height: 960,
+        sourceWidth: 960,
+        sourceHeight: 960,
+        purpose: 'full_body' as const,
+      },
+      preparationVersion: 'turnaround-storyboard-canvas-v1' as const,
     };
-    const cropTurnaroundReference = vi.fn(async () => referenceCrop);
+    const prepareStoryboardReference = vi.fn(async () => preparedReference);
     const service = new ProjectMediaGenerationToolService(
       { request } as unknown as KernelClient,
       PROJECT_ID,
       executor,
       async () => visual,
       undefined,
-      cropTurnaroundReference,
+      undefined,
+      prepareStoryboardReference,
     );
     const result = service.createJob({
       targetType: 'storyboard_panel',
@@ -297,13 +305,13 @@ describe('ProjectMediaGenerationToolService', () => {
                 artifactId: ARTIFACT_ID,
               }),
             ],
+            storyboardCharacterReferencePreparation: preparedReference,
             workflowInputArtifacts: [
               {
                 nodeId: '3',
                 inputName: 'image',
-                artifactId: ARTIFACT_ID,
-                expectedSha256: 'a'.repeat(64),
-                crop: referenceCrop,
+                artifactId: preparedReference.artifactId,
+                expectedSha256: preparedReference.sha256,
               },
             ],
           }),
@@ -311,11 +319,12 @@ describe('ProjectMediaGenerationToolService', () => {
       }),
     );
     expect(executor.execute).toHaveBeenCalledOnce();
-    expect(cropTurnaroundReference).toHaveBeenCalledWith({
+    expect(prepareStoryboardReference).toHaveBeenCalledWith({
       projectId: PROJECT_ID,
       artifactId: ARTIFACT_ID,
       expectedSha256: 'a'.repeat(64),
-      view: 'storyboard_frame',
+      width: 1080,
+      height: 1920,
     });
     expect(job.candidates[0]!.status).toBe('pending');
   });
