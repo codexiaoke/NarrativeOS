@@ -216,20 +216,13 @@ describe('ProjectMediaGenerationToolService', () => {
     const preparedReference = {
       artifactId: '10000000-0000-4000-8000-000000000019',
       sha256: 'c'.repeat(64),
-      width: 1080,
-      height: 1920,
-      sourceArtifactId: ARTIFACT_ID,
-      sourceSha256: 'a'.repeat(64),
-      sourceRegion: {
-        x: 12,
-        y: 0,
-        width: 296,
-        height: 960,
-        sourceWidth: 960,
-        sourceHeight: 960,
-        purpose: 'full_body' as const,
-      },
-      preparationVersion: 'turnaround-storyboard-canvas-v1' as const,
+      x: 12,
+      y: 0,
+      width: 296,
+      height: 960,
+      sourceWidth: 960,
+      sourceHeight: 960,
+      purpose: 'full_body' as const,
     };
     const prepareStoryboardReference = vi.fn(async () => preparedReference);
     const service = new ProjectMediaGenerationToolService(
@@ -305,7 +298,22 @@ describe('ProjectMediaGenerationToolService', () => {
                 artifactId: ARTIFACT_ID,
               }),
             ],
-            storyboardCharacterReferencePreparation: preparedReference,
+            storyboardCharacterReferencePreparation: {
+              artifactId: preparedReference.artifactId,
+              sha256: preparedReference.sha256,
+              sourceArtifactId: ARTIFACT_ID,
+              sourceSha256: 'a'.repeat(64),
+              sourceRegion: {
+                x: preparedReference.x,
+                y: preparedReference.y,
+                width: preparedReference.width,
+                height: preparedReference.height,
+                sourceWidth: preparedReference.sourceWidth,
+                sourceHeight: preparedReference.sourceHeight,
+                purpose: preparedReference.purpose,
+              },
+              preparationVersion: 'turnaround-front-panel-v1',
+            },
             workflowInputArtifacts: [
               {
                 nodeId: '3',
@@ -323,8 +331,6 @@ describe('ProjectMediaGenerationToolService', () => {
       projectId: PROJECT_ID,
       artifactId: ARTIFACT_ID,
       expectedSha256: 'a'.repeat(64),
-      width: 1080,
-      height: 1920,
     });
     expect(job.candidates[0]!.status).toBe('pending');
   });

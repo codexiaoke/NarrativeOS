@@ -15,19 +15,6 @@ import { createInternalArtifactImportRequest } from '@narrativeos/contracts/inte
 import type { KernelClient } from '@narrativeos/kernel-client';
 import type { z } from 'zod';
 
-type ImageCropRegion = z.infer<typeof imageCropRegionSchema>;
-
-export interface StoryboardReferenceCanvas {
-  readonly artifactId: string;
-  readonly sha256: string;
-  readonly width: number;
-  readonly height: number;
-  readonly sourceArtifactId: string;
-  readonly sourceSha256: string;
-  readonly sourceRegion: ImageCropRegion;
-  readonly preparationVersion: 'turnaround-storyboard-canvas-v1';
-}
-
 export async function decodedImage(bytes: Uint8Array) {
   const image = nativeImage.createFromBuffer(Buffer.from(bytes));
   if (image.isEmpty()) throw new Error('REFERENCE_IMAGE_DECODE_FAILED');
@@ -136,95 +123,6 @@ async function persistDerivedImage(
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
-}
-
-/** Place one front-view character on the requested frame canvas before img2img. */
-export async function persistTurnaroundStoryboardCanvas(
-  kernel: KernelClient,
-  projectId: string,
-  artifactId: string,
-  expectedSha256: string,
-  targetWidth: number,
-  targetHeight: number,
-): Promise<StoryboardReferenceCanvas> {
-  const width = Math.max(64, Math.min(4096, Math.trunc(targetWidth)));
-  const height = Math.max(64, Math.min(4096, Math.trunc(targetHeight)));
-  const original = await read(kernel, projectId, artifactId, expectedSha256);
-  const source = await decodedImage(original.bytes);
-  const size = source.getSize();
-  const panelWidth = Math.max(1, Math.floor(size.width / 3));
-  const horizontalInset = Math.floor(panelWidth * 0.04);
-  const sourceRegion: ImageCropRegion = imageCropRegionSchema.parse({
-    x: horizontalInset,
-    y: 0,
-    width: Math.max(1, panelWidth - horizontalInset * 2),
-    height: size.height,
-    sourceWidth: size.width,
-    sourceHeight: size.height,
-    purpose: 'full_body',
-  });
-  const front = source.crop({
-    x: sourceRegion.x,
-    y: sourceRegion.y,
-    width: sourceRegion.width,
-    height: sourceRegion.height,
-  });
-  const subjectHeight = Math.max(1, Math.floor(height * 0.92));
-  const subjectWidth = Math.max(
-    1,
-    Math.min(width, Math.round((sourceRegion.width / sourceRegion.height) * subjectHeight)),
-  );
-  const subject = front.resize({ width: subjectWidth, height: subjectHeight, quality: 'best' });
-  const subjectBitmap = subject.toBitmap();
-  const average = averageOpaqueColor(subjectBitmap);
-  const canvas = Buffer.alloc(width * height * 4);
-  for (let offset = 0; offset < canvas.length; offset += 4) {
-    canvas[offset] = average[0];
-    canvas[offset + 1] = average[1];
-    canvas[offset + 2] = average[2];
-    canvas[offset + 3] = 255;
-  }
-  const left = Math.floor((width - subjectWidth) / 2);
-  const top = height - subjectHeight;
-  for (let row = 0; row < subjectHeight; row += 1) {
-    const sourceOffset = row * subjectWidth * 4;
-    const targetOffset = ((top + row) * width + left) * 4;
-    subjectBitmap.copy(canvas, targetOffset, sourceOffset, sourceOffset + subjectWidth * 4);
-  }
-  const output = nativeImage.createFromBitmap(canvas, { width, height, scaleFactor: 1 }).toPNG();
-  if (output.length === 0) throw new Error('REFERENCE_IMAGE_CANVAS_FAILED');
-  const artifact = await persistDerivedImage(
-    kernel,
-    projectId,
-    output,
-    'storyboard-character-reference.png',
-  );
-  return {
-    artifactId: artifact.artifactId,
-    sha256: artifact.sha256,
-    width,
-    height,
-    sourceArtifactId: artifactId,
-    sourceSha256: expectedSha256,
-    sourceRegion,
-    preparationVersion: 'turnaround-storyboard-canvas-v1',
-  };
-}
-
-function averageOpaqueColor(bitmap: Buffer): readonly [number, number, number] {
-  let blue = 0;
-  let green = 0;
-  let red = 0;
-  let count = 0;
-  for (let offset = 0; offset + 3 < bitmap.length; offset += 4) {
-    if (bitmap[offset + 3]! < 128) continue;
-    blue += bitmap[offset]!;
-    green += bitmap[offset + 1]!;
-    red += bitmap[offset + 2]!;
-    count += 1;
-  }
-  if (count === 0) return [96, 96, 96];
-  return [Math.round(blue / count), Math.round(green / count), Math.round(red / count)];
 }
 
 /** Deterministic upper-body crop from the front panel of a three-view sheet. */

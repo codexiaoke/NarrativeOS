@@ -43,12 +43,14 @@ export const CHARACTER_FACE_CLOSEUP_PRESET_NAME = '人物脸部近景 · Z-Image
 export const CHARACTER_EXPRESSION_PRESET_NAME = '人物表情表 · Z-Image 六分支';
 export const CHARACTER_POSE_SHEET_PRESET_NAME = '人物动作姿态表 · Z-Image 四分支';
 export const CHARACTER_COSTUME_SHEET_PRESET_NAME = '人物服装拆解 · Z-Image 四分支';
+export const STORYBOARD_CHARACTER_FRAME_PRESET_NAME = '分镜首尾帧 · 人物参考';
 export type BundledCharacterReferenceWorkflow =
   | 'character-img2img'
   | 'character-face-closeup'
   | 'character-expression-sheet'
   | 'character-pose-sheet'
-  | 'character-costume-sheet';
+  | 'character-costume-sheet'
+  | 'storyboard-character-frame';
 
 export function bundledCharacterWorkflowHash(workflow: BundledCharacterReferenceWorkflow) {
   return createHash('sha256')
@@ -70,6 +72,7 @@ export function ensureBundledCharacterReferencePreset(
     readonly projectId: string;
     readonly promptTemplateVersionId: string;
     readonly reference: { readonly artifactId: string; readonly expectedSha256: string };
+    readonly supportedTargetTypes?: readonly ('character' | 'storyboard_panel')[];
   },
 ) {
   const workflow = input.workflow ?? 'character-img2img';
@@ -157,7 +160,7 @@ export function ensureBundledCharacterReferencePreset(
           mediaKind: 'image',
           name: input.presetName ?? CHARACTER_REFERENCE_PRESET_NAME,
           promptTemplateVersionId: input.promptTemplateVersionId,
-          supportedTargetTypes: ['character'],
+          supportedTargetTypes: [...(input.supportedTargetTypes ?? ['character'])],
           workflowProfileVersionId: profileVersionId,
         }),
       ),

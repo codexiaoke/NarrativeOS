@@ -30,6 +30,7 @@ import characterFaceCloseup from '../../../../workflows/comfyui/z-image-int8-cha
 import characterExpressionSheet from '../../../../workflows/comfyui/z-image-int8-character-expression-sheet.api.json';
 import characterPoseSheet from '../../../../workflows/comfyui/z-image-int8-character-pose-sheet.api.json';
 import characterCostumeSheet from '../../../../workflows/comfyui/z-image-int8-character-costume-sheet.api.json';
+import storyboardCharacterFrame from '../../../../workflows/comfyui/z-image-int8-storyboard-character-frame.api.json';
 export const bundledImageWorkflows = {
   text: {
     name: '文生图',
@@ -66,6 +67,12 @@ export const bundledImageWorkflows = {
     limitations:
       '以已采用的整张人物三视图为服装结构依据，分别生成正面、背面、上身结构和下身配件细节并拼成 2×2。隐藏结构由模型推断，必须逐格检查后才能采用。',
     graph: characterCostumeSheet,
+  },
+  'storyboard-character-frame': {
+    name: '分镜首尾帧 · 人物参考',
+    limitations:
+      '先扩展人物正面全身参考形成完整 9:16 场景，再按本帧状态统一重绘。现有 Z-Image 图生图仍可能改变五官和装造，首尾帧必须逐张确认。',
+    graph: storyboardCharacterFrame,
   },
   'local-edit': {
     name: '局部编辑',
@@ -117,11 +124,14 @@ export function bundledImageWorkflowManifest(
     knownLimitations: [...analyzed.knownLimitations, item.limitations],
   };
   const manifest =
-    workflow === 'character-costume-sheet'
+    workflow === 'character-costume-sheet' || workflow === 'storyboard-character-frame'
       ? {
           ...analyzedWithLimitations,
           inputSlots: analyzedWithLimitations.inputSlots.filter(
-            (slot) => slot.slotId !== 'width' && slot.slotId !== 'height',
+            (slot) =>
+              slot.slotId !== 'width' &&
+              slot.slotId !== 'height' &&
+              (workflow !== 'storyboard-character-frame' || slot.slotId !== 'denoise'),
           ),
         }
       : analyzedWithLimitations;

@@ -160,6 +160,51 @@ describe('bundled Qwen character reference workflows', () => {
     ).not.toBeNull();
   });
 
+  it('builds a full vertical storyboard frame before redrawing the referenced character', () => {
+    const item = bundledImageWorkflows['storyboard-character-frame'];
+    const text = JSON.stringify(item.graph);
+    const analysis = analyzeComfyUiWorkflow({
+      artifactId: randomUUID(),
+      artifactSha256: 'a'.repeat(64),
+      displayName: item.name,
+      generateId: randomUUID,
+      mediaKind: 'image',
+      text,
+    });
+    expect(analysis.executable).toBe(true);
+    const manifest = bundledImageWorkflowManifest(
+      'storyboard-character-frame',
+      analysis.suggestedManifest!,
+    );
+    expect(
+      validateWorkflowManifest(manifest, parseWorkflowGraphs({ apiText: text, authorText: text })),
+    ).toEqual([]);
+    expect(item.graph['8'].inputs).toMatchObject({
+      image: ['5', 0],
+      left: 232,
+      right: 232,
+      top: 0,
+      bottom: 0,
+    });
+    expect(item.graph['11'].inputs).toMatchObject({
+      denoise: 1,
+      latent_image: ['9', 0],
+    });
+    expect(item.graph['15'].inputs).toMatchObject({
+      denoise: 0.75,
+      latent_image: ['14', 0],
+    });
+    expect(manifest.inputSlots).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ slotId: 'source_image', nodeId: '4', inputName: 'image' }),
+        expect.objectContaining({ slotId: 'positive_prompt', nodeId: '6', inputName: 'text' }),
+      ]),
+    );
+    expect(
+      manifest.inputSlots.some((slot) => ['denoise', 'height', 'width'].includes(slot.slotId)),
+    ).toBe(false);
+  });
+
   it('builds a dedicated 3 by 2 expression sheet from six independent reference branches', () => {
     const item = bundledImageWorkflows['character-expression-sheet'];
     const text = JSON.stringify(item.graph);

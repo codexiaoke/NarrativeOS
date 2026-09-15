@@ -19,7 +19,6 @@ import {
   type MediaGenerationJob,
 } from '@narrativeos/contracts';
 import { verifyImageCrop } from './reference-image-crop';
-import type { StoryboardReferenceCanvas } from './reference-image-crop';
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
@@ -48,6 +47,7 @@ import {
   CHARACTER_FACE_CLOSEUP_PRESET_NAME,
   CHARACTER_POSE_SHEET_PRESET_NAME,
   CHARACTER_REFERENCE_PRESET_NAME,
+  STORYBOARD_CHARACTER_FRAME_PRESET_NAME,
   bundledCharacterWorkflowHash,
   type BundledCharacterReferenceWorkflow,
 } from './project-image-tools';
@@ -168,6 +168,7 @@ export class ProjectMediaGenerationToolService {
       readonly projectId: string;
       readonly promptTemplateVersionId: string;
       readonly reference: { readonly artifactId: string; readonly expectedSha256: string };
+      readonly supportedTargetTypes?: readonly ('character' | 'storyboard_panel')[];
     }) => Promise<void>,
     private readonly cropTurnaroundFaceReference?: (input: {
       readonly artifactId: string;
@@ -178,10 +179,8 @@ export class ProjectMediaGenerationToolService {
     private readonly prepareStoryboardCharacterReference?: (input: {
       readonly artifactId: string;
       readonly expectedSha256: string;
-      readonly height: number;
       readonly projectId: string;
-      readonly width: number;
-    }) => Promise<StoryboardReferenceCanvas>,
+    }) => Promise<ImageCropReceipt>,
   ) {}
 
   public async getWorkspace(input: z.infer<typeof mediaGenerationGetWorkspaceArgumentsSchema>) {
@@ -336,6 +335,7 @@ export class ProjectMediaGenerationToolService {
       const resolved = await this.bindStoryboardCharacters(input, workspace, catalog, preset);
       input = resolved.input;
       preset = resolved.preset;
+      catalog = resolved.catalog;
     }
     if (input.targetType === 'character' && preset.mediaKind !== 'image') {
       throw new ProjectAgentToolError('CONFLICT', '人物图片槽位必须使用图片预设。');
@@ -571,7 +571,7 @@ export class ProjectMediaGenerationToolService {
     )
       throw new ProjectAgentToolError('CONFLICT', '本镜头生成规格已经变化，请读取当前版本后继续。');
     const subjects = unit.textSpecification.subjects.filter((s) => s.kind === 'character');
-    if (!subjects.length) return { input, preset: selected };
+    if (!subjects.length) return { catalog, input, preset: selected };
     const references = [];
     for (const subject of subjects) {
       const target = await this.resolveCharacterTarget(subject.name, '人物三视图合图');
@@ -634,17 +634,81 @@ export class ProjectMediaGenerationToolService {
         'REFERENCE_CAPACITY_REQUIRED',
         `本镜头需要${references.length}个人物参考图，当前自动绑定只支持单人物图片输入，未提交生成。需要配置并接入多人参考工作流，不能漏掉人物后继续生成。`,
       );
+    const reference = references[0]!;
+    const preparedReference = await this.requireStoryboardReference(reference);
+    let activeWorkspace = workspace;
+    let activeCatalog = catalog;
+    const storyboardWorkflow = 'storyboard-character-frame' as const;
+    const storyboardWorkflowHash = bundledCharacterWorkflowHash(storyboardWorkflow);
+    const matchesStoryboardWorkflow = (candidate: typeof selected) =>
+      candidate.name === STORYBOARD_CHARACTER_FRAME_PRESET_NAME &&
+      candidate.current.supportedTargetTypes.includes('storyboard_panel') &&
+      activeCatalog.profiles.some(
+        (profile) =>
+          profile.profileVersionId === candidate.current.workflowProfileVersionId &&
+          profile.status === 'published' &&
+          profile.manifest.apiWorkflowArtifact.expectedSha256 === storyboardWorkflowHash,
+      );
+    let storyboardPreset = activeWorkspace.presets.find(matchesStoryboardWorkflow);
+    if (!storyboardPreset && this.ensureCharacterReferencePreset) {
+      const connectionId =
+        selected.current.connectionId ??
+        activeWorkspace.connections.find(
+          (connection) => connection.isDefault && connection.status === 'available',
+        )?.id ??
+        activeWorkspace.connections.find((connection) => connection.status === 'available')?.id;
+      if (!connectionId)
+        throw new ProjectAgentToolError(
+          'DEPENDENCY_ERROR',
+          '当前没有可用的 ComfyUI 图片连接，未提交首尾帧。',
+        );
+      const existingPreset = activeWorkspace.presets.find(
+        (candidate) => candidate.name === STORYBOARD_CHARACTER_FRAME_PRESET_NAME,
+      );
+      const existingProfile = activeCatalog.profiles.find(
+        (profile) =>
+          profile.status === 'published' &&
+          profile.manifest.displayName === STORYBOARD_CHARACTER_FRAME_PRESET_NAME &&
+          profile.manifest.apiWorkflowArtifact.expectedSha256 === storyboardWorkflowHash &&
+          characterReferenceInputSlot(profile.manifest) !== undefined,
+      );
+      await this.ensureCharacterReferencePreset({
+        projectId,
+        connectionId,
+        ...(existingPreset
+          ? {
+              existingPresetId: existingPreset.id,
+              expectedCurrentPresetVersionId: existingPreset.current.versionId,
+            }
+          : {}),
+        ...(existingProfile ? { existingProfileVersionId: existingProfile.profileVersionId } : {}),
+        workflow: storyboardWorkflow,
+        presetName: STORYBOARD_CHARACTER_FRAME_PRESET_NAME,
+        defaultParameters: { candidateCount: 1, cfg: 1, steps: 12 },
+        promptTemplateVersionId: selected.current.promptTemplateVersionId,
+        supportedTargetTypes: ['storyboard_panel'],
+        reference: {
+          artifactId: preparedReference.artifactId,
+          expectedSha256: preparedReference.sha256,
+        },
+      });
+      [activeWorkspace, activeCatalog] = await Promise.all([
+        this.loadWorkspace(),
+        this.loadWorkflowCatalog(),
+      ]);
+      storyboardPreset = activeWorkspace.presets.find(matchesStoryboardWorkflow);
+    }
     const compatible = (p: typeof selected) =>
       p.mediaKind === 'image' &&
-      catalog.profiles.some(
+      activeCatalog.profiles.some(
         (profile) =>
           profile.profileVersionId === p.current.workflowProfileVersionId &&
           profile.status === 'published' &&
           characterReferenceInputSlot(profile.manifest) !== undefined,
       );
-    let preset = selected;
+    let preset = storyboardPreset ?? selected;
     if (!compatible(preset)) {
-      const options = workspace.presets.filter(
+      const options = activeWorkspace.presets.filter(
         (p) =>
           compatible(p) &&
           p.current.connectionId === selected.current.connectionId &&
@@ -701,11 +765,10 @@ export class ProjectMediaGenerationToolService {
         preset = current;
       } else preset = result.result;
     }
-    const profile = catalog.profiles.find(
+    const profile = activeCatalog.profiles.find(
       (p) => p.profileVersionId === preset.current.workflowProfileVersionId,
     )!;
     const slot = characterReferenceInputSlot(profile.manifest)!;
-    const reference = references[0]!;
     const explicit = input.referenceImages ?? [];
     if (
       explicit.some(
@@ -721,7 +784,13 @@ export class ProjectMediaGenerationToolService {
         'CONFLICT',
         '传入原图与本镜头的人物参考图冲突，未替换或丢弃任何参考图。',
       );
-    const parameters = { ...input.parameters };
+    const parameters = Object.fromEntries(
+      Object.entries(input.parameters).filter(
+        ([key]) =>
+          preset.name !== STORYBOARD_CHARACTER_FRAME_PRESET_NAME ||
+          !['denoise', 'height', 'width'].includes(key),
+      ),
+    );
     if (slot.slotId === 'source_image') {
       const denoise = parameters.denoise ?? preset.current.defaultParameters.denoise ?? 0.3;
       if (typeof denoise !== 'number' || !Number.isFinite(denoise) || denoise < 0 || denoise >= 1)
@@ -731,11 +800,8 @@ export class ProjectMediaGenerationToolService {
         );
       parameters.denoise = denoise;
     }
-    const preparedReference =
-      slot.slotId === 'source_image'
-        ? await this.requireStoryboardReference(reference, parameters)
-        : undefined;
     return {
+      catalog: activeCatalog,
       preset,
       input: {
         ...input,
@@ -749,14 +815,18 @@ export class ProjectMediaGenerationToolService {
                 storyboardCharacterReferencePreparation: {
                   artifactId: preparedReference.artifactId,
                   sha256: preparedReference.sha256,
-                  width: preparedReference.width,
-                  height: preparedReference.height,
-                  sourceArtifactId: preparedReference.sourceArtifactId,
-                  sourceSha256: preparedReference.sourceSha256,
+                  sourceArtifactId: reference.artifactId,
+                  sourceSha256: reference.sha256,
                   sourceRegion: {
-                    ...preparedReference.sourceRegion,
+                    x: preparedReference.x,
+                    y: preparedReference.y,
+                    width: preparedReference.width,
+                    height: preparedReference.height,
+                    sourceWidth: preparedReference.sourceWidth,
+                    sourceHeight: preparedReference.sourceHeight,
+                    purpose: preparedReference.purpose,
                   },
-                  preparationVersion: preparedReference.preparationVersion,
+                  preparationVersion: 'turnaround-front-panel-v1',
                 },
               }),
           characterReferenceMethod:
@@ -768,34 +838,29 @@ export class ProjectMediaGenerationToolService {
           {
             nodeId: slot.nodeId,
             inputName: slot.inputName,
-            artifactId: preparedReference?.artifactId ?? reference.artifactId,
-            expectedSha256: preparedReference?.sha256 ?? reference.sha256,
+            artifactId:
+              slot.slotId === 'source_image' ? preparedReference.artifactId : reference.artifactId,
+            expectedSha256:
+              slot.slotId === 'source_image' ? preparedReference.sha256 : reference.sha256,
           },
         ],
       },
     };
   }
 
-  private async requireStoryboardReference(
-    reference: {
-      readonly artifactId: string;
-      readonly sha256: string;
-    },
-    parameters: Readonly<Record<string, unknown>>,
-  ): Promise<StoryboardReferenceCanvas> {
+  private async requireStoryboardReference(reference: {
+    readonly artifactId: string;
+    readonly sha256: string;
+  }): Promise<ImageCropReceipt> {
     if (!this.prepareStoryboardCharacterReference)
       throw new ProjectAgentToolError(
         'SERVICE_UNAVAILABLE',
-        '人物三视图需要先整理成分镜画幅，当前参考图准备服务尚未就绪，未提交会继承三联画排版的分镜图片。',
+        '人物三视图需要先提取单人正面参考，当前参考图准备服务尚未就绪，未提交会继承三联画排版的分镜图片。',
       );
-    const width = typeof parameters.width === 'number' ? parameters.width : 1080;
-    const height = typeof parameters.height === 'number' ? parameters.height : 1920;
     return this.prepareStoryboardCharacterReference({
       projectId: this.requireProject(),
       artifactId: reference.artifactId,
       expectedSha256: reference.sha256,
-      width,
-      height,
     });
   }
 

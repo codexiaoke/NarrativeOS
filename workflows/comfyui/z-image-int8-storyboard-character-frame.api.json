@@ -1,0 +1,199 @@
+{
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "z_image_turbo_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "_meta": {
+      "title": "01 · Z-Image Turbo INT8"
+    }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen_3_4b_fp8_mixed.safetensors",
+      "type": "lumina2",
+      "device": "default"
+    },
+    "_meta": {
+      "title": "02 · 文本编码器"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "ae.safetensors"
+    },
+    "_meta": {
+      "title": "03 · VAE"
+    }
+  },
+  "4": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "CHOOSE_CHARACTER_FRONT_VIEW.png"
+    },
+    "_meta": {
+      "title": "04 · 人物正面全身参考"
+    }
+  },
+  "5": {
+    "class_type": "ImageScale",
+    "inputs": {
+      "image": ["4", 0],
+      "upscale_method": "lanczos",
+      "width": 304,
+      "height": 1360,
+      "crop": "disabled"
+    },
+    "_meta": {
+      "title": "05 · 人物参考置入竖屏中心"
+    }
+  },
+  "6": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "A single photorealistic vertical screenplay keyframe. Preserve the identity, hairstyle and wardrobe of the person in the source image while creating the complete location, action and camera composition described here. No collage, borders, text or watermark.",
+      "clip": ["2", 0]
+    },
+    "_meta": {
+      "title": "06 · 本帧完整执行提示词"
+    }
+  },
+  "7": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": ["6", 0]
+    },
+    "_meta": {
+      "title": "07 · Turbo 零化负向条件"
+    }
+  },
+  "8": {
+    "class_type": "ImagePadForOutpaint",
+    "inputs": {
+      "image": ["5", 0],
+      "left": 232,
+      "top": 0,
+      "right": 232,
+      "bottom": 0,
+      "feathering": 96
+    },
+    "_meta": {
+      "title": "08 · 扩成 768×1360 完整竖屏"
+    }
+  },
+  "9": {
+    "class_type": "VAEEncodeForInpaint",
+    "inputs": {
+      "pixels": ["8", 0],
+      "vae": ["3", 0],
+      "mask": ["8", 1],
+      "grow_mask_by": 0
+    },
+    "_meta": {
+      "title": "09 · 编码两侧扩展区域"
+    }
+  },
+  "10": {
+    "class_type": "ModelSamplingAuraFlow",
+    "inputs": {
+      "shift": 3.0,
+      "model": ["1", 0]
+    },
+    "_meta": {
+      "title": "10 · 采样配置"
+    }
+  },
+  "11": {
+    "class_type": "KSampler",
+    "inputs": {
+      "seed": 20260915,
+      "steps": 12,
+      "cfg": 1.0,
+      "sampler_name": "res_multistep",
+      "scheduler": "simple",
+      "denoise": 1.0,
+      "model": ["10", 0],
+      "positive": ["6", 0],
+      "negative": ["7", 0],
+      "latent_image": ["9", 0]
+    },
+    "_meta": {
+      "title": "11 · 生成完整场景空间"
+    }
+  },
+  "12": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": ["11", 0],
+      "vae": ["3", 0]
+    },
+    "_meta": {
+      "title": "12 · 解码扩展画面"
+    }
+  },
+  "13": {
+    "class_type": "ImageCompositeMasked",
+    "inputs": {
+      "destination": ["8", 0],
+      "source": ["12", 0],
+      "x": 0,
+      "y": 0,
+      "resize_source": false,
+      "mask": ["8", 1]
+    },
+    "_meta": {
+      "title": "13 · 合成人物与场景"
+    }
+  },
+  "14": {
+    "class_type": "VAEEncode",
+    "inputs": {
+      "pixels": ["13", 0],
+      "vae": ["3", 0]
+    },
+    "_meta": {
+      "title": "14 · 编码完整分镜画面"
+    }
+  },
+  "15": {
+    "class_type": "KSampler",
+    "inputs": {
+      "seed": 20260916,
+      "steps": 12,
+      "cfg": 1.0,
+      "sampler_name": "res_multistep",
+      "scheduler": "simple",
+      "denoise": 0.75,
+      "model": ["10", 0],
+      "positive": ["6", 0],
+      "negative": ["7", 0],
+      "latent_image": ["14", 0]
+    },
+    "_meta": {
+      "title": "15 · 按首尾状态统一重绘"
+    }
+  },
+  "16": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": ["15", 0],
+      "vae": ["3", 0]
+    },
+    "_meta": {
+      "title": "16 · 解码最终分镜"
+    }
+  },
+  "17": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": ["16", 0],
+      "filename_prefix": "NarrativeOS/storyboard_character_frame"
+    },
+    "_meta": {
+      "title": "17 · 最终首尾帧"
+    }
+  }
+}
