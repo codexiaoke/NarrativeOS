@@ -248,6 +248,7 @@ describe('Scene directing structured adapter', () => {
     expect(compiled.contextJson).toContain('"profilePolicy":{"required":true');
     expect(compiled.contextJson).toContain('"propositionIndex":0');
     expect(compiled.references).toMatchObject({
+      actionBlockBeatIds: [fixture.beatId],
       actionBlockIds: [fixture.actionId],
       dialogueLineIds: [fixture.dialogueId],
       scriptBeatIds: [fixture.beatId],
@@ -256,6 +257,30 @@ describe('Scene directing structured adapter', () => {
     expect(compiled.contextJson).not.toMatch(
       /[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/iu,
     );
+  });
+
+  it('binds a staged source action to its authoritative script beat', () => {
+    const fixture = sourceFixture();
+    const compiled = compileSceneDirectingContext({
+      instruction: '让顾鸣按原剧本动作走位。',
+      source: fixture.source,
+    });
+    const unrelatedBeatId = randomUUID();
+    const output = modelOutput();
+    output.staging.movements[0]!.beatIndex = 1;
+
+    const proposal = compileSceneDirectingModelOutput(
+      sceneDirectingModelOutputSchema.parse(output),
+      {
+        ...compiled.references,
+        scriptBeatIds: [...compiled.references.scriptBeatIds, unrelatedBeatId],
+      },
+    );
+
+    expect(proposal.staging.movements[0]).toMatchObject({
+      scriptActionBlockId: fixture.actionId,
+      scriptBeatId: fixture.beatId,
+    });
   });
 
   it('resolves controlled indices while the model schema exposes no UUID fields', () => {

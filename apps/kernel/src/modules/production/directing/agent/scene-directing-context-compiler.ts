@@ -113,6 +113,7 @@ export function compileSceneDirectingContext(input: {
   const references: SceneDirectingReferenceContext = {
     creatorRequest: input.instruction,
     directingScope: input.directingScope ?? 'auto',
+    actionBlockBeatIds: actions.map((action) => action.scriptBeatId),
     actionBlockIds: actions.map((action) => action.scriptActionBlockId),
     cinematicConceptIds: techniques.map((concept) => concept.conceptId),
     dialogueLineIds: dialogues.map((line) => line.dialogueLineId),

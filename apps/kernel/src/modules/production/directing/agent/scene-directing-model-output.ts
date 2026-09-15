@@ -241,6 +241,8 @@ export const sceneDirectingOutputSchema = z.union([
 export interface SceneDirectingReferenceContext {
   readonly creatorRequest?: string;
   readonly directingScope?: 'auto' | 'full' | 'staging_descriptions' | 'staging_spatial';
+  /** The authoritative script beat for each action block at the same array index. */
+  readonly actionBlockBeatIds?: readonly string[];
   readonly actionBlockIds: readonly string[];
   readonly cinematicConceptIds: readonly string[];
   readonly dialogueLineIds: readonly string[];
@@ -418,7 +420,13 @@ export function compileSceneDirectingModelOutput(
           movement.actionBlockIndex === null
             ? null
             : at(references.actionBlockIds, movement.actionBlockIndex, '动作段'),
-        scriptBeatId: at(references.scriptBeatIds, movement.beatIndex, '剧本节拍'),
+        // An action block has exactly one authoritative source beat. Models may
+        // group the described performance into an adjacent dramatic beat, so do
+        // not let an independently generated beatIndex corrupt the formal link.
+        scriptBeatId:
+          movement.actionBlockIndex === null || references.actionBlockBeatIds === undefined
+            ? at(references.scriptBeatIds, movement.beatIndex, '剧本节拍')
+            : at(references.actionBlockBeatIds, movement.actionBlockIndex, '动作所属节拍'),
         storyEntityId: at(references.storyEntityIds, movement.storyEntityIndex, '人物'),
         toAnchorId: requireAnchor(anchors, movement.toAnchorKey),
       })),
