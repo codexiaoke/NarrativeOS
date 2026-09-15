@@ -62,6 +62,7 @@ import { runInternalScreenplayWorkflow } from './internal-screenplay-workflow';
 import { keepMcpToolStreamAlive } from './mcp-stream-keepalive';
 import { productionCreatorInstruction } from './production-creator-instruction';
 import {
+  generateShotFramesSchema,
   prepareImagePromptSchema,
   type ProjectImagePromptService,
 } from './project-image-prompt-service';
@@ -2133,6 +2134,26 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           if (!this.#internalImagePrompt)
             throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '内部图片提示词服务尚未就绪。');
           return this.#internalImagePrompt.prepare(creationTask(input), input);
+        }),
+    );
+    server.registerTool(
+      'media_generation.generate_shot_frames',
+      {
+        description:
+          '实际生成一个正式镜头的首帧、尾帧或两者时使用的首选入口。只传集号、场号、镜头编号和 frames；用户要求由宿主注入。内部会刷新当前正式镜头，按真实工作流能力编译英文提示词，选择现有人物参考工作流，绑定该镜头的正式人物图片，并按首帧、尾帧顺序提交，避免并行准备冲突。不要先读工作区、准备提示词、导入或发布工作流，也不要再调用 create_job。只提交图片候选供用户查看，不生成视频、不自动采用。',
+        inputSchema: generateShotFramesSchema,
+      },
+      (input) =>
+        runTool(async () => {
+          if (!this.#internalImagePrompt)
+            throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '内部图片生成服务尚未就绪。');
+          if (!capability.task)
+            throw new ProjectAgentToolError('SCOPE_REQUIRED', '请先明确首尾帧图片生成任务。');
+          return this.#internalImagePrompt.generateShotFrames(
+            creationTask(input),
+            input,
+            mediaGeneration,
+          );
         }),
     );
     server.registerTool(
@@ -4553,6 +4574,7 @@ const INTERNAL_CREATION_TOOL_ENTRYPOINTS: Partial<Record<RuntimeTaskDomain, read
     'storyboard.review_scene_board_candidate',
     'director.prepare_shot_prompt',
     'director.confirm_shot',
+    'media_generation.generate_shot_frames',
     'media_generation.prepare_image_prompt',
   ],
 };

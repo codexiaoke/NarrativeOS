@@ -246,7 +246,12 @@ export type RuntimeQuestionAnswerItem = z.infer<typeof runtimeQuestionAnswerItem
 export type RuntimeQuestionAnswer = z.infer<typeof runtimeQuestionAnswerSchema>;
 
 export function runtimeToolDomain(name: string): RuntimeTaskDomain | undefined {
-  if (name === 'media_generation.prepare_image_prompt') return 'production';
+  if (
+    ['media_generation.prepare_image_prompt', 'media_generation.generate_shot_frames'].includes(
+      name,
+    )
+  )
+    return 'production';
   if (name === 'director.generate_video') return 'media_generation';
   const namespace = name.split('.')[0];
   if (namespace === 'cast') return 'characters';

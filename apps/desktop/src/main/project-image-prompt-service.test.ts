@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { InternalCreationTaskService, type InternalCreationTask } from './internal-creation-task';
 import {
+  generateShotFramesSchema,
   ProjectImagePromptService,
   prepareImagePromptSchema,
 } from './project-image-prompt-service';
@@ -18,6 +19,7 @@ async function fixture() {
   roots.push(root);
   const projectId = randomUUID();
   const panelVersionId = randomUUID();
+  const endPanelVersionId = randomUUID();
   const scene = {
     directing: { scene: { episodeNumber: 1, sceneNumber: 1, scriptSceneId: randomUUID() } },
     generationHandoffVersionId: randomUUID() as string | null,
@@ -29,13 +31,19 @@ async function fixture() {
         baseSchemeHash: null,
         issues: ['需要当前首帧和尾帧的真实图片。'],
         start: { panelVersionId, artifact: null, actionState: '黄铜钥匙放在柜台上' },
-        end: null,
+        end: { panelVersionId: endPanelVersionId, artifact: null, actionState: '黄铜钥匙被拿起' },
         units: [
           {
             unitId: randomUUID(),
             kind: 'panel_image',
             panelVersionIds: [panelVersionId],
             textSpecification: { prompts: { image: '黄铜钥匙静置于木柜台上，近景。' } },
+          },
+          {
+            unitId: randomUUID(),
+            kind: 'panel_image',
+            panelVersionIds: [endPanelVersionId],
+            textSpecification: { prompts: { image: '一只手从木柜台上拿起黄铜钥匙，近景。' } },
           },
         ],
       },
@@ -178,6 +186,39 @@ test('source changes during generation cannot produce a saved preparation', asyn
   });
   await expect(f.service.prepare(f.task, f.input)).rejects.toThrow('正式来源已变化');
   await expect(readdir(join(f.root, 'prompts'))).rejects.toThrow();
+});
+
+test('shot frame generation prepares and submits start then end without exposing orchestration to agent', async () => {
+  const f = await fixture();
+  const createJob = vi.fn(async (input: { role: string; targetId: string }) => ({
+    contractVersion: 1,
+    job: { id: randomUUID(), status: 'queued', targetId: input.targetId },
+    message: 'submitted',
+  }));
+  const receipt = await f.service.generateShotFrames(
+    { ...f.task, instruction: '把这个镜头的首尾帧生成出来给我看。' },
+    generateShotFramesSchema.parse({
+      episodeNumber: 1,
+      sceneNumber: 1,
+      shotCode: 'SH001',
+    }),
+    { createJob } as unknown as Parameters<ProjectImagePromptService['generateShotFrames']>[2],
+  );
+
+  expect(receipt).toMatchObject({
+    status: 'submitted',
+    mediaGenerated: true,
+    videoGenerated: false,
+    candidatesAdopted: false,
+    jobs: [{ frame: 'start' }, { frame: 'end' }],
+  });
+  expect(createJob).toHaveBeenCalledTimes(2);
+  expect(createJob.mock.calls.map(([input]) => input.targetId)).toEqual([
+    f.scene.shots[0]!.start.panelVersionId,
+    f.scene.shots[0]!.end.panelVersionId,
+  ]);
+  expect(createJob.mock.calls.map(([input]) => input.role)).toEqual(['首帧', '尾帧']);
+  expect(f.generate).toHaveBeenCalledTimes(2);
 });
 
 test('unsupported negatives and untranslated prompts are rejected before persistence', async () => {

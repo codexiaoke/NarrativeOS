@@ -41,6 +41,27 @@ export const prepareImagePromptSchema = z
   })
   .strict();
 type Input = z.infer<typeof prepareImagePromptSchema>;
+export const generateShotFramesSchema = z
+  .object({
+    episodeNumber: z.number().int().min(1),
+    sceneNumber: z.number().int().min(1),
+    shotCode: z.string().trim().min(1).max(120),
+    frames: z.enum(['both', 'start', 'end']).default('both'),
+    preset: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe('通常省略；仅用户明确选择现有图片方案时传预设名称。'),
+    characterReferenceChoice: z
+      .enum(['current', 'latest'])
+      .optional()
+      .describe('默认使用已采用的人物图；仅用户明确说使用最新人物图时传 latest。'),
+    regenerate: z.boolean().default(false),
+  })
+  .strict();
+type GenerateShotFramesInput = z.infer<typeof generateShotFramesSchema>;
 type Media = Awaited<ReturnType<ProjectMediaGenerationToolService['getWorkspace']>>;
 type Production = Awaited<ReturnType<ProjectProductionDesignToolService['getContext']>>;
 type Series = Awaited<ReturnType<ProjectCreativeDocumentToolService['readSeriesContext']>>;
@@ -58,7 +79,11 @@ export class ProjectImagePromptService {
     },
   ) {}
 
-  private async load(task: InternalCreationTask, input: Input) {
+  private async load(
+    task: InternalCreationTask,
+    input: Input,
+    options: { readonly preferImageReference?: boolean } = {},
+  ) {
     if (
       (input.target !== 'prop' && (!input.episodeNumber || !input.sceneNumber)) ||
       (input.target === 'prop' && !input.prop) ||
@@ -79,14 +104,20 @@ export class ProjectImagePromptService {
         ) &&
         (!input.preset || [p.name, p.id, p.current.versionId].includes(input.preset)),
     );
-    if (presets.length !== 1)
+    const referencePresets = options.preferImageReference
+      ? presets.filter((preset) =>
+          preset.promptCapabilities.inputSlots.some((slot) => slot.valueType === 'artifact'),
+        )
+      : [];
+    const choices = referencePresets.length > 0 ? referencePresets : presets;
+    if (choices.length !== 1)
       throw new ProjectAgentToolError(
         'PRESET_REQUIRED',
-        presets.length
-          ? `请指定一个兼容的现有图片预设：${presets.map((p) => p.name).join('、')}。未调用模型。`
+        choices.length
+          ? `请指定一个兼容的现有图片预设：${choices.map((p) => p.name).join('、')}。未调用模型。`
           : '没有与目标匹配的已发布 ComfyUI 图片预设，请先配置现有工作流。未调用模型。',
       );
-    const preset = presets[0]!;
+    const preset = choices[0]!;
     let targetId: string;
     let label: string;
     let facts: unknown;
@@ -218,8 +249,12 @@ export class ProjectImagePromptService {
     };
   }
 
-  async prepare(task: InternalCreationTask, input: Input) {
-    const loaded = await this.load(task, input);
+  private async prepareDetailed(
+    task: InternalCreationTask,
+    input: Input,
+    options: { readonly preferImageReference?: boolean } = {},
+  ) {
+    const loaded = await this.load(task, input, options);
     const hasNegative = loaded.preset.promptCapabilities.inputSlots.some(
       (s) => s.slotId === 'negative_prompt' && s.valueType === 'text',
     );
@@ -232,7 +267,7 @@ export class ProjectImagePromptService {
       },
       context: loaded.context,
       sourceKey: loaded.sourceKey,
-      readSourceKey: async () => (await this.load(task, input)).sourceKey,
+      readSourceKey: async () => (await this.load(task, input, options)).sourceKey,
       schema: z
         .object({
           positive: z.string().trim().min(1).max(8000),
@@ -294,10 +329,85 @@ export class ProjectImagePromptService {
           preset: loaded.preset.name,
           mediaGenerated: false,
           referencesBound: false,
+          execution: {
+            context: loaded.generationContext,
+            negativePrompt: output.negative,
+            parameters: loaded.preset.current.defaultParameters,
+            positivePrompt: output.positive,
+            presetVersionId: loaded.preset.current.versionId,
+            targetId: loaded.targetId,
+            targetType: loaded.targetType,
+          },
           message: '图片提示词准备结果已保存；尚未绑定或上传参考图、提交图片任务或采用素材。',
         };
       },
     });
+  }
+
+  async prepare(task: InternalCreationTask, input: Input) {
+    const { execution: _execution, ...receipt } = await this.prepareDetailed(task, input);
+    return receipt;
+  }
+
+  /** Compile and submit requested storyboard frames in order; never adopts candidates or queues video. */
+  async generateShotFrames(
+    task: InternalCreationTask,
+    input: GenerateShotFramesInput,
+    mediaGeneration: ProjectMediaGenerationToolService,
+  ) {
+    const frames =
+      input.frames === 'both' ? (['start', 'end'] as const) : ([input.frames] as const);
+    const jobs = [];
+    for (const frame of frames) {
+      const prepared = await this.prepareDetailed(
+        task,
+        prepareImagePromptSchema.parse({
+          target: 'frame',
+          episodeNumber: input.episodeNumber,
+          sceneNumber: input.sceneNumber,
+          shotCode: input.shotCode,
+          frame,
+          preset: input.preset,
+          regenerate: input.regenerate,
+        }),
+        { preferImageReference: true },
+      );
+      const execution = z
+        .object({
+          context: z.record(z.string(), z.json()),
+          negativePrompt: z.string(),
+          parameters: z.record(z.string(), z.json()),
+          positivePrompt: z.string().min(1),
+          presetVersionId: z.uuid(),
+          targetId: z.string().min(1),
+          targetType: z.literal('storyboard_panel'),
+        })
+        .parse(prepared.execution);
+      const result = await mediaGeneration.createJob({
+        ...execution,
+        ...(input.characterReferenceChoice
+          ? { characterReferenceChoice: input.characterReferenceChoice }
+          : {}),
+        requestKey: `frame.${creationFingerprint({ task: task.parentTaskId, target: execution.targetId }).slice(0, 48)}`,
+        role: frame === 'start' ? '首帧' : '尾帧',
+      });
+      jobs.push({
+        frame,
+        jobId: result.job.id,
+        status: result.job.status,
+        targetId: result.job.targetId,
+      });
+    }
+    return {
+      contractVersion: 1,
+      status: 'submitted',
+      shotCode: input.shotCode,
+      jobs,
+      mediaGenerated: true,
+      videoGenerated: false,
+      candidatesAdopted: false,
+      message: `已按顺序提交${jobs.map((job) => (job.frame === 'start' ? '首帧' : '尾帧')).join('和')}图片任务；候选完成后供用户查看选择，未生成视频、未自动采用。`,
+    };
   }
 }
 
