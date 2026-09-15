@@ -213,11 +213,25 @@ describe('ProjectMediaGenerationToolService', () => {
       throw new Error(`Unexpected ${message.operation}`);
     });
     const executor = generationExecutor();
+    const referenceCrop = {
+      artifactId: '10000000-0000-4000-8000-000000000019',
+      sha256: 'c'.repeat(64),
+      x: 12,
+      y: 0,
+      width: 296,
+      height: 960,
+      sourceWidth: 960,
+      sourceHeight: 960,
+      purpose: 'full_body' as const,
+    };
+    const cropTurnaroundReference = vi.fn(async () => referenceCrop);
     const service = new ProjectMediaGenerationToolService(
       { request } as unknown as KernelClient,
       PROJECT_ID,
       executor,
       async () => visual,
+      undefined,
+      cropTurnaroundReference,
     );
     const result = service.createJob({
       targetType: 'storyboard_panel',
@@ -289,6 +303,7 @@ describe('ProjectMediaGenerationToolService', () => {
                 inputName: 'image',
                 artifactId: ARTIFACT_ID,
                 expectedSha256: 'a'.repeat(64),
+                crop: referenceCrop,
               },
             ],
           }),
@@ -296,6 +311,12 @@ describe('ProjectMediaGenerationToolService', () => {
       }),
     );
     expect(executor.execute).toHaveBeenCalledOnce();
+    expect(cropTurnaroundReference).toHaveBeenCalledWith({
+      projectId: PROJECT_ID,
+      artifactId: ARTIFACT_ID,
+      expectedSha256: 'a'.repeat(64),
+      view: 'storyboard_frame',
+    });
     expect(job.candidates[0]!.status).toBe('pending');
   });
 

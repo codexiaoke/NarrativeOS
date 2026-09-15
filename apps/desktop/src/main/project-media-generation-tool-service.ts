@@ -172,7 +172,7 @@ export class ProjectMediaGenerationToolService {
       readonly artifactId: string;
       readonly expectedSha256: string;
       readonly projectId: string;
-      readonly view: 'expression_sheet' | 'face_closeup' | 'pose_sheet';
+      readonly view: 'expression_sheet' | 'face_closeup' | 'pose_sheet' | 'storyboard_frame';
     }) => Promise<ImageCropReceipt>,
   ) {}
 
@@ -723,6 +723,10 @@ export class ProjectMediaGenerationToolService {
         );
       parameters.denoise = denoise;
     }
+    const referenceCrop =
+      slot.slotId === 'source_image'
+        ? await this.requireStoryboardReferenceCrop(reference)
+        : undefined;
     return {
       preset,
       input: {
@@ -742,10 +746,28 @@ export class ProjectMediaGenerationToolService {
             inputName: slot.inputName,
             artifactId: reference.artifactId,
             expectedSha256: reference.sha256,
+            ...(referenceCrop === undefined ? {} : { crop: referenceCrop }),
           },
         ],
       },
     };
+  }
+
+  private async requireStoryboardReferenceCrop(reference: {
+    readonly artifactId: string;
+    readonly sha256: string;
+  }): Promise<ImageCropReceipt> {
+    if (!this.cropTurnaroundFaceReference)
+      throw new ProjectAgentToolError(
+        'SERVICE_UNAVAILABLE',
+        '人物三视图需要先裁成单人参考图，当前裁切服务尚未就绪，未提交会继承三联画排版的分镜图片。',
+      );
+    return this.cropTurnaroundFaceReference({
+      projectId: this.requireProject(),
+      artifactId: reference.artifactId,
+      expectedSha256: reference.sha256,
+      view: 'storyboard_frame',
+    });
   }
 
   private async resolveCharacterTarget(targetId: string, role: string) {
@@ -1245,9 +1267,7 @@ function selectCharacterReference(
       return rolePriority || b.createdAt.localeCompare(a.createdAt);
     })
     .flatMap((job) => job.candidates.map((candidate) => ({ candidate, job })))
-    .find(
-      ({ candidate }) => candidate.mediaKind === 'image' && candidate.status !== 'rejected',
-    );
+    .find(({ candidate }) => candidate.mediaKind === 'image' && candidate.status !== 'rejected');
 }
 
 function characterWorkflowForView(view: string): CharacterWorkflowSelection {
