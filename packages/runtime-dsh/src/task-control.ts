@@ -65,6 +65,16 @@ export function taskPlanningParameters(input: TaskPlanningInput) {
 
 export function resolveTaskIntent(input: TaskPlanningInput, output: unknown): RuntimeTaskIntent {
   const { authorizationSource, ...intent } = taskPlanningSchema(input).parse(output);
+  if (isExplicitTextProductionRequest(input.text)) {
+    return runtimeTaskIntentSchema.parse({
+      ...intent,
+      authorizationQuote: input.text.slice(0, 4_000),
+      continuesPrevious: false,
+      deliverable: 'production',
+      mode: 'edit',
+      writeDomains: ['production'],
+    });
+  }
   if (isCurrentCharacterImageGenerationRequest(input.text)) {
     return runtimeTaskIntentSchema.parse({
       ...intent,
@@ -94,9 +104,14 @@ export function resumeIncompleteTask(input: TaskPlanningInput): RuntimeTaskInten
   ) {
     return undefined;
   }
-  const writeDomains = isCurrentCharacterImageGenerationRequest(previous.authorizationSource)
-    ? (['character_visual', 'media_generation'] as const)
-    : previous.intent.writeDomains;
+  const correctedScope = isExplicitTextProductionRequest(previous.authorizationSource)
+    ? ({ deliverable: 'production', writeDomains: ['production'] } as const)
+    : isCurrentCharacterImageGenerationRequest(previous.authorizationSource)
+      ? ({
+          deliverable: 'media_generation',
+          writeDomains: ['character_visual', 'media_generation'],
+        } as const)
+      : undefined;
   return runtimeTaskIntentSchema.parse({
     ...previous.intent,
     authorizationQuote: previous.authorizationSource,
@@ -106,7 +121,7 @@ export function resumeIncompleteTask(input: TaskPlanningInput): RuntimeTaskInten
         0,
         4_000,
       ),
-    writeDomains,
+    ...(correctedScope ?? {}),
   });
 }
 
@@ -117,12 +132,16 @@ export function isTaskContinuation(text: string): boolean {
 }
 
 function isCurrentCharacterImageGenerationRequest(text: string) {
+  const actionableText = text.replaceAll(
+    /(?:不|不要|不用|无需|别|不能|不可|禁止|暂不|先不)[^，。；;！？!\n]{0,24}(?:生成|出图|画|制作|做)[^，。；;！？!\n]{0,24}/gu,
+    '',
+  );
   const asksForCharacterImage =
     /(?:人物|角色|三视图|表情(?:图|表)|六宫格|脸部|面部|近景|特写|姿态|姿势|服装(?:图|参考图)?)/u.test(
-      text,
+      actionableText,
     ) &&
     /(?:生成|出图|画(?:一|出|好|成)?|做(?:一|出|好|成)?|补(?:一|做|齐)?|缺一?张|来一?张|要一?张|重新(?:生成|画|做)|重做)/u.test(
-      text,
+      actionableText,
     );
   if (!asksForCharacterImage) return false;
   const asksToChangeIdentity =
@@ -130,6 +149,18 @@ function isCurrentCharacterImageGenerationRequest(text: string) {
       text.replaceAll(/(?:不要|不用|无需|别|不能|不可|禁止)(?:再|重新)?设计/gu, ''),
     );
   return !asksToChangeIdentity;
+}
+
+function isExplicitTextProductionRequest(text: string) {
+  const asksForProduction =
+    /(?:导演意图|导演方案|场面调度|镜头序列|镜头设计|分镜设计|文字分镜|文字时间轴|首尾帧(?:文字)?设计)/u.test(
+      text,
+    );
+  const explicitlyAvoidsMedia =
+    /(?:不|不要|不用|无需|别|不能|不可|禁止|暂不|先不)[^，。；;！？!\n]{0,16}(?:生成|制作|提交)[^，。；;！？!\n]{0,12}(?:图片|图像|视频|媒体)|只(?:做|要)[^，。；;！？!\n]{0,8}(?:文字|文本)/u.test(
+      text,
+    );
+  return asksForProduction && explicitlyAvoidsMedia;
 }
 
 /** A plan may interpret user language, but cannot invent the evidence authorizing it. */

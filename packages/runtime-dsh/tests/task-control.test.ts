@@ -227,6 +227,60 @@ test('upgrades legacy character image tasks to the complete visual and generatio
   });
 });
 
+test('keeps text-only directing requests in production despite character and negated media words', () => {
+  const text =
+    '为第 1 集 · 第 1 场「外景 老屋门口 黄昏」完成导演意图、场面调度、镜头序列与首尾帧文字设计；复用正式剧本和人物场景版本，不生成图片或视频。';
+  const intent = resolveTaskIntent(
+    { text, projectId },
+    {
+      objective: '错误地识别成人物图片生成',
+      mode: 'edit',
+      deliverable: 'media_generation',
+      writeDomains: ['character_visual', 'media_generation'],
+      authorizationSource: 'current_message',
+      continuesPrevious: false,
+      constraints: [],
+      adoptMediaCandidates: false,
+    },
+  );
+  expect(intent).toMatchObject({
+    authorizationQuote: text,
+    deliverable: 'production',
+    mode: 'edit',
+    writeDomains: ['production'],
+  });
+});
+
+test('repairs a legacy misclassified directing task when the user continues', () => {
+  const text =
+    '为第 1 集 · 第 1 场完成导演意图、镜头序列与首尾帧文字设计；复用人物场景版本，不生成图片或视频。';
+  const previous = {
+    ...createTaskRecord(
+      { text, projectId },
+      {
+        objective: '完成本场文字导演设计',
+        mode: 'edit' as const,
+        deliverable: 'media_generation' as const,
+        writeDomains: ['character_visual', 'media_generation'] as const,
+        authorizationQuote: text,
+        continuesPrevious: false,
+        constraints: [],
+        adoptMediaCandidates: false,
+      },
+      'task-test',
+      randomUUID(),
+    ),
+    status: 'incomplete' as const,
+    detail: '没有加载导演工具。',
+  };
+  expect(resumeIncompleteTask({ text: '继续', projectId, previous })).toMatchObject({
+    authorizationQuote: text,
+    continuesPrevious: true,
+    deliverable: 'production',
+    writeDomains: ['production'],
+  });
+});
+
 test('a new advice task does not inherit the previous write scope', () => {
   const task = createTaskRecord(
     { text: '先讨论一下要怎么改', projectId, previous: record() },
