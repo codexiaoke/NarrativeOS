@@ -245,7 +245,16 @@ export class ProjectImagePromptService {
       targetId,
       label,
       generationContext,
-      sourceKey: creationFingerprint({ context, generationContext }),
+      // The handoff, panel and workflow version IDs are the formal concurrency boundary.
+      // Director workspace receipts can contain live task/media status, which must not make
+      // an unchanged frame look stale while its prompt is being compiled.
+      sourceKey: creationFingerprint({
+        targetType,
+        targetId,
+        generationContext,
+        presetVersionId: preset.current.versionId,
+        workflowProfileVersionId: preset.current.workflowProfileVersionId,
+      }),
     };
   }
 

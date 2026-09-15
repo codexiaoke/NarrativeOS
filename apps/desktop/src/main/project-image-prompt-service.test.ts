@@ -23,6 +23,7 @@ async function fixture() {
   const scene = {
     directing: { scene: { episodeNumber: 1, sceneNumber: 1, scriptSceneId: randomUUID() } },
     generationHandoffVersionId: randomUUID() as string | null,
+    liveStatus: 'idle',
     issues: [] as string[],
     shots: [
       {
@@ -186,6 +187,15 @@ test('source changes during generation cannot produce a saved preparation', asyn
   });
   await expect(f.service.prepare(f.task, f.input)).rejects.toThrow('正式来源已变化');
   await expect(readdir(join(f.root, 'prompts'))).rejects.toThrow();
+});
+
+test('live director status changes do not invalidate unchanged formal frame versions', async () => {
+  const f = await fixture();
+  f.generate.mockImplementationOnce(async () => {
+    f.scene.liveStatus = 'generating';
+    return { positive: 'A current storyboard frame.', negative: '' };
+  });
+  await expect(f.service.prepare(f.task, f.input)).resolves.toMatchObject({ status: 'prepared' });
 });
 
 test('shot frame generation prepares and submits start then end without exposing orchestration to agent', async () => {
