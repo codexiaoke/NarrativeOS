@@ -405,8 +405,8 @@ export class SqliteAutonomousSceneCreationRepository {
     return this.database.transaction(() => {
       const row = this.#assertVersion(input.runId, input.scriptSceneId, input.expectedVersion);
       assertMutable(row);
-      if (row.activeStageId !== 'shots' || row.childRunId === null)
-        conflict('Source repair requires a failed shot child.');
+      if (row.activeStageId !== 'shots')
+        conflict('Source repair requires the shot stage to be active.');
       // Count durable events, so restart or a return to Shots never resets this allowance.
       if (this.getSourceRepairCount(input.runId) >= 2) return false;
       const result = this.database

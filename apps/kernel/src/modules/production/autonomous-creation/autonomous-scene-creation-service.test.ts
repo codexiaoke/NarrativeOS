@@ -123,6 +123,42 @@ describe('AutonomousSceneCreationService', () => {
     await fixture.projects.close();
   });
 
+  it('repairs adopted directing data when shot preparation rejects formal staging', async () => {
+    const fixture = await createFixture();
+    const directing = new FakeStageAgent(fixture.projectId);
+    const shots = new FakeStageAgent(fixture.projectId);
+    const panels = new FakeStageAgent(fixture.projectId);
+    const detail = 'Formal staging movement must bind an action in its stated beat.';
+    shots.startError = new ProductionStoryboardError('DEPENDENCY_ERROR', detail);
+    const service = createService(fixture, { directing, shots, panels });
+    const sceneId = randomUUID();
+    const started = await service.start({
+      idempotencyKey: randomUUID(),
+      instruction: '把第一场的导演和镜头设计做好。',
+      projectId: fixture.projectId,
+      provider,
+      scriptSceneId: sceneId,
+      target: 'storyboard_formal',
+    });
+
+    await waitFor(() => directing.startCount === 1);
+    directing.makeReviewable();
+    await waitFor(() => directing.startCount === 2);
+    expect(directing.latestInstruction).toContain(detail);
+
+    shots.startError = null;
+    directing.makeReviewable();
+    await waitFor(() => shots.startCount === 1);
+    shots.makeReviewable();
+    await waitFor(() => panels.startCount === 1);
+    panels.makeReviewable();
+
+    await waitForRun(service, fixture.projectId, sceneId, started.runId, 'completed');
+    expect(directing.adoptCount).toBe(2);
+    await service.close();
+    await fixture.projects.close();
+  });
+
   it('retains a child start conflict without cancelling or adopting the independent active task', async () => {
     const fixture = await createFixture();
     const directing = new FakeStageAgent(fixture.projectId);
@@ -200,68 +236,77 @@ describe('AutonomousSceneCreationService', () => {
     ['shots', 'MODEL_OUTPUT_SCHEMA_INVALID'],
     ['storyboard_panels', 'MODEL_OUTPUT_GROUNDING_INVALID'],
     ['storyboard_panels', 'MODEL_OUTPUT_SCHEMA_INVALID'],
-  ] as const)('retries %s three times after the child exhausts %s repair', async (stageId, code) => {
-    const fixture = await createFixture();
-    const directing = new FakeStageAgent(fixture.projectId);
-    const shots = new FakeStageAgent(fixture.projectId);
-    const panels = new FakeStageAgent(fixture.projectId);
-    const children = { directing, shots, panels };
-    const releases = new FakeReleaseWorkflow(() => panels.adoptCount > 0);
-    const service = createService(fixture, children, releases);
-    const sceneId = randomUUID();
-    const started = await service.start({
-      idempotencyKey: randomUUID(),
-      instruction: '按正式剧本自动完成本场文字制作。',
-      projectId: fixture.projectId,
-      provider,
-      scriptSceneId: sceneId,
-      target: 'storyboard_formal',
-    });
-    await waitFor(() => directing.startCount === 1);
-    directing.makeReviewable();
-    await waitFor(() => shots.startCount === 1);
-    if (stageId === 'storyboard_panels') {
-      shots.makeReviewable();
-      await waitFor(() => panels.startCount === 1);
-    }
-    const child = stageId === 'shots' ? shots : panels;
-    const detail = '内部一次纠错后仍未满足正式镜头的引用与完整覆盖要求。';
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      expect(child.startCount).toBe(attempt);
-      if (attempt > 1) expect(child.latestInstruction).toContain(detail);
-      child.makeFailed(detail, code);
-      if (attempt < 3) await waitFor(() => child.startCount === attempt + 1);
-    }
-    const stopped = await waitForRun(service, fixture.projectId, sceneId, started.runId, 'blocked');
-    expect(stopped.blocked).toMatchObject({
-      code: 'STAGE_RETRY_LIMIT',
-      message: detail,
-      stageId,
-    });
-    expect(child.startCount).toBe(3);
-    expect(child.adoptCount).toBe(0);
-    expect(panels.startCount).toBe(stageId === 'storyboard_panels' ? 3 : 0);
-    expect(releases.publishCount).toBe(0);
-    await service.close();
-
-    // A new service instance must preserve this durable stop when queried or
-    // recovered; neither operation is a new user request to retry generation.
-    const resumed = createService(fixture, children, releases);
-    await resumed.recover([fixture.projectId]);
-    expect(
-      await resumed.get({
+  ] as const)(
+    'retries %s three times after the child exhausts %s repair',
+    async (stageId, code) => {
+      const fixture = await createFixture();
+      const directing = new FakeStageAgent(fixture.projectId);
+      const shots = new FakeStageAgent(fixture.projectId);
+      const panels = new FakeStageAgent(fixture.projectId);
+      const children = { directing, shots, panels };
+      const releases = new FakeReleaseWorkflow(() => panels.adoptCount > 0);
+      const service = createService(fixture, children, releases);
+      const sceneId = randomUUID();
+      const started = await service.start({
+        idempotencyKey: randomUUID(),
+        instruction: '按正式剧本自动完成本场文字制作。',
         projectId: fixture.projectId,
-        runId: started.runId,
+        provider,
         scriptSceneId: sceneId,
-      }),
-    ).toMatchObject({
-      status: 'blocked',
-      blocked: { code: 'STAGE_RETRY_LIMIT', message: detail, stageId },
-    });
-    expect(child.startCount).toBe(3);
-    await resumed.close();
-    await fixture.projects.close();
-  });
+        target: 'storyboard_formal',
+      });
+      await waitFor(() => directing.startCount === 1);
+      directing.makeReviewable();
+      await waitFor(() => shots.startCount === 1);
+      if (stageId === 'storyboard_panels') {
+        shots.makeReviewable();
+        await waitFor(() => panels.startCount === 1);
+      }
+      const child = stageId === 'shots' ? shots : panels;
+      const detail = '内部一次纠错后仍未满足正式镜头的引用与完整覆盖要求。';
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        expect(child.startCount).toBe(attempt);
+        if (attempt > 1) expect(child.latestInstruction).toContain(detail);
+        child.makeFailed(detail, code);
+        if (attempt < 3) await waitFor(() => child.startCount === attempt + 1);
+      }
+      const stopped = await waitForRun(
+        service,
+        fixture.projectId,
+        sceneId,
+        started.runId,
+        'blocked',
+      );
+      expect(stopped.blocked).toMatchObject({
+        code: 'STAGE_RETRY_LIMIT',
+        message: detail,
+        stageId,
+      });
+      expect(child.startCount).toBe(3);
+      expect(child.adoptCount).toBe(0);
+      expect(panels.startCount).toBe(stageId === 'storyboard_panels' ? 3 : 0);
+      expect(releases.publishCount).toBe(0);
+      await service.close();
+
+      // A new service instance must preserve this durable stop when queried or
+      // recovered; neither operation is a new user request to retry generation.
+      const resumed = createService(fixture, children, releases);
+      await resumed.recover([fixture.projectId]);
+      expect(
+        await resumed.get({
+          projectId: fixture.projectId,
+          runId: started.runId,
+          scriptSceneId: sceneId,
+        }),
+      ).toMatchObject({
+        status: 'blocked',
+        blocked: { code: 'STAGE_RETRY_LIMIT', message: detail, stageId },
+      });
+      expect(child.startCount).toBe(3);
+      await resumed.close();
+      await fixture.projects.close();
+    },
+  );
 
   it.each(['directing', 'shots', 'storyboard_panels'] as const)(
     'retries a transient %s child failure three times before explaining why it stopped',
@@ -291,8 +336,7 @@ describe('AutonomousSceneCreationService', () => {
         shots.makeReviewable();
         await waitFor(() => panels.startCount === 1);
       }
-      const child =
-        stageId === 'directing' ? directing : stageId === 'shots' ? shots : panels;
+      const child = stageId === 'directing' ? directing : stageId === 'shots' ? shots : panels;
       const detail = '模型服务在返回结果时中断。';
       for (let attempt = 1; attempt <= 3; attempt++) {
         await waitFor(() => child.startCount === attempt);

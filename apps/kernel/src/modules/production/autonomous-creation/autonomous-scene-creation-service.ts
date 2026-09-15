@@ -368,23 +368,7 @@ export class AutonomousSceneCreationService {
     const childError = childRun?.errorCode ?? 'CHILD_RUN_UNAVAILABLE';
     const childDetail = childRun?.errorMessage;
     if (stageId === 'shots' && childError === 'SHOT_STAGING_SOURCE_CONFLICT' && childDetail) {
-      execution = await this.#assertActive(execution, signal);
-      const repaired = await this.#withRepository(execution.run.projectId, (repository) =>
-        repository.repairDirectingSource({
-          expectedVersion: execution.run.version,
-          occurredAt: this.#now(),
-          reason: childDetail,
-          runId: execution.run.runId,
-          scriptSceneId: execution.run.scriptSceneId,
-        }),
-      );
-      if (!repaired)
-        await this.#block(
-          execution,
-          childError,
-          `本场调度已自动修正两次，仍未通过来源检查：${childDetail}`,
-          signal,
-        );
+      await this.#repairDirectingSource(execution, childError, childDetail, signal);
       return;
     }
     if (
@@ -412,6 +396,31 @@ export class AutonomousSceneCreationService {
       childDetail ?? `“${stageLabel(stageId)}”未产生可采纳候选，请检查模型服务或制作前置条件。`,
       signal,
     );
+  }
+
+  async #repairDirectingSource(
+    execution: AutonomousSceneCreationExecution,
+    errorCodeValue: string,
+    detail: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    execution = await this.#assertActive(execution, signal);
+    const repaired = await this.#withRepository(execution.run.projectId, (repository) =>
+      repository.repairDirectingSource({
+        expectedVersion: execution.run.version,
+        occurredAt: this.#now(),
+        reason: detail,
+        runId: execution.run.runId,
+        scriptSceneId: execution.run.scriptSceneId,
+      }),
+    );
+    if (!repaired)
+      await this.#block(
+        execution,
+        errorCodeValue,
+        `本场调度已自动修正两次，仍未通过来源检查：${detail}`,
+        signal,
+      );
   }
 
   async #startChild(
@@ -455,13 +464,23 @@ export class AutonomousSceneCreationService {
             : await this.options.panels.start(input);
     } catch (error) {
       const code = errorCode(error);
+      const detail = errorMessage(error);
+      if (stageId === 'shots' && code === 'DEPENDENCY_ERROR' && isFormalStagingError(detail)) {
+        await this.#repairDirectingSource(
+          execution,
+          'SHOT_STAGING_SOURCE_CONFLICT',
+          detail,
+          signal,
+        );
+        return;
+      }
       if (
         code === 'CONFLICT' ||
         code === 'DEPENDENCY_ERROR' ||
         code === 'NOT_FOUND' ||
         code === 'VALIDATION_ERROR'
       ) {
-        await this.#block(execution, code, errorMessage(error), signal);
+        await this.#block(execution, code, detail, signal);
         return;
       }
       throw error;
@@ -853,6 +872,10 @@ function errorCode(error: unknown): string {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Autonomous scene creation failed unexpectedly.';
+}
+
+function isFormalStagingError(message: string): boolean {
+  return message.startsWith('Formal staging ');
 }
 
 function clip(value: string, maximum: number): string {
