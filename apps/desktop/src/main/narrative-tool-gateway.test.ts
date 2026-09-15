@@ -1818,7 +1818,7 @@ describe('NarrativeToolGateway', () => {
       binding.beginTurn?.({ allowWrites: mode === 'edit' });
       const message =
         mode === 'edit'
-          ? '把第一场自动做成文字分镜，直接采用，不要生成图片视频'
+          ? '为第 1 集 · 第 1 场「外景 老屋门口 黄昏」完成导演意图、场面调度、镜头序列与首尾帧文字设计；复用正式剧本和人物场景版本，不生成图片或视频。'
           : '先分析第一场怎么拍，不要修改';
       binding.setTask?.({
         version: 1,

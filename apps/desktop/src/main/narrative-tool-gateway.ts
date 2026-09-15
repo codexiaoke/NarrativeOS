@@ -431,7 +431,9 @@ export interface NarrativeToolGatewayDependencies {
   }) => Promise<ScreenplayEditorialReview>;
 }
 
-function isCharacterImageGenerationOnly(message: string) {
+function isCharacterImageGenerationOnly(task: RuntimeTaskRecord) {
+  if (task.intent.deliverable !== 'media_generation') return false;
+  const { userMessage: message } = task;
   if (
     /(?:不要|不用|无需|不需要|先不|暂不|禁止)(?:再)?(?:生成|制作|做|画|出)?(?:任何)?(?:图片|图像|图|视频)/u.test(
       message,
@@ -1613,7 +1615,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         runTool(async () => {
           if (!this.#prepareCharacterPrompt || !capability.projectId || !capability.task)
             throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '人物提示词准备服务尚未就绪。');
-          if (isCharacterImageGenerationOnly(capability.task.userMessage))
+          if (isCharacterImageGenerationOnly(capability.task))
             return generateCharacterImage(
               {
                 character: input.character,
@@ -2093,11 +2095,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         runTool(async () => {
           if (!this.#internalCharacterVisual)
             throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '内部人物视觉服务尚未就绪。');
-          if (
-            capability.task &&
-            input.character &&
-            isCharacterImageGenerationOnly(capability.task.userMessage)
-          )
+          if (capability.task && input.character && isCharacterImageGenerationOnly(capability.task))
             return generateCharacterImage(
               {
                 character: input.character,
@@ -2668,7 +2666,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           if (
             capability.task &&
             input.targetType === 'character' &&
-            isCharacterImageGenerationOnly(capability.task.userMessage)
+            isCharacterImageGenerationOnly(capability.task)
           ) {
             return (await generateCharacterImage(
               {
@@ -4000,7 +3998,7 @@ function originalSeriesNextRequiredStatus(action: OriginalSeriesNextRequiredActi
 
 function scopedProjectToolNames(capability: ProjectCapability): Set<string> | undefined {
   if (capability.task) {
-    if (isCharacterImageGenerationOnly(capability.task.userMessage)) {
+    if (isCharacterImageGenerationOnly(capability.task)) {
       return new Set([
         'media_generation.generate_character_image',
         'media_generation.get_workspace',
