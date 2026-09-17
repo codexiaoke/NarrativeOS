@@ -2013,7 +2013,6 @@ function toolLabel(name: string): string {
     if (name.includes('discard_draft')) return '丢弃创作草稿';
     return '填写创作草稿';
   }
-  if (name === 'skill.activate' || name.includes('skill_activate')) return '准备创作工具';
   if (name === 'tool.load' || name.includes('tool_load')) return '准备创作工具';
   if (name === 'tool.describe' || name.includes('tool_describe')) return '查看操作参数';
   if (name === 'project.get_settings' || name.includes('project_get_settings'))

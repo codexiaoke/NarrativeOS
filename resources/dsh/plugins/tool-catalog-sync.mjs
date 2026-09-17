@@ -7,13 +7,7 @@ export const inject = ['tools'];
 
 export async function apply(ctx) {
   ctx.on('tools/post-execute', async (exec, result, next) => {
-    if (
-      result.isError ||
-      !['mcp__narrativeos__skill_activate_', 'mcp__narrativeos__tool_load_'].some((prefix) =>
-        exec.name.startsWith(prefix),
-      )
-    )
-      return next();
+    if (result.isError || !exec.name.startsWith('mcp__narrativeos__tool_load_')) return next();
     const catalog = result.value?.structuredContent;
     if (!Array.isArray(catalog?.callableTools)) return next();
     const names = catalog.callableTools.map((tool) => tool.callableName);

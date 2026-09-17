@@ -4,9 +4,7 @@ import { MAIN_AGENT_SYSTEM_PROMPT, NARRATIVE_SKILL_TOOL_GROUPS } from '../src/in
 import { narrativeCallableToolName } from '../src/tool-names.ts';
 
 test('matches actual DSH names observed in the installed runtime', () => {
-  expect(narrativeCallableToolName('skill.activate')).toBe(
-    'mcp__narrativeos__skill_activate_3e6ebccb6b0f',
-  );
+  expect(narrativeCallableToolName('tool.load')).toBe('mcp__narrativeos__tool_load_582205ba365a');
   expect(narrativeCallableToolName('characters.add_character')).toBe(
     'mcp__narrativeos__characters_add_character_72a85f741faf',
   );

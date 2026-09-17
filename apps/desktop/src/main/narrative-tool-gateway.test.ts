@@ -573,7 +573,6 @@ describe('NarrativeToolGateway', () => {
       });
       const gateway = await startGateway(request);
       const binding = gateway.issue(PROJECT_ID);
-      binding.activateSkill?.('character-visual-development');
       const reader = await connect(binding);
       const writer = await connect(binding);
       const input = {
@@ -615,12 +614,10 @@ describe('NarrativeToolGateway', () => {
         }),
       );
       const otherBinding = gateway.issue(PROJECT_ID);
-      otherBinding.activateSkill?.('character-visual-development');
       expect(toolText(await (await connect(otherBinding)).callTool(input))).toContain(
         'CONTEXT_REQUIRED',
       );
       binding.beginTurn?.();
-      binding.activateSkill?.('character-visual-development');
       expect(toolText(await writer.callTool(input))).toContain('CONTEXT_REQUIRED');
     } finally {
       read.mockRestore();
@@ -725,6 +722,16 @@ describe('NarrativeToolGateway', () => {
       'storyline.revise_design',
       'screenplay.save_episode',
       'screenplay.revise_episode',
+      'skill.activate',
+      'narrative.list_storyline',
+      'narrative.list_characters',
+      'narrative.get_story_knowledge',
+      'narrative.apply_story_knowledge_patch',
+      'narrative.search',
+      'narrative.get_entity',
+      'plot.get_plan',
+      'script.get_episode',
+      'script.get_scene',
     ];
     const assertAbsent = async () => {
       const names = (await client.listTools()).tools.map((t) => t.name);
@@ -775,10 +782,6 @@ describe('NarrativeToolGateway', () => {
         name,
       ).not.toBe(true);
     }
-    for (const name of ['original-series-development', 'episode-storyline', 'screenplay-writing']) {
-      await client.callTool({ name: 'skill.activate', arguments: { name } });
-      await assertAbsent();
-    }
     expect(request).not.toHaveBeenCalled();
   });
 
@@ -818,7 +821,6 @@ describe('NarrativeToolGateway', () => {
         'continuity.check',
         'project.get_settings',
         'screenplay.list_scenes',
-        'skill.activate',
         'tool.describe',
         'tool.load',
       ].toSorted(),
@@ -1696,12 +1698,14 @@ describe('NarrativeToolGateway', () => {
           tool.inputSchema.properties?.name,
       ),
     ).toBe(true);
-    await client.callTool({
-      name: 'skill.activate',
-      arguments: { name: 'original-series-development' },
-    });
-    expect(await client.listTools()).toEqual(initialCatalog);
-    await client.callTool({ name: 'skill.activate', arguments: { name: 'screenplay-writing' } });
+    expect(
+      (
+        await client.callTool({
+          name: 'skill.activate',
+          arguments: { name: 'original-series-development' },
+        })
+      ).isError,
+    ).toBe(true);
     expect(await client.listTools()).toEqual(initialCatalog);
     await client.callTool({
       name: 'tool.load',
@@ -3303,7 +3307,7 @@ describe('NarrativeToolGateway', () => {
     expect(binding.readAgentOutput?.()).toEqual(corrected);
   });
 
-  it('serves the bound project characters through the official MCP transport', async () => {
+  it('serves the current bound project tool catalog through the official MCP transport', async () => {
     const request = kernelRequest();
     const gateway = await startGateway(request);
     const binding = gateway.issue(PROJECT_ID);
@@ -3336,12 +3340,6 @@ describe('NarrativeToolGateway', () => {
         'character_visual.save_design',
         ...FLAT_CHARACTER_TOOLS.map((tool) => tool.name),
         'continuity.check',
-        'narrative.get_entity',
-        'narrative.get_story_knowledge',
-        'narrative.apply_story_knowledge_patch',
-        'narrative.list_characters',
-        'narrative.list_storyline',
-        'narrative.search',
         'directing.get_scene',
         'directing.review_scene_candidate',
         'directing.start_scene_design',
@@ -3370,7 +3368,6 @@ describe('NarrativeToolGateway', () => {
         'media_generation.prepare_image_prompt',
         'media_generation.get_workspace',
         'media_generation.retry_job',
-        'plot.get_plan',
         'production.prepare_directing_prerequisites',
         'project.get_overview',
         'project.list_sources',
@@ -3378,13 +3375,10 @@ describe('NarrativeToolGateway', () => {
         'screenplay.get_context',
         'screenplay.list_scenes',
         'series.read_context',
-        'skill.activate',
         'tool.describe',
         'project.get_settings',
         'world.save',
         'storyline.get_context',
-        'script.get_episode',
-        'script.get_scene',
         'storyboard.get_scene',
         'storyboard.get_scene_task',
         'storyboard.cancel_scene_task',
@@ -3466,37 +3460,6 @@ describe('NarrativeToolGateway', () => {
     expect(screenplayQualityDescription).toContain('repairTargets');
     expect(screenplayQualityDescription).toContain('P2 线索交由独立审稿核实');
     expect(screenplayQualityDescription).toContain('episodeAccepted=true');
-    const result = await client.callTool({ arguments: {}, name: 'narrative.list_characters' });
-    expect(result.isError, toolText(result)).not.toBe(true);
-    expect(result.structuredContent).toMatchObject({
-      initialized: true,
-      items: [
-        {
-          aliases: ['阿舟'],
-          appearance: {
-            everydayStyle: '常穿褪色海员夹克和旧皮靴。',
-            hairAndMakeup: '短发被海风吹乱，眼下保留疲惫感。',
-            identityMarkers: ['父亲留下的银色指南针'],
-            stablePhysicalTraits: ['左眉有一道旧伤'],
-            stateCount: 1,
-          },
-          description: '寻找失落记忆的航海家。',
-          name: '林舟',
-          speechStyle: '句子短，回避直说自己的恐惧。',
-        },
-      ],
-      narrativeTitle: '逆风之海',
-      projectName: '星海计划',
-      total: 1,
-    });
-    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
-      PROJECT_OPEN_OPERATION,
-      NARRATIVE_GET_OVERVIEW_OPERATION,
-      NARRATIVE_GET_WORLD_STATE_OPERATION,
-    ]);
-    expect(
-      request.mock.calls.map(([input]) => requestWorldOrdinal(input)).filter(isNumber),
-    ).toEqual([2_147_483_647]);
   });
 
   it('keeps future character secrets out of the episode screenplay context', () => {
@@ -3651,7 +3614,6 @@ describe('NarrativeToolGateway', () => {
     const gateway = await startGateway(request);
     const client = await connect(gateway.issue(PROJECT_ID));
 
-    await client.callTool({ arguments: { name: 'continuity-audit' }, name: 'skill.activate' });
     await client.callTool({ arguments: {}, name: 'series.read_context' });
     const result = await client.callTool({ arguments: {}, name: 'continuity.check' });
 
@@ -3685,25 +3647,15 @@ describe('NarrativeToolGateway', () => {
     const gateway = await startGateway(request);
     const binding = gateway.issue(PROJECT_ID);
     const client = await connect(binding);
-    const originalSeriesTools = [
-      ...NARRATIVE_SKILL_TOOL_GROUPS['original-series-development'],
-      'skill.activate',
-      'tool.describe',
-    ];
-
     binding.beginTurn?.();
-    await client.callTool({
-      arguments: { name: 'original-series-development' },
-      name: 'skill.activate',
-    });
     const context = await client.callTool({ arguments: {}, name: 'series.read_context' });
     expect(context.structuredContent).toMatchObject({
       nextRequiredAction: 'save_world',
       status: '正式故事的世界设定为空；下一步必须先保存世界设定。',
       story: { documentId: CREATIVE_DOCUMENT_ID },
     });
-    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      [...originalSeriesTools, 'project.get_settings'].toSorted(),
+    expect((await client.listTools()).tools.map((tool) => tool.name)).not.toContain(
+      'story.save_design',
     );
 
     const saved = await client.callTool({
@@ -3719,9 +3671,6 @@ describe('NarrativeToolGateway', () => {
       name: 'world.save',
     });
     expect(saved.isError, toolText(saved)).not.toBe(true);
-    expect(saved.structuredContent).toMatchObject({
-      nextRequiredAction: 'audit_continuity',
-    });
     const patchRequest = request.mock.calls
       .map(([input]) => input)
       .find(
@@ -3739,273 +3688,6 @@ describe('NarrativeToolGateway', () => {
         worldPremise: '旧传呼机保存着失踪者预先录下、按时解锁的告别留言。',
       },
     });
-    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      [...originalSeriesTools, 'project.get_settings'].toSorted(),
-    );
-    await client.callTool({ arguments: {}, name: 'continuity.check' });
-    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      [...originalSeriesTools, 'project.get_settings'].toSorted(),
-    );
-  });
-
-  it('lets the Agent read a Canon Revision and apply one server-owned atomic knowledge patch', async () => {
-    const request = storyKnowledgeRequest();
-    const gateway = await startGateway(request);
-    const client = await connect(gateway.issue(PROJECT_ID));
-
-    const read = await client.callTool({
-      arguments: {},
-      name: 'narrative.get_story_knowledge',
-    });
-    expect(read.isError).not.toBe(true);
-    expect(read.structuredContent).toMatchObject({
-      baseRevisionId: KNOWLEDGE_ROOT_REVISION_ID,
-      ontology: {
-        nodeTypeKeys: expect.arrayContaining([
-          'nos.core.character',
-          'nos.core.location',
-          'nos.core.obligation',
-        ]),
-        ontologyPackageId: CORE_STORY_KNOWLEDGE_ONTOLOGY_PACKAGE_ID,
-      },
-      snapshot: {
-        revision: { revisionId: KNOWLEDGE_ROOT_REVISION_ID },
-      },
-    });
-    const readSnapshot = (read.structuredContent as { snapshot: { nodes: unknown[] } }).snapshot;
-    expect(readSnapshot.nodes).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ displayName: '父亲', nodeId: KNOWLEDGE_FATHER_ID }),
-      ]),
-    );
-    expect(
-      JSON.stringify((read.structuredContent as { ontology: unknown }).ontology),
-    ).not.toContain('nos.core.dramatic_obligation');
-
-    const applied = await client.callTool({
-      arguments: {
-        baseRevisionId: KNOWLEDGE_ROOT_REVISION_ID,
-        events: [
-          {
-            eventTypeKey: 'nos.event.movement',
-            locationRef: 'warehouse',
-            participants: [{ nodeRef: 'father', roleKey: 'nos.role.event.actor' }],
-            ref: 'father_moves',
-            summary: '父亲主动走进仓库。',
-            title: '父亲进入仓库',
-            worldRange: { endOrdinal: 11, startOrdinal: 10 },
-          },
-        ],
-        facts: [
-          {
-            assertionKind: 'event_effect',
-            causedByEventRef: 'father_moves',
-            predicateKey: 'nos.predicate.character.location',
-            ref: 'father_location',
-            subjectRef: 'father',
-            value: { kind: 'node_ref', nodeRef: 'warehouse' },
-            worldRange: { endOrdinal: null, startOrdinal: 10 },
-          },
-        ],
-        intent: '让父亲主动进入仓库。',
-        nodes: [
-          {
-            displayName: '主动行动的父亲',
-            nodeId: KNOWLEDGE_FATHER_ID,
-            ref: 'father',
-          },
-          {
-            description: '存放旧家具和信件的仓库。',
-            displayName: '旧仓库',
-            nodeTypeKey: 'nos.core.location',
-            ref: 'warehouse',
-          },
-        ],
-        patchKey: 'father-moves-v1',
-        reason: '响应用户对父亲行动性的修改要求。',
-      },
-      name: 'narrative.apply_story_knowledge_patch',
-    });
-
-    expect(applied.isError).not.toBe(true);
-    expect(applied.structuredContent).toMatchObject({
-      message: expect.stringContaining('原子 Canon Revision'),
-      refs: expect.arrayContaining([
-        { kind: 'node', ref: 'father', stableId: KNOWLEDGE_FATHER_ID },
-        { kind: 'node', ref: 'warehouse', stableId: expect.any(String) },
-        { kind: 'event', ref: 'father_moves', stableId: expect.any(String) },
-        { kind: 'fact', ref: 'father_location', stableId: expect.any(String) },
-      ]),
-      revision: { revisionId: KNOWLEDGE_SECOND_REVISION_ID, sequence: 2 },
-    });
-
-    const rawCommitRequest = request.mock.calls
-      .map(([input]) => input)
-      .find((input) => input.operation === STORY_KNOWLEDGE_COMMIT_CHANGE_SET_OPERATION);
-    const commitRequest = storyKnowledgeCommitChangeSetRequestSchema.parse(rawCommitRequest);
-    const location = commitRequest.payload.nodes.find((node) => node.displayName === '旧仓库');
-    const event = commitRequest.payload.events[0];
-    const fact = commitRequest.payload.facts[0];
-    expect(commitRequest.payload).toMatchObject({
-      baseRevisionId: KNOWLEDGE_ROOT_REVISION_ID,
-      branchId: MAIN_BRANCH_ID,
-      origin: 'ai',
-      projectId: PROJECT_ID,
-    });
-    expect(commitRequest.payload.nodes[0]).toMatchObject({
-      description: '守着旧房间的父亲。',
-      displayName: '主动行动的父亲',
-      nodeId: KNOWLEDGE_FATHER_ID,
-      nodeTypeKey: 'nos.core.character',
-    });
-    expect(location?.nodeId).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
-    );
-    expect(event).toMatchObject({
-      evidenceIds: [commitRequest.payload.evidence[0]?.evidenceId],
-      locationNodeId: location?.nodeId,
-      participants: [{ nodeId: KNOWLEDGE_FATHER_ID, ordinal: 0 }],
-    });
-    expect(fact).toMatchObject({
-      assertionKind: 'event_effect',
-      subjectNodeId: KNOWLEDGE_FATHER_ID,
-      value: { kind: 'node_ref', nodeId: location?.nodeId },
-    });
-    expect(commitRequest.payload.effects).toMatchObject([
-      { eventId: event?.eventId, factId: fact?.factId, kind: 'assert_fact' },
-    ]);
-    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
-      STORY_KNOWLEDGE_INITIALIZE_OPERATION,
-      STORY_KNOWLEDGE_GET_SNAPSHOT_OPERATION,
-      STORY_KNOWLEDGE_INITIALIZE_OPERATION,
-      STORY_KNOWLEDGE_GET_SNAPSHOT_OPERATION,
-      STORY_KNOWLEDGE_COMMIT_CHANGE_SET_OPERATION,
-    ]);
-  });
-
-  it('merges partial AI edits into stable relationships and events without erasing fields', async () => {
-    const request = storyKnowledgeRequest();
-    const gateway = await startGateway(request);
-    const client = await connect(gateway.issue(PROJECT_ID));
-
-    const result = await client.callTool({
-      arguments: {
-        baseRevisionId: KNOWLEDGE_ROOT_REVISION_ID,
-        events: [
-          {
-            eventId: KNOWLEDGE_EVENT_ID,
-            ref: 'confession',
-            title: '父子完成第一次坦白',
-          },
-        ],
-        intent: '强化父子关系和坦白事件，但保留原有参与者与时间。',
-        patchKey: 'strengthen-confession-v1',
-        reason: '用户希望减少手工操作，由 AI 直接完成局部修改。',
-        relationships: [
-          {
-            displayName: '开始修复的父子关系',
-            ref: 'father_son',
-            relationshipId: KNOWLEDGE_RELATIONSHIP_ID,
-          },
-        ],
-      },
-      name: 'narrative.apply_story_knowledge_patch',
-    });
-
-    expect(result.isError).not.toBe(true);
-    const rawCommitRequest = request.mock.calls
-      .map(([input]) => input)
-      .find((input) => input.operation === STORY_KNOWLEDGE_COMMIT_CHANGE_SET_OPERATION);
-    const commitRequest = storyKnowledgeCommitChangeSetRequestSchema.parse(rawCommitRequest);
-    expect(commitRequest.payload.relationships).toMatchObject([
-      {
-        description: '关系紧张，但仍关心彼此。',
-        displayName: '开始修复的父子关系',
-        participants: [
-          { nodeId: KNOWLEDGE_FATHER_ID, roleKey: 'nos.role.kinship.parent' },
-          { nodeId: KNOWLEDGE_SON_ID, roleKey: 'nos.role.kinship.child' },
-        ],
-        relationshipId: KNOWLEDGE_RELATIONSHIP_ID,
-        relationshipTypeKey: 'nos.relationship.kinship.parent_child',
-      },
-    ]);
-    expect(commitRequest.payload.events).toMatchObject([
-      {
-        causalPredecessorIds: [],
-        discourseRange: { endOrdinal: 2, startOrdinal: 1 },
-        eventId: KNOWLEDGE_EVENT_ID,
-        eventTypeKey: 'nos.event.relationship_change',
-        locationNodeId: null,
-        participants: [
-          { nodeId: KNOWLEDGE_FATHER_ID, roleKey: 'nos.role.event.actor' },
-          { nodeId: KNOWLEDGE_SON_ID, roleKey: 'nos.role.event.affected' },
-        ],
-        summary: '父亲第一次向儿子坦白。',
-        title: '父子完成第一次坦白',
-        worldRange: { endOrdinal: 11, startOrdinal: 10 },
-      },
-    ]);
-    expect(commitRequest.payload.events[0]?.evidenceIds).toEqual([
-      KNOWLEDGE_EVIDENCE_ID,
-      commitRequest.payload.evidence[0]?.evidenceId,
-    ]);
-    expect(commitRequest.payload.evidence).toMatchObject([
-      {
-        kind: 'author_decision',
-        note: '用户希望减少手工操作，由 AI 直接完成局部修改。',
-      },
-    ]);
-  });
-
-  it('searches entities and loads details without accepting a project argument', async () => {
-    const request = kernelRequest();
-    const gateway = await startGateway(request);
-    const client = await connect(gateway.issue(PROJECT_ID));
-
-    const search = await client.callTool({
-      arguments: { kinds: ['location'], limit: 10, query: '旧港' },
-      name: 'narrative.search',
-    });
-    expect(search.isError).not.toBe(true);
-    expect(search.structuredContent).toMatchObject({
-      items: [
-        {
-          entityId: '83b8f769-d3f7-48fe-a627-70bb87ea49b2',
-          kind: 'location',
-          name: '旧港',
-        },
-      ],
-      total: 1,
-    });
-
-    const entity = await client.callTool({
-      arguments: { entityId: '735a49c2-fd8a-4648-b73d-5ce119086d95' },
-      name: 'narrative.get_entity',
-    });
-    expect(entity.isError).not.toBe(true);
-    expect(entity.structuredContent).toMatchObject({
-      entity: { kind: 'character', name: '林舟' },
-      projectName: '星海计划',
-    });
-    expect(
-      request.mock.calls.flatMap(([input]) =>
-        input.operation === NARRATIVE_GET_WORLD_STATE_OPERATION ? [requestProjectId(input)] : [],
-      ),
-    ).toEqual([PROJECT_ID, PROJECT_ID]);
-  });
-
-  it('rejects malformed tool arguments before querying the Kernel', async () => {
-    const request = kernelRequest();
-    const gateway = await startGateway(request);
-    const client = await connect(gateway.issue(PROJECT_ID));
-
-    const result = await client.callTool({
-      arguments: { limit: 51, projectId: 'forged', query: '港口' },
-      name: 'narrative.search',
-    });
-
-    expect(result.isError).toBe(true);
-    expect(request).not.toHaveBeenCalled();
   });
 
   it('composes a bounded project overview from Kernel queries', async () => {
@@ -4057,52 +3739,32 @@ describe('NarrativeToolGateway', () => {
     60_000,
   );
 
-  it.each(NARRATIVE_SKILL_NAMES)(
-    'returns callable names and the live parameter contract for %s',
-    async (skill) => {
-      const request = kernelRequest('cloud-allowed');
-      const gateway = await startGateway(request);
-      const binding = gateway.issue(PROJECT_ID);
-      binding.beginTurn?.();
-      const client = await connect(binding);
-      const activation = await client.callTool({
-        name: 'skill.activate',
-        arguments: { name: skill },
-      });
-      const result = JSON.parse(toolText(activation));
-      const tools = (await client.listTools()).tools;
-      expect(result.callableTools.length).toBeGreaterThan(0);
-      for (const { name, callableName } of result.callableTools) {
-        expect(callableName).toBe(narrativeCallableToolName(name));
-        const listed = tools.find((tool) => tool.name === name);
-        expect(listed).toBeDefined();
-        const description = await client.callTool({
-          name: 'tool.describe',
-          arguments: { toolName: name },
-        });
-        expect(description.structuredContent).toMatchObject({
-          available: true,
-          name,
-          callableName,
-          inputSchema: listed!.inputSchema,
-        });
-        expect(JSON.parse(toolText(description)).inputSchema).toEqual(listed!.inputSchema);
-      }
-      expect(request).not.toHaveBeenCalled();
-      binding.beginTurn?.({ allowWrites: false });
-      const unavailable = await client.callTool({
+  it('returns live parameter contracts for every current skill tool', async () => {
+    const request = kernelRequest('cloud-allowed');
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+    const tools = (await client.listTools()).tools;
+    const skillTools = [
+      ...new Set(NARRATIVE_SKILL_NAMES.flatMap((skill) => NARRATIVE_SKILL_TOOL_GROUPS[skill])),
+    ];
+    expect(skillTools.length).toBeGreaterThan(0);
+    for (const name of skillTools) {
+      const listed = tools.find((tool) => tool.name === name);
+      expect(listed, name).toBeDefined();
+      const description = await client.callTool({
         name: 'tool.describe',
-        arguments: { toolName: 'characters.add_character' },
+        arguments: { toolName: name },
       });
-      expect(unavailable.structuredContent).toMatchObject({ available: false, activeSkill: null });
-      expect(unavailable.structuredContent).not.toHaveProperty('inputSchema');
-      expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual([
-        'project.get_settings',
-        'skill.activate',
-        'tool.describe',
-      ]);
-    },
-  );
+      expect(description.structuredContent).toMatchObject({
+        available: true,
+        name,
+        callableName: narrativeCallableToolName(name),
+        inputSchema: listed!.inputSchema,
+      });
+      expect(JSON.parse(toolText(description)).inputSchema).toEqual(listed!.inputSchema);
+    }
+    expect(request).not.toHaveBeenCalled();
+  });
 
   it('allows consecutive successful flat writes and exposes no nested character arguments', async () => {
     const request = kernelRequest('cloud-allowed');
@@ -4110,7 +3772,6 @@ describe('NarrativeToolGateway', () => {
     const binding = gateway.issue(PROJECT_ID);
     binding.beginTurn?.();
     const client = await connect(binding);
-    await client.callTool({ name: 'skill.activate', arguments: { name: 'character-refinement' } });
     const tools = (await client.listTools()).tools;
     expect(tools.some((tool) => tool.name === 'characters.revise_design')).toBe(false);
     expect(tools.some((tool) => tool.name === 'characters.save_design')).toBe(false);
@@ -4170,7 +3831,6 @@ describe('NarrativeToolGateway', () => {
     const binding = gateway.issue(PROJECT_ID);
     binding.beginTurn?.();
     const client = await connect(binding);
-    await client.callTool({ name: 'skill.activate', arguments: { name: 'character-refinement' } });
     const edit = (characterKey: string, changeKey: string) =>
       client.callTool({
         name: 'characters.update_character',
@@ -4189,7 +3849,6 @@ describe('NarrativeToolGateway', () => {
     expect(request).toHaveBeenCalledTimes(2);
     expect((await edit('father', 'other-character')).isError).not.toBe(true);
     binding.beginTurn?.();
-    await client.callTool({ name: 'skill.activate', arguments: { name: 'character-refinement' } });
     expect((await edit('daughter', 'next-turn')).isError).not.toBe(true);
     expect(request).toHaveBeenCalledTimes(4);
   });
@@ -4213,10 +3872,6 @@ describe('NarrativeToolGateway', () => {
       }),
     );
 
-    await client.callTool({
-      arguments: { name: 'character-refinement' },
-      name: 'skill.activate',
-    });
     await client.callTool({ arguments: {}, name: 'series.read_context' });
     const result = await client.callTool({
       arguments: {
@@ -4278,7 +3933,6 @@ describe('NarrativeToolGateway', () => {
     );
     const gateway = await startGateway(request);
     const client = await connect(gateway.issue(PROJECT_ID));
-    await client.callTool({ name: 'skill.activate', arguments: { name: 'character-refinement' } });
     await client.callTool({ name: 'series.read_context', arguments: {} });
     const added = {
       ...current.characters.current.content.characters[1]!,
@@ -5236,19 +4890,9 @@ describe('NarrativeToolGateway', () => {
     ]);
   });
 
-  it('returns explicit empty plot, script and source states', async () => {
+  it('returns an explicit empty source state', async () => {
     const gateway = await startGateway(kernelRequest());
     const client = await connect(gateway.issue(PROJECT_ID));
-
-    const plot = await client.callTool({ arguments: {}, name: 'plot.get_plan' });
-    expect(plot.structuredContent).toMatchObject({ state: 'plot_not_initialized' });
-
-    const script = await client.callTool({
-      arguments: { episodeNumber: 1 },
-      name: 'script.get_episode',
-    });
-    expect(script.isError).toBe(true);
-    expect(toolText(script)).toContain('EPISODE_NOT_FOUND');
 
     const sources = await client.callTool({ arguments: {}, name: 'project.list_sources' });
     expect(sources.structuredContent).toMatchObject({
@@ -5257,61 +4901,6 @@ describe('NarrativeToolGateway', () => {
       returnedArtifacts: 0,
       totalDocuments: 0,
     });
-  });
-
-  it('returns an adopted formal episode with its complete readable scene content', async () => {
-    const gateway = await startGateway(screenplayReadRequest());
-    const client = await connect(gateway.issue(PROJECT_ID));
-
-    const result = await client.callTool({
-      arguments: { episodeNumber: 1 },
-      name: 'script.get_episode',
-    });
-
-    expect(result.isError).not.toBe(true);
-    expect(result.structuredContent).toMatchObject({
-      message: '第 1 集已由创作者采用并写入项目正式内容。',
-      script: {
-        adoptionStatus: 'adopted',
-        scenes: [
-          {
-            actionBlockCount: 1,
-            beats: [
-              {
-                beatContractId: BEAT_CONTRACT_ID,
-                elementCount: 3,
-                realizationSummary: '船票让林舟第一次怀疑父亲仍在传递信息。',
-              },
-            ],
-            dialogueCount: 1,
-            dialogueInteractions: [],
-            elements: [
-              {
-                kind: 'action',
-                text: '林舟推开灯塔铁门，先听见雾笛，再看见桌上的湿船票。',
-              },
-              {
-                kind: 'dialogue',
-                speaker: { name: '林舟' },
-                speechPresentationIntent: 'on_screen',
-                targetDurationMilliseconds: 2_000,
-                text: '谁把船票放在这里？',
-              },
-              {
-                durationIntent: { kind: 'qualitative', value: 'short' },
-                kind: 'performance',
-                note: '问完后短促地吸一口气。',
-              },
-            ],
-            productionNotes: '保持低照度和克制表演。',
-          },
-        ],
-        status: 'formal_draft',
-        totalScenes: 1,
-      },
-      state: 'ready',
-    });
-    expect(JSON.stringify(result.structuredContent)).not.toContain('dialogueSample');
   });
 
   it('answers “这个项目的分镜做到哪了” with a bounded user-facing status', async () => {
@@ -5417,12 +5006,12 @@ describe('NarrativeToolGateway', () => {
     const request = kernelRequest('local-only');
     const gateway = await startGateway(request);
 
-    const unboundResult = await callCharacters(gateway.issue(null));
+    const unboundResult = await callProjectOverview(gateway.issue(null));
     expect(unboundResult.isError).toBe(true);
     expect('structuredContent' in unboundResult).toBe(false);
     expect(toolText(unboundResult)).toContain('PROJECT_REQUIRED');
 
-    const localOnlyResult = await callCharacters(gateway.issue(PROJECT_ID));
+    const localOnlyResult = await callProjectOverview(gateway.issue(PROJECT_ID));
     expect(localOnlyResult.isError).toBe(true);
     expect(toolText(localOnlyResult)).toContain('PROJECT_DATA_CLOUD_RESTRICTED');
     expect(request).toHaveBeenCalledTimes(1);
@@ -5431,15 +5020,13 @@ describe('NarrativeToolGateway', () => {
   it('returns an explicit empty result when the project narrative is not initialized', async () => {
     const gateway = await startGateway(kernelRequest('cloud-allowed', null));
 
-    const result = await callCharacters(gateway.issue(PROJECT_ID));
+    const result = await callProjectOverview(gateway.issue(PROJECT_ID));
 
     expect(result.isError).not.toBe(true);
     expect(result.structuredContent).toMatchObject({
       initialized: false,
-      items: [],
-      narrativeTitle: null,
-      projectName: '星海计划',
-      total: 0,
+      narrative: null,
+      project: { name: '星海计划' },
     });
   });
 
@@ -5784,7 +5371,6 @@ describe('NarrativeToolGateway', () => {
       expect(JSON.parse(toolText(repeated)).code).toBe('QUALITY_REVIEW_STOPPED');
       expect(review).toHaveBeenCalledTimes(1);
       binding.beginTurn?.({ allowWrites: false });
-      await client.callTool({ name: 'skill.activate', arguments: { name: 'screenplay-writing' } });
       await client.callTool({ name: 'screenplay.get_context', arguments: { episodeNumber: 1 } });
       const fresh = await client.callTool({ name: 'screenplay.check_quality', arguments: {} });
       expect(fresh.isError, toolText(fresh)).not.toBe(true);
@@ -5856,10 +5442,6 @@ describe('NarrativeToolGateway', () => {
         const repeated = await client.callTool({ name: 'screenplay.check_quality', arguments: {} });
         expect(JSON.parse(toolText(repeated)).code).toBe('QUALITY_REVIEW_STOPPED');
         binding.beginTurn?.({ allowWrites: false });
-        await client.callTool({
-          name: 'skill.activate',
-          arguments: { name: 'screenplay-writing' },
-        });
         await client.callTool({ name: 'screenplay.get_context', arguments: { episodeNumber: 1 } });
       } else {
         finish({ accepted: true } as ScreenplayEditorialReview);
@@ -5874,7 +5456,7 @@ describe('NarrativeToolGateway', () => {
     const request = missingProjectRequest();
     const gateway = await startGateway(request);
 
-    const result = await callCharacters(gateway.issue(PROJECT_ID));
+    const result = await callProjectOverview(gateway.issue(PROJECT_ID));
 
     expect(result.isError).toBe(true);
     expect(toolText(result)).toContain('NOT_FOUND');
@@ -5935,7 +5517,6 @@ async function prepareQualityTransport(
   });
   const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'quality-transport');
   const client = await connect(binding);
-  await client.callTool({ name: 'skill.activate', arguments: { name: 'screenplay-writing' } });
   const loaded = await client.callTool({
     name: 'screenplay.get_context',
     arguments: { episodeNumber: 1 },
@@ -5955,9 +5536,9 @@ async function connect(binding: ProjectToolBinding): Promise<Client> {
   return client;
 }
 
-async function callCharacters(binding: ProjectToolBinding) {
+async function callProjectOverview(binding: ProjectToolBinding) {
   const client = await connect(binding);
-  return client.callTool({ arguments: {}, name: 'narrative.list_characters' });
+  return client.callTool({ arguments: {}, name: 'project.get_overview' });
 }
 
 function toolText(result: Awaited<ReturnType<Client['callTool']>>): string {
@@ -5967,36 +5548,6 @@ function toolText(result: Awaited<ReturnType<Client['callTool']>>): string {
     return '';
   }
   return first.type === 'text' && typeof first.text === 'string' ? first.text : '';
-}
-
-function requestProjectId(request: InternalKernelRequest): string | null {
-  const payload: unknown = request.payload;
-  if (
-    typeof payload === 'object' &&
-    payload !== null &&
-    'projectId' in payload &&
-    typeof payload.projectId === 'string'
-  ) {
-    return payload.projectId;
-  }
-  return null;
-}
-
-function requestWorldOrdinal(request: InternalKernelRequest): number | null {
-  const payload: unknown = request.payload;
-  if (
-    typeof payload === 'object' &&
-    payload !== null &&
-    'worldOrdinal' in payload &&
-    typeof payload.worldOrdinal === 'number'
-  ) {
-    return payload.worldOrdinal;
-  }
-  return null;
-}
-
-function isNumber(value: number | null): value is number {
-  return value !== null;
 }
 
 function storyKnowledgeRequest() {

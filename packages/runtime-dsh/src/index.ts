@@ -164,7 +164,6 @@ export interface RuntimeProjectToolBinding {
   readonly authorization: string;
   readonly expiresAt: number;
   readonly url: string;
-  activateSkill?(name: NarrativeSkillName): void;
   beginTurn?(access?: RuntimeTurnAccess): void;
   readTaskContext?(): Promise<string | undefined>;
   setTask?(task: RuntimeTaskRecord): void;
@@ -1401,11 +1400,6 @@ export class DshRuntimeAdapter {
         if (typeof skillName === 'string' && isNarrativeSkillName(skillName)) {
           active.skillName = skillName;
         }
-      } else if (data.name.includes('skill_activate')) {
-        const skillName = input?.name;
-        if (typeof skillName === 'string' && isNarrativeSkillName(skillName)) {
-          active.skillName = skillName;
-        }
       }
       this.#emit({
         callId: data.callId,
@@ -1573,12 +1567,7 @@ export class DshRuntimeAdapter {
         slot.pendingFormalWriteContinuation = false;
         return;
       }
-      if (
-        result.failed &&
-        failure !== undefined &&
-        (writeToolName !== undefined ||
-          (toolCall !== undefined && toolNameMatches(toolCall.name, 'skill.activate')))
-      ) {
+      if (result.failed && failure !== undefined && writeToolName !== undefined) {
         this.#stopRepeatedWriteFailure(
           slot,
           active,

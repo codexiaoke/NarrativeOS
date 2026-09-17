@@ -3982,7 +3982,7 @@ const flatStorylineRevisionRuntimeSource = structuredRuntimeSource(`
     notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: JSON.stringify(output) }] }] } } } });
   }
   if (promptCount === 1) {
-    tool('skill-storyline', 'skill.activate', { name: 'episode-storyline' }, { skillName: 'episode-storyline' });
+    tool('skill-storyline', 'skill', { name: 'episode-storyline' }, { skillName: 'episode-storyline' });
     tool('storyline-context', 'storyline.get_context', { focusEpisodeNumbers: [7] }, {
       characterDesign: { characters: [{ characterKey: 'ye-qing', name: '叶青' }, { characterKey: 'ye-cheng', name: '叶诚' }] },
       revisionTargets: [{ episodeNumber: 7, events: [{ eventKey: 'removed-event', current: { eventKey: 'removed-event', action: '叶青见证查证', episodeNumber: 7 } }] }],

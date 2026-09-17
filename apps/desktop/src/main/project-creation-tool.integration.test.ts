@@ -58,7 +58,7 @@ async function fixture(allowCreation = true, loseFirstResponse = false) {
 test('creates without an existing project, persists the brief, and scopes subsequent writing context', async () => {
   const { client, kernel, onProjectCreated, request } = await fixture();
   expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(
-    expect.arrayContaining(['project.create', 'skill.activate']),
+    expect.arrayContaining(['project.create', 'project.get_settings']),
   );
   const args = {
     name: '雾城来信',
@@ -95,10 +95,6 @@ test('creates without an existing project, persists the brief, and scopes subseq
     arguments: { ...args, name: '另一项目' },
   });
   expect(changed.isError).toBe(true);
-  await client.callTool({
-    name: 'skill.activate',
-    arguments: { name: 'original-series-development' },
-  });
   const context = await client.callTool({ name: 'series.read_context', arguments: {} });
   expect(context.isError).not.toBe(true);
   expect(context.structuredContent).toMatchObject({
