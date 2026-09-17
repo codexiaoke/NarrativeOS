@@ -1535,6 +1535,7 @@ describe('NarrativeOS preload project bridge', () => {
 
   it('exposes named workflow analysis and catalog capabilities', async () => {
     const analysis = {
+      discoveredInputs: [],
       executable: false,
       findings: [
         {

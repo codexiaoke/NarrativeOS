@@ -47,6 +47,7 @@ export function analyzeComfyUiWorkflow(input: {
     root = parseObject(input.text, 'ComfyUI Workflow');
   } catch {
     return comfyUiWorkflowAnalysisSchema.parse({
+      discoveredInputs: [],
       executable: false,
       findings: [
         {
@@ -63,6 +64,7 @@ export function analyzeComfyUiWorkflow(input: {
   }
   if (Array.isArray(root.nodes) || 'last_node_id' in root || 'links' in root) {
     return comfyUiWorkflowAnalysisSchema.parse({
+      discoveredInputs: [],
       executable: false,
       findings: [
         {
@@ -83,6 +85,7 @@ export function analyzeComfyUiWorkflow(input: {
     graphs = parseWorkflowGraphs({ apiText: input.text, authorText: input.text });
   } catch {
     return comfyUiWorkflowAnalysisSchema.parse({
+      discoveredInputs: [],
       executable: false,
       findings: [
         {
@@ -99,6 +102,7 @@ export function analyzeComfyUiWorkflow(input: {
   }
 
   const inputSlots = inferInputSlots(graphs.apiGraph);
+  const discoveredInputs = discoverPrimitiveInputs(graphs.apiGraph, inputSlots);
   const outputSlots = inferOutputSlots(graphs.apiGraph, input.mediaKind);
   const models = inferModelRequirements(graphs.apiGraph);
   const findings: Array<{
@@ -122,6 +126,7 @@ export function analyzeComfyUiWorkflow(input: {
   }
   if (outputSlots.length === 0 || inputSlots.length === 0) {
     return comfyUiWorkflowAnalysisSchema.parse({
+      discoveredInputs,
       executable: false,
       findings,
       format: 'api',
@@ -155,6 +160,7 @@ export function analyzeComfyUiWorkflow(input: {
   ];
   const artifact = { artifactId: input.artifactId, expectedSha256: input.artifactSha256 };
   return comfyUiWorkflowAnalysisSchema.parse({
+    discoveredInputs,
     executable: !findings.some((finding) => finding.severity === 'blocking'),
     findings,
     format: 'api',
@@ -201,7 +207,7 @@ export function analyzeComfyUiWorkflow(input: {
       reproducibility: inputSlots.some((slot) => slot.slotId === 'seed')
         ? 'seed_replayable'
         : 'configuration_replayable',
-      schemaVersion: 1,
+      schemaVersion: 2,
     },
   });
 }
@@ -531,6 +537,10 @@ function inferInputSlots(graph: Readonly<Record<string, unknown>>): WorkflowMani
           inputName: 'text' in source.inputs ? 'text' : 'prompt',
           nodeId: sourceId,
           required: true,
+          runtimeSource:
+            slotId === 'positive_prompt'
+              ? { kind: 'positive_prompt' }
+              : { kind: 'negative_prompt' },
           slotId,
           valueType: 'text',
         });
@@ -547,6 +557,7 @@ function inferInputSlots(graph: Readonly<Record<string, unknown>>): WorkflowMani
       inputName: 'text' in textNodes[0].node.inputs ? 'text' : 'prompt',
       nodeId: textNodes[0].nodeId,
       required: true,
+      runtimeSource: { kind: 'positive_prompt' },
       slotId: 'positive_prompt',
       valueType: 'text',
     });
@@ -560,6 +571,7 @@ function inferInputSlots(graph: Readonly<Record<string, unknown>>): WorkflowMani
       inputName: 'text' in textNodes[1].node.inputs ? 'text' : 'prompt',
       nodeId: textNodes[1].nodeId,
       required: false,
+      runtimeSource: { kind: 'negative_prompt' },
       slotId: 'negative_prompt',
       valueType: 'text',
     });
@@ -568,16 +580,38 @@ function inferInputSlots(graph: Readonly<Record<string, unknown>>): WorkflowMani
     for (const [inputName, value] of Object.entries(node.inputs)) {
       if (linkedNodeId(value) !== null) continue;
       if (/^(seed|noise_seed)$/u.test(inputName)) {
-        add({ inputName, nodeId, required: false, slotId: 'seed', valueType: 'integer' });
+        add({
+          inputName,
+          nodeId,
+          required: false,
+          runtimeSource: parameterSource('seed', value),
+          slotId: 'seed',
+          valueType: 'integer',
+        });
       } else if (inputName === 'width') {
-        add({ inputName, nodeId, required: false, slotId: 'width', valueType: 'integer' });
+        add({
+          inputName,
+          nodeId,
+          required: false,
+          runtimeSource: parameterSource('width', value),
+          slotId: 'width',
+          valueType: 'integer',
+        });
       } else if (inputName === 'height') {
-        add({ inputName, nodeId, required: false, slotId: 'height', valueType: 'integer' });
+        add({
+          inputName,
+          nodeId,
+          required: false,
+          runtimeSource: parameterSource('height', value),
+          slotId: 'height',
+          valueType: 'integer',
+        });
       } else if (/^(length|num_frames)$/u.test(inputName)) {
         add({
           inputName,
           nodeId,
           required: false,
+          runtimeSource: parameterSource('durationFrames', value),
           slotId: 'duration_frames',
           valueType: 'integer',
         });
@@ -586,6 +620,7 @@ function inferInputSlots(graph: Readonly<Record<string, unknown>>): WorkflowMani
           inputName,
           nodeId,
           required: false,
+          runtimeSource: parameterSource(inputName, value),
           slotId: inputName as 'denoise' | 'steps' | 'cfg',
           valueType: 'number',
         });
@@ -594,6 +629,7 @@ function inferInputSlots(graph: Readonly<Record<string, unknown>>): WorkflowMani
           inputName,
           nodeId,
           required: true,
+          runtimeSource: { kind: 'artifact' },
           slotId: node.class_type === 'LoadImageMask' ? 'mask' : 'source_image',
           valueType: 'artifact',
         });
@@ -601,6 +637,65 @@ function inferInputSlots(graph: Readonly<Record<string, unknown>>): WorkflowMani
     }
   }
   return slots;
+}
+
+function parameterSource(parameterKey: string, value: unknown) {
+  return {
+    ...(typeof value === 'boolean' || typeof value === 'number' || typeof value === 'string'
+      ? { defaultValue: value }
+      : {}),
+    kind: 'parameter' as const,
+    parameterKey,
+  };
+}
+
+function discoverPrimitiveInputs(
+  graph: Readonly<Record<string, unknown>>,
+  slots: WorkflowManifest['inputSlots'],
+) {
+  return workflowNodes(graph)
+    .flatMap(({ node, nodeId }) =>
+      Object.entries(node.inputs).flatMap(([inputName, currentValue]) => {
+        if (
+          linkedNodeId(currentValue) !== null ||
+          !['boolean', 'number', 'string'].includes(typeof currentValue)
+        ) {
+          return [];
+        }
+        const slot = slots.find(
+          (candidate) => candidate.nodeId === nodeId && candidate.inputName === inputName,
+        );
+        const valueType =
+          typeof currentValue === 'boolean'
+            ? ('boolean' as const)
+            : typeof currentValue === 'string'
+              ? ('text' as const)
+              : Number.isInteger(currentValue)
+                ? ('integer' as const)
+                : ('number' as const);
+        const sensitive = /(?:api[_-]?key|auth|bearer|credential|password|secret|token)/iu.test(
+          inputName,
+        );
+        return [
+          {
+            currentValue:
+              sensitive || (typeof currentValue === 'string' && currentValue.trim() === '')
+                ? null
+                : typeof currentValue === 'string'
+                  ? currentValue.slice(0, 500)
+                  : (currentValue as boolean | number),
+            inputName,
+            nodeId,
+            nodeType: node.class_type,
+            sensitive,
+            suggestedParameterKey:
+              slot?.runtimeSource?.kind === 'parameter' ? slot.runtimeSource.parameterKey : null,
+            valueType,
+          },
+        ];
+      }),
+    )
+    .slice(0, 10_000);
 }
 
 function inferOutputSlots(

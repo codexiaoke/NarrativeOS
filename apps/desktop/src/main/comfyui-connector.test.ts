@@ -8,11 +8,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { ComfyUiConnector, ComfyUiConnectorError } from './comfyui-connector';
 
 describe('ComfyUiConnector', () => {
-  it('accepts private-network ComfyUI over HTTP while keeping the proxy on loopback', () => {
+  it('accepts local or cloud ComfyUI upstreams while keeping the desktop proxy on loopback', () => {
     expect(comfyUiUpstreamEndpointSchema.parse('http://192.168.1.100:8288/')).toBe(
       'http://192.168.1.100:8288',
     );
-    expect(() => comfyUiUpstreamEndpointSchema.parse('http://comfy.example.com')).toThrow();
+    expect(comfyUiUpstreamEndpointSchema.parse('http://comfy.example.com')).toBe(
+      'http://comfy.example.com',
+    );
     expect(comfyUiProxyEndpointSchema.parse('http://127.0.0.1:8189/')).toBe(
       'http://127.0.0.1:8189',
     );

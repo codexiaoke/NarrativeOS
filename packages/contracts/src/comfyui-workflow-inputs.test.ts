@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { comfyUiWorkflowInputIssue, workflowControlHasInput } from './comfyui-workflow-inputs';
+import {
+  applyComfyUiWorkflowInputs,
+  comfyUiWorkflowInputIssue,
+  comfyUiWorkflowInputValue,
+  workflowControlHasInput,
+} from './comfyui-workflow-inputs';
 import type { WorkflowManifest } from './workflow-catalog';
 
 describe('ComfyUI execution input compatibility', () => {
@@ -80,5 +85,58 @@ describe('ComfyUI execution input compatibility', () => {
       valueType: 'integer',
     });
     expect(comfyUiWorkflowInputIssue({ inputSlots }, input)).toContain('时长帧数');
+  });
+
+  it('resolves arbitrary v2 parameters from the saved runtime binding', () => {
+    const slot: WorkflowManifest['inputSlots'][number] = {
+      inputName: 'motion_bucket_id',
+      nodeId: '41',
+      required: true,
+      runtimeSource: {
+        defaultValue: 72,
+        kind: 'parameter',
+        parameterKey: 'motionStrength',
+      },
+      slotId: 'custom.motion_strength',
+      valueType: 'integer',
+    };
+    const input = {
+      effectivePositivePrompt: '',
+      effectiveNegativePrompt: '',
+      parametersSnapshot: { motionStrength: 108 },
+    };
+    expect(comfyUiWorkflowInputValue(slot, input)).toBe(108);
+    expect(comfyUiWorkflowInputIssue({ inputSlots: [slot] }, input)).toBeNull();
+    expect(comfyUiWorkflowInputValue(slot, { ...input, parametersSnapshot: {} })).toBe(72);
+    const graph = { '41': { class_type: 'VideoConditioning', inputs: { motion_bucket_id: 1 } } };
+    applyComfyUiWorkflowInputs(graph, { inputSlots: [slot] }, input);
+    expect(graph['41'].inputs.motion_bucket_id).toBe(108);
+    expect(
+      comfyUiWorkflowInputIssue(
+        { inputSlots: [slot] },
+        { ...input, parametersSnapshot: { motionStrength: 'fast' } },
+      ),
+    ).toContain('参数类型不正确');
+  });
+
+  it('blocks a required dynamic parameter when neither the job nor binding has a default', () => {
+    const slot: WorkflowManifest['inputSlots'][number] = {
+      inputName: 'augmentation_level',
+      nodeId: '9',
+      required: true,
+      runtimeSource: { kind: 'parameter', parameterKey: 'augmentationLevel' },
+      slotId: 'custom.augmentation_level',
+      valueType: 'number',
+    };
+    expect(
+      comfyUiWorkflowInputIssue(
+        { inputSlots: [slot] },
+        {
+          effectivePositivePrompt: '',
+          effectiveNegativePrompt: '',
+          parametersSnapshot: {},
+        },
+      ),
+    ).toContain('custom.augmentation_level');
   });
 });

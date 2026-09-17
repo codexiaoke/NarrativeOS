@@ -182,7 +182,7 @@ export const imageConfigurationTools = {
     request: executionAnalyzeComfyUiWorkflowRequestSchema,
     response: executionAnalyzeComfyUiWorkflowResponseSchema,
     description:
-      '分析已导入项目的 ComfyUI API JSON 素材，返回建议 manifest 与真实节点端口；不要自行猜测端口。',
+      '分析已导入项目的 ComfyUI API JSON 素材，返回全部可分析入参、建议的动态运行绑定与真实节点端口。应审查 discoveredInputs，并在 import_workflow 的 manifest v2 中为需要由软件控制的额外参数添加 custom.* slotId、parameter runtimeSource、真实 nodeId/inputName；不要猜测端口，也不要把模型文件、凭据或工作流内部常量误设为运行参数。',
   },
   import_workflow: {
     request: executionImportWorkflowCandidateRequestSchema,

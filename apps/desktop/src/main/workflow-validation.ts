@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  applyComfyUiWorkflowInputs,
   comfyUiWorkflowInputIssue,
   createExecutionGetWorkflowCatalogRequest,
   createExecutionValidateWorkflowCandidateRequest,
@@ -10,7 +11,6 @@ import {
   type ComfyUiImageBinding,
   type MediaGenerationConnection,
   type WorkflowImportCandidate,
-  type WorkflowManifest,
   type executionValidateComfyUiWorkflowIpcPayloadSchema,
 } from '@narrativeos/contracts';
 import {
@@ -130,7 +130,7 @@ async function runTrialIfReady(input: {
     };
     const issue = comfyUiWorkflowInputIssue(input.candidate.manifest, values);
     if (issue !== null) return { dryRunPassed: false, dryRunError: issue };
-    applyTrialInputs(graph, input.candidate.manifest);
+    applyComfyUiWorkflowInputs(graph, input.candidate.manifest, values);
     const client = input.dependencies.connector.createClient(
       input.connection.proxyUrl,
       input.apiToken,
@@ -181,26 +181,6 @@ function trialDependenciesAvailable(
   );
 }
 
-function applyTrialInputs(graph: Record<string, unknown>, manifest: WorkflowManifest): void {
-  for (const slot of manifest.inputSlots) {
-    const node = graph[slot.nodeId];
-    if (!isRecord(node) || !isRecord(node.inputs)) continue;
-    const value = trialValue(slot.slotId);
-    if (value !== undefined) node.inputs[slot.inputName] = value;
-  }
-}
-
-function trialValue(slotId: string): number | string | undefined {
-  return {
-    duration_frames: 9,
-    height: 512,
-    negative_prompt: 'blurry, deformed, extra objects, text, watermark',
-    positive_prompt: 'A red cup on a white table, clear subject, natural light',
-    seed: 1,
-    width: 512,
-  }[slotId];
-}
-
 function trialFailureMessage(error: unknown): string {
   if (error instanceof Error && error.message === 'NO_ELIGIBLE_OUTPUT') {
     return '真实试跑已经结束，但没有返回可采用的图片或视频。';
@@ -209,10 +189,6 @@ function trialFailureMessage(error: unknown): string {
     return '真实试跑超过五分钟，已停止等待；请检查 ComfyUI 队列。';
   }
   return 'ComfyUI 未能完成真实试跑，请在 ComfyUI 中检查缺失模型、节点输入和执行报错。';
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 async function getConnection(

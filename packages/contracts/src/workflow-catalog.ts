@@ -62,7 +62,7 @@ export const workflowScopeSchema = z.enum([
   'single_panel',
   'single_shot',
 ]);
-export const workflowInputSlotIdSchema = z.enum([
+const builtInWorkflowInputSlotIdSchema = z.enum([
   'source_image',
   'mask',
   'denoise',
@@ -85,6 +85,10 @@ export const workflowInputSlotIdSchema = z.enum([
   'seed',
   'start_frame',
   'width',
+]);
+export const workflowInputSlotIdSchema = z.union([
+  builtInWorkflowInputSlotIdSchema,
+  z.string().regex(/^custom\.[a-z][a-z0-9._-]{0,111}$/u),
 ]);
 export const workflowOutputSlotIdSchema = z.enum([
   'mask',
@@ -111,15 +115,79 @@ export const workflowArtifactRefSchema = z
   })
   .strict();
 
+export const workflowInputValueSourceSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('artifact') }).strict(),
+  z.object({ kind: z.literal('negative_prompt') }).strict(),
+  z
+    .object({
+      defaultValue: z.json().optional(),
+      kind: z.literal('parameter'),
+      parameterKey: z.string().regex(/^[A-Za-z][A-Za-z0-9._-]{0,119}$/u),
+    })
+    .strict(),
+  z.object({ kind: z.literal('positive_prompt') }).strict(),
+]);
+
 export const workflowInputSlotDefinitionSchema = z
   .object({
     inputName: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,119}$/u),
     nodeId: z.string().regex(/^[A-Za-z0-9_.:-]{1,120}$/u),
     required: z.boolean(),
+    runtimeSource: workflowInputValueSourceSchema.optional(),
     slotId: workflowInputSlotIdSchema,
-    valueType: z.enum(['artifact', 'artifact_list', 'integer', 'number', 'text']),
+    valueType: z.enum([
+      'artifact',
+      'artifact_list',
+      'boolean',
+      'integer',
+      'json',
+      'number',
+      'text',
+    ]),
   })
-  .strict();
+  .strict()
+  .superRefine((value, context) => {
+    if (value.runtimeSource?.kind === 'artifact' && value.valueType !== 'artifact') {
+      context.addIssue({
+        code: 'custom',
+        message: 'Artifact runtime sources require an artifact value type.',
+      });
+    }
+    if (
+      (value.runtimeSource?.kind === 'positive_prompt' ||
+        value.runtimeSource?.kind === 'negative_prompt') &&
+      value.valueType !== 'text'
+    ) {
+      context.addIssue({ code: 'custom', message: 'Prompt runtime sources require text values.' });
+    }
+    if (
+      value.runtimeSource?.kind === 'parameter' &&
+      (value.valueType === 'artifact' || value.valueType === 'artifact_list')
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Parameter runtime sources cannot provide artifact values.',
+      });
+    }
+    if (
+      value.runtimeSource?.kind === 'parameter' &&
+      value.runtimeSource.defaultValue !== undefined &&
+      !inputValueMatchesType(value.runtimeSource.defaultValue, value.valueType)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'The saved parameter default does not match the declared value type.',
+      });
+    }
+  });
+
+function inputValueMatchesType(value: unknown, valueType: string): boolean {
+  if (valueType === 'boolean') return typeof value === 'boolean';
+  if (valueType === 'integer') return typeof value === 'number' && Number.isInteger(value);
+  if (valueType === 'number') return typeof value === 'number' && Number.isFinite(value);
+  if (valueType === 'text') return typeof value === 'string';
+  return valueType === 'json';
+}
 
 export const workflowOutputSlotDefinitionSchema = z
   .object({
@@ -214,9 +282,22 @@ export const workflowManifestSchema = z
       ),
     permissions: workflowPermissionManifestSchema,
     reproducibility: workflowReproducibilitySchema,
-    schemaVersion: z.literal(1),
+    schemaVersion: z.union([z.literal(1), z.literal(2)]),
   })
-  .strict();
+  .strict()
+  .superRefine((value, context) => {
+    if (value.schemaVersion === 2) {
+      value.inputSlots.forEach((slot, index) => {
+        if (slot.runtimeSource === undefined) {
+          context.addIssue({
+            code: 'custom',
+            message: 'Workflow manifest v2 requires a runtime source for every input binding.',
+            path: ['inputSlots', index, 'runtimeSource'],
+          });
+        }
+      });
+    }
+  });
 
 export const workflowValidationFindingSchema = z
   .object({
@@ -294,8 +375,24 @@ export const comfyUiWorkflowAnalysisFindingSchema = z
   })
   .strict();
 
+export const comfyUiDiscoveredInputSchema = z
+  .object({
+    currentValue: z.union([z.boolean(), z.number(), boundedText(500)]).nullable(),
+    inputName: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,119}$/u),
+    nodeId: z.string().regex(/^[A-Za-z0-9_.:-]{1,120}$/u),
+    nodeType: boundedText(200),
+    sensitive: z.boolean(),
+    suggestedParameterKey: z
+      .string()
+      .regex(/^[A-Za-z][A-Za-z0-9._-]{0,119}$/u)
+      .nullable(),
+    valueType: z.enum(['boolean', 'integer', 'number', 'text']),
+  })
+  .strict();
+
 export const comfyUiWorkflowAnalysisSchema = z
   .object({
+    discoveredInputs: z.array(comfyUiDiscoveredInputSchema).max(10_000),
     executable: z.boolean(),
     findings: z.array(comfyUiWorkflowAnalysisFindingSchema).max(100),
     format: z.enum(['api', 'ui', 'unknown']),
@@ -544,6 +641,7 @@ export const executionMatchWorkflowProfilesResponseSchema = responseSchema(
 
 export type WorkflowManifest = z.infer<typeof workflowManifestSchema>;
 export type ComfyUiWorkflowAnalysis = z.infer<typeof comfyUiWorkflowAnalysisSchema>;
+export type ComfyUiDiscoveredInput = z.infer<typeof comfyUiDiscoveredInputSchema>;
 export type ComfyUiWorkflowMediaKind = z.infer<typeof comfyUiWorkflowMediaKindSchema>;
 export type WorkflowRuntimeSnapshotInput = z.infer<typeof workflowRuntimeSnapshotInputSchema>;
 export type WorkflowImportCandidate = z.infer<typeof workflowImportCandidateSchema>;

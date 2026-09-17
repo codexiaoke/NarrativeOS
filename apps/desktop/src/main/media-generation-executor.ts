@@ -11,10 +11,9 @@ import path from 'node:path';
 import type { Job } from '@comfyorg/sdk';
 import {
   artifactImportResponseSchema,
+  applyComfyUiWorkflowInputs,
   comfyUiWorkflowInputIssue,
   characterReferenceInputIssue,
-  comfyUiWorkflowInputValue,
-  isComfyUiImageSlot,
   createExecutionGetWorkflowCatalogRequest,
   createMediaGenerationGetWorkspaceRequest,
   createProjectListRequest,
@@ -595,23 +594,6 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
   }
 }
 
-function applyWorkflowInputs(
-  graph: Record<string, unknown>,
-  manifest: WorkflowManifest,
-  job: MediaGenerationJob,
-): void {
-  for (const slot of manifest.inputSlots) {
-    if (isComfyUiImageSlot(slot)) continue;
-    const node = graph[slot.nodeId];
-    if (!isRecord(node) || !isRecord(node.inputs)) {
-      throw new Error('WORKFLOW_INPUT_MISSING');
-    }
-    const value = comfyUiWorkflowInputValue(slot.slotId, job);
-    if (value !== undefined) node.inputs[slot.inputName] = value;
-    else if (slot.required) throw new Error('REQUIRED_INPUT_MISSING');
-  }
-}
-
 function prepareGraph(
   source: Record<string, unknown>,
   manifest: WorkflowManifest,
@@ -624,7 +606,7 @@ function prepareGraph(
     throw new Error('WORKFLOW_INPUT_UNSUPPORTED');
   }
   const graph = structuredClone(source);
-  applyWorkflowInputs(graph, manifest, job);
+  applyComfyUiWorkflowInputs(graph, manifest, job);
   applyCandidateCount(graph, job.parametersSnapshot);
   return graph;
 }

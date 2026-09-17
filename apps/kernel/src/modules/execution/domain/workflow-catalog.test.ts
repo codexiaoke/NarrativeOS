@@ -53,6 +53,7 @@ describe('Workflow Catalog domain', () => {
         capability: { targetMedia: ['still_image'] },
         displayName: '人物标准照',
         outputSlots: [{ nodeId: '4', slotId: 'primary_image' }],
+        schemaVersion: 2,
       },
     });
     expect(analysis.suggestedManifest?.inputSlots).toEqual(
@@ -62,6 +63,44 @@ describe('Workflow Catalog domain', () => {
         expect.objectContaining({ nodeId: '3', slotId: 'seed' }),
       ]),
     );
+    expect(analysis.discoveredInputs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          inputName: 'seed',
+          nodeId: '3',
+          suggestedParameterKey: 'seed',
+          valueType: 'integer',
+        }),
+        expect.objectContaining({
+          inputName: 'unet_name',
+          nodeId: '5',
+          suggestedParameterKey: null,
+        }),
+      ]),
+    );
+    expect(
+      analysis.suggestedManifest?.inputSlots.find((slot) => slot.slotId === 'seed')?.runtimeSource,
+    ).toEqual({ defaultValue: 12, kind: 'parameter', parameterKey: 'seed' });
+  });
+
+  it('redacts secret-looking workflow inputs from Agent-visible analysis', () => {
+    const analysis = analyzeComfyUiWorkflow({
+      artifactId: randomUUID(),
+      artifactSha256: 'a'.repeat(64),
+      displayName: 'Partner node',
+      generateId: randomUUID,
+      mediaKind: 'image',
+      text: JSON.stringify({
+        1: { class_type: 'CLIPTextEncode', inputs: { text: 'portrait' } },
+        2: { class_type: 'KSampler', inputs: { positive: ['1', 0] } },
+        3: { class_type: 'PartnerNode', inputs: { api_token: 'must-not-leak' } },
+        4: { class_type: 'SaveImage', inputs: { images: ['2', 0] } },
+      }),
+    });
+    expect(analysis.discoveredInputs).toContainEqual(
+      expect.objectContaining({ currentValue: null, inputName: 'api_token', sensitive: true }),
+    );
+    expect(JSON.stringify(analysis)).not.toContain('must-not-leak');
   });
 
   it('maps multiple positive prompt encoders and loader name model inputs', () => {

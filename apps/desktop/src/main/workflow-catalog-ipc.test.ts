@@ -149,7 +149,7 @@ describe('workflow catalog IPC', () => {
       expect.objectContaining({
         '1': expect.objectContaining({
           inputs: expect.objectContaining({
-            text: 'A red cup on a white table, clear subject, natural light',
+            text: 'A red cup on a white table, natural light',
           }),
         }),
       }),

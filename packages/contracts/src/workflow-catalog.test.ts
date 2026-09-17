@@ -100,6 +100,38 @@ describe('workflow catalog contracts', () => {
       }),
     ).toThrow();
   });
+
+  it('accepts versioned dynamic bindings and requires every v2 input to declare its source', () => {
+    const value = manifest();
+    const dynamic = {
+      ...value,
+      inputSlots: [
+        {
+          inputName: 'motion_bucket_id',
+          nodeId: '8',
+          required: true,
+          runtimeSource: {
+            defaultValue: 72,
+            kind: 'parameter' as const,
+            parameterKey: 'motionStrength',
+          },
+          slotId: 'custom.motion_strength' as const,
+          valueType: 'integer' as const,
+        },
+      ],
+      schemaVersion: 2 as const,
+    };
+    expect(workflowManifestSchema.parse(dynamic).inputSlots[0]).toMatchObject({
+      nodeId: '8',
+      runtimeSource: { parameterKey: 'motionStrength' },
+    });
+    expect(() =>
+      workflowManifestSchema.parse({
+        ...dynamic,
+        inputSlots: [{ ...dynamic.inputSlots[0], runtimeSource: undefined }],
+      }),
+    ).toThrow(/runtime source/u);
+  });
 });
 
 function manifest(): WorkflowManifest {

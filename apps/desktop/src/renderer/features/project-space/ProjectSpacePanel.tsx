@@ -8456,7 +8456,7 @@ function WorkflowImportPreview({
         <>
           <div className={css.mappingList}>
             {analysis.suggestedManifest.inputSlots.map((slot) => (
-              <span key={slot.slotId}>
+              <span key={`${slot.nodeId}:${slot.inputName}`}>
                 {workflowSlotLabel(slot.slotId)} · 节点 {slot.nodeId} / {slot.inputName}
               </span>
             ))}
@@ -8466,6 +8466,10 @@ function WorkflowImportPreview({
               </span>
             ))}
           </div>
+          <p>
+            共发现 {String(analysis.discoveredInputs.length)} 个可分析入参，当前已建立{' '}
+            {String(analysis.suggestedManifest.inputSlots.length)} 个运行绑定。
+          </p>
           <p>
             依赖 {String(analysis.nodeTypes.length)} 类节点
             {analysis.modelFiles.length === 0

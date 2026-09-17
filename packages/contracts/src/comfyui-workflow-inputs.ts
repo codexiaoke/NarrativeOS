@@ -56,6 +56,7 @@ export function comfyUiImageBindings(input: ComfyUiWorkflowValues): ComfyUiImage
   return comfyUiImageBindingsSchema.parse(input.contextSnapshot?.workflowInputArtifacts ?? []);
 }
 export function isComfyUiImageSlot(slot: WorkflowManifest['inputSlots'][number]): boolean {
+  if (slot.runtimeSource?.kind === 'artifact') return slot.valueType === 'artifact';
   return (
     slot.valueType === 'artifact' &&
     [
@@ -80,11 +81,38 @@ export interface ComfyUiWorkflowValues {
   readonly parametersSnapshot: Readonly<Record<string, unknown>>;
 }
 
-export function comfyUiWorkflowInputValue(slotId: string, input: ComfyUiWorkflowValues): unknown {
-  if (slotId === 'positive_prompt') return input.effectivePositivePrompt;
-  if (slotId === 'negative_prompt') return input.effectiveNegativePrompt;
-  const parameter = parameterBySlot[slotId as keyof typeof parameterBySlot];
+export function comfyUiWorkflowInputValue(
+  slot: WorkflowManifest['inputSlots'][number],
+  input: ComfyUiWorkflowValues,
+): unknown {
+  const source = slot.runtimeSource;
+  if (source?.kind === 'positive_prompt') return input.effectivePositivePrompt;
+  if (source?.kind === 'negative_prompt') return input.effectiveNegativePrompt;
+  if (source?.kind === 'parameter')
+    return input.parametersSnapshot[source.parameterKey] ?? source.defaultValue;
+  if (source?.kind === 'artifact') return undefined;
+  if (slot.slotId === 'positive_prompt') return input.effectivePositivePrompt;
+  if (slot.slotId === 'negative_prompt') return input.effectiveNegativePrompt;
+  const parameter = parameterBySlot[slot.slotId as keyof typeof parameterBySlot];
   return parameter === undefined ? undefined : input.parametersSnapshot[parameter];
+}
+
+/** Compile saved runtime bindings into a cloned ComfyUI API graph. Artifact uploads run separately. */
+export function applyComfyUiWorkflowInputs(
+  graph: Record<string, unknown>,
+  manifest: Pick<WorkflowManifest, 'inputSlots'>,
+  input: ComfyUiWorkflowValues,
+): void {
+  for (const slot of manifest.inputSlots) {
+    if (isComfyUiImageSlot(slot)) continue;
+    const node = graph[slot.nodeId];
+    if (!isRecord(node) || !isRecord(node.inputs) || !(slot.inputName in node.inputs)) {
+      throw new Error('WORKFLOW_INPUT_MISSING');
+    }
+    const value = comfyUiWorkflowInputValue(slot, input);
+    if (value !== undefined) node.inputs[slot.inputName] = value;
+    else if (slot.required) throw new Error('REQUIRED_INPUT_MISSING');
+  }
 }
 
 const inputLabels: Readonly<Record<string, string>> = {
@@ -134,9 +162,11 @@ export function comfyUiWorkflowInputIssue(
   const unsupported = manifest.inputSlots.filter(
     (slot) =>
       !isComfyUiImageSlot(slot) &&
-      slot.slotId !== 'positive_prompt' &&
-      slot.slotId !== 'negative_prompt' &&
-      !(slot.slotId in parameterBySlot),
+      (slot.runtimeSource?.kind === 'artifact' ||
+        (slot.runtimeSource === undefined &&
+          slot.slotId !== 'positive_prompt' &&
+          slot.slotId !== 'negative_prompt' &&
+          !(slot.slotId in parameterBySlot))),
   );
   if (unsupported.length > 0) {
     const labels = [...new Set(unsupported.map((slot) => inputLabels[slot.slotId] ?? slot.slotId))];
@@ -167,14 +197,36 @@ export function comfyUiWorkflowInputIssue(
   )
     return '请绑定全部图片与遮罩输入，不能沿用模板中的旧素材。';
   if (input !== undefined) {
+    const invalid = manifest.inputSlots.filter((slot) => {
+      if (isComfyUiImageSlot(slot)) return false;
+      const value = comfyUiWorkflowInputValue(slot, input);
+      return value !== undefined && !runtimeValueMatchesType(value, slot.valueType);
+    });
+    if (invalid.length > 0)
+      return `工作流参数类型不正确：${invalid.map((slot) => inputLabels[slot.slotId] ?? slot.slotId).join('、')}。`;
     const missing = manifest.inputSlots.filter(
       (slot) =>
         !isComfyUiImageSlot(slot) &&
         slot.required &&
-        comfyUiWorkflowInputValue(slot.slotId, input) === undefined,
+        comfyUiWorkflowInputValue(slot, input) === undefined,
     );
     if (missing.length > 0)
       return `请补齐工作流必需的参数：${missing.map((slot) => inputLabels[slot.slotId] ?? slot.slotId).join('、')}。`;
   }
   return null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function runtimeValueMatchesType(
+  value: unknown,
+  valueType: WorkflowManifest['inputSlots'][number]['valueType'],
+): boolean {
+  if (valueType === 'boolean') return typeof value === 'boolean';
+  if (valueType === 'integer') return typeof value === 'number' && Number.isInteger(value);
+  if (valueType === 'number') return typeof value === 'number' && Number.isFinite(value);
+  if (valueType === 'text') return typeof value === 'string';
+  return valueType === 'json';
 }
