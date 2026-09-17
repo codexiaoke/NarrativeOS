@@ -27,6 +27,7 @@ import {
   analyzeComfyUiWorkflow,
   matchWorkflowProfiles,
   parseWorkflowGraphs,
+  parseWorkflowGraphsForImport,
   revokeWorkflowProfile,
   validateWorkflowManifest,
   WorkflowCatalogError,
@@ -88,8 +89,22 @@ export class WorkflowCatalogService {
       try {
         const replay = repository.replay('import', input.idempotencyKey, fingerprint);
         if (replay !== undefined) return requireCandidate(replay);
-        const resolved = await this.#resolveGraphs(input);
-        const staticFindings = validateWorkflowManifest(input.manifest, resolved.graphs);
+        const resolved = await this.#resolveGraphs(input, true);
+        const staticFindings = [
+          ...(resolved.format === 'ui'
+            ? [
+                {
+                  code: 'API_GRAPH_INVALID' as const,
+                  dependencyId: null,
+                  message:
+                    '已保存界面工作流分析草稿；真实试跑前必须导入同一工作流的 API 格式并重新核对端口。',
+                  nodeId: null,
+                  severity: 'blocking' as const,
+                },
+              ]
+            : []),
+          ...validateWorkflowManifest(input.manifest, resolved.graphs),
+        ];
         const result = buildWorkflowImportCandidate({
           apiSha256: resolved.apiSha256,
           authorSha256: resolved.authorSha256,
@@ -317,10 +332,13 @@ export class WorkflowCatalogService {
     }
   }
 
-  async #resolveGraphs(input: {
-    readonly manifest: ExecutionImportWorkflowCandidateRequest['payload']['manifest'];
-    readonly projectId: string;
-  }) {
+  async #resolveGraphs(
+    input: {
+      readonly manifest: ExecutionImportWorkflowCandidateRequest['payload']['manifest'];
+      readonly projectId: string;
+    },
+    allowUiDraft = false,
+  ) {
     const [author, api] = await Promise.all([
       this.options.artifacts.readVerifiedJsonArtifact(
         input.projectId,
@@ -337,10 +355,17 @@ export class WorkflowCatalogService {
     ) {
       throw new WorkflowCatalogError('CONFLICT', 'Workflow Artifact hash does not match.');
     }
+    const graphs = allowUiDraft
+      ? parseWorkflowGraphsForImport({ apiText: api.text, authorText: author.text })
+      : {
+          ...parseWorkflowGraphs({ apiText: api.text, authorText: author.text }),
+          format: 'api' as const,
+        };
     return {
       apiSha256: api.artifact.sha256,
       authorSha256: author.artifact.sha256,
-      graphs: parseWorkflowGraphs({ apiText: api.text, authorText: author.text }),
+      format: graphs.format,
+      graphs,
     };
   }
 

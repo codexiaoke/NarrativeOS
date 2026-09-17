@@ -8338,7 +8338,7 @@ function MediaPromptTemplateCatalog({
           ) : workflowCatalog === null ? (
             <LoadingState />
           ) : workflowCatalog.candidates.length === 0 && workflowCatalog.profiles.length === 0 ? (
-            <EmptyState description="可以导入自己在 ComfyUI 中导出的 workflow_api.json；普通界面工作流会被识别并提示重新导出。" />
+            <EmptyState description="可以导入 ComfyUI 的普通界面工作流或 workflow_api.json；界面工作流会先保存分析草稿，取得对应 API 图后才能真实试跑。" />
           ) : (
             <WorkflowCatalogCards
               busy={workflowBusy !== null}
@@ -8477,7 +8477,7 @@ function WorkflowImportPreview({
               : `，识别到 ${String(analysis.modelFiles.length)} 个模型文件。`}
           </p>
           <button className={css.catalogAction} onClick={onSave} type="button">
-            确认映射并保存草稿
+            {analysis.executable ? '确认映射并保存草稿' : '保存分析草稿'}
           </button>
         </>
       )}
@@ -8502,6 +8502,9 @@ function WorkflowCatalogCards({
         const validation = catalog.validationReports.find(
           (report) => report.candidateId === candidate.candidateId,
         );
+        const staticBlocked = candidate.staticFindings.some(
+          (finding) => finding.severity === 'blocking',
+        );
         return (
           <article className={css.mediaCatalogCard} key={candidate.candidateId}>
             <header>
@@ -8524,21 +8527,22 @@ function WorkflowCatalogCards({
                 </p>
               ))}
             </details>
-            {validation !== undefined && validation.findings.length > 0 && (
+            {(candidate.staticFindings.length > 0 ||
+              (validation !== undefined && validation.findings.length > 0)) && (
               <details className={css.characterPrompt}>
                 <summary>查看检查结果</summary>
-                {validation.findings.map((finding) => (
+                {(validation?.findings ?? candidate.staticFindings).map((finding) => (
                   <p key={`${finding.code}:${finding.message}`}>{finding.message}</p>
                 ))}
               </details>
             )}
             <button
               className={css.catalogAction}
-              disabled={busy}
+              disabled={busy || staticBlocked}
               onClick={() => onValidate(candidate.candidateId)}
               type="button"
             >
-              检查依赖并真实试跑
+              {staticBlocked ? '需补齐 API 工作流' : '检查依赖并真实试跑'}
             </button>
             {validation?.status === 'passed' && (
               <button

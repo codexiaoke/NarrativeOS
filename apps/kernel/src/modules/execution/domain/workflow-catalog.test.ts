@@ -7,6 +7,7 @@ import {
   analyzeComfyUiWorkflow,
   matchWorkflowProfiles,
   parseWorkflowGraphs,
+  parseWorkflowGraphsForImport,
   validateWorkflowManifest,
 } from './workflow-catalog';
 
@@ -126,20 +127,76 @@ describe('Workflow Catalog domain', () => {
     expect(analysis.modelFiles).toContain('union.safetensors');
   });
 
-  it('拒绝把普通界面工作流伪装成可执行 API 工作流', () => {
+  it('分析普通界面工作流但保持阻断，等待对应 API 图后再执行', () => {
+    const uiGraph = {
+      last_node_id: 4,
+      links: [
+        [1, 1, 0, 2, 0, 'CONDITIONING'],
+        [2, 2, 0, 3, 0, 'IMAGE'],
+      ],
+      nodes: [
+        {
+          id: 1,
+          inputs: [{ name: 'text', type: 'STRING', widget: { name: 'text' } }],
+          outputs: [{ links: [1], name: 'CONDITIONING', type: 'CONDITIONING' }],
+          type: 'CLIPTextEncode',
+          widgets_values: ['portrait'],
+        },
+        {
+          id: 2,
+          inputs: [
+            { link: 1, name: 'positive', type: 'CONDITIONING' },
+            { name: 'seed', type: 'INT', widget: { name: 'seed' } },
+          ],
+          outputs: [{ links: [2], name: 'IMAGE', type: 'IMAGE' }],
+          type: 'KSampler',
+          widgets_values: [42],
+        },
+        {
+          id: 3,
+          inputs: [{ link: 2, name: 'images', type: 'IMAGE' }],
+          outputs: [],
+          type: 'SaveImage',
+        },
+        {
+          id: 4,
+          inputs: [],
+          outputs: [{ links: null, name: 'IMAGE', type: 'IMAGE' }],
+          type: 'LoadImage',
+          widgets_values: ['reference.png', 'image'],
+          widgets_values_named: { image: 'reference.png', upload: 'image' },
+        },
+      ],
+    };
     const analysis = analyzeComfyUiWorkflow({
       artifactId: randomUUID(),
       artifactSha256: 'a'.repeat(64),
       displayName: '界面工作流',
       generateId: randomUUID,
-      mediaKind: 'video',
-      text: JSON.stringify({ last_node_id: 2, links: [], nodes: [{ id: 1, type: 'LoadImage' }] }),
+      mediaKind: 'image',
+      text: JSON.stringify(uiGraph),
     });
     expect(analysis).toMatchObject({
       executable: false,
       findings: [{ code: 'UI_FORMAT', severity: 'blocking' }],
       format: 'ui',
-      suggestedManifest: null,
+      suggestedManifest: {
+        inputSlots: [
+          expect.objectContaining({ nodeId: '1', slotId: 'positive_prompt' }),
+          expect.objectContaining({ nodeId: '2', slotId: 'seed' }),
+          expect.objectContaining({ nodeId: '4', slotId: 'source_image' }),
+        ],
+        outputSlots: [expect.objectContaining({ nodeId: '3', slotId: 'primary_image' })],
+      },
+    });
+    expect(
+      parseWorkflowGraphsForImport({
+        apiText: JSON.stringify(uiGraph),
+        authorText: JSON.stringify(uiGraph),
+      }),
+    ).toMatchObject({
+      format: 'ui',
+      nodeTypes: ['CLIPTextEncode', 'KSampler', 'LoadImage', 'SaveImage'],
     });
   });
 

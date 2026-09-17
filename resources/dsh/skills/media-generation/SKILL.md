@@ -20,7 +20,7 @@ description: 检查项目的 ComfyUI 连接、工作流、预设、提示词模�
 
 ## 工作流配置与图片输入
 
-用户明确要求接入或配置时，使用 get_workflows、list_artifacts、analyze_workflow、import_workflow 取得真实候选。分析结果的 discoveredInputs 是待审查的原始入参：只把用户意图、预设或正式素材确实需要控制的项写入 manifest v2 的动态 runtimeSource，保留真实 nodeId/inputName；模型文件、凭据和工作流内部常量不得误设为运行参数。检查依赖来源后记录 review_dependency，validate_workflow 会真实试跑，全部通过后 publish_workflow，再 save_prompt_template 和 save_preset。不得按工作流名称、节点编号或固定参数白名单猜测映射，不得伪造试跑结果或绕过发布门禁。仅查看状态时不能试跑或发布。
+用户明确要求接入或配置时，使用 get_workflows、list_artifacts、analyze_workflow、import_workflow 取得真实候选。普通界面 JSON 可以先分析并保存阻断草稿，但不得把它当成可提交的 API 图；取得同一工作流的 API 格式后重新核对映射和依赖。分析结果的 discoveredInputs 是待审查的原始入参：只把用户意图、预设或正式素材确实需要控制的项写入 manifest v2 的动态 runtimeSource，保留真实 nodeId/inputName；模型文件、凭据和工作流内部常量不得误设为运行参数。检查依赖来源后记录 review_dependency，validate_workflow 会真实试跑，全部通过后 publish_workflow，再 save_prompt_template 和 save_preset。不得按工作流名称、节点编号或固定参数白名单猜测映射，不得伪造试跑结果或绕过发布门禁。仅查看状态时不能试跑或发布。
 
 参考图、遮罩、首尾帧必须是本项目已导入或生成的图片。先 inspect_image 查看实际画面并取得 SHA256，按照预设 inputSlots 对每个图片端口提供 referenceImages，含 nodeId、inputName、artifactId、expectedSha256。禁止沿用模板中的示例文件名。局部编辑需要正确同尺寸遮罩；多图输入有效不代表人物身份一致性已通过。生成后 inspect_image 审读候选，用户选择后才采用；修改已有素材时使用同一 assetId 保留版本。
 

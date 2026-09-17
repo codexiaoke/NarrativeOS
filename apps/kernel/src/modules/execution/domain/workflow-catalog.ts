@@ -34,6 +34,10 @@ export interface ParsedWorkflowGraphs {
   readonly nodeTypes: readonly string[];
 }
 
+export interface ParsedWorkflowImportGraphs extends ParsedWorkflowGraphs {
+  readonly format: 'api' | 'ui';
+}
+
 export function analyzeComfyUiWorkflow(input: {
   readonly artifactId: string;
   readonly artifactSha256: string;
@@ -62,27 +66,13 @@ export function analyzeComfyUiWorkflow(input: {
       suggestedManifest: null,
     });
   }
-  if (Array.isArray(root.nodes) || 'last_node_id' in root || 'links' in root) {
-    return comfyUiWorkflowAnalysisSchema.parse({
-      discoveredInputs: [],
-      executable: false,
-      findings: [
-        {
-          code: 'UI_FORMAT',
-          message: '这是普通界面工作流，请在 ComfyUI 中选择“导出（API 格式）”后重新导入。',
-          severity: 'blocking',
-        },
-      ],
-      format: 'ui',
-      modelFiles: [],
-      nodeTypes: [],
-      suggestedManifest: null,
-    });
-  }
-
   let graphs: ParsedWorkflowGraphs;
+  const format = isUiWorkflow(root) ? 'ui' : 'api';
   try {
-    graphs = parseWorkflowGraphs({ apiText: input.text, authorText: input.text });
+    graphs =
+      format === 'ui'
+        ? parseUiWorkflowGraphs(root)
+        : parseWorkflowGraphs({ apiText: input.text, authorText: input.text });
   } catch {
     return comfyUiWorkflowAnalysisSchema.parse({
       discoveredInputs: [],
@@ -94,7 +84,7 @@ export function analyzeComfyUiWorkflow(input: {
           severity: 'blocking',
         },
       ],
-      format: 'unknown',
+      format,
       modelFiles: [],
       nodeTypes: [],
       suggestedManifest: null,
@@ -106,10 +96,18 @@ export function analyzeComfyUiWorkflow(input: {
   const outputSlots = inferOutputSlots(graphs.apiGraph, input.mediaKind);
   const models = inferModelRequirements(graphs.apiGraph);
   const findings: Array<{
-    readonly code: 'MAPPING_INCOMPLETE' | 'OUTPUT_MISSING';
+    readonly code: 'MAPPING_INCOMPLETE' | 'OUTPUT_MISSING' | 'UI_FORMAT';
     readonly message: string;
     readonly severity: 'blocking' | 'warning';
   }> = [];
+  if (format === 'ui') {
+    findings.push({
+      code: 'UI_FORMAT',
+      message:
+        '已读取普通界面工作流并提取节点与入参；可以保存为分析草稿。真实试跑前仍需从兼容的 ComfyUI 环境取得 API 格式，不能直接提交这份界面图。',
+      severity: 'blocking',
+    });
+  }
   if (!inputSlots.some((slot) => slot.slotId === 'positive_prompt')) {
     findings.push({
       code: 'MAPPING_INCOMPLETE',
@@ -129,7 +127,7 @@ export function analyzeComfyUiWorkflow(input: {
       discoveredInputs,
       executable: false,
       findings,
-      format: 'api',
+      format,
       modelFiles: models.map((model) => model.fileName),
       nodeTypes: graphs.nodeTypes,
       suggestedManifest: null,
@@ -163,7 +161,7 @@ export function analyzeComfyUiWorkflow(input: {
     discoveredInputs,
     executable: !findings.some((finding) => finding.severity === 'blocking'),
     findings,
-    format: 'api',
+    format,
     modelFiles: models.map((model) => model.fileName),
     nodeTypes: graphs.nodeTypes,
     suggestedManifest: {
@@ -246,6 +244,26 @@ export function parseWorkflowGraphs(input: {
     maximumDepth,
     nodeTypes: [...new Set(nodeTypes)].sort(),
   };
+}
+
+export function parseWorkflowGraphsForImport(input: {
+  readonly apiText: string;
+  readonly authorText: string;
+}): ParsedWorkflowImportGraphs {
+  if (
+    Buffer.byteLength(input.apiText, 'utf8') > MAXIMUM_GRAPH_BYTES ||
+    Buffer.byteLength(input.authorText, 'utf8') > MAXIMUM_GRAPH_BYTES
+  ) {
+    throw new WorkflowCatalogError('VALIDATION_ERROR', 'Workflow Artifact exceeds the size limit.');
+  }
+  try {
+    return { ...parseWorkflowGraphs(input), format: 'api' };
+  } catch (error) {
+    const apiRoot = parseObject(input.apiText, 'API Workflow');
+    if (!isUiWorkflow(apiRoot)) throw error;
+    const authorRoot = parseObject(input.authorText, 'Author Workflow');
+    return { ...parseUiWorkflowGraphs(apiRoot, authorRoot), format: 'ui' };
+  }
 }
 
 export function validateWorkflowManifest(
@@ -755,6 +773,105 @@ function workflowNodes(graph: Readonly<Record<string, unknown>>): readonly {
     }
     return [{ node: { ...value, class_type: value.class_type, inputs: value.inputs }, nodeId }];
   });
+}
+
+function isUiWorkflow(root: Readonly<Record<string, unknown>>): boolean {
+  return Array.isArray(root.nodes) && ('last_node_id' in root || Array.isArray(root.links));
+}
+
+function parseUiWorkflowGraphs(
+  root: Readonly<Record<string, unknown>>,
+  authorGraph: Readonly<Record<string, unknown>> = root,
+): ParsedWorkflowGraphs {
+  if (
+    !Array.isArray(root.nodes) ||
+    root.nodes.length === 0 ||
+    root.nodes.length > MAXIMUM_NODE_COUNT
+  ) {
+    throw new WorkflowCatalogError('VALIDATION_ERROR', 'UI Workflow node count is invalid.');
+  }
+  const links = new Map<string, readonly [string, number]>();
+  if (Array.isArray(root.links)) {
+    for (const value of root.links) {
+      if (
+        Array.isArray(value) &&
+        (typeof value[0] === 'number' || typeof value[0] === 'string') &&
+        (typeof value[1] === 'number' || typeof value[1] === 'string') &&
+        typeof value[2] === 'number'
+      ) {
+        links.set(String(value[0]), [String(value[1]), value[2]]);
+      }
+    }
+  }
+  const apiGraph: Record<string, unknown> = {};
+  const nodeTypes: string[] = [];
+  for (const value of root.nodes) {
+    if (
+      !isRecord(value) ||
+      (typeof value.id !== 'number' && typeof value.id !== 'string') ||
+      typeof value.type !== 'string' ||
+      value.type.trim() === '' ||
+      value.type.length > 200
+    ) {
+      throw new WorkflowCatalogError('VALIDATION_ERROR', 'UI Workflow contains an invalid node.');
+    }
+    if (value.mode === 4) continue;
+    const inputs: Record<string, unknown> = {};
+    const widgetInputs = Array.isArray(value.inputs)
+      ? value.inputs.filter((item) => isRecord(item) && isRecord(item.widget))
+      : [];
+    const widgetValues = value.widgets_values;
+    const namedWidgetValues = isRecord(value.widgets_values_named)
+      ? value.widgets_values_named
+      : null;
+    if (Array.isArray(value.inputs)) {
+      for (const input of value.inputs) {
+        if (!isRecord(input) || typeof input.name !== 'string') continue;
+        const linked =
+          typeof input.link === 'number' || typeof input.link === 'string'
+            ? links.get(String(input.link))
+            : undefined;
+        if (linked !== undefined) {
+          inputs[input.name] = linked;
+          continue;
+        }
+        if (!isRecord(input.widget)) continue;
+        const widgetIndex = widgetInputs.indexOf(input);
+        const widgetValue =
+          namedWidgetValues !== null && input.name in namedWidgetValues
+            ? namedWidgetValues[input.name]
+            : isRecord(widgetValues) && input.name in widgetValues
+              ? widgetValues[input.name]
+              : Array.isArray(widgetValues)
+                ? widgetValues[widgetIndex]
+                : undefined;
+        if (widgetValue !== undefined) inputs[input.name] = widgetValue;
+      }
+    }
+    if (namedWidgetValues !== null) {
+      for (const [inputName, widgetValue] of Object.entries(namedWidgetValues)) {
+        if (
+          !(inputName in inputs) &&
+          /^[A-Za-z_][A-Za-z0-9_]{0,119}$/u.test(inputName) &&
+          widgetValue !== undefined
+        ) {
+          inputs[inputName] = widgetValue;
+        }
+      }
+    }
+    const nodeId = String(value.id);
+    apiGraph[nodeId] = { class_type: value.type, inputs };
+    nodeTypes.push(value.type);
+  }
+  if (Object.keys(apiGraph).length === 0) {
+    throw new WorkflowCatalogError('VALIDATION_ERROR', 'UI Workflow has no active nodes.');
+  }
+  return {
+    apiGraph,
+    authorGraph,
+    maximumDepth: Math.max(measureGraph(authorGraph), measureGraph(apiGraph)),
+    nodeTypes: [...new Set(nodeTypes)].sort(),
+  };
 }
 
 function linkedNodeId(value: unknown): string | null {

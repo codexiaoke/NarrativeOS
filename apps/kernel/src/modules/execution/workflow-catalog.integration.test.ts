@@ -44,6 +44,71 @@ afterEach(async () => {
 });
 
 describe('Execution Workflow Catalog', () => {
+  it('saves a UI-format cloud workflow as a blocked analysis draft', async () => {
+    const fixture = await createFixture();
+    const uiPath = path.join(fixture.workspaceRoot, 'cloud-ui-workflow.json');
+    const uiGraph = {
+      last_node_id: 3,
+      links: [
+        [1, 1, 0, 2, 0, 'CONDITIONING'],
+        [2, 2, 0, 3, 0, 'IMAGE'],
+      ],
+      nodes: [
+        {
+          id: 1,
+          inputs: [{ name: 'text', type: 'STRING', widget: { name: 'text' } }],
+          outputs: [{ links: [1], name: 'CONDITIONING', type: 'CONDITIONING' }],
+          type: 'CLIPTextEncode',
+          widgets_values: ['portrait'],
+        },
+        {
+          id: 2,
+          inputs: [
+            { link: 1, name: 'positive', type: 'CONDITIONING' },
+            { name: 'seed', type: 'INT', widget: { name: 'seed' } },
+          ],
+          outputs: [{ links: [2], name: 'IMAGE', type: 'IMAGE' }],
+          type: 'KSampler',
+          widgets_values: [42],
+        },
+        {
+          id: 3,
+          inputs: [{ link: 2, name: 'images', type: 'IMAGE' }],
+          outputs: [],
+          type: 'SaveImage',
+        },
+      ],
+    };
+    await writeFile(uiPath, JSON.stringify(uiGraph), 'utf8');
+    const artifact = await importArtifact(fixture.artifacts, fixture.projectId, uiPath);
+    const analysis = await fixture.catalog.analyzeComfyUiWorkflow({
+      displayName: '云端界面工作流',
+      mediaKind: 'image',
+      projectId: fixture.projectId,
+      workflowArtifact: {
+        artifactId: artifact.artifactId,
+        expectedSha256: artifact.sha256,
+      },
+    });
+    expect(analysis).toMatchObject({
+      executable: false,
+      format: 'ui',
+      suggestedManifest: { schemaVersion: 2 },
+    });
+    if (analysis.suggestedManifest === null) throw new Error('Analysis draft is missing.');
+    const candidate = await fixture.catalog.importCandidate({
+      idempotencyKey: randomUUID(),
+      manifest: analysis.suggestedManifest,
+      projectId: fixture.projectId,
+      reason: '保存云端界面工作流分析草稿。',
+    });
+    expect(candidate).toMatchObject({
+      graphSummary: { nodeCount: 3 },
+      staticFindings: [expect.objectContaining({ code: 'API_GRAPH_INVALID' })],
+      status: 'blocked',
+    });
+  });
+
   it('registers, validates, approves, publishes, matches and revokes a safe Profile', async () => {
     const fixture = await createFixture(new CompatibleRuntimeInspector());
     const manifest = createManifest(fixture.authorArtifact, fixture.apiArtifact);
@@ -443,6 +508,7 @@ async function createFixture(runtimeInspector?: WorkflowRuntimeInspector) {
   const apiArtifact = await importArtifact(artifacts, project.projectId, apiPath);
   return {
     apiArtifact,
+    artifacts,
     authorArtifact,
     catalog: createWorkflowCatalogService({
       artifacts,
