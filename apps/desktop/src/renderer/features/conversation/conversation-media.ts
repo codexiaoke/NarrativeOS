@@ -14,6 +14,11 @@ export interface ConversationMediaItem {
   readonly status?: string | undefined;
 }
 
+export interface ConversationMediaCandidateEntry {
+  readonly candidate: MediaGenerationJob['candidates'][number];
+  readonly job: MediaGenerationJob;
+}
+
 function operation(name: string | undefined): string | null {
   if (name === undefined) return null;
   if (
@@ -22,7 +27,7 @@ function operation(name: string | undefined): string | null {
   )
     return 'crop_reference_image';
   const match =
-    /^(?:media_generation\.|mcp__narrativeos__media_generation_)(create_job|retry_job|get_workspace|inspect_image|adopt_candidate)(?:_[a-f0-9]+)?$/u.exec(
+    /^(?:media_generation\.|mcp__narrativeos__media_generation_)(create_job|retry_job|get_workspace|inspect_image|adopt_candidate|present_candidates)(?:_[a-f0-9]+)?$/u.exec(
       name,
     );
   return match?.[1] ?? null;
@@ -44,6 +49,59 @@ function output(item: ConversationMediaItem): Record<string, unknown> {
   } catch {
     return {};
   }
+}
+
+function presentationReceipt(item: ConversationMediaItem): {
+  readonly candidateIds: readonly string[];
+  readonly title: string | null;
+} | null {
+  if (
+    item.kind !== 'tool' ||
+    item.status === 'error' ||
+    operation(item.name) !== 'present_candidates'
+  )
+    return null;
+  const presentation = record(output(item).presentation);
+  if (
+    !Array.isArray(presentation.candidateIds) ||
+    presentation.candidateIds.length < 1 ||
+    presentation.candidateIds.length > 6 ||
+    presentation.candidateIds.some((candidateId) => typeof candidateId !== 'string') ||
+    new Set(presentation.candidateIds).size !== presentation.candidateIds.length
+  )
+    return null;
+  if (presentation.title !== undefined && typeof presentation.title !== 'string') return null;
+  return {
+    candidateIds: presentation.candidateIds as string[],
+    title: typeof presentation.title === 'string' ? presentation.title : null,
+  };
+}
+
+export function hasConversationMediaPresentation(items: readonly ConversationMediaItem[]) {
+  return items.some((item) => presentationReceipt(item) !== null);
+}
+
+export function conversationMediaPresentation(
+  item: ConversationMediaItem,
+  workspace: MediaGenerationWorkspace,
+): {
+  readonly entries: readonly ConversationMediaCandidateEntry[];
+  readonly title: string | null;
+} | null {
+  const receipt = presentationReceipt(item);
+  if (receipt === null) return null;
+  const entries: ConversationMediaCandidateEntry[] = [];
+  for (const candidateId of receipt.candidateIds) {
+    const job = workspace.jobs.find(
+      (entry) =>
+        entry.projectId === workspace.projectId &&
+        entry.candidates.some((candidate) => candidate.id === candidateId),
+    );
+    const candidate = job?.candidates.find((entry) => entry.id === candidateId);
+    if (job === undefined || candidate === undefined) return null;
+    entries.push({ candidate, job });
+  }
+  return { entries, title: receipt.title };
 }
 
 // Resolve persisted tool receipts against the current project's verified workspace.
@@ -70,6 +128,15 @@ export function conversationMediaJobs(
       if (typeof item.input?.jobId === 'string') add(explicitIds, item.input.jobId);
       else if (Array.isArray(result.jobs))
         for (const job of result.jobs) add(workspaceIds, record(job).id);
+    } else if (op === 'present_candidates') {
+      const receipt = presentationReceipt(item);
+      if (receipt === null) continue;
+      for (const candidateId of receipt.candidateIds) {
+        const job = workspace.jobs.find((entry) =>
+          entry.candidates.some((candidate) => candidate.id === candidateId),
+        );
+        if (job !== undefined) explicitIds.add(job.id);
+      }
     } else {
       for (const job of workspace.jobs) {
         if (

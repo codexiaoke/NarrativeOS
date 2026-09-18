@@ -2,6 +2,10 @@
   margin: 16px 0;
   min-width: 0;
 }
+.presentationTitle {
+  display: block;
+  margin-bottom: 10px;
+}
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));

@@ -52,6 +52,7 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
     'media_generation.cancel_job',
     'media_generation.retry_job',
     'media_generation.adopt_candidate',
+    'media_generation.present_candidates',
   ],
   'original-series-development': [
     'story.develop',
@@ -68,6 +69,7 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
   ],
   'scene-production': [
     'media_generation.generate_shot_frames',
+    'media_generation.present_candidates',
     'media_generation.prepare_image_prompt',
     'director.get_workspace',
     'director.save_video_prompt',

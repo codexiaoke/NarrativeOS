@@ -3,12 +3,18 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaGenerationJob, MediaGenerationWorkspace } from '@narrativeos/contracts';
 import type { ProjectSpaceBridge } from '../project-space/project-space-model';
-import { ConversationMediaProvider, ConversationMediaResults } from './ConversationMedia';
+import {
+  ConversationMediaPresentation,
+  ConversationMediaProvider,
+  ConversationMediaResults,
+} from './ConversationMedia';
 import {
   conversationMediaJobs,
+  conversationMediaPresentation,
   conversationMediaReference,
   conversationMediaCrops,
   hasConversationMedia,
+  hasConversationMediaPresentation,
 } from './conversation-media';
 
 const now = '2026-09-08T03:00:00.000Z';
@@ -62,6 +68,15 @@ const receipt = (id: string) => ({
   name: 'mcp__narrativeos__media_generation_create_job_abc123',
   status: 'complete',
   output: JSON.stringify({ job: { id } }),
+});
+const presentationReceipt = (candidateIds: readonly string[], title?: string) => ({
+  kind: 'tool',
+  name: 'mcp__narrativeos__media_generation_present_candidates_abc123',
+  status: 'complete',
+  output: JSON.stringify({
+    contractVersion: 1,
+    presentation: { candidateIds, ...(title === undefined ? {} : { title }) },
+  }),
 });
 const createObjectURL = vi.fn(() => 'blob:chat-media');
 const revokeObjectURL = vi.fn();
@@ -133,7 +148,7 @@ describe('conversation media', () => {
       </ConversationMediaProvider>,
     );
     expect(await screen.findByRole('img', { name: '人物图 · 候选 1' })).toBeTruthy();
-    const video = await screen.findByLabelText('镜头视频 · 候选 2');
+    const video = await screen.findByLabelText('镜头视频 · 候选 1');
     expect(video.tagName).toBe('VIDEO');
     expect(video.hasAttribute('controls')).toBe(true);
     expect(video.hasAttribute('autoplay')).toBe(false);
@@ -147,6 +162,43 @@ describe('conversation media', () => {
     expect(screen.getByText('媒体已归档，当前设备无法播放此格式。')).toBeTruthy();
     view.unmount();
     expect(revokeObjectURL).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders only the candidates explicitly presented by the Agent and keeps their order', async () => {
+    const first = job('第一张');
+    const second = job('第二张');
+    const ws = workspace([first, second, job('不展示')]);
+    const item = presentationReceipt(
+      [second.candidates[0]!.id, first.candidates[0]!.id],
+      '这两张按动作顺序查看',
+    );
+    const readImagePreview = vi.fn(async () => ({
+      bytes: new Uint8Array([1]),
+      mediaType: 'image/png' as const,
+      sha256: 'a'.repeat(64),
+    }));
+    const bridge = {
+      mediaGeneration: { getWorkspace: async () => ws },
+      artifacts: { readImagePreview },
+    } as unknown as ProjectSpaceBridge;
+
+    expect(hasConversationMediaPresentation([item])).toBe(true);
+    expect(conversationMediaPresentation(item, ws)?.entries.map((entry) => entry.job.id)).toEqual([
+      '第二张',
+      '第一张',
+    ]);
+    render(
+      <ConversationMediaProvider bridge={bridge} projectId="project" enabled>
+        <ConversationMediaPresentation item={item} />
+      </ConversationMediaProvider>,
+    );
+    expect(await screen.findByText('这两张按动作顺序查看')).toBeTruthy();
+    const images = await screen.findAllByRole('img');
+    expect(images.map((image) => image.getAttribute('alt'))).toEqual([
+      '第二张 · 候选 1',
+      '第一张 · 候选 1',
+    ]);
+    expect(screen.queryByRole('img', { name: '不展示 · 候选 1' })).toBeNull();
   });
 
   it('updates a submitted job after the Agent turn has ended', async () => {

@@ -6,7 +6,9 @@ import { GeneratedMediaPreview } from '../project-space/ProjectSpacePanel';
 import {
   conversationMediaJobs,
   conversationMediaCrops,
+  conversationMediaPresentation,
   conversationMediaReference,
+  type ConversationMediaCandidateEntry,
   type ConversationMediaItem,
 } from './conversation-media';
 import css from './ConversationMedia.module.css';
@@ -58,6 +60,86 @@ function VisibleMedia({ children }: { children: ReactNode }) {
     <div ref={ref} className={css.preview}>
       {visible ? children : <span>媒体预览</span>}
     </div>
+  );
+}
+
+function ConversationCandidateCards({
+  entries,
+}: {
+  readonly entries: readonly ConversationMediaCandidateEntry[];
+}) {
+  const context = useContext(MediaContext);
+  if (context?.workspace === undefined || context.workspace.projectId !== context.projectId)
+    return null;
+  return entries.map(({ candidate, job }) => {
+    const name =
+      typeof job.contextSnapshot.characterName === 'string'
+        ? `${job.contextSnapshot.characterName} · `
+        : '';
+    const reference = conversationMediaReference(job, context.workspace!);
+    const label = `${name}${job.role} · 候选 ${candidate.ordinal + 1}`;
+    return (
+      <figure className={css.card} key={candidate.id}>
+        <div className={reference === null ? undefined : css.comparison}>
+          {reference !== null && (
+            <div>
+              <span className={css.comparisonLabel}>{reference.label}</span>
+              <VisibleMedia>
+                <GeneratedMediaPreview
+                  artifactId={reference.artifactId}
+                  bridge={context.bridge}
+                  expectedSha256={reference.sha256}
+                  label={reference.label}
+                  mediaKind="image"
+                  projectId={context.projectId}
+                />
+              </VisibleMedia>
+            </div>
+          )}
+          <div>
+            {reference !== null && <span className={css.comparisonLabel}>生成候选</span>}
+            <VisibleMedia>
+              <GeneratedMediaPreview
+                artifactId={candidate.artifactId}
+                bridge={context.bridge}
+                expectedSha256={candidate.sha256}
+                label={label}
+                mediaKind={candidate.mediaKind}
+                projectId={context.projectId}
+              />
+            </VisibleMedia>
+          </div>
+        </div>
+        <figcaption>
+          <strong>{label}</strong>
+          <span>
+            {candidate.status === 'adopted'
+              ? '已采用'
+              : candidate.status === 'pending'
+                ? '待选择 · 可直接告诉 Agent 采用或修改'
+                : '未采用'}
+          </span>
+        </figcaption>
+      </figure>
+    );
+  });
+}
+
+export function ConversationMediaPresentation({ item }: { item: ConversationMediaItem }) {
+  const context = useContext(MediaContext);
+  if (context?.workspace === undefined || context.workspace.projectId !== context.projectId)
+    return null;
+  const presentation = conversationMediaPresentation(item, context.workspace);
+  if (presentation === null) return null;
+  return (
+    <section aria-label={presentation.title ?? 'AI 展示的图片与视频'} className={css.results}>
+      {presentation.title !== null && (
+        <strong className={css.presentationTitle}>{presentation.title}</strong>
+      )}
+      <div className={css.grid}>
+        <ConversationCandidateCards entries={presentation.entries} />
+      </div>
+    </section>
   );
 }
 
@@ -113,58 +195,7 @@ export function ConversationMediaResults({ items }: { items: readonly Conversati
             </figcaption>
           </figure>
         ))}
-        {results.slice(0, limit).map(({ candidate, job }, index) => {
-          const name =
-            typeof job.contextSnapshot.characterName === 'string'
-              ? `${job.contextSnapshot.characterName} · `
-              : '';
-          const reference = conversationMediaReference(job, context.workspace!);
-          const label = `${name}${job.role} · 候选 ${index + 1}`;
-          return (
-            <figure className={css.card} key={candidate.id}>
-              <div className={reference === null ? undefined : css.comparison}>
-                {reference !== null && (
-                  <div>
-                    <span className={css.comparisonLabel}>{reference.label}</span>
-                    <VisibleMedia>
-                      <GeneratedMediaPreview
-                        artifactId={reference.artifactId}
-                        bridge={context.bridge}
-                        expectedSha256={reference.sha256}
-                        label={reference.label}
-                        mediaKind="image"
-                        projectId={context.projectId}
-                      />
-                    </VisibleMedia>
-                  </div>
-                )}
-                <div>
-                  {reference !== null && <span className={css.comparisonLabel}>生成候选</span>}
-                  <VisibleMedia>
-                    <GeneratedMediaPreview
-                      artifactId={candidate.artifactId}
-                      bridge={context.bridge}
-                      expectedSha256={candidate.sha256}
-                      label={label}
-                      mediaKind={candidate.mediaKind}
-                      projectId={context.projectId}
-                    />
-                  </VisibleMedia>
-                </div>
-              </div>
-              <figcaption>
-                <strong>{label}</strong>
-                <span>
-                  {candidate.status === 'adopted'
-                    ? '已采用'
-                    : candidate.status === 'pending'
-                      ? '待选择 · 可直接告诉 Agent 采用或修改'
-                      : '未采用'}
-                </span>
-              </figcaption>
-            </figure>
-          );
-        })}
+        <ConversationCandidateCards entries={results.slice(0, limit)} />
       </div>
       {results.length > limit && (
         <button type="button" onClick={() => setLimit((value) => value + 6)}>

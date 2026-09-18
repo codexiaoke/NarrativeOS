@@ -28,6 +28,7 @@
     "media_generation.prepare_image_prompt",
     "media_generation.cancel_job",
     "media_generation.retry_job",
-    "media_generation.adopt_candidate"
+    "media_generation.adopt_candidate",
+    "media_generation.present_candidates"
   ]
 }

@@ -87,6 +87,41 @@ describe('ProjectMediaGenerationToolService', () => {
     ).rejects.toThrow('jobId');
   });
 
+  it('validates and preserves the Agent-selected candidate presentation order', async () => {
+    const first = generationJob('completed', true);
+    const secondCandidateId = '10000000-0000-4000-8000-000000000019';
+    first.candidates.push({
+      ...first.candidates[0]!,
+      artifactId: '10000000-0000-4000-8000-000000000020',
+      id: secondCandidateId,
+      ordinal: 1,
+    });
+    const request = vi.fn(async (message: { readonly operation: string }) => {
+      if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION)
+        return success(MEDIA_GENERATION_GET_WORKSPACE_OPERATION, workspace(first));
+      throw new Error(`unexpected operation ${message.operation}`);
+    });
+    const service = createService(request, generationExecutor());
+
+    await expect(
+      service.presentCandidates({
+        candidateIds: [secondCandidateId, CANDIDATE_ID],
+        title: '先比较动作，再看标准图',
+      }),
+    ).resolves.toEqual({
+      contractVersion: 1,
+      presentation: {
+        candidateIds: [secondCandidateId, CANDIDATE_ID],
+        title: '先比较动作，再看标准图',
+      },
+    });
+    await expect(
+      service.presentCandidates({
+        candidateIds: ['10000000-0000-4000-8000-000000000099'],
+      }),
+    ).rejects.toThrow('当前项目');
+  });
+
   it.each(['scene'] as const)(
     'rejects character-only reference arguments on %s instead of silently dropping them',
     async (targetType) => {

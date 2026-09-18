@@ -3,6 +3,7 @@
   "version": 1,
   "tools": [
     "media_generation.generate_shot_frames",
+    "media_generation.present_candidates",
     "media_generation.prepare_image_prompt",
     "director.get_workspace",
     "director.save_video_prompt",

@@ -3366,6 +3366,7 @@ describe('NarrativeToolGateway', () => {
         'media_generation.generate_character_image',
         'media_generation.generate_shot_frames',
         'media_generation.prepare_image_prompt',
+        'media_generation.present_candidates',
         'media_generation.get_workspace',
         'media_generation.retry_job',
         'production.prepare_directing_prerequisites',

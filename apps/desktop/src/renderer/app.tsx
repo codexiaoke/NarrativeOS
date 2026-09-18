@@ -59,9 +59,9 @@ import {
 import { ProjectSpacePanel } from './features/project-space/ProjectSpacePanel';
 import {
   ConversationMediaProvider,
-  ConversationMediaResults,
+  ConversationMediaPresentation,
 } from './features/conversation/ConversationMedia';
-import { hasConversationMedia } from './features/conversation/conversation-media';
+import { hasConversationMediaPresentation } from './features/conversation/conversation-media';
 import {
   projectSpaceFocusFromTool,
   projectSpaceToolCallKey,
@@ -1092,7 +1092,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
                 projectId={selectedSession?.projectId ?? null}
                 enabled={
                   selectedSession?.messages.some((message) =>
-                    hasConversationMedia(message.items ?? []),
+                    hasConversationMediaPresentation(message.items ?? []),
                   ) ?? false
                 }
               >
@@ -1213,6 +1213,9 @@ function AssistantMessage({ message }: { readonly message: ConversationMessage }
       );
     }
     if (item.kind === 'tool') {
+      if (hasConversationMediaPresentation([item])) {
+        return <ConversationMediaPresentation item={item} key={item.id} />;
+      }
       return (
         <DshActivityCard
           details={toolDetails(item)}
@@ -1262,7 +1265,6 @@ function AssistantMessage({ message }: { readonly message: ConversationMessage }
   return (
     <div className="assistant-message" data-status={message.status} data-time-hover-root>
       {items.map(renderItem)}
-      <ConversationMediaResults items={items} />
       {message.status === 'running' && items.length === 0 && (
         <DshTurnStatus>正在组织创作路径…</DshTurnStatus>
       )}
@@ -1979,6 +1981,7 @@ function toolLabel(name: string): string {
     media_generation_create_job: '提交图片或视频生成',
     media_generation_retry_job: '重试生成',
     media_generation_adopt_candidate: '采用生成结果',
+    media_generation_present_candidates: '展示生成候选',
     director_get_workspace: '查看导演方案',
     generation_prepare_scene: '整理场景生成规格',
     generation_read_scene_specifications: '读取镜头生成规格',

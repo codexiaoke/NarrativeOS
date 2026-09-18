@@ -177,6 +177,7 @@ import {
   generateCharacterImageArgumentsSchema,
   mediaGenerationGetWorkspaceArgumentsSchema,
   mediaGenerationJobActionArgumentsSchema,
+  mediaGenerationPresentCandidatesArgumentsSchema,
   ProjectMediaGenerationToolService,
 } from './project-media-generation-tool-service';
 import { ProjectProductionPreparationService } from './project-production-preparation-service';
@@ -2508,6 +2509,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       },
       async (input) => runTool(() => mediaGeneration.adoptCandidate(input)),
     );
+    server.registerTool(
+      'media_generation.present_candidates',
+      {
+        description:
+          '在当前回复的这个位置向用户展示已存在的图片或视频候选。先取得真实候选 ID，只选择当前说明需要用户查看的项目，并按希望出现的顺序传入；一次最多六项。查询、生成、审图和采用工具本身不会决定对话里的展示位置。不要为了展示而重复生成、采用或拼接素材 URL。',
+        inputSchema: mediaGenerationPresentCandidatesArgumentsSchema.shape,
+      },
+      async (input) => runTool(() => mediaGeneration.presentCandidates(input)),
+    );
     assertSkillToolsRegistered(registeredTools);
     const refreshToolScope = () => applyProjectToolScope(capability, registeredTools);
     capability.toolScopeRefreshers.add(refreshToolScope);
@@ -3790,6 +3800,7 @@ function scopedProjectToolNames(capability: ProjectCapability): Set<string> | un
       return new Set([
         'media_generation.generate_character_image',
         'media_generation.get_workspace',
+        'media_generation.present_candidates',
       ]);
     }
     if (

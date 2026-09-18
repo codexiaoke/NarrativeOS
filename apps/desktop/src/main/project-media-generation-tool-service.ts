@@ -131,6 +131,18 @@ export const mediaGenerationAdoptCandidateArgumentsSchema = z
   })
   .strict();
 
+export const mediaGenerationPresentCandidatesArgumentsSchema = z
+  .object({
+    candidateIds: z
+      .array(stableIdSchema)
+      .min(1)
+      .max(6)
+      .refine((ids) => new Set(ids).size === ids.length, '候选不能重复展示。')
+      .describe('按希望在对话中出现的顺序提供候选 ID；一次最多展示六项。'),
+    title: z.string().trim().min(1).max(120).optional(),
+  })
+  .strict();
+
 export const generateCharacterImageArgumentsSchema = z
   .object({
     character: z.string().trim().min(1).max(120).describe('正式人物名称，例如陈晓。'),
@@ -1252,6 +1264,29 @@ export class ProjectMediaGenerationToolService {
       ...response.result,
       contractVersion: 1,
       message: '候选结果已采纳为正式素材，并绑定到原创作对象。',
+    };
+  }
+
+  public async presentCandidates(
+    input: z.infer<typeof mediaGenerationPresentCandidatesArgumentsSchema>,
+  ) {
+    const workspace = await this.loadWorkspace();
+    const available = new Set(
+      workspace.jobs.flatMap((job) => job.candidates.map((candidate) => candidate.id)),
+    );
+    const missing = input.candidateIds.filter((candidateId) => !available.has(candidateId));
+    if (missing.length > 0) {
+      throw new ProjectAgentToolError(
+        'NOT_FOUND',
+        '要展示的生成候选不存在于当前项目，请重新读取任务结果。',
+      );
+    }
+    return {
+      contractVersion: 1,
+      presentation: {
+        candidateIds: [...input.candidateIds],
+        ...(input.title === undefined ? {} : { title: input.title }),
+      },
     };
   }
 
