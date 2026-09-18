@@ -2,6 +2,73 @@
   margin: 16px 0;
   min-width: 0;
 }
+.pending {
+  display: grid;
+  grid-template-columns: minmax(180px, 260px) minmax(0, 1fr);
+  gap: 16px;
+  max-width: 680px;
+  min-width: 0;
+  margin: 12px 0;
+  padding: 12px;
+  overflow: hidden;
+  border: 1px solid var(--nos-sys-color-border-default);
+  border-radius: 14px;
+  background: var(--nos-sys-color-surface-raised);
+}
+.pendingVisual {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 10px 10px;
+  gap: 10px;
+  min-height: 160px;
+}
+.pendingPicture,
+.pendingLine,
+.pendingLineShort {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-skeleton);
+}
+.pendingPicture::after,
+.pendingLine::after,
+.pendingLineShort::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    var(--nos-sys-color-surface-ai-soft) 50%,
+    transparent 80%
+  );
+  content: '';
+  transform: translateX(-100%);
+  animation: conversation-media-shimmer 1.8s ease-in-out infinite;
+}
+.pendingLineShort {
+  width: 62%;
+}
+.pendingCopy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-self: center;
+  gap: 8px;
+}
+.pendingCopy > span {
+  color: var(--nos-sys-color-text-ai);
+  font-size: 12px;
+}
+.pendingCopy > strong {
+  color: var(--nos-sys-color-text-primary);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.pendingCopy > small {
+  color: var(--nos-sys-color-text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
 .presentationTitle {
   display: block;
   margin-bottom: 10px;
@@ -75,4 +142,24 @@
 }
 .grid:has(.comparison) {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+}
+
+@keyframes conversation-media-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (max-width: 560px) {
+  .pending {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pendingPicture::after,
+  .pendingLine::after,
+  .pendingLineShort::after {
+    animation: none;
+  }
 }

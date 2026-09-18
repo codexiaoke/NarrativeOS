@@ -59,9 +59,13 @@ import {
 import { ProjectSpacePanel } from './features/project-space/ProjectSpacePanel';
 import {
   ConversationMediaProvider,
+  ConversationMediaPending,
   ConversationMediaPresentation,
 } from './features/conversation/ConversationMedia';
-import { hasConversationMediaPresentation } from './features/conversation/conversation-media';
+import {
+  conversationMediaPending,
+  hasConversationMediaPresentation,
+} from './features/conversation/conversation-media';
 import {
   projectSpaceFocusFromTool,
   projectSpaceToolCallKey,
@@ -1215,6 +1219,9 @@ function AssistantMessage({ message }: { readonly message: ConversationMessage }
     if (item.kind === 'tool') {
       if (hasConversationMediaPresentation([item])) {
         return <ConversationMediaPresentation item={item} key={item.id} />;
+      }
+      if (conversationMediaPending(item) !== null) {
+        return <ConversationMediaPending item={item} key={item.id} />;
       }
       return (
         <DshActivityCard

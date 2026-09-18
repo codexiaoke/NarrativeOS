@@ -19,6 +19,12 @@ export interface ConversationMediaCandidateEntry {
   readonly job: MediaGenerationJob;
 }
 
+export interface ConversationMediaPendingState {
+  readonly detail: string;
+  readonly status: string;
+  readonly title: string;
+}
+
 const MEDIA_GENERATION_OPERATIONS = [
   'crop_reference_image',
   'create_job',
@@ -27,6 +33,8 @@ const MEDIA_GENERATION_OPERATIONS = [
   'inspect_image',
   'adopt_candidate',
   'present_candidates',
+  'generate_character_image',
+  'generate_shot_frames',
 ] as const;
 
 function operation(name: string | undefined): string | null {
@@ -89,6 +97,63 @@ function presentationReceipt(item: ConversationMediaItem): {
 
 export function hasConversationMediaPresentation(items: readonly ConversationMediaItem[]) {
   return items.some((item) => presentationReceipt(item) !== null);
+}
+
+function inputText(item: ConversationMediaItem, key: string): string | null {
+  const value = item.input?.[key];
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim();
+  return normalized.length > 0 && normalized.length <= 120 ? normalized : null;
+}
+
+export function conversationMediaPending(
+  item: ConversationMediaItem,
+): ConversationMediaPendingState | null {
+  if (item.kind !== 'tool' || item.status !== 'running') return null;
+  const op = operation(item.name);
+  const detail = '任务仍在运行，完成后 Agent 会继续展示候选。';
+  if (op === 'generate_character_image') {
+    const character = inputText(item, 'character');
+    const role = inputText(item, 'role') ?? '人物三视图合图';
+    return {
+      detail,
+      status: 'ComfyUI 正在生成',
+      title: character === null ? `正在生成${role}` : `正在生成${character}的${role}`,
+    };
+  }
+  if (op === 'generate_shot_frames') {
+    const episodeNumber = item.input?.episodeNumber;
+    const sceneNumber = item.input?.sceneNumber;
+    const shotCode = inputText(item, 'shotCode');
+    const frames = item.input?.frames;
+    const frameLabel = frames === 'start' ? '首帧' : frames === 'end' ? '尾帧' : '首尾帧';
+    const location =
+      typeof episodeNumber === 'number' &&
+      Number.isInteger(episodeNumber) &&
+      typeof sceneNumber === 'number' &&
+      Number.isInteger(sceneNumber) &&
+      shotCode !== null
+        ? `第 ${episodeNumber} 集第 ${sceneNumber} 场 · 镜头 ${shotCode}`
+        : '镜头';
+    return {
+      detail,
+      status: 'ComfyUI 正在生成',
+      title: `正在生成${location} 的${frameLabel}`,
+    };
+  }
+  if (
+    op === 'get_workspace' &&
+    typeof item.input?.jobId === 'string' &&
+    typeof item.input.waitSeconds === 'number' &&
+    item.input.waitSeconds > 0
+  ) {
+    return {
+      detail,
+      status: 'ComfyUI 任务运行中',
+      title: '正在等待生成结果',
+    };
+  }
+  return null;
 }
 
 export function conversationMediaPresentation(

@@ -6,6 +6,7 @@ import { GeneratedMediaPreview } from '../project-space/ProjectSpacePanel';
 import {
   conversationMediaJobs,
   conversationMediaCrops,
+  conversationMediaPending,
   conversationMediaPresentation,
   conversationMediaReference,
   type ConversationMediaCandidateEntry,
@@ -138,6 +139,31 @@ export function ConversationMediaPresentation({ item }: { item: ConversationMedi
       )}
       <div className={css.grid}>
         <ConversationCandidateCards entries={presentation.entries} />
+      </div>
+    </section>
+  );
+}
+
+export function ConversationMediaPending({ item }: { item: ConversationMediaItem }) {
+  const pending = conversationMediaPending(item);
+  if (pending === null) return null;
+  return (
+    <section
+      aria-busy="true"
+      aria-label={pending.title}
+      aria-live="polite"
+      className={css.pending}
+      role="status"
+    >
+      <div aria-hidden="true" className={css.pendingVisual}>
+        <span className={css.pendingPicture} />
+        <span className={css.pendingLine} />
+        <span className={css.pendingLineShort} />
+      </div>
+      <div className={css.pendingCopy}>
+        <span>{pending.status}</span>
+        <strong>{pending.title}</strong>
+        <small>{pending.detail}</small>
       </div>
     </section>
   );

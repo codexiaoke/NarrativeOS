@@ -4,12 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaGenerationJob, MediaGenerationWorkspace } from '@narrativeos/contracts';
 import type { ProjectSpaceBridge } from '../project-space/project-space-model';
 import {
+  ConversationMediaPending,
   ConversationMediaPresentation,
   ConversationMediaProvider,
   ConversationMediaResults,
 } from './ConversationMedia';
 import {
   conversationMediaJobs,
+  conversationMediaPending,
   conversationMediaPresentation,
   conversationMediaReference,
   conversationMediaCrops,
@@ -93,6 +95,60 @@ afterEach(() => {
 });
 
 describe('conversation media', () => {
+  it('shows a media skeleton only while generation or a long job wait is running', () => {
+    const character = {
+      kind: 'tool',
+      name: 'mcp__narrativeos__media_generation_generate_charact_bd96b2decb23',
+      input: { character: '陈晓', role: '人物三视图合图' },
+      status: 'running',
+    };
+    expect(conversationMediaPending(character)).toMatchObject({
+      status: 'ComfyUI 正在生成',
+      title: '正在生成陈晓的人物三视图合图',
+    });
+    const view = render(<ConversationMediaPending item={character} />);
+    expect(screen.getByRole('status', { name: '正在生成陈晓的人物三视图合图' })).toBeTruthy();
+    expect(screen.getByText('任务仍在运行，完成后 Agent 会继续展示候选。')).toBeTruthy();
+
+    view.rerender(
+      <ConversationMediaPending
+        item={{
+          kind: 'tool',
+          name: 'mcp__narrativeos__media_generation_get_workspace_9e1fcd3527fe',
+          input: { jobId: 'f6dbdba4-0c93-42e3-a94c-ac588238f258', waitSeconds: 45 },
+          status: 'running',
+        }}
+      />,
+    );
+    expect(screen.getByRole('status', { name: '正在等待生成结果' })).toBeTruthy();
+
+    view.rerender(
+      <ConversationMediaPending
+        item={{
+          kind: 'tool',
+          name: 'mcp__narrativeos__media_generation_get_workspace_9e1fcd3527fe',
+          input: { jobId: 'f6dbdba4-0c93-42e3-a94c-ac588238f258', waitSeconds: 0 },
+          status: 'running',
+        }}
+      />,
+    );
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(conversationMediaPending({ ...character, status: 'complete' })).toBeNull();
+  });
+
+  it('describes the requested shot frames from the truncated tool name', () => {
+    expect(
+      conversationMediaPending({
+        kind: 'tool',
+        name: 'mcp__narrativeos__media_generation_generate_shot_fr_123456abcdef',
+        input: { episodeNumber: 1, sceneNumber: 2, shotCode: 'S03', frames: 'end' },
+        status: 'running',
+      }),
+    ).toMatchObject({
+      title: '正在生成第 1 集第 2 场 · 镜头 S03 的尾帧',
+    });
+  });
+
   it('uses only this turn’s jobs, deduplicates inspection and ignores broad workspace history', () => {
     const jobs = workspace([job('portrait'), job('other')]);
     expect(
