@@ -601,6 +601,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.screenplaySourceBlocked.clear();
         capability.screenplayRepairStopped.clear();
         capability.screenplayReviewStopped = new Set();
+        for (const domain of validated.intent.readDomains ?? [])
+          capability.loadedToolDomains.add(domain);
         if (validated.intent.deliverable !== 'answer')
           capability.loadedToolDomains.add(validated.intent.deliverable);
         else if (sceneProductionStatusRequested(validated))

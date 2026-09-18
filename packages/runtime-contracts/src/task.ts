@@ -64,6 +64,13 @@ export const runtimeTaskIntentSchema = z
       .describe(
         '只填写实际完成本次委托必需的修改领域。answer 必须是 []；创建项目必须包含 project；修改领域必须包含 deliverable。',
       ),
+    readDomains: z
+      .array(runtimeTaskDomainSchema)
+      .max(runtimeTaskDomainSchema.options.length)
+      .optional()
+      .describe(
+        '只填写回答或完成本次任务前需要读取的项目领域。宿主据此在本回合直接提供只读工具；不读取项目数据时省略。不能用它扩大写入授权。',
+      ),
     adoptMediaCandidates: z
       .boolean()
       .optional()

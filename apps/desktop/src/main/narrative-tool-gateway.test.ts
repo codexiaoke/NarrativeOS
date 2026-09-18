@@ -1257,6 +1257,42 @@ describe('NarrativeToolGateway', () => {
     expect(tools).not.toContain('storyboard.get_scene');
     expect(tools).not.toContain('directing.get_scene');
   });
+  it('preloads the planner-selected read domain without granting write tools', async () => {
+    const gateway = await startGateway(directingRequest(), undefined, {
+      internalProductionDesign: {
+        develop: vi.fn(),
+      } as unknown as ProjectInternalProductionDesignService,
+    });
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'production-read-domain');
+    binding.beginTurn?.({ allowWrites: false });
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'production-read-domain',
+      projectId: PROJECT_ID,
+      userMessage: '第一场现在有多少个镜头？',
+      authorizationSource: '第一场现在有多少个镜头？',
+      intent: {
+        objective: '查询第一场的镜头数量',
+        mode: 'answer',
+        deliverable: 'answer',
+        writeDomains: [],
+        readDomains: ['production'],
+        authorizationQuote: '',
+        continuesPrevious: false,
+        constraints: [],
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const client = await connect(binding);
+    const tools = (await client.listTools()).tools.map((tool) => tool.name);
+    expect(tools).toContain('storyboard.get_scene');
+    expect(tools).toContain('director.get_workspace');
+    expect(tools).not.toContain('storyboard.autonomously_remake_scene');
+    expect(tools).not.toContain('production_design.develop');
+  });
   it('delegates character visual design with host-owned project and cancellation, while blocking read-only calls', async () => {
     const internalCharacterVisual = {
       develop: vi.fn().mockResolvedValue({ status: 'saved', videoGenerated: false }),
