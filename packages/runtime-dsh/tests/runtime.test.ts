@@ -234,6 +234,11 @@ test('distinguishes read-only generation questions from explicit write requests'
       '刚才那张图应该已经生成好了，请重新读取最新任务状态，把这次生成的候选展示出来并告诉我结果，不要采用。',
     ),
   ).toBe(false);
+  expect(
+    requestsFormalWrite(
+      '把刚才生成的陈晓三视图新候选直接放在这句话下面给我看，不要重新生成，也不要采用。',
+    ),
+  ).toBe(false);
   expect(requestsFormalWrite('图片生成完成了吗？给我看看生成的候选。')).toBe(false);
   expect(requestsFormalWrite('请生成4张林晚秋正面全身图')).toBe(true);
   expect(requestsFormalWrite('最终用 ComfyUI 生成好给我看一下效果')).toBe(true);

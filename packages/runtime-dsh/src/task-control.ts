@@ -43,6 +43,7 @@ allowDynamicCreativeQuestions 只在用户明确希望创作过程中遇到重�
 示例："按调研结论修订世界观，人物图先不做" → edit / story，不能授权 character_visual。
 示例："我们做单部微短剧，不分集，10分钟" → edit / project。
 示例："目前可以修改项目基础信息吗？" → answer。
+示例："把刚才生成的候选放在这里给我看，不重新生成，也不要采用" → answer；展示既有候选是只读交付。
 示例："人物视觉原文全部保留，核对新故事和人物后保存来源复核版本，不生成图片视频" → edit / character_visual；故事和人物只读，不授权 media_generation。
 示例："帮我把故事做出来：多年没见的父女在老屋门口重逢，我还没想好最后是和解还是彻底分开" → edit / story，并填写 requiredQuestions：询问父女最终关系，选项为“克制和解 (Recommended)”和“彻底分开”，不能擅自改成开放结局。`;
 
@@ -65,6 +66,18 @@ export function taskPlanningParameters(input: TaskPlanningInput) {
 
 export function resolveTaskIntent(input: TaskPlanningInput, output: unknown): RuntimeTaskIntent {
   const { authorizationSource, ...intent } = taskPlanningSchema(input).parse(output);
+  if (isReadOnlyExistingMediaPresentationRequest(input.text)) {
+    return runtimeTaskIntentSchema.parse({
+      ...intent,
+      allowDynamicCreativeQuestions: undefined,
+      authorizationQuote: '',
+      continuesPrevious: false,
+      deliverable: 'answer',
+      mode: 'answer',
+      requiredQuestions: undefined,
+      writeDomains: [],
+    });
+  }
   if (isExplicitTextProductionRequest(input.text)) {
     return runtimeTaskIntentSchema.parse({
       ...intent,
@@ -91,6 +104,25 @@ export function resolveTaskIntent(input: TaskPlanningInput, output: unknown): Ru
     ...intent,
     authorizationQuote: intent.mode === 'answer' ? '' : original.slice(0, 4000),
   });
+}
+
+function isReadOnlyExistingMediaPresentationRequest(text: string): boolean {
+  const asksToPresent =
+    /(?:候选|图片|图像|视频|画面|这张|那张|这一张|那一张)/u.test(text) &&
+    /(?:给我看|看看|展示|显示|打开|放在|呈现)/u.test(text);
+  const refersToExistingResult =
+    /(?:刚才|已经|已有|现有|当前|这次|本轮|上次|上一轮|生成(?:的|完成|好了|成功|结果|候选)|候选)/u.test(
+      text,
+    );
+  if (!asksToPresent || !refersToExistingResult) return false;
+
+  const actionableText = text.replaceAll(
+    /(?:不要|不用|无需|别|不能|不可|禁止|不需要|先不|暂不)(?:再|重新|直接|现在|先)?[^，。；;！？!\n]{0,20}(?:生成|出图|画|制作|重试|采用|采纳|选定|设为|绑定|替换|裁切|编辑|修改|保存)[^，。；;！？!\n]{0,20}/gu,
+    '',
+  );
+  return !/(?:重新生成|再生成|生成(?!的|完成|好了|成功|结果|候选|进度|状态|出来|过)|出图|重试|采用|采纳|选定|设为|绑定|替换|裁切|编辑|修改|保存)/u.test(
+    actionableText,
+  );
 }
 
 export function resumeIncompleteTask(input: TaskPlanningInput): RuntimeTaskIntent | undefined {
@@ -140,7 +172,7 @@ function isCurrentCharacterImageGenerationRequest(text: string) {
     /(?:人物|角色|三视图|表情(?:图|表)|六宫格|脸部|面部|近景|特写|姿态|姿势|服装(?:图|参考图)?)/u.test(
       actionableText,
     ) &&
-    /(?:生成|出图|画(?:一|出|好|成)?|做(?:一|出|好|成)?|补(?:一|做|齐)?|缺一?张|来一?张|要一?张|重新(?:生成|画|做)|重做)/u.test(
+    /(?:生成(?!的|结果|完成|成功|好了|好|过)|出图|画(?:一|出|好|成)?|做(?:一|出|好|成)?|补(?:一|做|齐)?|缺一?张|来一?张|要一?张|重新(?:生成|画|做)|重做)/u.test(
       actionableText,
     );
   if (!asksForCharacterImage) return false;

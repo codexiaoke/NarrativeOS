@@ -251,6 +251,53 @@ test('keeps text-only directing requests in production despite character and neg
   });
 });
 
+test('repairs an existing-candidate presentation misclassified as a media write', () => {
+  const text = '把刚才生成的陈晓三视图新候选直接放在这句话下面给我看，不要重新生成，也不要采用。';
+  const intent = resolveTaskIntent(
+    { text, projectId },
+    {
+      objective: '展示陈晓三视图候选',
+      mode: 'edit',
+      deliverable: 'media_generation',
+      writeDomains: ['character_visual', 'media_generation'],
+      authorizationSource: 'current_message',
+      continuesPrevious: false,
+      constraints: ['不重新生成', '不采用'],
+      adoptMediaCandidates: false,
+    },
+  );
+  expect(intent).toMatchObject({
+    authorizationQuote: '',
+    continuesPrevious: false,
+    deliverable: 'answer',
+    mode: 'answer',
+    writeDomains: [],
+  });
+});
+
+test('keeps an explicit candidate adoption as a media write', () => {
+  const text = '把刚才生成的候选展示出来，并采用为正式人物参考图。';
+  const intent = resolveTaskIntent(
+    { text, projectId },
+    {
+      objective: '展示并采用候选',
+      mode: 'edit',
+      deliverable: 'media_generation',
+      writeDomains: ['media_generation'],
+      authorizationSource: 'current_message',
+      continuesPrevious: false,
+      constraints: [],
+      adoptMediaCandidates: true,
+    },
+  );
+  expect(intent).toMatchObject({
+    authorizationQuote: text,
+    deliverable: 'media_generation',
+    mode: 'edit',
+    writeDomains: ['media_generation'],
+  });
+});
+
 test('repairs a legacy misclassified directing task when the user continues', () => {
   const text =
     '为第 1 集 · 第 1 场完成导演意图、镜头序列与首尾帧文字设计；复用人物场景版本，不生成图片或视频。';
