@@ -42,6 +42,7 @@ allowDynamicCreativeQuestions 只在用户明确希望创作过程中遇到重�
 示例："新建《夜班》，先把项目建好，我们从故事开始" → create_project / deliverable=story / writeDomains=[project,story]；新项目创建后在同一轮继续写故事，不再要求用户回复“开始”。
 示例："给故事加一个叫陈姨的配角，保留现有角色，不要增加第二主角，请直接完成。" → edit / characters。
 示例："按调研结论修订世界观，人物图先不做" → edit / story，不能授权 character_visual。
+示例："按这个方向把故事完整做出来，先只做故事，人物和剧本后面再说" → edit / story / writeDomains=[story]；延期或排除的人物、剧本不能变成当前写入范围，更不能据此授权 character_visual 或 media_generation。
 示例："我们做单部微短剧，不分集，10分钟" → edit / project。
 示例："目前可以修改项目基础信息吗？" → answer。
 示例："第一场现在有多少个镜头？" → answer / readDomains=[production]。
@@ -79,6 +80,15 @@ export function resolveTaskIntent(input: TaskPlanningInput, output: unknown): Ru
       mode: 'answer',
       requiredQuestions: undefined,
       writeDomains: [],
+    });
+  }
+  if (isExplicitStoryOnlyWriteRequest(input.text)) {
+    return runtimeTaskIntentSchema.parse({
+      ...intent,
+      authorizationQuote: input.text.slice(0, 4_000),
+      deliverable: 'story',
+      mode: 'edit',
+      writeDomains: ['story'],
     });
   }
   if (isExplicitTextProductionRequest(input.text)) {
@@ -139,14 +149,16 @@ export function resumeIncompleteTask(input: TaskPlanningInput): RuntimeTaskInten
   ) {
     return undefined;
   }
-  const correctedScope = isExplicitTextProductionRequest(previous.authorizationSource)
-    ? ({ deliverable: 'production', writeDomains: ['production'] } as const)
-    : isCurrentCharacterImageGenerationRequest(previous.authorizationSource)
-      ? ({
-          deliverable: 'media_generation',
-          writeDomains: ['character_visual', 'media_generation'],
-        } as const)
-      : undefined;
+  const correctedScope = isExplicitStoryOnlyWriteRequest(previous.authorizationSource)
+    ? ({ deliverable: 'story', writeDomains: ['story'] } as const)
+    : isExplicitTextProductionRequest(previous.authorizationSource)
+      ? ({ deliverable: 'production', writeDomains: ['production'] } as const)
+      : isCurrentCharacterImageGenerationRequest(previous.authorizationSource)
+        ? ({
+            deliverable: 'media_generation',
+            writeDomains: ['character_visual', 'media_generation'],
+          } as const)
+        : undefined;
   return runtimeTaskIntentSchema.parse({
     ...previous.intent,
     authorizationQuote: previous.authorizationSource,
@@ -184,6 +196,24 @@ function isCurrentCharacterImageGenerationRequest(text: string) {
       text.replaceAll(/(?:不要|不用|无需|别|不能|不可|禁止)(?:再|重新)?设计/gu, ''),
     );
   return !asksToChangeIdentity;
+}
+
+function isExplicitStoryOnlyWriteRequest(text: string) {
+  const storyCreationRequested =
+    /(?:把|将)[^，。；;！？!\n]{0,16}故事[^，。；;！？!\n]{0,16}(?:写|做|创作|完善|完成)(?:出|好|成|出来|完)/u.test(
+      text,
+    ) || /(?:写|做|创作|完善|完成)(?:出|好|成|出来|完)[^，。；;！？!\n]{0,10}故事/u.test(text);
+  if (!storyCreationRequested) return false;
+
+  const limitsCurrentWorkToStory =
+    /(?:先|现在|这次|本轮)?只(?:做|写|创作|完成)(?:完整(?:的)?)?故事(?:[，。；;！？!\n]|$)/u.test(
+      text,
+    );
+  const defersOtherCreativeDomains =
+    /(?:人物|角色|剧本|故事线)(?:和|、|以及|还有|与)?[^，。；;！？!\n]{0,16}(?:后面|之后|以后|稍后|下一步|下一阶段|先不|暂不|再说)/u.test(
+      text,
+    );
+  return limitsCurrentWorkToStory || defersOtherCreativeDomains;
 }
 
 function isExplicitTextProductionRequest(text: string) {

@@ -251,6 +251,60 @@ test('keeps text-only directing requests in production despite character and neg
   });
 });
 
+test('keeps an explicit story-only request in story when later domains are deferred', () => {
+  const text =
+    '好，就按这个方向把故事完整做出来。还没定的地方你帮我选稳一点，先只做故事，人物和剧本后面再说。';
+  const intent = resolveTaskIntent(
+    { text, projectId },
+    {
+      objective: '按上一轮确定的方向把故事完整写出来',
+      mode: 'edit',
+      deliverable: 'media_generation',
+      writeDomains: ['character_visual', 'media_generation'],
+      readDomains: ['story'],
+      authorizationSource: 'current_message',
+      continuesPrevious: false,
+      constraints: ['本轮只做故事，人物和剧本后面再说'],
+      adoptMediaCandidates: false,
+    },
+  );
+  expect(intent).toMatchObject({
+    authorizationQuote: text,
+    deliverable: 'story',
+    mode: 'edit',
+    writeDomains: ['story'],
+  });
+});
+
+test('repairs an incomplete story-only task when the user continues', () => {
+  const text = '按这个方向把故事完整做出来，先只做故事，人物和剧本后面再说。';
+  const previous = {
+    ...createTaskRecord(
+      { text, projectId },
+      {
+        objective: '把故事完整写出来',
+        mode: 'edit' as const,
+        deliverable: 'media_generation' as const,
+        writeDomains: ['character_visual', 'media_generation'] as const,
+        authorizationQuote: text,
+        continuesPrevious: false,
+        constraints: ['先只做故事'],
+        adoptMediaCandidates: false,
+      },
+      'task-test',
+      randomUUID(),
+    ),
+    status: 'incomplete' as const,
+    detail: '没有加载故事写入工具。',
+  };
+  expect(resumeIncompleteTask({ text: '继续', projectId, previous })).toMatchObject({
+    authorizationQuote: text,
+    continuesPrevious: true,
+    deliverable: 'story',
+    writeDomains: ['story'],
+  });
+});
+
 test('repairs an existing-candidate presentation misclassified as a media write', () => {
   const text = '把刚才生成的陈晓三视图新候选直接放在这句话下面给我看，不要重新生成，也不要采用。';
   const intent = resolveTaskIntent(
