@@ -10,7 +10,14 @@ import type { WorkflowManifest } from './workflow-catalog';
 describe('ComfyUI execution input compatibility', () => {
   it('requires compatible physical inputs for control declarations', () => {
     const inputSlots: WorkflowManifest['inputSlots'] = [
-      { slotId: 'layout', nodeId: '1', inputName: 'layout', required: true, valueType: 'text' },
+      {
+        slotId: 'layout',
+        nodeId: '1',
+        inputName: 'layout',
+        required: true,
+        runtimeSource: { kind: 'artifact' },
+        valueType: 'text',
+      },
     ];
     expect(workflowControlHasInput({ inputSlots }, 'layout')).toBe(false);
     inputSlots[0]!.valueType = 'artifact';
@@ -29,7 +36,14 @@ describe('ComfyUI execution input compatibility', () => {
     'audio',
   ] as const)('does not treat optional %s as safe to reuse from the template', (slotId) => {
     const inputSlots: WorkflowManifest['inputSlots'] = [
-      { slotId, nodeId: '1', inputName: 'image', required: false, valueType: 'artifact' },
+      {
+        slotId,
+        nodeId: '1',
+        inputName: 'image',
+        required: false,
+        runtimeSource: { kind: 'artifact' },
+        valueType: 'artifact',
+      },
     ];
     expect(comfyUiWorkflowInputIssue({ inputSlots })).toContain('不能沿用模板中的旧素材');
   });
@@ -40,6 +54,7 @@ describe('ComfyUI execution input compatibility', () => {
       inputName: 'image',
       slotId: 'source_image',
       required: true,
+      runtimeSource: { kind: 'artifact' as const },
       valueType: 'artifact',
     }));
     const bindings = inputSlots.map((slot) => ({
@@ -68,6 +83,7 @@ describe('ComfyUI execution input compatibility', () => {
         nodeId: '1',
         inputName: 'text',
         required: true,
+        runtimeSource: { kind: 'positive_prompt' },
         valueType: 'text',
       },
     ];
@@ -82,6 +98,7 @@ describe('ComfyUI execution input compatibility', () => {
       nodeId: '2',
       inputName: 'length',
       required: true,
+      runtimeSource: { kind: 'parameter', parameterKey: 'durationFrames' },
       valueType: 'integer',
     });
     expect(comfyUiWorkflowInputIssue({ inputSlots }, input)).toContain('时长帧数');

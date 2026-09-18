@@ -164,6 +164,7 @@ describe('ProjectMediaGenerationToolService', () => {
         nodeId: '3',
         inputName: 'image',
         required: true,
+        runtimeSource: { kind: 'artifact' },
         valueType: 'artifact',
       },
       {
@@ -171,6 +172,7 @@ describe('ProjectMediaGenerationToolService', () => {
         nodeId: '10',
         inputName: 'denoise',
         required: false,
+        runtimeSource: { kind: 'parameter', parameterKey: 'denoise' },
         valueType: 'number',
       },
     ];
@@ -516,6 +518,7 @@ describe('ProjectMediaGenerationToolService', () => {
           nodeId: '3',
           inputName: 'image',
           required: true,
+          runtimeSource: { kind: 'artifact' },
           valueType: 'artifact',
         },
         {
@@ -523,6 +526,7 @@ describe('ProjectMediaGenerationToolService', () => {
           nodeId: '10',
           inputName: 'denoise',
           required: false,
+          runtimeSource: { kind: 'parameter', parameterKey: 'denoise' },
           valueType: 'number',
         },
       ];
@@ -587,6 +591,7 @@ describe('ProjectMediaGenerationToolService', () => {
         nodeId: '3',
         inputName: 'image',
         required: true,
+        runtimeSource: { kind: 'artifact' },
         valueType: 'artifact',
       },
       {
@@ -594,6 +599,7 @@ describe('ProjectMediaGenerationToolService', () => {
         nodeId: '10',
         inputName: 'denoise',
         required: false,
+        runtimeSource: { kind: 'parameter', parameterKey: 'denoise' },
         valueType: 'number',
       },
     ];
@@ -833,6 +839,7 @@ describe('ProjectMediaGenerationToolService', () => {
         inputName: 'image',
         nodeId: '41',
         required: true,
+        runtimeSource: { kind: 'artifact' },
         slotId: 'source_image',
         valueType: 'artifact',
       });
@@ -840,6 +847,7 @@ describe('ProjectMediaGenerationToolService', () => {
         inputName: 'denoise',
         nodeId: '22',
         required: false,
+        runtimeSource: { kind: 'parameter', parameterKey: 'denoise' },
         slotId: 'denoise',
         valueType: 'number',
       });
@@ -1398,6 +1406,7 @@ function workflowManifest(): WorkflowManifest {
         inputName: 'text',
         nodeId: '1',
         required: true,
+        runtimeSource: { kind: 'positive_prompt' },
         slotId: 'positive_prompt',
         valueType: 'text',
       },
@@ -1407,6 +1416,7 @@ function workflowManifest(): WorkflowManifest {
         inputName: 'image',
         valueType: 'artifact',
         required: true,
+        runtimeSource: { kind: 'artifact' },
       },
     ],
     knownLimitations: ['Negative prompts are not supported.'],
@@ -1428,7 +1438,7 @@ function workflowManifest(): WorkflowManifest {
       projectFileWrite: false,
     },
     reproducibility: 'seed_replayable',
-    schemaVersion: 1,
+    schemaVersion: 2,
   };
 }
 

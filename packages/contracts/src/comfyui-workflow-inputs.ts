@@ -1,17 +1,6 @@
 import { z } from 'zod';
 import type { WorkflowManifest } from './workflow-catalog';
 
-const parameterBySlot = {
-  denoise: 'denoise',
-  steps: 'steps',
-  cfg: 'cfg',
-  duration_frames: 'durationFrames',
-  frame_rate: 'frameRate',
-  height: 'height',
-  seed: 'seed',
-  width: 'width',
-} as const;
-
 /** Pixel coordinates on the decoded source image, never an inferred camera change. */
 export const imageCropRegionSchema = z
   .object({
@@ -56,22 +45,7 @@ export function comfyUiImageBindings(input: ComfyUiWorkflowValues): ComfyUiImage
   return comfyUiImageBindingsSchema.parse(input.contextSnapshot?.workflowInputArtifacts ?? []);
 }
 export function isComfyUiImageSlot(slot: WorkflowManifest['inputSlots'][number]): boolean {
-  if (slot.runtimeSource?.kind === 'artifact') return slot.valueType === 'artifact';
-  return (
-    slot.valueType === 'artifact' &&
-    [
-      'source_image',
-      'mask',
-      'character_reference',
-      'location_reference',
-      'object_reference',
-      'pose',
-      'depth',
-      'layout',
-      'start_frame',
-      'end_frame',
-    ].includes(slot.slotId)
-  );
+  return slot.runtimeSource.kind === 'artifact' && slot.valueType === 'artifact';
 }
 
 export interface ComfyUiWorkflowValues {
@@ -86,15 +60,11 @@ export function comfyUiWorkflowInputValue(
   input: ComfyUiWorkflowValues,
 ): unknown {
   const source = slot.runtimeSource;
-  if (source?.kind === 'positive_prompt') return input.effectivePositivePrompt;
-  if (source?.kind === 'negative_prompt') return input.effectiveNegativePrompt;
-  if (source?.kind === 'parameter')
+  if (source.kind === 'positive_prompt') return input.effectivePositivePrompt;
+  if (source.kind === 'negative_prompt') return input.effectiveNegativePrompt;
+  if (source.kind === 'parameter')
     return input.parametersSnapshot[source.parameterKey] ?? source.defaultValue;
-  if (source?.kind === 'artifact') return undefined;
-  if (slot.slotId === 'positive_prompt') return input.effectivePositivePrompt;
-  if (slot.slotId === 'negative_prompt') return input.effectiveNegativePrompt;
-  const parameter = parameterBySlot[slot.slotId as keyof typeof parameterBySlot];
-  return parameter === undefined ? undefined : input.parametersSnapshot[parameter];
+  return undefined;
 }
 
 /** Compile saved runtime bindings into a cloned ComfyUI API graph. Artifact uploads run separately. */
@@ -160,13 +130,7 @@ export function comfyUiWorkflowInputIssue(
   input?: ComfyUiWorkflowValues,
 ): string | null {
   const unsupported = manifest.inputSlots.filter(
-    (slot) =>
-      !isComfyUiImageSlot(slot) &&
-      (slot.runtimeSource?.kind === 'artifact' ||
-        (slot.runtimeSource === undefined &&
-          slot.slotId !== 'positive_prompt' &&
-          slot.slotId !== 'negative_prompt' &&
-          !(slot.slotId in parameterBySlot))),
+    (slot) => !isComfyUiImageSlot(slot) && slot.runtimeSource.kind === 'artifact',
   );
   if (unsupported.length > 0) {
     const labels = [...new Set(unsupported.map((slot) => inputLabels[slot.slotId] ?? slot.slotId))];

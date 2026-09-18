@@ -133,7 +133,7 @@ export const workflowInputSlotDefinitionSchema = z
     inputName: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,119}$/u),
     nodeId: z.string().regex(/^[A-Za-z0-9_.:-]{1,120}$/u),
     required: z.boolean(),
-    runtimeSource: workflowInputValueSourceSchema.optional(),
+    runtimeSource: workflowInputValueSourceSchema,
     slotId: workflowInputSlotIdSchema,
     valueType: z.enum([
       'artifact',
@@ -282,22 +282,9 @@ export const workflowManifestSchema = z
       ),
     permissions: workflowPermissionManifestSchema,
     reproducibility: workflowReproducibilitySchema,
-    schemaVersion: z.union([z.literal(1), z.literal(2)]),
+    schemaVersion: z.literal(2),
   })
-  .strict()
-  .superRefine((value, context) => {
-    if (value.schemaVersion === 2) {
-      value.inputSlots.forEach((slot, index) => {
-        if (slot.runtimeSource === undefined) {
-          context.addIssue({
-            code: 'custom',
-            message: 'Workflow manifest v2 requires a runtime source for every input binding.',
-            path: ['inputSlots', index, 'runtimeSource'],
-          });
-        }
-      });
-    }
-  });
+  .strict();
 
 export const workflowValidationFindingSchema = z
   .object({

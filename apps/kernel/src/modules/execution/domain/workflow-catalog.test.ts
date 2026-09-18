@@ -329,6 +329,7 @@ function createManifest(): WorkflowManifest {
         inputName: 'value',
         nodeId: '1',
         required: true,
+        runtimeSource: { kind: 'positive_prompt' },
         slotId: 'positive_prompt',
         valueType: 'text',
       },
@@ -352,6 +353,6 @@ function createManifest(): WorkflowManifest {
       projectFileWrite: false,
     },
     reproducibility: 'configuration_replayable',
-    schemaVersion: 1,
+    schemaVersion: 2,
   };
 }

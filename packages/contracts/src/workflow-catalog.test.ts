@@ -101,7 +101,7 @@ describe('workflow catalog contracts', () => {
     ).toThrow();
   });
 
-  it('accepts versioned dynamic bindings and requires every v2 input to declare its source', () => {
+  it('accepts v2 dynamic bindings and rejects legacy or implicit manifests', () => {
     const value = manifest();
     const dynamic = {
       ...value,
@@ -125,12 +125,13 @@ describe('workflow catalog contracts', () => {
       nodeId: '8',
       runtimeSource: { parameterKey: 'motionStrength' },
     });
-    expect(() =>
-      workflowManifestSchema.parse({
+    expect(workflowManifestSchema.safeParse({ ...dynamic, schemaVersion: 1 }).success).toBe(false);
+    expect(
+      workflowManifestSchema.safeParse({
         ...dynamic,
         inputSlots: [{ ...dynamic.inputSlots[0], runtimeSource: undefined }],
-      }),
-    ).toThrow(/runtime source/u);
+      }).success,
+    ).toBe(false);
   });
 });
 
@@ -172,6 +173,7 @@ function manifest(): WorkflowManifest {
         inputName: 'text',
         nodeId: '1',
         required: true,
+        runtimeSource: { kind: 'positive_prompt' },
         slotId: 'positive_prompt',
         valueType: 'text',
       },
@@ -195,6 +197,6 @@ function manifest(): WorkflowManifest {
       projectFileWrite: false,
     },
     reproducibility: 'seed_replayable',
-    schemaVersion: 1,
+    schemaVersion: 2,
   };
 }

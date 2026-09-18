@@ -1222,6 +1222,10 @@ describe('ProjectSpacePanel', () => {
                               required: true,
                               inputName: 'image',
                               nodeId: '3',
+                              runtimeSource:
+                                requiredInput === 'seed'
+                                  ? { kind: 'parameter' as const, parameterKey: 'seed' }
+                                  : { kind: 'artifact' as const },
                               valueType: 'artifact' as const,
                             },
                           ]
@@ -3457,6 +3461,7 @@ function workflowCatalogFixture(profileVersionId: string): WorkflowCatalog {
               inputName: 'text',
               nodeId: '1',
               required: true,
+              runtimeSource: { kind: 'positive_prompt' },
               slotId: 'positive_prompt',
               valueType: 'text',
             },
@@ -3480,7 +3485,7 @@ function workflowCatalogFixture(profileVersionId: string): WorkflowCatalog {
             projectFileWrite: false,
           },
           reproducibility: 'seed_replayable',
-          schemaVersion: 1,
+          schemaVersion: 2,
         },
         profileId: '624c8ca0-4161-4c39-b4e6-17ddd5da7264',
         profileVersionId,

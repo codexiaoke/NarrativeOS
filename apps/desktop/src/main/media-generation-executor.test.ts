@@ -118,6 +118,7 @@ describe('ComfyUiMediaGenerationExecutor', () => {
           inputName: 'image',
           slotId: `${f.kind}_frame` as const,
           required: true,
+          runtimeSource: { kind: 'artifact' as const },
           valueType: 'artifact' as const,
         })),
       );
@@ -243,6 +244,7 @@ describe('ComfyUiMediaGenerationExecutor', () => {
         inputName: 'image',
         nodeId: 'reference',
         required: false,
+        runtimeSource: { kind: 'artifact' },
         valueType: 'artifact',
       });
       const persisted =
@@ -793,6 +795,7 @@ function manifest(): WorkflowManifest {
         inputName: 'text',
         nodeId: '1',
         required: true,
+        runtimeSource: { kind: 'positive_prompt' },
         slotId: 'positive_prompt',
         valueType: 'text',
       },
@@ -800,6 +803,7 @@ function manifest(): WorkflowManifest {
         inputName: 'text',
         nodeId: '2',
         required: false,
+        runtimeSource: { kind: 'negative_prompt' },
         slotId: 'negative_prompt',
         valueType: 'text',
       },
@@ -823,7 +827,7 @@ function manifest(): WorkflowManifest {
       projectFileWrite: false,
     },
     reproducibility: 'seed_replayable',
-    schemaVersion: 1,
+    schemaVersion: 2,
   };
 }
 

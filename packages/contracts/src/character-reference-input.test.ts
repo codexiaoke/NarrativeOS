@@ -33,6 +33,7 @@ const manifest: Pick<WorkflowManifest, 'capability' | 'inputSlots'> = {
       nodeId: '5',
       inputName: 'image',
       required: true,
+      runtimeSource: { kind: 'artifact' },
       valueType: 'artifact',
     },
   ],
@@ -42,7 +43,14 @@ const img2imgManifest: typeof manifest = {
   capability: { ...manifest.capability, controlCapabilities: [] },
   inputSlots: [
     { ...manifest.inputSlots[0]!, slotId: 'source_image' },
-    { slotId: 'denoise', nodeId: '10', inputName: 'denoise', valueType: 'number', required: false },
+    {
+      slotId: 'denoise',
+      nodeId: '10',
+      inputName: 'denoise',
+      valueType: 'number',
+      required: false,
+      runtimeSource: { kind: 'parameter', parameterKey: 'denoise' },
+    },
   ],
 };
 function input() {

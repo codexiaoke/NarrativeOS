@@ -621,6 +621,7 @@ function createManifest(
         inputName: 'text',
         nodeId: '1',
         required: true,
+        runtimeSource: { kind: 'positive_prompt' },
         slotId: 'positive_prompt',
         valueType: 'text',
       },
@@ -629,9 +630,17 @@ function createManifest(
         nodeId: '3',
         inputName: 'image',
         required: true,
+        runtimeSource: { kind: 'artifact' },
         valueType: 'artifact',
       },
-      { slotId: 'layout', nodeId: '4', inputName: 'image', required: true, valueType: 'artifact' },
+      {
+        slotId: 'layout',
+        nodeId: '4',
+        inputName: 'image',
+        required: true,
+        runtimeSource: { kind: 'artifact' },
+        valueType: 'artifact',
+      },
     ],
     knownLimitations: [],
     outputSlots: [
@@ -652,7 +661,7 @@ function createManifest(
       projectFileWrite: false,
     },
     reproducibility: 'seed_replayable',
-    schemaVersion: 1,
+    schemaVersion: 2,
   };
 }
 
