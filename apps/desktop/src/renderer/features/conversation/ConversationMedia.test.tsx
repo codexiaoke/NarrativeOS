@@ -65,13 +65,13 @@ const workspace = (jobs: MediaGenerationJob[]): MediaGenerationWorkspace => ({
 });
 const receipt = (id: string) => ({
   kind: 'tool',
-  name: 'mcp__narrativeos__media_generation_create_job_abc123',
+  name: 'mcp__narrativeos__media_generation_create_job_abcdef123456',
   status: 'complete',
   output: JSON.stringify({ job: { id } }),
 });
 const presentationReceipt = (candidateIds: readonly string[], title?: string) => ({
   kind: 'tool',
-  name: 'mcp__narrativeos__media_generation_present_candidates_abc123',
+  name: 'mcp__narrativeos__media_generation_present_candidat_abcdef123456',
   status: 'complete',
   output: JSON.stringify({
     contractVersion: 1,

@@ -19,18 +19,28 @@ export interface ConversationMediaCandidateEntry {
   readonly job: MediaGenerationJob;
 }
 
+const MEDIA_GENERATION_OPERATIONS = [
+  'crop_reference_image',
+  'create_job',
+  'retry_job',
+  'get_workspace',
+  'inspect_image',
+  'adopt_candidate',
+  'present_candidates',
+] as const;
+
 function operation(name: string | undefined): string | null {
   if (name === undefined) return null;
-  if (
-    name === 'media_generation.crop_reference_image' ||
-    /^mcp__narrativeos__media_generation_crop_reference_i_[a-f0-9]{12}$/u.test(name)
-  )
-    return 'crop_reference_image';
-  const match =
-    /^(?:media_generation\.|mcp__narrativeos__media_generation_)(create_job|retry_job|get_workspace|inspect_image|adopt_candidate|present_candidates)(?:_[a-f0-9]+)?$/u.exec(
-      name,
-    );
-  return match?.[1] ?? null;
+  for (const candidate of MEDIA_GENERATION_OPERATIONS) {
+    if (name === `media_generation.${candidate}`) return candidate;
+    const wirePrefix = `mcp__narrativeos__media_generation_${candidate}`.slice(0, 51);
+    if (
+      name.startsWith(`${wirePrefix}_`) &&
+      /^[a-f0-9]{12}$/u.test(name.slice(wirePrefix.length + 1))
+    )
+      return candidate;
+  }
+  return null;
 }
 
 export function hasConversationMedia(items: readonly ConversationMediaItem[]) {
