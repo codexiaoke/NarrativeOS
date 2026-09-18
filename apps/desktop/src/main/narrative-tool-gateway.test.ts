@@ -887,7 +887,7 @@ describe('NarrativeToolGateway', () => {
         )[],
         authorizationQuote: '依次创作故事、人物、故事线和剧本',
         continuesPrevious: false,
-        constraints: [],
+        constraints: ['父女都没有错', '结尾不彻底和好'],
       },
       status: 'running' as const,
       updatedAt: NOW,
@@ -914,7 +914,13 @@ describe('NarrativeToolGateway', () => {
     expect((await client.callTool({ name: 'story.develop', arguments: {} })).isError).not.toBe(
       true,
     );
-    expect(internalWriting.story).toHaveBeenCalledTimes(1);
+    expect(internalWriting.story).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        objective: '创作全部文字',
+        constraints: ['父女都没有错', '结尾不彻底和好'],
+      }),
+      { instruction: '按用户原话完成当前工具范围', regenerate: false, rewriteWhole: false },
+    );
     binding.beginTurn?.({ allowWrites: true });
     binding.setTask?.({
       ...task,

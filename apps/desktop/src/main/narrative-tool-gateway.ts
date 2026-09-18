@@ -1877,6 +1877,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         parentTaskId: capability.task.runId,
         selection: capability.modelSelection,
         instruction: capability.task.userMessage,
+        objective: capability.task.intent.objective,
+        constraints: capability.task.intent.constraints ?? [],
         confirmedDecisions: [...capability.confirmedDecisions],
         originalRequest: capability.task.intent.continuesPrevious
           ? capability.task.authorizationSource

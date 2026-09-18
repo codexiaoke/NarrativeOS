@@ -87,8 +87,10 @@ test('carries the assigned stage alongside the complete user request into creati
   });
   const originalRequest = '完成故事、人物、故事线和剧本，分别正式保存。';
   const confirmedDecisions = [{ question: '结局方向？', answer: '克制和解' }];
+  const objective = '先完成正式剧本';
+  const constraints = ['父女都没有错', '结尾不彻底和好'];
   await service.run(
-    { ...f.task, originalRequest, confirmedDecisions },
+    { ...f.task, originalRequest, objective, constraints, confirmedDecisions },
     {
       ...f.recipe,
       review: { policy: 'test-stage', systemPrompt: 'Review this stage.' },
@@ -98,7 +100,12 @@ test('carries the assigned stage alongside the complete user request into creati
   expect(creation).toMatchObject({
     userRequest: originalRequest,
     confirmedDecisions,
-    currentTask: { kind: 'screenplay', scope: { episodeNumber: 1 } },
+    currentTask: {
+      kind: 'screenplay',
+      scope: { episodeNumber: 1 },
+      objective,
+      constraints,
+    },
     context: f.recipe.context,
   });
   expect(

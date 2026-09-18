@@ -20,6 +20,8 @@ export interface InternalCreationTask {
   parentTaskId: string;
   selection: RuntimeModelSelection;
   instruction: string;
+  objective?: string;
+  constraints?: readonly string[];
   originalRequest?: string;
   confirmedDecisions?: readonly RuntimeConfirmedDecision[];
   continuesPrevious?: boolean;
@@ -123,6 +125,8 @@ export class InternalCreationTaskService {
       kind: recipe.kind,
       scope: recipe.scope,
       instruction: authoritativeInstruction,
+      objective: task.objective,
+      constraints: task.constraints ?? [],
       confirmedDecisions: task.confirmedDecisions ?? [],
       selection: task.selection,
       configurationKey,
@@ -153,6 +157,8 @@ export class InternalCreationTaskService {
     const requestFingerprint = creationFingerprint({
       inputPolicy: 2,
       userRequest: task.originalRequest ?? task.instruction,
+      objective: task.objective,
+      constraints: task.constraints ?? [],
       confirmedDecisions: task.confirmedDecisions ?? [],
     });
     task.signal.throwIfAborted();
@@ -267,7 +273,12 @@ export class InternalCreationTaskService {
     const source = {
       userRequest: task.originalRequest ?? task.instruction,
       confirmedDecisions: task.confirmedDecisions ?? [],
-      currentTask: { kind: recipe.kind, scope: recipe.scope },
+      currentTask: {
+        kind: recipe.kind,
+        scope: recipe.scope,
+        objective: task.objective,
+        constraints: task.constraints ?? [],
+      },
       context: recipe.context,
     };
     const userPrompt = JSON.stringify(source);
