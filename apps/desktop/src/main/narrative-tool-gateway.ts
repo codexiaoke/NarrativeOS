@@ -2172,7 +2172,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyboard.get_scene',
       {
         description:
-          '按普通集数和场次读取正式分镜。创作任务默认只返回数量、时长、连续性与发布状态摘要，业务工具内部读取完整作品，不要在自动制作前重复预读。只读审查或 tool.load(detail=true) 展开制作细节后返回镜头、表演、声音、关键画面等详情。episodeNumber 可省略，此时 sceneNumber 为全剧正式场景顺序；指定时为该集内场次。',
+          '按普通集数和场次读取正式分镜。默认只返回数量、时长、连续性与发布状态摘要，业务工具内部读取完整作品，不要在自动制作前重复预读。只有明确审查详细镜头内容并先调用 tool.load(detail=true) 后，才返回镜头、表演、声音、关键画面等详情。episodeNumber 可省略，此时 sceneNumber 为全剧正式场景顺序；指定时为该集内场次。',
         inputSchema: storyboardGetSceneArgumentsSchema.shape,
       },
       async ({ episodeNumber, sceneNumber }) =>
@@ -2181,7 +2181,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             { episodeNumber, sceneNumber },
             capability.creationToolsEnabled &&
               capability.task !== undefined &&
-              capability.task.intent.writeDomains.length > 0 &&
               !capability.detailedToolDomains.has('production'),
           ),
         ),

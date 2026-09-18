@@ -1120,7 +1120,7 @@ describe('NarrativeToolGateway', () => {
     ).toBe(true);
     expect(internalProductionDesign.develop).toHaveBeenCalledTimes(1);
   });
-  it('exposes production inspection only when explicitly loaded or performing read-only work', async () => {
+  it('summarizes ordinary production reads and expands inspection only with detail enabled', async () => {
     const directing = directingRequest();
     const production = screenplayReadRequest();
     const request = vi.fn((input: InternalKernelRequest) =>
@@ -1202,12 +1202,22 @@ describe('NarrativeToolGateway', () => {
     });
     await client.callTool({ name: 'tool.load', arguments: { domains: ['production'] } });
     const inspection = await read();
-    expect(inspection.structuredContent).toHaveProperty('shots.items');
-    expect(inspection.structuredContent).toHaveProperty('panels.shots');
+    expect(inspection.structuredContent).not.toHaveProperty('shots.items');
+    expect(inspection.structuredContent).not.toHaveProperty('panels.shots');
     expect(inspection.structuredContent).toMatchObject({
+      contextMode: 'orchestration_summary',
       continuity: fullView.continuity,
       issues: fullView.issues,
+      panels: expect.objectContaining({ totalPanels: expect.any(Number) }),
+      shots: expect.objectContaining({ count: expect.any(Number) }),
     });
+    await client.callTool({
+      name: 'tool.load',
+      arguments: { domains: ['production'], detail: true },
+    });
+    const detailedInspection = await read();
+    expect(detailedInspection.structuredContent).toHaveProperty('shots.items');
+    expect(detailedInspection.structuredContent).toHaveProperty('panels.shots');
     expect((await client.listTools()).tools.map((tool) => tool.name)).not.toContain(
       'storyboard.autonomously_remake_scene',
     );
