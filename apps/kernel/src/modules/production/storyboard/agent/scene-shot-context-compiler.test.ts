@@ -125,6 +125,19 @@ describe('Scene Shot requested duration', () => {
     expect(requestsFullShotReplacement('删掉重复镜头，核心对白保留。')).toBe(true);
     expect(requestsFullShotReplacement('不要合并镜头，只调整每镜时长。')).toBe(false);
     expect(requestsFullShotReplacement('镜头保持不变，只调整到自然节奏。')).toBe(false);
+    const localRequest =
+      '还有个位置不对：问“还能响吗？”时妹妹是在店门旁边抱着散货，不是在堆最后一箱货的墙边。她下一镜才从门旁回来调台，往墙边放货是后面的事。请把这几处接续理顺，问话这一镜用中景；对白和所有镜头时长都保留，其他内容别重做，文字分镜也一起更新。';
+    expect(requestsFullShotReplacement(localRequest)).toBe(false);
+    expect(
+      shouldReplaceCurrentShots({
+        currentTotalDurationFrames: 1284,
+        instruction: localRequest,
+        requestedTotalDurationFrames: null,
+      }),
+    ).toBe(false);
+    expect(requestsFullShotReplacement('镜头别重做，只换这一处构图。')).toBe(false);
+    expect(requestsFullShotReplacement('这些镜头不用全部重建，先调整问话镜。')).toBe(false);
+    expect(requestsFullShotReplacement('这些镜头全部重建，重新安排节奏。')).toBe(true);
   });
 
   it('rebuilds an existing sequence when a consumer asks for a shorter exact scene', () => {
