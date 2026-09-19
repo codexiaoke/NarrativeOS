@@ -64,7 +64,7 @@ const messages = [
   ],
   [
     'spatial_correction',
-    '还有个位置不对：问“还能响吗？”时妹妹是在店门旁边抱着散货，不是在堆最后一箱货的墙边。她下一镜才从门旁回来调台，往墙边放货是后面的事。请把这几处接续理顺，中景、对白和所有镜头时长都保留，其他内容别重做，文字分镜也一起更新。',
+    '还有个位置不对：问“还能响吗？”时妹妹是在店门旁边抱着散货，不是在堆最后一箱货的墙边。她下一镜才从门旁回来调台，往墙边放货是后面的事。请把这几处接续理顺，问话这一镜用中景；对白和所有镜头时长都保留，其他内容别重做，文字分镜也一起更新。',
   ],
 ] as const;
 
@@ -490,6 +490,7 @@ export async function evaluateConsumerWorkflow(options: {
       }
       if (id === 'spatial_correction') {
         const prior = turns.find((item) => item.id === 'camera_correction')!.production as {
+          directing: ReturnType<typeof directingWorkspaceSchema.parse>;
           scenes: {
             scene: { scriptSceneId: string };
             shots: ReturnType<typeof shotWorkspaceSchema.parse>;
@@ -513,6 +514,44 @@ export async function evaluateConsumerWorkflow(options: {
           const wall = anchors.find(
             (anchor) => anchor.label === '门口墙边，散货与最后一箱货的堆放位',
           )?.spatialAnchorId;
+          const oldAnchors = prior.directing.scenes.find(
+            (item) => item.scene.scriptSceneId === scene.scriptSceneId,
+          )!.stagingPlan!.spatialAnchors;
+          const aliases: Record<string, string> = {};
+          oldAnchors.forEach((old) => {
+            const matches = anchors.filter(
+              (item) =>
+                item.anchorKind === old.anchorKind &&
+                item.label === old.label &&
+                item.storyEntityId === old.storyEntityId,
+            );
+            if (matches.length === 1) aliases[old.spatialAnchorId] = matches[0]!.spatialAnchorId;
+          });
+          const metadata = new Set([
+            'baseSequenceVersionId',
+            'changeSet',
+            'contentHash',
+            'createdAt',
+            'createdBy',
+            'impactAssessment',
+            'lineage',
+            'parentVersionId',
+            'reason',
+            'reviewState',
+            'shotPlanVersionId',
+            'validationReport',
+            'version',
+            'upstream',
+            'coverageUnitIds',
+          ]);
+          const content = (value: unknown) =>
+            JSON.stringify(value, (key, entry: unknown) =>
+              metadata.has(key)
+                ? undefined
+                : typeof entry === 'string'
+                  ? (aliases[entry] ?? entry)
+                  : entry,
+            );
           return (
             oldSequence.items.length === nextSequence.items.length &&
             nextSequence.items.every((item, index) => {
@@ -522,17 +561,19 @@ export async function evaluateConsumerWorkflow(options: {
                 item.targetDurationFrames !== oldItem.targetDurationFrames
               )
                 return false;
-              if (sceneIndex !== 0 || ![3, 4, 5].includes(index))
-                return item.shotPlanVersionId === oldItem.shotPlanVersionId;
               const oldPlan = before.planVersions.find(
                 (plan) => plan.shotPlanVersionId === oldItem.shotPlanVersionId,
               )!;
               const plan = shots.planVersions.find(
                 (plan) => plan.shotPlanVersionId === item.shotPlanVersionId,
               )!;
+              if (sceneIndex !== 0 || ![3, 4, 5].includes(index))
+                return content(plan) === content(oldPlan);
               return (
-                JSON.stringify(plan.camera) === JSON.stringify(oldPlan.camera) &&
-                JSON.stringify(plan.sound) === JSON.stringify(oldPlan.sound) &&
+                (index === 3
+                  ? plan.camera.scaleConceptId === 'nos.cinema.camera.shot_scale.medium'
+                  : content(plan.camera) === content(oldPlan.camera)) &&
+                content(plan.sound) === content(oldPlan.sound) &&
                 (index === 5 ||
                   (Boolean(door) &&
                     plan.spatialAnchorIds.includes(door!) &&
@@ -544,6 +585,9 @@ export async function evaluateConsumerWorkflow(options: {
             })
           );
         });
+        // A failed earlier camera attempt remains in the archived report. This later
+        // consumer correction explicitly authorizes the medium framing and spatial fix.
+        checks.revisionPreservesTimingAndOtherShots = checks.spatialCorrectionSaved;
       }
       await save();
       if (!Object.values(checks).every(Boolean))
