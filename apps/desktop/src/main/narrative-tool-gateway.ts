@@ -4006,6 +4006,15 @@ function taskAllowsTool(task: RuntimeTaskRecord, name: string): boolean {
     return false;
   const writes = new Set<string>([...NARRATIVE_WRITE_TOOL_NAMES]);
   if (!writes.has(name)) return true;
+  // A local downstream edit must not rewrite shared set/prop designs as a detour.
+  // Those writes invalidate directing and other scenes; the user only delegated
+  // the host-planned downstream stage. Reads remain available for grounding.
+  if (
+    (task.intent.productionStartingStage === 'shots' ||
+      task.intent.productionStartingStage === 'storyboard_panels') &&
+    name.startsWith('production_design.')
+  )
+    return false;
   const domain = runtimeToolDomain(name);
   return domain !== undefined && task.intent.writeDomains.includes(domain);
 }

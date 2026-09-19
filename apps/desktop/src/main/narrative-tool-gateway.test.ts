@@ -4681,6 +4681,17 @@ describe('NarrativeToolGateway', () => {
       restartFromStageId: 'shots',
       instruction: expect.stringContaining(message),
     });
+    const callsBeforeDetour = request.mock.calls.length;
+    const detour = await client.callTool({
+      name: 'production_design.develop',
+      arguments: { kind: 'scene_state', episodeNumber: 1, sceneNumber: 1 },
+    });
+    expect(detour.isError).toBe(true);
+    expect(JSON.stringify(detour)).toContain('Tool production_design.develop disabled');
+    expect(request.mock.calls).toHaveLength(callsBeforeDetour);
+    expect((await client.listTools()).tools.map((tool) => tool.name)).not.toContain(
+      'production_design.develop',
+    );
   });
 
   it.each([
