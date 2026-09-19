@@ -3337,6 +3337,40 @@ describe('scene Shot model output', () => {
     expect(references.currentShots).toEqual(original);
   });
 
+  it('edits camera fields when a valid sequence has no separate camera state dimension', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(createTwoShotOutput(), references);
+    makeCurrent(references, initial.shots);
+    const candidate = sceneShotModelOutputSchema.parse({
+      proposalKind: 'camera_patch',
+      summary: '只拉开第一镜构图。',
+      openQuestions: [],
+      shots: [],
+      boundaries: [],
+      sceneStartStates: [],
+      sceneEndStates: [],
+      shotChanges: [
+        {
+          shotIndex: 0,
+          camera: { lensIntent: '稍宽的双人中景' },
+          cameraEntryState: '双人中景',
+          cameraExitState: '双人中景',
+        },
+      ],
+    });
+    const result = compileSceneShotModelOutput(candidate, references);
+    expect(result.shots).toHaveLength(1);
+    expect(result.shots[0]!.camera.lensIntent).toBe('稍宽的双人中景');
+    expect(result.shots[0]!.continuityIntents).toEqual(initial.shots[0]!.continuityIntents);
+    expect(result.shots[0]!.performanceActions).toEqual(initial.shots[0]!.performanceActions);
+    expect(() =>
+      compileSceneShotModelOutput(candidate, {
+        ...references,
+        requiredContinuityDimensions: ['camera'],
+      }),
+    ).toThrow('Required camera continuity');
+  });
+
   it('rebinds verified spatial identities on retained plans before review and adoption', () => {
     const references = createReferences();
     const initial = compileSceneShotModelOutput(createTwoShotOutput(), references);

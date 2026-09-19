@@ -1582,6 +1582,11 @@ function compileCameraPatch(
   const continuity = current.map(
     (shot) => new Map(shot.plan.continuityIntents.map((state) => [state.dimension, { ...state }])),
   );
+  const tracksCamera = current.some((shot) =>
+    shot.plan.continuityIntents.some((state) => state.dimension === 'camera'),
+  );
+  if (!tracksCamera && references.requiredContinuityDimensions.includes('camera'))
+    throw new ProductionShotError('DEPENDENCY_ERROR', 'Required camera continuity is missing.');
   const changedDimensions = new Set<ShotPlanDraft['continuityIntents'][number]['dimension']>();
   for (const patch of output.shotChanges) {
     const original = at(current, patch.shotIndex, '摄影修改镜头');
@@ -1595,7 +1600,7 @@ function compileCameraPatch(
         'Camera patch needs explicit camera fields and both camera states.',
       );
     const states = at(continuity, patch.shotIndex, '摄影连续性');
-    if (!states.has('camera'))
+    if (tracksCamera && !states.has('camera'))
       throw new ProductionShotError(
         'DEPENDENCY_ERROR',
         'Review the missing camera continuity before using a camera-only patch.',
@@ -1606,14 +1611,19 @@ function compileCameraPatch(
         'VALIDATION_ERROR',
         'Camera patch must change an actual camera field.',
       );
-    states.set('camera', {
-      dimension: 'camera',
-      entryState: patch.cameraEntryState,
-      exitState: patch.cameraExitState,
-      note: '按本镜摄影修改更新，邻镜状态保留。',
-      transition: states.get('camera')!.transition,
-    });
-    changedDimensions.add('camera');
+    // Many valid full sequences track action/spatial continuity but do not
+    // duplicate camera fields as prose states. A framing edit does not require
+    // inventing a new continuity dimension for every unrelated Shot.
+    if (tracksCamera) {
+      states.set('camera', {
+        dimension: 'camera',
+        entryState: patch.cameraEntryState,
+        exitState: patch.cameraExitState,
+        note: '按本镜摄影修改更新，邻镜状态保留。',
+        transition: states.get('camera')!.transition,
+      });
+      changedDimensions.add('camera');
+    }
     if (
       patch.camera.screenDirection !== undefined &&
       patch.camera.screenDirection !== original.plan.camera.screenDirection
