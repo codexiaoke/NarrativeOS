@@ -467,7 +467,7 @@ export class SceneShotAgentService {
           this.#withRepository(projectId, (repository) => repository.isRunRunning(runId)),
         references,
         sourcePrompt: execution.userPrompt,
-        execute: (systemPrompt, userPrompt, parameters) =>
+        execute: (systemPrompt, userPrompt, parameters, phase) =>
           executeRuntime(
             agentRuntimeExecuteRequestSchema.parse({
               operation: AGENT_RUNTIME_EXECUTE_OPERATION,
@@ -478,10 +478,15 @@ export class SceneShotAgentService {
                 systemPrompt,
                 userPrompt,
                 outputTool: {
-                  name: 'submit_scene_shot_quality_review',
-                  label: '审读镜头文字质量',
+                  name:
+                    phase === 'verify'
+                      ? 'submit_scene_shot_finding_verification'
+                      : 'submit_scene_shot_quality_review',
+                  label: phase === 'verify' ? '复核镜头问题证据' : '审读镜头文字质量',
                   description:
-                    'Review all five semantic dimensions of the exact proposed Shot sequence with grounded evidence.',
+                    phase === 'verify'
+                      ? 'Verify each indexed allegation against captured source and candidate evidence; retain real or unresolved conflicts.'
+                      : 'Review all five semantic dimensions of the exact proposed Shot sequence with grounded evidence.',
                   parameters,
                 },
               },

@@ -249,6 +249,7 @@ interface ShotQualityReviewOptions {
     systemPrompt: string,
     userPrompt: string,
     parameters: Record<string, unknown>,
+    phase?: 'review' | 'verify',
   ) => Promise<AgentRuntimeExecuteResponse>;
   readonly sourcePrompt: string;
   readonly proposal: SceneShotAgentProposal;
@@ -532,7 +533,8 @@ async function reviewSceneShotQualityInternal(
       const verifier = createShotFindingVerification(batch.prompt, reviewed);
       const verified = await executeWithGroundingRepair({
         userPrompt: verifier.userPrompt,
-        execute: (prompt) => options.execute(verifier.systemPrompt, prompt, verifier.parameters),
+        execute: (prompt) =>
+          options.execute(verifier.systemPrompt, prompt, verifier.parameters, 'verify'),
         validate: (output) => {
           try {
             return { ok: true, value: verifier.parse(output) };
