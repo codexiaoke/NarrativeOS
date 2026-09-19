@@ -9,6 +9,7 @@ import { AgentOutputFieldRepair } from './agent-output-field-repair';
 import {
   ProjectInternalWritingService,
   writingSourceFingerprint,
+  needsInitialScreenplayStoryline,
 } from './project-internal-writing-service';
 import {
   InternalCreationTaskService,
@@ -444,4 +445,48 @@ test('local scene review includes nonadjacent actual text when returning to an a
     neighboringScenes: [{ sceneKey: 's2' }],
     continuityScenes: [{ sceneKey: 's1', elements: [{ text: '保留这句原文。' }] }],
   });
+});
+
+test('only prepares a missing storyline for a first whole-episode screenplay with established upstream facts', () => {
+  const { context } = fixture();
+  const first = { ...context, screenplays: [] };
+  expect(needsInitialScreenplayStoryline(first, { episodeNumber: 1 })).toBe(true);
+  expect(needsInitialScreenplayStoryline(context, { episodeNumber: 1 })).toBe(false);
+  expect(needsInitialScreenplayStoryline(first, { episodeNumber: 1, sceneNumber: 1 })).toBe(false);
+  expect(needsInitialScreenplayStoryline(first, { episodeNumber: 2 })).toBe(false);
+  expect(
+    needsInitialScreenplayStoryline({ ...first, characters: null }, { episodeNumber: 1 }),
+  ).toBe(false);
+  expect(needsInitialScreenplayStoryline({ ...first, story: null }, { episodeNumber: 1 })).toBe(
+    false,
+  );
+  expect(
+    needsInitialScreenplayStoryline(
+      { ...first, characterRelationships: null },
+      { episodeNumber: 1 },
+    ),
+  ).toBe(false);
+  const existing = {
+    current: { content: { episodeNumber: 1 } },
+  } as SeriesCreativeDocumentContext['storylines'][number];
+  expect(
+    needsInitialScreenplayStoryline({ ...first, storylines: [existing] }, { episodeNumber: 1 }),
+  ).toBe(false);
+  expect(
+    needsInitialScreenplayStoryline(
+      {
+        ...first,
+        storylines: [
+          {
+            ...existing,
+            current: {
+              ...existing.current,
+              content: { ...existing.current.content, episodeNumber: 2 },
+            },
+          },
+        ],
+      },
+      { episodeNumber: 1 },
+    ),
+  ).toBe(true);
 });

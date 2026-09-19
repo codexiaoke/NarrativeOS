@@ -93,6 +93,7 @@ import {
   developCharactersSchema,
   developScreenplaySchema,
   developStorylineSchema,
+  needsInitialScreenplayStoryline,
   developStorySchema,
   writingSourceFingerprint,
   type ProjectInternalWritingService,
@@ -2050,6 +2051,18 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               '本集内部返修已停止，不能在同一任务重新生成；请报告已保存内容与具体待解决问题。',
             );
           assertScreenplaySaveAvailable(capability.screenplayQualityCheckRequired);
+          const prerequisiteContext = await creativeDocuments.readSeriesContext();
+          if (needsInitialScreenplayStoryline(prerequisiteContext, input)) {
+            task.signal.throwIfAborted();
+            await this.#internalWriting!.storyline(
+              {
+                ...task,
+                instruction: `为用户已委托的首次第${input.episodeNumber}集剧本准备本集缺失的故事线。严格复用已保存故事、人物和关系，只把本集既定事件转成写剧本所需的因果与状态依据，不扩写其他集或改动上游。原始创作要求：${task.instruction}`,
+              },
+              developStorylineSchema.parse({ episodeNumber: input.episodeNumber }),
+            );
+            task.signal.throwIfAborted();
+          }
           const writingContext = await loadScreenplayContext(
             capability,
             creativeDocuments,
