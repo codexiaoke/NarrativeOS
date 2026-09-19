@@ -57,6 +57,7 @@ import { assertShotScreenplayCoverage } from '../domain/shot-screenplay-coverage
 import { collectSceneShotSubjectEntityIds } from '../domain/shot-subjects';
 
 export interface SceneShotAgentContextSource {
+  readonly historicalStagingPlans?: DirectingWorkspace['stagingPlanVersions'];
   readonly currentShotWorkspace: ShotWorkspace;
   readonly delivery: ProductionDelivery;
   readonly directing: Awaited<ReturnType<DirectingPlansReader['getSceneDirectingAgentContext']>>;
@@ -505,6 +506,7 @@ export class ShotContractsService {
     }
     return {
       currentShotWorkspace,
+      historicalStagingPlans: resolved.directing.stagingPlanVersions,
       delivery: resolved.delivery,
       directing,
       directingKnowledge: this.options.directingKnowledge.getCatalog(),

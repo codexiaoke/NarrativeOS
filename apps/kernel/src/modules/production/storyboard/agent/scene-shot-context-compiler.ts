@@ -6,6 +6,7 @@ import { ProductionShotError } from '../domain/shot-contracts';
 import { collectSceneShotSubjectEntityIds } from '../domain/shot-subjects';
 import {
   canReviseCurrentShotSources,
+  rebindShotSpatialReferences,
   type SceneShotReferenceContext,
   type SceneShotSubjectReference,
 } from './scene-shot-model-output';
@@ -162,7 +163,17 @@ export function compileSceneShotContext(input: {
     instruction: input.instruction,
     requestedTotalDurationFrames,
   });
+  const sourceStagingVersions = new Set(
+    currentShots?.map((shot) => shot.plan.upstream.stagingPlanVersionId),
+  );
+  const spatialAnchorAliases = resolveShotSpatialAnchorAliases(
+    anchors,
+    (input.source.historicalStagingPlans ?? [])
+      .filter((plan) => sourceStagingVersions.has(plan.stagingPlanVersionId))
+      .flatMap((plan) => plan.spatialAnchors),
+  );
   const references: SceneShotReferenceContext = {
+    spatialAnchorAliases,
     scriptElements: scriptElements.map(({ elementId, kind, scriptBeatId }) => ({
       elementId,
       kind,
@@ -278,6 +289,7 @@ export function compileSceneShotContext(input: {
       summary: limit(scriptScene.summary, 1_500),
     },
     spatialAnchors: anchors.map((anchor, position) => ({
+      spatialAnchorId: anchor.spatialAnchorId,
       index: position,
       kind: anchor.anchorKind,
       label: anchor.label,
@@ -307,6 +319,7 @@ export function compileSceneShotContext(input: {
       return {
         description: entity === undefined ? null : limit(entity.description, 1_000),
         index: position,
+        storyEntityId: subject.storyEntityId,
         canOriginateEyeline: references.eyelineSourceSubjectIndices.includes(position),
         look:
           look === undefined
@@ -442,7 +455,11 @@ export function shouldReplaceCurrentShots(options: {
 /** Old execution facts cannot become formal input after screenplay/visual/delivery changes. */
 export function compileShotBaselineContext(references: SceneShotReferenceContext) {
   const current = canReviseCurrentShotSources(references);
-  const shots = references.currentShots;
+  const shots =
+    references.currentShots?.map((shot) => ({
+      ...shot,
+      plan: rebindShotSpatialReferences(shot.plan, references.spatialAnchorAliases ?? {}),
+    })) ?? null;
   const scriptIndices = new Map(
     references.scriptElements.map((item, index) => [item.elementId, index]),
   );
@@ -745,6 +762,32 @@ function limit(value: string, maximum: number): string {
 
 function hash(value: string): string {
   return createHash('sha256').update(value).digest('hex');
+}
+
+/** Same semantic anchor, new version ID: accept only unique exact identity matches. */
+export function resolveShotSpatialAnchorAliases(
+  current: readonly {
+    spatialAnchorId: string;
+    anchorKind: string;
+    label: string;
+    storyEntityId: string | null;
+  }[],
+  historical: readonly {
+    spatialAnchorId: string;
+    anchorKind: string;
+    label: string;
+    storyEntityId: string | null;
+  }[],
+): Record<string, string> {
+  const key = (anchor: (typeof current)[number]) =>
+    JSON.stringify([anchor.anchorKind, anchor.label, anchor.storyEntityId]);
+  const aliases: Record<string, string> = {};
+  for (const old of historical) {
+    if (current.some((anchor) => anchor.spatialAnchorId === old.spatialAnchorId)) continue;
+    const matches = current.filter((anchor) => key(anchor) === key(old));
+    if (matches.length === 1) aliases[old.spatialAnchorId] = matches[0]!.spatialAnchorId;
+  }
+  return aliases;
 }
 
 /** Factor byte-identical states, never summarize or truncate continuity evidence. */

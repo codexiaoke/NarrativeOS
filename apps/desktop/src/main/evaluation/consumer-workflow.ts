@@ -279,6 +279,7 @@ export async function evaluateConsumerWorkflow(options: {
           );
         if (id === 'shot_revision') {
           const initial = turns.find((turn) => turn.id === 'production')!.production as {
+            directing: ReturnType<typeof directingWorkspaceSchema.parse>;
             scenes: {
               scene: { scriptSceneId: string };
               shots: ReturnType<typeof shotWorkspaceSchema.parse>;
@@ -288,6 +289,27 @@ export async function evaluateConsumerWorkflow(options: {
             const beforeWorkspace = initial.scenes.find(
               (item) => item.scene.scriptSceneId === scene.scriptSceneId,
             )!.shots;
+            const oldAnchors =
+              initial.directing.scenes.find(
+                (item) => item.scene.scriptSceneId === scene.scriptSceneId,
+              )?.stagingPlan?.spatialAnchors ?? [];
+            const currentAnchors =
+              directing.scenes.find((item) => item.scene.scriptSceneId === scene.scriptSceneId)
+                ?.stagingPlan?.spatialAnchors ?? [];
+            const aliases: Record<string, string> = {};
+            oldAnchors.forEach((old) => {
+              const matches = currentAnchors.filter(
+                (item) =>
+                  item.anchorKind === old.anchorKind &&
+                  item.label === old.label &&
+                  item.storyEntityId === old.storyEntityId,
+              );
+              if (matches.length === 1) aliases[old.spatialAnchorId] = matches[0]!.spatialAnchorId;
+            });
+            const identityNormalized = (value: unknown) =>
+              JSON.stringify(value, (_key, entry: unknown) =>
+                typeof entry === 'string' ? (aliases[entry] ?? entry) : entry,
+              );
             const before = beforeWorkspace.currentSequence!;
             const after = shots.currentSequence!;
             const changed = after.items.flatMap((item, index) =>
@@ -325,13 +347,14 @@ export async function evaluateConsumerWorkflow(options: {
                 Object.entries(oldPlan).every(
                   ([key, value]) =>
                     metadata.has(key) ||
-                    JSON.stringify(value) === JSON.stringify(newPlan[key as keyof typeof newPlan]),
+                    identityNormalized(value) ===
+                      identityNormalized(newPlan[key as keyof typeof newPlan]),
                 ) &&
                 Object.entries(oldPlan.anchors).every(
                   ([key, value]) =>
                     key === 'coverageUnitIds' ||
-                    JSON.stringify(value) ===
-                      JSON.stringify(newPlan.anchors[key as keyof typeof newPlan.anchors]),
+                    identityNormalized(value) ===
+                      identityNormalized(newPlan.anchors[key as keyof typeof newPlan.anchors]),
                 ) &&
                 oldPlan.continuityIntents.length === newPlan.continuityIntents.length &&
                 newPlan.continuityIntents.every((state) => {

@@ -715,6 +715,7 @@ export interface SceneShotCurrentReference {
 }
 
 export interface SceneShotReferenceContext {
+  readonly spatialAnchorAliases?: Readonly<Record<string, string>>;
   readonly scriptElements: readonly {
     readonly elementId: string;
     readonly kind: 'action' | 'dialogue';
@@ -1021,6 +1022,29 @@ function shotRevisionSourceIsCurrent(
   );
 }
 
+/** Apply verified exact identity aliases without changing any creative content. */
+export function rebindShotSpatialReferences<
+  T extends Pick<ShotPlanDraft, 'spatialAnchorIds' | 'eyelines' | 'attentionTargets' | 'camera'>,
+>(plan: T, aliases: Readonly<Record<string, string>>): T {
+  const resolve = (id: string) => aliases[id] ?? id;
+  const target = (value: ShotPlanDraft['attentionTargets'][number]) =>
+    value.targetKind === 'spatial_anchor' ? { ...value, targetId: resolve(value.targetId) } : value;
+  return {
+    ...plan,
+    spatialAnchorIds: plan.spatialAnchorIds.map(resolve),
+    eyelines: plan.eyelines.map((eyeline) => ({
+      ...eyeline,
+      targetSpatialAnchorId:
+        eyeline.targetSpatialAnchorId === null ? null : resolve(eyeline.targetSpatialAnchorId),
+    })),
+    attentionTargets: plan.attentionTargets.map(target),
+    camera: {
+      ...plan.camera,
+      focusTarget: plan.camera.focusTarget === null ? null : target(plan.camera.focusTarget),
+    },
+  };
+}
+
 function compileRevision(
   submitted: SceneShotModelOutput,
   references: SceneShotReferenceContext,
@@ -1043,7 +1067,13 @@ function compileRevision(
       'shotOrder must contain every current Shot index exactly once; it cannot add or remove Shots.',
     );
   const reordered = order.some((originalIndex, finalIndex) => originalIndex !== finalIndex);
-  const currentShots = order.map((index) => at(originalShots, index, '现有镜头'));
+  const currentShots = order.map((index) => {
+    const current = at(originalShots, index, '现有镜头');
+    return {
+      ...current,
+      plan: rebindShotSpatialReferences(current.plan, references.spatialAnchorAliases ?? {}),
+    };
+  });
   const output = {
     ...submitted,
     shotChanges: submitted.shotChanges.map((change) => {
@@ -1090,6 +1120,8 @@ function compileRevision(
   );
   for (const [shotIndex, current] of currentShots.entries()) {
     const previous = current.plan.upstream;
+    if (JSON.stringify(current.plan) !== JSON.stringify(originalShots[order[shotIndex]!]!.plan))
+      changedShotIndices.add(shotIndex);
     if (!shotRevisionSourceIsCurrent(current.plan, references))
       throw new ProductionShotError(
         'DEPENDENCY_ERROR',

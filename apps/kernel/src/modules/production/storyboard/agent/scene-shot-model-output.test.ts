@@ -3337,6 +3337,45 @@ describe('scene Shot model output', () => {
     expect(references.currentShots).toEqual(original);
   });
 
+  it('rebinds verified spatial identities on retained plans before review and adoption', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(createTwoShotOutput(), references);
+    makeCurrent(references, initial.shots);
+    const original = structuredClone(references.currentShots!);
+    const oldId = references.spatialAnchorIds[0]!;
+    const newId = randomUUID();
+    const reboundReferences = {
+      ...references,
+      spatialAnchorIds: references.spatialAnchorIds.map((id) => (id === oldId ? newId : id)),
+      spatialAnchorAliases: { [oldId]: newId },
+    };
+    const candidate = sceneShotModelOutputSchema.parse({
+      proposalKind: 'revision',
+      summary: '只调整第一镜时长。',
+      openQuestions: [],
+      shots: [],
+      boundaries: [],
+      sceneStartStates: [],
+      sceneEndStates: [],
+      shotChanges: [{ shotIndex: 0, targetDurationFrames: 300 }],
+    });
+    const result = compileSceneShotModelOutput(candidate, reboundReferences);
+    expect(result.shots).toHaveLength(2);
+    result.shots.forEach((shot, index) => {
+      expect(shot.spatialAnchorIds).toEqual(
+        initial.shots[index]!.spatialAnchorIds.map((id) => (id === oldId ? newId : id)),
+      );
+      expect(JSON.stringify([shot.eyelines, shot.attentionTargets, shot.camera])).not.toContain(
+        oldId,
+      );
+      expect(shot.performanceActions).toEqual(initial.shots[index]!.performanceActions);
+      expect(shot.continuityIntents).toEqual(initial.shots[index]!.continuityIntents);
+      expect(shot.expectedCurrentVersionId).toBe(original[index]!.plan.shotPlanVersionId);
+    });
+    expect(JSON.stringify(compileShotBaselineContext(reboundReferences))).not.toContain(oldId);
+    expect(references.currentShots).toEqual(original);
+  });
+
   it('repairs revision coverage references without rewriting retained shot content', () => {
     const references = createReferences();
     const initial = compileSceneShotModelOutput(createTwoShotOutput(), references);

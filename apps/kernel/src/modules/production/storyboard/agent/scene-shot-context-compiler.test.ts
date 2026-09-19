@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   compactShotContinuityStates,
   compactSharedShotStates,
+  resolveShotSpatialAnchorAliases,
   compileShotSceneScope,
   extractRequestedContinuityDimensions,
   extractRequestedTotalDurationFrames,
@@ -35,6 +36,22 @@ it('keeps adjacent formal boundaries for scope evidence without exposing them as
   expect(scenes.map((scene) => scene.order)).toEqual([2, 0, 1, 3]);
   expect(compileShotSceneScope(scenes, 's0').adjacentFormalScenes).toHaveLength(1);
   expect(() => compileShotSceneScope(scenes, 'missing')).toThrow('requires the formal scene');
+});
+
+it('rebinds only a unique identical anchor identity, preserving ambiguity as unresolved', () => {
+  const old = { spatialAnchorId: 'old', label: '门口', anchorKind: 'zone', storyEntityId: null };
+  const next = { ...old, spatialAnchorId: 'new' };
+  expect(resolveShotSpatialAnchorAliases([next], [old])).toEqual({ old: 'new' });
+  expect(
+    resolveShotSpatialAnchorAliases([next, { ...next, spatialAnchorId: 'other' }], [old]),
+  ).toEqual({});
+  for (const patch of [
+    { label: '门外' },
+    { anchorKind: 'prop_position' },
+    { storyEntityId: 'different' },
+  ])
+    expect(resolveShotSpatialAnchorAliases([{ ...next, ...patch }], [old])).toEqual({});
+  expect(resolveShotSpatialAnchorAliases([old, next], [old])).toEqual({});
 });
 
 describe('current Shot continuity context', () => {
