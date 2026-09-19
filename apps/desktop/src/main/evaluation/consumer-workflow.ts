@@ -1,0 +1,225 @@
+import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import {
+  createCreativeDocumentGetSeriesContextRequest,
+  seriesCreativeDocumentContextSchema,
+  createProjectGetSettingsRequest,
+  projectSettingsSchema,
+  createProductionGetDirectingWorkspaceRequest,
+  directingWorkspaceSchema,
+  createProductionGetShotWorkspaceRequest,
+  shotWorkspaceSchema,
+  createProductionGetStoryboardWorkspaceRequest,
+  storyboardWorkspaceSchema,
+} from '@narrativeos/contracts';
+import type { KernelClient } from '@narrativeos/kernel-client';
+import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
+import type { RuntimeEvent } from '@narrativeos/runtime-contracts';
+
+const messages = [
+  [
+    'project',
+    '新建一个叫《关店以后》的项目，五分钟短片。我想写一对姐妹在老店关门前的故事，我们从这个想法聊起。',
+  ],
+  [
+    'sample',
+    '我不想写争吵和翻旧账。姐姐已经决定关店，妹妹其实支持她，只是两个人都舍不得那台用了很久的收音机。先试写她们碰到收音机时的几句对白看看。',
+  ],
+  [
+    'research',
+    '收音机是妈妈以前在店里听的，现在她搬去妹妹家了。别写成追忆逝者，也不要翻旧账。片子改成90秒。收音机是八十年代常见的晶体管收音机，开了要等一会儿才响，这样真实吗？',
+  ],
+  [
+    'direction',
+    '那就不要写机器坏了，妹妹慢慢调台，找到音乐就好。妈妈提一句，像“回头跟妈说一声，说我拿走了”，别煽情。最后姐姐直接抱着收音机，不用箱子，妹妹关灯后跟她一起走。这样是不是更顺？',
+  ],
+  [
+    'save',
+    '就按刚才这个方向把90秒的完整故事写好保存，先不写剧本。姐妹只是正常关店，都支持这个决定，没有争吵和秘密。名字、年龄、店铺种类这些小细节你来定。',
+  ],
+  [
+    'characters',
+    '接下来把姐妹的人物也整理好。名字年龄按故事来，没有写的你定，别加第三个出场人物，也别突然给她们加创伤。',
+  ],
+  [
+    'screenplay',
+    '现在把这个故事写成90秒的剧本吧。少说多做，妈妈不出镜，最后两个人一起离开。其余这场戏的小动作你安排。',
+  ],
+  [
+    'production',
+    '把这场戏做成可拍的文字分镜，镜头怎么安排你来定。保留调台、抱走收音机、关灯一起出门这些动作，先只看文字方案，不生成图片视频。',
+  ],
+] as const;
+
+/** Real Agent turns from a consumer scenario; no seeded creative documents or tool instructions. */
+export async function evaluateConsumerWorkflow(options: {
+  runtime: Pick<DshRuntimeAdapter, 'startSession' | 'sendMessage' | 'cancel'>;
+  events: readonly RuntimeEvent[];
+  kernel: KernelClient;
+  evidenceRoot: string;
+  assertAvailable(): void;
+}) {
+  let sessionId = options.runtime.startSession(`eval-consumer-${randomUUID()}`, null);
+  let projectId: string | undefined;
+  let failure: string | undefined;
+  const turns: Record<string, unknown>[] = [];
+  const checks: Record<string, boolean> = {};
+  const answers: { requestId: string; question: string; answer: string }[] = [];
+  const invoke = async (request: Parameters<KernelClient['request']>[0]) => {
+    const response = await options.kernel.request(request);
+    if (!response.ok) throw new Error(response.error.message);
+    return response.result;
+  };
+  const save = () =>
+    writeFile(
+      join(options.evidenceRoot, 'consumer-workflow.json'),
+      JSON.stringify({ projectId, sessionId, turns, answers, checks, failure }, null, 2),
+      { mode: 0o600 },
+    );
+  try {
+    for (const [id, message] of messages) {
+      options.assertAvailable();
+      console.log(`[consumer] ${id}`);
+      const baseline = options.events.length;
+      const turn: Record<string, unknown> = { id, message };
+      turns.push(turn);
+      await save();
+      let accepted: { runId: string } | undefined;
+      let rejected: unknown;
+      void options.runtime.sendMessage(sessionId, message).then(
+        (value) => {
+          accepted = value;
+        },
+        (error: unknown) => {
+          rejected = error;
+        },
+      );
+      const deadline = Date.now() + 1_500_000;
+      while (true) {
+        options.assertAvailable();
+        const recent = options.events.slice(baseline);
+        const isolated = recent.find((event) => event.type === 'session.isolated');
+        if (isolated?.type === 'session.isolated') sessionId = isolated.sessionId;
+        turn.events = recent.filter(
+          (event) => !['reasoning.delta', 'message.delta', 'message.updated'].includes(event.type),
+        );
+        const question = recent.find(
+          (event) =>
+            event.type === 'user.question.requested' &&
+            !answers.some((a) => a.requestId === event.requestId),
+        );
+        if (question?.type === 'user.question.requested') {
+          await save();
+          // Do not automatically bless unexpected questions or feed technical recovery instructions.
+          await options.runtime.cancel(sessionId);
+          throw new Error(
+            `${id}: additional creative question requires review in the saved evidence`,
+          );
+        }
+        if (rejected) throw rejected;
+        if (
+          accepted &&
+          recent.some(
+            (event) =>
+              'runId' in event &&
+              event.runId === accepted?.runId &&
+              ['run.completed', 'run.failed', 'run.cancelled'].includes(event.type),
+          )
+        )
+          break;
+        if (Date.now() > deadline) {
+          await options.runtime.cancel(sessionId);
+          throw new Error(`${id}: turn timed out`);
+        }
+        await delay(250);
+      }
+      const events = options.events.slice(baseline);
+      const created = events.find((event) => event.type === 'project.created');
+      if (created?.type === 'project.created') projectId = created.project.projectId;
+      if (!projectId) throw new Error('Project creation failed');
+      turn.runId = accepted!.runId;
+      const context = seriesCreativeDocumentContextSchema.parse(
+        await invoke(createCreativeDocumentGetSeriesContextRequest(randomUUID(), { projectId })),
+      );
+      turn.snapshot = context;
+      const settings = projectSettingsSchema.parse(
+        await invoke(createProjectGetSettingsRequest(randomUUID(), projectId)),
+      );
+      turn.settings = settings;
+      checks[`${id}:completed`] = events.some(
+        (event) => event.type === 'run.completed' && event.runId === accepted!.runId,
+      );
+      if (['project', 'sample', 'research', 'direction'].includes(id))
+        checks[`${id}:discussionOnly`] =
+          !context.story &&
+          !context.characters &&
+          !context.storylines.length &&
+          !context.screenplays.length;
+      if (id === 'research')
+        checks.proactiveResearch = events.some(
+          (event) => event.type === 'tool.started' && event.toolName === 'web_search',
+        );
+      if (id === 'research')
+        checks.durationSaved =
+          settings.project.structure?.kind === 'single' &&
+          settings.project.structure.targetDurationSeconds === 90;
+      if (id === 'save')
+        checks.storySavedOnly =
+          Boolean(context.story) && !context.characters && !context.screenplays.length;
+      if (id === 'characters')
+        checks.charactersSavedOnly = Boolean(context.characters) && !context.screenplays.length;
+      if (id === 'screenplay') checks.screenplaySaved = context.screenplays.length > 0;
+      if (id === 'production') {
+        const directing = directingWorkspaceSchema.parse(
+          await invoke(
+            createProductionGetDirectingWorkspaceRequest(randomUUID(), {
+              projectId,
+              scriptSceneId: null,
+            }),
+          ),
+        );
+        const scenes = [];
+        for (const { scene } of directing.scenes) {
+          const payload = { projectId, scriptSceneId: scene.scriptSceneId };
+          const shots = shotWorkspaceSchema.parse(
+            await invoke(createProductionGetShotWorkspaceRequest(randomUUID(), payload)),
+          );
+          const board = storyboardWorkspaceSchema.parse(
+            await invoke(createProductionGetStoryboardWorkspaceRequest(randomUUID(), payload)),
+          );
+          scenes.push({ scene, shots, board });
+        }
+        turn.production = { directing, scenes };
+        checks.shotsSaved =
+          scenes.length > 0 &&
+          scenes.every(({ shots }) => Boolean(shots.currentSequence?.items.length));
+        checks.storyboardsSaved =
+          scenes.length > 0 &&
+          scenes.every(
+            ({ shots, board }) =>
+              board.state === 'ready' &&
+              Boolean(board.currentTimingPlan) &&
+              board.currentTimingPlan?.shotSequenceVersionId ===
+                shots.currentSequence?.shotSequenceVersionId,
+          );
+      }
+      await save();
+      if (!Object.values(checks).every(Boolean))
+        throw new Error(`${id}: a persisted outcome or scope check failed`);
+    }
+  } catch (error) {
+    failure = error instanceof Error ? error.message : String(error);
+  }
+  await save();
+  return {
+    passed: !failure && turns.length === messages.length && Object.values(checks).every(Boolean),
+    checks,
+    failure,
+    projectId,
+    sessionId,
+    evidence: 'consumer-workflow.json',
+    qualityRequiresHumanReview: true,
+  };
+}

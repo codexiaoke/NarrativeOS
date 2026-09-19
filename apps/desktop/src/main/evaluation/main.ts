@@ -25,6 +25,7 @@ import {
   textModelConfigurationSchema,
   aiReasoningEffortSchema,
   seriesCreativeDocumentContextSchema,
+  storyDocumentWriteContentSchema,
   type TextModelSettings,
 } from '@narrativeos/contracts';
 import { createConsoleLogger } from '@narrativeos/diagnostics';
@@ -41,6 +42,7 @@ import { evaluateIntentMatrix } from './intent-matrix';
 import { evaluateProjectCreation } from './project-creation';
 import { evaluateProseControl } from './prose-control';
 import { evaluateStructuredReplay } from './structured-replay';
+import { reviewCreationCandidate, STORY_GROUNDING_REVIEW } from '../internal-creation-review';
 import { SeededOutputReplay } from './seeded-output-replay';
 import { evaluateEditorialControls } from './editorial-controls';
 import { evaluateFactualFocus, expectedConstraintConflictsDetected } from './factual-focus';
@@ -50,6 +52,7 @@ import { EvaluationBudget } from './budget';
 import { evaluateTextProduction } from './text-production';
 import { evaluateTextWorkflow } from './text-workflow';
 import { evaluateCoCreation } from './co-creation';
+import { evaluateConsumerWorkflow } from './consumer-workflow';
 import { InternalCreationTaskService } from '../internal-creation-task';
 import { ProjectInternalWritingService } from '../project-internal-writing-service';
 import { executeStructuredTextTask } from '../screenplay-review-runtime';
@@ -84,6 +87,7 @@ const configSchema = z.object({
     z.enum([
       'inspect',
       'structured-replay',
+      'creation-review-replay',
       'advice',
       'settings-update',
       'character-add',
@@ -98,6 +102,7 @@ const configSchema = z.object({
       'text-production',
       'text-workflow',
       'co-creation',
+      'consumer-workflow',
       'image-workflows',
       'image-followup',
       'character-images',
@@ -236,7 +241,7 @@ async function run() {
         }),
       generate: async (request, task) => {
         if (!creationRuntime) throw new Error('Evaluation runtime not ready.');
-        if (currentCase?.name === 'co-creation')
+        if (['co-creation', 'consumer-workflow'].includes(currentCase?.name ?? ''))
           await appendFile(
             path.join(root, 'co-creation-inputs.jsonl'),
             JSON.stringify({
@@ -341,6 +346,62 @@ async function run() {
         }
         currentCase = { name, repeat: repeat + 1 };
         console.log(`[case] ${name} ${repeat + 1}`);
+        if (name === 'creation-review-replay') {
+          if (!config.structuredReplayFile) throw new Error('Creation review input required.');
+          const input = JSON.parse(await readFile(config.structuredReplayFile, 'utf8'));
+          try {
+            const result = await reviewCreationCandidate({
+              candidate: storyDocumentWriteContentSchema.parse(input.candidate),
+              source: input.source,
+              schema: storyDocumentWriteContentSchema,
+              policy: STORY_GROUNDING_REVIEW,
+              generate: (request) =>
+                executeStructuredTextTask(
+                  activeRuntime,
+                  settings,
+                  { ...request, maxModelSteps: 4 },
+                  AbortSignal.timeout(180_000),
+                ),
+              record: (stage, value) =>
+                writeFile(
+                  path.join(root, `review-replay-${repeat}-${stage}.json`),
+                  JSON.stringify(value, null, 2),
+                  { mode: 0o600 },
+                ),
+            });
+            reports.push({
+              name,
+              repeat: repeat + 1,
+              elapsedMs: Date.now() - started,
+              passed: result.quality.accepted,
+              quality: result.quality,
+              formalProjectWrites: false,
+            });
+          } catch (error) {
+            reports.push({
+              name,
+              repeat: repeat + 1,
+              elapsedMs: Date.now() - started,
+              passed: false,
+              error: error instanceof Error ? error.message : String(error),
+              formalProjectWrites: false,
+            });
+          }
+          await save();
+          continue;
+        }
+        if (name === 'consumer-workflow') {
+          const result = await evaluateConsumerWorkflow({
+            runtime: activeRuntime,
+            events,
+            kernel: kernel.client,
+            evidenceRoot: root,
+            assertAvailable: () => budget.assertAvailable(),
+          });
+          reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...result });
+          await save();
+          continue;
+        }
         if (name === 'structured-replay') {
           if (!config.structuredReplayFile) throw new Error('Structured replay input required.');
           const input = JSON.parse(await readFile(config.structuredReplayFile, 'utf8'));
