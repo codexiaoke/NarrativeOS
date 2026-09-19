@@ -465,7 +465,14 @@ export function compileSceneDirectingModelOutput(
 
 export function createSceneDirectingOutputParameters(
   references: SceneDirectingReferenceContext,
-  options: { readonly profileRequired?: boolean } = {},
+  options: {
+    readonly profileRequired?: boolean;
+    readonly spatialRepairScope?: {
+      readonly anchorIndices: readonly number[];
+      readonly movementIndices: readonly number[];
+      readonly participantIndices: readonly number[];
+    };
+  } = {},
 ): Readonly<Record<string, unknown>> {
   if (references.directingScope === 'staging_spatial') {
     if (!references.currentPlans || options.profileRequired === true)
@@ -476,6 +483,22 @@ export function createSceneDirectingOutputParameters(
     const schema = z.toJSONSchema(sceneDirectingSpatialRevisionOutputSchema);
     // Candidate narration is host-derived; models only provide creative spatial decisions.
     for (const field of ['approach', 'summary', 'openQuestions']) delete schema.properties?.[field];
+    if (options.spatialRepairScope) {
+      for (const [field, indexField, values] of [
+        ['anchorChanges', 'anchorIndex', options.spatialRepairScope.anchorIndices],
+        ['movementChanges', 'movementIndex', options.spatialRepairScope.movementIndices],
+        ['participantChanges', 'participantIndex', options.spatialRepairScope.participantIndices],
+      ] as const) {
+        const array = schema.properties![field] as {
+          maxItems?: number;
+          items: { properties: Record<string, Record<string, unknown>> };
+        };
+        if (values.length === 0) array.maxItems = 0;
+        else array.items.properties[indexField]!.enum = [...values];
+      }
+      if (options.spatialRepairScope.movementIndices.length === 0)
+        (schema.properties!.addedAnchors as { maxItems: number }).maxItems = 0;
+    }
     return constrain(schema) as Readonly<Record<string, unknown>>;
   }
   if (references.directingScope === 'staging_descriptions') {

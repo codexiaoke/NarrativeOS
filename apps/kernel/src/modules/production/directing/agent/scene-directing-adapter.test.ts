@@ -991,6 +991,15 @@ it.each([true, false])(
           };
         if (phase === 'repair') {
           expect(request.userPrompt).toContain('窗边站位名称含混');
+          expect(JSON.parse(request.userPrompt).allowedChanges.anchorIndices).toEqual([0]);
+          const parameters = request.parameters as {
+            properties: {
+              anchorChanges: { items: { properties: { anchorIndex: { enum: number[] } } } };
+            };
+          };
+          expect(parameters.properties.anchorChanges.items.properties.anchorIndex.enum).toEqual([
+            0,
+          ]);
           return {
             proposalKind: 'staging_spatial_revision',
             approach: '人物从窗内一侧走到档案桌。',
