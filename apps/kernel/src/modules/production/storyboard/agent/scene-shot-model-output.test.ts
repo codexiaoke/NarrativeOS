@@ -31,6 +31,7 @@ describe('scene Shot model output', () => {
   it('accepts an omitted eyeline list without inventing a gaze target', () => {
     const candidate = perShotFullOutput(createOutput());
     const { eyelines: _omitted, ...shot } = candidate.shots[0]!;
+    expect(_omitted).toBeDefined();
     const input = { ...candidate, shots: [shot] };
     const references = createReferences();
     const validate = new Ajv2020({ strict: false }).compile(
@@ -69,6 +70,7 @@ describe('scene Shot model output', () => {
   it('infers omitted shot control capabilities from concrete shot content', () => {
     const candidate = perShotFullOutput(createOutput());
     const { controlCapabilities: _omitted, ...shot } = candidate.shots[0]!;
+    expect(_omitted).toBeDefined();
     const input = { ...candidate, shots: [shot] };
     const validate = new Ajv2020({ strict: false }).compile(
       createSceneShotOutputParameters(1, false),
@@ -172,9 +174,9 @@ describe('scene Shot model output', () => {
       first.targetDurationFrames + 12,
       second.targetDurationFrames - 12,
     ]);
-    expect(() =>
-      repair.apply({ durationChanges: changes.durationChanges.slice(0, 1) }),
-    ).toThrow(/全场仍须保持/u);
+    expect(() => repair.apply({ durationChanges: changes.durationChanges.slice(0, 1) })).toThrow(
+      /全场仍须保持/u,
+    );
   });
 
   it('repairs an incorrect action while retaining the correct state cited as support', () => {
@@ -3211,6 +3213,128 @@ describe('scene Shot model output', () => {
     ).toContainEqual(
       expect.objectContaining({ dimension: 'spatial', entryState: explicit.exitState }),
     );
+  });
+
+  it('synchronizes only the inherited neighbour entry after a local exit correction', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(createTwoShotOutput(), references);
+    makeCurrent(references, initial.shots);
+    const original = structuredClone(references.currentShots!);
+    const first = original[0]!.plan.continuityIntents.find(
+      (state) => state.dimension === 'spatial',
+    )!;
+    const second = original[1]!.plan.continuityIntents.find(
+      (state) => state.dimension === 'spatial',
+    )!;
+    const compile = (extraChanges: unknown[] = []) =>
+      compileSceneShotModelOutput(
+        sceneShotModelOutputSchema.parse({
+          proposalKind: 'revision',
+          summary: '修正人物在门口的位置，保留下一镜动作。',
+          openQuestions: [],
+          shots: [],
+          boundaries: [],
+          sceneStartStates: [],
+          sceneEndStates: [],
+          shotChanges: [
+            {
+              shotIndex: 0,
+              continuityStates: [
+                {
+                  dimension: 'spatial',
+                  entryState: first.entryState,
+                  exitState: '人物仍在门口，尚未回到桌边。',
+                  note: '修正出口位置。',
+                },
+              ],
+            },
+            ...extraChanges,
+          ],
+        }),
+        references,
+      );
+    const result = compile();
+    expect(result.shots).toHaveLength(2);
+    const neighbour = result.shots.find((shot) => shot.shotId === original[1]!.plan.shotId)!;
+    expect(
+      neighbour.continuityIntents.find((state) => state.dimension === 'spatial'),
+    ).toMatchObject({
+      entryState: '人物仍在门口，尚未回到桌边。',
+      exitState: second.exitState,
+      transition: second.transition,
+    });
+    expect(neighbour).toMatchObject({
+      camera: original[1]!.plan.camera,
+      performanceActions: original[1]!.plan.performanceActions,
+      sound: original[1]!.plan.sound,
+      timing: original[1]!.plan.timing,
+    });
+    expect(neighbour.continuityIntents.filter((state) => state.dimension !== 'spatial')).toEqual(
+      original[1]!.plan.continuityIntents.filter((state) => state.dimension !== 'spatial'),
+    );
+    // An explicit incompatible neighbour state must be resolved, never overwritten.
+    expect(() =>
+      compile([
+        {
+          shotIndex: 1,
+          continuityStates: [
+            {
+              dimension: 'spatial',
+              entryState: '另一个明确位置',
+              entryCut: 'maintain',
+              exitState: second.exitState,
+              note: '用户明确的入口。',
+            },
+          ],
+        },
+      ]),
+    ).toThrow('exactly matching boundary state');
+    expect(references.currentShots).toEqual(original);
+  });
+
+  it('does not synchronize a local exit across an existing jump', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(createTwoShotOutput(), references);
+    const first = initial.shots[0]!;
+    makeCurrent(references, [
+      {
+        ...first,
+        continuityIntents: first.continuityIntents.map((state) =>
+          state.dimension === 'spatial' ? { ...state, transition: 'must_change' as const } : state,
+        ),
+      },
+      initial.shots[1]!,
+    ]);
+    const original = structuredClone(references.currentShots!);
+    const state = first.continuityIntents.find((item) => item.dimension === 'spatial')!;
+    const result = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse({
+        proposalKind: 'revision',
+        summary: '保留明确跳切。',
+        openQuestions: [],
+        shots: [],
+        boundaries: [],
+        sceneStartStates: [],
+        sceneEndStates: [],
+        shotChanges: [
+          {
+            shotIndex: 0,
+            continuityStates: [
+              {
+                dimension: 'spatial',
+                entryState: state.entryState,
+                exitState: '仍在门外。',
+                note: '保留跳切。',
+              },
+            ],
+          },
+        ],
+      }),
+      references,
+    );
+    expect(result.shots).toHaveLength(1);
+    expect(result.shots[0]!.shotId).toBe(first.shotId);
+    expect(references.currentShots).toEqual(original);
   });
 
   it('revises a shot internal state without silently changing its neighbour', () => {

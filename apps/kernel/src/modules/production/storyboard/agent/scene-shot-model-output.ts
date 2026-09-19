@@ -585,7 +585,9 @@ export function parseSceneShotToolOutput(
     ),
   }));
   const dynamicDimensions = [
-    ...new Set(normalizedShots.flatMap((shot) => shot.continuityStates.map((state) => state.dimension))),
+    ...new Set(
+      normalizedShots.flatMap((shot) => shot.continuityStates.map((state) => state.dimension)),
+    ),
   ];
   type Dimension = z.infer<typeof continuitySchema>['dimension'];
   const states: Map<Dimension, { entryState: string; exitState: string }>[] = [];
@@ -774,10 +776,7 @@ export function compileSceneShotModelOutput(
   const compiledShots = output.shots.map((shot, shotIndex) =>
     compileShot(shot, references, at(continuityByShot, shotIndex, '镜头连续性')),
   );
-  const shots = compressShotDurations(
-    compiledShots,
-    references.requestedTotalDurationFrames,
-  );
+  const shots = compressShotDurations(compiledShots, references.requestedTotalDurationFrames);
   assertAudibleDialogueOrder(shots, references);
   assertShotScreenplayCoverage(shots, references.coverageUnits, references.scriptElements);
   const proposal = sceneShotAgentProposalSchema.parse({
@@ -1135,7 +1134,11 @@ function compileRevision(
       const previousIndex = change.shotIndex - 1;
       const previous = at(continuityByShot, previousIndex, '前镜连续状态').get(state.dimension);
       const current = at(continuityByShot, change.shotIndex, '本镜连续状态').get(state.dimension);
-      if (previous?.transition !== 'maintain' || previous.exitState === null || current === undefined)
+      if (
+        previous?.transition !== 'maintain' ||
+        previous.exitState === null ||
+        current === undefined
+      )
         continue;
       at(continuityByShot, change.shotIndex, '本镜连续状态').set(state.dimension, {
         ...current,
@@ -1309,6 +1312,67 @@ function compileRevision(
       continuity: at(continuityByShot, lastShotIndex, '末镜连续性'),
     });
   }
+  // A maintain cut stores the same boundary twice. A local exit correction
+  // updates that dependent entry only; the neighbour's action and exit remain
+  // authoritative and the resulting sequence still undergoes semantic review.
+  if (
+    !reordered &&
+    !output.boundaries.length &&
+    !output.sceneStartStates.length &&
+    !output.sceneEndStates.length &&
+    output.shotChanges.every((change) =>
+      (change.continuityStates ?? []).every((state) => !('transition' in state)),
+    )
+  ) {
+    for (const change of output.shotChanges) {
+      const nextIndex = change.shotIndex + 1;
+      const nextShot = currentShots[nextIndex];
+      if (nextShot === undefined) continue;
+      for (const state of change.continuityStates ?? []) {
+        if ('transition' in state || ['camera', 'screen_direction'].includes(state.dimension))
+          continue;
+        if (
+          contentChanges
+            .get(nextIndex)
+            ?.continuityStates?.some((item) => item.dimension === state.dimension)
+        )
+          continue;
+        const oldExit = currentShots[change.shotIndex]!.plan.continuityIntents.find(
+          (item) => item.dimension === state.dimension,
+        );
+        const oldEntry = nextShot.plan.continuityIntents.find(
+          (item) => item.dimension === state.dimension,
+        );
+        const revisedExit = continuityByShot[change.shotIndex]!.get(state.dimension);
+        if (
+          oldExit?.transition !== 'maintain' ||
+          revisedExit?.transition !== 'maintain' ||
+          oldExit.exitState == null ||
+          oldEntry?.entryState == null ||
+          revisedExit.exitState == null ||
+          normalizeContinuityState(oldEntry.entryState) !==
+            normalizeContinuityState(oldExit.exitState) ||
+          revisedExit.exitState === oldExit.exitState
+        )
+          continue;
+        const generatedNote = limitText(
+          `AI 场景连续性 ${oldEntry.dimension}：${oldEntry.entryState} → ${oldEntry.exitState}`,
+          500,
+        );
+        continuityByShot[nextIndex]!.set(state.dimension, {
+          ...oldEntry,
+          entryState: revisedExit.exitState,
+          note:
+            oldEntry.note === generatedNote
+              ? limitText(
+                  `AI 场景连续性 ${oldEntry.dimension}：${revisedExit.exitState} → ${oldEntry.exitState}`,
+                  500,
+                )
+              : oldEntry.note,
+        });
+      }
+    }
+  }
   const cameraOnlyRevision =
     submitted.proposalKind !== 'camera_patch' &&
     !reordered &&
@@ -1396,9 +1460,7 @@ function compileRevision(
             };
       const sound = {
         ...current.plan.sound,
-        ...(selectedDialogueLineIds === null
-          ? {}
-          : { dialogueLineIds: selectedDialogueLineIds }),
+        ...(selectedDialogueLineIds === null ? {} : { dialogueLineIds: selectedDialogueLineIds }),
       };
       assertShotSoundAnchors({ anchors, sound }, shotIndex, references);
       return draftFromPlan(current.plan, {

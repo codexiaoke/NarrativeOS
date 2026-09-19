@@ -277,28 +277,67 @@ export async function evaluateConsumerWorkflow(options: {
           const initial = turns.find((turn) => turn.id === 'production')!.production as {
             scenes: {
               scene: { scriptSceneId: string };
-              shots: {
-                currentSequence: {
-                  shotSequenceVersionId: string;
-                  items: {
-                    sequenceItemId: string;
-                    shotPlanVersionId: string;
-                    targetDurationFrames: number;
-                  }[];
-                };
-              };
+              shots: ReturnType<typeof shotWorkspaceSchema.parse>;
             }[];
           };
           checks.revisionPreservesTimingAndOtherShots = scenes.every(({ scene, shots }) => {
-            const before = initial.scenes.find(
+            const beforeWorkspace = initial.scenes.find(
               (item) => item.scene.scriptSceneId === scene.scriptSceneId,
-            )!.shots.currentSequence;
+            )!.shots;
+            const before = beforeWorkspace.currentSequence!;
             const after = shots.currentSequence!;
-            const changed = after.items.filter(
-              (item) =>
-                before.items.find((old) => old.sequenceItemId === item.sequenceItemId)
-                  ?.shotPlanVersionId !== item.shotPlanVersionId,
+            const changed = after.items.flatMap((item, index) =>
+              before.items[index]?.shotPlanVersionId !== item.shotPlanVersionId ? [index] : [],
             );
+            const preservesNeighbour = () => {
+              const oldPlan = beforeWorkspace.planVersions.find(
+                (plan) => plan.shotPlanVersionId === before.items[4]!.shotPlanVersionId,
+              )!;
+              const newPlan = shots.planVersions.find(
+                (plan) => plan.shotPlanVersionId === after.items[4]!.shotPlanVersionId,
+              )!;
+              const corrected = shots.planVersions.find(
+                (plan) => plan.shotPlanVersionId === after.items[3]!.shotPlanVersionId,
+              )!;
+              const metadata = new Set([
+                'baseSequenceVersionId',
+                'changeSet',
+                'contentHash',
+                'createdAt',
+                'createdBy',
+                'impactAssessment',
+                'lineage',
+                'parentVersionId',
+                'reason',
+                'reviewState',
+                'shotPlanVersionId',
+                'validationReport',
+                'version',
+                'continuityIntents',
+              ]);
+              return (
+                Object.entries(oldPlan).every(
+                  ([key, value]) =>
+                    metadata.has(key) ||
+                    JSON.stringify(value) === JSON.stringify(newPlan[key as keyof typeof newPlan]),
+                ) &&
+                oldPlan.continuityIntents.length === newPlan.continuityIntents.length &&
+                newPlan.continuityIntents.every((state) => {
+                  const old = oldPlan.continuityIntents.find(
+                    (item) => item.dimension === state.dimension,
+                  )!;
+                  if (JSON.stringify(old) === JSON.stringify(state)) return true;
+                  return (
+                    ['action', 'spatial', 'eyeline', 'prop', 'sound'].includes(state.dimension) &&
+                    state.exitState === old.exitState &&
+                    state.transition === old.transition &&
+                    state.entryState ===
+                      corrected.continuityIntents.find((item) => item.dimension === state.dimension)
+                        ?.exitState
+                  );
+                })
+              );
+            };
             return (
               before.items.length === after.items.length &&
               after.items.every(
@@ -307,7 +346,9 @@ export async function evaluateConsumerWorkflow(options: {
                   before.items[index]?.targetDurationFrames === item.targetDurationFrames,
               ) &&
               (scene.sceneNumber === 1
-                ? changed.length === 1
+                ? changed.includes(3) &&
+                  changed.every((index) => index === 3 || index === 4) &&
+                  (!changed.includes(4) || preservesNeighbour())
                 : before.shotSequenceVersionId === after.shotSequenceVersionId)
             );
           });
