@@ -59,15 +59,29 @@ function internalTableLineIndexes(lines: readonly string[]): ReadonlySet<number>
 
 /** Removes Kernel and tool-protocol details from text shown to ordinary creators. */
 export function presentCreatorText(input: string): string {
-  const lines = stripLeadingThinking(input, true).replaceAll('\r\n', '\n').split('\n');
+  // Hosts, paths and query parameters may look like internal dotted fields or
+  // IDs. Protect URL spans through every prose filter, including sentence and
+  // table filtering; exempting only link parentheses still drops the sentence.
+  const urls: string[] = [];
+  let marker = '\uE000';
+  while (input.includes(marker)) marker += '\uE000';
+  const masked = stripLeadingThinking(input, true).replace(
+    /https?:\/\/[^\s<>"()，。！？）]+(?:\([^\s<>"()]*\)[^\s<>"()，。！？）]*)*/giu,
+    (url) => `${marker}${urls.push(url) - 1}\uE001`,
+  );
+  const lines = masked.replaceAll('\r\n', '\n').split('\n');
   const hiddenTableLines = internalTableLineIndexes(lines);
   const visible = lines
     .map((line, index) => (hiddenTableLines.has(index) ? undefined : presentCreatorLine(line)))
     .filter((line): line is string => line !== undefined);
-  return visible
+  const presented = visible
     .join('\n')
     .replace(/\n[\t ]+\n/gu, '\n\n')
     .replace(/\n{3,}/gu, '\n\n')
     .trim();
+  return presented.replace(
+    new RegExp(`${marker}(\\d+)\uE001`, 'gu'),
+    (_, index: string) => urls[Number(index)]!,
+  );
 }
 import { stripLeadingThinking } from '../../../resources/dsh/plugins/assistant-text.mjs';

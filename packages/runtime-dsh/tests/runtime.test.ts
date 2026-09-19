@@ -1199,7 +1199,10 @@ test('completes a visible chat from turn/end when the runtime omits idle status'
   const { executable, resources } = await installFakeDshRuntime(
     root,
     'cordis.yml',
-    turnEndWithoutIdleRuntimeSource,
+    turnEndWithoutIdleRuntimeSource.replaceAll(
+      '保存完成。',
+      '保存完成。参考：[官方资料](https://example.org/article?id=1)。',
+    ),
   );
   const runtime = new DshRuntimeAdapter({
     taskPlanner: transportTestPlanner,
@@ -1227,7 +1230,10 @@ test('completes a visible chat from turn/end when the runtime omits idle status'
       );
     });
     expect(events).toContainEqual(
-      expect.objectContaining({ text: '保存完成。', type: 'message.completed' }),
+      expect.objectContaining({
+        text: '保存完成。参考：[官方资料](https://example.org/article?id=1)。',
+        type: 'message.completed',
+      }),
     );
 
     const second = await runtime.sendMessage(sessionId, '第二轮');

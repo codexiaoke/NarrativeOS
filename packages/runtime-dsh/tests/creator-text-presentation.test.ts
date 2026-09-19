@@ -3,6 +3,17 @@ import { describe, expect, it } from 'vitest';
 import { presentCreatorText } from '../src/creator-text-presentation.ts';
 
 describe('presentCreatorText', () => {
+  it('preserves research links, URL query IDs, and source tables through internal filtering', () => {
+    const citations =
+      '参考：[机构原文](https://example.org/a?articleId=1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f&field=report.title)、[技术资料](https://docs.example.org/Radio_(receiver))。';
+    expect(presentCreatorText(citations)).toBe(citations);
+    const table = '| 来源 | 说明 |\n| --- | --- |\n| [原文](https://example.org/a) | 原始资料 |';
+    expect(presentCreatorText(table)).toBe(table);
+    expect(presentCreatorText(`核对完成（schema field）。${citations}`)).toBe(
+      `核对完成。${citations}`,
+    );
+    expect(presentCreatorText(`内部 sceneId 在这里。${citations}`)).toBe(citations);
+  });
   it('never exposes partial or complete leading think blocks during streaming', () => {
     const reasoning = '  <think>私有过程<think>内部嵌套</think>继续分析</think>\n';
     for (let i = 0; i <= reasoning.length; i++)
