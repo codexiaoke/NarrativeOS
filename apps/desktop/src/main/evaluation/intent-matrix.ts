@@ -37,6 +37,18 @@ const cases: {
   continuation?: boolean;
 }[] = [
   {
+    id: 'consumer-first-screenplay',
+    text: '现在把这个故事写成90秒的剧本吧。少说多做，妈妈不出镜，最后两个人一起离开。其余这场戏的小动作你安排。',
+    domains: ['storyline', 'screenplay'],
+    mode: 'edit',
+  },
+  {
+    id: 'consumer-local-dialogue',
+    text: '只把已经写好的剧本最后一句对白改得口语一点，其他都不动。',
+    domains: ['screenplay'],
+    mode: 'edit',
+  },
+  {
     id: 'mixed-spec-discussion',
     text: '收音机是妈妈以前在店里听的，现在她搬去妹妹家了。别写成追忆逝者，也不要翻旧账。片子改成90秒吧，最后姐姐把收音机抱走，妹妹替她关灯。这个方向怎么样？',
     domains: ['project'],
