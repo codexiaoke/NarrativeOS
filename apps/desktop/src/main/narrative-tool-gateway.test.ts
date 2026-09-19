@@ -315,7 +315,7 @@ describe('NarrativeToolGateway', () => {
     });
   });
 
-  it('allows an important story choice discovered after creation when the user invited discussion', async () => {
+  it('allows an important story choice by default without asking the user to opt in', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'dynamic-story-question');
     binding.setTask?.({
@@ -323,17 +323,16 @@ describe('NarrativeToolGateway', () => {
       runId: randomUUID(),
       sessionId: 'dynamic-story-question',
       projectId: PROJECT_ID,
-      userMessage: '故事线也设计一下，有什么重要问题可以和我讨论。',
-      authorizationSource: '故事线也设计一下，有什么重要问题可以和我讨论。',
+      userMessage: '按刚才确定的方向保存故事线。',
+      authorizationSource: '按刚才确定的方向保存故事线。',
       intent: {
         objective: '设计故事线并讨论重要剧情分歧',
         mode: 'edit',
         deliverable: 'storyline',
         writeDomains: ['storyline'],
-        authorizationQuote: '故事线也设计一下，有什么重要问题可以和我讨论。',
+        authorizationQuote: '按刚才确定的方向保存故事线。',
         continuesPrevious: false,
         constraints: [],
-        allowDynamicCreativeQuestions: true,
       },
       status: 'running',
       updatedAt: NOW,
@@ -792,9 +791,10 @@ describe('NarrativeToolGateway', () => {
     const gateway = await startGateway(kernelRequest(), undefined, { internalWriting });
     const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'internal-tools');
     binding.beginTurn?.({ allowWrites: true });
+    const taskRunId = randomUUID();
     binding.setTask?.({
       version: 1,
-      runId: randomUUID(),
+      runId: taskRunId,
       sessionId: 'internal-tools',
       projectId: PROJECT_ID,
       userMessage: '完善小林的人物设定',
@@ -813,6 +813,27 @@ describe('NarrativeToolGateway', () => {
       updatedAt: NOW,
       detail: '',
     });
+    const creativeContext = {
+      conversation: [
+        { role: 'user' as const, runId: taskRunId, text: '不要和解', truncated: false },
+      ],
+      research: [
+        {
+          tool: 'web_search' as const,
+          runId: taskRunId,
+          input: '渡运流程',
+          result: '来源 https://example.org/ferry',
+          failed: false,
+          truncated: false,
+        },
+      ],
+      omittedConversationItems: 0,
+      omittedResearchItems: 0,
+    };
+    expect(() => binding.setCreativeContext?.(randomUUID(), creativeContext)).toThrow(
+      'active task',
+    );
+    binding.setCreativeContext?.(taskRunId, creativeContext);
     const client = await connect(binding);
     const catalog = await client.listTools();
     expect(catalog.tools.map((t) => t.name).toSorted()).toEqual(
@@ -838,6 +859,7 @@ describe('NarrativeToolGateway', () => {
         projectId: PROJECT_ID,
         instruction: '完善小林的人物设定',
         originalRequest: '完善小林的人物设定',
+        creativeContext,
         confirmedDecisions: [{ question: '人物表达更接近哪一种？', answer: '克制直接' }],
       }),
       expect.objectContaining({ character: '小林' }),

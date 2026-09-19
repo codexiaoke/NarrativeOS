@@ -87,10 +87,27 @@ test('carries the assigned stage alongside the complete user request into creati
   });
   const originalRequest = '完成故事、人物、故事线和剧本，分别正式保存。';
   const confirmedDecisions = [{ question: '结局方向？', answer: '克制和解' }];
+  const creativeContext = {
+    conversation: [
+      { role: 'user' as const, runId: randomUUID(), text: '不要和解', truncated: false },
+    ],
+    research: [
+      {
+        tool: 'web_fetch' as const,
+        runId: randomUUID(),
+        input: 'https://example.org/ferry',
+        result: '封航期间停航',
+        failed: false,
+        truncated: false,
+      },
+    ],
+    omittedConversationItems: 0,
+    omittedResearchItems: 0,
+  };
   const objective = '先完成正式剧本';
   const constraints = ['父女都没有错', '结尾不彻底和好'];
   await service.run(
-    { ...f.task, originalRequest, objective, constraints, confirmedDecisions },
+    { ...f.task, originalRequest, objective, constraints, confirmedDecisions, creativeContext },
     {
       ...f.recipe,
       review: { policy: 'test-stage', systemPrompt: 'Review this stage.' },
@@ -100,6 +117,7 @@ test('carries the assigned stage alongside the complete user request into creati
   expect(creation).toMatchObject({
     userRequest: originalRequest,
     confirmedDecisions,
+    creativeContext,
     currentTask: {
       kind: 'screenplay',
       scope: { episodeNumber: 1 },
@@ -758,3 +776,56 @@ test.each([
     expect(f.save).toHaveBeenCalledWith({ text: 'A grounded scene.' }, expect.any(String));
   },
 );
+
+test('changed creative decisions invalidate a saved candidate even with the same final request', async () => {
+  const f = await fixture();
+  const context = {
+    conversation: [
+      { role: 'user' as const, runId: randomUUID(), text: '父女不和解', truncated: false },
+    ],
+    research: [],
+    omittedConversationItems: 0,
+    omittedResearchItems: 0,
+  };
+  await f.service.run({ ...f.task, creativeContext: context }, f.recipe);
+  await f.service.run(
+    {
+      ...f.task,
+      creativeContext: {
+        ...context,
+        conversation: [{ ...context.conversation[0]!, text: '父亲接受她离开，但没有得到原谅' }],
+      },
+    },
+    { ...f.recipe, sourceKey: 'v2' },
+  );
+  expect(f.generate).toHaveBeenCalledTimes(2);
+});
+
+test('reserves space for canonical material and reports omitted optional history', async () => {
+  const f = await fixture();
+  let received: Record<string, unknown> | undefined;
+  const service = new InternalCreationTaskService({
+    ...f.options,
+    generate: async (request) => {
+      expect(request.userPrompt.length).toBeLessThanOrEqual(120000);
+      received = JSON.parse(request.userPrompt);
+      return { text: 'A grounded scene.' };
+    },
+  });
+  const context = {
+    conversation: [
+      { role: 'user' as const, runId: randomUUID(), text: '旧'.repeat(6000), truncated: false },
+    ],
+    research: [],
+    omittedConversationItems: 0,
+    omittedResearchItems: 0,
+  };
+  const canonical = { facts: '原'.repeat(116000) };
+  await service.run({ ...f.task, creativeContext: context }, { ...f.recipe, context: canonical });
+  expect(received?.context).toEqual(canonical);
+  expect(received?.creativeContext).toMatchObject({
+    conversation: [],
+    omittedConversationItems: 1,
+  });
+  expect(context.conversation).toHaveLength(1);
+});

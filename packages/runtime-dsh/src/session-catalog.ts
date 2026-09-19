@@ -66,6 +66,12 @@ export class DshSessionCatalogReader {
   }
 
   public async load(sessionId: string): Promise<RuntimeStoredConversation> {
+    const stored = await this.loadIfExists(sessionId);
+    if (!stored) throw new Error('未找到指定的 DSH 会话。');
+    return stored;
+  }
+
+  public async loadIfExists(sessionId: string): Promise<RuntimeStoredConversation | undefined> {
     const validated = validateSessionId(sessionId);
     for (const filePath of await this.#sessionFiles()) {
       const stored = await this.#read(filePath, true);
@@ -81,7 +87,7 @@ export class DshSessionCatalogReader {
         updatedAt: stored.updatedAt,
       };
     }
-    throw new Error('未找到指定的 DSH 会话。');
+    return undefined;
   }
 
   async #sessionFiles(): Promise<readonly string[]> {

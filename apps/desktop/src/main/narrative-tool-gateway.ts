@@ -28,6 +28,8 @@ import {
   type RuntimeQuestionItem,
   type RuntimeTaskDomain,
   type RuntimeTaskRecord,
+  type RuntimeCreativeContext,
+  runtimeCreativeContextSchema,
 } from '@narrativeos/runtime-contracts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -339,6 +341,7 @@ export interface ProjectToolBinding {
   readonly url: string;
   readTaskContext?(): Promise<string | undefined>;
   setTask?(task: RuntimeTaskRecord): void;
+  setCreativeContext?(runId: string, context: RuntimeCreativeContext): void;
   onQuestion?(listener: (request: PendingUserQuestionRequest) => void): () => void;
   answerQuestion?(
     requestId: string,
@@ -582,6 +585,14 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           }
         }
         throw latestError;
+      },
+      setCreativeContext: (runId, context) => {
+        if (capability.task?.runId !== runId)
+          throw new Error('Creative context does not belong to the active task.');
+        capability.task = {
+          ...capability.task,
+          creativeContext: runtimeCreativeContextSchema.parse(context),
+        };
       },
       setTask: (task) => {
         const validated = runtimeTaskRecordSchema.parse(task);
@@ -1880,6 +1891,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         objective: capability.task.intent.objective,
         constraints: capability.task.intent.constraints ?? [],
         confirmedDecisions: [...capability.confirmedDecisions],
+        creativeContext: capability.task.creativeContext,
         originalRequest: capability.task.intent.continuesPrevious
           ? capability.task.authorizationSource
           : capability.task.userMessage,
@@ -4131,8 +4143,8 @@ function permitsDynamicCreativeQuestions(
 ): boolean {
   const intent = capability.task?.intent;
   if (
-    intent?.mode !== 'edit' ||
-    intent.allowDynamicCreativeQuestions !== true ||
+    (intent?.mode !== 'edit' && intent?.mode !== 'create_project') ||
+    intent.allowDynamicCreativeQuestions === false ||
     !intent.writeDomains.some((domain) =>
       ['story', 'characters', 'storyline', 'screenplay'].includes(domain),
     )
@@ -4149,8 +4161,7 @@ function permitsDynamicCreativeQuestions(
   );
   return questions.every(
     (question) =>
-      question.options !== undefined &&
-      question.options.length <= 3 &&
+      (question.options === undefined || question.options.length <= 3) &&
       question.multiSelect !== true &&
       question.intent === undefined &&
       !answeredIds.has(question.id) &&

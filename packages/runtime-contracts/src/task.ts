@@ -94,7 +94,7 @@ export const runtimeTaskIntentSchema = z
       .boolean()
       .optional()
       .describe(
-        '用户明确希望在创作过程中讨论后来发现的重要剧情分歧时为 true。只允许询问会改变人物行动、核心冲突或结局的内容选择，不能用于技术故障、重试、模型或工具选择。',
+        '正式创作默认允许讨论后来发现的重要剧情分歧（true 或省略）；仅用户明确委托本任务相关选择时为 false。只允许询问会改变人物行动、核心冲突或结局的内容选择，不能用于技术故障、重试、模型或工具选择。',
       ),
     requiredQuestions: runtimeQuestionItemSchema
       .array()
@@ -102,7 +102,7 @@ export const runtimeTaskIntentSchema = z
       .max(3)
       .optional()
       .describe(
-        '仅当故事方向存在会显著改变人物行动、冲突或结局的未决选择时填写。每题必须提供 2–3 个普通用户能理解的互斥选项；推荐项排第一。用户回答后继续原任务。',
+        '仅当故事方向存在会显著改变人物行动、冲突或结局的未决选择时填写。通常只问一个关键问题，可开放提问或给 2–3 个普通用户能理解的选项。用户回答后继续原任务。',
       ),
   })
   .strict()
@@ -120,9 +120,12 @@ export const runtimeTaskIntentSchema = z
           '只读咨询没有写入授权，authorizationQuote 必须填写空字符串 ""，不要摘录问题。',
         );
       if (intent.requiredQuestions)
-        issue('requiredQuestions', '咨询任务直接回答，不创建创作方向问题。');
+        issue('requiredQuestions', '探索讨论在自然对话中提问，不创建阻塞正式写作的必答问题。');
       if (intent.allowDynamicCreativeQuestions)
-        issue('allowDynamicCreativeQuestions', '咨询任务直接回答，不等待创作过程中的剧情选择。');
+        issue(
+          'allowDynamicCreativeQuestions',
+          '探索讨论在自然对话中提问，不启用正式写作的阻塞式问答。',
+        );
     } else {
       if (intent.deliverable === 'answer')
         issue('deliverable', '写入任务需要指定实际交付领域，不能填写 answer。');
@@ -150,11 +153,11 @@ export const runtimeTaskIntentSchema = z
             message: '问题 id 不能重复。',
           });
         ids.add(question.id);
-        if (question.options === undefined || question.options.length > 3)
+        if (question.options !== undefined && question.options.length > 3)
           context.addIssue({
             code: 'custom',
             path: ['requiredQuestions', index, 'options'],
-            message: '剧情确认问题必须提供 2–3 个互斥选项。',
+            message: '剧情确认问题如提供选项，应为 2–3 个。',
           });
         if (question.multiSelect === true)
           context.addIssue({
@@ -227,6 +230,41 @@ export const runtimeConfirmedDecisionSchema = z
   })
   .strict();
 
+/** Bounded host projection of the same conversation, never an authored plot summary. */
+export const runtimeCreativeContextSchema = z
+  .object({
+    conversation: z
+      .array(
+        z
+          .object({
+            role: z.enum(['user', 'assistant', 'decision']),
+            runId: z.uuid(),
+            text: z.string().max(6000),
+            truncated: z.boolean(),
+          })
+          .strict(),
+      )
+      .max(24),
+    research: z
+      .array(
+        z
+          .object({
+            tool: z.enum(['web_search', 'web_fetch']),
+            runId: z.uuid(),
+            input: z.string().max(1500),
+            result: z.string().max(6000),
+            failed: z.boolean(),
+            truncated: z.boolean(),
+          })
+          .strict(),
+      )
+      .max(8),
+    omittedConversationItems: z.number().int().nonnegative(),
+    omittedResearchItems: z.number().int().nonnegative(),
+  })
+  .strict();
+export type RuntimeCreativeContext = z.infer<typeof runtimeCreativeContextSchema>;
+
 export const runtimeTaskRecordSchema = z
   .object({
     version: z.literal(1),
@@ -236,6 +274,7 @@ export const runtimeTaskRecordSchema = z
     userMessage: z.string().min(1),
     authorizationSource: z.string(),
     confirmedDecisions: runtimeConfirmedDecisionSchema.array().max(20).optional(),
+    creativeContext: runtimeCreativeContextSchema.optional(),
     intent: runtimeTaskIntentSchema,
     status: z.enum(['planning', 'running', 'completed', 'incomplete', 'cancelled']),
     updatedAt: z.iso.datetime(),

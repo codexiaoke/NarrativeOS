@@ -49,6 +49,10 @@ import { EvaluationProviderAvailability } from './provider-availability';
 import { EvaluationBudget } from './budget';
 import { evaluateTextProduction } from './text-production';
 import { evaluateTextWorkflow } from './text-workflow';
+import { evaluateCoCreation } from './co-creation';
+import { InternalCreationTaskService } from '../internal-creation-task';
+import { ProjectInternalWritingService } from '../project-internal-writing-service';
+import { executeStructuredTextTask } from '../screenplay-review-runtime';
 import { evaluationBudgetSchema } from './budget-limits';
 import { savedEpisodeQualityAccepted } from './saved-quality';
 import { parseScreenplayEvaluationContext } from './replay-context';
@@ -93,6 +97,7 @@ const configSchema = z.object({
       'factual-focus',
       'text-production',
       'text-workflow',
+      'co-creation',
       'image-workflows',
       'image-followup',
       'character-images',
@@ -165,6 +170,7 @@ async function run() {
     return response.result;
   };
   let runtime: DshRuntimeAdapter | undefined;
+  let creationRuntime: Pick<DshRuntimeAdapter, 'handleAgentRuntimeRequest'> | undefined;
   let reviewRuntime: ReturnType<typeof withFactReasoning> | undefined;
   let gateway: NarrativeToolGateway | undefined;
   let web: LocalWebService | undefined;
@@ -221,7 +227,42 @@ async function run() {
       resolveSystemProxy: (url) => session.defaultSession.resolveProxy(url),
     });
     await web.start();
+    const internalCreation = new InternalCreationTaskService({
+      root: path.join(root, 'internal-creation-tasks'),
+      modelConfigurationKey: async (task) =>
+        JSON.stringify({
+          revision: settings.revision,
+          profile: settings.profiles.find((p) => p.id === task.selection.provider),
+        }),
+      generate: async (request, task) => {
+        if (!creationRuntime) throw new Error('Evaluation runtime not ready.');
+        if (currentCase?.name === 'co-creation')
+          await appendFile(
+            path.join(root, 'co-creation-inputs.jsonl'),
+            JSON.stringify({
+              parentTaskId: task.parentTaskId,
+              tool: request.outputTool.name,
+              source: JSON.parse(request.userPrompt),
+            }) + '\n',
+            { mode: 0o600 },
+          );
+        return executeStructuredTextTask(
+          creationRuntime,
+          {
+            ...settings,
+            selection: {
+              providerId: task.selection.provider,
+              modelId: task.selection.modelId,
+              reasoningEffort: task.selection.reasoningEffort,
+            },
+          },
+          { ...request, maxModelSteps: 4 },
+          task.signal,
+        );
+      },
+    });
     gateway = new NarrativeToolGateway(kernel.client, logger, modelProvider, {
+      internalWriting: new ProjectInternalWritingService(kernel.client, internalCreation),
       mediaGenerationExecutor: imageExecutor,
       validateWorkflow: (input) => validateComfyUiWorkflow(kernel.client, input, imageDependencies),
       reviewScreenplay: async ({ context, request, episodeNumber, selection, signal }) => {
@@ -263,6 +304,7 @@ async function run() {
       webAccess: web.binding,
     });
     const activeRuntime = providerAvailability.wrap(budget.wrap(runtime));
+    creationRuntime = activeRuntime;
     reviewRuntime = withFactReasoning(activeRuntime, config.factReasoningEffort);
     kernel.setAgentRuntimeHandler((request) => activeRuntime.handleAgentRuntimeRequest(request));
     const events: RuntimeEvent[] = [];
@@ -371,6 +413,25 @@ async function run() {
           });
           reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...result });
           await save();
+          continue;
+        }
+        if (name === 'co-creation') {
+          const result = await evaluateCoCreation({
+            runtime: {
+              ...activeRuntime,
+              answerQuestion: (...args) => runtime!.answerQuestion(...args),
+            },
+            events,
+            kernel: kernel.client,
+            evidenceRoot: root,
+            assertAvailable: () => budget.assertAvailable(),
+          });
+          reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...result });
+          await eventWrites;
+          await save();
+          console.log(
+            `[result] ${name}: ${result.passed ? 'PASS' : 'FAIL'} ${JSON.stringify(result.checks)}`,
+          );
           continue;
         }
         if (name === 'text-workflow') {

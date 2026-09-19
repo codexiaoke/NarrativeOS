@@ -9,6 +9,7 @@ export {
   runtimeTaskDomainSchema,
   runtimeTaskPlanningSchema,
   runtimeTaskRecordSchema,
+  runtimeCreativeContextSchema,
   runtimeConfirmedDecisionSchema,
   runtimeQuestionAnswerItemSchema,
   runtimeQuestionAnswerSchema,
@@ -26,6 +27,7 @@ export type {
   RuntimeTaskDomain,
   RuntimeTaskIntent,
   RuntimeTaskRecord,
+  RuntimeCreativeContext,
 } from './task';
 
 export type RuntimeAvailability = 'ready' | 'needs-build' | 'unavailable';

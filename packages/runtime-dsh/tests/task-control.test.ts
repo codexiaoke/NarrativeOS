@@ -543,3 +543,51 @@ test('a current consumer character image request cannot inherit an older visual-
     input.text,
   );
 });
+
+test('does not promote exploratory wording to a formal story write by lexical override', () => {
+  const text = '先讨论怎么把故事做出来，人物和剧本后面再说。';
+  const intent = resolveTaskIntent(
+    { text, projectId },
+    {
+      objective: '讨论故事方向',
+      mode: 'answer',
+      deliverable: 'answer',
+      writeDomains: [],
+      authorizationSource: 'current_message',
+      continuesPrevious: false,
+      constraints: [],
+    },
+  );
+  expect(intent.mode).toBe('answer');
+  expect(intent.writeDomains).toEqual([]);
+});
+
+test('allows an open creative question and preserves host conversation evidence for writing', () => {
+  const context = {
+    conversation: [
+      { role: 'user' as const, runId: randomUUID(), text: '不要和解', truncated: false },
+    ],
+    research: [],
+    omittedConversationItems: 0,
+    omittedResearchItems: 0,
+  };
+  const task = createTaskRecord(
+    { ...request, creativeContext: context },
+    {
+      ...edit,
+      requiredQuestions: [{ id: 'motive', question: '她为什么现在回来？' }],
+    },
+    'task-test',
+    randomUUID(),
+  );
+  expect(task.creativeContext).toEqual(context);
+  const previous = { ...task, status: 'incomplete' as const };
+  expect(
+    createTaskRecord(
+      { text: '继续', projectId, previous, creativeContext: { ...context, conversation: [] } },
+      { ...edit, continuesPrevious: true },
+      'task-test',
+      randomUUID(),
+    ).creativeContext,
+  ).toEqual(context);
+});

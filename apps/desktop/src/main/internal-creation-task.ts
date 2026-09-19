@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { MAX_AGENT_USER_PROMPT_CHARACTERS } from '@narrativeos/contracts/internal';
 import type {
   RuntimeConfirmedDecision,
+  RuntimeCreativeContext,
   RuntimeModelSelection,
 } from '@narrativeos/runtime-contracts';
 import type { CharacterPromptModelRequest } from './character-prompt-preparation';
@@ -24,6 +25,7 @@ export interface InternalCreationTask {
   constraints?: readonly string[];
   originalRequest?: string;
   confirmedDecisions?: readonly RuntimeConfirmedDecision[];
+  creativeContext?: RuntimeCreativeContext | undefined;
   continuesPrevious?: boolean;
   regenerate?: boolean;
   signal: AbortSignal;
@@ -128,6 +130,7 @@ export class InternalCreationTaskService {
       objective: task.objective,
       constraints: task.constraints ?? [],
       confirmedDecisions: task.confirmedDecisions ?? [],
+      creativeContext: task.creativeContext,
       selection: task.selection,
       configurationKey,
     });
@@ -160,6 +163,7 @@ export class InternalCreationTaskService {
       objective: task.objective,
       constraints: task.constraints ?? [],
       confirmedDecisions: task.confirmedDecisions ?? [],
+      creativeContext: task.creativeContext,
     });
     task.signal.throwIfAborted();
     if (previous?.state === 'cancelled' && previous.parentTaskId === task.parentTaskId)
@@ -273,6 +277,7 @@ export class InternalCreationTaskService {
     const source = {
       userRequest: task.originalRequest ?? task.instruction,
       confirmedDecisions: task.confirmedDecisions ?? [],
+      creativeContext: task.creativeContext,
       currentTask: {
         kind: recipe.kind,
         scope: recipe.scope,
@@ -281,6 +286,20 @@ export class InternalCreationTaskService {
       },
       context: recipe.context,
     };
+    // Preserve full canonical material and current instructions. If optional history
+    // exhausts the input budget, drop oldest excerpts with explicit loss counters.
+    if (source.creativeContext) {
+      source.creativeContext = structuredClone(source.creativeContext);
+      while (JSON.stringify(source).length > MAX_AGENT_USER_PROMPT_CHARACTERS) {
+        if (source.creativeContext.research.length) {
+          source.creativeContext.research.shift();
+          source.creativeContext.omittedResearchItems += 1;
+        } else if (source.creativeContext.conversation.length) {
+          source.creativeContext.conversation.shift();
+          source.creativeContext.omittedConversationItems += 1;
+        } else break;
+      }
+    }
     const userPrompt = JSON.stringify(source);
     const generationTimeoutMs = recipe.generationTimeoutMs ?? this.options.timeoutMs ?? 180_000;
     const deadline =

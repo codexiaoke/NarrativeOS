@@ -1,5 +1,6 @@
 import { requestsProjectSettingsUpdate } from '../src/index';
-import type { RuntimeTaskPlanner } from '../src/task-control';
+import { RuntimeTaskStore, createTaskRecord, type RuntimeTaskPlanner } from '../src/task-control';
+import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -211,7 +212,7 @@ test('keeps task intent, tool availability and creative methods separate', () =>
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('单部和系列末集必须完成中心冲突');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('确定性检查通过只代表结构和连续性通过');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('尚未有同 id 的 current_task.confirmedDecisions');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('已有同 id 回答表示用户已经确认');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('已回答时按其决定接续，不重复提问');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('每个用户回合只加载并激活一个');
 });
 
@@ -409,7 +410,8 @@ test('allows story development to continue toward the requested screenplay', asy
 });
 
 test('requires consumer continuations to resume the earliest missing formal stage', () => {
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('current_task.continuesPrevious=true');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('current_task.intent.mode 不是 answer');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('current_task.intent.continuesPrevious=true');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('还没有正式剧本，必须先调用 screenplay.develop');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不要求用户重述需求');
 });
@@ -535,10 +537,12 @@ function toolBindingProvider(
 ) {
   const activateSkill = vi.fn();
   const beginTurn = vi.fn();
+  const setCreativeContext = vi.fn();
   const binding = () => ({
     activateSkill,
     authorization: 'Bearer test_capability_token_12345678901234567890',
     beginTurn,
+    setCreativeContext,
     expiresAt: Date.now() + 60_000,
     ...(taskContext === undefined ? {} : { readTaskContext: vi.fn(async () => taskContext) }),
     release,
@@ -547,6 +551,7 @@ function toolBindingProvider(
   return {
     activateSkill,
     beginTurn,
+    setCreativeContext,
     issue: vi.fn(binding),
     issueAgent: vi.fn(() => ({
       ...binding(),
@@ -650,7 +655,13 @@ test('starts project creation with a fresh DSH history and retains the source pr
       notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'create', name: 'mcp__narrativeos__project_create_fixture', arguments: '{}' } } });
       notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'create' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'created' }] }] } } } });
     }
-    notify('session.status', { sessionId, status: 'idle' });
+    if (frame.params.contentBlocks[0].text === '创建一个全新项目') {
+      setTimeout(() => {
+        notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'new-project-web', name: 'web_search', arguments: '{"queries":["ferry"]}' } } });
+        notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'new-project-web' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'ferry evidence' }] }] } } } });
+        notify('session.status', { sessionId, status: 'idle' });
+      }, 100);
+    } else notify('session.status', { sessionId, status: 'idle' });
   `),
   );
   const base = toolBindingProvider();
@@ -717,6 +728,7 @@ test('starts project creation with a fresh DSH history and retains the source pr
     const savedTask = JSON.parse(
       await readFile(join(root, 'tasks-v1', target, 'current.json'), 'utf8'),
     );
+    expect(savedTask.creativeContext.research[0].result).toContain('ferry evidence');
     expect(savedTask).toMatchObject({
       sessionId: target,
       userMessage: creationText,
@@ -3607,6 +3619,7 @@ async function createStructuredAgentFixture(
     readonly agentOutputGraceMilliseconds?: number;
     readonly agentRunTimeoutMilliseconds?: number;
     readonly planFromModel?: boolean;
+    readonly visible?: boolean;
     readonly onAgentRuntimeFailure?: (failure: {
       message: string;
       phase: string;
@@ -3619,10 +3632,15 @@ async function createStructuredAgentFixture(
     | null = { title: 'fixture output' },
 ) {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-agent-state-'));
-  const { executable, resources } = await installFakeDshRuntime(root, 'agent-runtime.yml', source);
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    timing.visible ? 'cordis.yml' : 'agent-runtime.yml',
+    source,
+  );
   const release = vi.fn();
   const projectTools = toolBindingProvider(release, agentOutput);
-  const { planFromModel, ...runtimeTiming } = timing;
+  const { planFromModel, visible: _visible, ...runtimeTiming } = timing;
+  void _visible;
   const runtime = new DshRuntimeAdapter({
     ...(planFromModel ? {} : { taskPlanner: transportTestPlanner }),
     ...runtimeTiming,
@@ -4054,4 +4072,103 @@ test.each([
 );
 test('does not force a write for a project editing capability question', () => {
   expect(requestsFormalWrite('他可以修改项目的基础信息吗？')).toBe(false);
+});
+
+test('delivers current native web evidence to the active gateway before another tool can write', async () => {
+  const fixture = await createStructuredAgentFixture(
+    structuredRuntimeSource(`
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'web-now', name: 'web_search', arguments: JSON.stringify({ query: '渡口封航' }) } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { meta: { sources: [{ url: 'https://example.org/ferry' }], truncated: false }, message: { source: { kind: 'tool', callId: 'web-now' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '封航条件已找到，需核读来源。' }] }] } } } });
+    notify('session.status', { sessionId, status: 'idle' });
+  `),
+    { visible: true },
+  );
+  try {
+    const { runId } = await fixture.runtime.sendMessage(
+      fixture.runtime.startSession('evidence-now', PROJECT_ID),
+      '这个渡口设定合理吗',
+    );
+    await vi.waitFor(() => expect(fixture.projectTools.setCreativeContext).toHaveBeenCalledOnce());
+    const [receivedRun, context] = fixture.projectTools.setCreativeContext.mock.calls[0]!;
+    expect(receivedRun).toBe(runId);
+    expect(context.research[0]).toMatchObject({ tool: 'web_search', failed: false, runId });
+    expect(context.research[0].input).toContain('渡口封航');
+    expect(context.research[0].result).toContain('https://example.org/ferry');
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('a short continue after discussion cannot revive an older formal writing commission', async () => {
+  const fixture = await createStructuredAgentFixture(
+    structuredRuntimeSource(`
+    notify('session.status', { sessionId, status: 'idle' });
+  `),
+    { visible: true },
+  );
+  try {
+    const sessionId = fixture.runtime.startSession('continue-discussion', PROJECT_ID);
+    const store = new RuntimeTaskStore(join(fixture.root, 'sessions'));
+    const old = createTaskRecord(
+      { text: '写好故事', projectId: PROJECT_ID },
+      {
+        objective: '保存故事',
+        mode: 'edit',
+        deliverable: 'story',
+        writeDomains: ['story'],
+        authorizationQuote: '写好故事',
+        continuesPrevious: false,
+        constraints: [],
+      },
+      sessionId,
+      randomUUID(),
+    );
+    await store.save({ ...old, status: 'incomplete', updatedAt: '2026-09-18T01:00:00.000Z' });
+    const discussion = createTaskRecord(
+      { text: '先别写了，聊聊女儿为什么回来', projectId: PROJECT_ID },
+      {
+        objective: '探讨女儿动机',
+        mode: 'answer',
+        deliverable: 'answer',
+        writeDomains: [],
+        authorizationQuote: '',
+        continuesPrevious: false,
+        constraints: [],
+      },
+      sessionId,
+      randomUUID(),
+    );
+    await store.save(discussion);
+    await store.save({ ...discussion, status: 'completed', updatedAt: '2026-09-18T02:00:00.000Z' });
+    await fixture.runtime.sendMessage(sessionId, '继续');
+    expect(fixture.projectTools.beginTurn).toHaveBeenLastCalledWith({ allowWrites: false });
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('retains project isolation after model changes dispose the visible client', async () => {
+  const fixture = await createStructuredAgentFixture(
+    structuredRuntimeSource(`
+    notify('session.status', { sessionId, status: 'idle' });
+  `),
+    { visible: true },
+  );
+  try {
+    const events: RuntimeEvent[] = [];
+    fixture.runtime.onEvent((event) => events.push(event));
+    const sessionId = fixture.runtime.startSession('locked-project-context', PROJECT_ID);
+    const { runId } = await fixture.runtime.sendMessage(sessionId, '先聊聊这个故事');
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(expect.objectContaining({ type: 'run.completed', runId })),
+    );
+    await fixture.runtime.selectModel(sessionId, {
+      provider: 'deepseek-official',
+      modelId: 'deepseek-v4-flash',
+      reasoningEffort: 'high',
+    });
+    expect(() => fixture.runtime.startSession(sessionId, randomUUID())).toThrow('不能切换');
+  } finally {
+    await fixture.close();
+  }
 });
