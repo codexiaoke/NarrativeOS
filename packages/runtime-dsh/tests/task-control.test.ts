@@ -591,3 +591,25 @@ test('allows an open creative question and preserves host conversation evidence 
     ).creativeContext,
   ).toEqual(context);
 });
+
+test('persists the semantic production stage independently of the executing agent', () => {
+  const text = '刚才那一镜只改中景，其他内容保留。';
+  const intent = resolveTaskIntent(
+    { text, projectId },
+    {
+      objective: text,
+      mode: 'edit',
+      deliverable: 'production',
+      writeDomains: ['production'],
+      productionStartingStage: 'shots',
+      authorizationSource: 'current_message',
+      continuesPrevious: false,
+      constraints: ['其他内容保留'],
+    },
+  );
+  expect(intent.productionStartingStage).toBe('shots');
+  expect(
+    createTaskRecord({ text, projectId }, intent, 'local-camera', randomUUID()).intent
+      .productionStartingStage,
+  ).toBe('shots');
+});

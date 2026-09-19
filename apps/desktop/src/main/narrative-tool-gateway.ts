@@ -2254,6 +2254,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       async ({ episodeNumber, instruction, restartFrom, sceneNumber, directingScope }) =>
         runTool(async () => {
           const taskRunId = capability.task?.runId;
+          const startingStage = capability.task?.intent.productionStartingStage ?? restartFrom;
           return directing.autonomouslyRemakeScene(
             { episodeNumber, sceneNumber },
             productionCreatorInstruction(
@@ -2261,7 +2262,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               capability.task ? '' : (instruction ?? ''),
             ),
             await this.#resolveStoryAgentProvider(capability),
-            restartFrom === 'continue' ? null : restartFrom,
+            startingStage === 'continue' ? null : startingStage,
             AbortSignal.any([capability.abort.signal, requestSignal]),
             directingScope,
             (scriptSceneId) => {

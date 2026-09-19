@@ -71,6 +71,12 @@ export const runtimeTaskIntentSchema = z
       .describe(
         '只填写回答或完成本次任务前需要读取的项目领域。宿主据此在本回合直接提供只读工具；不读取项目数据时省略。不能用它扩大写入授权。',
       ),
+    productionStartingStage: z
+      .enum(['continue', 'directing', 'shots', 'storyboard_panels'])
+      .optional()
+      .describe(
+        '本轮文字制作的最早修改阶段，由任务理解确定。首次制作或接续失败用 continue；改变整场导演意图、布局或路线用 directing；局部人物位置纠正、动作、景别、构图、声音或镜头数量修改用 shots；仅关键画面文字用 storyboard_panels。历史失败不能扩大本轮保留范围。',
+      ),
     adoptMediaCandidates: z
       .boolean()
       .optional()

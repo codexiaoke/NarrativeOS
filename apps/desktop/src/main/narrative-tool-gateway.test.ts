@@ -4636,6 +4636,53 @@ describe('NarrativeToolGateway', () => {
     },
   );
 
+  it('keeps a local camera correction at the host-planned shot stage despite agent detours', async () => {
+    const request = directingRequest();
+    const gateway = await startGateway(request);
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'local-camera');
+    const message = '只把这一镜改成中景，其他镜头、动作、对白和时长保留。';
+    binding.beginTurn?.({ allowWrites: true });
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'local-camera',
+      projectId: PROJECT_ID,
+      userMessage: message,
+      authorizationSource: message,
+      intent: {
+        objective: message,
+        mode: 'edit',
+        deliverable: 'production',
+        writeDomains: ['production'],
+        productionStartingStage: 'shots',
+        authorizationQuote: message,
+        continuesPrevious: false,
+        constraints: ['其他镜头、动作、对白和时长保留'],
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const client = await connect(binding);
+    const result = await client.callTool({
+      name: 'storyboard.autonomously_remake_scene',
+      arguments: {
+        episodeNumber: 1,
+        sceneNumber: 1,
+        restartFrom: 'directing',
+        directingScope: 'auto',
+      },
+    });
+    expect(result.isError).not.toBe(true);
+    const start = request.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.operation === PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION);
+    expect(start?.payload).toMatchObject({
+      restartFromStageId: 'shots',
+      instruction: expect.stringContaining(message),
+    });
+  });
+
   it.each([
     ['directing.start_scene_design', PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_OPERATION],
     ['storyboard.start_scene_shots', PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION],

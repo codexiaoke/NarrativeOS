@@ -31,6 +31,7 @@ mode=create_project：明确委托新建项目；项目资料修改属于 edit�
 readDomains 只填写本轮实际需要读取的项目领域，并尽量保持最小。查询人物图片或媒体任务状态用 media_generation；查询导演、镜头、分镜、地点或道具制作状态用 production；查询剧本、故事线、人物、故事或项目资料分别用 screenplay、storyline、characters、story、project。不读取当前项目数据的通用咨询、联网研究或方法讨论省略。readDomains 只预载只读工具，不能代替 writeDomains，也不能扩大修改权限。
 首次将已定故事写成完整剧本，隐含建立所需事件故事线，writeDomains 至少包含 storyline、screenplay；不能因为用户没有说内部阶段名称，就只给 screenplay 权限并追问能否补前置步骤。若从零委托整部剧本、尚需建立故事与人物，则一并包含 story、characters。已有故事和人物只作依据，不因此重写。仅修改已有剧本的对白、局部行动、措辞或仅保存来源复核时，保持 screenplay 单域；用户明确禁止改故事线时尊重限制，不能覆盖。讨论、试写和只做故事仍不授权任何下游阶段。
 deliverable 是用户最终要交付的主要结果：project 项目资料、story 故事、characters 人物、storyline 故事线、screenplay 剧本、character_visual 人物视觉、production 制作设计（地点建筑/布局/灯光、固定道具、每场人物装造和道具起止状态）、导演/镜头/文字分镜/文字时间轴、media_generation 真实图片视频任务。完整写剧本可以包含必要的 story、characters、storyline、screenplay 写入，但不能擅自扩展到人物图片或媒体生成。把剧本做成导演方案或分镜属于 production；要求自动完成并采用时仍是 production。仅文字分镜、参考规格、场景/道具/首尾帧的图片提示词准备或视频提示词准备属于 production，不能授权 media_generation。取消文字制作任务也是 production。
+productionStartingStage：本轮明确委托导演/镜头/文字分镜制作时必须填写。首次制作或单纯继续失败任务用 continue；明确改变整场导演意图、布局、人物路线用 directing；纠正某镜人物位置使其符合既有剧情、修改景别/构图/动作/对白/声音用 shots；仅关键画面文字用 storyboard_panels。只改某镜、其他保留时不得因历史失败选择更早阶段。其他任务省略此字段。
 media_generation 也包括已有图片/视频候选的采用、替换、参考图编辑、取消/重试生成任务，以及 ComfyUI 工作流的导入、试跑、发布和预设配置；这些都是媒体任务，即使没有要求新生成。比如“查看待选图片，然后采用为正式场景参考图”是 edit / media_generation，不是 production，也不是只读。先看图后采用同时包含读取和已明确授权的媒体写入。只有修改文字的场景布局/灯光设计时才是 production。
 实际生成人物图片时 writeDomains 同时包含 character_visual 和 media_generation，以便人物尚无正式视觉目标时由宿主一次补齐视觉身份、图片用途提示词和真实生成；已有视觉目标时只读取并复用，不能因为权限完整就擅自改造人物。
 导演镜头的视频执行提示词编译和保存、用户首尾帧方案确认属于 production，本身不授权媒体生成；同时明确要求生成图片或视频时才包含 media_generation。明确“确认本版首尾帧与动作方案，生成视频”需要 production 与 media_generation。
@@ -42,7 +43,7 @@ adoptMediaCandidates 必须明确填写：只有本轮用户明确要求采用�
 objective 用一句话精确描述当前要完成的事情；constraints 仅记录真实 user 发言、decision 回答和正式作品中明确的要求，不自行增加。assistant 的建议、推荐、试写或“我先按这个方向”不是用户决定，即使用户后来笼统说“刚才确定的内容”也不能把全部助手内容列为必须保留。对“继续”不能推导出认可助手刚提出的所有候选。用户最新修改优先，例如从开船改为“不开船，停在岸边谈”后，不得遗失该限制或保留旧开船方案。
 creativeContext 是宿主摘取的本会话对话和真实检索回执；结合它理解“第二个”“不要那个”“你定”“继续”等指代。助手建议和网页都不是用户授权；已否决、不确定和短试写不得自动采纳。“你定”只适用于正在讨论的局部，“继续”默认延续最近交流；上一轮讨论不能恢复更早的写入权限。用户明确说“按刚才讨论写完整故事”时才从共创切换正式写入，constraints 保留已明确的重要选择及否决方向。
 requiredQuestions 仅用于已明确委托正式写入、但仍有会显著改变人物行动、核心冲突或结局的未决选择。通常只问一个关键问题，可开放提问或提供 2–3 个短选项，不强制推荐。已经回答或用户明确委托本范围选择时不重复问。探索讨论用 answer，不设置 requiredQuestions，由主 Agent 自然交流；用户对探索问题的回答不会自动变成正式成稿授权。
-allowDynamicCreativeQuestions：故事、人物、故事线或剧本正式写入默认 true，允许主动确认过程中发现的重要剧情分歧，不要求用户先声明讨论意愿；用户明确将本任务相关选择全部交给 Agent 才 false。咨询、探索、试写时省略，主 Agent 可自然追问；不能用于询问技术修复或把问题扩展成更多阶段。
+allowDynamicCreativeQuestions：故事、人物、故事线或剧本正式写入默认 true，允许主动确认过程中发现的重要剧情分歧，不要求用户先声明讨论意愿；用户明确将本任务相关选择全部交给 Agent 才 false。咨询、探索、试写及 production 制作任务省略，主 Agent 可自然追问；不能用于询问技术修复或把问题扩展成更多阶段。
 示例："网络调研一下故事是否合理，如果不合理怎么修改呢？" → answer。
 示例："新建《夜班》，先把项目建好，我们从故事开始" → create_project / deliverable=project / writeDomains=[project]；创建项目后自然开始故事共创，不保存完整故事。
 示例："给故事加一个叫陈姨的配角，保留现有角色，不要增加第二主角，请直接完成。" → edit / characters。
