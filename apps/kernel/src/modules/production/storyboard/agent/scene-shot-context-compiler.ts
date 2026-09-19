@@ -16,6 +16,37 @@ import { selectShotCameraTechniqueIndices } from './shot-camera-techniques';
 const MAX_CONTEXT_CHARACTERS = 48_000;
 const MAX_TECHNIQUES = 120;
 
+/** Adjacent formal boundaries explain where a whole-film request continues, without adding local action references. */
+export function compileShotSceneScope(
+  scenes: readonly {
+    scriptSceneId: string;
+    order: number;
+    heading: string;
+    entryText: string;
+    exitText: string;
+  }[],
+  scriptSceneId: string,
+) {
+  const ordered = [...scenes].sort((a, b) => a.order - b.order);
+  const current = ordered.findIndex((scene) => scene.scriptSceneId === scriptSceneId);
+  if (current < 0)
+    throw new ProductionShotError('NOT_FOUND', 'Shot scene scope requires the formal scene.');
+  return {
+    scope: 'current_scene_only',
+    sceneNumber: current + 1,
+    sceneCount: ordered.length,
+    adjacentFormalScenes: ordered
+      .slice(Math.max(0, current - 1), current + 2)
+      .filter((scene) => scene.scriptSceneId !== scriptSceneId)
+      .map((scene) => ({
+        order: scene.order,
+        heading: scene.heading,
+        entryText: limit(scene.entryText, 1500),
+        exitText: limit(scene.exitText, 1500),
+      })),
+  };
+}
+
 export interface CompiledSceneShotContext {
   readonly contextHash: string;
   readonly contextJson: string;
@@ -126,10 +157,8 @@ export function compileSceneShotContext(input: {
   });
   const replaceCurrentShots = shouldReplaceCurrentShots({
     currentTotalDurationFrames:
-      currentShots?.reduce(
-        (total, shot) => total + shot.sequenceItem.targetDurationFrames,
-        0,
-      ) ?? null,
+      currentShots?.reduce((total, shot) => total + shot.sequenceItem.targetDurationFrames, 0) ??
+      null,
     instruction: input.instruction,
     requestedTotalDurationFrames,
   });
@@ -175,6 +204,7 @@ export function compileSceneShotContext(input: {
     widthPixels: delivery.deliverySpecification.widthPixels,
   };
   const context = {
+    sceneScope: compileShotSceneScope(script.scenes, scriptScene.scriptSceneId),
     cameraTechniqueIndices: references.cameraTechniqueIndices,
     ...compileShotBaselineContext(references),
     delivery: {
@@ -359,8 +389,8 @@ currentShots.eyelines 中可解析项已映射为当前 scene 的索引。requir
 重排现有镜头：使用 revision 的 shotOrder，按最终播放顺序列出修改前 currentShots.index，每镜恰好一次。不要重建镜头。shotChanges.shotIndex 仍引用修改前索引，包括 continuityStates；检查新的相邻入口/出口并修改必要维度，原文对白不得重复或倒序。只重排且内容无变化时 shotChanges 可为空。
 
 	拆分现有镜头：proposalKind="split"，splitSourceShotIndex 引用修改前 currentShots.index；shots 恰好两项完整子镜头，shotChanges 为空，不传 shotOrder。sceneStartStates/sceneEndStates 在此模式对应原镜头的入口/出口，必须原样保留；boundaries 仅有两个子镜头之间的 afterShotIndex=0。两镜合计帧数等于原镜头，逐项分配原有动作、对白覆盖和实际发声，不能漏掉、引入或重复念原文，不能顺带改邻镜。外侧剪切关系由程序保留。若还需改时长或外侧状态，应先完成独立 revision，再拆分。新镜头身份和 split 来源由程序保存，不由模型编造。`
-	    : ''
-	}
+    : ''
+}
 	输出模式：${
     canRevise
       ? '当前已有镜头。普通改版/重排用 proposalKind="revision"，shots、boundaries、sceneStartStates、sceneEndStates 为空，所有改动写 shotChanges。只修改摄影必须用 proposalKind="camera_patch"：每项只传 shotIndex、camera 的改动字段、本镜 cameraEntryState 和 cameraExitState；其他数组均为空且不传 shotOrder，程序保留邻镜，更新摄影切点关系。明确的一拆二用 proposalKind="split"，按上述拆镜规则提交两个完整子镜。不得重抄未改的摄影、声音、覆盖或状态；不会因场首尾变化传播全场状态，也不会替你重写邻镜。内核合并后验收最终完整连续链，语义审读检查实际动作与各镜开始/结束事实。'
@@ -480,21 +510,16 @@ export function extractRequestedTotalDurationFrames(
       const projectTarget =
         /全片|整片|整部|全剧|单集|整集|项目|交付|[一二三四五六七八九十百\d]+场\s*(?:总计|合计)/u.test(
           prefix,
-        ) &&
-        !/本场|这一场|此场/u.test(prefix);
+        ) && !/本场|这一场|此场/u.test(prefix);
       const numberedScene = parseSceneOrdinal(
-        [
-          ...sentencePrefix.matchAll(/第\s*([零〇一二两三四五六七八九十百\d]{1,8})\s*场/gu),
-        ].at(-1)?.[1],
+        [...sentencePrefix.matchAll(/第\s*([零〇一二两三四五六七八九十百\d]{1,8})\s*场/gu)].at(
+          -1,
+        )?.[1],
       );
       const wrongNumberedScene =
-        sceneOrder !== undefined &&
-        numberedScene !== undefined &&
-        numberedScene !== sceneOrder + 1;
+        sceneOrder !== undefined && numberedScene !== undefined && numberedScene !== sceneOrder + 1;
       const matchingNumberedScene =
-        sceneOrder !== undefined &&
-        numberedScene !== undefined &&
-        numberedScene === sceneOrder + 1;
+        sceneOrder !== undefined && numberedScene !== undefined && numberedScene === sceneOrder + 1;
       const strongTarget = /目标|硬性|必须|精确|等于|做到|收敛到|调整为|合计\s*[=:：]/u.test(
         prefix,
       );
@@ -631,11 +656,7 @@ export function resolveSceneTargetDurationFrames(input: {
 }): number | null {
   // A delivery target is not evidence that the current scene can sustain it,
   // even when this is the only scene written so far.
-  return extractRequestedTotalDurationFrames(
-    input.instruction,
-    input.frameRate,
-    input.sceneOrder,
-  );
+  return extractRequestedTotalDurationFrames(input.instruction, input.frameRate, input.sceneOrder);
 }
 
 export function extractRequestedContinuityDimensions(

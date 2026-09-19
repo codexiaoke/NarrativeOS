@@ -3,12 +3,38 @@ import { describe, expect, it } from 'vitest';
 
 import {
   compactShotContinuityStates,
+  compileShotSceneScope,
   extractRequestedContinuityDimensions,
   extractRequestedTotalDurationFrames,
   requestsFullShotReplacement,
   resolveSceneTargetDurationFrames,
   shouldReplaceCurrentShots,
 } from './scene-shot-context-compiler';
+
+it('keeps adjacent formal boundaries for scope evidence without exposing them as current action indices', () => {
+  const scenes = [2, 0, 1, 3].map((order) => ({
+    scriptSceneId: `s${order}`,
+    order,
+    heading: `场${order}`,
+    entryText: `进入${order}`,
+    exitText: `离开${order}`,
+    secret: 'not scene evidence',
+  }));
+  expect(compileShotSceneScope(scenes, 's1')).toEqual({
+    scope: 'current_scene_only',
+    sceneNumber: 2,
+    sceneCount: 4,
+    adjacentFormalScenes: [0, 2].map((order) => ({
+      order,
+      heading: `场${order}`,
+      entryText: `进入${order}`,
+      exitText: `离开${order}`,
+    })),
+  });
+  expect(scenes.map((scene) => scene.order)).toEqual([2, 0, 1, 3]);
+  expect(compileShotSceneScope(scenes, 's0').adjacentFormalScenes).toHaveLength(1);
+  expect(() => compileShotSceneScope(scenes, 'missing')).toThrow('requires the formal scene');
+});
 
 describe('current Shot continuity context', () => {
   it('removes only exact generated repetition and preserves all state facts and independent notes', () => {
@@ -35,9 +61,7 @@ describe('current Shot continuity context', () => {
 
 describe('Scene Shot requested duration', () => {
   it('recognizes consumer requests that require a replacement shot sequence', () => {
-    expect(requestsFullShotReplacement('把功能重复或同义的镜头合并，整场压到40秒。')).toBe(
-      true,
-    );
+    expect(requestsFullShotReplacement('把功能重复或同义的镜头合并，整场压到40秒。')).toBe(true);
     expect(requestsFullShotReplacement('删掉重复镜头，核心对白保留。')).toBe(true);
     expect(requestsFullShotReplacement('不要合并镜头，只调整每镜时长。')).toBe(false);
     expect(requestsFullShotReplacement('镜头保持不变，只调整到自然节奏。')).toBe(false);
@@ -248,22 +272,37 @@ describe('Scene Shot requested duration', () => {
       extractRequestedTotalDurationFrames(instruction, { denominator: 1, numerator: 24 }, 2),
     ).toBe(480);
 
-    const consumerInstruction =
-      '第一场40秒，第二场30秒，第三场20秒，镜头和人物动作你自己接顺。';
+    const consumerInstruction = '第一场40秒，第二场30秒，第三场20秒，镜头和人物动作你自己接顺。';
     expect(
-      extractRequestedTotalDurationFrames(consumerInstruction, { denominator: 1, numerator: 24 }, 0),
+      extractRequestedTotalDurationFrames(
+        consumerInstruction,
+        { denominator: 1, numerator: 24 },
+        0,
+      ),
     ).toBe(960);
     expect(
-      extractRequestedTotalDurationFrames(consumerInstruction, { denominator: 1, numerator: 24 }, 1),
+      extractRequestedTotalDurationFrames(
+        consumerInstruction,
+        { denominator: 1, numerator: 24 },
+        1,
+      ),
     ).toBe(720);
     expect(
-      extractRequestedTotalDurationFrames(consumerInstruction, { denominator: 1, numerator: 24 }, 2),
+      extractRequestedTotalDurationFrames(
+        consumerInstruction,
+        { denominator: 1, numerator: 24 },
+        2,
+      ),
     ).toBe(480);
     expect(
-      extractRequestedTotalDurationFrames('继续把第一场做好，整理成40秒。', {
-        denominator: 1,
-        numerator: 24,
-      }, 0),
+      extractRequestedTotalDurationFrames(
+        '继续把第一场做好，整理成40秒。',
+        {
+          denominator: 1,
+          numerator: 24,
+        },
+        0,
+      ),
     ).toBe(960);
   });
 
