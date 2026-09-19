@@ -37,6 +37,18 @@ const cases: {
   continuation?: boolean;
 }[] = [
   {
+    id: 'mixed-spec-discussion',
+    text: '收音机是妈妈以前在店里听的，现在她搬去妹妹家了。别写成追忆逝者，也不要翻旧账。片子改成90秒吧，最后姐姐把收音机抱走，妹妹替她关灯。这个方向怎么样？',
+    domains: ['project'],
+    mode: 'edit',
+  },
+  {
+    id: 'hypothetical-spec-discussion',
+    text: '如果把片子改成90秒会不会太赶？先聊聊，还没决定要改。',
+    domains: [],
+    mode: 'answer',
+  },
+  {
     id: 'source-review-visual',
     text: '人物视觉原文全部保留，核对新故事和人物后保存来源复核版本，不生成图片视频。',
     domains: ['character_visual'],
