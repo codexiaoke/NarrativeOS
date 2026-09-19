@@ -289,12 +289,12 @@ export async function evaluateConsumerWorkflow(options: {
             const changed = after.items.flatMap((item, index) =>
               before.items[index]?.shotPlanVersionId !== item.shotPlanVersionId ? [index] : [],
             );
-            const preservesNeighbour = () => {
+            const preservesPlan = (index: number, inheritedEntryOnly: boolean) => {
               const oldPlan = beforeWorkspace.planVersions.find(
-                (plan) => plan.shotPlanVersionId === before.items[4]!.shotPlanVersionId,
+                (plan) => plan.shotPlanVersionId === before.items[index]!.shotPlanVersionId,
               )!;
               const newPlan = shots.planVersions.find(
-                (plan) => plan.shotPlanVersionId === after.items[4]!.shotPlanVersionId,
+                (plan) => plan.shotPlanVersionId === after.items[index]!.shotPlanVersionId,
               )!;
               const corrected = shots.planVersions.find(
                 (plan) => plan.shotPlanVersionId === after.items[3]!.shotPlanVersionId,
@@ -314,6 +314,7 @@ export async function evaluateConsumerWorkflow(options: {
                 'validationReport',
                 'version',
                 'continuityIntents',
+                'upstream',
               ]);
               return (
                 Object.entries(oldPlan).every(
@@ -328,6 +329,7 @@ export async function evaluateConsumerWorkflow(options: {
                   )!;
                   if (JSON.stringify(old) === JSON.stringify(state)) return true;
                   return (
+                    inheritedEntryOnly &&
                     ['action', 'spatial', 'eyeline', 'prop', 'sound'].includes(state.dimension) &&
                     state.exitState === old.exitState &&
                     state.transition === old.transition &&
@@ -347,8 +349,7 @@ export async function evaluateConsumerWorkflow(options: {
               ) &&
               (scene.sceneNumber === 1
                 ? changed.includes(3) &&
-                  changed.every((index) => index === 3 || index === 4) &&
-                  (!changed.includes(4) || preservesNeighbour())
+                  changed.every((index) => index === 3 || preservesPlan(index, index === 4))
                 : before.shotSequenceVersionId === after.shotSequenceVersionId)
             );
           });

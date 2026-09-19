@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   compactShotContinuityStates,
+  compactSharedShotStates,
   compileShotSceneScope,
   extractRequestedContinuityDimensions,
   extractRequestedTotalDurationFrames,
@@ -37,6 +38,47 @@ it('keeps adjacent formal boundaries for scope evidence without exposing them as
 });
 
 describe('current Shot continuity context', () => {
+  it('factors only identical constants and reconstructs every original state and note', () => {
+    const constant = {
+      dimension: 'look' as const,
+      entryState: '深色衣服',
+      exitState: '深色衣服',
+      transition: 'maintain' as const,
+      note: '袖口不可卷起',
+    };
+    const action = {
+      dimension: 'action' as const,
+      entryState: '门口',
+      exitState: '桌边',
+      transition: 'maintain' as const,
+    };
+    const source = {
+      currentShots: [
+        { index: 0, continuityStates: [constant, action] },
+        {
+          index: 1,
+          continuityStates: [constant, { ...action, entryState: '桌边', exitState: '窗边' }],
+        },
+      ],
+    };
+    const before = structuredClone(source);
+    const result = compactSharedShotStates(source);
+    expect('currentShotConstantStates' in result).toBe(true);
+    if (!('currentShotConstantStates' in result)) throw new Error('missing shared states');
+    expect(result.currentShotConstantStates).toEqual([constant]);
+    result.currentShots.forEach((shot, index) =>
+      expect([...result.currentShotConstantStates, ...shot.continuityStates]).toEqual(
+        source.currentShots[index]!.continuityStates,
+      ),
+    );
+    expect(source).toEqual(before);
+    source.currentShots[1]!.continuityStates[0] = { ...constant, note: '用户有不同的备注' };
+    const differing = compactSharedShotStates(source);
+    expect('currentShotConstantStates' in differing && differing.currentShotConstantStates).toEqual(
+      [],
+    );
+  });
+
   it('removes only exact generated repetition and preserves all state facts and independent notes', () => {
     const state = {
       dimension: 'prop' as const,

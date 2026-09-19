@@ -337,6 +337,7 @@ export function compileSceneShotContext(input: {
       palette: visualBible.styleBible.palette,
     },
     shotScales: scaleConcepts.map((concept, position) => ({
+      conceptId: concept.conceptId,
       definition: limit(concept.definition, 500),
       index: position,
       label:
@@ -345,7 +346,11 @@ export function compileSceneShotContext(input: {
         `景别 ${position + 1}`,
     })),
   };
-  const contextJson = JSON.stringify(context);
+  const fullContextJson = JSON.stringify(context);
+  const contextJson =
+    fullContextJson.length <= MAX_CONTEXT_CHARACTERS
+      ? fullContextJson
+      : JSON.stringify(compactSharedShotStates(context));
   if (contextJson.length > MAX_CONTEXT_CHARACTERS) {
     throw new ProductionShotError(
       'DEPENDENCY_ERROR',
@@ -380,6 +385,7 @@ ${
   canRevise
     ? `修改现有镜头时，shotChanges 可只修改 coverageUnitIndices、scriptElementIndices、dialogueElementIndices、performanceActions、eyelines、purpose、camera 的具名字段、targetDurationFrames 或 continuityStates；未指定字段保留。先用 currentShots 的 productionCode/shotNumber 定位用户说的镜头，再填写它的 index；第6镜是 index 5。
 
+若上下文提供 currentShotConstantStates，其中状态逐项适用于每个 currentShots，与该镜 continuityStates 合起来才是完整正式状态；这是原文去重，未删除任何事实。
 revision 状态规则：shotChanges[].continuityStates 按 dimension 提交本镜动作前入口、动作完成后 exitState 和 note。首镜必须填写 entryState；后续切点若连续，使用 entryFromPreviousExit=true，宿主精确复用最终顺序前镜出口并设置连续切接，不再填写 transition。若确实跳变则明确填写 entryState 与 entryCut=must_change；entryCut 只约束前镜出口→本镜入口，绝不是本镜内部动作变化，也不是到下一镜的关系。entryState 未填写 entryCut 时保留既有切入关系；不能同时用 entryState 和 entryFromPreviousExit。boundaries、sceneStartStates、sceneEndStates 全部为 []。例：第4镜开始手表在腕上，exitState 为手表静置窗台；第5镜可以继承此出口，仍须明确第5镜自己的 exitState。全场装造变化须核对每镜入口和出口，不能只改首末镜。只提交需要改的镜头和维度，未指定的维度保留。未重排且保持原有连续切接时，本镜出口的修正由宿主同步到下一镜同维度的继承入口；下一镜的动作、出口、摄影和时长保持，不要为了对齐入口重写下一镜出口或继续扩散。明确跳切或下一镜已显式提交的状态不自动覆盖。重排时“前镜”按最终播放顺序，shotIndex 仍使用修改前 currentShots.index。
 
 入口继承不是统一全场状态：先确认本镜与前镜确实连续再使用。机位、视线等确实跳变时明确本镜 entryState 和 entryCut=must_change；没有要求修改的维度应省略，尤其不要为修正动作或装造而批量重写原摄影切换。
@@ -739,6 +745,34 @@ function limit(value: string, maximum: number): string {
 
 function hash(value: string): string {
   return createHash('sha256').update(value).digest('hex');
+}
+
+/** Factor byte-identical states, never summarize or truncate continuity evidence. */
+export function compactSharedShotStates<
+  T extends {
+    currentShots: null | { continuityStates: ReturnType<typeof compactShotContinuityStates> }[];
+  },
+>(context: T) {
+  const shots = context.currentShots;
+  if (shots === null || shots.length < 2) return { ...context, currentShotConstantStates: [] };
+  const shared = shots[0]!.continuityStates.filter(
+    (state) =>
+      state.entryState === state.exitState &&
+      shots.every((shot) =>
+        shot.continuityStates.some(
+          (candidate) => JSON.stringify(candidate) === JSON.stringify(state),
+        ),
+      ),
+  );
+  const dimensions = new Set(shared.map((state) => state.dimension));
+  return {
+    ...context,
+    currentShotConstantStates: shared,
+    currentShots: shots.map((shot) => ({
+      ...shot,
+      continuityStates: shot.continuityStates.filter((state) => !dimensions.has(state.dimension)),
+    })),
+  };
 }
 
 /** Drop only the exact generated restatement; independently authored notes remain evidence. */
