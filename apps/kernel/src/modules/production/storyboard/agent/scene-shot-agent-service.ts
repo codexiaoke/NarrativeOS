@@ -606,6 +606,7 @@ ${JSON.stringify(lastModelOutput)}`,
                       error instanceof MissingShotContinuityError ? error.coverage?.error : error,
                     allowExistingRevision: canReviseCurrentShotSources(references),
                     coverageUnitCount: references.coverageUnits.length,
+                    references,
                     sourcePrompt: execution.userPrompt,
                   });
                   const forced = repair?.forcedCorrections();
@@ -651,6 +652,7 @@ ${JSON.stringify(lastModelOutput)}`,
                       error,
                       allowExistingRevision: canReviseCurrentShotSources(references),
                       coverageUnitCount: references.coverageUnits.length,
+                      references,
                       sourcePrompt: execution.userPrompt,
                     }) ??
                     createShotStateDeclarationRepair({

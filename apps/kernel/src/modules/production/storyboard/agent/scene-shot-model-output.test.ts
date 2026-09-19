@@ -3337,6 +3337,90 @@ describe('scene Shot model output', () => {
     expect(references.currentShots).toEqual(original);
   });
 
+  it('repairs revision coverage references without rewriting retained shot content', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(createTwoShotOutput(), references);
+    makeCurrent(references, initial.shots);
+    const revisedReferences = {
+      ...references,
+      coverageUnits: references.coverageUnits.map((unit) => ({
+        ...unit,
+        coverageUnitId: randomUUID(),
+      })),
+    };
+    const candidate = sceneShotModelOutputSchema.parse({
+      proposalKind: 'revision',
+      summary: '只调整第一镜时长。',
+      openQuestions: [],
+      shots: [],
+      boundaries: [],
+      sceneStartStates: [],
+      sceneEndStates: [],
+      shotChanges: [{ shotIndex: 0, targetDurationFrames: 300 }],
+    });
+    let failure: unknown;
+    try {
+      compileSceneShotModelOutput(candidate, revisedReferences);
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toBeInstanceOf(ShotScreenplayCoverageError);
+    const repair = createShotCoverageBindingRepair({
+      candidate,
+      error: failure,
+      allowExistingRevision: true,
+      coverageUnitCount: revisedReferences.coverageUnits.length,
+      sourcePrompt: '正式覆盖单元更新；只修关联。',
+      references: revisedReferences,
+    });
+    expect(repair).not.toBeNull();
+    const validateBindings = new Ajv2020({ strict: false }).compile(repair!.parameters);
+    expect(validateBindings({ patches: [{ shotIndex: 0, coverageUnitIndices: [0] }] })).toBe(false);
+    expect(
+      createShotCoverageBindingRepair({
+        candidate: { ...candidate, shotOrder: [1, 0] },
+        error: failure,
+        allowExistingRevision: true,
+        coverageUnitCount: revisedReferences.coverageUnits.length,
+        sourcePrompt: '正式覆盖单元更新。',
+        references: revisedReferences,
+      }),
+    ).toBeNull();
+    const output = repair!.apply({
+      patches: initial.shots.map((shot, shotIndex) => ({
+        shotIndex,
+        coverageUnitIndices: shot.anchors.coverageUnitIds.map((id) =>
+          references.coverageUnits.findIndex((unit) => unit.coverageUnitId === id),
+        ),
+      })),
+    });
+    const proposal = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse(output),
+      revisedReferences,
+    );
+    expect(proposal.shots).toHaveLength(2);
+    proposal.shots.forEach((shot, index) => {
+      expect(shot).toMatchObject({
+        camera: initial.shots[index]!.camera,
+        performanceActions: initial.shots[index]!.performanceActions,
+        sound: initial.shots[index]!.sound,
+        continuityIntents: initial.shots[index]!.continuityIntents,
+      });
+      expect(shot.anchors.coverageUnitIds).toEqual(
+        initial.shots[index]!.anchors.coverageUnitIds.map(
+          (id) =>
+            revisedReferences.coverageUnits[
+              references.coverageUnits.findIndex((unit) => unit.coverageUnitId === id)
+            ]!.coverageUnitId,
+        ),
+      );
+    });
+    expect(proposal.sequence[0]!.targetDurationFrames).toBe(300);
+    expect(proposal.sequence[1]!.targetDurationFrames).toBe(
+      initial.sequence[1]!.targetDurationFrames,
+    );
+  });
+
   it('revises a shot internal state without silently changing its neighbour', () => {
     const references = createReferences();
     const initial = compileSceneShotModelOutput(

@@ -204,8 +204,12 @@ export async function evaluateConsumerWorkflow(options: {
           ),
         );
         const scenes = [];
+        const dispatchedAutonomously = events.some(
+          (event) =>
+            event.type === 'tool.started' && event.toolName.includes('autonomously_remake'),
+        );
         const backgroundRuns = await Promise.all(
-          directing.scenes.map(async ({ scene }) => {
+          (dispatchedAutonomously ? directing.scenes : []).map(async ({ scene }) => {
             const payload = {
               projectId: projectId!,
               scriptSceneId: scene.scriptSceneId,
@@ -245,7 +249,7 @@ export async function evaluateConsumerWorkflow(options: {
         );
         turn.backgroundRuns = backgroundRuns;
         checks.backgroundCompleted =
-          backgroundRuns.length > 0 &&
+          (!dispatchedAutonomously || backgroundRuns.length > 0) &&
           backgroundRuns.every(
             (result) => 'run' in result && result.run.status === 'completed' && !result.waitExpired,
           );
@@ -315,12 +319,19 @@ export async function evaluateConsumerWorkflow(options: {
                 'version',
                 'continuityIntents',
                 'upstream',
+                'anchors',
               ]);
               return (
                 Object.entries(oldPlan).every(
                   ([key, value]) =>
                     metadata.has(key) ||
                     JSON.stringify(value) === JSON.stringify(newPlan[key as keyof typeof newPlan]),
+                ) &&
+                Object.entries(oldPlan.anchors).every(
+                  ([key, value]) =>
+                    key === 'coverageUnitIds' ||
+                    JSON.stringify(value) ===
+                      JSON.stringify(newPlan.anchors[key as keyof typeof newPlan.anchors]),
                 ) &&
                 oldPlan.continuityIntents.length === newPlan.continuityIntents.length &&
                 newPlan.continuityIntents.every((state) => {
