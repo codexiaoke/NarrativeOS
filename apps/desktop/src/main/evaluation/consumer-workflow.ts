@@ -89,6 +89,13 @@ export async function evaluateConsumerWorkflow(options: {
       messages.slice(0, startIndex).some(([id]) => !previous.checks?.[`${id}:completed`]))
   )
     throw new Error('Cannot resume before incomplete consumer turns.');
+  // The final corrections reproduce one recorded project's concrete dialogue,
+  // shot order and anchor names. A fresh creative run may legitimately differ;
+  // do not apply those fixture-specific assertions to a newly invented story.
+  const recordedRevision = Boolean(
+    options.resumePhase && previous?.scenario !== 'new_project_creation',
+  );
+  const scenarioMessages = recordedRevision ? messages : messages.slice(0, 8);
   let projectId: string | undefined = previous?.projectId;
   let sessionId = options.runtime.startSession(
     previous?.sessionId ?? `eval-consumer-${randomUUID()}`,
@@ -106,11 +113,23 @@ export async function evaluateConsumerWorkflow(options: {
   const save = () =>
     writeFile(
       join(options.evidenceRoot, 'consumer-workflow.json'),
-      JSON.stringify({ projectId, sessionId, turns, answers, checks, failure }, null, 2),
+      JSON.stringify(
+        {
+          projectId,
+          sessionId,
+          scenario: recordedRevision ? 'recorded_revision' : 'new_project_creation',
+          turns,
+          answers,
+          checks,
+          failure,
+        },
+        null,
+        2,
+      ),
       { mode: 0o600 },
     );
   try {
-    for (const [id, message] of messages.slice(startIndex)) {
+    for (const [id, message] of scenarioMessages.slice(startIndex)) {
       options.assertAvailable();
       console.log(`[consumer] ${id}`);
       const baseline = options.events.length;
