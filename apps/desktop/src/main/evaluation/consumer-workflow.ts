@@ -68,6 +68,14 @@ const messages = [
   ],
 ] as const;
 
+const freshMessages = [
+  ...messages.slice(0, 8),
+  [
+    'opening_camera',
+    '开场第一镜我想改成中景，构图集中在正在收拾的姐妹。其他镜头和所有人物动作、对白、时长都保留，只调整这一镜的景别和构图，文字分镜同步更新。',
+  ],
+] as const;
+
 /** Real Agent turns from a consumer scenario; no seeded creative documents or tool instructions. */
 export async function evaluateConsumerWorkflow(options: {
   resumePhase?: string | undefined;
@@ -80,22 +88,24 @@ export async function evaluateConsumerWorkflow(options: {
   const previous = options.resumePhase
     ? JSON.parse(await readFile(join(options.evidenceRoot, 'consumer-workflow.json'), 'utf8'))
     : undefined;
+  const recordedRevision = Boolean(
+    options.resumePhase &&
+    messages.findIndex(([id]) => id === options.resumePhase) >= 8 &&
+    previous?.scenario !== 'new_project_creation',
+  );
+  const scenarioMessages = recordedRevision ? messages : freshMessages;
   const startIndex = options.resumePhase
-    ? messages.findIndex(([id]) => id === options.resumePhase)
+    ? scenarioMessages.findIndex(([id]) => id === options.resumePhase)
     : 0;
   if (
     startIndex < 0 ||
     (previous &&
-      messages.slice(0, startIndex).some(([id]) => !previous.checks?.[`${id}:completed`]))
+      scenarioMessages.slice(0, startIndex).some(([id]) => !previous.checks?.[`${id}:completed`]))
   )
     throw new Error('Cannot resume before incomplete consumer turns.');
   // The final corrections reproduce one recorded project's concrete dialogue,
   // shot order and anchor names. A fresh creative run may legitimately differ;
   // do not apply those fixture-specific assertions to a newly invented story.
-  const recordedRevision = Boolean(
-    options.resumePhase && startIndex >= 8 && previous?.scenario !== 'new_project_creation',
-  );
-  const scenarioMessages = recordedRevision ? messages : messages.slice(0, 8);
   if (startIndex >= scenarioMessages.length)
     throw new Error('Recorded revision fixtures do not apply to this fresh creation scenario.');
   let projectId: string | undefined = previous?.projectId;
@@ -225,6 +235,7 @@ export async function evaluateConsumerWorkflow(options: {
       if (id === 'screenplay') checks.screenplaySaved = context.screenplays.length > 0;
       if (
         id === 'production' ||
+        id === 'opening_camera' ||
         id === 'shot_revision' ||
         id === 'camera_correction' ||
         id === 'spatial_correction'
@@ -422,6 +433,77 @@ export async function evaluateConsumerWorkflow(options: {
             );
           });
         }
+      }
+      if (id === 'opening_camera') {
+        const initial = turns.find((item) => item.id === 'production')!;
+        const before = initial.production as {
+          directing: ReturnType<typeof directingWorkspaceSchema.parse>;
+          scenes: {
+            scene: { scriptSceneId: string };
+            shots: ReturnType<typeof shotWorkspaceSchema.parse>;
+          }[];
+        };
+        const after = turn.production as typeof before;
+        const metadata = new Set([
+          'baseSequenceVersionId',
+          'changeSet',
+          'contentHash',
+          'createdAt',
+          'createdBy',
+          'impactAssessment',
+          'lineage',
+          'parentVersionId',
+          'reason',
+          'reviewState',
+          'shotPlanVersionId',
+          'validationReport',
+          'version',
+        ]);
+        const content = (value: unknown, target: boolean) =>
+          JSON.stringify(value, (key, entry: unknown) =>
+            metadata.has(key) || (target && key === 'camera') ? undefined : entry,
+          );
+        checks.openingCameraScopePreserved =
+          after.scenes.length === before.scenes.length &&
+          after.scenes.every((scene, sceneIndex) => {
+            const prior = before.scenes.find(
+              (item) => item.scene.scriptSceneId === scene.scene.scriptSceneId,
+            );
+            const oldSequence = prior?.shots.currentSequence;
+            const sequence = scene.shots.currentSequence;
+            return Boolean(
+              oldSequence &&
+              sequence &&
+              oldSequence.items.length === sequence.items.length &&
+              sequence.items.every((item, index) => {
+                const oldItem = oldSequence.items[index]!;
+                const oldPlan = prior!.shots.planVersions.find(
+                  (plan) => plan.shotPlanVersionId === oldItem.shotPlanVersionId,
+                );
+                const plan = scene.shots.planVersions.find(
+                  (plan) => plan.shotPlanVersionId === item.shotPlanVersionId,
+                );
+                const target = sceneIndex === 0 && index === 0;
+                return Boolean(
+                  oldPlan &&
+                  plan &&
+                  item.sequenceItemId === oldItem.sequenceItemId &&
+                  item.targetDurationFrames === oldItem.targetDurationFrames &&
+                  (!target ||
+                    plan.camera.scaleConceptId === 'nos.cinema.camera.shot_scale.medium') &&
+                  content(plan, target) === content(oldPlan, target),
+                );
+              }),
+            );
+          });
+        const priorContext = initial.snapshot as typeof context;
+        checks.openingCameraUpstreamPreserved =
+          JSON.stringify(before.directing) === JSON.stringify(after.directing) &&
+          ['story', 'characters', 'storylines', 'screenplays'].every(
+            (key) =>
+              JSON.stringify(context[key as keyof typeof context]) ===
+              JSON.stringify(priorContext[key as keyof typeof context]),
+          );
       }
       if (id === 'camera_correction') {
         const previous = turns.find((turn) => turn.id === 'shot_revision')!.production as {
