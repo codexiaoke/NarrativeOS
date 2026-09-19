@@ -147,6 +147,8 @@ export async function evaluateConsumerWorkflow(options: {
       const baseline = options.events.length;
       const turn: Record<string, unknown> = { id, message };
       turns.push(turn);
+      // A resumed turn must earn completion again, even if dispatch fails before events arrive.
+      checks[`${id}:completed`] = false;
       await save();
       let accepted: { runId: string } | undefined;
       let rejected: unknown;
