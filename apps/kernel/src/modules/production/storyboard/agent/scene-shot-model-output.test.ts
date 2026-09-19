@@ -3440,6 +3440,72 @@ describe('scene Shot model output', () => {
     expect(references.currentShots).toEqual(original);
   });
 
+  it('repairs stale coverage after a camera-only patch without regenerating other shot fields', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(createTwoShotOutput(), references);
+    makeCurrent(references, initial.shots);
+    const updated = {
+      ...references,
+      coverageUnits: references.coverageUnits.map((unit) => ({
+        ...unit,
+        coverageUnitId: randomUUID(),
+      })),
+    };
+    const candidate = sceneShotModelOutputSchema.parse({
+      proposalKind: 'camera_patch',
+      summary: '只改第一镜构图',
+      openQuestions: [],
+      shots: [],
+      boundaries: [],
+      sceneStartStates: [],
+      sceneEndStates: [],
+      shotChanges: [
+        {
+          shotIndex: 0,
+          camera: { lensIntent: '双人中景' },
+          cameraEntryState: '双人中景',
+          cameraExitState: '双人中景',
+        },
+      ],
+    });
+    let failure: unknown;
+    try {
+      compileSceneShotModelOutput(candidate, updated);
+    } catch (error) {
+      failure = error;
+    }
+    const repair = createShotCoverageBindingRepair({
+      candidate,
+      error: failure,
+      allowExistingRevision: true,
+      coverageUnitCount: updated.coverageUnits.length,
+      sourcePrompt: '只修覆盖引用',
+      references: updated,
+    });
+    expect(repair).not.toBeNull();
+    const repaired = repair!.apply({
+      patches: initial.shots.map((shot, shotIndex) => ({
+        shotIndex,
+        coverageUnitIndices: shot.anchors.coverageUnitIds.map((id) =>
+          references.coverageUnits.findIndex((unit) => unit.coverageUnitId === id),
+        ),
+      })),
+    });
+    const result = compileSceneShotModelOutput(sceneShotModelOutputSchema.parse(repaired), updated);
+    result.shots.forEach((shot, index) => {
+      expect(shot.camera).toEqual({
+        ...initial.shots[index]!.camera,
+        ...(index === 0 ? { lensIntent: '双人中景' } : {}),
+      });
+      expect(shot.performanceActions).toEqual(initial.shots[index]!.performanceActions);
+      expect(shot.continuityIntents).toEqual(initial.shots[index]!.continuityIntents);
+      expect(shot.sound).toEqual(initial.shots[index]!.sound);
+    });
+    expect(result.sequence.map((item) => item.targetDurationFrames)).toEqual(
+      initial.sequence.map((item) => item.targetDurationFrames),
+    );
+  });
+
   it('repairs revision coverage references without rewriting retained shot content', () => {
     const references = createReferences();
     const initial = compileSceneShotModelOutput(createTwoShotOutput(), references);

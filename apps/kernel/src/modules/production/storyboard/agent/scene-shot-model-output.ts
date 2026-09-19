@@ -1585,6 +1585,14 @@ function compileCameraPatch(
   output: SceneShotModelOutput,
   references: SceneShotReferenceContext,
 ): SceneShotAgentProposal {
+  return compileRevision(expandCameraPatch(output, references), references);
+}
+
+/** Host expansion is shared with association-only repair; creative fields stay unchanged. */
+export function expandCameraPatch(
+  output: SceneShotModelOutput,
+  references: SceneShotReferenceContext,
+): SceneShotModelOutput {
   const current = references.currentShots;
   if (current === null || references.baseShotSequenceVersionId === null)
     throw new ProductionShotError(
@@ -1702,7 +1710,7 @@ function compileCameraPatch(
       },
     ];
   });
-  return compileRevision({ ...output, shotChanges }, references);
+  return { ...output, proposalKind: 'revision', shotChanges };
 }
 
 function reviseCamera(

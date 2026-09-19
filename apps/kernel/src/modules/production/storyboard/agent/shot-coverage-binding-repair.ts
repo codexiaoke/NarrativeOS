@@ -3,6 +3,7 @@ import { fullShotRepairSource } from './shot-repair-source';
 
 import { ShotScreenplayCoverageError } from '../domain/shot-screenplay-coverage';
 import {
+  expandCameraPatch,
   parseSceneShotToolOutput,
   type SceneShotReferenceContext,
 } from './scene-shot-model-output';
@@ -18,7 +19,13 @@ export function createShotCoverageBindingRepair(options: {
 }) {
   if (!(options.error instanceof ShotScreenplayCoverageError) || !options.error.canRepairBindings)
     return null;
-  const parsed = parseSceneShotToolOutput(options.candidate, options.allowExistingRevision);
+  let parsed = parseSceneShotToolOutput(options.candidate, options.allowExistingRevision);
+  let repairCandidate = options.candidate;
+  if (parsed.proposalKind === 'camera_patch') {
+    if (!options.references) return null;
+    parsed = expandCameraPatch(parsed, options.references);
+    repairCandidate = parsed;
+  }
   // Revision indices stay in the original order; split/reorder need their own allocation.
   if (parsed.proposalKind !== 'full' && parsed.proposalKind !== 'revision') return null;
   const references = options.references;
@@ -248,7 +255,7 @@ export function createShotCoverageBindingRepair(options: {
     apply(output: unknown): unknown {
       const { patches } = schema.parse(output);
       const changes = new Map(patches.map((patch) => [patch.shotIndex, patch.coverageUnitIndices]));
-      const candidate = structuredClone(options.candidate) as Record<string, unknown> & {
+      const candidate = structuredClone(repairCandidate) as Record<string, unknown> & {
         shots: Record<string, unknown>[];
       };
       if (parsed.proposalKind === 'revision') {
