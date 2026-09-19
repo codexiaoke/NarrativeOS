@@ -54,6 +54,10 @@ const messages = [
     'production',
     '把这场戏做成可拍的文字分镜，镜头怎么安排你来定。保留调台、抱走收音机、关灯一起出门这些动作，先只看文字方案，不生成图片视频。',
   ],
+  [
+    'shot_revision',
+    '姐姐问“还能响吗？”的时候，妹妹应该还抱着散货站在门口，下一镜才回来调台。把这一镜改成能同时看清两人距离的中景，前后的动作和位置要对得上。只改这一处，其他镜头、对白和时长都保留，文字分镜也同步更新好。',
+  ],
 ] as const;
 
 /** Real Agent turns from a consumer scenario; no seeded creative documents or tool instructions. */
@@ -190,7 +194,7 @@ export async function evaluateConsumerWorkflow(options: {
       if (id === 'characters')
         checks.charactersSavedOnly = Boolean(context.characters) && !context.screenplays.length;
       if (id === 'screenplay') checks.screenplaySaved = context.screenplays.length > 0;
-      if (id === 'production') {
+      if (id === 'production' || id === 'shot_revision') {
         const directing = directingWorkspaceSchema.parse(
           await invoke(
             createProductionGetDirectingWorkspaceRequest(randomUUID(), {
@@ -269,6 +273,45 @@ export async function evaluateConsumerWorkflow(options: {
               board.currentTimingPlan?.shotSequenceVersionId ===
                 shots.currentSequence?.shotSequenceVersionId,
           );
+        if (id === 'shot_revision') {
+          const initial = turns.find((turn) => turn.id === 'production')!.production as {
+            scenes: {
+              scene: { scriptSceneId: string };
+              shots: {
+                currentSequence: {
+                  shotSequenceVersionId: string;
+                  items: {
+                    sequenceItemId: string;
+                    shotPlanVersionId: string;
+                    targetDurationFrames: number;
+                  }[];
+                };
+              };
+            }[];
+          };
+          checks.revisionPreservesTimingAndOtherShots = scenes.every(({ scene, shots }) => {
+            const before = initial.scenes.find(
+              (item) => item.scene.scriptSceneId === scene.scriptSceneId,
+            )!.shots.currentSequence;
+            const after = shots.currentSequence!;
+            const changed = after.items.filter(
+              (item) =>
+                before.items.find((old) => old.sequenceItemId === item.sequenceItemId)
+                  ?.shotPlanVersionId !== item.shotPlanVersionId,
+            );
+            return (
+              before.items.length === after.items.length &&
+              after.items.every(
+                (item, index) =>
+                  before.items[index]?.sequenceItemId === item.sequenceItemId &&
+                  before.items[index]?.targetDurationFrames === item.targetDurationFrames,
+              ) &&
+              (scene.sceneNumber === 1
+                ? changed.length === 1
+                : before.shotSequenceVersionId === after.shotSequenceVersionId)
+            );
+          });
+        }
       }
       await save();
       if (!Object.values(checks).every(Boolean))
