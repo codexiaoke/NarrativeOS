@@ -49,7 +49,25 @@ if (!model.reasoningEfforts.includes(reasoningEffort))
 const factReasoningEffort = process.env.NARRATIVEOS_EVAL_FACT_REASONING;
 if (factReasoningEffort && !model.reasoningEfforts.includes(factReasoningEffort))
   throw new Error('The evaluation model does not support the requested fact reasoning effort.');
-const root = await mkdtemp(path.join(tmpdir(), 'narrativeos-agent-eval-'));
+const consumerResumeRoot = process.env.NARRATIVEOS_EVAL_CONSUMER_RESUME_ROOT;
+if (
+  consumerResumeRoot &&
+  (!path.isAbsolute(consumerResumeRoot) ||
+    !path.basename(consumerResumeRoot).startsWith('narrativeos-agent-eval-') ||
+    !process.env.NARRATIVEOS_EVAL_CONSUMER_RESUME_PHASE ||
+    process.env.NARRATIVEOS_EVAL_CASES !== 'consumer-workflow')
+)
+  throw new Error('Consumer resume requires an isolated consumer evaluation root.');
+const root = consumerResumeRoot ?? (await mkdtemp(path.join(tmpdir(), 'narrativeos-agent-eval-')));
+if (consumerResumeRoot) {
+  const checkpoint = JSON.parse(await readFile(path.join(root, 'consumer-workflow.json'), 'utf8'));
+  if (!checkpoint.projectId || !checkpoint.sessionId || !checkpoint.turns?.length)
+    throw new Error('No saved consumer conversation to resume.');
+  const archive = path.join(root, 'attempts', String(Date.now()));
+  await mkdir(archive, { recursive: true });
+  for (const file of ['consumer-workflow.json', 'report.json'])
+    await cp(path.join(root, file), path.join(archive, file));
+}
 let textProductionProjectId;
 const replayRoot = process.env.NARRATIVEOS_EVAL_TEXT_REPLAY_ROOT;
 const textWorkflowResumeRoot = process.env.NARRATIVEOS_EVAL_WORKFLOW_REPLAY_ROOT;
@@ -111,7 +129,8 @@ await cp(path.join(projectRoot, 'resources/dsh'), resourceRoot, {
   recursive: true,
   filter: (source) => path.basename(source) !== 'bin',
 });
-await symlink(path.join(projectRoot, 'resources/dsh/bin'), path.join(resourceRoot, 'bin'), 'dir');
+if (!consumerResumeRoot)
+  await symlink(path.join(projectRoot, 'resources/dsh/bin'), path.join(resourceRoot, 'bin'), 'dir');
 const configPath = path.join(root, 'evaluation.json');
 await writeFile(
   configPath,
@@ -148,6 +167,9 @@ await writeFile(
     textProductionDirectorChange: process.env.NARRATIVEOS_EVAL_TEXT_DIRECTOR_CHANGE ?? 'preserve',
     textWorkflowResumeRoot,
     textWorkflowStopAfterPhase: process.env.NARRATIVEOS_EVAL_WORKFLOW_STOP_AFTER,
+    consumerResumePhase: consumerResumeRoot
+      ? process.env.NARRATIVEOS_EVAL_CONSUMER_RESUME_PHASE
+      : undefined,
   }),
   { mode: 0o600 },
 );

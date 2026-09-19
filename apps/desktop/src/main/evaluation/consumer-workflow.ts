@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
@@ -55,17 +55,33 @@ const messages = [
 
 /** Real Agent turns from a consumer scenario; no seeded creative documents or tool instructions. */
 export async function evaluateConsumerWorkflow(options: {
+  resumePhase?: string | undefined;
   runtime: Pick<DshRuntimeAdapter, 'startSession' | 'sendMessage' | 'cancel'>;
   events: readonly RuntimeEvent[];
   kernel: KernelClient;
   evidenceRoot: string;
   assertAvailable(): void;
 }) {
-  let sessionId = options.runtime.startSession(`eval-consumer-${randomUUID()}`, null);
-  let projectId: string | undefined;
+  const previous = options.resumePhase
+    ? JSON.parse(await readFile(join(options.evidenceRoot, 'consumer-workflow.json'), 'utf8'))
+    : undefined;
+  const startIndex = options.resumePhase
+    ? messages.findIndex(([id]) => id === options.resumePhase)
+    : 0;
+  if (
+    startIndex < 0 ||
+    (previous &&
+      messages.slice(0, startIndex).some(([id]) => !previous.checks?.[`${id}:completed`]))
+  )
+    throw new Error('Cannot resume before incomplete consumer turns.');
+  let projectId: string | undefined = previous?.projectId;
+  let sessionId = options.runtime.startSession(
+    previous?.sessionId ?? `eval-consumer-${randomUUID()}`,
+    projectId ?? null,
+  );
   let failure: string | undefined;
-  const turns: Record<string, unknown>[] = [];
-  const checks: Record<string, boolean> = {};
+  const turns: Record<string, unknown>[] = previous?.turns.slice(0, startIndex) ?? [];
+  const checks: Record<string, boolean> = previous?.checks ?? {};
   const answers: { requestId: string; question: string; answer: string }[] = [];
   const invoke = async (request: Parameters<KernelClient['request']>[0]) => {
     const response = await options.kernel.request(request);
@@ -79,7 +95,7 @@ export async function evaluateConsumerWorkflow(options: {
       { mode: 0o600 },
     );
   try {
-    for (const [id, message] of messages) {
+    for (const [id, message] of messages.slice(startIndex)) {
       options.assertAvailable();
       console.log(`[consumer] ${id}`);
       const baseline = options.events.length;
