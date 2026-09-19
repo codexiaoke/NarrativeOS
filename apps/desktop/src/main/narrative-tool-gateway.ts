@@ -236,7 +236,7 @@ const storyboardAutonomousRemakeSceneArgumentsSchema = directingStartSceneArgume
   restartFrom: z
     .enum(['continue', 'directing', 'shots', 'storyboard_panels'])
     .describe(
-      'continue：首次完成或接续原有未完成任务，复用有效成果，不会修改已完成方案。新返修按最上游修改选择：包含走位/场面调度/导演描述修改选 directing（即使还要改镜头）；仅镜头内容/数量/摄影/时长修改选 shots；仅文字关键画面选 storyboard_panels。所选阶段会接续更新下游。',
+      'continue：首次完成或接续原有未完成任务，复用有效成果，不会修改已完成方案。新返修按用户真正要改的正式层选择：用户改变整场人物路线、空间布局或导演表达才选 directing；纠正某镜的位置/动作以符合现有剧情和调度、修改景别/机位/内容/数量/声音/时长都选 shots。提到走位不等于重做导演，历史失败也不授权扩大本轮“只改这一镜”的范围；内部会检查实际来源问题。仅文字关键画面选 storyboard_panels。所选阶段会接续更新下游。',
     )
     .default('continue'),
 });

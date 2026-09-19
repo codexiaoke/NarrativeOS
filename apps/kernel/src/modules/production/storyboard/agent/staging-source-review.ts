@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
-export const STAGING_SOURCE_REVIEW_VERSION = 'nos.review.staging-source:v6';
+export const STAGING_SOURCE_REVIEW_VERSION = 'nos.review.staging-source:v7';
 const index = z.number().int().nonnegative();
 const indexedRecord = z.object({ index }).passthrough();
 const materialSchema = z.object({
