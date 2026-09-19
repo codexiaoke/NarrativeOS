@@ -121,7 +121,9 @@ function boot(config) {
   if (req.url === '/healthz') return res.end('{}');
   if (req.url === '/nos/cancel') return res.end('{}');
   if (req.url.startsWith('/search')) {
+   fs.writeFileSync(path.join(config.stateRoot, 'last-search.json'), JSON.stringify(Object.fromEntries(new URL(req.url, 'http://localhost').searchParams)));
    if (new URL(req.url, 'http://localhost').searchParams.get('q') === 'wait') return;
+   if (new URL(req.url, 'http://localhost').searchParams.get('q').includes('site:gov.cn')) return res.end(JSON.stringify({results:[{url:'https://gov.cn/article'}, {url:'https://www.msa.gov.cn/article'}, {url:'https://gov.cn.example.com/fake'}, {url:'https://fakegov.cn/fake'}]}));
    return res.end(JSON.stringify({ results: [null, {url:'javascript:evil()'}, {url:'https://example.com',title:'<b>来源</b>'}, {url:'https://example.com'}], unresponsive_engines: [['google', 'timeout']] }));
   }
   res.end('{}');
@@ -145,6 +147,25 @@ function boot(config) {
   await service.ensureReady();
   return { service, stateRoot };
 }
+
+test('routes Chinese search explicitly and enforces site hostname boundaries', async () => {
+  const { service, stateRoot } = await fakeProcessFixture();
+  expect((await service.search('site:gov.cn 渡船 浓雾')).sources.map((s) => s.url)).toEqual([
+    'https://gov.cn/article',
+    'https://www.msa.gov.cn/article',
+  ]);
+  expect(
+    JSON.parse(await readFile(path.join(stateRoot, 'last-search.json'), 'utf8')),
+  ).toMatchObject({ language: 'zh-CN', engines: '360search,sogou' });
+  expect(
+    JSON.parse(await readFile(path.join(stateRoot, 'last-search.json'), 'utf8')),
+  ).not.toHaveProperty('categories');
+  await expect(service.search('site:msa.gov.cn 渡船')).rejects.toThrow(/指定站点/u);
+  await service.search('test');
+  expect(
+    JSON.parse(await readFile(path.join(stateRoot, 'last-search.json'), 'utf8')),
+  ).toMatchObject({ language: 'auto', engines: 'bing,duckduckgo,google' });
+});
 
 test('keeps partial results, cancels requests and bounds child recovery', async () => {
   const { service, stateRoot } = await fakeProcessFixture();

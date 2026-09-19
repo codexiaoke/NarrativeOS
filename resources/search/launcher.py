@@ -26,7 +26,7 @@ for variable in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_
 
 import yaml
 
-engines = ['bing', 'baidu', 'duckduckgo', 'google']
+engines = ['360search', 'sogou', 'bing', 'baidu', 'duckduckgo', 'google']
 settings = {
     'use_default_settings': {'engines': {'keep_only': engines}},
     'general': {'debug': False, 'instance_name': 'NarrativeOS Search', 'enable_metrics': False},

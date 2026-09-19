@@ -280,13 +280,18 @@ export class LocalWebService {
     const maxResults = count === undefined ? 5 : Number(count);
     if (!Number.isInteger(maxResults) || maxResults < 1 || maxResults > 10)
       throw new Error('搜索结果数量应为 1–10。');
+    const chinese = /\p{Script=Han}/u.test(raw);
     const query = new URLSearchParams({
       q: raw,
       format: 'json',
-      language: 'auto',
-      categories: 'general',
+      language: chinese ? 'zh-CN' : 'auto',
+      // categories would re-add every general engine, defeating this selection.
+      engines: chinese ? '360search,sogou' : 'bing,duckduckgo,google',
       safesearch: '0',
     });
+    const sites = [...raw.matchAll(/(?:^|\s)site:([a-z0-9.-]+)(?=\s|$)/giu)].map((match) =>
+      match[1]!.toLowerCase().replace(/\.$/u, ''),
+    );
     const result = (await this.request(`/search?${query}`, undefined, signal)) as {
       results?: unknown[];
       unresponsive_engines?: unknown[];
@@ -302,6 +307,8 @@ export class LocalWebService {
           !['http:', 'https:'].includes(url.protocol) ||
           url.username ||
           url.password ||
+          (sites.length > 0 &&
+            !sites.some((site) => url.hostname === site || url.hostname.endsWith(`.${site}`))) ||
           seen.has(url.href)
         )
           return [];
@@ -323,6 +330,10 @@ export class LocalWebService {
       ];
     });
     const failures = result.unresponsive_engines?.length ?? 0;
+    if (!sources.length && sites.length)
+      throw new Error(
+        '未找到符合指定站点的可验证结果，请调整检索词或直接读取已知来源；不能将其他站点当作该站点的依据。',
+      );
     if (!sources.length && failures)
       throw new Error('搜索引擎暂时未返回可用结果，请检查代理或稍后重试。');
     return {
