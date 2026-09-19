@@ -39,6 +39,7 @@ import type { ProjectScopeResolver } from '../../directing/application/ports';
 import type { ShotContractsService } from '../application/shot-contracts-service';
 import { ProductionShotError } from '../domain/shot-contracts';
 import { createStagingSourceReview } from './staging-source-review';
+import { createStagingFindingVerification } from './staging-finding-verification';
 import { compileSceneShotContext } from './scene-shot-context-compiler';
 import { createShotReviewLocalRepair } from './shot-review-local-repair';
 import { modelForShotStateRepair } from './shot-repair-model';
@@ -376,12 +377,62 @@ export class SceneShotAgentService {
         if (checked.kind === 'aborted') return;
         if (checked.kind === 'failed')
           throw new SceneShotExecutionError(checked.errorCode, checked.detail);
+        let verifiedReview = checked.value;
+        let verification: unknown;
+        if (checked.value.verdict === 'blocked') {
+          const verifier = createStagingFindingVerification(sourceReview.material, checked.value);
+          const verified = await executeWithGroundingRepair({
+            userPrompt: verifier.userPrompt,
+            execute: (userPrompt) =>
+              executeRuntime(
+                agentRuntimeExecuteRequestSchema.parse({
+                  operation: AGENT_RUNTIME_EXECUTE_OPERATION,
+                  requestId: randomUUID(),
+                  payload: {
+                    model: sourceModel,
+                    runId,
+                    maxModelSteps: 2,
+                    systemPrompt: verifier.systemPrompt,
+                    userPrompt,
+                    outputTool: {
+                      name: 'verify_staging_findings',
+                      label: '复核来源冲突证据',
+                      description:
+                        'Verify every source allegation against the complete immutable formal material.',
+                      parameters: verifier.parameters,
+                    },
+                  },
+                }),
+                true,
+                sourceRuntimeRunIds,
+              ),
+            validate: (output) => {
+              try {
+                return { ok: true, value: verifier.parse(output) };
+              } catch (error) {
+                if (error instanceof ZodError)
+                  return {
+                    ok: false,
+                    errorCode: 'STAGING_FINDING_VERIFICATION_INVALID',
+                    detail: zodValidationDetail(error),
+                  };
+                throw error;
+              }
+            },
+          });
+          if (verified.kind === 'aborted') return;
+          if (verified.kind === 'failed')
+            throw new SceneShotExecutionError(verified.errorCode, verified.detail);
+          verifiedReview = verified.value.review;
+          verification = verified.value.verification;
+        }
         await this.#withRepository(projectId, (repository) =>
           repository.recordStagingSourceReview({
             runId,
             reviewId: randomUUID(),
             cacheKey: sourceReview.cacheKey,
-            review: checked.value,
+            review: verifiedReview,
+            verification,
             material: sourceReview.material,
             modelPolicy: sourceModelPolicy,
             runtimeRunIds: sourceRuntimeRunIds,

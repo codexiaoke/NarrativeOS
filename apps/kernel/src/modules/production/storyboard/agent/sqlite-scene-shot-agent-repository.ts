@@ -421,6 +421,7 @@ export class SqliteSceneShotAgentRepository {
     runId: string;
     cacheKey: string;
     review: StagingSourceReview;
+    verification?: unknown;
     material: unknown;
     modelPolicy: unknown;
     runtimeRunIds: readonly string[];
@@ -444,6 +445,7 @@ export class SqliteSceneShotAgentRepository {
           JSON.stringify({
             reviewVersion: STAGING_SOURCE_REVIEW_VERSION,
             review,
+            ...(input.verification === undefined ? {} : { verification: input.verification }),
             material: input.material,
             modelPolicy: input.modelPolicy,
             runtimeRunIds: input.runtimeRunIds,

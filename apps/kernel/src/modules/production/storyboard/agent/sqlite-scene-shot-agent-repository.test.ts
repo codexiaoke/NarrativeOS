@@ -143,6 +143,10 @@ describe('SqliteSceneShotAgentRepository', () => {
                 ],
         },
         material: { original: '小林推门进来' },
+        verification: {
+          originalReview: { verdict: 'blocked', findings: [] },
+          checks: [{ findingIndex: 0, verdict: 'unsupported', evidence: '完整原文支持该动作。' }],
+        },
         modelPolicy: { id: 'test' },
         runtimeRunIds: [randomUUID()],
         occurredAt: at,
@@ -197,6 +201,12 @@ describe('SqliteSceneShotAgentRepository', () => {
       const db = new Database(fixture.databasePath, { readonly: true });
       try {
         expect(count(db, 'production_scene_staging_source_reviews')).toBe(1);
+        const stored = db
+          .prepare(
+            'SELECT payload_json FROM production_scene_staging_source_reviews WHERE review_id = ?',
+          )
+          .get(receipt.reviewId) as { payload_json: string };
+        expect(JSON.parse(stored.payload_json).verification).toEqual(receipt.verification);
         expect(count(db, 'production_scene_staging_source_review_uses')).toBe(2);
         expect(count(db, 'production_scene_shot_agent_candidates')).toBe(0);
         expect(db.pragma('foreign_key_check')).toEqual([]);
