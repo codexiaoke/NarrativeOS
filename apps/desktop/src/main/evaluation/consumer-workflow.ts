@@ -404,6 +404,7 @@ export async function evaluateConsumerWorkflow(options: {
       }
       if (id === 'camera_correction') {
         const previous = turns.find((turn) => turn.id === 'shot_revision')!.production as {
+          directing: ReturnType<typeof directingWorkspaceSchema.parse>;
           scenes: {
             scene: { scriptSceneId: string };
             shots: ReturnType<typeof shotWorkspaceSchema.parse>;
@@ -414,6 +415,51 @@ export async function evaluateConsumerWorkflow(options: {
           const before = previous.scenes.find(
             (item) => item.scene.scriptSceneId === scene.scriptSceneId,
           )!.shots;
+          const oldAnchors =
+            previous.directing.scenes.find(
+              (item) => item.scene.scriptSceneId === scene.scriptSceneId,
+            )?.stagingPlan?.spatialAnchors ?? [];
+          const newAnchors =
+            latest.directing.scenes.find((item) => item.scene.scriptSceneId === scene.scriptSceneId)
+              ?.stagingPlan?.spatialAnchors ?? [];
+          const aliases: Record<string, string> = {};
+          for (const old of oldAnchors) {
+            const matching = newAnchors.filter(
+              (item) =>
+                item.anchorKind === old.anchorKind &&
+                item.label === old.label &&
+                item.storyEntityId === old.storyEntityId,
+            );
+            if (matching.length === 1) aliases[old.spatialAnchorId] = matching[0]!.spatialAnchorId;
+          }
+          // Version metadata and coverage references can refresh after the earlier failed
+          // director detour. Compare every creative field, normalizing only exact identities.
+          const metadata = new Set([
+            'baseSequenceVersionId',
+            'changeSet',
+            'contentHash',
+            'createdAt',
+            'createdBy',
+            'impactAssessment',
+            'lineage',
+            'parentVersionId',
+            'reason',
+            'reviewState',
+            'shotPlanVersionId',
+            'validationReport',
+            'version',
+            'upstream',
+          ]);
+          const content = (plan: (typeof shots.planVersions)[number], cameraTarget: boolean) =>
+            JSON.stringify(plan, (key, value: unknown) => {
+              if (
+                metadata.has(key) ||
+                key === 'coverageUnitIds' ||
+                (cameraTarget && key === 'camera')
+              )
+                return undefined;
+              return typeof value === 'string' ? (aliases[value] ?? value) : value;
+            });
           const oldSequence = before.currentSequence!,
             nextSequence = shots.currentSequence!;
           return (
@@ -425,29 +471,18 @@ export async function evaluateConsumerWorkflow(options: {
                 item.targetDurationFrames !== oldItem.targetDurationFrames
               )
                 return false;
-              if (scene.scriptSceneId !== previous.scenes[0]!.scene.scriptSceneId || index !== 3)
-                return item.shotPlanVersionId === oldItem.shotPlanVersionId;
               const oldPlan = before.planVersions.find(
                 (plan) => plan.shotPlanVersionId === oldItem.shotPlanVersionId,
               )!;
               const newPlan = shots.planVersions.find(
                 (plan) => plan.shotPlanVersionId === item.shotPlanVersionId,
               )!;
+              const target =
+                scene.scriptSceneId === previous.scenes[0]!.scene.scriptSceneId && index === 3;
               return (
-                newPlan.camera.scaleConceptId === 'nos.cinema.camera.shot_scale.medium' &&
-                JSON.stringify(newPlan.performanceActions) ===
-                  JSON.stringify(oldPlan.performanceActions) &&
-                JSON.stringify(newPlan.sound) === JSON.stringify(oldPlan.sound) &&
-                JSON.stringify(
-                  newPlan.continuityIntents.filter(
-                    (state) => !['camera', 'screen_direction'].includes(state.dimension),
-                  ),
-                ) ===
-                  JSON.stringify(
-                    oldPlan.continuityIntents.filter(
-                      (state) => !['camera', 'screen_direction'].includes(state.dimension),
-                    ),
-                  )
+                (!target ||
+                  newPlan.camera.scaleConceptId === 'nos.cinema.camera.shot_scale.medium') &&
+                content(oldPlan, target) === content(newPlan, target)
               );
             })
           );
