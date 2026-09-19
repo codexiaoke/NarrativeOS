@@ -70,3 +70,43 @@ it('rejects missing or fabricated release/document provenance', () => {
     }),
   ).toThrow();
 });
+
+it('accepts only the additive v1 to v2 vocabulary upgrade without hiding other source changes', () => {
+  const original = {
+    ...upstream(),
+    cinematicVocabularyReleaseId: 'nos.library.cinematic-vocabulary:v1',
+  };
+  const latest = {
+    ...original,
+    cinematicVocabularyReleaseId: 'nos.library.cinematic-vocabulary:v2',
+  };
+  expect(sameProductionUpstream(original, latest)).toBe(true);
+  expect(sameProductionUpstream(latest, original)).toBe(false);
+  expect(
+    sameProductionUpstream(original, { ...latest, directingRulePackReleaseId: 'changed' }),
+  ).toBe(false);
+  expect(
+    sameProductionUpstream(original, { ...latest, cinematicVocabularyReleaseId: 'unknown' }),
+  ).toBe(false);
+});
+
+it('preserves v1 plans across a recorded additive rebind but not other binding changes', () => {
+  const old = {
+    ...upstream(),
+    cinematicVocabularyReleaseId: 'nos.library.cinematic-vocabulary:v1',
+    directingKnowledgeBindingVersionId: id(91),
+  };
+  const next = {
+    ...old,
+    cinematicVocabularyReleaseId: 'nos.library.cinematic-vocabulary:v2',
+    directingKnowledgeBindingVersionId: id(92),
+  };
+  expect(sameProductionUpstream(old, next)).toBe(true);
+  expect(sameProductionUpstream(next, old)).toBe(false);
+  expect(sameProductionUpstream(old, { ...next, directingRulePackReleaseId: 'changed' })).toBe(
+    false,
+  );
+  expect(sameProductionUpstream(old, { ...old, directingKnowledgeBindingVersionId: id(92) })).toBe(
+    false,
+  );
+});

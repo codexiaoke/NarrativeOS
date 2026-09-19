@@ -39,8 +39,17 @@ export class SqliteDirectingKnowledgeLibraryRepository {
     return Promise.resolve();
   }
 
-  public getCatalog(): DirectingKnowledgeCatalog {
-    const expected = createCoreDirectingKnowledgeCatalog();
+  public getCatalog(releaseId?: string): DirectingKnowledgeCatalog {
+    if (
+      releaseId !== undefined &&
+      !['nos.library.cinematic-vocabulary:v1', 'nos.library.cinematic-vocabulary:v2'].includes(
+        releaseId,
+      )
+    )
+      throw new DirectingKnowledgeError('NOT_FOUND', 'Cinematic Vocabulary Release was not found.');
+    const expected = createCoreDirectingKnowledgeCatalog(
+      releaseId === 'nos.library.cinematic-vocabulary:v1' ? 1 : 2,
+    );
     const vocabularyRow = this.database
       .prepare(
         `SELECT vocabulary_release_id AS vocabularyReleaseId, package_id AS packageId,

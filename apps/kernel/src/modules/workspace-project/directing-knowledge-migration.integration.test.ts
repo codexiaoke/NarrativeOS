@@ -37,6 +37,41 @@ afterEach(async () => {
 });
 
 describe('Directing Knowledge migrations', () => {
+  it('adds v2 to an existing v1 library without changing its published snapshots', async () => {
+    const workspaceRoot = await createWorkspace();
+    const databasePath = path.join(workspaceRoot, 'workspace.sqlite');
+    const db = new Database(databasePath);
+    db.pragma('foreign_keys = ON');
+    const oldRows = db
+      .prepare(
+        "SELECT * FROM library_cinematic_concept_versions WHERE vocabulary_release_id='nos.library.cinematic-vocabulary:v1' ORDER BY concept_id",
+      )
+      .all();
+    db.exec(
+      "DELETE FROM library_cinematic_concept_versions WHERE vocabulary_release_id='nos.library.cinematic-vocabulary:v2'; DELETE FROM library_cinematic_concepts WHERE created_in_vocabulary_release_id='nos.library.cinematic-vocabulary:v2'; DELETE FROM library_cinematic_vocabulary_releases WHERE vocabulary_release_id='nos.library.cinematic-vocabulary:v2'; DELETE FROM schema_migrations WHERE migration_id='0011_workspace_cinematic_vocabulary_v2';",
+    );
+    db.close();
+    for (let i = 0; i < 2; i++) {
+      const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+      await service.close();
+    }
+    const after = new Database(databasePath, { readonly: true });
+    try {
+      expect(
+        after
+          .prepare(
+            "SELECT * FROM library_cinematic_concept_versions WHERE vocabulary_release_id='nos.library.cinematic-vocabulary:v1' ORDER BY concept_id",
+          )
+          .all(),
+      ).toEqual(oldRows);
+      expect(count(after, 'library_cinematic_vocabulary_releases')).toBe(2);
+      expect(count(after, 'library_cinematic_concept_versions')).toBe(33);
+      expect(after.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
+
   it('migrates a workspace v3 Library with an external integrity backup', async () => {
     const workspaceRoot = await createWorkspace();
     const databasePath = path.join(workspaceRoot, 'workspace.sqlite');
@@ -69,7 +104,8 @@ describe('Directing Knowledge migrations', () => {
             '0007_workspace_prompt_assets',
             '0008_workspace_media_generation',
             '0009_workspace_media_generation_connection_proxy',
-            '0010_workspace_project_creative_brief'
+            '0010_workspace_project_creative_brief',
+            '0011_workspace_cinematic_vocabulary_v2'
           );
       `);
     } finally {
@@ -80,8 +116,8 @@ describe('Directing Knowledge migrations', () => {
     await restarted.close();
     const migrated = new Database(databasePath, { readonly: true });
     try {
-      expect(count(migrated, 'library_cinematic_vocabulary_releases')).toBe(1);
-      expect(count(migrated, 'library_cinematic_concepts')).toBe(16);
+      expect(count(migrated, 'library_cinematic_vocabulary_releases')).toBe(2);
+      expect(count(migrated, 'library_cinematic_concepts')).toBe(17);
       expect(count(migrated, 'library_directing_rule_pack_releases')).toBe(2);
       expect(count(migrated, 'library_directing_rule_pack_members')).toBe(13);
       expect(migrated.pragma('foreign_key_check')).toEqual([]);

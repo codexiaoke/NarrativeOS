@@ -334,8 +334,30 @@ const attentionRule = rule({
   title: '镜头注意目标',
 });
 
-export function createCoreCinematicVocabularyRelease(): CinematicVocabularyRelease {
-  const normalized = [...concepts].sort((left, right) =>
+export function createCoreCinematicVocabularyRelease(
+  version: 1 | 2 = 2,
+): CinematicVocabularyRelease {
+  const medium = concept(
+    'nos.cinema.camera.shot_scale.medium',
+    'nos.cinema.scheme.camera',
+    '中景',
+    'Medium shot',
+    '以人物上半身及手部行动为主要范围，兼顾表情、动作与附近空间关系；不等同于展示整间空间的全景。',
+    SOURCES.afi,
+    { broaderConceptIds: ['nos.cinema.camera.shot_scale'] },
+  );
+  const released =
+    version === 1
+      ? concepts
+      : [
+          ...concepts.map((item) =>
+            item.conceptId === 'nos.cinema.camera.shot_scale'
+              ? { ...item, narrowerConceptIds: [...item.narrowerConceptIds, medium.conceptId] }
+              : item,
+          ),
+          medium,
+        ];
+  const normalized = [...released].sort((left, right) =>
     left.conceptId.localeCompare(right.conceptId),
   );
   assertValidCinematicConcepts(normalized);
@@ -343,12 +365,13 @@ export function createCoreCinematicVocabularyRelease(): CinematicVocabularyRelea
     concepts: normalized,
     contentHash: hash(normalized),
     packageId: 'nos.library.cinematic-vocabulary',
-    publishedAt: CORE_DIRECTING_KNOWLEDGE_PUBLISHED_AT,
+    publishedAt: version === 1 ? CORE_DIRECTING_KNOWLEDGE_PUBLISHED_AT : '2026-09-20T00:00:00.000Z',
     schemaVersion: 1,
     shapeVersion: 'nos.cinematic-vocabulary-shape:v1',
     status: 'published',
-    version: 1,
-    vocabularyReleaseId: CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
+    version,
+    vocabularyReleaseId:
+      version === 1 ? 'nos.library.cinematic-vocabulary:v1' : CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
   });
 }
 
@@ -372,7 +395,7 @@ export function createFoundationDirectingRulePackReleases(): readonly DirectingR
   return [v1, v2];
 }
 
-export function createCoreDirectingKnowledgeCatalog(): DirectingKnowledgeCatalog {
+export function createCoreDirectingKnowledgeCatalog(version: 1 | 2 = 2): DirectingKnowledgeCatalog {
   return directingKnowledgeCatalogSchema.parse({
     evaluatorVersion: DIRECTING_RULE_EVALUATOR_VERSION,
     fieldRegistry: [...CORE_DIRECTING_FIELD_REGISTRY].sort((a, b) =>
@@ -380,7 +403,7 @@ export function createCoreDirectingKnowledgeCatalog(): DirectingKnowledgeCatalog
     ),
     recommendedRulePackReleaseId: FOUNDATION_DIRECTING_RULE_PACK_V2_RELEASE_ID,
     rulePackReleases: createFoundationDirectingRulePackReleases(),
-    vocabularyRelease: createCoreCinematicVocabularyRelease(),
+    vocabularyRelease: createCoreCinematicVocabularyRelease(version),
   });
 }
 
@@ -458,7 +481,8 @@ export function assertValidRulePack(
 }
 
 export function createCoreDirectingKnowledgeSeedSql(): string {
-  const catalog = createCoreDirectingKnowledgeCatalog();
+  // Historical migration bytes stay immutable; v2 is installed by a later migration.
+  const catalog = createCoreDirectingKnowledgeCatalog(1);
   const vocabulary = catalog.vocabularyRelease;
   const conceptRows = vocabulary.concepts
     .map(
@@ -545,6 +569,16 @@ export function createCoreDirectingKnowledgeSeedSql(): string {
       release_id, rule_version_id, ordinal
     ) VALUES
       ${memberRows};
+  `;
+}
+
+export function createCinematicVocabularyV2SeedSql(): string {
+  const release = createCoreCinematicVocabularyRelease(2);
+  return `
+    INSERT INTO library_cinematic_vocabulary_releases (vocabulary_release_id, package_id, version, schema_version, shape_version, status, content_hash, published_at)
+    VALUES (${sql(release.vocabularyReleaseId)}, ${sql(release.packageId)}, ${release.version}, ${release.schemaVersion}, ${sql(release.shapeVersion)}, ${sql(release.status)}, ${sql(release.contentHash)}, ${sql(release.publishedAt)});
+    INSERT OR IGNORE INTO library_cinematic_concepts (concept_id, scheme_id, created_in_vocabulary_release_id) VALUES ${release.concepts.map((item) => `(${sql(item.conceptId)}, ${sql(item.schemeId)}, ${sql(release.vocabularyReleaseId)})`).join(',')};
+    INSERT INTO library_cinematic_concept_versions (vocabulary_release_id, concept_id, snapshot_json) VALUES ${release.concepts.map((item) => `(${sql(release.vocabularyReleaseId)}, ${sql(item.conceptId)}, ${sql(JSON.stringify(item))})`).join(',')};
   `;
 }
 

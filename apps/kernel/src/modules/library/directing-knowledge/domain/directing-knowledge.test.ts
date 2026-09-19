@@ -11,6 +11,7 @@ import {
   assertValidCinematicConcepts,
   assertValidRulePack,
   createCoreDirectingKnowledgeCatalog,
+  createCoreCinematicVocabularyRelease,
   directingRulePackContentHash,
 } from '../../../../platform/directing-knowledge/core-directing-knowledge';
 import { DirectingKnowledgeError, evaluateDirectingRules } from './directing-knowledge';
@@ -26,9 +27,9 @@ describe('core directing knowledge', () => {
     expect(first).toEqual(second);
     expect(first.vocabularyRelease).toMatchObject({
       contentHash: expect.stringMatching(/^[a-f0-9]{64}$/u),
-      vocabularyReleaseId: 'nos.library.cinematic-vocabulary:v1',
+      vocabularyReleaseId: 'nos.library.cinematic-vocabulary:v2',
     });
-    expect(first.vocabularyRelease.concepts).toHaveLength(16);
+    expect(first.vocabularyRelease.concepts).toHaveLength(17);
     expect(first.rulePackReleases).toMatchObject([
       { parentReleaseId: null, releaseId: FOUNDATION_DIRECTING_RULE_PACK_V1_RELEASE_ID },
       {
@@ -37,6 +38,25 @@ describe('core directing knowledge', () => {
       },
     ]);
     expect(first.rulePackReleases.map((release) => release.rules.length)).toEqual([6, 7]);
+  });
+
+  it('preserves the published v1 hash while adding medium shots in v2', () => {
+    const old = createCoreCinematicVocabularyRelease(1);
+    const latest = createCoreCinematicVocabularyRelease(2);
+    expect(old.contentHash).toBe(
+      'a8c1d877520a75fffcf6bebe8122c60ebd48d461b9ceb606c7dd6d1eebca2d2e',
+    );
+    expect(
+      latest.concepts.find((item) => item.conceptId === 'nos.cinema.camera.shot_scale.medium')
+        ?.broaderConceptIds,
+    ).toContain('nos.cinema.camera.shot_scale');
+    for (const item of old.concepts.filter(
+      (item) => item.conceptId !== 'nos.cinema.camera.shot_scale',
+    )) {
+      expect(latest.concepts.find((candidate) => candidate.conceptId === item.conceptId)).toEqual(
+        item,
+      );
+    }
   });
 
   it('rejects invalid concept relations and invalid rule field types', () => {

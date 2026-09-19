@@ -64,7 +64,9 @@ export async function backupWorkspaceDatabaseBeforeMigrations(
         ? WORKSPACE_DIRECTING_KNOWLEDGE_MIGRATION_ID
         : !hasAppliedMigration(database, WORKSPACE_TEXT_MODEL_SETTINGS_MIGRATION_ID)
           ? WORKSPACE_TEXT_MODEL_SETTINGS_MIGRATION_ID
-          : undefined;
+          : !hasAppliedMigration(database, '0011_workspace_cinematic_vocabulary_v2')
+            ? '0011_workspace_cinematic_vocabulary_v2'
+            : undefined;
 
   if (beforeMigrationId === undefined) return;
 

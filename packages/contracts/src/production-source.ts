@@ -101,7 +101,37 @@ export function sameProductionUpstream(
     .filter(([key]) => key !== 'creativeSource')
     .every(
       ([key, value]) =>
+        (key === 'cinematicVocabularyReleaseId' &&
+          compatibleCinematicVocabulary(value as string, right.cinematicVocabularyReleaseId)) ||
+        (key === 'directingKnowledgeBindingVersionId' &&
+          additiveVocabularyBindingUpgrade(left, right)) ||
         JSON.stringify(value) ===
-        JSON.stringify((right as unknown as Record<string, unknown>)[key]),
+          JSON.stringify((right as unknown as Record<string, unknown>)[key]),
     );
+}
+
+/** v2 only adds a medium-shot concept; existing v1 concepts retain their meaning.
+ * A downgrade is not compatible: v2 plans may use the new concept. */
+export function compatibleCinematicVocabulary(previous: string, current: string): boolean {
+  return (
+    previous === current ||
+    (previous === 'nos.library.cinematic-vocabulary:v1' &&
+      current === 'nos.library.cinematic-vocabulary:v2')
+  );
+}
+
+/** Bindings carry only vocabulary/rule-pack choices. Preserve a new binding identity
+ * only when both captured snapshots prove the same rules and this additive upgrade. */
+export function additiveVocabularyBindingUpgrade(
+  previous: DirectingUpstreamSnapshot,
+  current: DirectingUpstreamSnapshot,
+): boolean {
+  return (
+    previous.cinematicVocabularyReleaseId !== current.cinematicVocabularyReleaseId &&
+    compatibleCinematicVocabulary(
+      previous.cinematicVocabularyReleaseId,
+      current.cinematicVocabularyReleaseId,
+    ) &&
+    previous.directingRulePackReleaseId === current.directingRulePackReleaseId
+  );
 }

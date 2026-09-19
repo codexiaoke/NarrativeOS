@@ -1,3 +1,4 @@
+import { createCinematicVocabularyV2SeedSql } from '../../../platform/directing-knowledge/core-directing-knowledge';
 import { AGENT_REASONING_EFFORT_MIGRATION_SQL } from './agent-reasoning-effort-migration';
 import { PROJECT_SETTINGS_MIGRATION_SQL } from './project-settings-store';
 import { PROJECT_CREATIVE_BRIEF_MIGRATION_SQL } from './project-creative-brief-store';
@@ -316,6 +317,7 @@ const WORKSPACE_MIGRATIONS: readonly SqlMigration[] = [
     id: '0010_workspace_project_creative_brief',
     sql: 'ALTER TABLE project_creation_intents ADD COLUMN creative_brief_json TEXT CHECK (creative_brief_json IS NULL OR json_valid(creative_brief_json));',
   },
+  { id: '0011_workspace_cinematic_vocabulary_v2', sql: createCinematicVocabularyV2SeedSql() },
 ];
 
 const PROJECT_MIGRATIONS: readonly SqlMigration[] = [

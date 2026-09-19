@@ -167,6 +167,9 @@ describe('Workspace text model settings', () => {
     const database = new Database(databasePath);
     try {
       database.exec(`
+        DELETE FROM library_cinematic_concept_versions WHERE vocabulary_release_id='nos.library.cinematic-vocabulary:v2';
+        DELETE FROM library_cinematic_concepts WHERE created_in_vocabulary_release_id='nos.library.cinematic-vocabulary:v2';
+        DELETE FROM library_cinematic_vocabulary_releases WHERE vocabulary_release_id='nos.library.cinematic-vocabulary:v2';
         ALTER TABLE project_creation_intents DROP COLUMN creative_brief_json;
         DROP TABLE media_generation_connections;
         DROP TABLE creative_asset_versions;
@@ -184,7 +187,8 @@ describe('Workspace text model settings', () => {
             '0007_workspace_prompt_assets',
             '0008_workspace_media_generation',
             '0009_workspace_media_generation_connection_proxy',
-            '0010_workspace_project_creative_brief'
+            '0010_workspace_project_creative_brief',
+            '0011_workspace_cinematic_vocabulary_v2'
           );
       `);
     } finally {

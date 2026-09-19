@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import {
   sameCreativeDesign,
   sameProductionUpstream,
+  compatibleCinematicVocabulary,
+  additiveVocabularyBindingUpgrade,
   type DirectingUpstreamSnapshot,
   coveragePlanDraftSchema,
   coveragePlanVersionSchema,
@@ -516,8 +518,12 @@ export function sameProfileUpstream(
     return sameProductionUpstream(left, right);
   return (
     sameCreativeDesign(left.creativeSource, right.creativeSource) &&
-    left.cinematicVocabularyReleaseId === right.cinematicVocabularyReleaseId &&
+    compatibleCinematicVocabulary(
+      left.cinematicVocabularyReleaseId,
+      right.cinematicVocabularyReleaseId,
+    ) &&
     left.directingRulePackReleaseId === right.directingRulePackReleaseId &&
-    left.directingKnowledgeBindingVersionId === right.directingKnowledgeBindingVersionId
+    (left.directingKnowledgeBindingVersionId === right.directingKnowledgeBindingVersionId ||
+      additiveVocabularyBindingUpgrade(left, right))
   );
 }

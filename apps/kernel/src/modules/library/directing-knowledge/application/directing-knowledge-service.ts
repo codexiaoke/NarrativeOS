@@ -24,8 +24,8 @@ export class DirectingKnowledgeLibraryService {
     },
   ) {}
 
-  public getCatalog(): DirectingKnowledgeCatalog {
-    return this.options.repository.getCatalog();
+  public getCatalog(releaseId?: string): DirectingKnowledgeCatalog {
+    return this.options.repository.getCatalog(releaseId);
   }
 
   public getRulePack(releaseId: string) {
@@ -37,7 +37,7 @@ export class DirectingKnowledgeLibraryService {
   }
 
   public requireVocabularyRelease(releaseId: string): void {
-    if (this.getCatalog().vocabularyRelease.vocabularyReleaseId !== releaseId) {
+    if (this.getCatalog(releaseId).vocabularyRelease.vocabularyReleaseId !== releaseId) {
       throw new DirectingKnowledgeError('NOT_FOUND', 'Cinematic Vocabulary Release was not found.');
     }
   }
@@ -68,7 +68,7 @@ export class DirectingRuleEvaluationService {
     if (binding === undefined || binding.bindingVersionId !== input.bindingVersionId) {
       throw new DirectingKnowledgeError('NOT_FOUND', 'Directing Knowledge Binding was not found.');
     }
-    const catalog = this.options.library.getCatalog();
+    const catalog = this.options.library.getCatalog(binding.cinematicVocabularyReleaseId);
     if (binding.cinematicVocabularyReleaseId !== catalog.vocabularyRelease.vocabularyReleaseId) {
       throw new DirectingKnowledgeError(
         'DEPENDENCY_ERROR',

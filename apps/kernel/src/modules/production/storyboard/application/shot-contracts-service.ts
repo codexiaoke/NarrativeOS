@@ -509,7 +509,9 @@ export class ShotContractsService {
       historicalStagingPlans: resolved.directing.stagingPlanVersions,
       delivery: resolved.delivery,
       directing,
-      directingKnowledge: this.options.directingKnowledge.getCatalog(),
+      directingKnowledge: this.options.directingKnowledge.getCatalog(
+        resolved.snapshot.cinematicVocabularyReleaseId,
+      ),
       upstream: resolved.snapshot,
     };
   }
@@ -939,7 +941,9 @@ export class ShotContractsService {
         );
       }
     }
-    const catalog = this.options.directingKnowledge.getCatalog();
+    const catalog = this.options.directingKnowledge.getCatalog(
+      draft.upstream.cinematicVocabularyReleaseId,
+    );
     const concepts = new Set(catalog.vocabularyRelease.concepts.map((item) => item.conceptId));
     const usedConcepts = [
       draft.camera.scaleConceptId,

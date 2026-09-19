@@ -31,7 +31,7 @@ export const PROJECT_GET_DIRECTING_KNOWLEDGE_BINDING_CHANNEL =
 export const LIBRARY_EVALUATE_DIRECTING_RULES_CHANNEL =
   'narrativeos:library:evaluate-directing-rules' as const;
 
-export const CORE_CINEMATIC_VOCABULARY_RELEASE_ID = 'nos.library.cinematic-vocabulary:v1' as const;
+export const CORE_CINEMATIC_VOCABULARY_RELEASE_ID = 'nos.library.cinematic-vocabulary:v2' as const;
 export const FOUNDATION_DIRECTING_RULE_PACK_V1_RELEASE_ID =
   'nos.library.directing-rule-pack.foundation:v1' as const;
 export const FOUNDATION_DIRECTING_RULE_PACK_V2_RELEASE_ID =

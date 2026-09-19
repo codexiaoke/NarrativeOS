@@ -639,7 +639,9 @@ export class DirectingPlansService {
       const staging = repository.getCurrentStaging(scriptSceneId);
       const coverage = repository.getCurrentCoverage(scriptSceneId);
       return {
-        catalog: this.options.directingKnowledge.getCatalog(),
+        catalog: this.options.directingKnowledge.getCatalog(
+          upstream.snapshot.cinematicVocabularyReleaseId,
+        ),
         currentProfile: profile,
         scene: {
           coveragePlan: coverage,
@@ -679,13 +681,15 @@ export class DirectingPlansService {
   async #tryResolveUpstream(projectId: string): Promise<ResolvedUpstream | null> {
     const creative = await this.options.creativeSource?.read(projectId);
     if (creative != null) {
-      const catalog = this.options.directingKnowledge.getCatalog();
       const bindings = await this.options.directingBindings.get({
         projectId,
         bindingVersionId: null,
       });
       const binding = bindings.items.find(
         (item) => item.bindingVersionId === bindings.currentBindingVersionId,
+      );
+      const catalog = this.options.directingKnowledge.getCatalog(
+        binding?.cinematicVocabularyReleaseId,
       );
       const packId =
         binding?.directingRulePackReleaseId ??
@@ -759,7 +763,9 @@ export class DirectingPlansService {
         this.#releasedScript(projectId, scriptRelease),
       ]);
       const deliveryRelease = delivery.items[0];
-      const catalog = this.options.directingKnowledge.getCatalog();
+      const catalog = this.options.directingKnowledge.getCatalog(
+        binding.cinematicVocabularyReleaseId,
+      );
       if (
         deliveryRelease === undefined ||
         delivery.currentReleaseId !== deliveryRelease.deliveryBriefReleaseId ||

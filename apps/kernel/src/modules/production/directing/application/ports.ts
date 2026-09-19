@@ -58,7 +58,7 @@ export interface DirectingKnowledgeBindingReader {
 }
 
 export interface DirectingKnowledgeCatalogReader {
-  getCatalog(): DirectingKnowledgeCatalog;
+  getCatalog(releaseId?: string): DirectingKnowledgeCatalog;
 }
 
 export interface WorldStateReader {
