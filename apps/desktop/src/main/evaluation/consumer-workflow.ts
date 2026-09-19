@@ -619,7 +619,8 @@ export async function evaluateConsumerWorkflow(options: {
   }
   await save();
   return {
-    passed: !failure && turns.length === messages.length && Object.values(checks).every(Boolean),
+    passed:
+      !failure && turns.length === scenarioMessages.length && Object.values(checks).every(Boolean),
     checks,
     failure,
     projectId,
