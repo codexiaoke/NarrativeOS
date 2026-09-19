@@ -34,6 +34,39 @@ const blocked = {
 };
 
 describe('formal staging source review', () => {
+  it('includes scene boundaries and validates evidence for conflicting coverage events', () => {
+    const review = createStagingSourceReview({
+      ...options,
+      contextJson: JSON.stringify({
+        ...material,
+        scene: {
+          ...material.scene,
+          entryText: '小林在门外。',
+          exitText: '小林推门进入，灯仍亮着。',
+          coverageUnits: [{ index: 3, purpose: '小林关灯离开。', scriptElementIndices: [1] }],
+        },
+      }),
+    });
+    expect(review.material.scene.exitText).toBe('小林推门进入，灯仍亮着。');
+    expect(review.material.scene.coverageUnits?.[0]?.purpose).toBe('小林关灯离开。');
+    const finding = {
+      kind: 'coverage_action_mismatch',
+      movementIndices: [],
+      participantIndices: [],
+      anchorIndices: [],
+      coverageIndices: [3],
+      explanation: '覆盖设计新增了与本场终态不符的关灯离开。',
+    };
+    expect(review.parse({ verdict: 'blocked', findings: [finding] }).findings).toEqual([finding]);
+    for (const coverageIndices of [[], [0], [3, 3]])
+      expect(() =>
+        review.parse({ verdict: 'blocked', findings: [{ ...finding, coverageIndices }] }),
+      ).toThrow();
+    expect(() =>
+      createStagingSourceReview(options).parse({ verdict: 'blocked', findings: [finding] }),
+    ).toThrow();
+  });
+
   it('includes authored source evidence but excludes unrelated creation history and looks', () => {
     const review = createStagingSourceReview(options);
     expect(review.material.staging.movements[0]).toEqual(material.staging.movements[0]);
