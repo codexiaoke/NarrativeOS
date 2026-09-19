@@ -55,6 +55,7 @@ import { evaluateCoCreation } from './co-creation';
 import { evaluateConsumerWorkflow } from './consumer-workflow';
 import { InternalCreationTaskService } from '../internal-creation-task';
 import { ProjectInternalWritingService } from '../project-internal-writing-service';
+import { createProjectInternalProductionDesignService } from '../project-internal-production-design-service';
 import { executeStructuredTextTask } from '../screenplay-review-runtime';
 import { evaluationBudgetSchema } from './budget-limits';
 import { savedEpisodeQualityAccepted } from './saved-quality';
@@ -268,6 +269,10 @@ async function run() {
       },
     });
     gateway = new NarrativeToolGateway(kernel.client, logger, modelProvider, {
+      internalProductionDesign: createProjectInternalProductionDesignService(
+        kernel.client,
+        internalCreation,
+      ),
       internalWriting: new ProjectInternalWritingService(kernel.client, internalCreation),
       mediaGenerationExecutor: imageExecutor,
       validateWorkflow: (input) => validateComfyUiWorkflow(kernel.client, input, imageDependencies),
