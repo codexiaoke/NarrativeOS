@@ -364,7 +364,11 @@ export function compileSceneShotContext(input: {
     fullContextJson.length <= MAX_CONTEXT_CHARACTERS
       ? fullContextJson
       : JSON.stringify(compactSharedShotStates(context));
-  if (contextJson.length > MAX_CONTEXT_CHARACTERS) {
+  const modelContextJson =
+    contextJson.length <= MAX_CONTEXT_CHARACTERS
+      ? contextJson
+      : JSON.stringify(compactShotStagingReferences(compactSharedShotStates(context)));
+  if (modelContextJson.length > MAX_CONTEXT_CHARACTERS) {
     throw new ProductionShotError(
       'DEPENDENCY_ERROR',
       'Scene Shot context is too large and must be narrowed before generation.',
@@ -417,7 +421,7 @@ currentShots.eyelines 中可解析项已映射为当前 scene 的索引。requir
       ? '当前已有镜头。普通改版/重排用 proposalKind="revision"，shots、boundaries、sceneStartStates、sceneEndStates 为空，所有改动写 shotChanges。只修改摄影必须用 proposalKind="camera_patch"：每项只传 shotIndex、camera 的改动字段、本镜 cameraEntryState 和 cameraExitState；其他数组均为空且不传 shotOrder，程序保留邻镜，更新摄影切点关系。明确的一拆二用 proposalKind="split"，按上述拆镜规则提交两个完整子镜。不得重抄未改的摄影、声音、覆盖或状态；不会因场首尾变化传播全场状态，也不会替你重写邻镜。内核合并后验收最终完整连续链，语义审读检查实际动作与各镜开始/结束事实。'
       : `${hasCurrentShots ? '当前旧镜头的剧本、视觉或交付来源已经变化，不支持增量修改直接重绑来源；可参考原设计，但必须根据当前正式来源重新设计完整候选。' : '当前没有镜头。'}必须使用 proposalKind="full"，不要填写 shotChanges、shotOrder 或 splitSourceShotIndex；每镜 shots[].continuityStates 写全部动态维度的开始前和结束后状态；首镜用 entryState，后续连续承接用 entryFromPreviousExit=true，每镜仍必须写自己的 exitState。只有切接确实跳变才给新的 entryState。全场始终不变的维度可在 sceneConstantStates 各写一次完整 state，由宿主展开；该维度不得再写入镜头状态。有任何镜内变化的维度必须逐镜说明，不能作为常量或省略。不填写 boundaries、sceneStartStates、sceneEndStates。内核生成切点和正式连续状态，沿用引用、覆盖、时长与语义校验。`
   }`;
-  const userPrompt = `<scene_context>${contextJson}</scene_context>
+  const userPrompt = `<scene_context>${modelContextJson}</scene_context>
 <creator_request>${input.instruction.trim()}</creator_request>
 请给出一版可供我确认的${canRevise ? '增量镜头修改' : '完整场景镜头方案'}。`;
   return {
@@ -900,4 +904,55 @@ export function describeCurrentShotEyelines(
       },
     };
   });
+}
+
+/** Factor exact repeated staging facts for generation; review keeps the expanded contextJson. */
+export function compactShotStagingReferences<
+  T extends { staging: ReturnType<typeof compileShotStagingContext> },
+>(context: T) {
+  type Anchor = T['staging']['movements'][number]['fromAnchor'];
+  type Action = NonNullable<T['staging']['movements'][number]['sourceAction']>;
+  const anchors: Anchor[] = [];
+  const actions: Action[] = [];
+  const anchorKeys = new Map<string, number>();
+  const actionKeys = new Map<string, number>();
+  const factor = <F>(value: F, facts: F[], keys: Map<string, number>) => {
+    const key = JSON.stringify(value);
+    const previous = keys.get(key);
+    if (previous !== undefined) return previous;
+    const index = facts.length;
+    keys.set(key, index);
+    facts.push(value);
+    return index;
+  };
+  const { staging: originalStaging, ...rest } = context;
+  const staging = {
+    ...originalStaging,
+    movements: originalStaging.movements.map(
+      ({ fromAnchor, toAnchor, sourceAction, ...movement }) => ({
+        ...movement,
+        fromAnchor: { stagingAnchorIndex: factor(fromAnchor, anchors, anchorKeys) },
+        toAnchor: { stagingAnchorIndex: factor(toAnchor, anchors, anchorKeys) },
+        sourceAction:
+          sourceAction === null
+            ? null
+            : { stagingActionIndex: factor(sourceAction, actions, actionKeys) },
+      }),
+    ),
+    participants: originalStaging.participants.map(
+      ({ entryAnchor, exitAnchor, ...participant }) => ({
+        ...participant,
+        entryAnchor: { stagingAnchorIndex: factor(entryAnchor, anchors, anchorKeys) },
+        exitAnchor: { stagingAnchorIndex: factor(exitAnchor, anchors, anchorKeys) },
+      }),
+    ),
+  };
+  return {
+    ...rest,
+    staging,
+    stagingSharedAnchors: anchors,
+    stagingSharedActions: actions,
+    stagingReferencePolicy:
+      'fromAnchor/toAnchor/entryAnchor/exitAnchor的stagingAnchorIndex仅索引stagingSharedAnchors；sourceAction的stagingActionIndex仅索引stagingSharedActions。这些是相同原文的去重存储，不是新的业务索引。生成输出仍使用spatialAnchors.index与scene.scriptElements.index，逐段位置、动作原文和人物归属不得省略。',
+  };
 }

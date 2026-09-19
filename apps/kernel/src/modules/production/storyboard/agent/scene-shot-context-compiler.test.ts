@@ -5,6 +5,7 @@ import {
   describeCurrentShotSpatialAnchors,
   compactShotContinuityStates,
   compactSharedShotStates,
+  compactShotStagingReferences,
   resolveShotSpatialAnchorAliases,
   compileShotSceneScope,
   extractRequestedContinuityDimensions,
@@ -426,4 +427,74 @@ it('keeps unresolved spatial identities visible without emitting invalid indices
   expect(describeCurrentShotSpatialAnchors(['door'], ['counter', 'door'])).toEqual({
     spatialAnchorIndices: [1],
   });
+});
+
+it('losslessly factors repeated staging evidence without modifying review sources', () => {
+  const anchor = {
+    index: 2,
+    label: '桌边',
+    kind: 'zone' as const,
+    subjectIndex: 1,
+    subjectName: '小林',
+  };
+  const other = { ...anchor, index: 7, label: '书架旁' };
+  const action = { index: 3, text: '走到书架取书，再返回桌边。'.repeat(30) };
+  const source = {
+    staging: {
+      spatialAxis: '桌边到书架',
+      entryStateMeaning: '动作前',
+      movements: Array.from({ length: 8 }, (_, index) => ({
+        index,
+        order: index,
+        beatIndex: 0,
+        scriptElementIndex: 3,
+        description: `第${index}段`,
+        sourceAction: action,
+        fromSpatialAnchorIndex: 2,
+        toSpatialAnchorIndex: 7,
+        fromAnchor: anchor,
+        toAnchor: other,
+        subjectIndex: 1,
+        subjectName: '小林',
+        interactionSubjectIndex: null,
+      })),
+      participants: [
+        {
+          subjectIndex: 1,
+          subjectName: '小林',
+          entrySpatialAnchorIndex: 2,
+          exitSpatialAnchorIndex: 7,
+          entryAnchor: anchor,
+          exitAnchor: other,
+          initialFacing: 'scene_front' as const,
+          finalFacing: 'scene_front' as const,
+          initialEyelineSubjectIndex: null,
+        },
+      ],
+    },
+  };
+  const before = JSON.stringify(source);
+  const result = compactShotStagingReferences(source);
+  const restored = {
+    ...result.staging,
+    movements: result.staging.movements.map((m) => ({
+      ...m,
+      fromAnchor: result.stagingSharedAnchors[m.fromAnchor.stagingAnchorIndex],
+      toAnchor: result.stagingSharedAnchors[m.toAnchor.stagingAnchorIndex],
+      sourceAction:
+        m.sourceAction === null
+          ? null
+          : result.stagingSharedActions[m.sourceAction.stagingActionIndex],
+    })),
+    participants: result.staging.participants.map((p) => ({
+      ...p,
+      entryAnchor: result.stagingSharedAnchors[p.entryAnchor.stagingAnchorIndex],
+      exitAnchor: result.stagingSharedAnchors[p.exitAnchor.stagingAnchorIndex],
+    })),
+  };
+  expect(restored).toEqual(source.staging);
+  expect(JSON.stringify(source)).toBe(before);
+  expect(JSON.stringify(result).length).toBeLessThan(before.length);
+  expect(result.stagingSharedAnchors).toEqual([anchor, other]);
+  expect(result.stagingSharedActions).toEqual([action]);
 });
