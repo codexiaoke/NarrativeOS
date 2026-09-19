@@ -34,7 +34,7 @@ export function sceneProductionReceipt(run: AutonomousSceneCreationRun, waitExpi
         : stopped
           ? `本次文字流程未完成，已${run.status === 'cancelled' ? '取消' : '停止'}${currentStage === null ? '' : `于${currentStage}`}。以本回执 issue 为本次失败依据，不沿用历史失败原因；保留已就绪阶段，已有镜头、画板或时间轴不能当成本次全部完成。简短说明剩余阶段，不重复启动已停止的任务。`
           : waitExpired
-            ? '任务仍在后台自动修复。现在直接告诉用户仍在处理中并结束本轮，不要在同一回复继续等待、重复启动或处理下一场；用户后续询问进度时再调用 storyboard.get_scene_task。'
+            ? '任务仍在后台自动修复，无需用户催促。不要重复启动本场或连续轮询；如果用户已委托多场文字分镜，接续启动授权范围内尚未派发的其他场，每场一次。全部已派发后说明仍在后台处理，不能声称全部完成，也不能把下一场留给用户再次授权。'
             : '任务尚在执行，已就绪阶段可能来自本次更新或复用。需要继续等待时调用 storyboard.get_scene_task 并设置 waitForCompletion=true；不要重复启动。',
   };
 }

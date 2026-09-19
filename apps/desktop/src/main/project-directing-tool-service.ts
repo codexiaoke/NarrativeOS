@@ -76,7 +76,7 @@ export interface OrdinarySceneLocator {
   readonly sceneNumber: number;
 }
 
-export type SceneTaskDispatchClaim = 'start' | 'repeat' | 'skip';
+export type SceneTaskDispatchClaim = 'start' | 'repeat';
 
 type ReviewDecision = 'adopt' | 'reject';
 
@@ -185,24 +185,6 @@ export class ProjectDirectingToolService {
     const scene = await this.#resolveScene(locator);
     signal.throwIfAborted();
     const dispatchClaim = claimSceneDispatch?.(scene.scriptSceneId) ?? 'start';
-    if (dispatchClaim === 'skip') {
-      return {
-        contractVersion: 1,
-        status: 'ignored',
-        currentStage: null,
-        progress: { completed: 0, total: 3 },
-        completedOrReusedStages: [],
-        remainingStages: [],
-        issue: null,
-        issueCode: null,
-        completedAt: null,
-        waitExpired: false,
-        repeatedDispatch: true,
-        message:
-          '本轮已经开始处理另一场，因此没有启动这场。只汇报已启动场的回执并结束本轮；下一场由用户后续请求继续。',
-        scene: publicScene(scene),
-      };
-    }
     if (dispatchClaim === 'repeat') {
       const receipt = await this.getSceneTask(locator, signal);
       return {

@@ -2248,7 +2248,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyboard.autonomously_remake_scene',
       {
         description:
-          '用户委托完成、设计或重做某一场文字制作时的默认入口，例如“帮我把开头这场设计成分镜，先看文字方案”；内部补齐导演设计等前置步骤并保存文字结果。仅用户明确要求每步确认或不要采用时改走候选入口。一次请求只调用一次。首次完成、取消后继续或失败恢复用 restartFrom=continue，程序核对版本并从缺失或过期阶段接续，保留有效成果。用户明确修改导演表达用 directing，修改镜头数量、内容、表演、摄影或声音用 shots，只修改文字关键画面用 storyboard_panels。明确指定阶段时，过期上游会返回缺项并停止，不能改用 continue 或更早阶段绕过原始保留范围；自动补齐下游、采用通过校验的文字方案、检查连续性并保存文字时间轴。不会生成图片或视频。宿主等待一段时间且不消耗模型步骤轮询；用户仍可输入并排队。超过等待时限时任务继续在后台自动修复，直接告知用户仍在处理并结束本轮，不要继续等待、重复启动或处理下一场。用户后续询问进度时再用 get_scene_task；返回 completed 后读取正式结果。',
+          '用户委托完成、设计或重做某一场文字制作时的默认入口，例如“帮我把开头这场设计成分镜，先看文字方案”；内部补齐导演设计等前置步骤并保存文字结果。仅用户明确要求每步确认或不要采用时改走候选入口。同一用户请求每场只调用一次；已明确委托整段或多场时，覆盖全部授权场次，不擅自扩大到未委托的场。首次完成、取消后继续或失败恢复用 restartFrom=continue，程序核对版本并从缺失或过期阶段接续，保留有效成果。用户明确修改导演表达用 directing，修改镜头数量、内容、表演、摄影或声音用 shots，只修改文字关键画面用 storyboard_panels。明确指定阶段时，过期上游会返回缺项并停止，不能改用 continue 或更早阶段绕过原始保留范围；自动补齐下游、采用通过校验的文字方案、检查连续性并保存文字时间轴。不会生成图片或视频。宿主等待一段时间且不消耗模型步骤轮询；用户仍可输入并排队。超过等待时限时任务继续在后台自动修复；不要重复启动本场或连续轮询，接续派发用户已委托的其他场，每场一次。全部已派发后说明仍在后台处理，无需让用户催促下一场；返回 completed 才能说明相应成果完成。',
         inputSchema: storyboardAutonomousRemakeSceneArgumentsSchema.shape,
       },
       async ({ episodeNumber, instruction, restartFrom, sceneNumber, directingScope }) =>
@@ -2273,7 +2273,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                   'SCENE_ALREADY_DISPATCHED',
                   `本轮已派发候选任务，不能改用整场制作重新生成。只用 ${candidateQuery} 读取本次候选结果，不要查询或取消历史整场任务。`,
                 );
-              const claim = claimSingleSceneDispatch(
+              const claim = claimSceneDispatch(
                 capability.sceneTaskDispatches,
                 taskRunId,
                 scriptSceneId,
@@ -4033,15 +4033,12 @@ function sceneProductionStatusRequested(task: RuntimeTaskRecord): boolean {
   );
 }
 
-export function claimSingleSceneDispatch(
+export function claimSceneDispatch(
   dispatches: Set<string>,
   taskRunId: string,
   scriptSceneId: string,
-): 'start' | 'repeat' | 'skip' {
+): 'start' | 'repeat' {
   const key = `${taskRunId}:${scriptSceneId}`;
-  const prefix = `${taskRunId}:`;
-  if ([...dispatches].some((claimed) => claimed.startsWith(prefix) && claimed !== key))
-    return 'skip';
   if (dispatches.has(key)) return 'repeat';
   dispatches.add(key);
   return 'start';

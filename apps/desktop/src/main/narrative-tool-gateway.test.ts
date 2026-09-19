@@ -110,7 +110,7 @@ import {
   assertScreenplayRevisionRetryAvailable,
   assertScreenplaySaveAvailable,
   assertStorylineContextAvailable,
-  claimSingleSceneDispatch,
+  claimSceneDispatch,
   compactCharacterContext,
   compactCharacterDesignForStoryline,
   compactStoryForStoryline,
@@ -4564,15 +4564,19 @@ describe('NarrativeToolGateway', () => {
     ).toHaveLength(2);
   });
 
-  it('allows one scene task per user turn and ignores attempts to skip to another scene', () => {
+  it('deduplicates each scene while allowing all scenes in the authorized turn', () => {
     const taskRunId = randomUUID();
     const dispatches = new Set<string>();
     const firstSceneId = randomUUID();
 
-    expect(claimSingleSceneDispatch(dispatches, taskRunId, firstSceneId)).toBe('start');
-    expect(claimSingleSceneDispatch(dispatches, taskRunId, firstSceneId)).toBe('repeat');
-    expect(claimSingleSceneDispatch(dispatches, taskRunId, randomUUID())).toBe('skip');
-    expect(dispatches).toEqual(new Set([`${taskRunId}:${firstSceneId}`]));
+    expect(claimSceneDispatch(dispatches, taskRunId, firstSceneId)).toBe('start');
+    expect(claimSceneDispatch(dispatches, taskRunId, firstSceneId)).toBe('repeat');
+    const secondSceneId = randomUUID();
+    expect(claimSceneDispatch(dispatches, taskRunId, secondSceneId)).toBe('start');
+    expect(claimSceneDispatch(dispatches, taskRunId, secondSceneId)).toBe('repeat');
+    expect(dispatches).toEqual(
+      new Set([`${taskRunId}:${firstSceneId}`, `${taskRunId}:${secondSceneId}`]),
+    );
   });
 
   it.each(['shots', 'continue'] as const)(
