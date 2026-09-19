@@ -17,7 +17,7 @@ import {
 } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { SceneShotReferenceContext } from './scene-shot-model-output';
 
-export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v32';
+export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v33';
 const MAX_EVIDENCE_QUOTE_LENGTH = 8_000;
 const MAX_REVIEW_TARGETS_PER_BATCH = 2;
 const dimensions = [
@@ -28,7 +28,11 @@ const dimensions = [
   'timing',
 ] as const;
 const text = (max: number) => z.string().trim().min(1).max(max);
-const evidencePurpose = z.enum(['repair_target', 'support']);
+const evidencePurpose = z
+  .enum(['repair_target', 'support'])
+  .describe(
+    'repair_target 只用于实际要改的 plan 字段或 targetDurationFrames；所有 source 开头的正式来源路径只能是 support。整组 performanceActions/soundIntents 也只能是 support，修改必须指向具体下标。',
+  );
 const wholeListRepairPaths = ['plan.performanceActions', 'plan.sound.soundIntents'];
 export const sceneShotQualityReviewSchema = z
   .object({
@@ -831,6 +835,7 @@ action_states：sourceActions 是宿主按本镜正式动作锚点解析的原�
 spatial_eyeline：逐个人物横向对照同一时点的performanceActions、action/spatial/eyeline状态和camera描述；某维度说人在门口、另一个却在柜台前不能同时通过，人物位置不能为满足构图而提前移动。保留源动作先后，后镜才回来的人不能在本镜已回到身边。核对camera.scaleConceptId所对应shotScales定义，与lensIntent、depthOfFieldIntent的实际取景范围一致；不能文字说双人中景且明确不切特写，却用特写景别参数，依据实际完整构图判断而非术语偏好。人物具体位置、移动起终点、目标和视线是否一致；“朝某处走去/迈步/移动”表示过程，不等于“已到达/站定”，列出目的地空间锚点也不代表已抵达。必须按实际文字判断时点；不能用“窗边或中央”等含混位置掩盖矛盾。不能漏掉实际查看/交流人物的视线。空间锚点必须按正式标签所指的具体位置核对，不能因为靠近或同属工作区就用另一位置代替真实视线目标。缺少真实目标的正式主体或锚点引用时，保留准确的文字视线状态，省略无法准确绑定的 eyeline；不得为填满列表而绑定邻近但不真实的位置。已有且有原文依据的其他视线必须保留。
 props_looks：关键道具持有者、放置位置、转移和装造是否前后一致；已拿出、放置的道具不能从状态中消失。无需在每一镜机械重复无关背景道具。
 timing：按帧率与 targetDurationFrames 检查对白、依次动作、表演停顿是否有可执行预算。spokenDialogue是本镜真正发声的完整正式原句，dialogueTimingEvidence由程序统计，不能省略后半句或猜字数来证明够时长。粗略语速区间不是实测或绝对下限，结合明确的pre/post-lap、叠话、表演语速与停顿判断；不可凭空假设快读。字数不能代表动作时长，声明的 min/max 不是可执行性的证据。不要把未实测本身当错误，不强加精确秒数；明显塞不下且没有合理剪辑说明才 blocking。
+输出格式示例（仅演示，不是本场事实）：若源动作说“站在门口”，候选动作错写“已在桌边”，evidence 应同时引用 {"shotIndex":0,"fieldPath":"plan.performanceActions.0","purpose":"repair_target"} 与 sourceActions 中实际存在的具体路径（purpose="support"）；不能把 sourceActions 标成 repair_target。blocking/uncertain 必须有非空 correction，说明候选字段应如何改；pass 无需虚构证据和修改。不要复制示例的下标，使用当前可选路径与待审镜头。
 证据用途必须分清：非通过项的每条 evidence 都要填写 purpose。真正有错、需要修改的候选字段标 repair_target；用来证明或对照的正确字段、正式原文或调度标 support。至少一条 repair_target 属于本批待审镜头。support 只供对照，绝不授予修改权限。动作或声音条目有错时，repair_target 必须定位到具体下标（例如 plan.performanceActions.0），不能指向整个列表；正确装造被用来证明动作方向写错时，装造是 support，只有错误动作是 repair_target。若多个字段都错，逐项标记，不能把正确的比较对象一起列为修改目标。
 每类 verdict 是 pass / blocking / uncertain；非 pass 必须至少有一条 reviewShotIndices 内的待审镜头证据及最小修正要求，连续性问题可补充邻镜证据。blocking 必须说明具体矛盾。通过项只需dimension、verdict=pass与简短explanation，evidence和correction可省略，由宿主补空；非通过项仍必须提供实际证据与最小修正要求。explanation最多800字符、correction最多1000字符，避免重复复述上下文。输出工具已按每个可见镜头列出合法fieldPath枚举，正文不重复这份选项表；evidence 中提交0起始 shotIndex、该镜头实际存在的 fieldPath，以及上述 purpose。不要猜数字证据编号。程序会根据字段路径回填原文或实际数值，你无需复制原文，也不要拼接JSON。列表字段（例如 plan.eyelines）可引用完整列表，程序回填完整原值；具体条目也可使用工具列出的下标字段。只能选本段提供的镜头与字段。五类均须覆盖；通常每类一条，若不同待审镜头有独立结论可拆条，每类最多为本批待审镜头数。不得只报告部分镜头，不重复相同结论；所有实质问题、证据和修正要求都须保留。uncertain 仅用于影响可执行性且无法从文字确定的实质风险，也会阻止自动采用；未实测本身无需标为 uncertain，不能声称影像质量通过。
 referenceIndex 把候选正式 ID 绑定到原始上下文的整数索引，必须据此核对发声对白、人物和空间目标。当前旧镜头仅是修改基线，不能当正式剧情真相；待采用完整镜头是本次审读对象。只把明确错误或明确未完成的用户要求列为 blocking，风格偏好不能阻止采用。
