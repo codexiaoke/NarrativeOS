@@ -122,6 +122,8 @@ export function compileSceneDirectingContext(input: {
     storyEntityIds,
     spatialReviewSource: {
       heading: scriptScene.heading,
+      entryText: scriptScene.entryText,
+      exitText: scriptScene.exitText,
       actions: actions.map((action) => ({
         id: action.scriptActionBlockId,
         text: action.text,

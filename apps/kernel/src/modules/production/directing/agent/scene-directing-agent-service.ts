@@ -397,8 +397,15 @@ export class SceneDirectingAgentService {
                         name:
                           phase === 'review'
                             ? 'submit_staging_source_consistency'
-                            : 'submit_scene_directing_candidate',
-                        label: phase === 'review' ? '检查候选空间来源' : '修复候选空间调度',
+                            : phase === 'verify'
+                              ? 'verify_staging_findings'
+                              : 'submit_scene_directing_candidate',
+                        label:
+                          phase === 'review'
+                            ? '检查候选空间来源'
+                            : phase === 'verify'
+                              ? '复核空间冲突证据'
+                              : '修复候选空间调度',
                         description: 'Submit the bounded spatial review or repair.',
                         parameters: request.parameters,
                       },

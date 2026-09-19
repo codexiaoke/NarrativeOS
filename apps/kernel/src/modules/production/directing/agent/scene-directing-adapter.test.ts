@@ -985,6 +985,10 @@ it.each([true, false])(
       signal: new AbortController().signal,
       execute: async (phase, request) => {
         phases.push(phase);
+        if (phase === 'verify')
+          return {
+            checks: [{ findingIndex: 0, verdict: 'confirmed', evidence: '原文与锚点归属相反。' }],
+          };
         if (phase === 'repair') {
           expect(request.userPrompt).toContain('窗边站位名称含混');
           return {
@@ -999,8 +1003,8 @@ it.each([true, false])(
           };
         }
         expect(request.userPrompt).not.toContain('visualLook');
-        if (phases.length === 3) expect(request.userPrompt).toContain('窗内人物站位');
-        return phases.length === 3 && success ? { verdict: 'consistent', findings: [] } : blocked;
+        if (phases.length === 4) expect(request.userPrompt).toContain('窗内人物站位');
+        return phases.length === 4 && success ? { verdict: 'consistent', findings: [] } : blocked;
       },
     });
     if (success) {
@@ -1010,7 +1014,11 @@ it.each([true, false])(
       expect(result.proof.candidateHash).toBe(spatialCandidateHash(result.content));
       expect(result.proof.reviews[0]!.candidateHash).not.toBe(result.proof.candidateHash);
     } else await expect(operation).rejects.toThrow('返修后仍有来源矛盾');
-    expect(phases).toEqual(['review', 'repair', 'review']);
+    expect(phases).toEqual(
+      success
+        ? ['review', 'verify', 'repair', 'review']
+        : ['review', 'verify', 'repair', 'review', 'verify'],
+    );
   },
 );
 
@@ -1046,16 +1054,22 @@ it('refuses malformed review evidence, unrelated repairs and results arriving af
       execute: async (phase) =>
         phase === 'review'
           ? blocked
-          : {
-              proposalKind: 'staging_spatial_revision',
-              approach: '人物在窗边。',
-              summary: '人物观察档案。',
-              openQuestions: [],
-              anchorChanges: [{ anchorIndex: 1, label: '无关位置' }],
-              addedAnchors: [],
-              participantChanges: [],
-              movementChanges: [],
-            },
+          : phase === 'verify'
+            ? {
+                checks: [
+                  { findingIndex: 0, verdict: 'confirmed', evidence: '原文与锚点归属相反。' },
+                ],
+              }
+            : {
+                proposalKind: 'staging_spatial_revision',
+                approach: '人物在窗边。',
+                summary: '人物观察档案。',
+                openQuestions: [],
+                anchorChanges: [{ anchorIndex: 1, label: '无关位置' }],
+                addedAnchors: [],
+                participantChanges: [],
+                movementChanges: [],
+              },
     }),
   ).rejects.toThrow('exceeds');
   const controller = new AbortController();
@@ -1128,6 +1142,10 @@ it.each(['consistent', 'blocked', 'invalid', 'cancelled'] as const)(
       signal: controller.signal,
       execute: async (phase, request) => {
         phases.push(phase);
+        if (phase === 'verify')
+          return {
+            checks: [{ findingIndex: 0, verdict: 'confirmed', evidence: '原文与锚点归属相反。' }],
+          };
         if (phase === 'repair') {
           const data = JSON.parse(request.userPrompt);
           expect(data.creatorRequest).toBe('只修复窗内站位。保留其他设计。');
@@ -1170,7 +1188,11 @@ it.each(['consistent', 'blocked', 'invalid', 'cancelled'] as const)(
             : /abort/i,
       );
     expect(phases).toEqual(
-      outcome === 'invalid' || outcome === 'cancelled' ? ['repair'] : ['repair', 'review'],
+      outcome === 'invalid' || outcome === 'cancelled'
+        ? ['repair']
+        : outcome === 'blocked'
+          ? ['repair', 'review', 'verify']
+          : ['repair', 'review'],
     );
   },
 );
@@ -1334,3 +1356,54 @@ it('derives only changed route boundaries and never echoes legacy spatial narrat
     ),
   ).toThrow(/first movement must start/);
 });
+
+it.each(['unsupported', 'uncertain'] as const)(
+  'verifies spatial allegations before authorizing a repair (%s)',
+  async (verdict) => {
+    const fixture = sourceFixture();
+    const initial = compileSceneDirectingContext({
+      instruction: '局部调整位置',
+      source: fixture.source,
+    });
+    const content = compileSceneDirectingModelOutput(
+      sceneDirectingModelOutputSchema.parse(modelOutput()),
+      initial.references,
+    );
+    const phases: string[] = [];
+    const operation = reviewSpatialCandidate({
+      content,
+      repairAlreadyUsed: true,
+      references: initial.references,
+      signal: new AbortController().signal,
+      execute: async (phase, request) => {
+        phases.push(phase);
+        expect(phase).not.toBe('repair');
+        if (phase === 'verify') {
+          const material = JSON.parse(request.userPrompt).formalMaterial;
+          expect(material.scene.entryText).toBe(initial.references.spatialReviewSource!.entryText);
+          expect(material.scene.exitText).toBe(initial.references.spatialReviewSource!.exitText);
+          return { checks: [{ findingIndex: 0, verdict, evidence: '核对原文与动作起止位置。' }] };
+        }
+        return {
+          verdict: 'blocked',
+          findings: [
+            {
+              kind: 'movement_sequence_mismatch',
+              movementIndices: [0],
+              anchorIndices: [],
+              participantIndices: [],
+              explanation: '误将动作起点视为已完成位移。',
+            },
+          ],
+        };
+      },
+    });
+    if (verdict === 'unsupported') {
+      const result = await operation;
+      expect(result.content).toEqual(content);
+      expect(result.proof.reviews[0]?.report).toEqual({ verdict: 'consistent', findings: [] });
+      expect(result.proof.reviews[0]?.verification?.originalReview.verdict).toBe('blocked');
+    } else await expect(operation).rejects.toThrow('返修后仍有来源矛盾');
+    expect(phases).toEqual(['review', 'verify']);
+  },
+);

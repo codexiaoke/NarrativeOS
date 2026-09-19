@@ -8,6 +8,7 @@ import {
   createStagingSourceReview,
   type StagingSourceReview,
 } from '../../storyboard/agent/staging-source-review';
+import { createStagingFindingVerification } from '../../storyboard/agent/staging-finding-verification';
 import {
   compileSceneDirectingModelOutput,
   createSceneDirectingOutputParameters,
@@ -23,6 +24,9 @@ export interface SpatialReviewProof {
     readonly candidateHash: string;
     readonly sourceHash: string;
     readonly report: StagingSourceReview;
+    readonly verification?: ReturnType<
+      ReturnType<typeof createStagingFindingVerification>['parse']
+    >['verification'];
   }[];
 }
 export const spatialCandidateHash = (content: SceneDirectingAgentProposal) =>
@@ -70,6 +74,8 @@ export function spatialCandidateMaterial(
   return {
     scene: {
       heading: source.heading,
+      entryText: source.entryText,
+      exitText: source.exitText,
       scriptElements: [
         ...source.actions.map((action, index) => ({
           index,
@@ -137,7 +143,7 @@ export async function reviewSpatialCandidate(options: {
   readonly references: SceneDirectingReferenceContext;
   readonly signal: AbortSignal;
   readonly execute: (
-    phase: 'review' | 'repair',
+    phase: 'review' | 'verify' | 'repair',
     request: {
       systemPrompt: string;
       userPrompt: string;
@@ -153,15 +159,24 @@ export async function reviewSpatialCandidate(options: {
     const review = createStagingSourceReview({
       contextJson: JSON.stringify(material),
       sourceVersions: { candidateHash: spatialCandidateHash(content) },
-      modelPolicy: 'director-spatial-review-v1',
+      modelPolicy: 'director-spatial-review-v2',
     });
     const raw = await options.execute('review', review);
     options.signal.throwIfAborted();
-    const report = review.parse(raw);
+    let report = review.parse(raw);
+    let verification: SpatialReviewProof['reviews'][number]['verification'];
+    if (report.verdict === 'blocked') {
+      const verifier = createStagingFindingVerification(review.material, report);
+      const verified = verifier.parse(await options.execute('verify', verifier));
+      options.signal.throwIfAborted();
+      report = verified.review;
+      verification = verified.verification;
+    }
     reviews.push({
       candidateHash: spatialCandidateHash(content),
       sourceHash: review.cacheKey,
       report,
+      ...(verification ? { verification } : {}),
     });
     if (report.verdict === 'consistent')
       return {

@@ -251,6 +251,8 @@ export interface SceneDirectingReferenceContext {
   readonly storyEntityIds: readonly string[];
   readonly spatialReviewSource?: {
     readonly heading: string;
+    readonly entryText: string;
+    readonly exitText: string;
     readonly actions: readonly {
       readonly id: string;
       readonly text: string;
