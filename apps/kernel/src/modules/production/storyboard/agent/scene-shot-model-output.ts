@@ -210,6 +210,11 @@ const shotRevisionSchema = z
       .describe(
         '引用 scene.coverageUnits.index；仅当本镜正文实际支持该单元时选它。修改正文分配时同时核对本字段，required单元的全部正文须由声明该单元的镜头合计覆盖。',
       ),
+    spatialAnchorIndices: uniqueIndices(100)
+      .optional()
+      .describe(
+        '完整替换本镜实际涉及的空间位置绑定，引用当前 spatialAnchors.index。人物站位/路线修正时同时核对动作文字和这些绑定；保留仍使用的其他位置，不能只改文字。省略则保留。',
+      ),
     scriptElementIndices: uniqueIndices(500).min(1).optional(),
     dialogueElementIndices: uniqueIndices(500).optional(),
     eyelines: z
@@ -1499,6 +1504,13 @@ function compileRevision(
         baseSequenceVersionId: references.baseShotSequenceVersionId,
         upstream: references.upstream,
         continuityIntents: [...at(continuityByShot, shotIndex, '镜头连续性').values()],
+        ...(change?.spatialAnchorIndices === undefined
+          ? {}
+          : {
+              spatialAnchorIds: change.spatialAnchorIndices.map((index) =>
+                at(references.spatialAnchorIds, index, '空间锚点'),
+              ),
+            }),
         ...(change?.purpose === undefined ? {} : { purpose: change.purpose }),
         ...(change?.performanceActions === undefined
           ? {}

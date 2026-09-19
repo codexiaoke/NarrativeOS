@@ -3337,6 +3337,36 @@ describe('scene Shot model output', () => {
     expect(references.currentShots).toEqual(original);
   });
 
+  it('updates actual spatial bindings in a local revision without rebuilding the shot', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(createTwoShotOutput(), references);
+    makeCurrent(references, initial.shots);
+    const newAnchor = randomUUID();
+    const context = {
+      ...references,
+      spatialAnchorIds: [...references.spatialAnchorIds, newAnchor],
+    };
+    const index = context.spatialAnchorIds.length - 1;
+    const candidate = sceneShotModelOutputSchema.parse({
+      proposalKind: 'revision',
+      summary: '补齐本镜门口位置绑定。',
+      openQuestions: [],
+      shots: [],
+      boundaries: [],
+      sceneStartStates: [],
+      sceneEndStates: [],
+      shotChanges: [{ shotIndex: 0, spatialAnchorIndices: [0, index] }],
+    });
+    const result = compileSceneShotModelOutput(candidate, context);
+    expect(result.shots).toHaveLength(1);
+    expect(result.shots[0]!.spatialAnchorIds).toEqual([context.spatialAnchorIds[0], newAnchor]);
+    expect(result.shots[0]!.camera).toEqual(initial.shots[0]!.camera);
+    expect(result.shots[0]!.performanceActions).toEqual(initial.shots[0]!.performanceActions);
+    expect(result.shots[0]!.continuityIntents).toEqual(initial.shots[0]!.continuityIntents);
+    candidate.shotChanges[0]!.spatialAnchorIndices = [index + 1];
+    expect(() => compileSceneShotModelOutput(candidate, context)).toThrow('空间锚点');
+  });
+
   it('edits camera fields when a valid sequence has no separate camera state dimension', () => {
     const references = createReferences();
     const initial = compileSceneShotModelOutput(createTwoShotOutput(), references);

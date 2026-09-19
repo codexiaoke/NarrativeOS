@@ -62,6 +62,10 @@ const messages = [
     'camera_correction',
     '刚才问“还能响吗？”那一镜拍得太远了，我要的是中景，不用把整间店都拍进去。姐姐在柜台、妹妹在门口的距离保留，用纵深构图交代就好。只调整这一镜的景别和构图，其他镜头、人物动作、对白和时长全部保留，文字分镜同步好。',
   ],
+  [
+    'spatial_correction',
+    '还有个位置不对：问“还能响吗？”时妹妹是在店门旁边抱着散货，不是在堆最后一箱货的墙边。她下一镜才从门旁回来调台，往墙边放货是后面的事。请把这几处接续理顺，中景、对白和所有镜头时长都保留，其他内容别重做，文字分镜也一起更新。',
+  ],
 ] as const;
 
 /** Real Agent turns from a consumer scenario; no seeded creative documents or tool instructions. */
@@ -198,7 +202,12 @@ export async function evaluateConsumerWorkflow(options: {
       if (id === 'characters')
         checks.charactersSavedOnly = Boolean(context.characters) && !context.screenplays.length;
       if (id === 'screenplay') checks.screenplaySaved = context.screenplays.length > 0;
-      if (id === 'production' || id === 'shot_revision' || id === 'camera_correction') {
+      if (
+        id === 'production' ||
+        id === 'shot_revision' ||
+        id === 'camera_correction' ||
+        id === 'spatial_correction'
+      ) {
         const directing = directingWorkspaceSchema.parse(
           await invoke(
             createProductionGetDirectingWorkspaceRequest(randomUUID(), {
@@ -439,6 +448,63 @@ export async function evaluateConsumerWorkflow(options: {
                       (state) => !['camera', 'screen_direction'].includes(state.dimension),
                     ),
                   )
+              );
+            })
+          );
+        });
+      }
+      if (id === 'spatial_correction') {
+        const prior = turns.find((item) => item.id === 'camera_correction')!.production as {
+          scenes: {
+            scene: { scriptSceneId: string };
+            shots: ReturnType<typeof shotWorkspaceSchema.parse>;
+          }[];
+        };
+        const latest = turn.production as typeof prior & {
+          directing: ReturnType<typeof directingWorkspaceSchema.parse>;
+        };
+        checks.spatialCorrectionSaved = latest.scenes.every(({ scene, shots }, sceneIndex) => {
+          const before = prior.scenes.find(
+            (item) => item.scene.scriptSceneId === scene.scriptSceneId,
+          )!.shots;
+          const oldSequence = before.currentSequence!,
+            nextSequence = shots.currentSequence!;
+          const anchors = latest.directing.scenes.find(
+            (item) => item.scene.scriptSceneId === scene.scriptSceneId,
+          )!.stagingPlan!.spatialAnchors;
+          const door = anchors.find(
+            (anchor) => anchor.label === '店门与半拉卷帘门下的门边区域',
+          )?.spatialAnchorId;
+          const wall = anchors.find(
+            (anchor) => anchor.label === '门口墙边，散货与最后一箱货的堆放位',
+          )?.spatialAnchorId;
+          return (
+            oldSequence.items.length === nextSequence.items.length &&
+            nextSequence.items.every((item, index) => {
+              const oldItem = oldSequence.items[index]!;
+              if (
+                item.sequenceItemId !== oldItem.sequenceItemId ||
+                item.targetDurationFrames !== oldItem.targetDurationFrames
+              )
+                return false;
+              if (sceneIndex !== 0 || ![3, 4, 5].includes(index))
+                return item.shotPlanVersionId === oldItem.shotPlanVersionId;
+              const oldPlan = before.planVersions.find(
+                (plan) => plan.shotPlanVersionId === oldItem.shotPlanVersionId,
+              )!;
+              const plan = shots.planVersions.find(
+                (plan) => plan.shotPlanVersionId === item.shotPlanVersionId,
+              )!;
+              return (
+                JSON.stringify(plan.camera) === JSON.stringify(oldPlan.camera) &&
+                JSON.stringify(plan.sound) === JSON.stringify(oldPlan.sound) &&
+                (index === 5 ||
+                  (Boolean(door) &&
+                    plan.spatialAnchorIds.includes(door!) &&
+                    !plan.spatialAnchorIds.includes(wall!) &&
+                    !JSON.stringify([plan.performanceActions, plan.continuityIntents]).includes(
+                      '门口墙边',
+                    )))
               );
             })
           );
