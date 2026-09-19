@@ -58,6 +58,10 @@ const messages = [
     'shot_revision',
     '姐姐问“还能响吗？”的时候，妹妹应该还抱着散货站在门口，下一镜才回来调台。把这一镜改成能同时看清两人距离的中景，前后的动作和位置要对得上。只改这一处，其他镜头、对白和时长都保留，文字分镜也同步更新好。',
   ],
+  [
+    'camera_correction',
+    '刚才问“还能响吗？”那一镜拍得太远了，我要的是中景，不用把整间店都拍进去。姐姐在柜台、妹妹在门口的距离保留，用纵深构图交代就好。只调整这一镜的景别和构图，其他镜头、人物动作、对白和时长全部保留，文字分镜同步好。',
+  ],
 ] as const;
 
 /** Real Agent turns from a consumer scenario; no seeded creative documents or tool instructions. */
@@ -194,7 +198,7 @@ export async function evaluateConsumerWorkflow(options: {
       if (id === 'characters')
         checks.charactersSavedOnly = Boolean(context.characters) && !context.screenplays.length;
       if (id === 'screenplay') checks.screenplaySaved = context.screenplays.length > 0;
-      if (id === 'production' || id === 'shot_revision') {
+      if (id === 'production' || id === 'shot_revision' || id === 'camera_correction') {
         const directing = directingWorkspaceSchema.parse(
           await invoke(
             createProductionGetDirectingWorkspaceRequest(randomUUID(), {
@@ -388,6 +392,57 @@ export async function evaluateConsumerWorkflow(options: {
             );
           });
         }
+      }
+      if (id === 'camera_correction') {
+        const previous = turns.find((turn) => turn.id === 'shot_revision')!.production as {
+          scenes: {
+            scene: { scriptSceneId: string };
+            shots: ReturnType<typeof shotWorkspaceSchema.parse>;
+          }[];
+        };
+        const latest = turn.production as typeof previous;
+        checks.revisionPreservesTimingAndOtherShots = latest.scenes.every(({ scene, shots }) => {
+          const before = previous.scenes.find(
+            (item) => item.scene.scriptSceneId === scene.scriptSceneId,
+          )!.shots;
+          const oldSequence = before.currentSequence!,
+            nextSequence = shots.currentSequence!;
+          return (
+            oldSequence.items.length === nextSequence.items.length &&
+            nextSequence.items.every((item, index) => {
+              const oldItem = oldSequence.items[index]!;
+              if (
+                item.sequenceItemId !== oldItem.sequenceItemId ||
+                item.targetDurationFrames !== oldItem.targetDurationFrames
+              )
+                return false;
+              if (scene.scriptSceneId !== previous.scenes[0]!.scene.scriptSceneId || index !== 3)
+                return item.shotPlanVersionId === oldItem.shotPlanVersionId;
+              const oldPlan = before.planVersions.find(
+                (plan) => plan.shotPlanVersionId === oldItem.shotPlanVersionId,
+              )!;
+              const newPlan = shots.planVersions.find(
+                (plan) => plan.shotPlanVersionId === item.shotPlanVersionId,
+              )!;
+              return (
+                newPlan.camera.scaleConceptId === 'nos.cinema.camera.shot_scale.medium' &&
+                JSON.stringify(newPlan.performanceActions) ===
+                  JSON.stringify(oldPlan.performanceActions) &&
+                JSON.stringify(newPlan.sound) === JSON.stringify(oldPlan.sound) &&
+                JSON.stringify(
+                  newPlan.continuityIntents.filter(
+                    (state) => !['camera', 'screen_direction'].includes(state.dimension),
+                  ),
+                ) ===
+                  JSON.stringify(
+                    oldPlan.continuityIntents.filter(
+                      (state) => !['camera', 'screen_direction'].includes(state.dimension),
+                    ),
+                  )
+              );
+            })
+          );
+        });
       }
       await save();
       if (!Object.values(checks).every(Boolean))
