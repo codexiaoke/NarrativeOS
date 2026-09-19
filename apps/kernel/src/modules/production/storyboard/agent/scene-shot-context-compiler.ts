@@ -701,9 +701,10 @@ export function extractRequestedContinuityDimensions(
     'look',
     'story_state',
   ] as const;
+  const creatorText = authoritativeCreatorText(instruction);
   return dimensions.filter((dimension) =>
     new RegExp(`(^|[^a-z_])${dimension.replaceAll('_', '[_ ]')}([^a-z_]|$)`, 'iu').test(
-      instruction,
+      creatorText,
     ),
   );
 }

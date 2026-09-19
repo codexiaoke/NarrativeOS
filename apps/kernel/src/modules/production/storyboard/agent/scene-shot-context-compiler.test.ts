@@ -374,6 +374,25 @@ describe('Scene Shot requested duration', () => {
     expect(extractRequestedTotalDurationFrames(request, frameRate, 2)).toBe(480);
   });
 
+  it('does not turn camera repair diagnostics into a user-required continuity dimension', () => {
+    const envelope =
+      '修复 camera_patch 的 camera 字段。原始用户要求：\n' +
+      JSON.stringify({
+        creatorRequest: '只改这一镜的景别和构图，其他动作和对白都保留。',
+        agentSuggestion: '更新 camera 和 screen_direction。',
+      });
+    expect(extractRequestedContinuityDimensions(envelope)).toEqual([]);
+    expect(
+      extractRequestedContinuityDimensions(
+        '修复 camera 字段。\n' +
+          JSON.stringify({
+            creatorRequest: '每镜补齐 spatial 连续性。',
+            latestUserMessage: '继续，保留 sound 连续性。',
+          }),
+      ),
+    ).toEqual(['spatial', 'sound']);
+  });
+
   it('extracts only explicitly requested continuity dimensions', () => {
     expect(
       extractRequestedContinuityDimensions(
