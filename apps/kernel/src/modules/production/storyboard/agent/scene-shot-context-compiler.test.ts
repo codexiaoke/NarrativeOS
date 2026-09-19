@@ -2,6 +2,7 @@ import { collectSceneShotSubjectEntityIds } from '../domain/shot-subjects';
 import { describe, expect, it } from 'vitest';
 
 import {
+  describeCurrentShotSpatialAnchors,
   compactShotContinuityStates,
   compactSharedShotStates,
   resolveShotSpatialAnchorAliases,
@@ -400,5 +401,16 @@ describe('Scene Shot requested duration', () => {
       ),
     ).toEqual(['action', 'prop', 'spatial', 'screen_direction', 'sound', 'lighting']);
     expect(extractRequestedContinuityDimensions('保持现有连续性。')).toEqual([]);
+  });
+});
+
+it('keeps unresolved spatial identities visible without emitting invalid indices', () => {
+  expect(describeCurrentShotSpatialAnchors(['door', 'old-wall'], ['counter', 'door'])).toEqual({
+    spatialAnchorIndices: [1],
+    unresolvedSpatialAnchorIds: ['old-wall'],
+    requiresExplicitSpatialChoice: true,
+  });
+  expect(describeCurrentShotSpatialAnchors(['door'], ['counter', 'door'])).toEqual({
+    spatialAnchorIndices: [1],
   });
 });

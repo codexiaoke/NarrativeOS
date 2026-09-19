@@ -399,6 +399,7 @@ ${
     ? `修改现有镜头时，shotChanges 可只修改 coverageUnitIndices、scriptElementIndices、dialogueElementIndices、performanceActions、eyelines、purpose、camera 的具名字段、targetDurationFrames 或 continuityStates；未指定字段保留。先用 currentShots 的 productionCode/shotNumber 定位用户说的镜头，再填写它的 index；第6镜是 index 5。
 
 若上下文提供 currentShotConstantStates，其中状态逐项适用于每个 currentShots，与该镜 continuityStates 合起来才是完整正式状态；这是原文去重，未删除任何事实。
+currentShots 若有 unresolvedSpatialAnchorIds，表示旧引用没有唯一的当前对应项；所列 spatialAnchorIndices 只是已解析部分，不可直接作为完整替换。必须核对实际人物位置并明确选择完整绑定，不能静默删除旧引用。
 局部人物位置修改同时核对 spatialAnchorIndices：本镜真实起点、终点或停留位必须有准确空间引用，不能把门旁与堆货墙边等不同锚点混成一处；不改无关人物位置或覆盖设计。
 revision 状态规则：shotChanges[].continuityStates 按 dimension 提交本镜动作前入口、动作完成后 exitState 和 note。首镜必须填写 entryState；后续切点若连续，使用 entryFromPreviousExit=true，宿主精确复用最终顺序前镜出口并设置连续切接，不再填写 transition。若确实跳变则明确填写 entryState 与 entryCut=must_change；entryCut 只约束前镜出口→本镜入口，绝不是本镜内部动作变化，也不是到下一镜的关系。entryState 未填写 entryCut 时保留既有切入关系；不能同时用 entryState 和 entryFromPreviousExit。boundaries、sceneStartStates、sceneEndStates 全部为 []。例：第4镜开始手表在腕上，exitState 为手表静置窗台；第5镜可以继承此出口，仍须明确第5镜自己的 exitState。全场装造变化须核对每镜入口和出口，不能只改首末镜。只提交需要改的镜头和维度，未指定的维度保留。未重排且保持原有连续切接时，本镜出口的修正由宿主同步到下一镜同维度的继承入口；下一镜的动作、出口、摄影和时长保持，不要为了对齐入口重写下一镜出口或继续扩散。明确跳切或下一镜已显式提交的状态不自动覆盖。重排时“前镜”按最终播放顺序，shotIndex 仍使用修改前 currentShots.index。
 
@@ -453,6 +454,23 @@ export function shouldReplaceCurrentShots(options: {
   );
 }
 
+/** Preserve unresolved identities as evidence instead of inventing an index or dropping a binding. */
+export function describeCurrentShotSpatialAnchors(
+  ids: readonly string[],
+  current: readonly string[],
+) {
+  const unresolved = ids.filter((id) => !current.includes(id));
+  return {
+    spatialAnchorIndices: ids.flatMap((id) => {
+      const index = current.indexOf(id);
+      return index < 0 ? [] : [index];
+    }),
+    ...(unresolved.length
+      ? { unresolvedSpatialAnchorIds: unresolved, requiresExplicitSpatialChoice: true }
+      : {}),
+  };
+}
+
 /** Old execution facts cannot become formal input after screenplay/visual/delivery changes. */
 export function compileShotBaselineContext(references: SceneShotReferenceContext) {
   const current = canReviseCurrentShotSources(references);
@@ -486,8 +504,9 @@ export function compileShotBaselineContext(references: SceneShotReferenceContext
             purpose: limit(plan.purpose, 800),
             camera: plan.camera,
             continuityStates: compactShotContinuityStates(plan.continuityIntents),
-            spatialAnchorIndices: plan.spatialAnchorIds.map((id) =>
-              references.spatialAnchorIds.indexOf(id),
+            ...describeCurrentShotSpatialAnchors(
+              plan.spatialAnchorIds,
+              references.spatialAnchorIds,
             ),
             eyelines: describeCurrentShotEyelines(plan.eyelines, references),
             performanceActions: plan.performanceActions,
