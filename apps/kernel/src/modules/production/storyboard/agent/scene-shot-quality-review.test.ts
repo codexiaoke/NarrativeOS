@@ -920,6 +920,64 @@ describe('Scene Shot semantic review', () => {
       expect(result.value.checks.flatMap((check) => check.reviewedShotIndices ?? [])).toContain(7);
   });
 
+  it.each([false, true])(
+    'projects exact formal sources for visible shots and retains unknown provenance (%s)',
+    async (unknown) => {
+      const plan = {
+        ...proposal.shots[0]!,
+        anchors: {
+          coverageUnitIds: [],
+          scriptBeatIds: [],
+          scriptActionBlockIds: unknown ? [] : ['action-0'],
+          scriptDialogueLineIds: [],
+        },
+      };
+      const elements = Array.from({ length: 20 }, (_, index) => ({
+        index,
+        kind: 'action',
+        text: `原文${index}` + '完整动作'.repeat(unknown ? 5 : 900),
+      }));
+      const movements = elements.map((element) => ({
+        scriptElementIndex: element.index,
+        action: `走位${element.index}`,
+      }));
+      const globalMovement = { scriptElementIndex: null, action: '全场轴线约束' };
+      let calls = 0;
+      const result = await reviewSceneShotQuality({
+        proposal: { ...proposal, shots: [plan] },
+        references: {
+          ...references,
+          currentShots: [{ plan }] as unknown as SceneShotReferenceContext['currentShots'],
+          scriptElements: [{ elementId: 'action-0', kind: 'action', scriptBeatId: 'beat' }],
+        },
+        sourcePrompt:
+          '<scene_context>' +
+          JSON.stringify({
+            scene: { scriptElements: elements, entryText: '全场起点', exitText: '全场终点' },
+            staging: { movements: [...movements, globalMovement], participants: ['全部角色'] },
+            currentShots: [{ index: 0, purpose: '保留原镜头' }],
+          }) +
+          '</scene_context>只改构图',
+        execute: async (_system, user) => {
+          calls++;
+          const batch = JSON.parse(user);
+          expect(user.length).toBeLessThanOrEqual(55000);
+          expect(batch.sourceAndRequest.context.scene.scriptElements).toEqual(
+            unknown ? elements : [elements[0]],
+          );
+          expect(batch.sourceAndRequest.context.staging.movements).toEqual(
+            unknown ? [...movements, globalMovement] : [movements[0], globalMovement],
+          );
+          expect(batch.sourceAndRequest.context.scene.exitText).toBe('全场终点');
+          expect(batch.sourceAndRequest.context.staging.participants).toEqual(['全部角色']);
+          return fieldResponse(user, report());
+        },
+      });
+      expect(result.kind).toBe('completed');
+      expect(calls).toBeGreaterThan(0);
+    },
+  );
+
   it('loads only matching baseline shots per batch, resolving original identities across reorder', async () => {
     const plans = Array.from({ length: 8 }, (_, index) => ({
       ...proposal.shots[0]!,
@@ -1037,7 +1095,12 @@ describe('Scene Shot semantic review', () => {
           expect(batch.sourceAndRequest.context.currentShots).toEqual(
             baseline.filter((shot) => visible.includes(shot.index) || shot.index === 99),
           );
-          expect(batch.sourceAndRequest.context.scene).toEqual(context.scene);
+          expect(batch.sourceAndRequest.context.scene).toEqual({
+            ...context.scene,
+            scriptElements: context.scene.scriptElements.filter((element) =>
+              visible.includes(element.index),
+            ),
+          });
           expect(batch.sourceAndRequest.instruction).toContain('保留导演与剧情');
           seen.push(batch.reviewShotIndices);
           return response({ checks: report().checks.map((check) => ({ ...check, evidence: [] })) });

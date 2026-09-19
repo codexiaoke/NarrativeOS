@@ -628,6 +628,61 @@ function reviewBatchSource(
       sourceIndices.add(index);
     }
   }
+  // Every visible target and neighbor keeps its exact formal actions and movement
+  // segments. Unresolvable provenance falls back to the complete source.
+  const visibleSourceIndices = new Set<number>();
+  let resolvable = true;
+  for (const shot of visible) {
+    const ids = [
+      ...(shot.plan.anchors?.scriptActionBlockIds ?? []),
+      ...(shot.plan.anchors?.scriptDialogueLineIds ?? []),
+      ...(shot.plan.sound?.dialogueLineIds ?? []),
+    ];
+    if (ids.length === 0) resolvable = false;
+    for (const id of ids) {
+      const index = references.scriptElements.findIndex((element) => element.elementId === id);
+      if (index < 0) resolvable = false;
+      visibleSourceIndices.add(index);
+    }
+  }
+  const formal = z
+    .object({
+      scene: z
+        .object({ scriptElements: z.array(z.object({ index: z.number().int() }).passthrough()) })
+        .passthrough(),
+      staging: z
+        .object({
+          movements: z.array(
+            z.object({ scriptElementIndex: z.number().int().nullable() }).passthrough(),
+          ),
+        })
+        .passthrough()
+        .optional(),
+    })
+    .safeParse(context);
+  const projectedFormal =
+    formal.success && resolvable
+      ? {
+          scene: {
+            ...formal.data.scene,
+            scriptElements: formal.data.scene.scriptElements.filter((element) =>
+              visibleSourceIndices.has(element.index),
+            ),
+          },
+          ...(formal.data.staging
+            ? {
+                staging: {
+                  ...formal.data.staging,
+                  movements: formal.data.staging.movements.filter(
+                    (movement) =>
+                      movement.scriptElementIndex === null ||
+                      visibleSourceIndices.has(movement.scriptElementIndex),
+                  ),
+                },
+              }
+            : {}),
+        }
+      : {};
   const baselineSourceSchema = z.object({
     index: z.number().int(),
     scriptElementIndices: z.array(z.number().int().min(0)).min(1),
@@ -636,6 +691,7 @@ function reviewBatchSource(
     ...source,
     context: {
       ...context,
+      ...projectedFormal,
       currentShots: context.currentShots.filter((shot: { index: number }) => {
         if (selected.includes(shot.index)) return true;
         if (unmatched.length === 0) return false;
