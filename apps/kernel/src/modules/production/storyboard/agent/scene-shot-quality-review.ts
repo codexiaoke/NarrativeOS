@@ -29,6 +29,7 @@ const dimensions = [
 ] as const;
 const text = (max: number) => z.string().trim().min(1).max(max);
 const evidencePurpose = z.enum(['repair_target', 'support']);
+const wholeListRepairPaths = ['plan.performanceActions', 'plan.sound.soundIntents'];
 export const sceneShotQualityReviewSchema = z
   .object({
     verificationReceipts: z
@@ -142,11 +143,7 @@ export function createBatchShotReviewParameters(
       .max(dimensions.length * reviewShotIndices.length),
   });
   const parameters = z.toJSONSchema(schema, { io: 'input' });
-  // Keep the output tool compact: it exposes the exact global path vocabulary,
-  // while the validator below checks each shot/path pair and repair-target scope
-  // against the captured material. Encoding those cross-field rules as nested
-  // JSON-Schema conditionals causes some providers to reject otherwise repairable
-  // reviews before the host can return a precise grounding error.
+  // Expose role constraints up front; the host still checks each exact shot/path pair.
   const checks = parameters.properties!.checks as {
     items: Record<string, unknown>;
     allOf?: Record<string, unknown>[];
@@ -167,7 +164,25 @@ export function createBatchShotReviewParameters(
           correction: { minLength: 1, pattern: '\\S' },
           evidence: {
             minItems: 1,
-            items: { required: ['purpose'] },
+            items: {
+              required: ['purpose'],
+              allOf: [
+                {
+                  if: {
+                    properties: { purpose: { const: 'repair_target' } },
+                    required: ['purpose'],
+                  },
+                  then: {
+                    properties: {
+                      fieldPath: {
+                        pattern: '^(plan\\.|targetDurationFrames$)',
+                        not: { enum: wholeListRepairPaths },
+                      },
+                    },
+                  },
+                },
+              ],
+            },
             contains: {
               properties: {
                 shotIndex: { enum: [...reviewShotIndices] },
@@ -184,6 +199,13 @@ export function createBatchShotReviewParameters(
 }
 
 export type SceneShotQualityReview = z.infer<typeof sceneShotQualityReviewSchema>;
+
+function isRepairTargetPath(path: string): boolean {
+  return (
+    (path.startsWith('plan.') || path === 'targetDurationFrames') &&
+    !wholeListRepairPaths.includes(path)
+  );
+}
 
 function equalBoundaryComparison(evidence: SceneShotQualityReview['checks'][number]['evidence']) {
   // Only reject a claimed mismatch whose entire evidence is this exact cut.
@@ -478,13 +500,7 @@ async function reviewSceneShotQualityInternal(
             };
           const evidence: SceneShotQualityReview['checks'][number]['evidence'] = [];
           for (const selected of check.evidence) {
-            if (
-              selected.purpose === 'repair_target' &&
-              ((!selected.fieldPath.startsWith('plan.') &&
-                selected.fieldPath !== 'targetDurationFrames') ||
-                selected.fieldPath === 'plan.performanceActions' ||
-                selected.fieldPath === 'plan.sound.soundIntents')
-            )
+            if (selected.purpose === 'repair_target' && !isRepairTargetPath(selected.fieldPath))
               return {
                 ok: false,
                 errorCode: 'SHOT_REVIEW_EVIDENCE_INVALID',

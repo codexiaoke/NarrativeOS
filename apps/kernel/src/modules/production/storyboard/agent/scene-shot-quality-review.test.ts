@@ -93,6 +93,40 @@ function fieldResponse(
 }
 
 describe('Scene Shot semantic review', () => {
+  it('exposes indexed repair targets in the output schema while allowing whole-list supporting evidence', () => {
+    const validate = new Ajv2020({ strict: false }).compile(
+      createBatchShotReviewParameters([
+        {
+          shotIndex: 0,
+          evidenceFields: ['plan.sound.soundIntents', 'plan.sound.soundIntents.0', 'sourceActions'],
+        },
+      ]),
+    );
+    const checks = report().checks.map(({ dimension }) => ({
+      dimension,
+      verdict: 'pass',
+      explanation: '符合来源。',
+    }));
+    const candidate = (fieldPath: string, supportPath?: string) => ({
+      checks: [
+        {
+          dimension: 'source_fidelity',
+          verdict: 'blocking',
+          explanation: '该声音发生时点不符。',
+          correction: '仅修改错误的声音条目。',
+          evidence: [
+            { shotIndex: 0, fieldPath, purpose: 'repair_target' },
+            ...(supportPath ? [{ shotIndex: 0, fieldPath: supportPath, purpose: 'support' }] : []),
+          ],
+        },
+        ...checks.slice(1),
+      ],
+    });
+    expect(validate(candidate('plan.sound.soundIntents'))).toBe(false);
+    expect(validate(candidate('sourceActions'))).toBe(false);
+    expect(validate(candidate('plan.sound.soundIntents.0', 'plan.sound.soundIntents'))).toBe(true);
+  });
+
   it.each(['confirmed', 'unsupported', 'uncertain'] as const)(
     'independently verifies non-pass evidence (%s) and retains the original judgment',
     async (verdict) => {
@@ -295,7 +329,7 @@ describe('Scene Shot semantic review', () => {
       if (change === 'all-support') evidence[0]!.purpose = 'support';
       if (change === 'whole-list') evidence[0]!.fieldPath = 'plan.performanceActions';
       if (change === 'formal-source') evidence[0]!.fieldPath = 'sourceActions';
-      expect(validate(invalid), change).toBe(change === 'whole-list' || change === 'formal-source');
+      expect(validate(invalid), change).toBe(false);
       expect(
         (
           await reviewSceneShotQuality({
