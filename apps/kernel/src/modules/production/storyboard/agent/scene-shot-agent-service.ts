@@ -38,7 +38,7 @@ import {
 import type { ProjectScopeResolver } from '../../directing/application/ports';
 import type { ShotContractsService } from '../application/shot-contracts-service';
 import { ProductionShotError } from '../domain/shot-contracts';
-import { createStagingSourceReview } from './staging-source-review';
+import { createStagingSourceReview, stagingReviewDirectorIndexMap } from './staging-source-review';
 import { createStagingFindingVerification } from './staging-finding-verification';
 import { compileSceneShotContext } from './scene-shot-context-compiler';
 import { createShotReviewLocalRepair } from './shot-review-local-repair';
@@ -455,6 +455,9 @@ export class SceneShotAgentService {
           'SHOT_STAGING_SOURCE_CONFLICT',
           JSON.stringify({
             sourceReviewId: sourceReceipt.reviewId,
+            reviewIndexPolicy:
+              '以下 findings 的 element/scriptElementIndex 是审读动作与对白混排下标，不是导演输出 actionBlockIndex；提交必须用下列映射及当前导演上下文原文核对。movement/anchor/participant 也必须按当前方案身份核对，不复制旧审读下标。',
+            sourceIndexMap: stagingReviewDirectorIndexMap(references.scriptElements),
             findings: sourceReceipt.review.findings,
             nextAction:
               '先核对并修正正式导演调度与剧本的来源冲突；不要通过重写剧本或重复生成镜头来消除本错误。',

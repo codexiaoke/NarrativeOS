@@ -1,3 +1,4 @@
+import { stagingReviewDirectorIndexMap } from './staging-source-review';
 import { describe, expect, it } from 'vitest';
 
 import { createStagingSourceReview } from './staging-source-review';
@@ -153,4 +154,22 @@ describe('formal staging source review', () => {
       }),
     ).toThrow('not truncated');
   });
+});
+
+it('maps interleaved review element references to the separate director action and dialogue lists', () => {
+  expect(
+    stagingReviewDirectorIndexMap([
+      { kind: 'action' },
+      { kind: 'dialogue' },
+      { kind: 'action' },
+      { kind: 'dialogue' },
+      { kind: 'action' },
+    ]),
+  ).toEqual([
+    { reviewElementIndex: 0, directorActionBlockIndex: 0 },
+    { reviewElementIndex: 1, directorDialogueLineIndex: 0 },
+    { reviewElementIndex: 2, directorActionBlockIndex: 1 },
+    { reviewElementIndex: 3, directorDialogueLineIndex: 1 },
+    { reviewElementIndex: 4, directorActionBlockIndex: 2 },
+  ]);
 });
