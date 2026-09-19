@@ -1,6 +1,78 @@
 import { describe, expect, it } from 'vitest';
 
-import { sceneDirectingSemanticOutputSchema } from './scene-directing-output-semantic';
+import {
+  sceneDirectingRequiredCoverageIssues,
+  sceneDirectingSemanticOutputSchema,
+} from './scene-directing-output-semantic';
+
+describe('required director coverage', () => {
+  const output = {
+    analysis: { beatAnalyses: [{ beatIndex: 2 }], requiredDialogueLineIndices: [3] },
+    staging: {
+      movements: [{ actionBlockIndex: 6 }, { actionBlockIndex: null }, { actionBlockIndex: 6 }],
+    },
+    coverage: {
+      coverageUnits: [
+        {
+          required: true,
+          scriptBeatIndices: [2],
+          dialogueLineIndices: [3],
+          actionBlockIndices: [6],
+        },
+      ],
+    },
+  };
+  it('accepts covered beats, dialogue and actions without requiring null actions', () => {
+    expect(sceneDirectingRequiredCoverageIssues(output)).toEqual([]);
+  });
+  it('reports exact missing source indices and does not count optional coverage', () => {
+    const result = sceneDirectingRequiredCoverageIssues({
+      ...output,
+      coverage: {
+        coverageUnits: [
+          { ...output.coverage.coverageUnits[0], required: false },
+          {
+            required: true,
+            scriptBeatIndices: [],
+            dialogueLineIndices: [],
+            actionBlockIndices: [5],
+          },
+        ],
+      },
+    });
+    expect(result).toHaveLength(3);
+    expect(result.map((issue) => issue.message)).toEqual([
+      expect.stringContaining('scriptBeatIndices: [2]'),
+      expect.stringContaining('dialogueLineIndices: [3]'),
+      expect.stringContaining('actionBlockIndices: [6]'),
+    ]);
+  });
+  it('blocks the submitted full candidate before adoption when a staged action is uncovered', () => {
+    const value = candidate('workbench');
+    const result = sceneDirectingSemanticOutputSchema.safeParse({
+      ...value,
+      analysis: { ...value.analysis, ...output.analysis },
+      staging: {
+        ...value.staging,
+        movements: value.staging.movements.map((movement) => ({
+          ...movement,
+          actionBlockIndex: 7,
+        })),
+      },
+      coverage: output.coverage,
+    });
+    expect(result.success).toBe(false);
+    if (!result.success)
+      expect(result.error.issues).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            path: ['coverage', 'coverageUnits'],
+            message: expect.stringContaining('actionBlockIndices: [7]'),
+          }),
+        ]),
+      );
+  });
+});
 
 describe('scene directing semantic output', () => {
   it('accepts a continuous movement chain', () => {

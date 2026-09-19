@@ -320,6 +320,13 @@ describe('Scene directing structured adapter', () => {
         sceneDirectingModelOutputSchema.parse({
           ...output,
           analysis: { ...output.analysis, requiredDialogueLineIndices: [9] },
+          coverage: {
+            ...output.coverage,
+            coverageUnits: output.coverage.coverageUnits.map((unit) => ({
+              ...unit,
+              dialogueLineIndices: [9],
+            })),
+          },
         }),
         compiled.references,
       ),

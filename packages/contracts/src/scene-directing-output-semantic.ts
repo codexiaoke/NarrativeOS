@@ -41,6 +41,58 @@ const directingMalformedLanguagePattern =
 const directingAudioAsVisualPattern =
   /(?:声音|音频|音轨|对白|广播)(?:内容|碎片|本体)?[^，。；\n]{0,12}(?:画面)?可读|碎片声(?:音|源)(?:本体)?[^，。；\n]{0,12}(?:拍清)?可读/iu;
 const directingWholeFilmPattern = /全片/u;
+
+const requiredCoverageShape = z.object({
+  analysis: z.object({
+    beatAnalyses: z.array(z.object({ beatIndex: z.number().int() })),
+    requiredDialogueLineIndices: z.array(z.number().int()),
+  }),
+  staging: z.object({
+    movements: z.array(z.object({ actionBlockIndex: z.number().int().nullable() })),
+  }),
+  coverage: z.object({
+    coverageUnits: z.array(
+      z.object({
+        required: z.boolean(),
+        actionBlockIndices: z.array(z.number().int()),
+        dialogueLineIndices: z.array(z.number().int()),
+        scriptBeatIndices: z.array(z.number().int()),
+      }),
+    ),
+  }),
+});
+
+/** Mirror adoption's coverage invariant while the model can still repair its indexed output. */
+export function sceneDirectingRequiredCoverageIssues(
+  output: unknown,
+): readonly SceneDirectingProcessLanguageIssue[] {
+  const parsed = requiredCoverageShape.safeParse(output);
+  if (!parsed.success) return []; // The full output schema handles missing or malformed fields.
+  const { analysis, staging, coverage } = parsed.data;
+  const required = coverage.coverageUnits.filter((unit) => unit.required);
+  const requirements = [
+    ['scriptBeatIndices', analysis.beatAnalyses.map((beat) => beat.beatIndex)],
+    ['dialogueLineIndices', analysis.requiredDialogueLineIndices],
+    [
+      'actionBlockIndices',
+      staging.movements.flatMap((movement) =>
+        movement.actionBlockIndex === null ? [] : [movement.actionBlockIndex],
+      ),
+    ],
+  ] as const;
+  return requirements.flatMap(([field, indices]) => {
+    const covered = new Set(required.flatMap((unit) => unit[field]));
+    const missing = [...new Set(indices)].filter((index) => !covered.has(index));
+    return missing.length
+      ? [
+          {
+            path: ['coverage', 'coverageUnits'],
+            message: `Required coverage is missing ${field}: [${missing.join(', ')}]. Add these source indices to matching required coverage units; optional units do not count. Preserve the analyzed beats, required dialogue and staged actions.`,
+          },
+        ]
+      : [];
+  });
+}
 export type SceneDirectingStagingContinuityValue = z.infer<typeof stagingContinuityShapeSchema>;
 
 export interface SceneDirectingStagingContinuityIssue {
@@ -442,6 +494,9 @@ const sceneDirectingFullSemanticOutputSchema = z
   })
   .passthrough()
   .superRefine((output, context) => {
+    for (const issue of sceneDirectingRequiredCoverageIssues(output)) {
+      context.addIssue({ code: 'custom', message: issue.message, path: [...issue.path] });
+    }
     for (const issue of sceneDirectingPointOfViewConsistencyIssues(output)) {
       context.addIssue({ code: 'custom', message: issue.message, path: [...issue.path] });
     }

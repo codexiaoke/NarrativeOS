@@ -10,6 +10,7 @@ import {
 import {
   sceneDirectingPointOfViewConsistencyIssues,
   sceneDirectingProcessLanguageIssues,
+  sceneDirectingRequiredCoverageIssues,
   sceneDirectingStagingContinuityIssues,
   sceneDirectingStagingRevisionOutputSchema,
   sceneDirectingSpatialRevisionOutputSchema,
@@ -223,6 +224,9 @@ export const sceneDirectingModelOutputSchema = z
   })
   .strict()
   .superRefine((output, context) => {
+    for (const issue of sceneDirectingRequiredCoverageIssues(output)) {
+      context.addIssue({ code: 'custom', message: issue.message, path: [...issue.path] });
+    }
     for (const issue of sceneDirectingPointOfViewConsistencyIssues(output)) {
       context.addIssue({ code: 'custom', message: issue.message, path: [...issue.path] });
     }
