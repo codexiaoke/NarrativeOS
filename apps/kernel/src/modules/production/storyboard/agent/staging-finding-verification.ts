@@ -33,6 +33,7 @@ export function createStagingFindingVerification(material: unknown, review: Stag
 对每条 allegation 回到完整 formalMaterial 核对：confirmed 表示原文与实际候选字段在同一对象、时点上明确冲突；unsupported 表示完整原文已有直接支持、判断混淆了不同对象/时间或互为等价的方位、误把允许的细化当禁止、或者 allegation 自己承认实际没有矛盾。证据不足以消除实质疑点用 uncertain（仍阻塞），不能靠想象补证据。
 formalMaterial.scene.scriptElements、entryText、exitText 全部来自正式剧本；entryText/exitText 不是待审导演自己声称的状态。正文最后动作与正式 exitText 可以共同确定场末动作，不能以最后一条正文没有逐字重复 exitText 为由否定这个已写明的场末事实。staging 和 coverageUnits 才是待核对导演结果。覆盖单元绑定最后正文、同时保护正式场末状态本身不是矛盾；不能借此添加两处来源都没有的下一场事件。
 不得将“原文没写人物移动”推断为“原文明令人物站着不动”，也不得把审查意见自行添加的静止姿势、伸手距离、物体运动方式当作正式事实。正常实施一个已写明动作所需的身体位移属于调度细化；应结合动作之前、之后的路线和位置判断。只有与明确起止状态/动作主体/时序冲突时才确认，不能因为一种未写明的替代拍法也能成立就否定候选。
+逐字核对同一句动作内的连接顺序：“放下物件，转身回到桌边”明确是先在原位放下再返回，不得改述为返回后才放下；“抱着物件回到桌边，才放下”才是相反顺序。原地操作与随后位移可共用一个 movement，from/to 对应身体位移，前一条仍持物不否定下一条明确放下。等待问话后再行动是时点先后，除非正式原文明确要求同时发生，不得声称等待与下一时点返回冲突。
 真实往返路线缺少中间位置、把下一场事件提前、错误动作主体或起终点，仍要 confirmed。合理的持物姿势、门内侧门口直接跨到门外不是新增剧情；甲在乙后与乙在甲前是同一关系。仅核对给出的全部 allegation，不增加新的问题，也不因另一条误报而删除真实问题。每项 evidence 简短引用实际原文和候选值，解释成立或不成立的具体依据。`,
     userPrompt: JSON.stringify({ formalMaterial: material, allegations: review.findings }),
     parameters: z.toJSONSchema(schema),
