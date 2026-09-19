@@ -461,6 +461,7 @@ export class SceneShotAgentService {
           }),
         );
       const reviewShots = createSceneShotQualityReviewer({
+        verifyBlockingFindings: true,
         isActive: async () =>
           !this.#closing &&
           this.#withRepository(projectId, (repository) => repository.isRunRunning(runId)),

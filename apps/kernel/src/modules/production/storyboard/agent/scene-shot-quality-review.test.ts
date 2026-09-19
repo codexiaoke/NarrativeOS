@@ -93,6 +93,57 @@ function fieldResponse(
 }
 
 describe('Scene Shot semantic review', () => {
+  it.each(['confirmed', 'unsupported', 'uncertain'] as const)(
+    'independently verifies non-pass evidence (%s) and retains the original judgment',
+    async (verdict) => {
+      const original = report(true);
+      original.checks[1]!.evidence = [
+        { shotIndex: 0, quote: '海生仍在门口', purpose: 'repair_target' },
+      ];
+      const result = await reviewSceneShotQuality({
+        sourcePrompt: '正式动作：海生回到桌边坐下。',
+        proposal,
+        references,
+        verifyBlockingFindings: true,
+        execute: async (_system, user) => {
+          const input = JSON.parse(user);
+          return input.allegations
+            ? response({
+                checks: [{ checkIndex: 1, verdict, evidence: '核对精确出口字段与动作原文。' }],
+              })
+            : fieldResponse(user, original);
+        },
+      });
+      expect(result.kind).toBe('completed');
+      if (result.kind !== 'completed') return;
+      expect(result.value.checks[1]!.verdict).toBe(verdict === 'unsupported' ? 'pass' : 'blocking');
+      expect(result.value.verificationReceipts?.[0]?.originalChecks[1]).toMatchObject({
+        verdict: 'blocking',
+        evidence: [expect.objectContaining({ quote: '海生仍在门口' })],
+      });
+    },
+  );
+
+  it('does not adopt or cache a pass when evidence verification is canceled', async () => {
+    let active = true;
+    const original = report(true);
+    const review = createSceneShotQualityReviewer({
+      sourcePrompt: '正式动作。',
+      references,
+      verifyBlockingFindings: true,
+      isActive: async () => active,
+      execute: async (_system, user) => {
+        const input = JSON.parse(user);
+        if (!input.allegations) return fieldResponse(user, original);
+        active = false;
+        return response({
+          checks: [{ checkIndex: 1, verdict: 'unsupported', evidence: '候选符合来源。' }],
+        });
+      },
+    });
+    expect(await review(proposal)).toEqual({ kind: 'aborted' });
+  });
+
   it.each(['entry', 'exit'] as const)(
     'asks for corrected evidence instead of accepting an identical adjacent %s state as a mismatch',
     async (side) => {
@@ -244,9 +295,7 @@ describe('Scene Shot semantic review', () => {
       if (change === 'all-support') evidence[0]!.purpose = 'support';
       if (change === 'whole-list') evidence[0]!.fieldPath = 'plan.performanceActions';
       if (change === 'formal-source') evidence[0]!.fieldPath = 'sourceActions';
-      expect(validate(invalid), change).toBe(
-        change === 'whole-list' || change === 'formal-source',
-      );
+      expect(validate(invalid), change).toBe(change === 'whole-list' || change === 'formal-source');
       expect(
         (
           await reviewSceneShotQuality({

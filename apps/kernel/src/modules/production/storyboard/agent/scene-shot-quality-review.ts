@@ -1,4 +1,5 @@
 import { SHOT_SOURCE_AUTHORITY } from './shot-source-authority';
+import { createShotFindingVerification } from './shot-finding-verification';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -16,7 +17,7 @@ import {
 } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { SceneShotReferenceContext } from './scene-shot-model-output';
 
-export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v30';
+export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v31';
 const MAX_EVIDENCE_QUOTE_LENGTH = 8_000;
 const MAX_REVIEW_TARGETS_PER_BATCH = 2;
 const dimensions = [
@@ -30,6 +31,17 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 const evidencePurpose = z.enum(['repair_target', 'support']);
 export const sceneShotQualityReviewSchema = z
   .object({
+    verificationReceipts: z
+      .array(
+        z
+          .object({
+            inputHash: z.string().regex(/^[a-f0-9]{64}$/u),
+            originalChecks: z.array(z.record(z.string(), z.unknown())),
+            checks: z.array(z.record(z.string(), z.unknown())),
+          })
+          .strict(),
+      )
+      .optional(),
     batchReceipts: z
       .array(
         z
@@ -72,28 +84,32 @@ export const sceneShotQualityReviewSchema = z
   })
   .strict();
 
-const batchReviewSchema = sceneShotQualityReviewSchema.omit({ batchReceipts: true }).extend({
-  checks: z
-    .array(
-      sceneShotQualityReviewSchema.shape.checks.element.omit({ reviewedShotIndices: true }).extend({
-        evidence: z
-          .array(
-            z
-              .object({
-                shotIndex: z.number().int().min(0).max(79),
-                fieldPath: z.string().min(1),
-                purpose: evidencePurpose.optional(),
-              })
-              .strict(),
-          )
-          .max(8)
-          .default([]),
-        correction: z.string().trim().max(1000).default(''),
-      }),
-    )
-    .min(dimensions.length)
-    .max(dimensions.length * MAX_REVIEW_TARGETS_PER_BATCH),
-});
+const batchReviewSchema = sceneShotQualityReviewSchema
+  .omit({ batchReceipts: true, verificationReceipts: true })
+  .extend({
+    checks: z
+      .array(
+        sceneShotQualityReviewSchema.shape.checks.element
+          .omit({ reviewedShotIndices: true })
+          .extend({
+            evidence: z
+              .array(
+                z
+                  .object({
+                    shotIndex: z.number().int().min(0).max(79),
+                    fieldPath: z.string().min(1),
+                    purpose: evidencePurpose.optional(),
+                  })
+                  .strict(),
+              )
+              .max(8)
+              .default([]),
+            correction: z.string().trim().max(1000).default(''),
+          }),
+      )
+      .min(dimensions.length)
+      .max(dimensions.length * MAX_REVIEW_TARGETS_PER_BATCH),
+  });
 
 export function createBatchShotReviewParameters(
   shots: readonly { shotIndex: number; evidenceFields: readonly string[] }[],
@@ -228,6 +244,7 @@ export function createShotReviewMaterial(
 }
 
 interface ShotQualityReviewOptions {
+  readonly verifyBlockingFindings?: boolean;
   readonly execute: (
     systemPrompt: string,
     userPrompt: string,
@@ -394,6 +411,7 @@ async function reviewSceneShotQualityInternal(
   }
   const checks: SceneShotQualityReview['checks'] = [];
   const batchReceipts: NonNullable<SceneShotQualityReview['batchReceipts']> = [];
+  const verificationReceipts: NonNullable<SceneShotQualityReview['verificationReceipts']> = [];
   for (const batch of prompts) {
     if (isActive && !(await isActive())) return { kind: 'aborted' };
     const parameters = createBatchShotReviewParameters(
@@ -509,7 +527,32 @@ async function reviewSceneShotQualityInternal(
     });
     if (result.kind !== 'completed') return result;
     if (isActive && !(await isActive())) return { kind: 'aborted' };
-    const batchChecks = result.value.checks.map((check) => ({
+    let reviewed = result.value.checks;
+    if (options.verifyBlockingFindings && reviewed.some((check) => check.verdict !== 'pass')) {
+      const verifier = createShotFindingVerification(batch.prompt, reviewed);
+      const verified = await executeWithGroundingRepair({
+        userPrompt: verifier.userPrompt,
+        execute: (prompt) => options.execute(verifier.systemPrompt, prompt, verifier.parameters),
+        validate: (output) => {
+          try {
+            return { ok: true, value: verifier.parse(output) };
+          } catch (error) {
+            if (error instanceof z.ZodError)
+              return {
+                ok: false,
+                errorCode: 'SHOT_FINDING_VERIFICATION_INVALID',
+                detail: zodValidationDetail(error),
+              };
+            throw error;
+          }
+        },
+      });
+      if (verified.kind !== 'completed') return verified;
+      if (isActive && !(await isActive())) return { kind: 'aborted' };
+      reviewed = verified.value.checks;
+      verificationReceipts.push({ inputHash, ...verified.value.verification });
+    }
+    const batchChecks = reviewed.map((check) => ({
       ...check,
       reviewedShotIndices: batch.indices,
     }));
@@ -518,7 +561,14 @@ async function reviewSceneShotQualityInternal(
     checks.push(...batchChecks);
     batchReceipts.push({ inputHash, reviewedShotIndices: batch.indices, reusedPass: false });
   }
-  return { kind: 'completed', value: { checks, batchReceipts } };
+  return {
+    kind: 'completed',
+    value: {
+      checks,
+      batchReceipts,
+      ...(verificationReceipts.length ? { verificationReceipts } : {}),
+    },
+  };
 }
 
 function reviewBatchSource(
