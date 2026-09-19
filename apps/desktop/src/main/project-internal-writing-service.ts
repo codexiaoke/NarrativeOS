@@ -16,7 +16,7 @@ import {
 import type { KernelClient } from '@narrativeos/kernel-client';
 import { randomUUID } from 'node:crypto';
 import type { ScreenplayRepairFeedback } from './internal-screenplay-workflow';
-import { CREATION_GROUNDING_REVIEW, NARRATIVE_CONTINUITY_REVIEW } from './internal-creation-review';
+import { STORY_GROUNDING_REVIEW, NARRATIVE_CONTINUITY_REVIEW } from './internal-creation-review';
 import { ProjectCreativeDocumentToolService } from './project-creative-document-tool-service';
 import { normalizeStorylineEpisodeEndHooks } from './project-main-agent-storyline-tool-service';
 import { ProjectMainAgentScreenplayToolService } from './project-main-agent-screenplay-tool-service';
@@ -184,7 +184,7 @@ export class ProjectInternalWritingService {
     };
     const base = {
       kind: 'story.develop',
-      review: CREATION_GROUNDING_REVIEW,
+      review: STORY_GROUNDING_REVIEW,
       scope: { episodeNumber: input.episodeNumber ?? null, rewriteWhole: input.rewriteWhole },
       ...this.source(task, context),
       systemPrompt: `${COMMON}\n本步骤只创作故事：用完整因果梗概交付，不在 synopsis 中混入人物档案、故事线表格或分场剧本。故事必须有清楚的欲望、阻力、选择、代价和结果，完整兑现正式结局。世界设定与项目时代地域一致。首次原创时可以在用户要求内建立人物与事实；修改单集时保持其他集原文，遵守全剧因果与伏笔回收。`,

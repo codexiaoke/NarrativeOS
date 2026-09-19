@@ -1,0 +1,84 @@
+import { expect, test, vi } from 'vitest';
+import { z } from 'zod';
+import { expandCreationRepairScope } from './internal-creation-repair-scope';
+import { reviewCreationCandidate, STORY_GROUNDING_REVIEW } from './internal-creation-review';
+
+const candidate = {
+  synopsis: '他把钥匙推回去。',
+  episode: '他又推回钥匙。',
+  ending: '他没有碰钥匙。',
+  title: '渡船',
+};
+const issue = {
+  path: ['synopsis'],
+  kind: 'continuity',
+  candidateQuote: '他把钥匙推回去。',
+  relatedCandidateQuote: '他没有碰钥匙。',
+  reason: '是否触碰钥匙矛盾',
+};
+const scope = {
+  fields: {
+    f1: [],
+    f2: [{ issueIndex: 0, quote: '他又推回钥匙。', reason: '同一动作的遗漏副本' }],
+    f3: [],
+    f4: [],
+  },
+};
+
+test('story repair covers omitted copies and preserves correct evidence and unrelated fields', async () => {
+  const generate = vi
+    .fn()
+    .mockResolvedValueOnce({ issues: [issue], uncertainties: [] })
+    .mockResolvedValueOnce(scope)
+    .mockResolvedValueOnce({
+      replacements: [
+        { field: 'text_1', text: '他没有碰钥匙。' },
+        { field: 'text_2', text: '他仍未碰钥匙。' },
+      ],
+    })
+    .mockResolvedValueOnce({ issues: [], uncertainties: [] });
+  const record = vi.fn().mockResolvedValue(undefined);
+  const result = await reviewCreationCandidate({
+    candidate,
+    source: { userRequest: '父亲始终不碰钥匙' },
+    schema: z.object({
+      synopsis: z.string(),
+      episode: z.string(),
+      ending: z.string(),
+      title: z.string(),
+    }),
+    policy: { ...STORY_GROUNDING_REVIEW, semanticStates: false },
+    generate,
+    record,
+  });
+  expect(result.candidate).toEqual({
+    ...candidate,
+    synopsis: '他没有碰钥匙。',
+    episode: '他仍未碰钥匙。',
+  });
+  expect(result.quality.repairAttempts).toBe(1);
+  expect(generate.mock.calls[1]![0].outputTool.name).toBe('submit_creation_repair_scope');
+  expect(record.mock.calls.map(([stage]) => stage)).toContain('repair-scope-0');
+  expect(JSON.parse(generate.mock.calls[3]![0].userPrompt).previousIssues[0].affectedTexts).toEqual(
+    [{ path: ['episode'], quote: '他又推回钥匙。' }],
+  );
+});
+
+test.each([
+  { fields: { f1: [], f2: [], f3: [] } },
+  { fields: { ...scope.fields, f2: [{ issueIndex: 0, quote: '不存在的原句', reason: '错引' }] } },
+  { fields: { ...scope.fields, f2: [...scope.fields.f2, ...scope.fields.f2] } },
+])('invalid or incomplete coverage cannot authorize a repair: %j', async (result) => {
+  const generate = vi.fn().mockResolvedValue(result);
+  await expect(
+    expandCreationRepairScope({
+      candidate,
+      source: {},
+      issues: [issue],
+      generate,
+      record: vi.fn(),
+      attempt: 0,
+    }),
+  ).rejects.toThrow();
+  expect(candidate.episode).toBe('他又推回钥匙。');
+});

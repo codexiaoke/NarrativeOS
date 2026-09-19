@@ -141,7 +141,11 @@ export class InternalCreationTaskService {
     if (
       previous?.state === 'failed' &&
       !previous.failureCode &&
-      ['submit_creation_review', 'submit_creation_repairs'].includes(previous.failedPhase ?? '')
+      [
+        'submit_creation_review',
+        'submit_creation_repairs',
+        'submit_creation_repair_scope',
+      ].includes(previous.failedPhase ?? '')
     ) {
       const audit = await readCheckpoint(
         join(
@@ -229,11 +233,15 @@ export class InternalCreationTaskService {
           'QUALITY_EVIDENCE_INVALID',
           'QUALITY_NOT_ACCEPTED',
         ].includes(previous.failureCode ?? '') &&
-        previous.failedPhase === 'submit_creation_review') ||
+        ['submit_creation_review', 'submit_creation_repair_scope'].includes(
+          previous.failedPhase ?? '',
+        )) ||
         (previous.state === 'cancelled' &&
-          ['submit_creation_review', 'submit_creation_repairs'].includes(
-            previous.failedPhase ?? '',
-          ))) &&
+          [
+            'submit_creation_review',
+            'submit_creation_repairs',
+            'submit_creation_repair_scope',
+          ].includes(previous.failedPhase ?? ''))) &&
       previous.parentTaskId !== task.parentTaskId &&
       previous.sourceKey === recipe.sourceKey &&
       previous.requestFingerprint === requestFingerprint &&

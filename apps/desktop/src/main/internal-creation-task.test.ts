@@ -716,6 +716,8 @@ test.each([
   { phase: 'submit_creation_review', legacy: false },
   { phase: 'submit_creation_repairs', legacy: false },
   { phase: 'submit_creation_repairs', legacy: true },
+  { phase: 'submit_creation_repair_scope', legacy: false },
+  { phase: 'submit_creation_repair_scope', legacy: true },
 ])(
   'new user task resumes cancelled $phase (legacy=$legacy) without reusing old opinions',
   async ({ phase, legacy }) => {
@@ -750,7 +752,14 @@ test.each([
         };
       },
     });
-    const recipe = { ...f.recipe, review: { policy: 'review-v1', systemPrompt: 'Review' } };
+    const recipe = {
+      ...f.recipe,
+      review: {
+        policy: 'review-v1',
+        systemPrompt: 'Review',
+        crossFieldScope: phase === 'submit_creation_repair_scope',
+      },
+    };
     const running = service.run({ ...f.task, signal: abort.signal }, recipe);
     const cancelled = expect(running).rejects.toThrow();
     await started;
