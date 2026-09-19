@@ -13,7 +13,10 @@ import {
   shotWorkspaceSchema,
   createProductionGetStoryboardWorkspaceRequest,
   storyboardWorkspaceSchema,
+  createProductionGetAutonomousSceneCreationRequest,
+  autonomousSceneCreationRunSchema,
 } from '@narrativeos/contracts';
+import { waitForSceneProduction } from '../scene-production-waiter';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
 import type { RuntimeEvent } from '@narrativeos/runtime-contracts';
@@ -197,6 +200,52 @@ export async function evaluateConsumerWorkflow(options: {
           ),
         );
         const scenes = [];
+        const backgroundRuns = await Promise.all(
+          directing.scenes.map(async ({ scene }) => {
+            const payload = {
+              projectId: projectId!,
+              scriptSceneId: scene.scriptSceneId,
+              runId: null,
+            };
+            const response = await options.kernel.request(
+              createProductionGetAutonomousSceneCreationRequest(randomUUID(), payload),
+            );
+            if (!response.ok) {
+              if (response.error.code === 'NOT_FOUND')
+                return { sceneNumber: scene.sceneNumber, status: 'not_started' };
+              throw new Error(response.error.message);
+            }
+            const initial = autonomousSceneCreationRunSchema.parse(response.result);
+            const result = await waitForSceneProduction({
+              initial,
+              signal: AbortSignal.timeout(900_000),
+              maximumWaitMilliseconds: 900_000,
+              read: async () => {
+                options.assertAvailable();
+                return autonomousSceneCreationRunSchema.parse(
+                  await invoke(
+                    createProductionGetAutonomousSceneCreationRequest(randomUUID(), {
+                      ...payload,
+                      runId: initial.runId,
+                    }),
+                  ),
+                );
+              },
+              onChange: (run) =>
+                console.log(
+                  `[consumer] scene ${scene.sceneNumber}: ${run.activeStageId ?? 'done'} ${run.status}`,
+                ),
+            });
+            return { sceneNumber: scene.sceneNumber, ...result };
+          }),
+        );
+        turn.backgroundRuns = backgroundRuns;
+        checks.backgroundCompleted =
+          backgroundRuns.length > 0 &&
+          backgroundRuns.every(
+            (result) => 'run' in result && result.run.status === 'completed' && !result.waitExpired,
+          );
+        await save();
         for (const { scene } of directing.scenes) {
           const payload = { projectId, scriptSceneId: scene.scriptSceneId };
           const shots = shotWorkspaceSchema.parse(
