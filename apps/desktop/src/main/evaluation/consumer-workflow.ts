@@ -93,9 +93,11 @@ export async function evaluateConsumerWorkflow(options: {
   // shot order and anchor names. A fresh creative run may legitimately differ;
   // do not apply those fixture-specific assertions to a newly invented story.
   const recordedRevision = Boolean(
-    options.resumePhase && previous?.scenario !== 'new_project_creation',
+    options.resumePhase && startIndex >= 8 && previous?.scenario !== 'new_project_creation',
   );
   const scenarioMessages = recordedRevision ? messages : messages.slice(0, 8);
+  if (startIndex >= scenarioMessages.length)
+    throw new Error('Recorded revision fixtures do not apply to this fresh creation scenario.');
   let projectId: string | undefined = previous?.projectId;
   let sessionId = options.runtime.startSession(
     previous?.sessionId ?? `eval-consumer-${randomUUID()}`,
