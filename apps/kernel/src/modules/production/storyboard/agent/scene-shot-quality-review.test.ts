@@ -651,6 +651,13 @@ describe('Scene Shot semantic review', () => {
       const original = structuredClone(draft);
       const source = {
         currentShotSourceStatus: 'stale',
+        shotScales: [
+          {
+            conceptId: 'nos.cinema.camera.shot_scale.medium',
+            definition: '双人中景可交代位置距离',
+          },
+          { conceptId: 'nos.cinema.camera.shot_scale.close_up', definition: '特写强调局部细节' },
+        ],
         historicalShotDesigns: [{ shotNumber: 1, camera: '原摄影仅作参考' }],
         scene: { scriptElements: [] },
       };
