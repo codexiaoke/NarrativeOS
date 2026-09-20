@@ -26,7 +26,10 @@ import {
   STORYLINE_CONTINUITY_REVIEW,
 } from './internal-creation-review';
 import { ProjectCreativeDocumentToolService } from './project-creative-document-tool-service';
-import { normalizeStorylineEpisodeEndHooks } from './project-main-agent-storyline-tool-service';
+import {
+  normalizeStorylineEpisodeEndHooks,
+  normalizeStorylineSelfPredecessors,
+} from './project-main-agent-storyline-tool-service';
 import { ProjectMainAgentScreenplayToolService } from './project-main-agent-screenplay-tool-service';
 import { createEditableCreativeScreenplayEpisode } from './project-main-agent-screenplay-context';
 import { ProjectAgentToolError } from './project-agent-query-service';
@@ -523,7 +526,7 @@ export class ProjectInternalWritingService {
         fields: requestedFields?.toSorted() ?? null,
       },
       ...this.source(task, context),
-      systemPrompt: `${COMMON}\n把本集故事拆成有明确前后状态变化、行动与反作用的因果事件。输出根对象只能包含 summary 和 events；所有 title、trigger、objective、participants、stakes、turn、outcome、stateChanges 等事件字段必须放在 events 数组的事件对象内，不能放在根级。events 至少两个。participants 只填写人物，收音机等道具不能作为 participant；参与角色只能使用 schema 允许的 actor、affected、beneficiary、source、target、witness。正式可行动、说话、发声或到场的人物只有 characters 中已有 characterKey 的人物；故事中提到但没有正式人物档案的人只能作为缺席背景事实被谈及，不能在事件 action、trigger、turn 或 outcome 中行动、说话、从画外发声或到场，也不能为其临时编造 characterKey。knowledgeChange 中 learns、discardsBeliefs 等数组必须提交原生 JSON 数组，即使为空也使用 []，不能提交包着 JSON 的字符串。每个事件的 participants 至少有一名 role=actor 的实际行动者；本集至少一个事件的 stateChanges 必须记录 kind=decision 的人物决定。按 events 数组顺序建立因果链：第一个事件 predecessorEventKeys=[]，后续事件至少引用一个已经出现的 eventKey；只有最后一个事件填写非空 episodeEndHook，前面的事件全部填写 null。人物参与、道具转移、认知变化和保留信息必须对应实际发生的事；不用空泛概述代替事件。序号与集号由宿主添加。`,
+      systemPrompt: `${COMMON}\n把本集故事拆成有明确前后状态变化、行动与反作用的因果事件。输出根对象只能包含 summary 和 events；所有 title、trigger、objective、participants、stakes、turn、outcome、stateChanges 等事件字段必须放在 events 数组的事件对象内，不能放在根级。events 至少两个。participants 只填写人物，收音机等道具不能作为 participant；参与角色只能使用 schema 允许的 actor、affected、beneficiary、source、target、witness。正式可行动、说话、发声或到场的人物只有 characters 中已有 characterKey 的人物；故事中提到但没有正式人物档案的人只能作为缺席背景事实被谈及，不能在事件 action、trigger、turn 或 outcome 中行动、说话、从画外发声或到场，也不能为其临时编造 characterKey。knowledgeChange 中 learns、discardsBeliefs 等数组必须提交原生 JSON 数组，即使为空也使用 []，不能提交包着 JSON 的字符串。每个事件的 participants 至少有一名 role=actor 的实际行动者；本集至少一个事件的 stateChanges 必须记录 kind=decision 的人物决定。按 events 数组顺序建立因果链：第一个事件 predecessorEventKeys=[]，绝不能引用自身；后续事件至少引用一个已经出现在数组前面的 eventKey，不能引用自身或后面的事件；只有最后一个事件填写非空 episodeEndHook，前面的事件全部填写 null。人物参与、道具转移、认知变化和保留信息必须对应实际发生的事；不用空泛概述代替事件。序号与集号由宿主添加。`,
       context: {
         project: context.project,
         story: {
@@ -568,7 +571,9 @@ export class ProjectInternalWritingService {
       })
       .strict();
     const save = async (output: z.infer<typeof schema>, runId: string) => {
-      const normalizedEvents = normalizeStorylineEpisodeEndHooks(output.events);
+      const normalizedEvents = normalizeStorylineEpisodeEndHooks(
+        normalizeStorylineSelfPredecessors(output.events),
+      );
       const response = creativeDocumentWriteStorylineResponseSchema.parse(
         await this.kernel.request(
           createCreativeDocumentWriteStorylineRequest(randomUUID(), {

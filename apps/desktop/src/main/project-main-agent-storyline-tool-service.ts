@@ -95,6 +95,19 @@ export function normalizeStorylineEpisodeEndHooks<
   });
 }
 
+/** An event cannot be its own cause; remove only that impossible reference. */
+export function normalizeStorylineSelfPredecessors<
+  T extends { readonly eventKey: string; readonly predecessorEventKeys: readonly string[] },
+>(events: readonly T[]): T[] {
+  return events.map((event) => {
+    if (!event.predecessorEventKeys.includes(event.eventKey)) return event;
+    return {
+      ...event,
+      predecessorEventKeys: event.predecessorEventKeys.filter((key) => key !== event.eventKey),
+    } as T;
+  });
+}
+
 const storylineKnowledgeChangeUpdatesSchema = mainAgentStorylineKnowledgeChangeSchema
   .partial()
   .strict()
@@ -189,11 +202,13 @@ export class ProjectMainAgentStorylineToolService {
     const current = await this.getDesign();
     const batchContent = mainAgentStorylineDesignContentSchema.parse({
       events: input.episodes.flatMap((episode) =>
-        normalizeStorylineEpisodeEndHooks(episode.events).map((event, eventIndex) => ({
-          ...event,
-          episodeNumber: episode.episodeNumber,
-          sequenceInEpisode: eventIndex + 1,
-        })),
+        normalizeStorylineEpisodeEndHooks(normalizeStorylineSelfPredecessors(episode.events)).map(
+          (event, eventIndex) => ({
+            ...event,
+            episodeNumber: episode.episodeNumber,
+            sequenceInEpisode: eventIndex + 1,
+          }),
+        ),
       ),
       summary: input.summary,
     });

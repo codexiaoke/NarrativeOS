@@ -16,6 +16,7 @@ import { ProjectAgentToolError } from './project-agent-query-service';
 import {
   createStorylineContextView,
   normalizeStorylineEpisodeEndHooks,
+  normalizeStorylineSelfPredecessors,
   ProjectMainAgentStorylineToolService,
   mergeStorylineDesignContent,
   storylineReviseDesignArgumentsSchema,
@@ -35,6 +36,16 @@ describe('mergeStorylineDesignContent', () => {
         { ...second!, eventKey: 'e1c', episodeEndHook: 'real ending' },
       ]).map((event) => event.episodeEndHook),
     ).toEqual([null, null, 'real ending']);
+  });
+
+  it('removes only impossible self-predecessor references', () => {
+    const [first, second] = storyline().events;
+    expect(
+      normalizeStorylineSelfPredecessors([
+        { ...first!, predecessorEventKeys: [first!.eventKey] },
+        { ...second!, predecessorEventKeys: [first!.eventKey, second!.eventKey] },
+      ]).map((event) => event.predecessorEventKeys),
+    ).toEqual([[], [first!.eventKey]]);
   });
 
   it('writes the formal storyline through the versioned episode document operation', async () => {
