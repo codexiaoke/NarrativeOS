@@ -216,6 +216,36 @@ describe('independent screenplay review', () => {
     ).rejects.toThrow('endingPayoffEvidence');
   });
 
+  it('accepts extra valid MiniMax citations while keeping the review receipt compact', async () => {
+    const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
+      const request = agentRuntimeExecuteRequestSchema.parse(input);
+      return {
+        ok: true as const,
+        operation: 'agent-runtime.execute' as const,
+        requestId: request.requestId,
+        result: {
+          output: outputFor(request, {
+            dramaticDriveEvidence: [3, 4, 5, 8, 9, 10],
+          }),
+          stopReason: 'completed' as const,
+        },
+      };
+    });
+
+    const result = await reviewScreenplay(
+      { handleAgentRuntimeRequest },
+      settings,
+      '审读',
+      context,
+    );
+
+    expect(result.accepted).toBe(true);
+    expect(result.evidence[0]).toContain('[3]');
+    expect(result.evidence[0]).toContain('[8]');
+    expect(result.evidence[0]).not.toContain('[9]');
+    expect(handleAgentRuntimeRequest).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps citations bounded when a valid action paragraph is longer than the review receipt', async () => {
     const material = structuredClone(context);
     const original = '林钟走到门口，看着手里的钥匙。'.repeat(180);

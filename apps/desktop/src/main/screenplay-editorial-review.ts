@@ -204,7 +204,10 @@ export async function reviewScreenplay(
     .join('\n\n');
   const evidenceLines = screenplayEvidenceLines(evidenceText);
   if (!evidenceLines.length) throw new Error('Literary review requires saved screenplay text.');
-  const bodyEvidence = z.array(z.number().int().min(1).max(evidenceLines.length)).min(1).max(4);
+  // MiniMax sometimes returns a few extra valid citations even when asked for
+  // representative evidence. Accept a small bounded surplus, then compact the
+  // user-facing receipt below instead of spending another model retry.
+  const bodyEvidence = z.array(z.number().int().min(1).max(evidenceLines.length)).min(1).max(8);
   const literarySchema = z
     .object({
       dramaticDriveEvidence: bodyEvidence.describe('人物行动与阻力的正文行号，覆盖优点与不足。'),
@@ -367,6 +370,7 @@ export async function reviewScreenplay(
       evidence: citedDimensions.map(
         ([dimension, lineNumbers]) =>
           `${dimension}：${[...new Set(lineNumbers)]
+            .slice(0, 4)
             .map((line) => {
               const original = evidenceLines[line - 1]!;
               const characters = [...original];
