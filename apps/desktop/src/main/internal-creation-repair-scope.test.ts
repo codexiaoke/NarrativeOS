@@ -14,6 +14,7 @@ const issue = {
   kind: 'continuity',
   candidateQuote: '他把钥匙推回去。',
   relatedCandidateQuote: '他没有碰钥匙。',
+  affectedTexts: [] as { path: (string | number)[]; quote: string }[],
   reason: '是否触碰钥匙矛盾',
 };
 const scope = {
@@ -66,7 +67,6 @@ test('story repair covers omitted copies and preserves correct evidence and unre
 
 test.each([
   { fields: { f1: [], f2: [], f3: [] } },
-  { fields: { ...scope.fields, f2: [{ issueIndex: 0, quote: '不存在的原句', reason: '错引' }] } },
   { fields: { ...scope.fields, f2: [...scope.fields.f2, ...scope.fields.f2] } },
 ])('invalid or incomplete coverage cannot authorize a repair: %j', async (result) => {
   const generate = vi.fn().mockResolvedValue(result);
@@ -81,4 +81,24 @@ test.each([
     }),
   ).rejects.toThrow();
   expect(candidate.episode).toBe('他又推回钥匙。');
+});
+
+test('uses the host field id when a compatible model copies the wrong quote', async () => {
+  const result = await expandCreationRepairScope({
+    candidate,
+    source: {},
+    issues: [issue],
+    generate: vi.fn().mockResolvedValue({
+      fields: {
+        ...scope.fields,
+        f2: [{ issueIndex: 0, quote: '他把钥匙推回去。', reason: '同一动作的遗漏副本' }],
+      },
+    }),
+    record: vi.fn(),
+    attempt: 0,
+  });
+  expect(result[0]?.affectedTexts).toContainEqual({
+    path: ['episode'],
+    quote: '他又推回钥匙。',
+  });
 });
