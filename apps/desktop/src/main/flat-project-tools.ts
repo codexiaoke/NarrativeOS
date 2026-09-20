@@ -12,6 +12,9 @@ const brief = projectCreativeBriefPatchSchema;
 const fields = {
   name: z.string().trim().min(1).max(80).optional(),
   ...delivery.shape,
+  privacy: delivery.shape.privacy.describe(
+    '只有用户明确要求本地、离线、云端或混合处理时才填写；不能把 local-only 当作谨慎默认值，用户未说明时必须省略。',
+  ),
   ...brief.shape,
   genre: brief.shape.genre.describe(
     '故事题材，例如家庭、悬疑、爱情、职场；与作品形式不同，用户提到时必须保留。',
@@ -130,4 +133,19 @@ export function assembleFlatProjectCreate(raw: unknown) {
 }
 export function assembleFlatProjectUpdate(raw: unknown) {
   return projectSettingsPatchSchema.parse(assemble(flatProjectArgumentsSchema.parse(raw), false));
+}
+
+export function stripUnstatedProjectCreationPrivacy(raw: unknown, userMessage?: string): unknown {
+  if (
+    userMessage === undefined ||
+    /(?:本地|离线|不上云|不上传|云端|云服务|云模型|混合)(?:模式|处理|运行|保存|存储|上传|发送|都可以|均可)?/u.test(
+      userMessage,
+    ) ||
+    raw === null ||
+    typeof raw !== 'object' ||
+    Array.isArray(raw)
+  )
+    return raw;
+  const { privacy: _unstatedPrivacy, ...specified } = raw as Record<string, unknown>;
+  return specified;
 }

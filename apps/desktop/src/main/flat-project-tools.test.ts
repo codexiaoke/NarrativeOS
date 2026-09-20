@@ -5,6 +5,7 @@ import {
   assembleFlatProjectUpdate,
   flatProjectArgumentsSchema,
   flatProjectCreateArgumentsSchema,
+  stripUnstatedProjectCreationPrivacy,
 } from './flat-project-tools';
 
 test('advertises only explicit project fields and assembles their internal groups', () => {
@@ -71,4 +72,22 @@ test('preserves omitted project fields and rejects incompatible structure fields
   expect(() =>
     assembleFlatProjectUpdate({ structureKind: 'single', targetEpisodeDurationSeconds: 600 }),
   ).toThrow();
+});
+
+test('does not let the model invent a project privacy policy', () => {
+  const inferred = {
+    name: '关店以后',
+    privacy: 'local-only',
+    structureKind: 'single',
+    targetDurationSeconds: 300,
+  };
+  expect(stripUnstatedProjectCreationPrivacy(inferred, '新建一个五分钟短片项目')).toEqual({
+    name: '关店以后',
+    structureKind: 'single',
+    targetDurationSeconds: 300,
+  });
+  expect(
+    stripUnstatedProjectCreationPrivacy(inferred, '新建一个五分钟短片项目，只在本地处理'),
+  ).toEqual(inferred);
+  expect(stripUnstatedProjectCreationPrivacy(inferred)).toEqual(inferred);
 });

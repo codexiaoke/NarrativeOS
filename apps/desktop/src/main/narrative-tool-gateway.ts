@@ -59,6 +59,7 @@ import {
   assembleFlatProjectUpdate,
   flatProjectArgumentsSchema,
   flatProjectCreateArgumentsSchema,
+  stripUnstatedProjectCreationPrivacy,
 } from './flat-project-tools';
 import type { InternalCreationTask } from './internal-creation-task';
 import { runInternalScreenplayWorkflow } from './internal-screenplay-workflow';
@@ -1079,7 +1080,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               'PROJECT_CREATION_NOT_AUTHORIZED',
               '本轮没有新建项目的明确要求。',
             );
-          const input = assembleFlatProjectCreate(arguments_);
+          const input = assembleFlatProjectCreate(
+            stripUnstatedProjectCreationPrivacy(arguments_, capability.task?.userMessage),
+          );
           const response = projectCreateResponseSchema.parse(
             await this.#kernel.request(
               createProjectCreateRequest(randomUUID(), {
