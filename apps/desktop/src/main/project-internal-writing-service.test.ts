@@ -408,6 +408,7 @@ test.each([1, 2])(
       });
     }
     expect(f.recipeCalls[0]!.systemPrompt).toContain('不删除重要变化来凑条数');
+    expect(f.recipeCalls[0]!.systemPrompt).toContain('不同姓名年龄，不构成改名授权');
     expect(f.recipeCalls[0]!.systemPrompt).toContain('每一对人物不分 from/to 方向只能提交一条');
     expect(z.toJSONSchema(schema)).toMatchObject({
       properties: {
@@ -640,6 +641,9 @@ test('storyline creation shares semantic review and formal episode context', asy
     characters: { characters: [{ characterKey: 'lin' }, { characterKey: 'mei' }] },
   });
   expect(f.recipeCalls[0]!.systemPrompt).toContain('每个事件的 participants 至少有一名 role=actor');
+  expect(f.recipeCalls[0]!.systemPrompt).toContain(
+    '正式人物身份固定为 [{"characterKey":"lin","name":"小林"},{"characterKey":"mei","name":"梅姨"}]',
+  );
   expect(f.recipeCalls[0]!.systemPrompt).toContain('stateChanges 必须记录 kind=decision');
   expect(f.recipeCalls[0]!.systemPrompt).toContain('输出根对象只能包含 summary 和 events');
   expect(f.recipeCalls[0]!.systemPrompt).toContain('收音机等道具不能作为 participant');

@@ -449,7 +449,7 @@ export class ProjectInternalWritingService {
         fields: input.fields?.toSorted() ?? null,
       },
       ...this.source(task, context),
-      systemPrompt: `${COMMON}\n人物要有具体目标、弱点、行动策略、矛盾、声线和阶段变化。关系有方向、权力和冲突依据。relationships 只记录本次 characters 中正式建立档案的人物；故事里只被提到、没有人物档案的亲属、路人或画外人物不能建立关系，更不能借用另一正式人物的 characterKey 代替。每一对人物不分 from/to 方向只能提交一条核心关系，把双方诉求写入同一条 fromWants 和 toWants；若 characters 只有两人，relationships 必须恰好一条。只记录状态实际改变的集；同一人物的 episodeStates 和同一关系的 changes 在同一集各只记录一项，将该集多个转折整合到这一项的起点、原因、行动与结果，不删除重要变化来凑条数。${singleEpisode === undefined ? '' : `本项目正式故事仅有第${singleEpisode}集，每个人物的 episodeStates 和每条关系的 changes 必须各有且仅有一项，episodeNumber=${singleEpisode}；场景或动作节点不是新的集。`}`,
+      systemPrompt: `${COMMON}\n人物要有具体目标、弱点、行动策略、矛盾、声线和阶段变化。正式故事已经写明的人物姓名、年龄和关系必须逐字继承；currentTask、任务说明或对话摘要若出现不同姓名年龄，不构成改名授权，以正式 story 为准。关系有方向、权力和冲突依据。relationships 只记录本次 characters 中正式建立档案的人物；故事里只被提到、没有人物档案的亲属、路人或画外人物不能建立关系，更不能借用另一正式人物的 characterKey 代替。每一对人物不分 from/to 方向只能提交一条核心关系，把双方诉求写入同一条 fromWants 和 toWants；若 characters 只有两人，relationships 必须恰好一条。只记录状态实际改变的集；同一人物的 episodeStates 和同一关系的 changes 在同一集各只记录一项，将该集多个转折整合到这一项的起点、原因、行动与结果，不删除重要变化来凑条数。${singleEpisode === undefined ? '' : `本项目正式故事仅有第${singleEpisode}集，每个人物的 episodeStates 和每条关系的 changes 必须各有且仅有一项，episodeNumber=${singleEpisode}；场景或动作节点不是新的集。`}`,
     };
     if (selected)
       return this.runner.run(task, {
@@ -614,6 +614,9 @@ export class ProjectInternalWritingService {
     const formalEventSchema = storylineEventForCharacterKeys(
       context.characters.current.content.characters.map((character) => character.characterKey),
     );
+    const formalCharacterIdentities = context.characters.current.content.characters.map(
+      ({ characterKey, name }) => ({ characterKey, name }),
+    );
     const base = {
       kind: 'storyline.develop_episode',
       review: STORYLINE_CONTINUITY_REVIEW,
@@ -623,7 +626,7 @@ export class ProjectInternalWritingService {
         fields: requestedFields?.toSorted() ?? null,
       },
       ...this.source(task, context),
-      systemPrompt: `${COMMON}\n把本集故事拆成有明确前后状态变化、行动与反作用的因果事件。输出根对象只能包含 summary 和 events；所有 title、trigger、objective、participants、stakes、turn、outcome、stateChanges 等事件字段必须放在 events 数组的事件对象内，不能放在根级。events 至少两个。participants 只填写人物，收音机等道具不能作为 participant；参与角色只能使用 schema 允许的 actor、affected、beneficiary、source、target、witness。正式可行动、说话、发声或到场的人物只有 characters 中已有 characterKey 的人物；故事中提到但没有正式人物档案的人只能作为缺席背景事实被谈及，不能在事件 action、trigger、turn 或 outcome 中行动、说话、从画外发声或到场，也不能为其临时编造 characterKey。knowledgeChange 中 learns、discardsBeliefs 等数组必须提交原生 JSON 数组，即使为空也使用 []，不能提交包着 JSON 的字符串。每个事件的 participants 至少有一名 role=actor 的实际行动者；本集至少一个事件的 stateChanges 必须记录 kind=decision 的人物决定。按 events 数组顺序建立因果链：第一个事件 predecessorEventKeys=[]，绝不能引用自身；后续事件至少引用一个已经出现在数组前面的 eventKey，不能引用自身或后面的事件；只有最后一个事件填写非空 episodeEndHook，前面的事件全部填写 null。人物参与、道具转移、认知变化和保留信息必须对应实际发生的事；不用空泛概述代替事件。序号与集号由宿主添加。`,
+      systemPrompt: `${COMMON}\n把本集故事拆成有明确前后状态变化、行动与反作用的因果事件。正式人物身份固定为 ${JSON.stringify(formalCharacterIdentities)}；summary 和每个事件的自由文本都必须使用这些正式姓名，currentTask、任务说明或对话摘要出现的其他姓名不能覆盖人物档案。输出根对象只能包含 summary 和 events；所有 title、trigger、objective、participants、stakes、turn、outcome、stateChanges 等事件字段必须放在 events 数组的事件对象内，不能放在根级。events 至少两个。participants 只填写人物，收音机等道具不能作为 participant；参与角色只能使用 schema 允许的 actor、affected、beneficiary、source、target、witness。正式可行动、说话、发声或到场的人物只有 characters 中已有 characterKey 的人物；故事中提到但没有正式人物档案的人只能作为缺席背景事实被谈及，不能在事件 action、trigger、turn 或 outcome 中行动、说话、从画外发声或到场，也不能为其临时编造 characterKey。knowledgeChange 中 learns、discardsBeliefs 等数组必须提交原生 JSON 数组，即使为空也使用 []，不能提交包着 JSON 的字符串。每个事件的 participants 至少有一名 role=actor 的实际行动者；本集至少一个事件的 stateChanges 必须记录 kind=decision 的人物决定。按 events 数组顺序建立因果链：第一个事件 predecessorEventKeys=[]，绝不能引用自身；后续事件至少引用一个已经出现在数组前面的 eventKey，不能引用自身或后面的事件；只有最后一个事件填写非空 episodeEndHook，前面的事件全部填写 null。人物参与、道具转移、认知变化和保留信息必须对应实际发生的事；不用空泛概述代替事件。序号与集号由宿主添加。`,
       context: {
         project: context.project,
         story: {
