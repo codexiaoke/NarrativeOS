@@ -141,6 +141,90 @@ test('single-scene generation receives local original text, neighboring scenes a
     documentId: f.context.story!.documentId,
     versionId: f.context.story!.current.versionId,
   });
+  expect(
+    recipe.schema.safeParse({
+      heading: '内景 修伞铺 夜',
+      summary: '陌生人说话',
+      elements: [
+        {
+          kind: 'dialogue',
+          characterKey: 'invented_off_screen',
+          deliveryIntent: '画外传来',
+          emotionalIntent: '平静',
+          presentation: 'off_screen',
+          targetDurationMilliseconds: 800,
+          text: '回来吧。',
+        },
+      ],
+    }).success,
+  ).toBe(false);
+});
+
+test('whole-episode screenplay schema exposes only formal character keys', async () => {
+  const f = fixture();
+  Object.assign(f.context, { screenplays: [] });
+  await f.service.screenplay(
+    f.task,
+    { episodeNumber: 1, instruction: '完成正式剧本', regenerate: false },
+    { sourceFingerprint: writingSourceFingerprint(f.context) },
+  );
+  const recipe = f.recipeCalls[0]!;
+  const candidate = {
+    scenes: [
+      {
+        sceneKey: 's1',
+        storylineEventKeys: ['s1'],
+        heading: '内景 修伞铺 夜',
+        summary: '小林开口',
+        elements: [
+          { kind: 'action', text: '小林站在柜台边。' },
+          {
+            kind: 'dialogue',
+            characterKey: 'lin',
+            deliveryIntent: '轻声',
+            emotionalIntent: '克制',
+            presentation: 'on_screen',
+            targetDurationMilliseconds: 800,
+            text: '我走了。',
+          },
+        ],
+      },
+    ],
+  };
+  expect(recipe.schema.safeParse(candidate).success).toBe(true);
+  expect(
+    recipe.schema.safeParse({
+      ...candidate,
+      scenes: [
+        {
+          ...candidate.scenes[0],
+          elements: [
+            candidate.scenes[0]!.elements[0],
+            { ...candidate.scenes[0]!.elements[1], characterKey: 'mother_off_screen' },
+          ],
+        },
+      ],
+    }).success,
+  ).toBe(false);
+  expect(recipe.systemPrompt).toContain('["lin","mei"]');
+  expect(recipe.systemPrompt).toContain('*_off_screen');
+});
+
+test('storyline generation and review reject unprofiled people acting or speaking', async () => {
+  const f = fixture();
+  await f.service.storyline(f.task, {
+    episodeNumber: 1,
+    instruction: '建立第一集故事线',
+    regenerate: false,
+    rewriteWhole: false,
+  });
+  const recipe = f.recipeCalls[0]!;
+  expect(recipe.systemPrompt).toContain('不能在事件 action、trigger、turn 或 outcome 中行动、说话');
+  expect(recipe.review).toMatchObject({
+    policy: 'storyline-semantic-narrative-state-v3',
+    crossFieldScope: true,
+  });
+  expect(recipe.review?.systemPrompt).toContain('每个实际行动者、说话者、发声者和到场人物');
 });
 
 test('existing stories require an explicit episode or global rewrite scope before generation', async () => {
@@ -394,8 +478,9 @@ test('storyline creation shares semantic review and formal episode context', asy
     rewriteWhole: false,
   });
   expect(f.recipeCalls[0]!.review).toMatchObject({
-    policy: 'semantic-narrative-state-v2',
+    policy: 'storyline-semantic-narrative-state-v3',
     semanticStates: true,
+    crossFieldScope: true,
   });
   expect(f.recipeCalls[0]!.context).toMatchObject({
     episode: { episodeNumber: 1, synopsis: '告别' },

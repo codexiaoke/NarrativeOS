@@ -31,6 +31,12 @@ export const NARRATIVE_CONTINUITY_REVIEW = {
   semanticStates: true,
   systemPrompt: `${CREATION_GROUNDING_REVIEW.systemPrompt}\n${NARRATIVE_STATE_POLICY}`,
 };
+export const STORYLINE_CONTINUITY_REVIEW = {
+  ...NARRATIVE_CONTINUITY_REVIEW,
+  policy: 'storyline-semantic-narrative-state-v3',
+  crossFieldScope: true,
+  systemPrompt: `${NARRATIVE_CONTINUITY_REVIEW.systemPrompt}\n故事线中的每个实际行动者、说话者、发声者和到场人物，都必须存在于正式人物设计，并列入对应事件 participants。只在故事中被提到、但没有正式人物档案的人可以作为缺席背景事实被谈及，不能在事件中行动、说话、从画外发声或到场。若候选违反此规则，引用实际写出该人物行动或声音的候选原文，并把同一事件中必须同步删除或改写的 title、trigger、objective、stakes、turn、outcome、stateChanges、knowledgeChange 文本列入 affectedTextIds；不能给未建档人物虚构 characterKey，也不能把其台词转交给另一个正式人物。`,
+};
 const reviewSchema = z
   .object({
     issues: z

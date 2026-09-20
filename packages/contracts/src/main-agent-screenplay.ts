@@ -19,44 +19,45 @@ export const NARRATIVE_COMMIT_MAIN_AGENT_SCREENPLAY_EPISODE_OPERATION =
 export const mainAgentScreenplaySkillNameSchema = z.literal('screenplay-writing');
 const screenplayText = (maximum: number) => z.string().trim().min(1).max(maximum);
 
+export const mainAgentScreenplayActionElementSchema = z
+  .object({
+    kind: z.literal('action'),
+    text: screenplayText(8_000),
+  })
+  .strict();
+export const mainAgentScreenplayDialogueElementSchema = z
+  .object({
+    characterKey: characterDesignKeySchema,
+    deliveryIntent: screenplayText(500),
+    emotionalIntent: screenplayText(500),
+    kind: z.literal('dialogue'),
+    presentation: z.enum(['off_screen', 'on_screen', 'voice_over']).optional().default('on_screen'),
+    targetDurationMilliseconds: z.number().int().min(100).max(120_000).nullable().default(null),
+    text: screenplayText(2_000),
+  })
+  .strict();
+export const mainAgentScreenplayPerformanceElementSchema = z
+  .object({
+    audibility: z.enum(['audible', 'inaudible', 'unspecified']).default('unspecified'),
+    characterKeys: z.array(characterDesignKeySchema).max(20),
+    duration: z.enum(['short', 'medium', 'long']).default('short'),
+    kind: z.literal('performance'),
+    note: screenplayText(1_000),
+    performanceKind: z.enum([
+      'breath',
+      'hesitation',
+      'nonverbal_vocalization',
+      'pause',
+      'reaction',
+      'silence',
+    ]),
+  })
+  .strict();
+
 export const mainAgentScreenplayElementSchema = z.discriminatedUnion('kind', [
-  z
-    .object({
-      kind: z.literal('action'),
-      text: screenplayText(8_000),
-    })
-    .strict(),
-  z
-    .object({
-      characterKey: characterDesignKeySchema,
-      deliveryIntent: screenplayText(500),
-      emotionalIntent: screenplayText(500),
-      kind: z.literal('dialogue'),
-      presentation: z
-        .enum(['off_screen', 'on_screen', 'voice_over'])
-        .optional()
-        .default('on_screen'),
-      targetDurationMilliseconds: z.number().int().min(100).max(120_000).nullable().default(null),
-      text: screenplayText(2_000),
-    })
-    .strict(),
-  z
-    .object({
-      audibility: z.enum(['audible', 'inaudible', 'unspecified']).default('unspecified'),
-      characterKeys: z.array(characterDesignKeySchema).max(20),
-      duration: z.enum(['short', 'medium', 'long']).default('short'),
-      kind: z.literal('performance'),
-      note: screenplayText(1_000),
-      performanceKind: z.enum([
-        'breath',
-        'hesitation',
-        'nonverbal_vocalization',
-        'pause',
-        'reaction',
-        'silence',
-      ]),
-    })
-    .strict(),
+  mainAgentScreenplayActionElementSchema,
+  mainAgentScreenplayDialogueElementSchema,
+  mainAgentScreenplayPerformanceElementSchema,
 ]);
 
 export const MAX_SCREENPLAY_SCENE_ELEMENTS = 120;
