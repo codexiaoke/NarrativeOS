@@ -99,7 +99,13 @@ describe('Scene Shot semantic review', () => {
       createBatchShotReviewParameters([
         {
           shotIndex: 0,
-          evidenceFields: ['plan.sound.soundIntents', 'plan.sound.soundIntents.0', 'sourceActions'],
+          evidenceFields: [
+            'plan.sound.soundIntents',
+            'plan.sound.soundIntents.0',
+            'plan.eyelines',
+            'plan.eyelines.0.targetSpatialAnchorId',
+            'sourceActions',
+          ],
         },
       ]),
     );
@@ -127,6 +133,12 @@ describe('Scene Shot semantic review', () => {
     expect(validate(candidate('plan.sound.soundIntents'))).toBe(false);
     expect(validate(candidate('sourceActions'))).toBe(false);
     expect(validate(candidate('plan.sound.soundIntents.0', 'plan.sound.soundIntents'))).toBe(true);
+    expect(validate(candidate('plan.eyelines'))).toBe(true);
+    expect(validate(candidate('plan.eyelines.0.targetSpatialAnchorId'))).toBe(false);
+    expect(
+      validate(candidate('plan.eyelines', 'plan.eyelines.0.targetSpatialAnchorId')),
+      JSON.stringify(validate.errors),
+    ).toBe(true);
     const upstream = {
       checks: [
         {

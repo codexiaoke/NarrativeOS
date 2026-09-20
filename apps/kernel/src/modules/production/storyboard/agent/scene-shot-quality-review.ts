@@ -17,7 +17,7 @@ import {
 } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { SceneShotReferenceContext } from './scene-shot-model-output';
 
-export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v40';
+export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v41';
 const MAX_EVIDENCE_QUOTE_LENGTH = 8_000;
 const MAX_STORED_EXPLANATION_LENGTH = 800;
 const MAX_MODEL_EXPLANATION_LENGTH = 4_000;
@@ -33,7 +33,7 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 const evidencePurpose = z
   .enum(['repair_target', 'support'])
   .describe(
-    'repair_target 只用于实际要改的 plan 字段或 targetDurationFrames；所有 source 开头的正式来源路径只能是 support。整组 performanceActions/soundIntents 也只能是 support，修改必须指向具体下标。',
+    'repair_target 只用于实际要改的 plan 字段或 targetDurationFrames；所有 source 开头的正式来源路径只能是 support。整组 performanceActions/soundIntents 只能是 support，修改必须指向具体下标；视线修正则始终用 plan.eyelines 整个列表作 repair_target，具体视线子字段只能作 support。',
   );
 const wholeListRepairPaths = ['plan.performanceActions', 'plan.sound.soundIntents'];
 export const sceneShotQualityReviewSchema = z
@@ -185,7 +185,12 @@ export function createBatchShotReviewParameters(
                     properties: {
                       fieldPath: {
                         pattern: '^(plan\\.|targetDurationFrames$)',
-                        not: { enum: wholeListRepairPaths },
+                        not: {
+                          anyOf: [
+                            { enum: wholeListRepairPaths },
+                            { pattern: '^plan\\.eyelines\\.' },
+                          ],
+                        },
                       },
                     },
                   },
@@ -234,7 +239,8 @@ export type SceneShotQualityReview = z.infer<typeof sceneShotQualityReviewSchema
 function isRepairTargetPath(path: string): boolean {
   return (
     (path.startsWith('plan.') || path === 'targetDurationFrames') &&
-    !wholeListRepairPaths.includes(path)
+    !wholeListRepairPaths.includes(path) &&
+    !path.startsWith('plan.eyelines.')
   );
 }
 
@@ -978,7 +984,7 @@ spatial_eyeline：逐个人物横向对照同一时点的performanceActions、ac
 props_looks：关键道具持有者、放置位置、转移和装造是否前后一致；已拿出、放置的道具不能从状态中消失。无需在每一镜机械重复无关背景道具。
 timing：按帧率与 targetDurationFrames 检查对白、依次动作、表演停顿是否有可执行预算。spokenDialogue是本镜真正发声的完整正式原句，dialogueTimingEvidence由程序统计，不能省略后半句或猜字数来证明够时长。粗略语速区间不是实测或绝对下限，结合明确的pre/post-lap、叠话、表演语速与停顿判断；不可凭空假设快读。字数不能代表动作时长，声明的 min/max 不是可执行性的证据。不要把未实测本身当错误，不强加精确秒数；明显塞不下且没有合理剪辑说明才 blocking。
 输出格式示例（仅演示，不是本场事实）：若源动作说“站在门口”，候选动作错写“已在桌边”，resolutionStage="shots"，evidence 应同时引用 {"shotIndex":0,"fieldPath":"plan.performanceActions.0","purpose":"repair_target"} 与 sourceActions 中实际存在的具体路径（purpose="support"）；不能把 sourceActions 标成 repair_target。只有正式剧本与 sourceAndRequest.context.directing.scenePlan 的当前场已采用导演结果明确互相冲突、候选镜头无论怎样改都不能同时满足时，才用 resolutionStage="directing"；sourceAndRequest.context.directing.projectProfileGuidance 是低优先级的全片风格参考，它与当前场来源冲突时不能触发 directing 返修，应依当前场正式来源判断候选。resolutionStage="directing" 时 evidence 全部标 support，correction 说明上游导演字段应服从哪一条正式剧本事实，不能要求用户二选一。其他候选自身问题都用 shots。blocking/uncertain 必须有非空 correction，说明应如何改；pass 无需虚构证据、resolutionStage 和修改。不要复制示例的下标，使用当前可选路径与待审镜头。
-证据用途必须分清：非通过项的每条 evidence 都要填写 purpose。真正有错、需要修改的候选字段标 repair_target；用来证明或对照的正确字段、正式原文或调度标 support。resolutionStage="shots" 时至少一条 repair_target 属于本批待审镜头；resolutionStage="directing" 时不得把正确候选字段伪标为 repair_target。support 只供对照，绝不授予修改权限。动作或声音条目有错时，repair_target 必须定位到具体下标（例如 plan.performanceActions.0），不能指向整个列表；正确装造被用来证明动作方向写错时，装造是 support，只有错误动作是 repair_target。若多个字段都错，逐项标记，不能把正确的比较对象一起列为修改目标。
+证据用途必须分清：非通过项的每条 evidence 都要填写 purpose。真正有错、需要修改的候选字段标 repair_target；用来证明或对照的正确字段、正式原文或调度标 support。resolutionStage="shots" 时至少一条 repair_target 属于本批待审镜头；resolutionStage="directing" 时不得把正确候选字段伪标为 repair_target。support 只供对照，绝不授予修改权限。动作或声音条目有错时，repair_target 必须定位到具体下标（例如 plan.performanceActions.0），不能指向整个列表。视线是整组绑定：新增、缺失、删除或修改任一视线时，repair_target 一律选 plan.eyelines，具体 plan.eyelines.N 及其子字段只能作 support；已经符合 correction 的视线 ID 不得标为修改目标。正确装造被用来证明动作方向写错时，装造是 support，只有错误动作是 repair_target。若多个字段都错，逐项标记，不能把正确的比较对象一起列为修改目标。
 每类 verdict 是 pass / blocking / uncertain；非 pass 必须至少有一条 reviewShotIndices 内的待审镜头证据及最小修正要求，连续性问题可补充邻镜证据。blocking 必须说明具体矛盾。通过项只需dimension、verdict=pass与简短explanation，evidence和correction可省略，由宿主补空；非通过项仍必须提供实际证据与最小修正要求。explanation最多800字符、correction最多1000字符，避免重复复述上下文。输出工具已按每个可见镜头列出合法fieldPath枚举，正文不重复这份选项表；evidence 中提交0起始 shotIndex、该镜头实际存在的 fieldPath，以及上述 purpose。不要猜数字证据编号。程序会根据字段路径回填原文或实际数值，你无需复制原文，也不要拼接JSON。列表字段（例如 plan.eyelines）可引用完整列表，程序回填完整原值；具体条目也可使用工具列出的下标字段。只能选本段提供的镜头与字段。五类均须覆盖；通常每类一条，若不同待审镜头有独立结论可拆条，每类最多为本批待审镜头数。不得只报告部分镜头，不重复相同结论；所有实质问题、证据和修正要求都须保留。uncertain 仅用于影响可执行性且无法从文字确定的实质风险，也会阻止自动采用；未实测本身无需标为 uncertain，不能声称影像质量通过。
 referenceIndex 把候选正式 ID 绑定到原始上下文的整数索引，必须据此核对发声对白、人物和空间目标。当前旧镜头仅是修改基线，不能当正式剧情真相；待采用完整镜头是本次审读对象。只把明确错误或明确未完成的用户要求列为 blocking，风格偏好不能阻止采用。
 字段职责与审读边界：
