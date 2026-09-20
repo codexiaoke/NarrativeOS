@@ -354,6 +354,7 @@ describe('Scene Shot semantic review', () => {
           movements: [
             {
               scriptElementIndex: 0,
+              sourceAction: { index: 0, kind: 'action', text: '海生回到桌边坐下。' },
               description: '右肩湿痕，右手持钥匙，回桌坐下。',
               subjectIndex: 0,
             },

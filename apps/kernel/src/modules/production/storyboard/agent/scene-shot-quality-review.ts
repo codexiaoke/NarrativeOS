@@ -17,7 +17,7 @@ import {
 } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { SceneShotReferenceContext } from './scene-shot-model-output';
 
-export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v36';
+export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v37';
 const MAX_EVIDENCE_QUOTE_LENGTH = 8_000;
 const MAX_REVIEW_TARGETS_PER_BATCH = 2;
 const dimensions = [
@@ -350,7 +350,7 @@ async function reviewSceneShotQualityInternal(
       ? (source.data.context.staging?.movements ?? []).filter(
           (movement) =>
             movement.scriptElementIndex !== null && actionIndices.has(movement.scriptElementIndex),
-        )
+        ).map((movement) => compactSourceStagingMovement(movement, sourceActions))
       : [];
     const spokenDialogue = (shot.plan.sound?.dialogueLineIds ?? []).map((id) => {
       const index = options.references.scriptElements.findIndex(
@@ -591,6 +591,31 @@ async function reviewSceneShotQualityInternal(
       ...(verificationReceipts.length ? { verificationReceipts } : {}),
     },
   };
+}
+
+function compactSourceStagingMovement(
+  movement: { scriptElementIndex: number | null } & Record<string, unknown>,
+  sourceActions: readonly { scriptElementIndex: number; text: string }[],
+) {
+  const action = sourceActions.find(
+    (candidate) => candidate.scriptElementIndex === movement.scriptElementIndex,
+  );
+  const nestedAction = z
+    .object({ index: z.number().int(), text: z.string() })
+    .passthrough()
+    .safeParse(movement.sourceAction);
+  if (
+    action === undefined ||
+    !nestedAction.success ||
+    nestedAction.data.index !== action.scriptElementIndex ||
+    nestedAction.data.text !== action.text
+  )
+    return movement;
+  const compact = { ...movement };
+  // sourceActions already carries this exact formal text next to the movement.
+  // Keep every movement-specific description, subject and spatial endpoint.
+  delete compact.sourceAction;
+  return compact;
 }
 
 function reviewBatchSource(
