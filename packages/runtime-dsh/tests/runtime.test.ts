@@ -209,6 +209,7 @@ test('keeps task intent, tool availability and creative methods separate', () =>
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('工具能力由宿主独立提供');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('可组合多个相关技能');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('正式创作文档是作品真相源');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('旧回执里的“不要重复启动”只约束产生它的那一轮');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('单部和系列末集必须完成中心冲突');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('确定性检查通过只代表结构和连续性通过');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('尚未有同 id 的 current_task.confirmedDecisions');
