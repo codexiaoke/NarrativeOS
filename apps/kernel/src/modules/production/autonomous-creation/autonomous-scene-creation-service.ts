@@ -846,7 +846,7 @@ function stageInstruction(
 ): string {
   const requirements = {
     directing:
-      '只处理导演方案，不执行请求中的镜头时长、摄影或分镜板修改。已有有效导演方案且仅修改一条调度描述时使用 staging_revision，保留现有锚点与覆盖；新建或确需改变结构时才设计完整场面分析、走位和覆盖方案。来源审查涉及人物位置、动作主体、起终点或场末状态时，必须同时核对 movement 的主体、sourceAction、from/to、description 和 participant 的 entry/exit；不能只改描述却复制冲突的路线或退出位置。需要改空间结构时用允许的 staging_spatial_revision 或 full，不得用只支持文字的 staging_revision 假装修复路线。原始要求可能涵盖多场，但本候选只处理当前正式场景；不得提前执行下一场的动作。不改变正式剧本事实。审读反馈与当前导演工具使用不同下标空间，element/scriptElementIndex 不能直接复制到 actionBlockIndex；先用 sourceIndexMap 和当前原文定位对应动作，再提交当前工具索引。',
+      '只处理导演方案，不执行请求中的镜头时长、摄影或分镜板修改。已有有效导演方案且仅修改一条调度描述时使用 staging_revision，保留现有锚点与覆盖；新建或确需改变结构时才设计完整场面分析、走位和覆盖方案。正式剧本的本场动作、对白、声音事件和起止状态优先于旧导演方案；来源审查若指出 directingFieldPaths 中的声音、节奏、冲突或其他导演原则与 scriptElementIndices 冲突，必须修改相应导演字段，不能要求用户重新选择，也不能把正式事件推到下一场。来源审查涉及人物位置、动作主体、起终点或场末状态时，必须同时核对 movement 的主体、sourceAction、from/to、description 和 participant 的 entry/exit；不能只改描述却复制冲突的路线或退出位置。需要改空间结构时用允许的 staging_spatial_revision 或 full，不得用只支持文字的 staging_revision 假装修复路线。原始要求可能涵盖多场，但本候选只处理当前正式场景；不得提前执行下一场的动作。不改变正式剧本事实。审读反馈与当前导演工具使用不同下标空间，element/scriptElementIndex 不能直接复制到 actionBlockIndex；先用 sourceIndexMap 和当前原文定位对应动作，再提交当前工具索引。',
     shots:
       '形成可追溯的完整镜头序列；复用现有镜头，按要求提交必要的具名字段修改、重排或拆分，保留无关镜头。按具体动作与对白规划帧数，不按整片目标拉长本场；只有用户明确要求的精确本场总帧数才是硬约束。首次设计逐切点锁定连续状态，并区分正文覆盖和实际发声。只改摄影时使用 camera_patch，仅提交目标镜头的摄影改动和摄影起止状态，其他连续状态由程序保留，不要重写整场切点。',
     storyboard_panels:

@@ -5,6 +5,10 @@ import { describe, expect, it } from 'vitest';
 import { createStagingSourceReview, stagingSourceReviewSchema } from './staging-source-review';
 
 const material = {
+  directing: {
+    soundPrinciples: ['收音机保持关闭。'],
+    rhythm: '克制。',
+  },
   scene: { heading: '内 修伞铺 夜', scriptElements: [{ index: 1, text: '小林推门进来。' }] },
   subjects: [{ index: 4, name: '小林', description: '来还钥匙', looks: ['无关装造'] }],
   spatialAnchors: [{ index: 7, label: '门外', subjectIndex: 4 }],
@@ -72,7 +76,9 @@ describe('formal staging source review', () => {
   it('includes authored source evidence but excludes unrelated creation history and looks', () => {
     const review = createStagingSourceReview(options);
     expect(review.material.staging.movements[0]).toEqual(material.staging.movements[0]);
+    expect(review.material.directing?.soundPrinciples).toEqual(['收音机保持关闭。']);
     expect(review.userPrompt).toContain('小林推门进来。');
+    expect(review.userPrompt).toContain('收音机保持关闭');
     expect(review.userPrompt).not.toMatch(/旧候选|写分镜|无关装造/);
     expect(review.systemPrompt).toContain('隔案板接触物件');
     expect(review.systemPrompt).toContain('不能把执行者的身体锚点改成对方座位');
@@ -82,6 +88,46 @@ describe('formal staging source review', () => {
       verdict: 'consistent',
       findings: [],
     });
+  });
+
+  it('grounds a director principle conflict in both the formal script and exact directing field', () => {
+    const review = createStagingSourceReview({
+      ...options,
+      contextJson: JSON.stringify({
+        ...material,
+        scene: {
+          ...material.scene,
+          scriptElements: [{ index: 6, text: '她打开收音机，慢慢调过三路电台。' }],
+        },
+      }),
+    });
+    const finding = {
+      kind: 'director_principle_mismatch' as const,
+      movementIndices: [],
+      participantIndices: [],
+      anchorIndices: [],
+      scriptElementIndices: [6],
+      directingFieldPaths: ['soundPrinciples.0'],
+      explanation: '正式剧本要求打开并调台，导演声音原则却要求本场保持关闭。',
+    };
+
+    expect(review.parse({ verdict: 'blocked', findings: [finding] })).toEqual({
+      verdict: 'blocked',
+      findings: [finding],
+    });
+    expect(review.systemPrompt).toContain('director_principle_mismatch');
+    expect(() =>
+      review.parse({
+        verdict: 'blocked',
+        findings: [{ ...finding, directingFieldPaths: ['soundPrinciples.9'] }],
+      }),
+    ).toThrow();
+    expect(() =>
+      review.parse({
+        verdict: 'blocked',
+        findings: [{ ...finding, scriptElementIndices: [] }],
+      }),
+    ).toThrow('requires both formal script elements');
   });
 
   it('accepts a verbose model explanation and stores a bounded canonical finding', () => {
@@ -145,6 +191,13 @@ describe('formal staging source review', () => {
         contextJson: JSON.stringify({
           ...material,
           scene: { ...material.scene, heading: '外 修伞铺 夜' },
+        }),
+      },
+      {
+        ...options,
+        contextJson: JSON.stringify({
+          ...material,
+          directing: { ...material.directing, soundPrinciples: ['收音机在本场打开。'] },
         }),
       },
     ])
