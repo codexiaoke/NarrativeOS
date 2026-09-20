@@ -184,36 +184,47 @@ function createReferenceReviewProtocol(
           );
         return output;
       }
-      const stateChecks =
-        'stateChecks' in wire.data
-          ? (z
-              .array(check)
-              .parse(wire.data.stateChecks)
-              .map((item) => ({
-                ...item,
-                dimension: item.dimension === 'decision' ? 'causality' : item.dimension,
-                evidence: item.evidence.map((entry) => {
-                  let decoded: unknown = entry;
-                  if (typeof entry === 'string') {
-                    try {
-                      decoded = JSON.parse(entry);
-                    } catch {
-                      throw new ProjectAgentToolError(
-                        'QUALITY_EVIDENCE_INVALID',
-                        '审读证据字符串不是有效的原文编号对象，未启动返修或保存。',
-                      );
-                    }
-                  }
-                  const evidence = evidenceReference.safeParse(decoded);
-                  if (!evidence.success)
+      const stateChecks: z.infer<typeof narrativeStateChecksSchema> = [];
+      let invalidOptionalStateCheck: ProjectAgentToolError | undefined;
+      if ('stateChecks' in wire.data)
+        for (const item of z.array(check).parse(wire.data.stateChecks)) {
+          try {
+            stateChecks.push({
+              ...item,
+              dimension: item.dimension === 'decision' ? 'causality' : item.dimension,
+              evidence: item.evidence.map((entry) => {
+                let decoded: unknown = entry;
+                if (typeof entry === 'string') {
+                  try {
+                    decoded = JSON.parse(entry);
+                  } catch {
                     throw new ProjectAgentToolError(
                       'QUALITY_EVIDENCE_INVALID',
                       '审读证据字符串不是有效的原文编号对象，未启动返修或保存。',
                     );
-                  return references.resolve(evidence.data.textId);
-                }),
-              })) as z.infer<typeof narrativeStateChecksSchema>)
-          : [];
+                  }
+                }
+                const evidence = evidenceReference.safeParse(decoded);
+                if (!evidence.success)
+                  throw new ProjectAgentToolError(
+                    'QUALITY_EVIDENCE_INVALID',
+                    '审读证据字符串不是有效的原文编号对象，未启动返修或保存。',
+                  );
+                return references.resolve(evidence.data.textId);
+              }),
+            });
+          } catch (error) {
+            if (!(error instanceof ProjectAgentToolError) || error.code !== 'QUALITY_EVIDENCE_INVALID')
+              throw error;
+            invalidOptionalStateCheck ??= error;
+          }
+        }
+      // Top-level checks are supporting interpretations, not repair authority.
+      // A provider may append one hallucinated positive check after several
+      // valid checks. Drop only that unsupported check; never accept a review
+      // whose entire state evidence is invalid. Issue evidence below remains
+      // strict and can never be discarded this way.
+      if (invalidOptionalStateCheck && stateChecks.length === 0) throw invalidOptionalStateCheck;
       const issues = wire.data.issues.map(
         ({ textId, counterEvidenceTextIds, affectedTextIds, ...item }) => {
           const primary = references.resolve(textId, 'candidate');

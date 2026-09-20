@@ -1097,6 +1097,46 @@ test('normalizes the MiniMax decision state dimension to canonical causality', a
   );
 });
 
+test('drops one unsupported positive state check when other grounded checks remain', async () => {
+  const f = fixture();
+  f.generate.mockReset().mockResolvedValue({
+    issues: [],
+    uncertainties: [],
+    stateChecks: [
+      {
+        subject: '黄伞',
+        dimension: 'possession',
+        before: null,
+        after: '手中',
+        reading: 'enacted',
+        status: 'consistent',
+        evidence: [{ textId: 'c1' }],
+        explanation: '候选写明人物持有黄伞。',
+      },
+      {
+        subject: '项目规格',
+        dimension: 'presentation',
+        before: null,
+        after: '已满足',
+        reading: 'reported',
+        status: 'consistent',
+        evidence: [{ textId: 'c999' }],
+        explanation: '模型误选了不存在的候选编号。',
+      },
+    ],
+  });
+
+  await expect(
+    reviewCreationCandidate({ ...f, policy: NARRATIVE_CONTINUITY_REVIEW }),
+  ).resolves.toMatchObject({ quality: { accepted: true } });
+  expect(f.record).toHaveBeenCalledWith(
+    'review-0',
+    expect.objectContaining({
+      stateChecks: [expect.objectContaining({ subject: '黄伞' })],
+    }),
+  );
+});
+
 test('rejects a malformed stringified state evidence object before acceptance', async () => {
   const f = fixture();
   f.generate.mockReset().mockResolvedValue({
