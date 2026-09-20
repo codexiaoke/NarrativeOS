@@ -162,6 +162,17 @@ test('existing stories require an explicit episode or global rewrite scope befor
   expect(f.recipeCalls[0]!.scope).toMatchObject({ episodeNumber: 1 });
 });
 
+test('whole story creation leaves enough time for MiniMax schema repair', async () => {
+  const f = fixture();
+  Object.assign(f.context, { story: null });
+  await f.service.story(f.task, {
+    instruction: '把九十秒故事完整写好',
+    regenerate: false,
+    rewriteWhole: false,
+  });
+  expect(f.recipeCalls[0]!.generationTimeoutMs).toBe(360_000);
+});
+
 test('an outdated writing context or nonexistent scene fails before creating a model recipe', async () => {
   const f = fixture();
   await expect(

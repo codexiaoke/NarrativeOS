@@ -238,6 +238,7 @@ export class ProjectInternalWritingService {
       });
     return this.runner.run(task, {
       ...base,
+      generationTimeoutMs: 360_000,
       systemPrompt: `${base.systemPrompt}\n提交前按工具 schema 检查完整结构：根对象必须同时包含 title、logline、themeDirection、world、storyCore、completeStory。storyCore 的八项 centralConflict、dramaticQuestion、emotionalPromise、premise、protagonistDrive、stakes、storyEngine、thematicArgument 都要完整；completeStory 必须包含 synopsis、causalSpine、ending、episodes，集数与项目规格一致。不能只交付故事开头或部分字段。`,
       context: {
         project: context.project,
