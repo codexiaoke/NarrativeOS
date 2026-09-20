@@ -396,7 +396,8 @@ describe('independent screenplay review', () => {
       }),
     ).rejects.toThrow('evidenceLineNumbers');
   });
-  it('reviews only the requested saved episode and refuses high scores with unresolved critical problems', async () => {
+  it('keeps critical labels consistent with the literary scores', async () => {
+    let needsRestructure = false;
     const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
       const request = agentRuntimeExecuteRequestSchema.parse(input);
       const material = JSON.parse(request.payload.userPrompt);
@@ -434,7 +435,10 @@ describe('independent screenplay review', () => {
         operation: 'agent-runtime.execute' as const,
         requestId: request.requestId,
         result: {
-          output: outputFor(request, { criticalProblems: ['人物选择没有在正文中发生'] }),
+          output: outputFor(request, {
+            criticalProblems: ['人物选择没有在正文中发生'],
+            ...(needsRestructure ? { dramaticDrive: 2 } : {}),
+          }),
           stopReason: 'completed' as const,
         },
       };
@@ -443,7 +447,22 @@ describe('independent screenplay review', () => {
       await reviewScreenplay({ handleAgentRuntimeRequest }, settings, '写完整剧本', context, {
         episodeNumber: 1,
       }),
-    ).toMatchObject({ accepted: false, averageScore: 4 });
+    ).toMatchObject({
+      accepted: true,
+      averageScore: 4,
+      criticalProblems: [],
+      recommendedEdits: ['人物选择没有在正文中发生'],
+    });
+
+    needsRestructure = true;
+    expect(
+      await reviewScreenplay({ handleAgentRuntimeRequest }, settings, '写完整剧本', context, {
+        episodeNumber: 1,
+      }),
+    ).toMatchObject({
+      accepted: false,
+      criticalProblems: ['人物选择没有在正文中发生'],
+    });
   });
   it.each(['contradicted', 'consistent', 'uncertain'])(
     'checks an additional factual veto independently: %s',

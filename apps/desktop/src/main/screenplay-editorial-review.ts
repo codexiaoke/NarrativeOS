@@ -68,7 +68,7 @@ const reviewSchema = z
       .array(z.string().min(1).max(1000))
       .max(5)
       .describe(
-        '仅列导致作品当前不可用的实质问题，如主冲突没有发生、核心选择/结局缺失、决定性因果矛盾、人物完全失去行为动机。每项必须引用正文证据。正常可用的稿件填 []；局部可润色点、审美偏好、替代写法放到 recommendedEdits。',
+        '仅列导致作品当前不可用、需要重构且应使至少一个质量维度评分不高于2分的实质问题，如主冲突没有发生、核心选择/结局缺失、决定性因果矛盾、人物完全失去行为动机。每项必须引用正文证据。所有质量维度均达到3分时必须填 []；局部可润色点、审美偏好、替代写法放到 recommendedEdits。',
       ),
     recommendedEdits: z
       .array(z.string().min(1).max(1000))
@@ -391,8 +391,25 @@ export async function reviewScreenplay(
     review.pacing,
     review.specificity,
   ];
-  return {
+  const minimumScore = Math.min(...scores);
+  // A score of 3 means the saved screenplay remains usable, even if it needs
+  // substantial editing. Some providers still label local notes as critical
+  // while assigning 3-5 in every dimension. Keep those notes visible, but do
+  // not let an internally inconsistent label force an automatic rewrite.
+  const scoreConsistentCriticalProblems = minimumScore <= 2 ? review.criticalProblems : [];
+  const recommendedEdits = [
+    ...new Set([
+      ...review.recommendedEdits,
+      ...(minimumScore >= 3 ? review.criticalProblems : []),
+    ]),
+  ].slice(0, 5);
+  const normalizedReview = {
     ...review,
+    criticalProblems: scoreConsistentCriticalProblems,
+    recommendedEdits,
+  };
+  return {
+    ...normalizedReview,
     constraintResults: constraintResults.map((finding) => ({
       source: finding.source,
       status: finding.status,
@@ -402,11 +419,10 @@ export async function reviewScreenplay(
     conflictVerifications,
     averageScore: scores.reduce((sum, value) => sum + value, 0) / scores.length,
     accepted:
-      review.durationSupport === 'supported' &&
-      Math.min(...scores) >= 3 &&
+      normalizedReview.durationSupport === 'supported' &&
+      minimumScore >= 3 &&
       scores.reduce((sum, value) => sum + value, 0) >= 24 &&
-      review.canonConflicts.length === 0 &&
-      review.criticalProblems.length === 0,
+      normalizedReview.canonConflicts.length === 0,
   };
 }
 export type ScreenplayEditorialReview = z.infer<typeof screenplayEditorialReviewResultSchema>;
