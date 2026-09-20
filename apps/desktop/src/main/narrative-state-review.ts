@@ -44,7 +44,7 @@ export const narrativeStateChecksSchema = z
           .describe('实际动作后的状态；计划、否定或拒收不当成已发生的转移。'),
         reading: z.enum(['enacted', 'negated', 'intended', 'reported', 'uncertain']),
         status: z.enum(['consistent', 'contradicted', 'uncertain']),
-        evidence: z.array(evidenceSchema).min(1).max(4),
+        evidence: z.array(evidenceSchema).min(1).max(8),
         explanation: z.string().min(1).max(600),
       })
       .strict(),

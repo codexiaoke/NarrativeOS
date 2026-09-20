@@ -151,7 +151,7 @@ function createReferenceReviewProtocol(
     dimension: wireDimension,
     reading: wireReading,
     status: z.enum(['consistent', 'uncertain', 'contradicted', 'inconsistent']),
-    evidence: z.array(wireEvidenceReference).min(1).max(4),
+    evidence: z.array(wireEvidenceReference).min(1).max(8),
   });
   const base = z
     .object({

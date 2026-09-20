@@ -54,13 +54,26 @@ export function normalizeAgentOutputJsonContainers(output: RecordValue, schema: 
 function parseContainer(value: string, expected: 'array' | 'object'): unknown {
   const trimmed = value.trim();
   if (
-    (expected === 'array' && (!trimmed.startsWith('[') || !trimmed.endsWith(']'))) ||
+    (expected === 'array' &&
+      !(
+        (trimmed.startsWith('[') && trimmed.endsWith(']')) ||
+        (trimmed.startsWith('{') && trimmed.endsWith('}'))
+      )) ||
     (expected === 'object' && (!trimmed.startsWith('{') || !trimmed.endsWith('}')))
   )
     return undefined;
   try {
     const decoded: unknown = JSON.parse(trimmed);
     if (expected === 'array' ? Array.isArray(decoded) : record(decoded)) return decoded;
+    if (expected === 'array' && record(decoded)) {
+      const entries = Object.entries(decoded);
+      if (
+        entries.length === 1 &&
+        ['entries', 'items'].includes(entries[0]![0]) &&
+        Array.isArray(entries[0]![1])
+      )
+        return entries[0]![1];
+    }
   } catch {
     // The original value remains available to the normal schema diagnostics.
   }

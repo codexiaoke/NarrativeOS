@@ -93,3 +93,16 @@ it('decodes a JSON object when every oneOf branch is an object schema', () => {
   expect(normalized.output).toEqual({ element: { kind: 'action', text: '关灯。' } });
   expect(normalized.paths).toEqual(['$/element']);
 });
+
+it('unwraps an exact entries wrapper serialized inside an array field', () => {
+  const normalized = normalizeAgentOutputJsonContainers(
+    { values: '{"entries":["一","二"]}' },
+    {
+      type: 'object',
+      properties: { values: { type: 'array', items: { type: 'string' } } },
+    },
+  );
+
+  expect(normalized.output).toEqual({ values: ['一', '二'] });
+  expect(normalized.paths).toEqual(['$/values']);
+});
