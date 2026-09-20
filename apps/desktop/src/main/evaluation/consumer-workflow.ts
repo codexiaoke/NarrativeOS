@@ -247,7 +247,7 @@ export async function evaluateConsumerWorkflow(options: {
         id === 'camera_correction' ||
         id === 'spatial_correction'
       ) {
-        const directing = directingWorkspaceSchema.parse(
+        let directing = directingWorkspaceSchema.parse(
           await invoke(
             createProductionGetDirectingWorkspaceRequest(randomUUID(), {
               projectId,
@@ -306,6 +306,18 @@ export async function evaluateConsumerWorkflow(options: {
             (result) => 'run' in result && result.run.status === 'completed' && !result.waitExpired,
           );
         await save();
+        // The visible Agent turn may finish after dispatch while the durable scene task is
+        // still writing directing, shots and panels. Freeze the comparison baseline only
+        // after that task has reached its terminal state; otherwise the next consumer turn
+        // appears to have changed upstream work that actually completed in this turn.
+        directing = directingWorkspaceSchema.parse(
+          await invoke(
+            createProductionGetDirectingWorkspaceRequest(randomUUID(), {
+              projectId,
+              scriptSceneId: null,
+            }),
+          ),
+        );
         for (const { scene } of directing.scenes) {
           const payload = { projectId, scriptSceneId: scene.scriptSceneId };
           const shots = shotWorkspaceSchema.parse(
