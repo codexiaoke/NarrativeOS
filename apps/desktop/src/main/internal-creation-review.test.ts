@@ -167,6 +167,32 @@ test.each([
   expect(f.generate).toHaveBeenCalledTimes(1);
 });
 
+test('downgrades a contradiction whose reason admits the destinations are semantically identical', async () => {
+  const f = fixture();
+  f.generate.mockReset().mockResolvedValueOnce({
+    issues: [
+      {
+        path: ['synopsis'],
+        kind: 'contradiction',
+        candidateQuote: '他拿着黄伞。',
+        relatedCandidateQuote: '随后从伞架拿起同一把黄伞。',
+        reason:
+          '两处均落在妈妈住处，但后一处用妹妹家指代收容点虽语义成立，与前一处只在叙述重点上略有偏差。',
+      },
+    ],
+    uncertainties: [],
+  });
+
+  await expect(reviewCreationCandidate(f)).resolves.toMatchObject({
+    quality: {
+      accepted: true,
+      repairAttempts: 0,
+      uncertainties: [expect.stringContaining('非阻断性文字复核')],
+    },
+  });
+  expect(f.generate).toHaveBeenCalledTimes(1);
+});
+
 test('does not retry an issue whose own review says the historical problem is fixed', async () => {
   const f = fixture();
   f.generate.mockReset().mockResolvedValueOnce({

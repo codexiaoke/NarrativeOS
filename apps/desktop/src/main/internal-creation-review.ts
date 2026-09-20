@@ -720,9 +720,24 @@ function isResolvedHistoricalIssue(issue: {
   );
 }
 
-function isReviewerDisclaimedIssue(issue: { readonly reason: string }): boolean {
-  return /(?:无强制事实错误|仅作.{0,16}提醒|作为.{0,16}提醒|只是.{0,16}提醒|不构成.{0,16}(?:事实|连续性|约束).{0,8}(?:错误|冲突|问题))/u.test(
-    issue.reason,
+function isReviewerDisclaimedIssue(issue: {
+  readonly kind?: string;
+  readonly reason: string;
+}): boolean {
+  if (
+    /(?:无强制事实错误|仅作.{0,16}提醒|作为.{0,16}提醒|只是.{0,16}提醒|不构成.{0,16}(?:事实|连续性|约束).{0,8}(?:错误|冲突|问题))/u.test(
+      issue.reason,
+    )
+  )
+    return true;
+  if (issue.kind !== 'contradiction') return false;
+  return (
+    /均落在.{0,80}虽(?:然)?语义(?:成立|一致).{0,80}(?:略有偏差|措辞不同|叙述重点不同)/u.test(
+      issue.reason,
+    ) ||
+    /(?:均|都).{0,40}(?:指向|表示|落在).{0,40}(?:同一|相同|一致).{0,80}(?:仅|只|略).{0,24}(?:措辞|叙述重点|表达).{0,24}(?:不同|偏差)/u.test(
+      issue.reason,
+    )
   );
 }
 
