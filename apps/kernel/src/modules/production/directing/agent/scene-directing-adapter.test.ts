@@ -395,6 +395,25 @@ describe('Scene directing structured adapter', () => {
     ).toContain('null');
   });
 
+  it('defaults an omitted interaction target and maps dialogue continuity to sound', () => {
+    const input = structuredClone(modelOutput());
+    Reflect.deleteProperty(input.staging.movements[0]!, 'interactionEntityIndex');
+    Reflect.set(input.coverage.coverageUnits[0]!, 'continuityProtections', ['dialogue', 'sound']);
+
+    const parsed = sceneDirectingModelOutputSchema.parse(input);
+    expect(parsed.staging.movements[0]!.interactionEntityIndex).toBeNull();
+    const proposal = compileSceneDirectingModelOutput(parsed, {
+      actionBlockIds: [randomUUID()],
+      cinematicConceptIds: ['nos.cinema.camera.angle.eye_level'],
+      dialogueLineIds: [randomUUID()],
+      propositionIds: [randomUUID()],
+      scriptBeatIds: [randomUUID()],
+      storyEntityIds: [randomUUID()],
+    });
+    expect(proposal.staging.movements[0]!.interactionEntityId).toBeNull();
+    expect(proposal.coverage.coverageUnits[0]!.continuityProtections).toEqual(['sound']);
+  });
+
   it('rejects a staging chain whose participant endpoint contradicts its movements', () => {
     const output = modelOutput();
     const result = sceneDirectingModelOutputSchema.safeParse({

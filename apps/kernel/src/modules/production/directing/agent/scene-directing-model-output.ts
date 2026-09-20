@@ -103,7 +103,7 @@ const stagingSchema = z
             beatIndex: index,
             description: text(1_000),
             fromAnchorKey: key,
-            interactionEntityIndex: index.nullable(),
+            interactionEntityIndex: index.nullable().default(null),
             order: z.number().int().min(0).max(10_000),
             storyEntityIndex: index,
             toAnchorKey: key,
@@ -184,9 +184,10 @@ const coverageSchema = z
                   'screen_direction',
                   'sound',
                   'spatial',
+                  'dialogue',
                 ]),
               )
-              .max(7)
+              .max(8)
               .refine((values) => new Set(values).size === values.length),
             coverageType: z.enum([
               'insert',
@@ -372,7 +373,13 @@ export function compileSceneDirectingModelOutput(
     coverage: {
       coverageUnits: output.coverage.coverageUnits.map((unit) => ({
         alternativeStrategy: unit.alternativeStrategy,
-        continuityProtections: unit.continuityProtections,
+        continuityProtections: [
+          ...new Set(
+            unit.continuityProtections.map((protection) =>
+              protection === 'dialogue' ? 'sound' : protection,
+            ),
+          ),
+        ],
         coverageType: unit.coverageType,
         coverageUnitId: randomUUID(),
         coveredActionBlockIds: unit.actionBlockIndices.map((value) =>

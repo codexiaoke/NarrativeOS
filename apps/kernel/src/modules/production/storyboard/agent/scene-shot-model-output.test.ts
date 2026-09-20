@@ -28,6 +28,20 @@ import {
 } from './scene-shot-model-output';
 
 describe('scene Shot model output', () => {
+  it('fills deterministic camera and editorial defaults omitted by the provider', () => {
+    const candidate = perShotFullOutput(createOutput());
+    Reflect.deleteProperty(candidate.shots[0]!.camera, 'angleTechniqueIndex');
+    Reflect.deleteProperty(candidate.shots[0]!.editorial, 'cutOutMotivation');
+    const validate = new Ajv2020({ strict: false }).compile(
+      createSceneShotOutputParameters(1, false),
+    );
+
+    expect(validate(candidate), JSON.stringify(validate.errors)).toBe(true);
+    const parsed = parseSceneShotToolOutput(candidate, false);
+    expect(parsed.shots[0]!.camera.angleTechniqueIndex).toBeNull();
+    expect(parsed.shots[0]!.editorial.cutOutMotivation).toBe('本镜动作与反应完成后切出。');
+  });
+
   it('accepts an omitted eyeline list without inventing a gaze target', () => {
     const candidate = perShotFullOutput(createOutput());
     const { eyelines: _omitted, ...shot } = candidate.shots[0]!;

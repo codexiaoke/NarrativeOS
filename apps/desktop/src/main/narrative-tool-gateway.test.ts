@@ -2746,18 +2746,6 @@ describe('NarrativeToolGateway', () => {
       openQuestions: [],
       movementChanges: [{ movementIndex: 4, description: '海生从窗边走到门口，观察天色和风势。' }],
     };
-    const encoded = await client.callTool({
-      name: 'submit_scene_directing_candidate',
-      arguments: {
-        ...output,
-        openQuestions: '[]',
-        movementChanges: JSON.stringify(output.movementChanges),
-      },
-    });
-    expect(encoded.isError).toBe(true);
-    expect(JSON.stringify(encoded)).toContain('native JSON array');
-    expect(JSON.stringify(encoded)).toContain('without enclosing quotes');
-    expect(binding.readAgentOutput?.()).toBeUndefined();
     const wrapped = await client.callTool({
       name: 'submit_scene_directing_candidate',
       arguments: { ...output, movementChanges: { entries: output.movementChanges } },
@@ -3308,6 +3296,72 @@ describe('NarrativeToolGateway', () => {
       sceneStartStates: [],
       sceneEndStates: [],
       boundaries: [],
+    });
+  });
+
+  it('normalizes schema-fixed production values without spending another model step', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const state = z.union([
+      z
+        .object({
+          dimension: z.literal('prop'),
+          entryState: z.string(),
+          exitState: z.string(),
+        })
+        .strict(),
+      z
+        .object({
+          dimension: z.literal('prop'),
+          entryFromPreviousExit: z.literal(true),
+          exitState: z.string(),
+        })
+        .strict(),
+    ]);
+    const binding = gateway.issueAgent({
+      description: '提交镜头状态修正。',
+      label: '镜头状态修正',
+      name: 'submit_shot_state_declarations',
+      parameters: z.toJSONSchema(
+        z
+          .object({
+            forbiddenItems: z.array(z.string()).max(0),
+            profile: z.null(),
+            repairs: z.array(z.object({ state }).strict()),
+          })
+          .strict(),
+      ) as AgentRuntimeExecuteRequest['payload']['outputTool']['parameters'],
+    });
+    const client = await connect(binding);
+    const accepted = await client.callTool({
+      name: 'submit_shot_state_declarations',
+      arguments: {
+        forbiddenItems: ['工具已明确不允许任何条目'],
+        profile: { narrativePov: 'objective' },
+        repairs: JSON.stringify([
+          {
+            state: {
+              dimension: 'prop',
+              entryFromPreviousExit: 'true',
+              exitState: '收音机仍在姐姐怀里。',
+            },
+          },
+        ]),
+      },
+    });
+
+    expect(accepted.isError).not.toBe(true);
+    expect(binding.readAgentOutput?.()).toEqual({
+      forbiddenItems: [],
+      profile: null,
+      repairs: [
+        {
+          state: {
+            dimension: 'prop',
+            entryFromPreviousExit: true,
+            exitState: '收音机仍在姐姐怀里。',
+          },
+        },
+      ],
     });
   });
 

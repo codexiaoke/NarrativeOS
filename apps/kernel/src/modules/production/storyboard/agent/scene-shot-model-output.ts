@@ -172,7 +172,7 @@ const sceneBoundaryStatesSchema = z
 
 const cameraSchema = z
   .object({
-    angleTechniqueIndex: index.nullable(),
+    angleTechniqueIndex: index.nullable().default(null),
     axisStrategy: z.enum(['cross_with_deviation', 'neutral', 'preserve']),
     cameraHeight: z.enum(['aerial', 'eye_level', 'high', 'low', 'overhead', 'unknown']),
     compositionTechniqueIndices: uniqueIndices(10),
@@ -185,6 +185,15 @@ const cameraSchema = z
   })
   .strict();
 
+const cameraRevisionSchema = z
+  .object({
+    ...cameraSchema.shape,
+    angleTechniqueIndex: index.nullable(),
+  })
+  .strict()
+  .partial()
+  .refine((value) => Object.keys(value).length > 0, 'A camera change requires explicit fields.');
+
 const shotRevisionSchema = z
   .object({
     cameraEntryState: text(500)
@@ -196,9 +205,7 @@ const shotRevisionSchema = z
     shotIndex: index.describe(
       '精确使用 currentShots[].index。它从 0 开始，与 productionCode/shotNumber 对照；例如 SH006（第 6 镜）的 index 是 5。',
     ),
-    camera: cameraSchema
-      .partial()
-      .refine((value) => Object.keys(value).length > 0, 'A camera change requires explicit fields.')
+    camera: cameraRevisionSchema
       .optional()
       .describe(
         '只修改指定的机位、景别、运动、构图或对焦字段，其余摄影设定保留。引用使用当前词表下标。',
@@ -283,7 +290,7 @@ const shotSchema = z
     editorial: z
       .object({
         cutInMotivation: text(500),
-        cutOutMotivation: text(500),
+        cutOutMotivation: text(500).default('本镜动作与反应完成后切出。'),
         rhythmRole: z.enum(['acceleration', 'breath', 'emphasis', 'establish', 'transition']),
         transitionIn: z.enum(['cut', 'dissolve', 'fade', 'match_cut', 'none', 'wipe']),
         transitionOut: z.enum(['cut', 'dissolve', 'fade', 'match_cut', 'none', 'wipe']),
@@ -1812,6 +1819,22 @@ export function createSceneShotOutputParameters(
 ): Readonly<Record<string, unknown>> {
   const schema = z.toJSONSchema(
     allowExistingRevision ? sceneShotModelOutputSchema : fullSceneShotToolOutputSchema,
+  );
+  const shotItems = (
+    schema.properties!.shots as {
+      items: {
+        properties: {
+          camera: { required: string[] };
+          editorial: { required: string[] };
+        };
+      };
+    }
+  ).items;
+  shotItems.properties.camera.required = shotItems.properties.camera.required.filter(
+    (key) => key !== 'angleTechniqueIndex',
+  );
+  shotItems.properties.editorial.required = shotItems.properties.editorial.required.filter(
+    (key) => key !== 'cutOutMotivation',
   );
   if (!allowExistingRevision) {
     const shots = schema.properties!.shots as {

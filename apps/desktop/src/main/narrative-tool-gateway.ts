@@ -2981,7 +2981,16 @@ const SCHEMA_CONTAINER_OUTPUT_TOOLS = new Set([
   'submit_creation',
   'submit_creation_repairs',
   'submit_creation_repair_scope',
+  'submit_scene_directing_candidate',
   'submit_scene_shot_candidate',
+  'submit_scene_shot_quality_review',
+  'submit_shot_coverage_bindings',
+  'submit_shot_local_repairs',
+  'submit_shot_review_local_repairs',
+  'submit_shot_review_state_repairs',
+  'submit_shot_state_declarations',
+  'submit_staging_source_consistency',
+  'submit_storyboard_panel_candidate',
 ]);
 
 /**
@@ -2996,7 +3005,20 @@ function normalizeSerializedSchemaContainers(
 ): unknown {
   const resolved = resolveOutputSchema(schema, rootSchema);
   const alternatives = schemaAlternatives(resolved, rootSchema);
+  if (alternatives.length > 0 && alternatives.every((candidate) => candidate.type === 'null'))
+    return null;
+  if (
+    alternatives.length > 0 &&
+    alternatives.every((candidate) => candidate.type === 'array' && candidate.maxItems === 0)
+  )
+    return [];
   if (typeof value === 'string') {
+    if (
+      alternatives.length > 0 &&
+      alternatives.every((candidate) => candidate.type === 'boolean') &&
+      (value === 'true' || value === 'false')
+    )
+      return value === 'true';
     const containers = alternatives.filter(
       (candidate) => candidate.type === 'array' || candidate.type === 'object',
     );
@@ -3019,14 +3041,7 @@ function normalizeSerializedSchemaContainers(
       return normalizeSerializedSchemaContainers(parsed, containers[0], rootSchema);
     return value;
   }
-  const selected =
-    alternatives.find((candidate) =>
-      Array.isArray(value)
-        ? candidate.type === 'array'
-        : value !== null && typeof value === 'object'
-          ? candidate.type === 'object'
-          : false,
-    ) ?? resolved;
+  const selected = selectSchemaAlternative(alternatives, value) ?? resolved;
   if (Array.isArray(value)) {
     return selected.items === undefined
       ? value
@@ -3044,6 +3059,24 @@ function normalizeSerializedSchemaContainers(
         ? item
         : normalizeSerializedSchemaContainers(item, properties[key], rootSchema),
     ]),
+  );
+}
+
+function selectSchemaAlternative(
+  alternatives: readonly Readonly<Record<string, unknown>>[],
+  value: unknown,
+): Readonly<Record<string, unknown>> | undefined {
+  if (Array.isArray(value)) return alternatives.find((candidate) => candidate.type === 'array');
+  if (value === null || typeof value !== 'object') return undefined;
+  const objectAlternatives = alternatives.filter((candidate) => candidate.type === 'object');
+  return (
+    objectAlternatives.find(
+      (candidate) =>
+        !Array.isArray(candidate.required) ||
+        candidate.required.every(
+          (field) => typeof field === 'string' && Object.hasOwn(value, field),
+        ),
+    ) ?? objectAlternatives[0]
   );
 }
 
