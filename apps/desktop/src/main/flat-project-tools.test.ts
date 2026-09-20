@@ -4,6 +4,7 @@ import {
   assembleFlatProjectCreate,
   assembleFlatProjectUpdate,
   flatProjectArgumentsSchema,
+  flatProjectCreateArgumentsSchema,
 } from './flat-project-tools';
 
 test('advertises only explicit project fields and assembles their internal groups', () => {
@@ -23,13 +24,36 @@ test('advertises only explicit project fields and assembles their internal group
     creativeBrief: { genre: '家庭', exclusions: '不要失忆' },
     deliveryClassification: { structure: { kind: 'single', targetDurationSeconds: 600 } },
   });
-  expect(assembleFlatProjectCreate({ targetEpisodeCount: 6 })).toMatchObject({
+  expect(
+    assembleFlatProjectCreate({
+      structureKind: 'series',
+      targetEpisodeCount: 6,
+      targetEpisodeDurationSeconds: 90,
+    }),
+  ).toMatchObject({
     deliveryClassification: {
       structure: { kind: 'series', targetEpisodeCount: 6, targetEpisodeDurationSeconds: 90 },
     },
   });
   expect(() => assembleFlatProjectCreate({ creativeBrief: { genre: '悬疑' } })).toThrow();
   expect(() => assembleFlatProjectUpdate({ deliveryClassification: '{}' })).toThrow();
+});
+
+test('requires an explicit complete structure when creating a project', () => {
+  const schema = z.toJSONSchema(flatProjectCreateArgumentsSchema);
+  expect(schema.required).toContain('structureKind');
+  expect(() => assembleFlatProjectCreate({ name: '五分钟短片' })).toThrow(
+    /structureKind/u,
+  );
+  expect(() => assembleFlatProjectCreate({ structureKind: 'single' })).toThrow(
+    /targetDurationSeconds/u,
+  );
+  expect(() =>
+    assembleFlatProjectCreate({
+      structureKind: 'series',
+      targetEpisodeCount: 24,
+    }),
+  ).toThrow(/targetEpisodeDurationSeconds/u);
 });
 
 test('preserves omitted project fields and rejects incompatible structure fields', () => {

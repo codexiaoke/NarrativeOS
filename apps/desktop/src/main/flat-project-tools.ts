@@ -40,6 +40,56 @@ const fields = {
     .describe('系列每集时长，单位秒。'),
 };
 export const flatProjectArgumentsSchema = z.object(fields).strict();
+export const flatProjectCreateArgumentsSchema = z
+  .object({
+    ...fields,
+    structureKind: z
+      .enum(['single', 'series'])
+      .describe(
+        '创建项目必须明确填写。用户说单部、短片或电影时填 single；用户说系列或多集时填 series；用户未说明时明确填写界面默认 series。',
+      ),
+  })
+  .strict()
+  .superRefine((input, context) => {
+    if (input.structureKind === 'single') {
+      if (input.targetDurationSeconds === undefined)
+        context.addIssue({
+          code: 'custom',
+          message:
+            '创建单部项目必须填写 targetDurationSeconds。请把用户说的分钟数换算成秒；用户未说明时明确填写 90。',
+          path: ['targetDurationSeconds'],
+        });
+      if (
+        input.targetEpisodeCount !== undefined ||
+        input.targetEpisodeDurationSeconds !== undefined
+      )
+        context.addIssue({
+          code: 'custom',
+          message: 'single 不能填写系列集数或单集时长。',
+          path: ['structureKind'],
+        });
+      return;
+    }
+    if (input.targetEpisodeCount === undefined)
+      context.addIssue({
+        code: 'custom',
+        message: '创建系列项目必须填写 targetEpisodeCount；用户未说明时明确填写 24。',
+        path: ['targetEpisodeCount'],
+      });
+    if (input.targetEpisodeDurationSeconds === undefined)
+      context.addIssue({
+        code: 'custom',
+        message:
+          '创建系列项目必须填写 targetEpisodeDurationSeconds；用户未说明时明确填写 90。',
+        path: ['targetEpisodeDurationSeconds'],
+      });
+    if (input.targetDurationSeconds !== undefined)
+      context.addIssue({
+        code: 'custom',
+        message: 'series 不能填写单部总时长。',
+        path: ['structureKind'],
+      });
+  });
 
 function pick(input: Record<string, unknown>, keys: string[]) {
   return Object.fromEntries(
@@ -75,7 +125,7 @@ function assemble(input: z.infer<typeof flatProjectArgumentsSchema>, creating: b
 }
 export function assembleFlatProjectCreate(raw: unknown) {
   return agentProjectCreateArgumentsSchema.parse(
-    assemble(flatProjectArgumentsSchema.parse(raw), true),
+    assemble(flatProjectCreateArgumentsSchema.parse(raw), true),
   );
 }
 export function assembleFlatProjectUpdate(raw: unknown) {

@@ -113,8 +113,15 @@ test('creates without an existing project, persists the brief, and scopes subseq
 
 test('retries a lost response with the same creation intent and applies wizard defaults', async () => {
   const { client, kernel, onProjectCreated } = await fixture(true, true);
-  expect((await client.callTool({ name: 'project.create', arguments: {} })).isError).toBe(true);
-  const result = await client.callTool({ name: 'project.create', arguments: {} });
+  const defaults = {
+    structureKind: 'series',
+    targetEpisodeCount: 24,
+    targetEpisodeDurationSeconds: 90,
+  };
+  expect(
+    (await client.callTool({ name: 'project.create', arguments: defaults })).isError,
+  ).toBe(true);
+  const result = await client.callTool({ name: 'project.create', arguments: defaults });
   expect(result.isError).not.toBe(true);
   expect(result.structuredContent).toMatchObject({
     project: {
@@ -151,7 +158,14 @@ test('project settings tools load the version automatically, patch supplied fiel
   const { client, binding, kernel } = await fixture();
   const created = await client.callTool({
     name: 'project.create',
-    arguments: { name: '旧名', genre: '悬疑', tone: '冷峻' },
+    arguments: {
+      name: '旧名',
+      genre: '悬疑',
+      tone: '冷峻',
+      structureKind: 'series',
+      targetEpisodeCount: 24,
+      targetEpisodeDurationSeconds: 90,
+    },
   });
   expect(created.isError).not.toBe(true);
   const projectId = (created.structuredContent as { project: { projectId: string } }).project

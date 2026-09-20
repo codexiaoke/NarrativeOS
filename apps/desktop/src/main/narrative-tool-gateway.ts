@@ -58,6 +58,7 @@ import {
   assembleFlatProjectCreate,
   assembleFlatProjectUpdate,
   flatProjectArgumentsSchema,
+  flatProjectCreateArgumentsSchema,
 } from './flat-project-tools';
 import type { InternalCreationTask } from './internal-creation-task';
 import { runInternalScreenplayWorkflow } from './internal-screenplay-workflow';
@@ -1068,8 +1069,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'project.create',
       {
         description:
-          '用户明确要求新建项目时调用。无需先选择项目或激活创作技能。创建项目包、保存创作简报并将当前对话绑定到新项目；不生成故事正文。请将用户提到的题材、风格、创作要求和禁用情节分别填写到 genre、tone、requirements、exclusions，不能遗漏。所有未提供的规格采用界面默认值。重复调用同一回合只会返回同一个项目；不要自行生成幂等键或项目 ID。',
-        inputSchema: flatProjectArgumentsSchema,
+          '用户明确要求新建项目时调用。无需先选择项目或激活创作技能。创建项目包、保存创作简报并将当前对话绑定到新项目；不生成故事正文。请将用户提到的题材、风格、创作要求和禁用情节分别填写到 genre、tone、requirements、exclusions，不能遗漏。必须显式填写 structureKind 和对应时长：用户说单部、短片或电影时用 single，并把分钟换算成 targetDurationSeconds；用户说系列或多集时用 series，并填写总集数和每集秒数。用户确实未说明结构时，显式提交界面默认 series、24 集、每集 90 秒。其他未提供规格采用界面默认值。重复调用同一回合只会返回同一个项目；不要自行生成幂等键或项目 ID。',
+        inputSchema: flatProjectCreateArgumentsSchema,
       },
       async (arguments_) =>
         runTool(async () => {
