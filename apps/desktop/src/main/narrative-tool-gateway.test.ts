@@ -5514,7 +5514,7 @@ describe('NarrativeToolGateway', () => {
     const review = vi.fn(async () => ({
       accepted: true,
       durationSupport: 'supported',
-    })) as NonNullable<NarrativeToolGatewayDependencies['reviewScreenplay']>;
+    })) as unknown as NonNullable<NarrativeToolGatewayDependencies['reviewScreenplay']>;
     const { client } = await prepareQualityTransport(review, {}, false);
 
     const result = await client.callTool({ name: 'screenplay.check_quality', arguments: {} });
