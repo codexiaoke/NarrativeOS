@@ -499,8 +499,12 @@ export async function evaluateConsumerWorkflow(options: {
             );
           });
         const priorContext = initial.snapshot as typeof context;
+        const stableDirecting = (value: unknown) =>
+          JSON.stringify(value, (key, entry: unknown) =>
+            key === 'assessedAt' ? undefined : entry,
+          );
         checks.openingCameraUpstreamPreserved =
-          JSON.stringify(before.directing) === JSON.stringify(after.directing) &&
+          stableDirecting(before.directing) === stableDirecting(after.directing) &&
           ['story', 'characters', 'storylines', 'screenplays'].every(
             (key) =>
               JSON.stringify(context[key as keyof typeof context]) ===
