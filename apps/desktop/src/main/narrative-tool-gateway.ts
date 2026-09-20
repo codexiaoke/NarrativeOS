@@ -2930,7 +2930,11 @@ function normalizeAgentOutputArguments(
       (['data', 'output', 'result', 'review'].includes(wrapperKey ?? '') &&
         Object.keys(nested).some((key) => Object.hasOwn(rootProperties, key))));
   const unwrapped = canUnwrap ? (nested as Readonly<Record<string, unknown>>) : output;
-  const optionalArrays = normalizeOptionalEmptyArrays(unwrapped, schema, schema) as Readonly<
+  const decoded =
+    toolName === 'submit_creation'
+      ? normalizeSerializedSchemaContainers(unwrapped, schema, schema)
+      : unwrapped;
+  const optionalArrays = normalizeOptionalEmptyArrays(decoded, schema, schema) as Readonly<
     Record<string, unknown>
   >;
   if (!STRUCTURED_REVIEW_OUTPUT_TOOLS.has(toolName)) return optionalArrays;
@@ -2938,6 +2942,69 @@ function normalizeAgentOutputArguments(
     Record<string, unknown>
   >;
   return normalizeMissingReviewArrays(normalized, schema);
+}
+
+/**
+ * MiniMax-compatible tool calls can preserve valid JSON containers as strings.
+ * Decode only when the loaded schema requires exactly one container type; the
+ * ordinary complete-schema validation remains the adoption authority.
+ */
+function normalizeSerializedSchemaContainers(
+  value: unknown,
+  schema: unknown,
+  rootSchema: Readonly<Record<string, unknown>>,
+): unknown {
+  const resolved = resolveOutputSchema(schema, rootSchema);
+  const alternatives = schemaAlternatives(resolved, rootSchema);
+  if (typeof value === 'string') {
+    const containers = alternatives.filter(
+      (candidate) => candidate.type === 'array' || candidate.type === 'object',
+    );
+    const types = new Set(containers.map((candidate) => candidate.type));
+    if (types.size !== 1) return value;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      return value;
+    }
+    const expected = containers[0]!.type;
+    if (
+      (expected === 'array' && Array.isArray(parsed)) ||
+      (expected === 'object' &&
+        parsed !== null &&
+        typeof parsed === 'object' &&
+        !Array.isArray(parsed))
+    )
+      return normalizeSerializedSchemaContainers(parsed, containers[0], rootSchema);
+    return value;
+  }
+  const selected =
+    alternatives.find((candidate) =>
+      Array.isArray(value)
+        ? candidate.type === 'array'
+        : value !== null && typeof value === 'object'
+          ? candidate.type === 'object'
+          : false,
+    ) ?? resolved;
+  if (Array.isArray(value)) {
+    return selected.items === undefined
+      ? value
+      : value.map((item) => normalizeSerializedSchemaContainers(item, selected.items, rootSchema));
+  }
+  if (value === null || typeof value !== 'object') return value;
+  const properties =
+    selected.properties !== null && typeof selected.properties === 'object'
+      ? (selected.properties as Readonly<Record<string, unknown>>)
+      : {};
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      key,
+      properties[key] === undefined
+        ? item
+        : normalizeSerializedSchemaContainers(item, properties[key], rootSchema),
+    ]),
+  );
 }
 
 const STRUCTURED_REVIEW_OUTPUT_TOOLS = new Set([

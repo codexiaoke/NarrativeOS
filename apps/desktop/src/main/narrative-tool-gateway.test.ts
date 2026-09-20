@@ -2618,6 +2618,75 @@ describe('NarrativeToolGateway', () => {
     ).toBe(true);
   });
 
+  it('decodes schema-required JSON containers only for internal creation output', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const schema = z
+      .object({
+        events: z
+          .array(
+            z
+              .object({
+                title: z.string().min(1),
+                participants: z
+                  .array(z.object({ characterKey: z.string().min(1) }).strict())
+                  .min(1),
+                knowledgeChange: z
+                  .object({
+                    audienceLearns: z.array(z.string()),
+                    withheld: z.array(z.string()),
+                  })
+                  .strict(),
+              })
+              .strict(),
+          )
+          .min(1),
+      })
+      .strict();
+    const binding = gateway.issueAgent({
+      description: '提交内部创作结果。',
+      label: '创作结果',
+      name: 'submit_creation',
+      parameters: z.toJSONSchema(
+        schema,
+      ) as AgentRuntimeExecuteRequest['payload']['outputTool']['parameters'],
+    });
+    const client = await connect(binding);
+    const rejected = await client.callTool({
+      name: 'submit_creation',
+      arguments: { events: '[not valid JSON]' },
+    });
+    expect(rejected.isError).toBe(true);
+    expect(binding.readAgentOutput?.()).toBeUndefined();
+    const accepted = await client.callTool({
+      name: 'submit_creation',
+      arguments: {
+        events: JSON.stringify([
+          {
+            title: '收起收音机',
+            participants: JSON.stringify([{ characterKey: 'suyun' }]),
+            knowledgeChange: JSON.stringify({
+              audienceLearns: JSON.stringify(['姐妹决定把收音机带回家']),
+              withheld: '[]',
+            }),
+          },
+        ]),
+      },
+    });
+    expect(accepted.isError).not.toBe(true);
+    expect(binding.readAgentOutput?.()).toEqual({
+      events: [
+        {
+          title: '收起收音机',
+          participants: [{ characterKey: 'suyun' }],
+          knowledgeChange: {
+            audienceLearns: ['姐妹决定把收音机带回家'],
+            withheld: [],
+          },
+        },
+      ],
+    });
+  });
+
   it('accepts an explicit directing movement patch without requiring a rewritten full plan', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({
