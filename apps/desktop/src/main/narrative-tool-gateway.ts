@@ -3167,6 +3167,8 @@ function normalizeReviewSchemaContainers(
     }
   }
   if (typeof value === 'string') {
+    const textReference = reviewTextReferenceFromString(value, alternatives, rootSchema);
+    if (textReference !== undefined) return textReference;
     const containerAlternatives = alternatives.filter((candidate) => {
       const type = candidate.type;
       return type === 'array' || type === 'object';
@@ -3235,6 +3237,39 @@ function normalizeReviewSchemaContainers(
     );
   }
   return value;
+}
+
+function reviewTextReferenceFromString(
+  value: string,
+  alternatives: readonly Readonly<Record<string, unknown>>[],
+  rootSchema: Readonly<Record<string, unknown>>,
+): { readonly textId: string } | undefined {
+  const objectAlternatives = alternatives.filter((candidate) => candidate.type === 'object');
+  if (objectAlternatives.length !== 1) return undefined;
+  const objectSchema = objectAlternatives[0]!;
+  const properties =
+    objectSchema.properties !== null && typeof objectSchema.properties === 'object'
+      ? (objectSchema.properties as Readonly<Record<string, unknown>>)
+      : {};
+  const required = Array.isArray(objectSchema.required) ? objectSchema.required : [];
+  if (
+    Object.keys(properties).length !== 1 ||
+    !Object.hasOwn(properties, 'textId') ||
+    required.length !== 1 ||
+    required[0] !== 'textId'
+  )
+    return undefined;
+  const match = /^(?:textId\s*:\s*)?([cs]\d+)$/iu.exec(value.trim());
+  if (!match) return undefined;
+  const textId = match[1]!;
+  const textIdSchema = resolveOutputSchema(properties.textId, rootSchema);
+  if (typeof textIdSchema.const === 'string' && textIdSchema.const !== textId) return undefined;
+  if (
+    Array.isArray(textIdSchema.enum) &&
+    !textIdSchema.enum.some((candidate) => candidate === textId)
+  )
+    return undefined;
+  return { textId };
 }
 
 function normalizeMissingReviewArrays(

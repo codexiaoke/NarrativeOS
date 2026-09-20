@@ -2429,14 +2429,20 @@ describe('NarrativeToolGateway', () => {
         uncertainties: [
           { status: 'uncertain', description: '还需在分镜阶段确认门口停顿的实际时长。' },
         ],
-        stateChecks: JSON.stringify([{ evidence: { item: { textId: 'c1' } } }]),
+        stateChecks: JSON.stringify([
+          { evidence: ['textId: c1', 'c2'] },
+          { evidence: { item: { textId: 'c1' } } },
+        ]),
       },
     });
     expect(result.isError).not.toBe(true);
     expect(binding.readAgentOutput?.()).toEqual({
       issues: [{ counterEvidenceTextIds: ['c2'] }],
       uncertainties: ['还需在分镜阶段确认门口停顿的实际时长。'],
-      stateChecks: [{ evidence: [{ textId: 'c1' }] }],
+      stateChecks: [
+        { evidence: [{ textId: 'c1' }, { textId: 'c2' }] },
+        { evidence: [{ textId: 'c1' }] },
+      ],
     });
     binding.release();
   });
