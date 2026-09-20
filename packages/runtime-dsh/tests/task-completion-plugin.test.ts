@@ -136,6 +136,32 @@ test('recovery is bounded and preserves plugin provenance and the original objec
   expect(tracker.reminder()).toBeUndefined();
 });
 
+test('directs stale production history to the exact current completion tool', () => {
+  const preferredCompletionTool =
+    'mcp__narrativeos__storyboard_autonomously_remake_sc_76434df9eb8b';
+  const tracker = createCompletionTracker({
+    ...config,
+    completionTools: [preferredCompletionTool],
+    preferredCompletionTool,
+    productionStartingStage: 'directing',
+  });
+  tracker.observe('mcp__narrativeos__storyboard_get_status_old', {
+    isError: true,
+    content: [
+      {
+        type: 'text',
+        text: 'Error: unknown tool "mcp__narrativeos__storyboard_get_status_old"',
+      },
+    ],
+  });
+  const reminder = tracker.reminder().content[0].text;
+  expect(reminder).toContain(preferredCompletionTool);
+  expect(reminder).toContain('不存在的历史工具名');
+  expect(reminder).toContain('不要再查询 tool.describe');
+  expect(reminder).toContain('restartFrom 使用 directing');
+  expect(reminder).toContain('历史任务的停止状态不能替代本轮调用');
+});
+
 test('an unrelated save or a rejected commit cannot satisfy the requested deliverable', () => {
   const tracker = createCompletionTracker(config);
   tracker.observe('save_visual', { isError: false });

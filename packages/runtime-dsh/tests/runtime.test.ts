@@ -1736,6 +1736,10 @@ test('recognizes a successful production task started through a truncated hashed
     root,
     'cordis.yml',
     structuredRuntimeSource(`
+      const taskControl = JSON.parse(process.env.NARRATIVEOS_TASK_CONTROL_JSON);
+      if (taskControl.preferredCompletionTool !== '${toolName}') throw new Error('preferred production tool missing');
+      if (taskControl.productionStartingStage !== 'directing') throw new Error('production starting stage missing');
+      if (JSON.stringify(taskControl.completionTools) !== JSON.stringify(['${toolName}'])) throw new Error('production completion tools are not narrowed');
       notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'production', name: '${toolName}', arguments: '{}' } } });
       notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'production' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"status":"running","currentStage":"directing"}' }] }] } } } });
       notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '文字制作任务已启动，正在设计导演方案。' }] } } } });
@@ -1751,6 +1755,7 @@ test('recognizes a successful production task started through a truncated hashed
           mode: 'edit',
           deliverable: 'production',
           writeDomains: ['production'],
+          productionStartingStage: 'directing',
           authorizationQuote: text,
           continuesPrevious: false,
           constraints: [],
@@ -1783,6 +1788,64 @@ test('recognizes a successful production task started through a truncated hashed
         type: 'message.completed',
         text: '文字制作任务已启动，正在设计导演方案。',
       }),
+    );
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test('does not accept an unrelated production write for a requested scene remake', async () => {
+  const wrongTool = narrativeCallableToolName('production_design.develop');
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-production-wrong-write-'));
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'cordis.yml',
+    structuredRuntimeSource(`
+      notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'wrong-production', name: '${wrongTool}', arguments: '{}' } } });
+      notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'wrong-production' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"saved":true}' }] }] } } } });
+      notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '场景已经重做完成。' }] } } } });
+      notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
+      notify('session.status', { sessionId, status: 'idle' });
+    `),
+  );
+  const runtime = new DshRuntimeAdapter({
+    taskPlanner: {
+      async plan({ text }) {
+        return {
+          objective: text,
+          mode: 'edit',
+          deliverable: 'production',
+          writeDomains: ['production'],
+          productionStartingStage: 'directing',
+          authorizationQuote: text,
+          continuesPrevious: false,
+          constraints: [],
+        };
+      },
+    },
+    credentialResolver: { resolve: async () => 'test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: toolBindingProvider(),
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('production-wrong-write', PROJECT_ID);
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+    const accepted = await runtime.sendMessage(sessionId, '请从导演方案开始重做第2场');
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({ runId: accepted.runId, type: 'run.failed' }),
+      ),
+    );
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'run.completed' }));
+    expect(events).not.toContainEqual(
+      expect.objectContaining({ type: 'message.completed', text: '场景已经重做完成。' }),
     );
   } finally {
     await runtime.close();

@@ -52,6 +52,7 @@ export function createCompletionTracker(config) {
   let blockedByScope = false;
   let automaticRepairStopped = false;
   let pendingFailure = false;
+  let unavailableTool;
   let researchSucceeded = false;
   let reminders = 0;
   return {
@@ -67,7 +68,14 @@ export function createCompletionTracker(config) {
           timingReviewPending = false;
           blockedByScope = false;
           automaticRepairStopped = false;
+          unavailableTool = undefined;
         }
+      }
+      if (result.isError) {
+        const error =
+          result.error instanceof Error ? result.error.message : (result.error ?? result.content);
+        const errorText = typeof error === 'string' ? error : JSON.stringify(error);
+        if (/unknown tool/iu.test(errorText)) unavailableTool = toolName;
       }
       if (
         (toolName === config.qualityTool || config.integratedQualityTools?.includes(toolName)) &&
@@ -118,9 +126,16 @@ export function createCompletionTracker(config) {
           : '用户询问的外部事实尚未通过 web_search 或 web_fetch 核实。请先检索可靠来源，再继续依赖该事实的保存或回答。'
         : pendingFailure
           ? '上一次目标保存失败，请依据具体错误修正同一草稿或操作。'
-          : saved
-            ? '目标剧本已保存，但保存后质量检查尚未通过。请检查实际版本并修复剩余问题。'
-            : '当前目标尚无成功提交记录。请实际完成目标内容并保存，不能仅复述计划。';
+          : unavailableTool && config.preferredCompletionTool
+            ? `刚才调用的 ${unavailableTool} 是本回合不存在的历史工具名，没有执行任何业务操作。当前任务的准确入口是 ${config.preferredCompletionTool}；直接调用它，不要再查询 tool.describe、猜测别名或引用旧回合状态。`
+            : config.preferredCompletionTool
+              ? `当前目标尚未通过 ${config.preferredCompletionTool} 成功提交。直接调用这个本回合已加载的准确入口，不要先读取状态、查询 tool.describe 或引用旧回合的 blocked、repeatedDispatch 和失败结论。`
+              : saved
+                ? '目标剧本已保存，但保存后质量检查尚未通过。请检查实际版本并修复剩余问题。'
+                : '当前目标尚无成功提交记录。请实际完成目标内容并保存，不能仅复述计划。';
+      const productionRecovery = config.productionStartingStage
+        ? `本轮是新的制作委托，历史任务的停止状态不能替代本轮调用。调用时从当前用户原话定位集场，restartFrom 使用 ${config.productionStartingStage}，省略 instruction，让宿主保留真实原话并创建本轮任务。`
+        : '';
       return {
         id: randomUUID(),
         role: 'user',
@@ -128,7 +143,7 @@ export function createCompletionTracker(config) {
         content: [
           {
             type: 'text',
-            text: `这是宿主对同一任务的完成检查，不是新的用户要求，不扩大授权。\n当前目标：${config.objective}\n${missing}\n如果因缺少用户决定、外部服务或不可修复错误而无法继续，请准确说明实际已完成内容和具体缺项；不要编造成功。`,
+            text: `这是宿主对同一任务的完成检查，不是新的用户要求，不扩大授权。\n当前目标：${config.objective}\n${missing}${productionRecovery ? `\n${productionRecovery}` : ''}\n只有本回合准确入口返回的最新结果才能证明当前任务阻塞；如果它因缺少用户决定、外部服务或不可修复错误而失败，请说明该最新结果中的具体缺项，不要编造成功。`,
           },
         ],
       };

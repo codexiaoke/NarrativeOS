@@ -1485,7 +1485,7 @@ export class DshRuntimeAdapter {
           // arguments cannot replenish the budget for a failing operation.
           active.failedWriteBudgets.clear();
           active.unavailableToolName = undefined;
-          if (!active.task || runtimeToolDomain(writeToolName) === active.task.intent.deliverable)
+          if (!active.task || taskCompletionToolNames(active.task).includes(writeToolName))
             active.successfulWrite = true;
           if (active.failedWriteToolName === writeToolName) {
             active.failedWriteAttemptCount = 0;
@@ -2044,20 +2044,27 @@ function runtimeEnvironment(
   );
   environment.DSH_SYSTEM_PROMPT = overrides.systemPrompt ?? MAIN_AGENT_SYSTEM_PROMPT;
   const task = overrides.task;
-  if (task || overrides.outputTool)
+  if (task || overrides.outputTool) {
+    const completionTools = overrides.outputTool
+      ? [
+          narrativeCallableToolName(overrides.outputTool),
+          narrativeCallableToolName('submit_output_field_repair'),
+        ]
+      : task === undefined || task.intent.mode === 'answer'
+        ? []
+        : taskCompletionToolNames(task).map(narrativeCallableToolName);
     environment.NARRATIVEOS_TASK_CONTROL_JSON = JSON.stringify({
       objective: task?.intent.objective ?? '提交当前结构化任务的完整结果',
       ...(task ? { originalRequest: task.userMessage } : {}),
-      completionTools: overrides.outputTool
-        ? [
-            narrativeCallableToolName(overrides.outputTool),
-            narrativeCallableToolName('submit_output_field_repair'),
-          ]
-        : task?.intent.mode === 'answer'
-          ? []
-          : NARRATIVE_WRITE_TOOL_NAMES.filter(
-              (name) => runtimeToolDomain(name) === task?.intent.deliverable,
-            ).map(narrativeCallableToolName),
+      completionTools,
+      ...(task?.intent.productionStartingStage === undefined
+        ? {}
+        : {
+            preferredCompletionTool: narrativeCallableToolName(
+              'storyboard.autonomously_remake_scene',
+            ),
+            productionStartingStage: task.intent.productionStartingStage,
+          }),
       ...(task?.intent.deliverable === 'screenplay'
         ? {
             qualityTool: narrativeCallableToolName('screenplay.check_quality'),
@@ -2068,6 +2075,7 @@ function runtimeEnvironment(
       researchRequired: task === undefined ? false : taskRequiresExternalResearch(task),
       ...(overrides.maxModelSteps === undefined ? {} : { maxModelSteps: overrides.maxModelSteps }),
     });
+  }
   if (options.webAccess !== undefined && overrides.configName !== 'agent-runtime.yml') {
     environment.NARRATIVEOS_WEB_URL = options.webAccess.url;
     environment.NARRATIVEOS_WEB_AUTHORIZATION = options.webAccess.authorization;
@@ -2078,6 +2086,18 @@ function runtimeEnvironment(
   }
   if (apiKey !== undefined) environment[PROVIDER_API_KEY_ENV] = apiKey;
   return environment;
+}
+
+function taskCompletionToolNames(task: RuntimeTaskRecord): readonly string[] {
+  if (
+    task.intent.deliverable === 'production' &&
+    task.intent.productionStartingStage !== undefined
+  ) {
+    return ['storyboard.autonomously_remake_scene'];
+  }
+  return NARRATIVE_WRITE_TOOL_NAMES.filter(
+    (name) => runtimeToolDomain(name) === task.intent.deliverable,
+  );
 }
 
 function dshProfileArguments(configPath: string): readonly string[] {
