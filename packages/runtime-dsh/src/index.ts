@@ -95,7 +95,10 @@ const DEFAULT_STRUCTURED_AGENT_MAX_MODEL_STEPS = 3;
 // need one or more schema-correction turns. The former 170-second wall clock routinely
 // cancelled a valid first submission while its correction turn was starting.
 const DEFAULT_AGENT_RUN_TIMEOUT_MILLISECONDS = 600_000;
-const STORY_DESIGN_AGENT_RUN_TIMEOUT_MILLISECONDS = 240_000;
+// MiniMax can spend more than four minutes producing and validating the full
+// story-core schema even with structured reasoning disabled. Keep story design
+// on the same bounded window as other large structured creative candidates.
+const STORY_DESIGN_AGENT_RUN_TIMEOUT_MILLISECONDS = 600_000;
 const DEFAULT_AGENT_OUTPUT_GRACE_MILLISECONDS = 250;
 const VISIBLE_CHAT_IDLE_GRACE_MILLISECONDS = 250;
 const PROVIDER_API_KEY_ENV = 'NARRATIVEOS_DSH_PROVIDER_API_KEY';
