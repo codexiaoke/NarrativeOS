@@ -80,7 +80,7 @@ function fixture() {
       task,
       developStorylineSchema.parse({ episodeNumber: 1, instruction: task.instruction, ...input }),
     );
-  return { events, current, context, runner, recipes, request, run };
+  return { events, current, context, runner, recipes, request, run, task };
 }
 
 test('existing storyline requires explicit local scope or whole-episode rewrite before any model call', async () => {
@@ -181,4 +181,27 @@ test('first creation still works without an event selection', async () => {
       }),
     }).success,
   ).toBe(true);
+});
+
+test('first creation rejects invented withheld facts when the user requested no secrets', async () => {
+  const f = fixture();
+  f.context.storylines.splice(0);
+  f.task.instruction = '姐妹正常关店，无秘密，不要隐瞒。妈妈只通过电话说一句。';
+  await f.run({});
+  const recipe = f.recipes[0]!;
+  expect(recipe.systemPrompt).toContain('电话、广播、录音');
+  const output = recipe.schema.parse({
+    summary: '姐妹正常关店。',
+    events: f.events.map(({ episodeNumber, sequenceInEpisode, ...event }, index) => ({
+      ...event,
+      knowledgeChange: {
+        ...event.knowledgeChange,
+        withheld:
+          index === 0
+            ? [{ fact: '妹妹事先写下频率却不告诉姐姐', fromCharacterKeys: ['lin'] }]
+            : [],
+      },
+    })),
+  });
+  expect(() => recipe.validate?.(output)).toThrow('withheld 必须是空数组');
 });

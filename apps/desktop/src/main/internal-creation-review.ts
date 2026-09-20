@@ -40,7 +40,7 @@ export const STORYLINE_CONTINUITY_REVIEW = {
   ...NARRATIVE_CONTINUITY_REVIEW,
   policy: 'storyline-semantic-narrative-state-v3',
   crossFieldScope: true,
-  systemPrompt: `${NARRATIVE_CONTINUITY_REVIEW.systemPrompt}\n正式人物档案中 characterKey 对应的 name 是唯一正式姓名；currentTask、任务说明或对话摘要中的不同姓名不构成改名授权。候选把同一 characterKey 的人物写成其他姓名时属于明确身份冲突，必须列入 issues，不能只放 uncertainties。故事线中的每个实际行动者、说话者、发声者和到场人物，都必须存在于正式人物设计，并列入对应事件 participants。只在故事中被提到、但没有正式人物档案的人可以作为缺席背景事实被谈及，不能在事件中行动、说话、从画外发声或到场。若候选违反此规则，引用实际写出该人物行动或声音的候选原文，并把同一事件中必须同步删除或改写的 title、trigger、objective、stakes、turn、outcome、stateChanges、knowledgeChange 文本列入 affectedTextIds；不能给未建档人物虚构 characterKey，也不能把其台词转交给另一个正式人物。按 events 数组顺序检查因果引用：事件不能把自身或尚未出现的后续事件列为 predecessorEventKeys；第一项没有本集内前因时必须是空数组，后续项必须引用已经出现的直接前因。`,
+  systemPrompt: `${NARRATIVE_CONTINUITY_REVIEW.systemPrompt}\n正式人物档案中 characterKey 对应的 name 是唯一正式姓名；currentTask、任务说明或对话摘要中的不同姓名不构成改名授权。候选把同一 characterKey 的人物写成其他姓名时属于明确身份冲突，必须列入 issues，不能只放 uncertainties。故事线中的每个实际行动者、说话者和到场人物，都必须存在于正式人物设计，并列入对应事件 participants。只在故事中被提到、但没有正式人物档案的人可以作为缺席背景事实被谈及。例外是用户原话或正式故事明确要求的电话、广播、录音等不出镜声音：可作为 action 中的声音事实，不加入 participants，也不能为其虚构 characterKey；不得把这种已授权声音误判成第三个出场人物。除此之外，未建档人物不能行动、说话、从画外发声或到场。若候选违反此规则，引用实际写出该人物行动或声音的候选原文，并把同一事件中必须同步删除或改写的 title、trigger、objective、stakes、turn、outcome、stateChanges、knowledgeChange 文本列入 affectedTextIds；不能给未建档人物虚构 characterKey，也不能把其台词转交给另一个正式人物。按 events 数组顺序检查因果引用：事件不能把自身或尚未出现的后续事件列为 predecessorEventKeys；第一项没有本集内前因时必须是空数组，后续项必须引用已经出现的直接前因。`,
 };
 const reviewSchema = z
   .object({
