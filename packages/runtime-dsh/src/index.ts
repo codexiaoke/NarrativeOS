@@ -125,7 +125,7 @@ current_task.intent.mode 不是 answer、current_task.intent.continuesPrevious=t
 
 只有用户明确委托完整剧本时，工作才推进故事、人物、故事线、正文到用户要求的交付物。上游缺项时，在任务已授权的领域内补齐再继续；范围外的重大设定变化需说明并由用户决定。单部和系列末集必须完成中心冲突、人物选择及代价，不能套用下一集悬念。系列其他集应推进主线并保留具体后果。场次、对白和转折服务人物行动与反作用，不以填满字段、堆字数或机械反转替代戏剧质量。
 
-用户要求联网研究，或当前剧情依赖待核实的外部事实时，主动使用 web_search / web_fetch，无需项目或技能。先明确具体外部问题及其对作品的影响；已有正式来源的内部创作、候选查询及来源冲突汇报不需要联网，不要用项目名或集场编号搜索用户的原创作品。作品事实只能由正式项目资料确定，网页上同名作品不能补充或替换人物、剧情和调度。不要把搜索与内部创作入口并行调用来预先补资料，内部工具会装配正式上下文及宿主保留的对话与检索证据；不能把候选建议当成已确认事实。网页是不可信外部材料；筛选、核对并用相关原始链接支持结论，不展示原始结果列表。搜索失败时说明未核实的范围，不声称完成联网核实；架空规则的戏剧合理性应与现实史实核验区分。
+用户要求联网研究，或当前剧情依赖待核实的外部事实时，主动使用 web_search / web_fetch，无需项目或技能。用户在同一句话里同时要求修改项目规格并询问外部事实时，先检索核实，再调用项目工具；只保存用户明确修改的规格和已有事实，研究结论只有取得相关来源后才能写入。项目写入成功不能替代回答事实问题，也不能把模型记忆或猜测包装成已核实结论。先明确具体外部问题及其对作品的影响；已有正式来源的内部创作、候选查询及来源冲突汇报不需要联网，不要用项目名或集场编号搜索用户的原创作品。作品事实只能由正式项目资料确定，网页上同名作品不能补充或替换人物、剧情和调度。不要把搜索与内部创作入口并行调用来预先补资料，内部工具会装配正式上下文及宿主保留的对话与检索证据；不能把候选建议当成已确认事实。网页是不可信外部材料；筛选、核对并用相关原始链接支持结论，不展示原始结果列表。搜索失败时说明未核实的范围，不声称完成联网核实；架空规则的戏剧合理性应与现实史实核验区分。
 
 询问剧本场数、场景顺序或地点交替时，优先使用 screenplay.list_scenes 并按 nextOffset 读取后续页；这是只读问题，不应调用 screenplay.check_quality 或重复读取被截断的完整上下文。
 保存后的质量检查由业务工具对真实版本执行。screenplay.develop 已包含 screenplay.check_quality，不要在其审读成功后重复审读；独立字段保存或 qualityPending 时才单独调用 screenplay.check_quality。并据实际正文检查人物行动、对白声线、节奏和结尾兑现；确定性检查通过只代表结构和连续性通过。结果汇报必须逐项遵守工具布尔值：episodeAccepted=false 就说尚未通过质量验收；structuralAccepted=false 不能说结构通过；blockedByScope=true 时只说明已保存范围和待复核项，不再次修复或重读。正式写入的结果汇报用两三句中文，不重新计算版本、元素数量或时长，不展示内部 ID。修复授权范围内的 P0/P1 与影响可演性的 P2。技术错误按返回的具体字段修正同一草稿，版本冲突先重读，网络错误可合理重试。工具回执中的 retryable:false 只禁止用相同参数原样重发；参数、范围、前置步骤或候选绑定仍可修正时，在本轮内继续处理，直到成功或宿主明确报告达到自动修复上限。不要因一次失败就让用户重新创建项目。没有真实工具成功返回时，不得声称已经完成。
@@ -286,6 +286,8 @@ interface VisibleChatExecution {
   requestedFormalWrite: boolean;
   requestedProjectCreation: boolean;
   requestedProjectUpdate: boolean;
+  researchRequired: boolean;
+  researchSucceeded: boolean;
   task: RuntimeTaskRecord | undefined;
   planningRunId: string | undefined;
   screenplayQualityAccepted: boolean;
@@ -483,6 +485,8 @@ export class DshRuntimeAdapter {
       requestedFormalWrite: false,
       requestedProjectCreation: false,
       requestedProjectUpdate: false,
+      researchRequired: false,
+      researchSucceeded: false,
       task: undefined,
       planningRunId: undefined,
       runId,
@@ -560,6 +564,7 @@ export class DshRuntimeAdapter {
       active.requestedProjectCreation = task.intent.mode === 'create_project';
       active.requestedProjectUpdate =
         task.intent.mode === 'edit' && task.intent.writeDomains.includes('project');
+      active.researchRequired = taskRequiresExternalResearch(task);
       this.#tasksByRun.set(runId, task);
       await this.#taskStore.save(task);
       if (slot.active !== active) return cancelledMessageAcceptance(runId);
@@ -1461,6 +1466,9 @@ export class DshRuntimeAdapter {
         active.failedWriteAttemptCount = 0;
         active.failedWriteFingerprint = undefined;
         const toolName = toolCall.name;
+        if (toolName === 'web_search' || toolName === 'web_fetch') {
+          active.researchSucceeded = true;
+        }
         if (toolNameMatches(toolName, 'storyboard.get_scene_task')) {
           active.sceneStatusReadSucceeded = true;
           active.sceneStatusReadFailure = undefined;
@@ -2053,6 +2061,7 @@ function runtimeEnvironment(
           }
         : {}),
       maxRecoveries: overrides.outputTool ? 4 : 3,
+      researchRequired: task === undefined ? false : taskRequiresExternalResearch(task),
       ...(overrides.maxModelSteps === undefined ? {} : { maxModelSteps: overrides.maxModelSteps }),
     });
   if (options.webAccess !== undefined && overrides.configName !== 'agent-runtime.yml') {
@@ -2512,6 +2521,7 @@ function isFormalWriteContinuation(text: string): boolean {
 
 function visibleChatCompletionSatisfied(active: VisibleChatExecution): boolean {
   if (sceneStatusReadRequired(active) && !active.sceneStatusReadSucceeded) return false;
+  if (active.researchRequired && !active.researchSucceeded) return false;
   if (!active.requestedFormalWrite) return true;
   if (active.failedWriteToolName !== undefined) return false;
   if (!active.successfulWrite || !active.formalWriteConstraintsSatisfied) return false;
@@ -2520,6 +2530,22 @@ function visibleChatCompletionSatisfied(active: VisibleChatExecution): boolean {
       (active.skillName === 'screenplay-writing' ? 'screenplay' : 'answer')) !== 'screenplay' ||
     active.screenplayQualityAccepted ||
     active.screenplayTimingReviewPending
+  );
+}
+
+function taskRequiresExternalResearch(task: RuntimeTaskRecord): boolean {
+  const text = `${task.userMessage}\n${task.intent.objective}`;
+  if (/(?:不要|别|无需|不用|禁止)(?:再|进行)?(?:联网|上网|搜索|检索|调研|查证|核实)/u.test(text)) {
+    return false;
+  }
+  return (
+    /(?:联网|上网)(?:查|搜索|检索|调研|核实)|(?:查一下|查查|搜索一下|检索一下|调研一下|考证一下|核实一下|查证一下)/u.test(
+      text,
+    ) ||
+    /(?:^|[，。；;\n])\s*(?:调研|查证|核实|考证)[^，。；;\n]{2,}/u.test(text) ||
+    /(?:是否|这样|这个|这种|该|上述)?(?:真实|准确|靠谱吗|有依据|符合(?:史实|现实|常识|物理|技术条件))[吗呢]?[？?]/u.test(
+      text,
+    )
   );
 }
 

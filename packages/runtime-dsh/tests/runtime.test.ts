@@ -71,7 +71,8 @@ test('keeps web access connected when the main prompt contains a task contract',
     root,
     'cordis.yml',
     structuredRuntimeSource(`
-    require('node:fs').writeFileSync('web-bound.json', JSON.stringify({ bound: Boolean(process.env.NARRATIVEOS_WEB_URL && process.env.NARRATIVEOS_WEB_AUTHORIZATION), task: Boolean(process.env.NARRATIVEOS_TASK_CONTROL_JSON) }));
+    const task = JSON.parse(process.env.NARRATIVEOS_TASK_CONTROL_JSON);
+    require('node:fs').writeFileSync('web-bound.json', JSON.stringify({ bound: Boolean(process.env.NARRATIVEOS_WEB_URL && process.env.NARRATIVEOS_WEB_AUTHORIZATION), task: Boolean(process.env.NARRATIVEOS_TASK_CONTROL_JSON), researchRequired: task.researchRequired }));
     notify('session.status', { sessionId, status: 'idle' });
   `),
   );
@@ -93,6 +94,7 @@ test('keeps web access connected when the main prompt contains a task contract',
       expect(JSON.parse(await readFile(join(root, 'web-bound.json'), 'utf8'))).toEqual({
         bound: true,
         task: true,
+        researchRequired: true,
       }),
     );
   } finally {
@@ -214,6 +216,7 @@ test('keeps task intent, tool availability and creative methods separate', () =>
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('确定性检查通过只代表结构和连续性通过');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('尚未有同 id 的 current_task.confirmedDecisions');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('已回答时按其决定接续，不重复提问');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('项目写入成功不能替代回答事实问题');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('每个用户回合只加载并激活一个');
 });
 

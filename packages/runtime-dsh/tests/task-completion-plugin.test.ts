@@ -85,6 +85,33 @@ test('read-only tasks never receive a save reminder', () => {
   expect(tracker.reminder()).toBeUndefined();
 });
 
+test('keeps mixed writes and factual questions open until web research succeeds', () => {
+  const tracker = createCompletionTracker({
+    ...config,
+    completionTools: ['project.update_settings'],
+    qualityTool: undefined,
+    researchRequired: true,
+  });
+  tracker.observe('project.update_settings', { isError: false });
+  expect(tracker.reminder().content[0].text).toContain('外部事实尚未');
+  tracker.observe('web_search', { isError: true });
+  expect(tracker.reminder().content[0].text).toContain('外部事实尚未');
+  tracker.observe('web_search', { isError: false });
+  expect(tracker.reminder()).toBeUndefined();
+});
+
+test('requires requested research even when the task has no write deliverable', () => {
+  const tracker = createCompletionTracker({
+    ...config,
+    completionTools: [],
+    qualityTool: undefined,
+    researchRequired: true,
+  });
+  expect(tracker.reminder().content[0].text).toContain('外部事实尚未');
+  tracker.observe('web_fetch', { isError: false });
+  expect(tracker.reminder()).toBeUndefined();
+});
+
 test('an explicit host scope blocker stops futile recovery without turning it into acceptance', () => {
   const tracker = createCompletionTracker(config);
   const evidence = { episodeAccepted: false, sourceReviewRequired: true, blockedByScope: true };

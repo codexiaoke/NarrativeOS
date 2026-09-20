@@ -20,7 +20,8 @@ export function createFailureTracker() {
           .map(([key, value]) => [key, normalize(value)]),
       );
     };
-    const error = result.error instanceof Error ? result.error.message : (result.error ?? result.content);
+    const error =
+      result.error instanceof Error ? result.error.message : (result.error ?? result.content);
     const errorText = typeof error === 'string' ? error : JSON.stringify(error);
     const connectionUnavailable =
       errorText.includes('SERVICE_UNAVAILABLE') && errorText.includes('CONNECTION_FAILED');
@@ -51,9 +52,13 @@ export function createCompletionTracker(config) {
   let blockedByScope = false;
   let automaticRepairStopped = false;
   let pendingFailure = false;
+  let researchSucceeded = false;
   let reminders = 0;
   return {
     observe(toolName, result) {
+      if ((toolName === 'web_search' || toolName === 'web_fetch') && !result.isError) {
+        researchSucceeded = true;
+      }
       if (expected.has(toolName)) {
         pendingFailure = result.isError;
         if (!result.isError) {
@@ -94,7 +99,8 @@ export function createCompletionTracker(config) {
       }
     },
     reminder() {
-      if (
+      const researchSatisfied = !config.researchRequired || researchSucceeded;
+      const writeSatisfied =
         expected.size === 0 ||
         (saved &&
           !pendingFailure &&
@@ -102,16 +108,19 @@ export function createCompletionTracker(config) {
             checked ||
             timingReviewPending ||
             blockedByScope ||
-            automaticRepairStopped))
-      )
-        return undefined;
+            automaticRepairStopped));
+      if (writeSatisfied && researchSatisfied) return undefined;
       if (reminders >= config.maxRecoveries) return undefined;
       reminders += 1;
-      const missing = pendingFailure
-        ? '上一次目标保存失败，请依据具体错误修正同一草稿或操作。'
-        : saved
-          ? '目标剧本已保存，但保存后质量检查尚未通过。请检查实际版本并修复剩余问题。'
-          : '当前目标尚无成功提交记录。请实际完成目标内容并保存，不能仅复述计划。';
+      const missing = !researchSatisfied
+        ? saved
+          ? '已保存明确的项目修改，但用户询问的外部事实尚未通过 web_search 或 web_fetch 核实。请先检索可靠来源，再回答事实问题；不要用模型记忆代替检索。'
+          : '用户询问的外部事实尚未通过 web_search 或 web_fetch 核实。请先检索可靠来源，再继续依赖该事实的保存或回答。'
+        : pendingFailure
+          ? '上一次目标保存失败，请依据具体错误修正同一草稿或操作。'
+          : saved
+            ? '目标剧本已保存，但保存后质量检查尚未通过。请检查实际版本并修复剩余问题。'
+            : '当前目标尚无成功提交记录。请实际完成目标内容并保存，不能仅复述计划。';
       return {
         id: randomUUID(),
         role: 'user',
