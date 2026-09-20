@@ -40,6 +40,7 @@ function report(blocking = false): SceneShotQualityReview {
     ).map((dimension) => ({
       dimension,
       verdict: blocking && dimension === 'action_states' ? 'blocking' : 'pass',
+      ...(blocking && dimension === 'action_states' ? { resolutionStage: 'shots' as const } : {}),
       explanation:
         blocking && dimension === 'action_states'
           ? '已坐下但出口仍在门口。'
@@ -112,6 +113,7 @@ describe('Scene Shot semantic review', () => {
         {
           dimension: 'source_fidelity',
           verdict: 'blocking',
+          resolutionStage: 'shots',
           explanation: '该声音发生时点不符。',
           correction: '仅修改错误的声音条目。',
           evidence: [
@@ -125,6 +127,20 @@ describe('Scene Shot semantic review', () => {
     expect(validate(candidate('plan.sound.soundIntents'))).toBe(false);
     expect(validate(candidate('sourceActions'))).toBe(false);
     expect(validate(candidate('plan.sound.soundIntents.0', 'plan.sound.soundIntents'))).toBe(true);
+    const upstream = {
+      checks: [
+        {
+          dimension: 'source_fidelity',
+          verdict: 'blocking',
+          resolutionStage: 'directing',
+          explanation: '正式剧本与导演原则冲突。',
+          correction: '修正上游导演原则。',
+          evidence: [{ shotIndex: 0, fieldPath: 'sourceActions', purpose: 'support' }],
+        },
+        ...checks.slice(1),
+      ],
+    };
+    expect(validate(upstream), JSON.stringify(validate.errors)).toBe(true);
   });
 
   it('accepts verbose review reasoning and stores bounded canonical explanations', async () => {
@@ -1270,6 +1286,30 @@ describe('Scene Shot semantic review', () => {
     expect(propose.mock.calls[1]?.[0]).toContain('出口改为坐在桌边');
     expect(review.mock.calls[1]?.[0]).toBe(fixed);
     expect(record).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns an upstream source conflict instead of asking the shot model to repair directing', async () => {
+    const upstream = report();
+    upstream.checks[0] = {
+      dimension: 'source_fidelity',
+      verdict: 'blocking',
+      resolutionStage: 'directing',
+      explanation: '正式剧本要求本场打开收音机，已采用导演原则却要求保持关闭。',
+      evidence: [{ shotIndex: 0, quote: '海生回到桌边坐下', purpose: 'support' as const }],
+      correction: '导演声音原则应保留本场正式剧本里的开机与调台事件。',
+    };
+    const propose = vi.fn(async () => ({ kind: 'completed' as const, value: proposal }));
+    const review = vi.fn(async () => ({ kind: 'completed' as const, value: upstream }));
+    const record = vi.fn(async () => undefined);
+
+    expect(await executeReviewedShotProposal({ propose, review, record })).toEqual({
+      kind: 'failed',
+      errorCode: 'SHOT_STAGING_SOURCE_CONFLICT',
+      detail: JSON.stringify(upstream.checks.filter((check) => check.verdict !== 'pass')),
+    });
+    expect(propose).toHaveBeenCalledOnce();
+    expect(review).toHaveBeenCalledOnce();
+    expect(record).toHaveBeenCalledOnce();
   });
 
   it('stops an unchanged repair without paying to re-review or replacing the original findings', async () => {
