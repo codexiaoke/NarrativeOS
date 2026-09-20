@@ -1387,6 +1387,43 @@ test('drops one issue with a hallucinated evidence id when another blocking issu
   ]);
 });
 
+test('keeps ungrounded issues non-blocking when the same review has valid state evidence', async () => {
+  const f = fixture();
+  f.generate.mockReset().mockResolvedValue({
+    issues: [
+      {
+        textId: 'c1',
+        counterEvidenceTextIds: ['s999'],
+        kind: 'continuity',
+        reason: '模型声称存在正式反证，但编号不存在。',
+      },
+    ],
+    uncertainties: [],
+    stateChecks: [
+      {
+        subject: '黄伞',
+        dimension: 'possession',
+        before: null,
+        after: '手中',
+        reading: 'enacted',
+        status: 'consistent',
+        evidence: [{ textId: 'c1' }],
+        explanation: '候选原文明确写出人物持有黄伞。',
+      },
+    ],
+  });
+
+  await expect(
+    reviewCreationCandidate({ ...f, policy: NARRATIVE_CONTINUITY_REVIEW }),
+  ).resolves.toMatchObject({
+    quality: {
+      accepted: true,
+      repairAttempts: 0,
+      uncertainties: ['审读另有未能对应原文编号的问题，因缺少证据未作为阻断依据。'],
+    },
+  });
+});
+
 test('rejects a malformed stringified state evidence object before acceptance', async () => {
   const f = fixture();
   f.generate.mockReset().mockResolvedValue({

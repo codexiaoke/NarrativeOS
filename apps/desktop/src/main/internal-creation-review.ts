@@ -292,7 +292,11 @@ function createReferenceReviewProtocol(
       // A grounded blocking issue remains actionable even if the provider also
       // appends one hallucinated issue ID. Drop only the unresolvable surplus;
       // if none of the intended issues can be grounded, reject the whole review.
-      if (invalidIssue && issues.length === 0) throw invalidIssue;
+      const ignoredUngroundedIssues =
+        invalidIssue !== undefined &&
+        issues.length === 0 &&
+        stateChecks.some((check) => check.status !== 'contradicted');
+      if (invalidIssue && issues.length === 0 && !ignoredUngroundedIssues) throw invalidIssue;
       if (semanticStates && stateChecks.length === 0)
         throw new ProjectAgentToolError(
           'QUALITY_EVIDENCE_INVALID',
@@ -300,7 +304,12 @@ function createReferenceReviewProtocol(
         );
       return {
         issues,
-        uncertainties: wire.data.uncertainties.slice(0, 4),
+        uncertainties: [
+          ...wire.data.uncertainties.slice(0, ignoredUngroundedIssues ? 3 : 4),
+          ...(ignoredUngroundedIssues
+            ? ['审读另有未能对应原文编号的问题，因缺少证据未作为阻断依据。']
+            : []),
+        ],
         ...(semanticStates ? { stateChecks } : {}),
       };
     },
