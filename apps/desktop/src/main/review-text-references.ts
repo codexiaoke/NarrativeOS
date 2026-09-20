@@ -6,6 +6,33 @@ type TextReference = {
   quote: string;
 };
 
+const NON_PROSE_FIELDS = new Set([
+  'audibility',
+  'canonKind',
+  'createdBy',
+  'interiorExterior',
+  'kind',
+  'mode',
+  'operation',
+  'origin',
+  'performanceKind',
+  'presentation',
+  'reading',
+  'realizationType',
+  'role',
+  'sourceDocumentType',
+  'status',
+  'type',
+]);
+
+/** Only prose may become a model-selected repair target. */
+function isReviewableTextPath(path: readonly (string | number)[]): boolean {
+  const field = path.findLast((part): part is string => typeof part === 'string');
+  if (!field) return true;
+  if (NON_PROSE_FIELDS.has(field)) return false;
+  return !/(?:At|Hash|Id|Ids|Key|Keys|MimeType|Path|Uri|Url|Version)$/u.test(field);
+}
+
 /** Labels select verbatim evidence; they never infer narrative meaning. */
 export function createReviewTextReferences(source: unknown, candidate: unknown) {
   const references = new Map<string, TextReference>();
@@ -16,6 +43,7 @@ export function createReviewTextReferences(source: unknown, candidate: unknown) 
     path: (string | number)[] = [],
   ): unknown => {
     if (typeof value === 'string') {
+      if (!isReviewableTextPath(path)) return value;
       // Keep every character and its order, including whitespace. Short passages
       // let two conflicting statements in one field be selected independently.
       const passages = value.match(/[^。！？；\n]{1,120}[。！？；\n]?|[。！？；\n]/gu) ?? [];

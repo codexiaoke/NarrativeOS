@@ -102,10 +102,73 @@ test('does not reject a storyline because outcome omits or repeats action wordin
     quality: {
       accepted: true,
       repairAttempts: 0,
-      uncertainties: [expect.stringContaining('行动与结果字段的表达分工待编辑复核')],
+      uncertainties: [expect.stringContaining('非阻断性文字复核')],
     },
   });
   expect(f.generate).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  {
+    kind: 'continuity',
+    reason: '同一个店内暗下来的状态连续描述两次，属于文字复述而不是新动作推进。',
+  },
+  {
+    kind: 'user_constraint',
+    reason: '“她没去拿纸箱”与“纸箱一动没动”是同一动作决策的两次文字表述，不构成新的可见动作。',
+  },
+])('keeps pure prose repetition non-blocking: $reason', async ({ kind, reason }) => {
+  const f = fixture();
+  f.generate.mockReset().mockResolvedValueOnce({
+    issues: [
+      {
+        path: ['synopsis'],
+        kind,
+        candidateQuote: '他拿着黄伞。',
+        relatedCandidateQuote: '随后从伞架拿起同一把黄伞。',
+        reason,
+      },
+    ],
+    uncertainties: [],
+  });
+
+  await expect(reviewCreationCandidate(f)).resolves.toMatchObject({
+    quality: {
+      accepted: true,
+      repairAttempts: 0,
+      uncertainties: [expect.stringContaining('非阻断性文字复核')],
+    },
+  });
+  expect(f.generate).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  '关灯动作被提前到正式时点之前，形成状态冲突。',
+  '正式要求妹妹关灯，候选改变了执行人并造成偏离。',
+])('keeps material continuity failures blocking: %s', async (reason) => {
+  const f = fixture();
+  f.generate.mockReset().mockImplementation(async (request) =>
+    request.outputTool.name === 'submit_creation_repairs'
+      ? {
+          replacements: [
+            { field: 'text_1', text: '他拿着黄伞。随后从伞架拿起同一把黄伞。' },
+          ],
+        }
+      : {
+          issues: [
+            {
+              path: ['synopsis'],
+              kind: 'continuity',
+              candidateQuote: '他拿着黄伞。',
+              relatedCandidateQuote: '随后从伞架拿起同一把黄伞。',
+              reason,
+            },
+          ],
+          uncertainties: [],
+        },
+  );
+
+  await expect(reviewCreationCandidate(f)).rejects.toThrow('已完成两次内部返修');
 });
 
 test('gives each storyline field semantic guidance during a cross-field repair', async () => {
@@ -744,7 +807,7 @@ test('duplicate evidence IDs cannot manufacture independent counterevidence', as
   expect(f.generate).toHaveBeenCalledTimes(1);
 });
 
-test('reference protocol cannot use affected targets to edit stable keys', async () => {
+test('reference protocol never exposes stable keys as affected targets', async () => {
   const f = fixture();
   f.generate.mockReset().mockResolvedValue({
     issues: [
@@ -773,7 +836,7 @@ test('reference protocol cannot use affected targets to edit stable keys', async
       schema: z.object({ synopsis: z.string(), sceneKey: z.string() }),
       policy: NARRATIVE_CONTINUITY_REVIEW,
     }),
-  ).rejects.toThrow('稳定引用');
+  ).rejects.toThrow('原文编号');
   expect(f.generate).toHaveBeenCalledTimes(1);
 });
 

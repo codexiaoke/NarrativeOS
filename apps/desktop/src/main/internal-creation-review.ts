@@ -280,17 +280,16 @@ export async function reviewCreationCandidate<T>(options: {
           }
         : {}),
     }));
-    const nonBlockingOutcomeRoleIssues = resolvedIssues.filter((issue) =>
-      isNonBlockingOutcomeRoleIssue(candidate, issue),
+    const nonBlockingOutcomeRoleIssues = resolvedIssues.filter(
+      (issue) =>
+        isNonBlockingOutcomeRoleIssue(candidate, issue) || isNonBlockingProseRepetitionIssue(issue),
     );
     const review = {
       ...rawReview,
       issues: resolvedIssues.filter((issue) => !nonBlockingOutcomeRoleIssues.includes(issue)),
       uncertainties: [
         ...rawReview.uncertainties,
-        ...nonBlockingOutcomeRoleIssues.map(
-          (issue) => `行动与结果字段的表达分工待编辑复核：${issue.reason}`,
-        ),
+        ...nonBlockingOutcomeRoleIssues.map((issue) => `非阻断性文字复核：${issue.reason}`),
       ].slice(0, 4),
     };
     const stateChecks = options.policy.semanticStates
@@ -497,6 +496,21 @@ function isNonBlockingOutcomeRoleIssue(
   return (
     relatedPath?.at(-1) === 'action' &&
     JSON.stringify(relatedPath.slice(0, -1)) === JSON.stringify(issue.path.slice(0, -1))
+  );
+}
+
+function isNonBlockingProseRepetitionIssue(issue: {
+  readonly kind: string;
+  readonly reason: string;
+}): boolean {
+  if (!['continuity', 'user_constraint'].includes(issue.kind)) return false;
+  const describesOnlyRepetition =
+    /(?:文字|文本|描写|表述|动作).{0,24}(?:重复|复述|冗余)|(?:重复|复述|冗余).{0,24}(?:文字|文本|描写|表述|动作)|不构成.{0,16}(?:新|实际).{0,8}(?:动作|状态|剧情|推进)/u.test(
+      issue.reason,
+    );
+  if (!describesOnlyRepetition) return false;
+  return !/(?:冲突|偏离|提前|错位|缺失|消失|违反|改变(?:了)?|执行人|施动者|时点|顺序|因果|前因|后果|知情|归属|位置|数量)/u.test(
+    issue.reason,
   );
 }
 

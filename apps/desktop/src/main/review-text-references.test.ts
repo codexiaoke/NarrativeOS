@@ -27,3 +27,27 @@ test('rejects invented IDs and cross-origin repair targets instead of guessing e
   expect(() => refs.resolve('s1', 'candidate')).toThrow('来源不符');
   expect(() => refs.resolve('c1', 'source')).toThrow('来源不符');
 });
+
+test('does not issue repair IDs for structural enums, IDs or key arrays', () => {
+  const candidate = {
+    sceneKey: 'scene-1',
+    kind: 'action',
+    elements: [
+      { kind: 'action', text: '姐姐关掉头顶的灯。' },
+      { kind: 'dialogue', characterKey: 'older_sister', text: '走吧。' },
+    ],
+    storylineEventKeys: ['event-1'],
+  };
+  const refs = createReviewTextReferences({}, candidate);
+
+  expect(refs.candidate).toEqual({
+    ...candidate,
+    elements: [
+      { kind: 'action', text: '[c1]姐姐关掉头顶的灯。' },
+      { kind: 'dialogue', characterKey: 'older_sister', text: '[c2]走吧。' },
+    ],
+  });
+  expect(refs.ids('candidate')).toEqual(['c1', 'c2']);
+  expect(refs.resolve('c1')).toMatchObject({ path: ['elements', 0, 'text'] });
+  expect(refs.resolve('c2')).toMatchObject({ path: ['elements', 1, 'text'] });
+});
