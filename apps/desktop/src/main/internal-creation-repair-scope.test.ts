@@ -18,12 +18,8 @@ const issue = {
   reason: '是否触碰钥匙矛盾',
 };
 const scope = {
-  fields: {
-    f1: [],
-    f2: [{ issueIndex: 0, quote: '他又推回钥匙。', reason: '同一动作的遗漏副本' }],
-    f3: [],
-    f4: [],
-  },
+  reviewedFieldIds: ['f1', 'f2', 'f3', 'f4'],
+  matches: [{ field: 'f2', issueIndex: 0, quote: '他又推回钥匙。', reason: '同一动作的遗漏副本' }],
 };
 
 test('story repair covers omitted copies and preserves correct evidence and unrelated fields', async () => {
@@ -66,8 +62,8 @@ test('story repair covers omitted copies and preserves correct evidence and unre
 });
 
 test.each([
-  { fields: { f1: [], f2: [], f3: [] } },
-  { fields: { ...scope.fields, f2: [...scope.fields.f2, ...scope.fields.f2] } },
+  { reviewedFieldIds: ['f1', 'f2', 'f3'], matches: [] },
+  { ...scope, matches: [...scope.matches, ...scope.matches] },
 ])('invalid or incomplete coverage cannot authorize a repair: %j', async (result) => {
   const generate = vi.fn().mockResolvedValue(result);
   await expect(
@@ -89,10 +85,15 @@ test('uses the host field id when a compatible model copies the wrong quote', as
     source: {},
     issues: [issue],
     generate: vi.fn().mockResolvedValue({
-      fields: {
-        ...scope.fields,
-        f2: [{ issueIndex: 0, quote: '他把钥匙推回去。', reason: '同一动作的遗漏副本' }],
-      },
+      reviewedFieldIds: scope.reviewedFieldIds,
+      matches: [
+        {
+          field: 'f2',
+          issueIndex: 0,
+          quote: '他把钥匙推回去。',
+          reason: '同一动作的遗漏副本',
+        },
+      ],
     }),
     record: vi.fn(),
     attempt: 0,
@@ -113,12 +114,10 @@ test('scans every field in bounded batches for compatible tool-calling models', 
   const generate = vi.fn(async (request) => {
     const batch = JSON.parse(request.userPrompt).fields as { id: string }[];
     return {
-      fields: Object.fromEntries(
-        batch.map(({ id }) => [
-          id,
-          id === 'f10' ? [{ issueIndex: 0, reason: '同一动作的遗漏副本' }] : [],
-        ]),
-      ),
+      reviewedFieldIds: batch.map(({ id }) => id),
+      matches: batch
+        .filter(({ id }) => id === 'f10')
+        .map(({ id }) => ({ field: id, issueIndex: 0, reason: '同一动作的遗漏副本' })),
     };
   });
   const record = vi.fn().mockResolvedValue(undefined);
@@ -132,16 +131,16 @@ test('scans every field in bounded batches for compatible tool-calling models', 
     attempt: 0,
   });
 
-  expect(generate).toHaveBeenCalledTimes(2);
+  expect(generate).toHaveBeenCalledTimes(1);
   expect(
     generate.mock.calls.map(([request]) => JSON.parse(request.userPrompt).fields.length),
-  ).toEqual([8, 2]);
+  ).toEqual([10]);
   expect(result[0]?.affectedTexts).toContainEqual({
     path: ['part10'],
     quote: '他又推回钥匙。',
   });
   expect(record).toHaveBeenCalledWith(
     'repair-scope-0',
-    expect.objectContaining({ batches: 2, result: { fields: expect.any(Object) } }),
+    expect.objectContaining({ batches: 1, result: { fields: expect.any(Object) } }),
   );
 });

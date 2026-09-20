@@ -397,7 +397,7 @@ test('screenplay fact review retains a user rule that explicitly targets product
   f.generate
     .mockReset()
     .mockResolvedValueOnce({ issues: [issue], uncertainties: [] })
-    .mockResolvedValueOnce({ fields: { f1: [] } })
+    .mockResolvedValueOnce({ reviewedFieldIds: ['f1'], matches: [] })
     .mockResolvedValueOnce({ replacements: [{ field: 'text_1', text: '保持动作节奏自然。' }] })
     .mockResolvedValueOnce({ issues: [], uncertainties: [] });
 
