@@ -84,14 +84,20 @@ describe('formal staging source review', () => {
     });
   });
 
-  it('grounds a director principle conflict in both the formal script and exact directing field', () => {
+  it('audits scene directing while excluding an unrepairable whole-film profile conflict', () => {
     const review = createStagingSourceReview({
       ...options,
       contextJson: JSON.stringify({
         ...material,
         directing: {
-          soundPrinciples: ['收音机保持关闭。'],
-          rhythm: '克制。',
+          projectProfileGuidance: {
+            soundPrinciples: ['收音机保持关闭，留给下一场。'],
+            rhythm: '克制。',
+          },
+          scenePlan: {
+            editorialRisks: ['本场收音机保持关闭。'],
+            objective: '让老歌继续播放。',
+          },
         },
         scene: {
           ...material.scene,
@@ -101,16 +107,16 @@ describe('formal staging source review', () => {
     });
     const directorChecks = [
       {
-        directingFieldPath: 'soundPrinciples.0',
+        directingFieldPath: 'editorialRisks.0',
         verdict: 'conflict' as const,
         scriptElementIndices: [6],
-        explanation: '正式剧本要求打开并调台，导演声音原则却要求本场保持关闭。',
+        explanation: '正式剧本要求打开并调台，当前场剪辑风险却要求本场保持关闭。',
       },
       {
-        directingFieldPath: 'rhythm',
+        directingFieldPath: 'objective',
         verdict: 'consistent' as const,
         scriptElementIndices: [],
-        explanation: '克制的节奏没有改变正式事件。',
+        explanation: '继续播放老歌没有改变正式事件。',
       },
     ];
     const finding = {
@@ -119,7 +125,7 @@ describe('formal staging source review', () => {
       participantIndices: [],
       anchorIndices: [],
       scriptElementIndices: [6],
-      directingFieldPaths: ['soundPrinciples.0'],
+      directingFieldPaths: ['editorialRisks.0'],
       explanation: directorChecks[0]!.explanation,
     };
 
@@ -138,7 +144,7 @@ describe('formal staging source review', () => {
             verdict: 'consistent',
             scriptElementIndices: [],
             explanation:
-              'soundPrinciples.0 keeps the radio off, while scriptElements 6 turns it on. This is a clear factual conflict and directly negates the scripted event.',
+              'editorialRisks.0 keeps the radio off, while scriptElements 6 turns it on. This is a clear factual conflict and directly negates the scripted event.',
           },
           directorChecks[1],
         ],
@@ -149,12 +155,12 @@ describe('formal staging source review', () => {
         {
           kind: 'director_principle_mismatch',
           scriptElementIndices: [6],
-          directingFieldPaths: ['soundPrinciples.0'],
+          directingFieldPaths: ['editorialRisks.0'],
         },
       ],
       directorChecks: [
-        { directingFieldPath: 'soundPrinciples.0', verdict: 'conflict' },
-        { directingFieldPath: 'rhythm', verdict: 'consistent' },
+        { directingFieldPath: 'editorialRisks.0', verdict: 'conflict' },
+        { directingFieldPath: 'objective', verdict: 'consistent' },
       ],
     });
     expect(
@@ -174,18 +180,24 @@ describe('formal staging source review', () => {
       verdict: 'consistent',
       findings: [],
       directorChecks: [
-        { directingFieldPath: 'soundPrinciples.0', verdict: 'consistent' },
-        { directingFieldPath: 'rhythm', verdict: 'consistent' },
+        { directingFieldPath: 'editorialRisks.0', verdict: 'consistent' },
+        { directingFieldPath: 'objective', verdict: 'consistent' },
       ],
     });
-    expect(review.userPrompt).toContain('收音机保持关闭');
+    expect(review.material.directing).toEqual({
+      editorialRisks: ['本场收音机保持关闭。'],
+      objective: '让老歌继续播放。',
+    });
+    expect(review.userPrompt).toContain('本场收音机保持关闭');
+    expect(review.userPrompt).not.toContain('留给下一场');
+    expect(JSON.stringify(review.parameters)).not.toContain('soundPrinciples');
     expect(review.systemPrompt).toContain('director_principle_mismatch');
     expect(() =>
       review.parse({
         verdict: 'blocked',
         findings: [],
         directorChecks: [
-          { ...directorChecks[0]!, directingFieldPath: 'soundPrinciples.9' },
+          { ...directorChecks[0]!, directingFieldPath: 'editorialRisks.9' },
           directorChecks[1],
         ],
       }),
@@ -263,11 +275,23 @@ describe('formal staging source review', () => {
         ...options,
         contextJson: JSON.stringify({
           ...material,
-          directing: { soundPrinciples: ['收音机在本场打开。'] },
+          directing: { scenePlan: { conflict: '收音机是本场的情感对手。' } },
         }),
       },
     ])
       expect(createStagingSourceReview(changed).cacheKey).not.toBe(key);
+
+    expect(
+      createStagingSourceReview({
+        ...options,
+        contextJson: JSON.stringify({
+          ...material,
+          directing: {
+            projectProfileGuidance: { soundPrinciples: ['收音机在本场打开。'] },
+          },
+        }),
+      }).cacheKey,
+    ).toBe(key);
   });
 
   it('rejects ambiguous indices and over-budget sources without silent truncation', () => {

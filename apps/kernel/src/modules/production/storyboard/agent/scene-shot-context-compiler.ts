@@ -227,14 +227,18 @@ export function compileSceneShotContext(input: {
     requestedTotalDurationFrames: references.requestedTotalDurationFrames,
     requiredContinuityDimensions: references.requiredContinuityDimensions,
     directing: {
-      approach: directing.currentProfile?.visualPrinciples ?? [],
-      conflict: scene.dramaticAnalysis?.conflict ?? null,
-      continuityStrategy: directing.currentProfile?.continuityStrategy ?? null,
-      editorialRisks: scene.coveragePlan.editorialRiskNotes,
-      objective: scene.dramaticAnalysis?.objective ?? null,
-      rhythm: directing.currentProfile?.rhythmStrategy ?? null,
-      soundPrinciples: directing.currentProfile?.soundPrinciples ?? [],
-      spatialAxis: scene.stagingPlan.spatialAxis,
+      projectProfileGuidance: {
+        approach: directing.currentProfile?.visualPrinciples ?? [],
+        continuityStrategy: directing.currentProfile?.continuityStrategy ?? null,
+        rhythm: directing.currentProfile?.rhythmStrategy ?? null,
+        soundPrinciples: directing.currentProfile?.soundPrinciples ?? [],
+      },
+      scenePlan: {
+        conflict: scene.dramaticAnalysis?.conflict ?? null,
+        editorialRisks: scene.coveragePlan.editorialRiskNotes,
+        objective: scene.dramaticAnalysis?.objective ?? null,
+        spatialAxis: scene.stagingPlan.spatialAxis,
+      },
     },
     scene: {
       scriptElements: scriptElements.map((element, index) => ({
