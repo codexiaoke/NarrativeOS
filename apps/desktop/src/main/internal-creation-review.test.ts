@@ -267,11 +267,19 @@ test('does not repair an issue that the same semantic review explicitly withdraw
 });
 
 test('screenplay review policy allows routine action compression but retains factual checks', () => {
+  expect(SCREENPLAY_CONTINUITY_REVIEW.policy).toBe('screenplay-semantic-narrative-state-v5');
+  expect(SCREENPLAY_CONTINUITY_REVIEW.crossFieldScope).toBe(true);
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('场景切换可以压缩');
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('状态互斥');
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('productionNotes 是专用制作备注字段');
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain(
     '候选把同一 characterKey 的人物写成其他姓名时属于明确身份冲突',
+  );
+  expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain(
+    '没有接话或没有抬头，都是对声音的正常反应',
+  );
+  expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain(
+    '明确写出发声者的身体、可见位置、现场动作',
   );
 });
 
@@ -389,6 +397,7 @@ test('screenplay fact review retains a user rule that explicitly targets product
   f.generate
     .mockReset()
     .mockResolvedValueOnce({ issues: [issue], uncertainties: [] })
+    .mockResolvedValueOnce({ fields: { f1: [] } })
     .mockResolvedValueOnce({ replacements: [{ field: 'text_1', text: '保持动作节奏自然。' }] })
     .mockResolvedValueOnce({ issues: [], uncertainties: [] });
 
