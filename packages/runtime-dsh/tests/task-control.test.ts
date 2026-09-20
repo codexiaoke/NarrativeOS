@@ -536,6 +536,7 @@ test('repairs an explicit duration edit inside a mixed research request', () => 
     continuesPrevious: false,
     deliverable: 'project',
     mode: 'edit',
+    objective: '保存当前消息中明确修改的项目规格，并继续处理同一消息中的讨论或事实问题。',
     readDomains: ['project'],
     writeDomains: ['project'],
   });
