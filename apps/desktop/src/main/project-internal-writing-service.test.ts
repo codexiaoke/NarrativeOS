@@ -570,6 +570,26 @@ test('whole-episode creation keeps the original script once without duplicate pa
   );
 });
 
+test('a repeated whole-episode request reuses the matching saved screenplay before quality review', async () => {
+  const f = fixture();
+  Object.assign(f.context.screenplays[0]!.current, { changeSummary: f.task.instruction });
+
+  const receipt = await f.service.screenplay(
+    f.task,
+    { episodeNumber: 1, rewriteWhole: false, regenerate: false, instruction: f.task.instruction },
+    { sourceFingerprint: writingSourceFingerprint(f.context) },
+  );
+
+  expect(receipt).toMatchObject({
+    changed: false,
+    episodeNumber: 1,
+    reused: true,
+    version: f.context.screenplays[0]!.current.versionNumber,
+    versionId: f.context.screenplays[0]!.current.versionId,
+  });
+  expect(f.runner.run).not.toHaveBeenCalled();
+});
+
 test('storyline creation shares semantic review and formal episode context', async () => {
   const f = fixture();
   await f.service.storyline(f.task, {

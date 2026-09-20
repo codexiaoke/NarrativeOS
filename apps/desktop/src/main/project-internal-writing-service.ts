@@ -795,6 +795,22 @@ export class ProjectInternalWritingService {
     const editable = current
       ? createEditableCreativeScreenplayEpisode(current).editableContent
       : undefined;
+    if (
+      current &&
+      input.sceneNumber === undefined &&
+      input.rewriteWhole !== true &&
+      !repair &&
+      current.current.changeSummary?.trim() === task.instruction.trim()
+    )
+      return {
+        changed: false,
+        episodeNumber: input.episodeNumber,
+        message: `第 ${input.episodeNumber} 集已保存过同一委托，复用正式版本并继续检查质量。`,
+        reused: true,
+        status: 'saved',
+        version: current.current.versionNumber,
+        versionId: current.current.versionId,
+      };
     if (current && input.sceneNumber === undefined && input.rewriteWhole !== true && !repair)
       throw new ProjectAgentToolError(
         'SCOPE_REQUIRED',
