@@ -371,6 +371,7 @@ describe('Scene Shot semantic review', () => {
             { index: 1, kind: 'action', text: '下一镜才把钥匙放上桌。' },
           ],
         },
+        currentShots: null,
       }) +
       '</scene_context>只核对本镜实际动作。';
     const refs = {
@@ -386,7 +387,14 @@ describe('Scene Shot semantic review', () => {
       expect(shot.sourceStagingMovements).toEqual([
         { scriptElementIndex: 0, description: '右肩湿痕，右手持钥匙，回桌坐下。', subjectIndex: 0 },
       ]);
-      expect(JSON.parse(user).sourceAndRequest.context.staging.movements).toHaveLength(3);
+      expect(JSON.parse(user).sourceAndRequest.context.staging.movements).toEqual([
+        {
+          scriptElementIndex: null,
+          description: '场景未绑定动作的其他调度。',
+          subjectIndex: 0,
+        },
+      ]);
+      expect(JSON.parse(user).sourceAndRequest.context.currentShots).toBeNull();
       expect(_system).toContain('版本引用只证明绑定关系');
       expect(shot.sourceActions).toEqual([{ scriptElementIndex: 0, text: '海生回到桌边坐下。' }]);
       return response({

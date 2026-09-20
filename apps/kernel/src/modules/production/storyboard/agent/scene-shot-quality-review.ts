@@ -600,13 +600,9 @@ function reviewBatchSource(
 ): unknown {
   if (source === null || typeof source !== 'object' || !('context' in source)) return source;
   const context = source.context;
-  if (
-    context === null ||
-    typeof context !== 'object' ||
-    !('currentShots' in context) ||
-    !Array.isArray(context.currentShots)
-  )
-    return source;
+  if (context === null || typeof context !== 'object') return source;
+  const currentShots =
+    'currentShots' in context && Array.isArray(context.currentShots) ? context.currentShots : null;
   const selected = visible.map(
     (shot) =>
       references.currentShots?.findIndex((current) => current.plan.shotId === shot.shotId) ?? -1,
@@ -673,15 +669,19 @@ function reviewBatchSource(
     context: {
       ...context,
       ...projectedFormal,
-      currentShots: context.currentShots.filter((shot: { index: number }) => {
-        if (selected.includes(shot.index)) return true;
-        if (unmatched.length === 0) return false;
-        const baseline = baselineSourceSchema.safeParse(shot);
-        return (
-          !baseline.success ||
-          baseline.data.scriptElementIndices.some((index) => sourceIndices.has(index))
-        );
-      }),
+      ...(currentShots === null
+        ? {}
+        : {
+            currentShots: currentShots.filter((shot: { index: number }) => {
+              if (selected.includes(shot.index)) return true;
+              if (unmatched.length === 0) return false;
+              const baseline = baselineSourceSchema.safeParse(shot);
+              return (
+                !baseline.success ||
+                baseline.data.scriptElementIndices.some((index) => sourceIndices.has(index))
+              );
+            }),
+          }),
     },
   };
 }
