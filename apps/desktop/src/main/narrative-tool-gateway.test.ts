@@ -2687,6 +2687,47 @@ describe('NarrativeToolGateway', () => {
     });
   });
 
+  it('decodes MiniMax JSON-string objects inside internal repair scope arrays', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const schema = z
+      .object({
+        fields: z
+          .object({
+            f1: z.array(
+              z
+                .object({
+                  issueIndex: z.number().int().nonnegative(),
+                  reason: z.string().min(1),
+                })
+                .strict(),
+            ),
+          })
+          .strict(),
+      })
+      .strict();
+    const binding = gateway.issueAgent({
+      description: '核对内部返修范围。',
+      label: '返修范围',
+      name: 'submit_creation_repair_scope',
+      parameters: z.toJSONSchema(
+        schema,
+      ) as AgentRuntimeExecuteRequest['payload']['outputTool']['parameters'],
+    });
+    const client = await connect(binding);
+    const accepted = await client.callTool({
+      name: 'submit_creation_repair_scope',
+      arguments: {
+        fields: {
+          f1: [JSON.stringify({ issueIndex: 0, reason: '同一事实的遗漏副本' })],
+        },
+      },
+    });
+    expect(accepted.isError).not.toBe(true);
+    expect(binding.readAgentOutput?.()).toEqual({
+      fields: { f1: [{ issueIndex: 0, reason: '同一事实的遗漏副本' }] },
+    });
+  });
+
   it('accepts an explicit directing movement patch without requiring a rewritten full plan', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({

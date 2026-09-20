@@ -2979,6 +2979,8 @@ function normalizeAgentOutputArguments(
 
 const SCHEMA_CONTAINER_OUTPUT_TOOLS = new Set([
   'submit_creation',
+  'submit_creation_repairs',
+  'submit_creation_repair_scope',
   'submit_scene_shot_candidate',
 ]);
 
