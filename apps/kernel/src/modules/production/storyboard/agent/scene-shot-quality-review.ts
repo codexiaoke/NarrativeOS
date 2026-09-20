@@ -17,8 +17,10 @@ import {
 } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { SceneShotReferenceContext } from './scene-shot-model-output';
 
-export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v38';
+export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v39';
 const MAX_EVIDENCE_QUOTE_LENGTH = 8_000;
+const MAX_STORED_EXPLANATION_LENGTH = 800;
+const MAX_MODEL_EXPLANATION_LENGTH = 4_000;
 const MAX_REVIEW_TARGETS_PER_BATCH = 2;
 const dimensions = [
   'source_fidelity',
@@ -67,7 +69,7 @@ export const sceneShotQualityReviewSchema = z
             dimension: z.enum(dimensions),
             reviewedShotIndices: z.array(z.number().int().min(0).max(79)).min(1).max(80).optional(),
             verdict: z.enum(['pass', 'blocking', 'uncertain']),
-            explanation: text(800),
+            explanation: text(MAX_STORED_EXPLANATION_LENGTH),
             evidence: z
               .array(
                 z
@@ -97,6 +99,7 @@ const batchReviewSchema = sceneShotQualityReviewSchema
         sceneShotQualityReviewSchema.shape.checks.element
           .omit({ reviewedShotIndices: true })
           .extend({
+            explanation: text(MAX_MODEL_EXPLANATION_LENGTH),
             evidence: z
               .array(
                 z
@@ -347,10 +350,13 @@ async function reviewSceneShotQualityInternal(
       : [];
     const actionIndices = new Set(sourceActions.map((action) => action.scriptElementIndex));
     const sourceStagingMovements = source.success
-      ? (source.data.context.staging?.movements ?? []).filter(
-          (movement) =>
-            movement.scriptElementIndex !== null && actionIndices.has(movement.scriptElementIndex),
-        ).map((movement) => compactSourceStagingMovement(movement, sourceActions))
+      ? (source.data.context.staging?.movements ?? [])
+          .filter(
+            (movement) =>
+              movement.scriptElementIndex !== null &&
+              actionIndices.has(movement.scriptElementIndex),
+          )
+          .map((movement) => compactSourceStagingMovement(movement, sourceActions))
       : [];
     const spokenDialogue = (shot.plan.sound?.dialogueLineIds ?? []).map((id) => {
       const index = options.references.scriptElements.findIndex(
@@ -541,7 +547,11 @@ async function reviewSceneShotQualityInternal(
               errorCode: 'SHOT_REVIEW_EVIDENCE_INVALID',
               detail: `The selected adjacent exit/entry states are already exactly equal: ${JSON.stringify(evidence)}. They cannot establish a boundary mismatch. Re-read the indexed fields and correct this finding; retain other findings. If these equal states contradict a formal action, select that actual evidence instead. Do not change correct states to satisfy the mistaken comparison.`,
             };
-          grounded.push({ ...check, evidence });
+          grounded.push({
+            ...check,
+            explanation: limitModelExplanation(check.explanation, MAX_STORED_EXPLANATION_LENGTH),
+            evidence,
+          });
         }
         return { ok: true, value: { checks: grounded } };
       },
@@ -591,6 +601,10 @@ async function reviewSceneShotQualityInternal(
       ...(verificationReceipts.length ? { verificationReceipts } : {}),
     },
   };
+}
+
+function limitModelExplanation(value: string, maximum: number): string {
+  return value.length <= maximum ? value : `${value.slice(0, maximum - 1).trimEnd()}…`;
 }
 
 function compactSourceStagingMovement(
@@ -715,10 +729,9 @@ function projectFormalReviewContext(
   formal: {
     scene: { scriptElements: { index: number }[] } & Record<string, unknown>;
     staging?:
-      | ({ movements: ({ scriptElementIndex: number | null } & Record<string, unknown>)[] } & Record<
-          string,
-          unknown
-        >)
+      | ({
+          movements: ({ scriptElementIndex: number | null } & Record<string, unknown>)[];
+        } & Record<string, unknown>)
       | undefined;
   },
   visibleSourceIndices: ReadonlySet<number>,

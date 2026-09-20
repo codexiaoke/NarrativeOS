@@ -127,6 +127,29 @@ describe('Scene Shot semantic review', () => {
     expect(validate(candidate('plan.sound.soundIntents.0', 'plan.sound.soundIntents'))).toBe(true);
   });
 
+  it('accepts verbose review reasoning and stores bounded canonical explanations', async () => {
+    const verbose = report();
+    verbose.checks = verbose.checks.map((check) => ({
+      ...check,
+      explanation: '逐项核对后未发现明确矛盾。'.repeat(100),
+    }));
+    const result = await reviewSceneShotQuality({
+      sourcePrompt: '',
+      proposal,
+      references,
+      execute: async (_system, prompt) => fieldResponse(prompt, verbose),
+    });
+
+    expect(result.kind).toBe('completed');
+    if (result.kind !== 'completed') return;
+    expect(result.value.checks).toHaveLength(5);
+    expect(
+      result.value.checks.every(
+        (check) => check.explanation.length <= 800 && check.explanation.endsWith('…'),
+      ),
+    ).toBe(true);
+  });
+
   it.each(['confirmed', 'unsupported', 'uncertain'] as const)(
     'independently verifies non-pass evidence (%s) and retains the original judgment',
     async (verdict) => {

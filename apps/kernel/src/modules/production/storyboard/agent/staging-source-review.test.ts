@@ -1,7 +1,8 @@
+import Ajv2020 from 'ajv/dist/2020';
 import { stagingReviewDirectorIndexMap } from './staging-source-review';
 import { describe, expect, it } from 'vitest';
 
-import { createStagingSourceReview } from './staging-source-review';
+import { createStagingSourceReview, stagingSourceReviewSchema } from './staging-source-review';
 
 const material = {
   scene: { heading: '内 修伞铺 夜', scriptElements: [{ index: 1, text: '小林推门进来。' }] },
@@ -81,6 +82,22 @@ describe('formal staging source review', () => {
       verdict: 'consistent',
       findings: [],
     });
+  });
+
+  it('accepts a verbose model explanation and stores a bounded canonical finding', () => {
+    const review = createStagingSourceReview(options);
+    const explanation = '入口与动作终点存在直接冲突。'.repeat(100);
+    const validate = new Ajv2020({ strict: false }).compile(review.parameters);
+    const output = {
+      ...blocked,
+      findings: [{ ...blocked.findings[0], explanation }],
+    };
+
+    expect(validate(output), JSON.stringify(validate.errors)).toBe(true);
+    const parsed = review.parse(output);
+    expect(parsed.findings[0]!.explanation.length).toBeLessThanOrEqual(900);
+    expect(parsed.findings[0]!.explanation.endsWith('…')).toBe(true);
+    expect(stagingSourceReviewSchema.parse(parsed)).toEqual(parsed);
   });
 
   it('requires exact source indices, actual evidence and consistent verdicts', () => {
