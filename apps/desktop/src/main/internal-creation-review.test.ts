@@ -6,6 +6,7 @@ import {
   CREATION_GROUNDING_REVIEW,
   NARRATIVE_CONTINUITY_REVIEW,
   SCREENPLAY_CONTINUITY_REVIEW,
+  STORY_GROUNDING_REVIEW,
   STORYLINE_CONTINUITY_REVIEW,
   reviewCreationCandidate,
 } from './internal-creation-review';
@@ -268,12 +269,18 @@ test('does not repair an issue that the same semantic review explicitly withdraw
 test('screenplay review policy allows routine action compression but retains factual checks', () => {
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('场景切换可以压缩');
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('状态互斥');
-  expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain(
-    'productionNotes 是专用制作备注字段',
-  );
+  expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('productionNotes 是专用制作备注字段');
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain(
     '候选把同一 characterKey 的人物写成其他姓名时属于明确身份冲突',
   );
+});
+
+test('story review does not invent possession or reject an established offscreen destination', () => {
+  expect(STORY_GROUNDING_REVIEW.policy).toBe('story-facts-and-continuity-v4');
+  expect(STORY_GROUNDING_REVIEW.systemPrompt).toContain('当前持有人不自动等于最终归属人');
+  expect(STORY_GROUNDING_REVIEW.systemPrompt).toContain('正式目标已经给出目的地');
+  expect(STORY_GROUNDING_REVIEW.systemPrompt).toContain('不能从相邻摆放、衬垫、使用关系');
+  expect(STORY_GROUNDING_REVIEW.systemPrompt).toContain('被原文明示属于同一人的私物');
 });
 
 test('storyline review treats a different name for a formal character as an identity conflict', () => {
@@ -448,6 +455,8 @@ test('gives each storyline field semantic guidance during a cross-field repair',
     expect.objectContaining({ field: 'text_2', guidance: expect.stringContaining('新局面') }),
   ]);
   expect(repairRequest.systemPrompt).toContain('不能为了补足 action 而把同一动作再复制进 outcome');
+  expect(repairRequest.systemPrompt).toContain('不得在 replacement 的另一句里重述同一受争议断言');
+  expect(repairRequest.systemPrompt).toContain('不得把它从一个字段搬到另一个字段');
 });
 
 test('repairs every evidenced occurrence of one fact while preserving a different use of the same word', async () => {
