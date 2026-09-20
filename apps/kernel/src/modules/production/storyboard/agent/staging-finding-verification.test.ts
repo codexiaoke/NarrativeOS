@@ -14,6 +14,8 @@ const review: StagingSourceReview = {
 };
 it('retains real and unresolved issues, removes only explicitly disproven allegations and preserves originals', () => {
   const verifier = createStagingFindingVerification({ scene: { exitText: '手已抬起' } }, review);
+  expect(verifier.systemPrompt).toContain('正式原文本身省略的微动作');
+  expect(verifier.systemPrompt).toContain('盖上盖”也不自动等于密封');
   const checks = [
     { findingIndex: 2, sourceRelation: 'uncertain', evidence: '无法排除动作位置矛盾。' },
     { findingIndex: 0, sourceRelation: 'compatible', evidence: '正式场末原文已明确抬手。' },

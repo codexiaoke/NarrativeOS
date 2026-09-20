@@ -77,6 +77,8 @@ describe('formal staging source review', () => {
     expect(review.systemPrompt).toContain('隔案板接触物件');
     expect(review.systemPrompt).toContain('不能把执行者的身体锚点改成对方座位');
     expect(review.systemPrompt).toContain('多条 movement 共同覆盖');
+    expect(review.systemPrompt).toContain('不审判正式剧本本身是否省略了微动作');
+    expect(review.systemPrompt).toContain('盖上盖”不等于密封');
     expect(review.parse(blocked)).toEqual(blocked);
     expect(review.parse({ verdict: 'consistent', findings: [] })).toEqual({
       verdict: 'consistent',
