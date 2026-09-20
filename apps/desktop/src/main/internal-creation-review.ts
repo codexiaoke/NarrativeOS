@@ -646,7 +646,9 @@ function isResolvedHistoricalIssue(issue: {
 }): boolean {
   return (
     (issue.affectedTexts?.length ?? 0) === 0 &&
-    /(?:已修好|已经修好|修复已生效|修复完成|基本修复完成|无残留|未发现残留)/u.test(issue.reason)
+    /(?:已修好|已经修好|修复已生效|修复完成|基本修复完成|无残留|未发现残留|撤销此条|实际没有发现.{0,24}(?:冲突|矛盾)|没有实际(?:冲突|矛盾)|无实际(?:冲突|矛盾))/u.test(
+      issue.reason,
+    )
   );
 }
 

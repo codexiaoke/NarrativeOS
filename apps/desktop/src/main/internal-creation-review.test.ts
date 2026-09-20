@@ -191,6 +191,53 @@ test('does not retry an issue whose own review says the historical problem is fi
   expect(f.generate).toHaveBeenCalledTimes(1);
 });
 
+test('does not repair an issue that the same semantic review explicitly withdraws', async () => {
+  const f = fixture();
+  const reason = '重新审视：实际没有发现持有与转移上的硬矛盾。撤销此条。';
+  f.generate.mockReset().mockResolvedValueOnce({
+    issues: [
+      {
+        textId: 'c1',
+        counterEvidenceTextIds: ['c2'],
+        affectedTextIds: [],
+        kind: 'continuity',
+        stateCheck: {
+          subject: '黄伞',
+          dimension: 'possession',
+          before: '手中',
+          after: '仍在手中',
+          reading: 'enacted',
+        },
+        reason,
+      },
+    ],
+    uncertainties: [],
+    stateChecks: [
+      {
+        subject: '黄伞',
+        dimension: 'possession',
+        before: '手中',
+        after: '仍在手中',
+        reading: 'enacted',
+        status: 'consistent',
+        evidence: ['c1'],
+        explanation: '持有关系连续。',
+      },
+    ],
+  });
+
+  await expect(
+    reviewCreationCandidate({ ...f, policy: NARRATIVE_CONTINUITY_REVIEW }),
+  ).resolves.toMatchObject({
+    quality: {
+      accepted: true,
+      repairAttempts: 0,
+      uncertainties: [expect.stringContaining('撤销此条')],
+    },
+  });
+  expect(f.generate).toHaveBeenCalledTimes(1);
+});
+
 test('screenplay review policy allows routine action compression but retains factual checks', () => {
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('场景切换可以压缩');
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('状态互斥');
