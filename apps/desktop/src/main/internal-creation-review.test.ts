@@ -310,9 +310,15 @@ test('screenplay review policy allows routine action compression but retains fac
 });
 
 test('story review does not invent possession or reject an established offscreen destination', () => {
-  expect(STORY_GROUNDING_REVIEW.policy).toBe('story-facts-and-continuity-v4');
+  expect(STORY_GROUNDING_REVIEW.policy).toBe('story-facts-and-continuity-v5');
   expect(STORY_GROUNDING_REVIEW.systemPrompt).toContain('当前持有人不自动等于最终归属人');
-  expect(STORY_GROUNDING_REVIEW.systemPrompt).toContain('正式目标已经给出目的地');
+  expect(STORY_GROUNDING_REVIEW.systemPrompt).toContain(
+    '不能用目的地是甲家、甲与持有人同行',
+  );
+  expect(STORY_GROUNDING_REVIEW.systemPrompt).toContain(
+    '不得在 stateChecks 中把未写出的交接描述成已经发生',
+  );
+  expect(STORY_GROUNDING_REVIEW.systemPrompt).toContain('正式目标只给出目的地或最终归属人');
   expect(STORY_GROUNDING_REVIEW.systemPrompt).toContain('不能从相邻摆放、衬垫、使用关系');
   expect(STORY_GROUNDING_REVIEW.systemPrompt).toContain('被原文明示属于同一人的私物');
 });
