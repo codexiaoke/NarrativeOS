@@ -33,3 +33,44 @@ it('retains real and unresolved issues, removes only explicitly disproven allega
   ])
     expect(() => verifier.parse({ checks: bad })).toThrow();
 });
+
+it('keeps director field receipts aligned when independent verification removes a source allegation', () => {
+  const directorReview: StagingSourceReview = {
+    verdict: 'blocked',
+    findings: [
+      {
+        kind: 'director_principle_mismatch',
+        movementIndices: [],
+        participantIndices: [],
+        anchorIndices: [],
+        scriptElementIndices: [2],
+        directingFieldPaths: ['soundPrinciples.0'],
+        explanation: '声音原则与正式事件冲突。',
+      },
+    ],
+    directorChecks: [
+      {
+        directingFieldPath: 'soundPrinciples.0',
+        verdict: 'conflict',
+        scriptElementIndices: [2],
+        explanation: '声音原则与正式事件冲突。',
+      },
+    ],
+  };
+  const verifier = createStagingFindingVerification({}, directorReview);
+  const result = verifier.parse({
+    checks: [{ findingIndex: 0, verdict: 'unsupported', evidence: '两者并未相反。' }],
+  });
+
+  expect(result.review).toMatchObject({
+    verdict: 'consistent',
+    findings: [],
+    directorChecks: [
+      {
+        directingFieldPath: 'soundPrinciples.0',
+        verdict: 'consistent',
+        scriptElementIndices: [],
+      },
+    ],
+  });
+});

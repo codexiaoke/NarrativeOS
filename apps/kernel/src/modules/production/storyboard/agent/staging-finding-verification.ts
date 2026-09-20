@@ -44,10 +44,32 @@ formalMaterial.directing 也是待核对导演结果。director_principle_mismat
         verification.checks.filter((c) => c.verdict !== 'unsupported').map((c) => c.findingIndex),
       );
       const findings = review.findings.filter((_, index) => retained.has(index));
+      const retainedDirectorPaths = new Set(
+        findings.flatMap((finding) =>
+          finding.kind === 'director_principle_mismatch' ? (finding.directingFieldPaths ?? []) : [],
+        ),
+      );
       return {
         review: {
+          ...review,
           verdict: findings.length ? 'blocked' : 'consistent',
           findings,
+          ...(review.directorChecks === undefined
+            ? {}
+            : {
+                directorChecks: review.directorChecks.map((check) =>
+                  check.verdict === 'conflict' &&
+                  !retainedDirectorPaths.has(check.directingFieldPath)
+                    ? {
+                        ...check,
+                        verdict: 'consistent' as const,
+                        scriptElementIndices: [],
+                        explanation:
+                          `独立证据复核未保留该字段的冲突指控：${check.explanation}`.slice(0, 900),
+                      }
+                    : check,
+                ),
+              }),
         } as StagingSourceReview,
         verification: { originalReview: review, checks: verification.checks },
       };
