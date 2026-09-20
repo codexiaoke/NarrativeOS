@@ -617,9 +617,17 @@ export class ProjectInternalWritingService {
     const formalCharacterIdentities = context.characters.current.content.characters.map(
       ({ characterKey, name }) => ({ characterKey, name }),
     );
+    const userConstraintText = [
+      task.instruction,
+      task.originalRequest,
+      ...(task.constraints ?? []),
+      ...(task.creativeContext?.conversation
+        .filter(({ role }) => role === 'user' || role === 'decision')
+        .map(({ text }) => text) ?? []),
+    ].join('\n');
     const forbidsSecrets =
       /(?:无|没有|不要|别|不加|不写|不设|不需要)[^，。；;！？!?\n]{0,8}(?:秘密|隐瞒|隐情)/u.test(
-        task.instruction,
+        userConstraintText,
       );
     const base = {
       kind: 'storyline.develop_episode',
@@ -671,7 +679,18 @@ export class ProjectInternalWritingService {
             '按观看顺序排列的本集因果事件。每个事件至少有一名 role=actor 的行动者；整集至少一项 stateChanges.kind=decision；首项无前因，后续项引用已出现的前因；只有末项的 episodeEndHook 非空。',
           ),
       })
-      .strict();
+      .strict()
+      .overwrite((output) =>
+        forbidsSecrets
+          ? {
+              ...output,
+              events: output.events.map((event) => ({
+                ...event,
+                knowledgeChange: { ...event.knowledgeChange, withheld: [] },
+              })),
+            }
+          : output,
+      );
     const save = async (output: z.infer<typeof schema>, runId: string) => {
       const normalizedEvents = normalizeStorylineEpisodeEndHooks(
         normalizeStorylineSelfPredecessors(output.events),
@@ -787,16 +806,6 @@ export class ProjectInternalWritingService {
       ...base,
       generationTimeoutMs: 360_000,
       schema,
-      validate: (output) => {
-        if (
-          forbidsSecrets &&
-          output.events.some((event) => event.knowledgeChange.withheld.length > 0)
-        )
-          throw new ProjectAgentToolError(
-            'VALIDATION_ERROR',
-            '用户明确不要秘密或隐瞒；所有 knowledgeChange.withheld 必须是空数组。',
-          );
-      },
       save,
     });
   }

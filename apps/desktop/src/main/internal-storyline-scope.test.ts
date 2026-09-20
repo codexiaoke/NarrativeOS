@@ -183,7 +183,7 @@ test('first creation still works without an event selection', async () => {
   ).toBe(true);
 });
 
-test('first creation rejects invented withheld facts when the user requested no secrets', async () => {
+test('first creation removes invented withheld facts when the user requested no secrets', async () => {
   const f = fixture();
   f.context.storylines.splice(0);
   f.task.instruction = '姐妹正常关店，无秘密，不要隐瞒。妈妈只通过电话说一句。';
@@ -203,5 +203,11 @@ test('first creation rejects invented withheld facts when the user requested no 
       },
     })),
   });
-  expect(() => recipe.validate?.(output)).toThrow('withheld 必须是空数组');
+  expect(
+    (
+      output as {
+        events: { knowledgeChange: { withheld: unknown[] } }[];
+      }
+    ).events.every((event) => event.knowledgeChange.withheld.length === 0),
+  ).toBe(true);
 });
