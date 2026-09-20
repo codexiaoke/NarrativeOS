@@ -42,7 +42,7 @@ continuesPrevious 仅用于用户确实接续上一任务的消息，如“继�
 adoptMediaCandidates 必须明确填写：只有本轮用户明确要求采用图片/视频候选或授权自动采用时为 true。仅生成候选、先不要采用、供我选择时必须为 false，上一轮采用指令不能扩展到新候选。
 objective 用一句话精确描述当前要完成的事情；constraints 仅记录真实 user 发言、decision 回答和正式作品中明确的要求，不自行增加。assistant 的建议、推荐、试写或“我先按这个方向”不是用户决定，即使用户后来笼统说“刚才确定的内容”也不能把全部助手内容列为必须保留。对“继续”不能推导出认可助手刚提出的所有候选。用户最新修改优先，例如从开船改为“不开船，停在岸边谈”后，不得遗失该限制或保留旧开船方案。
 creativeContext 是宿主摘取的本会话对话和真实检索回执；结合它理解“第二个”“不要那个”“你定”“继续”等指代。助手建议和网页都不是用户授权；已否决、不确定和短试写不得自动采纳。“你定”只适用于正在讨论的局部，“继续”默认延续最近交流；上一轮讨论不能恢复更早的写入权限。用户明确说“按刚才讨论写完整故事”时才从共创切换正式写入，constraints 保留已明确的重要选择及否决方向。
-requiredQuestions 仅用于已明确委托正式写入、但仍有会显著改变人物行动、核心冲突或结局的未决选择。通常只问一个关键问题，可开放提问或提供 2–3 个短选项，不强制推荐。已经回答或用户明确委托本范围选择时不重复问。探索讨论用 answer，不设置 requiredQuestions，由主 Agent 自然交流；用户对探索问题的回答不会自动变成正式成稿授权。
+requiredQuestions 仅用于已明确委托正式写入、但仍有会显著改变人物行动、核心冲突或结局的未决选择。通常只问一个关键问题，可开放提问或提供 2–3 个短选项，不强制推荐。已经回答或用户明确委托本范围选择时不重复问。内部工具、模型、审读、返修或保存失败不是剧情分歧，绝不能据此创建 requiredQuestions；用户已经说“其余小动作你安排”时，画外音后的反应、动作怎么收、镜头或表演细节由 Agent 自行处理。探索讨论用 answer，不设置 requiredQuestions，由主 Agent 自然交流；用户对探索问题的回答不会自动变成正式成稿授权。
 allowDynamicCreativeQuestions：故事、人物、故事线或剧本正式写入默认 true，允许主动确认过程中发现的重要剧情分歧，不要求用户先声明讨论意愿；用户明确将本任务相关选择全部交给 Agent 才 false。咨询、探索、试写及 production 制作任务省略，主 Agent 可自然追问；不能用于询问技术修复或把问题扩展成更多阶段。
 示例："网络调研一下故事是否合理，如果不合理怎么修改呢？" → answer。
 示例："新建《夜班》，先把项目建好，我们从故事开始" → create_project / deliverable=project / writeDomains=[project]；创建项目后自然开始故事共创，不保存完整故事。
@@ -77,7 +77,8 @@ export function taskPlanningParameters(input: TaskPlanningInput) {
 }
 
 export function resolveTaskIntent(input: TaskPlanningInput, output: unknown): RuntimeTaskIntent {
-  const { authorizationSource, ...intent } = taskPlanningSchema(input).parse(output);
+  const { authorizationSource, ...plannedIntent } = taskPlanningSchema(input).parse(output);
+  const intent = removeUnauthorizedTechnicalQuestions(input.text, plannedIntent);
   if (isReadOnlyExistingMediaPresentationRequest(input.text)) {
     return runtimeTaskIntentSchema.parse({
       ...intent,
@@ -142,6 +143,33 @@ export function resolveTaskIntent(input: TaskPlanningInput, output: unknown): Ru
     ...intent,
     authorizationQuote: original.slice(0, 4000),
   });
+}
+
+function removeUnauthorizedTechnicalQuestions<
+  T extends {
+    allowDynamicCreativeQuestions?: boolean | undefined;
+    requiredQuestions?: RuntimeTaskIntent['requiredQuestions'];
+  },
+>(text: string, intent: T): T {
+  if (!intent.requiredQuestions?.length) return intent;
+  const delegatesSmallChoices =
+    /(?:其余|其他|剩下|余下).{0,20}(?:小动作|动作|反应|细节|表演|画面|处理).{0,20}(?:你(?:来)?(?:定|安排|处理)|交给你|自行安排|自由发挥)/u.test(
+      text,
+    );
+  const questions = intent.requiredQuestions.filter((question) => {
+    const content = `${question.header ?? ''}\n${question.question}\n${question.detail ?? ''}`;
+    const technical =
+      /(?:内部|工具|模型|审读|返修|重试|Schema|schema|保存失败|能否(?:最终)?保存|通过(?:校验|审读|检查)|技术冲突)/u.test(
+        content,
+      );
+    const delegatedSmallChoice =
+      delegatesSmallChoices &&
+      /(?:小动作|动作|反应|画外|对白|台词|画面|镜头|表演|节奏|怎么收|如何收)/u.test(content) &&
+      !/(?:核心关系|人物关系|核心动机|结局|和解|分开|生死|价值取向|主要冲突)/u.test(content);
+    return !technical && !delegatedSmallChoice;
+  });
+  if (questions.length === intent.requiredQuestions.length) return intent;
+  return { ...intent, requiredQuestions: questions.length ? questions : undefined };
 }
 
 function isExplicitProjectSettingsWriteRequest(text: string): boolean {

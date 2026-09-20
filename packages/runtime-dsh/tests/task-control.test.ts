@@ -89,6 +89,37 @@ test('preserves semantic story questions for the visible agent and rejects inval
   ).toBe(false);
 });
 
+test('drops a technical screenplay question after the user delegated remaining small actions', () => {
+  const text =
+    '现在把这个故事写成90秒的剧本吧。少说多做，妈妈不出镜，最后两个人一起离开。其余这场戏的小动作你安排。';
+  const intent = resolveTaskIntent(
+    { text, projectId },
+    {
+      objective: '完成90秒剧本',
+      mode: 'edit',
+      deliverable: 'screenplay',
+      writeDomains: ['storyline', 'screenplay'],
+      authorizationSource: 'current_message',
+      continuesPrevious: false,
+      constraints: ['妈妈不出镜', '最后两个人一起离开'],
+      allowDynamicCreativeQuestions: true,
+      requiredQuestions: [
+        {
+          id: 'after_off_screen_line',
+          header: '画外对白后怎么收',
+          question: '画外对白落下后姐妹该怎么反应？',
+          detail: '工具语义返修产生冲突，需要用户拍板才能最终保存。',
+          options: [{ label: '无反应' }, { label: '只写动作' }, { label: '允许剪影' }],
+        },
+      ],
+    },
+  );
+
+  expect(intent.requiredQuestions).toBeUndefined();
+  expect(intent.mode).toBe('edit');
+  expect(intent.writeDomains).toEqual(['storyline', 'screenplay']);
+});
+
 test('keeps explicit permission for important creative questions discovered during writing', () => {
   const text = '故事线也设计一下，有什么重要问题可以和我讨论。';
   const intent = resolveTaskIntent(
