@@ -5426,6 +5426,8 @@ describe('NarrativeToolGateway', () => {
         criticalProblems: ['关键选择未发生'],
         canonConflicts: [],
         recommendedEdits: ['补足选择的反作用'],
+        evidence: ['这是一段不应回传给主 Agent 或返修模型的长篇审读证据。'.repeat(200)],
+        constraintResults: [{ source: 'story.world.governingRules[0]', status: 'consistent' }],
         dramaticDrive: 2,
         characterVoice: 4,
         causality: 4,
@@ -5493,6 +5495,9 @@ describe('NarrativeToolGateway', () => {
       reviewedVersionId: versions[0],
       editorial: { criticalProblems: ['关键选择未发生'] },
     });
+    expect(calls[1]![3]?.editorial).not.toHaveProperty('evidence');
+    expect(calls[1]![3]?.editorial).not.toHaveProperty('constraintResults');
+    expect(calls[1]![3]?.editorial).not.toHaveProperty('recommendedEdits');
   });
 
   it('rejects quality acceptance if formal references change during the review', async () => {

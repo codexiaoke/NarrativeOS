@@ -4406,6 +4406,10 @@ function compactInternalScreenplayQuality(quality: Record<string, unknown>) {
     nextRequiredAction,
     repairTargets,
   } = quality;
+  const compactEditorial =
+    editorial && typeof editorial === 'object'
+      ? compactScreenplayEditorial(editorial as Record<string, unknown>)
+      : editorial;
   return {
     reviewedVersionId,
     reviewedVersion,
@@ -4418,10 +4422,31 @@ function compactInternalScreenplayQuality(quality: Record<string, unknown>) {
     sourceReviewRequired,
     blockedByScope,
     episodeFindings,
-    editorial,
+    editorial: compactEditorial,
     nextRequiredAction,
     repairTargets,
   };
+}
+
+function compactScreenplayEditorial(editorial: Record<string, unknown>) {
+  const keys = [
+    'accepted',
+    'averageScore',
+    'dramaticDrive',
+    'characterVoice',
+    'causality',
+    'endingPayoff',
+    'pacing',
+    'specificity',
+    'durationSupport',
+    'durationSupportReason',
+    'criticalProblems',
+    'canonConflicts',
+    'uncertainties',
+  ] as const;
+  return Object.fromEntries(
+    keys.flatMap((key) => (editorial[key] === undefined ? [] : [[key, editorial[key]]])),
+  );
 }
 
 const SCENE_CANDIDATE_READ_TOOLS = new Set([
