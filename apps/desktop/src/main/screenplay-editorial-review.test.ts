@@ -140,6 +140,9 @@ describe('independent screenplay review', () => {
         const request = agentRuntimeExecuteRequestSchema.parse(input);
         if (request.payload.outputTool.name === 'submit_editorial_review') {
           const material = JSON.parse(request.payload.userPrompt);
+          expect(request.payload.systemPrompt).toContain(
+            '不能仅因少对白、动作日常或没有外部冲突而统称静态或重复',
+          );
           expect(material.screenplays[0].durationAssessment).toMatchObject({
             totalDurationStatus: 'unverified',
             targetDurationSeconds: 600,
