@@ -39,6 +39,7 @@ import {
   outputFieldRepairParameters,
   supportsOutputFieldRepair,
 } from './agent-output-field-repair';
+import { normalizeAgentOutputJsonContainers } from './agent-output-json-containers';
 import { normalizeAgentOutputIntegerStrings } from './agent-output-integer-strings';
 import { normalizeAgentOutputNullCarriers } from './agent-output-null-carriers';
 import { normalizeAgentOutputNumericEnums } from './agent-output-numeric-enums';
@@ -2751,8 +2752,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           isError: true,
         };
       }
-      const nullCarriers = normalizeAgentOutputNullCarriers(
+      const jsonContainers = normalizeAgentOutputJsonContainers(
         output,
+        capability.outputTool.parameters,
+      );
+      const nullCarriers = normalizeAgentOutputNullCarriers(
+        jsonContainers.output,
         capability.outputTool.parameters,
       );
       const normalized = normalizeAgentOutputNumericEnums(
@@ -2775,6 +2780,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       );
       output = undeclared.output as Record<string, unknown>;
       const normalizationReceipt = {
+        ...(jsonContainers.paths.length
+          ? {
+              jsonContainerNormalizations: jsonContainers.paths.slice(0, 32),
+              jsonContainerNormalizationCount: jsonContainers.paths.length,
+            }
+          : {}),
         ...(nullCarriers.paths.length
           ? {
               nullCarrierNormalizations: nullCarriers.paths.slice(0, 32),

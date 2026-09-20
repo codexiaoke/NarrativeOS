@@ -2251,6 +2251,49 @@ describe('NarrativeToolGateway', () => {
     binding.release();
   });
 
+  it('decodes double-serialized JSON containers before output validation', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      name: 'submit_characters',
+      label: '提交人物',
+      description: '提交人物数组。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['characters'],
+        properties: {
+          characters: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['name', 'limitations'],
+              properties: {
+                name: { type: 'string' },
+                limitations: { type: 'array', items: { type: 'string' } },
+              },
+            },
+          },
+        },
+      },
+    });
+    const client = await connect(binding);
+    const accepted = await client.callTool({
+      name: 'submit_characters',
+      arguments: {
+        characters: '[{"name":"陈兰","limitations":"[\\"不擅长直说\\"]"}]',
+      },
+    });
+    expect(accepted.isError).not.toBe(true);
+    expect(binding.readAgentOutput()).toEqual({
+      characters: [{ name: '陈兰', limitations: ['不擅长直说'] }],
+    });
+    expect(accepted.content).toEqual([
+      expect.objectContaining({ text: expect.stringContaining('jsonContainerNormalizationCount') }),
+    ]);
+    binding.release();
+  });
+
   it('names undeclared and missing fields in actual output-tool repair feedback', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({
