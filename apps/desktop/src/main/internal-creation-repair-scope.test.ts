@@ -104,6 +104,25 @@ test('uses the host field id when a compatible model copies the wrong quote', as
   });
 });
 
+test('normalizes an unambiguous one-based issue index from a compatible model', async () => {
+  const result = await expandCreationRepairScope({
+    candidate,
+    source: {},
+    issues: [issue],
+    generate: vi.fn().mockResolvedValue({
+      reviewedFieldIds: scope.reviewedFieldIds,
+      matches: [{ field: 'f2', issueIndex: 1, reason: '同一动作的遗漏副本' }],
+    }),
+    record: vi.fn(),
+    attempt: 0,
+  });
+
+  expect(result[0]?.affectedTexts).toContainEqual({
+    path: ['episode'],
+    quote: '他又推回钥匙。',
+  });
+});
+
 test('scans every field in bounded batches for compatible tool-calling models', async () => {
   const manyFields = Object.fromEntries(
     Array.from({ length: 10 }, (_, index) => [
