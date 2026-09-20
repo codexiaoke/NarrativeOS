@@ -4036,15 +4036,16 @@ function capabilityAllowsTool(capability: ProjectCapability, name: string): bool
   const task = capability.task;
   if (task === undefined) return true;
   if (!taskAllowsTool(task, name)) return false;
-  // A new automatic production continuation must first dispatch through the
-  // durable entrypoint. It will reuse an active run or create a new run after
-  // a previous terminal failure. Reading the old terminal receipt first made
-  // models treat STAGE_RETRY_LIMIT as permanent and skip the authorized retry.
+  // Every newly authorized automatic production edit must first dispatch
+  // through the durable entrypoint. A receipt belongs to an earlier turn and
+  // cannot prove that the current camera, staging, panel, or continuation
+  // request ran. Reading it first made models treat old terminal state as the
+  // outcome of the new request and stop without saving anything.
   if (
     name === 'storyboard.get_scene_task' &&
     task.intent.mode === 'edit' &&
     task.intent.deliverable === 'production' &&
-    task.intent.productionStartingStage === 'continue' &&
+    task.intent.productionStartingStage !== undefined &&
     capability.sceneTaskDispatches.size === 0
   )
     return false;
