@@ -15,15 +15,15 @@ const review: StagingSourceReview = {
 it('retains real and unresolved issues, removes only explicitly disproven allegations and preserves originals', () => {
   const verifier = createStagingFindingVerification({ scene: { exitText: '手已抬起' } }, review);
   const checks = [
-    { findingIndex: 2, verdict: 'uncertain', evidence: '无法排除动作位置矛盾。' },
-    { findingIndex: 0, verdict: 'unsupported', evidence: '正式场末原文已明确抬手。' },
-    { findingIndex: 1, verdict: 'confirmed', evidence: '原文未离开，候选已出门。' },
+    { findingIndex: 2, sourceRelation: 'uncertain', evidence: '无法排除动作位置矛盾。' },
+    { findingIndex: 0, sourceRelation: 'compatible', evidence: '正式场末原文已明确抬手。' },
+    { findingIndex: 1, sourceRelation: 'contradiction', evidence: '原文未离开，候选已出门。' },
   ];
   const result = verifier.parse({ checks });
   expect(result.review).toEqual({ verdict: 'blocked', findings: review.findings.slice(1) });
   expect(result.verification.originalReview).toEqual(review);
   expect(
-    verifier.parse({ checks: checks.map((c) => ({ ...c, verdict: 'unsupported' })) }).review,
+    verifier.parse({ checks: checks.map((c) => ({ ...c, sourceRelation: 'compatible' })) }).review,
   ).toEqual({ verdict: 'consistent', findings: [] });
   for (const bad of [
     checks.slice(1),
@@ -59,7 +59,7 @@ it('keeps director field receipts aligned when independent verification removes 
   };
   const verifier = createStagingFindingVerification({}, directorReview);
   const result = verifier.parse({
-    checks: [{ findingIndex: 0, verdict: 'unsupported', evidence: '两者并未相反。' }],
+    checks: [{ findingIndex: 0, sourceRelation: 'compatible', evidence: '两者并未相反。' }],
   });
 
   expect(result.review).toMatchObject({

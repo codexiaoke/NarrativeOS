@@ -145,7 +145,9 @@ describe('SqliteSceneShotAgentRepository', () => {
         material: { original: '小林推门进来' },
         verification: {
           originalReview: { verdict: 'blocked', findings: [] },
-          checks: [{ findingIndex: 0, verdict: 'unsupported', evidence: '完整原文支持该动作。' }],
+          checks: [
+            { findingIndex: 0, sourceRelation: 'compatible', evidence: '完整原文支持该动作。' },
+          ],
         },
         modelPolicy: { id: 'test' },
         runtimeRunIds: [randomUUID()],

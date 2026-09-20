@@ -1013,7 +1013,13 @@ it.each([true, false])(
         phases.push(phase);
         if (phase === 'verify')
           return {
-            checks: [{ findingIndex: 0, verdict: 'confirmed', evidence: '原文与锚点归属相反。' }],
+            checks: [
+              {
+                findingIndex: 0,
+                sourceRelation: 'contradiction',
+                evidence: '原文与锚点归属相反。',
+              },
+            ],
           };
         if (phase === 'repair') {
           expect(request.userPrompt).toContain('窗边站位名称含混');
@@ -1092,7 +1098,11 @@ it('refuses malformed review evidence, unrelated repairs and results arriving af
           : phase === 'verify'
             ? {
                 checks: [
-                  { findingIndex: 0, verdict: 'confirmed', evidence: '原文与锚点归属相反。' },
+                  {
+                    findingIndex: 0,
+                    sourceRelation: 'contradiction',
+                    evidence: '原文与锚点归属相反。',
+                  },
                 ],
               }
             : {
@@ -1179,7 +1189,13 @@ it.each(['consistent', 'blocked', 'invalid', 'cancelled'] as const)(
         phases.push(phase);
         if (phase === 'verify')
           return {
-            checks: [{ findingIndex: 0, verdict: 'confirmed', evidence: '原文与锚点归属相反。' }],
+            checks: [
+              {
+                findingIndex: 0,
+                sourceRelation: 'contradiction',
+                evidence: '原文与锚点归属相反。',
+              },
+            ],
           };
         if (phase === 'repair') {
           const data = JSON.parse(request.userPrompt);
@@ -1392,7 +1408,7 @@ it('derives only changed route boundaries and never echoes legacy spatial narrat
   ).toThrow(/first movement must start/);
 });
 
-it.each(['unsupported', 'uncertain'] as const)(
+it.each(['compatible', 'uncertain'] as const)(
   'verifies spatial allegations before authorizing a repair (%s)',
   async (verdict) => {
     const fixture = sourceFixture();
@@ -1417,7 +1433,11 @@ it.each(['unsupported', 'uncertain'] as const)(
           const material = JSON.parse(request.userPrompt).formalMaterial;
           expect(material.scene.entryText).toBe(initial.references.spatialReviewSource!.entryText);
           expect(material.scene.exitText).toBe(initial.references.spatialReviewSource!.exitText);
-          return { checks: [{ findingIndex: 0, verdict, evidence: '核对原文与动作起止位置。' }] };
+          return {
+            checks: [
+              { findingIndex: 0, sourceRelation: verdict, evidence: '核对原文与动作起止位置。' },
+            ],
+          };
         }
         return {
           verdict: 'blocked',
@@ -1433,7 +1453,7 @@ it.each(['unsupported', 'uncertain'] as const)(
         };
       },
     });
-    if (verdict === 'unsupported') {
+    if (verdict === 'compatible') {
       const result = await operation;
       expect(result.content).toEqual(content);
       expect(result.proof.reviews[0]?.report).toEqual({ verdict: 'consistent', findings: [] });

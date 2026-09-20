@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
-export const STAGING_SOURCE_REVIEW_VERSION = 'nos.review.staging-source:v11';
+export const STAGING_SOURCE_REVIEW_VERSION = 'nos.review.staging-source:v12';
 const MAX_STORED_EXPLANATION_LENGTH = 900;
 const MAX_MODEL_EXPLANATION_LENGTH = 4_000;
 const index = z.number().int().nonnegative();
