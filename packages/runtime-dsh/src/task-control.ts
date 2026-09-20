@@ -90,6 +90,16 @@ export function resolveTaskIntent(input: TaskPlanningInput, output: unknown): Ru
       writeDomains: [],
     });
   }
+  if (isExplicitProjectSettingsWriteRequest(input.text)) {
+    return runtimeTaskIntentSchema.parse({
+      ...intent,
+      authorizationQuote: input.text.slice(0, 4_000),
+      continuesPrevious: false,
+      deliverable: 'project',
+      mode: 'edit',
+      writeDomains: ['project'],
+    });
+  }
   // Legacy lexical repairs can narrow a write, never turn a discussion into one.
   if (intent.mode === 'answer')
     return runtimeTaskIntentSchema.parse({ ...intent, authorizationQuote: '' });
@@ -130,6 +140,20 @@ export function resolveTaskIntent(input: TaskPlanningInput, output: unknown): Ru
   return runtimeTaskIntentSchema.parse({
     ...intent,
     authorizationQuote: original.slice(0, 4000),
+  });
+}
+
+function isExplicitProjectSettingsWriteRequest(text: string): boolean {
+  const clauses = text.match(/[^。！？!?\n]+[。！？!?\n]?/gu) ?? [text];
+  return clauses.some((clause) => {
+    const asksWhetherToChange =
+      /[？?]\s*$/u.test(clause) ||
+      /(?:要不要|是否|是不是|能不能|可不可以|可以吗|合适吗|怎么样|好吗)/u.test(clause);
+    if (asksWhetherToChange) return false;
+
+    return /(?:片子|短片|本片|作品|项目|时长|片长|总时长)[^，。；;！？!?\n]{0,12}(?:改成|改为|调整为|设为)[^，。；;！？!?\n]{0,12}\d+(?:\.\d+)?\s*(?:秒|分钟|集)/u.test(
+      clause,
+    );
   });
 }
 

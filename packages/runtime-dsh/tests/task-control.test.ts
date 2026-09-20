@@ -515,6 +515,52 @@ test('current explicit project edit does not inherit the previous answer-only re
   expect(current.intent.writeDomains).toEqual(['project']);
 });
 
+test('repairs an explicit duration edit inside a mixed research request', () => {
+  const text =
+    '收音机是妈妈以前在店里听的，现在她搬去妹妹家了。别写成追忆逝者，也不要翻旧账。片子改成90秒。收音机是八十年代常见的晶体管收音机，开了要等一会儿才响，这样真实吗？';
+  const intent = resolveTaskIntent(
+    { text, projectId },
+    {
+      objective: '调研八十年代晶体管收音机开机延迟是否真实',
+      mode: 'answer',
+      deliverable: 'answer',
+      writeDomains: [],
+      readDomains: ['project'],
+      authorizationSource: 'current_message',
+      continuesPrevious: false,
+      constraints: ['不要写成追忆逝者', '不要翻旧账'],
+    },
+  );
+  expect(intent).toMatchObject({
+    authorizationQuote: text,
+    continuesPrevious: false,
+    deliverable: 'project',
+    mode: 'edit',
+    readDomains: ['project'],
+    writeDomains: ['project'],
+  });
+});
+
+test('keeps a tentative duration question as discussion', () => {
+  const text = '你觉得片子要不要改成90秒？';
+  const intent = resolveTaskIntent(
+    { text, projectId },
+    {
+      objective: '讨论片长是否应该调整为九十秒',
+      mode: 'answer',
+      deliverable: 'answer',
+      writeDomains: [],
+      readDomains: ['project'],
+      authorizationSource: 'current_message',
+      continuesPrevious: false,
+      constraints: [],
+    },
+  );
+  expect(intent.mode).toBe('answer');
+  expect(intent.writeDomains).toEqual([]);
+  expect(intent.authorizationQuote).toBe('');
+});
+
 test('a current consumer character image request cannot inherit an older visual-design task', () => {
   const previous = record();
   const input = {
