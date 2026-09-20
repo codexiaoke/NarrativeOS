@@ -194,6 +194,99 @@ test('does not retry an issue whose own review says the historical problem is fi
 test('screenplay review policy allows routine action compression but retains factual checks', () => {
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('场景切换可以压缩');
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('状态互斥');
+  expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain(
+    'productionNotes 是专用制作备注字段',
+  );
+});
+
+test('screenplay fact review does not apply a literary-body style rule to production notes', async () => {
+  const f = fixture();
+  const candidate = {
+    elements: [{ kind: 'action', text: '阿苓打开收音机，沙沙声响了两拍。' }],
+    productionNotes: '沙沙底噪在拨旋钮之前要响足两拍，让人体会到机器不需要预热。',
+  };
+  const source = { userRequest: '文学剧本正文不写景别、运镜等导演向表述。' };
+  const reason =
+    'productionNotes 里的“让人体会到”面向观众，属于导演向表达，与文学剧本正文要求擦边。';
+  f.generate.mockReset().mockResolvedValue({
+    issues: [
+      {
+        path: ['productionNotes'],
+        kind: 'user_constraint',
+        candidateQuote: candidate.productionNotes,
+        sourceQuote: source.userRequest,
+        stateCheckIndices: [0],
+        reason,
+      },
+    ],
+    uncertainties: [],
+    stateChecks: [
+      {
+        subject: '制作备注表达',
+        dimension: 'presentation',
+        before: '文学剧本正文不写导演向表述',
+        after: '制作备注包含节奏意图',
+        reading: 'reported',
+        status: 'contradicted',
+        evidence: [
+          { origin: 'candidate', path: ['productionNotes'], quote: candidate.productionNotes },
+          { origin: 'source', path: ['userRequest'], quote: source.userRequest },
+        ],
+        explanation: reason,
+      },
+    ],
+  });
+
+  await expect(
+    reviewCreationCandidate({
+      ...f,
+      candidate,
+      source,
+      schema: z.object({
+        elements: z.array(z.object({ kind: z.string(), text: z.string() })),
+        productionNotes: z.string(),
+      }),
+      policy: SCREENPLAY_CONTINUITY_REVIEW,
+    }),
+  ).resolves.toMatchObject({
+    candidate,
+    quality: {
+      accepted: true,
+      repairAttempts: 0,
+      uncertainties: [expect.stringContaining('非阻断性文字复核')],
+    },
+  });
+});
+
+test('screenplay fact review retains a user rule that explicitly targets production notes', async () => {
+  const f = fixture();
+  const candidate = { productionNotes: '必须用快速剪辑呈现。' };
+  const source = { userRequest: 'productionNotes 制作备注里不要写剪辑要求。' };
+  const issue = {
+    path: ['productionNotes'],
+    kind: 'user_constraint',
+    candidateQuote: candidate.productionNotes,
+    sourceQuote: source.userRequest,
+    reason: '制作备注直接违反用户针对 productionNotes 的要求。',
+  };
+  f.generate
+    .mockReset()
+    .mockResolvedValueOnce({ issues: [issue], uncertainties: [] })
+    .mockResolvedValueOnce({ replacements: [{ field: 'text_1', text: '保持动作节奏自然。' }] })
+    .mockResolvedValueOnce({ issues: [], uncertainties: [] });
+
+  await expect(
+    reviewCreationCandidate({
+      ...f,
+      candidate,
+      source,
+      schema: z.object({ productionNotes: z.string() }),
+      policy: { ...SCREENPLAY_CONTINUITY_REVIEW, semanticStates: false },
+    }),
+  ).resolves.toMatchObject({
+    candidate: { productionNotes: '保持动作节奏自然。' },
+    quality: { repairAttempts: 1 },
+  });
 });
 
 test.each([

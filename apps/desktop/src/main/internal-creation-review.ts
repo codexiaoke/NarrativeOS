@@ -34,7 +34,7 @@ export const NARRATIVE_CONTINUITY_REVIEW = {
 export const SCREENPLAY_CONTINUITY_REVIEW = {
   ...NARRATIVE_CONTINUITY_REVIEW,
   policy: 'screenplay-semantic-narrative-state-v3',
-  systemPrompt: `${NARRATIVE_CONTINUITY_REVIEW.systemPrompt}\n剧本以 elements 中实际发生的动作、对白和表演为事实主体。场景切换可以压缩装箱、走路、开门等不改变剧情方向的日常过程；下一场用可见的新状态承接，不要求把每个机械步骤逐项演出。summary、entryText、exitText、objective、outcome 是场景声明，可以概括 elements 已表达的同一行动，不要求逐字重复每个名词。只有关键动作被省略、前置状态不可能成立、同一对象前后状态互斥，或执行人、时点、位置、持有关系与正式要求冲突时才列 issue。若候选原句已经直接写出你所称“缺失”或“未演出”的动作，不得再以缺失为由拒绝。普通压缩和表达详略放入 uncertainties。`,
+  systemPrompt: `${NARRATIVE_CONTINUITY_REVIEW.systemPrompt}\n剧本以 elements 中实际发生的动作、对白和表演为事实主体。场景切换可以压缩装箱、走路、开门等不改变剧情方向的日常过程；下一场用可见的新状态承接，不要求把每个机械步骤逐项演出。summary、entryText、exitText、objective、outcome 是场景声明，可以概括 elements 已表达的同一行动，不要求逐字重复每个名词。productionNotes 是专用制作备注字段，不是 elements 文学正文；其中的节奏、表演、声音、灯光、道具或场面安排语言不能仅因“导演向”“面向观众”或表达风格列为事实与连续性问题。只有 productionNotes 与正式事实、用户明确针对制作备注的要求或同场 elements 的实际状态冲突时，才可据此列 issue。只有关键动作被省略、前置状态不可能成立、同一对象前后状态互斥，或执行人、时点、位置、持有关系与正式要求冲突时才列 issue。若候选原句已经直接写出你所称“缺失”或“未演出”的动作，不得再以缺失为由拒绝。普通压缩和表达详略放入 uncertainties。`,
 };
 export const STORYLINE_CONTINUITY_REVIEW = {
   ...NARRATIVE_CONTINUITY_REVIEW,
@@ -317,7 +317,8 @@ export async function reviewCreationCandidate<T>(options: {
       (issue) =>
         isNonBlockingOutcomeRoleIssue(candidate, issue) ||
         isNonBlockingProseRepetitionIssue(issue) ||
-        isResolvedHistoricalIssue(issue),
+        isResolvedHistoricalIssue(issue) ||
+        isNonBlockingScreenplayProductionNoteIssue(options.policy, issue),
     );
     const review = {
       ...rawReview,
@@ -330,11 +331,23 @@ export async function reviewCreationCandidate<T>(options: {
         ...nonBlockingOutcomeRoleIssues.map((issue) => `非阻断性文字复核：${issue.reason}`),
       ].slice(0, 4),
     };
+    const blockingStateCheckIndices = new Set(
+      review.issues.flatMap((issue) => issue.stateCheckIndices ?? []),
+    );
+    const nonBlockingStateCheckIndices = new Set(
+      nonBlockingOutcomeRoleIssues.flatMap((issue) => issue.stateCheckIndices ?? []),
+    );
     const stateChecks = options.policy.semanticStates
       ? narrativeStateChecksSchema
           .parse('stateChecks' in review ? review.stateChecks : undefined)
-          .map((check) => ({
+          .map((check, index) => ({
             ...check,
+            ...(nonBlockingStateCheckIndices.has(index) && !blockingStateCheckIndices.has(index)
+              ? {
+                  status: 'uncertain' as const,
+                  explanation: `非阻断性文字复核：${check.explanation}`,
+                }
+              : {}),
             evidence: check.evidence.map((evidence) => ({
               ...evidence,
               path: locate(evidence.path, evidence.quote, evidence.origin),
@@ -577,6 +590,31 @@ function isResolvedHistoricalIssue(issue: {
   return (
     (issue.affectedTexts?.length ?? 0) === 0 &&
     /(?:已修好|已经修好|修复已生效|修复完成|基本修复完成|无残留|未发现残留)/u.test(issue.reason)
+  );
+}
+
+function isNonBlockingScreenplayProductionNoteIssue(
+  policy: CreationReviewPolicy,
+  issue: {
+    readonly kind: string;
+    readonly path: readonly (string | number)[];
+    readonly sourceQuote?: string | undefined;
+    readonly reason: string;
+  },
+): boolean {
+  if (
+    policy.policy !== SCREENPLAY_CONTINUITY_REVIEW.policy ||
+    issue.kind !== 'user_constraint' ||
+    issue.path.at(-1) !== 'productionNotes' ||
+    !issue.sourceQuote
+  )
+    return false;
+  if (/(?:productionNotes|制作备注|制作提示|生产备注)/iu.test(issue.sourceQuote)) return false;
+  return (
+    /(?:文学剧本)?正文/u.test(issue.sourceQuote) &&
+    /(?:导演向|观众|读者|观者|科普|景别|运镜|镜头|剪辑|表达|强调|烘托|节奏)/u.test(
+      issue.reason,
+    )
   );
 }
 
