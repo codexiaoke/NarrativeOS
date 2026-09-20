@@ -50,6 +50,10 @@ const factReasoningEffort = process.env.NARRATIVEOS_EVAL_FACT_REASONING;
 if (factReasoningEffort && !model.reasoningEfforts.includes(factReasoningEffort))
   throw new Error('The evaluation model does not support the requested fact reasoning effort.');
 const consumerResumeRoot = process.env.NARRATIVEOS_EVAL_CONSUMER_RESUME_ROOT;
+const consumerResumeMessage =
+  process.env.NARRATIVEOS_EVAL_CONSUMER_MESSAGE_FILE === undefined
+    ? undefined
+    : await readFile(process.env.NARRATIVEOS_EVAL_CONSUMER_MESSAGE_FILE, 'utf8');
 if (
   consumerResumeRoot &&
   (!path.isAbsolute(consumerResumeRoot) ||
@@ -58,6 +62,8 @@ if (
     process.env.NARRATIVEOS_EVAL_CASES !== 'consumer-workflow')
 )
   throw new Error('Consumer resume requires an isolated consumer evaluation root.');
+if (consumerResumeMessage !== undefined && !consumerResumeRoot)
+  throw new Error('A custom consumer message is only valid for an isolated resumed evaluation.');
 const root = consumerResumeRoot ?? (await mkdtemp(path.join(tmpdir(), 'narrativeos-agent-eval-')));
 if (consumerResumeRoot) {
   const checkpoint = JSON.parse(await readFile(path.join(root, 'consumer-workflow.json'), 'utf8'));
@@ -170,6 +176,7 @@ await writeFile(
     consumerResumePhase: consumerResumeRoot
       ? process.env.NARRATIVEOS_EVAL_CONSUMER_RESUME_PHASE
       : undefined,
+    consumerResumeMessage,
   }),
   { mode: 0o600 },
 );

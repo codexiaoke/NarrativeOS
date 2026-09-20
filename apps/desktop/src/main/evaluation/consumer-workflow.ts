@@ -79,6 +79,7 @@ const freshMessages = [
 /** Real Agent turns from a consumer scenario; no seeded creative documents or tool instructions. */
 export async function evaluateConsumerWorkflow(options: {
   resumePhase?: string | undefined;
+  resumeMessage?: string | undefined;
   runtime: Pick<DshRuntimeAdapter, 'startSession' | 'sendMessage' | 'cancel'>;
   events: readonly RuntimeEvent[];
   kernel: KernelClient;
@@ -141,7 +142,11 @@ export async function evaluateConsumerWorkflow(options: {
       { mode: 0o600 },
     );
   try {
-    for (const [id, message] of scenarioMessages.slice(startIndex)) {
+    for (const [id, configuredMessage] of scenarioMessages.slice(startIndex)) {
+      const message =
+        id === options.resumePhase && options.resumeMessage !== undefined
+          ? options.resumeMessage.trim()
+          : configuredMessage;
       options.assertAvailable();
       console.log(`[consumer] ${id}`);
       const baseline = options.events.length;

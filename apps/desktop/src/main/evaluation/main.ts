@@ -69,6 +69,7 @@ import {
 const configSchema = z.object({
   structuredReplayFile: z.string().refine(path.isAbsolute).optional(),
   consumerResumePhase: z.string().min(1).optional(),
+  consumerResumeMessage: z.string().trim().min(1).max(8_000).optional(),
   imageReplayProjectId: z.uuid().optional(),
   credentialRoot: z.string(),
   configuration: textModelConfigurationSchema,
@@ -399,6 +400,7 @@ async function run() {
         if (name === 'consumer-workflow') {
           const result = await evaluateConsumerWorkflow({
             resumePhase: config.consumerResumePhase,
+            resumeMessage: config.consumerResumeMessage,
             runtime: activeRuntime,
             events,
             kernel: kernel.client,
