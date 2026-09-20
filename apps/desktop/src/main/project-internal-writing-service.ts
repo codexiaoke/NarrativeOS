@@ -363,14 +363,30 @@ export class ProjectInternalWritingService {
               .max(1),
           });
     const relationshipSchema = mainAgentCharacterDesignContentSchema.shape.relationships.element;
+    const wholeCastRelationshipSchema = relationshipSchema.extend({
+      fromCharacterKey: relationshipSchema.shape.fromCharacterKey.describe(
+        '必须精确引用本次 characters 中一个正式人物的 characterKey。',
+      ),
+      toCharacterKey: relationshipSchema.shape.toCharacterKey.describe(
+        '必须精确引用本次 characters 中另一个正式人物的 characterKey，不能与 fromCharacterKey 相同。',
+      ),
+    });
     const designSchema =
       singleEpisode === undefined
-        ? mainAgentCharacterDesignContentSchema
+        ? mainAgentCharacterDesignContentSchema.extend({
+            relationships: z
+              .array(wholeCastRelationshipSchema)
+              .min(1)
+              .max(MAX_CHARACTER_RELATIONSHIP_COUNT)
+              .describe(
+                '只记录正式人物之间的核心关系。每一对人物不分方向最多一条；若 characters 只有两人，此数组只能有一条。',
+              ),
+          })
         : mainAgentCharacterDesignContentSchema.extend({
             characters: z.array(characterSchema).min(2).max(MAX_CHARACTER_DESIGN_COUNT),
             relationships: z
               .array(
-                relationshipSchema.extend({
+                wholeCastRelationshipSchema.extend({
                   changes: z
                     .array(
                       relationshipSchema.shape.changes.element.extend({
@@ -382,7 +398,10 @@ export class ProjectInternalWritingService {
                 }),
               )
               .min(1)
-              .max(MAX_CHARACTER_RELATIONSHIP_COUNT),
+              .max(MAX_CHARACTER_RELATIONSHIP_COUNT)
+              .describe(
+                '只记录正式人物之间的核心关系。每一对人物不分方向最多一条；若 characters 只有两人，此数组只能有一条。',
+              ),
           });
     const matches = characters.filter(
       (c) => c.name === input.character || c.characterKey === input.character,
@@ -420,7 +439,7 @@ export class ProjectInternalWritingService {
         fields: input.fields?.toSorted() ?? null,
       },
       ...this.source(task, context),
-      systemPrompt: `${COMMON}\n人物要有具体目标、弱点、行动策略、矛盾、声线和阶段变化。关系有方向、权力和冲突依据。只记录状态实际改变的集；同一人物的 episodeStates 和同一关系的 changes 在同一集各只记录一项，将该集多个转折整合到这一项的起点、原因、行动与结果，不删除重要变化来凑条数。${singleEpisode === undefined ? '' : `本项目正式故事仅有第${singleEpisode}集，每个人物的 episodeStates 和每条关系的 changes 必须各有且仅有一项，episodeNumber=${singleEpisode}；场景或动作节点不是新的集。`}`,
+      systemPrompt: `${COMMON}\n人物要有具体目标、弱点、行动策略、矛盾、声线和阶段变化。关系有方向、权力和冲突依据。relationships 只记录本次 characters 中正式建立档案的人物；故事里只被提到、没有人物档案的亲属、路人或画外人物不能建立关系，更不能借用另一正式人物的 characterKey 代替。每一对人物不分 from/to 方向只能提交一条核心关系，把双方诉求写入同一条 fromWants 和 toWants；若 characters 只有两人，relationships 必须恰好一条。只记录状态实际改变的集；同一人物的 episodeStates 和同一关系的 changes 在同一集各只记录一项，将该集多个转折整合到这一项的起点、原因、行动与结果，不删除重要变化来凑条数。${singleEpisode === undefined ? '' : `本项目正式故事仅有第${singleEpisode}集，每个人物的 episodeStates 和每条关系的 changes 必须各有且仅有一项，episodeNumber=${singleEpisode}；场景或动作节点不是新的集。`}`,
     };
     if (selected)
       return this.runner.run(task, {
@@ -496,6 +515,32 @@ export class ProjectInternalWritingService {
         },
       },
       validate: (output) => {
+        const generatedCharacterKeys = new Set(output.characters.map((c) => c.characterKey));
+        const generatedRelationshipPairs = new Set<string>();
+        for (const relationship of output.relationships) {
+          if (
+            !generatedCharacterKeys.has(relationship.fromCharacterKey) ||
+            !generatedCharacterKeys.has(relationship.toCharacterKey)
+          )
+            throw new ProjectAgentToolError(
+              'VALIDATION_ERROR',
+              `关系“${relationship.label}”只能引用本次 characters 中的正式人物，不能用现有人物 key 代替未建档人物。`,
+            );
+          if (relationship.fromCharacterKey === relationship.toCharacterKey)
+            throw new ProjectAgentToolError(
+              'VALIDATION_ERROR',
+              `关系“${relationship.label}”不能连接人物自身。`,
+            );
+          const pair = [relationship.fromCharacterKey, relationship.toCharacterKey]
+            .sort()
+            .join('\u0000');
+          if (generatedRelationshipPairs.has(pair))
+            throw new ProjectAgentToolError(
+              'VALIDATION_ERROR',
+              '同一对人物不分方向只能提交一条核心关系；请把双方诉求和关系变化合并到同一条。',
+            );
+          generatedRelationshipPairs.add(pair);
+        }
         for (const c of characters)
           if (!output.characters.some((n) => n.characterKey === c.characterKey))
             throw new ProjectAgentToolError(

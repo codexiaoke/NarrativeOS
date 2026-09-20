@@ -399,8 +399,59 @@ test.each([1, 2])(
       });
     }
     expect(f.recipeCalls[0]!.systemPrompt).toContain('不删除重要变化来凑条数');
+    expect(f.recipeCalls[0]!.systemPrompt).toContain('每一对人物不分 from/to 方向只能提交一条');
+    expect(z.toJSONSchema(schema)).toMatchObject({
+      properties: {
+        relationships: {
+          description: expect.stringContaining('每一对人物不分方向最多一条'),
+          items: {
+            properties: {
+              fromCharacterKey: { description: expect.stringContaining('本次 characters') },
+              toCharacterKey: { description: expect.stringContaining('不能与 fromCharacterKey 相同') },
+            },
+          },
+        },
+      },
+    });
   },
 );
+
+test('whole-cast validation rejects unknown, self and duplicate relationship endpoints before save', async () => {
+  const f = fixture();
+  await f.service.characters(f.task, { instruction: '建立完整人物包', regenerate: false });
+  const validate = f.recipeCalls[0]!.validate!;
+  const characters = [{ characterKey: 'lin' }, { characterKey: 'mei' }];
+  const relationship = {
+    fromCharacterKey: 'lin',
+    label: '小林与梅姨',
+    toCharacterKey: 'mei',
+  };
+
+  expect(() =>
+    validate({ characters, relationships: [relationship] } as never),
+  ).not.toThrow();
+  expect(() =>
+    validate({
+      characters,
+      relationships: [{ ...relationship, toCharacterKey: 'mentioned_mother' }],
+    } as never),
+  ).toThrow('只能引用本次 characters 中的正式人物');
+  expect(() =>
+    validate({
+      characters,
+      relationships: [{ ...relationship, toCharacterKey: 'lin' }],
+    } as never),
+  ).toThrow('不能连接人物自身');
+  expect(() =>
+    validate({
+      characters,
+      relationships: [
+        relationship,
+        { ...relationship, fromCharacterKey: 'mei', label: '梅姨与小林', toCharacterKey: 'lin' },
+      ],
+    } as never),
+  ).toThrow('不分方向只能提交一条');
+});
 
 test('an empty cast returns correctable scope feedback and then accepts whole-cast creation', async () => {
   const f = fixture();
