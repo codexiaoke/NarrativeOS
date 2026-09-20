@@ -10,6 +10,7 @@ import {
   ProjectInternalWritingService,
   writingSourceFingerprint,
   needsInitialScreenplayStoryline,
+  promoteAttributedActionDialogue,
 } from './project-internal-writing-service';
 import {
   InternalCreationTaskService,
@@ -227,6 +228,63 @@ test('whole-episode screenplay schema exposes only formal character keys', async
   ).toBe(false);
   expect(recipe.systemPrompt).toContain('["lin","mei"]');
   expect(recipe.systemPrompt).toContain('*_off_screen');
+  expect(recipe.systemPrompt).toContain('不能把“人物名：『台词』”塞进 action');
+});
+
+test('promotes exact formally attributed speech without inventing a character for background voices', async () => {
+  const f = fixture();
+  Object.assign(f.context, { screenplays: [] });
+  await f.service.screenplay(
+    f.task,
+    { episodeNumber: 1, instruction: '完成正式剧本', regenerate: false },
+    { sourceFingerprint: writingSourceFingerprint(f.context) },
+  );
+  const recipe = f.recipeCalls[0]!;
+  const parsed = recipe.schema.parse({
+    scenes: [
+      {
+        sceneKey: 's1',
+        storylineEventKeys: ['s1'],
+        heading: '内景 修伞铺 夜',
+        summary: '小林回应电话里的妈妈',
+        elements: [
+          {
+            kind: 'action',
+            text: '电话里，妈妈说："回头跟家里说一声。"小林应了一句："知道了。"',
+          },
+        ],
+      },
+    ],
+  }) as { scenes: { elements: { kind: string; characterKey?: string; text: string }[] }[] };
+
+  expect(parsed.scenes[0]!.elements).toEqual([
+    {
+      kind: 'action',
+      text: '电话里，妈妈说："回头跟家里说一声。"小林应了一句：',
+    },
+    expect.objectContaining({ characterKey: 'lin', kind: 'dialogue', text: '知道了。' }),
+  ]);
+});
+
+test('does not promote role-only quotes or alter existing structured dialogue', () => {
+  const existing = {
+    characterKey: 'lin',
+    deliveryIntent: '轻声',
+    emotionalIntent: '克制',
+    kind: 'dialogue' as const,
+    presentation: 'on_screen' as const,
+    targetDurationMilliseconds: null,
+    text: '我知道了。',
+  };
+  const result = promoteAttributedActionDialogue(
+    [{ kind: 'action', text: '姐姐问：“这本子还有几页？”' }, existing],
+    [
+      { characterKey: 'lin', name: '小林' },
+      { characterKey: 'mei', name: '梅姨' },
+    ],
+  );
+
+  expect(result).toEqual([{ kind: 'action', text: '姐姐问：“这本子还有几页？”' }, existing]);
 });
 
 test('storyline generation and review reject unprofiled people acting or speaking', async () => {
@@ -305,12 +363,8 @@ test('whole story creation leaves enough time for MiniMax schema repair', async 
     rewriteWhole: false,
   });
   expect(f.recipeCalls[0]!.generationTimeoutMs).toBe(360_000);
-  expect(f.recipeCalls[0]!.systemPrompt).toContain(
-    '不得把目标时长、题材、叙事范围',
-  );
-  expect(f.recipeCalls[0]!.systemPrompt).toContain(
-    '不能把正式结局写成被规则禁止',
-  );
+  expect(f.recipeCalls[0]!.systemPrompt).toContain('不得把目标时长、题材、叙事范围');
+  expect(f.recipeCalls[0]!.systemPrompt).toContain('不能把正式结局写成被规则禁止');
   expect(JSON.stringify(z.toJSONSchema(f.recipeCalls[0]!.schema))).toContain(
     '每条规则必须与正式结局和状态变化同时成立',
   );
@@ -417,7 +471,9 @@ test.each([1, 2])(
           items: {
             properties: {
               fromCharacterKey: { description: expect.stringContaining('本次 characters') },
-              toCharacterKey: { description: expect.stringContaining('不能与 fromCharacterKey 相同') },
+              toCharacterKey: {
+                description: expect.stringContaining('不能与 fromCharacterKey 相同'),
+              },
             },
           },
         },
@@ -437,9 +493,7 @@ test('whole-cast validation rejects unknown, self and duplicate relationship end
     toCharacterKey: 'mei',
   };
 
-  expect(() =>
-    validate({ characters, relationships: [relationship] } as never),
-  ).not.toThrow();
+  expect(() => validate({ characters, relationships: [relationship] } as never)).not.toThrow();
   expect(() =>
     validate({
       characters,
