@@ -176,22 +176,17 @@ async function readConstraintBatch(
   const lines = screenplayEvidenceLines(text);
   if (!lines.length) throw new Error('Factual review requires saved screenplay text.');
   const rules = constraints.map((constraint, index) => ({ key: `rule_${index + 1}`, constraint }));
-  const schema = z
-    .object(
-      Object.fromEntries(
-        rules.map(({ key, constraint }) => [
-          key,
-          factFindingSchema(lines.length, isCharacterLimitation(constraint.source)),
-        ]),
-      ),
-    )
-    .strict();
+  const ruleKeys = rules.map(({ key }) => key) as [string, ...string[]];
+  const finding = factFindingSchema(lines.length, true).extend({
+    ruleKey: z.enum(ruleKeys).describe('逐字使用 rules 中对应的 rule 编号。'),
+  });
+  const schema = z.object({ findings: z.array(finding).length(rules.length) }).strict();
   const output = schema.parse(
     await executeScreenplayReview(
       runtime,
       settings,
       {
-        systemPrompt: `${CONSTRAINT_REVIEW_SYSTEM}\n${CHARACTER_CONSTRAINT_INTERPRETATION}\n本批每个 rule 编号都必须独立提交判断，保持适用对象，不能合并、遗漏或互换规则。多个规则共用完整正文；为每条分别选择正文证据，不能用规则原文代替正文证据。`,
+        systemPrompt: `${CONSTRAINT_REVIEW_SYSTEM}\n${CHARACTER_CONSTRAINT_INTERPRETATION}\n本批每个 rule 编号都必须在 findings 中独立提交一次判断，ruleKey 逐字复制，保持适用对象，不能合并、遗漏、重复或互换规则。多个规则共用完整正文；为每条分别选择正文证据，不能用规则原文代替正文证据。`,
         userPrompt: JSON.stringify({
           rules: Object.fromEntries(rules.map(({ key, constraint }) => [key, constraint])),
           reference: options.reference,
@@ -207,10 +202,19 @@ async function readConstraintBatch(
       options.signal,
     ),
   );
-  return rules.map(({ key, constraint }) => ({
-    ...constraint,
-    ...resolveFactFinding(output[key]!, lines),
-  }));
+  const findings = new Map(output.findings.map((item) => [item.ruleKey, item]));
+  if (findings.size !== rules.length || rules.some(({ key }) => !findings.has(key)))
+    throw new Error('Constraint review must return every rule exactly once.');
+  return rules.map(({ key, constraint }) => {
+    const { ruleKey: _ruleKey, ...raw } = findings.get(key)!;
+    return {
+      ...constraint,
+      ...resolveFactFinding(
+        factFindingSchema(lines.length, isCharacterLimitation(constraint.source)).parse(raw),
+        lines,
+      ),
+    };
+  });
 }
 
 /** Two bounded batches at once; only proposed hard conflicts need an independent second read. */

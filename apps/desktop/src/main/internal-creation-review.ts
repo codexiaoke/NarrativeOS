@@ -295,7 +295,10 @@ export async function reviewCreationCandidate<T>(options: {
       ...rawReview,
       issues: resolvedIssues.filter((issue) => !nonBlockingOutcomeRoleIssues.includes(issue)),
       uncertainties: [
-        ...rawReview.uncertainties,
+        ...rawReview.uncertainties.flatMap((message) => {
+          const normalized = normalizeReviewUncertainty(message, candidate, options.source);
+          return normalized ? [normalized] : [];
+        }),
         ...nonBlockingOutcomeRoleIssues.map((issue) => `非阻断性文字复核：${issue.reason}`),
       ].slice(0, 4),
     };
@@ -449,6 +452,24 @@ export async function reviewCreationCandidate<T>(options: {
   }
   throw new Error('Unreachable review state');
 }
+
+function normalizeReviewUncertainty(
+  message: string,
+  candidate: unknown,
+  source: unknown,
+): string | undefined {
+  const availableText = `${textLeaves(candidate)}\n${textLeaves(source)}`;
+  const substantialQuotes = [...message.matchAll(/[“"]([^”"]{8,})[”"]/gu)].map(
+    (match) => match[1]!,
+  );
+  if (substantialQuotes.some((quote) => !availableText.includes(quote))) return undefined;
+  return (
+    message
+      .replace(/\[[cs][1-9]\d*\]/gu, '')
+      .replace(/\s{2,}/gu, ' ')
+      .trim() || undefined
+  );
+}
 function atPath(value: unknown, path: (string | number)[]): unknown {
   for (const key of path) {
     if (!value || typeof value !== 'object' || !Object.hasOwn(value, key)) return undefined;
@@ -527,9 +548,7 @@ function isResolvedHistoricalIssue(issue: {
 }): boolean {
   return (
     (issue.affectedTexts?.length ?? 0) === 0 &&
-    /(?:已修好|已经修好|修复已生效|修复完成|基本修复完成|无残留|未发现残留)/u.test(
-      issue.reason,
-    )
+    /(?:已修好|已经修好|修复已生效|修复完成|基本修复完成|无残留|未发现残留)/u.test(issue.reason)
   );
 }
 

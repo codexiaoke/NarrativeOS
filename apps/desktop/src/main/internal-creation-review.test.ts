@@ -67,6 +67,28 @@ test('uncertainties alone do not trigger a rewrite or imply full literary qualit
   expect(f.generate).toHaveBeenCalledTimes(1);
 });
 
+test('drops an uncertainty that quotes text absent from the current candidate and source', async () => {
+  const f = fixture();
+  f.generate.mockReset().mockResolvedValue({
+    issues: [],
+    uncertainties: ['第二场 [c3] “让两人蹲着背对镜头半拍”仍含导演指令。'],
+  });
+  await expect(reviewCreationCandidate(f)).resolves.toMatchObject({
+    quality: { accepted: true, uncertainties: [] },
+  });
+});
+
+test('removes internal evidence labels from a grounded uncertainty', async () => {
+  const f = fixture();
+  f.generate.mockReset().mockResolvedValue({
+    issues: [],
+    uncertainties: ['[c1] “他拿着黄伞”与后续动作之间仍有多种合理解释。'],
+  });
+  await expect(reviewCreationCandidate(f)).resolves.toMatchObject({
+    quality: { uncertainties: ['“他拿着黄伞”与后续动作之间仍有多种合理解释。'] },
+  });
+});
+
 test('does not reject a storyline because outcome omits or repeats action wording', async () => {
   const f = fixture();
   const candidate = {
@@ -182,9 +204,7 @@ test.each([
   f.generate.mockReset().mockImplementation(async (request) =>
     request.outputTool.name === 'submit_creation_repairs'
       ? {
-          replacements: [
-            { field: 'text_1', text: '他拿着黄伞。随后从伞架拿起同一把黄伞。' },
-          ],
+          replacements: [{ field: 'text_1', text: '他拿着黄伞。随后从伞架拿起同一把黄伞。' }],
         }
       : {
           issues: [

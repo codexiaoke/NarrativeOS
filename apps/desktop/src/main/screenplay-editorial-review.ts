@@ -115,19 +115,21 @@ export async function reviewScreenplay(
   options: { episodeNumber?: number; signal?: AbortSignal } = {},
 ) {
   const constraints = screenplayReviewConstraints(context, options.episodeNumber);
-  const factSchema = reviewSchema.pick({ canonChecks: true, uncertainties: true }).extend({
-    additionalCanonStatus: z
-      .enum(['consistent', 'contradicted', 'uncertain'])
-      .describe(
-        '仅凭正文，时间、人数、金额、道具、信息或选择代价是否存在确切的内部矛盾。consistent=无矛盾；contradicted=有直接反证；uncertain=证据不足。不要默默把错误原文改成合理版本再判断。',
-      ),
-    additionalCanonEvidence: z
-      .array(z.string().min(1).max(1000))
-      .max(5)
-      .describe(
-        'additionalCanonStatus 为 contradicted 时，逐项给出互相冲突的正文场号和逐字原句；为 uncertain 时说明缺少什么；为 consistent 时填 []。本次未提供外部设定，不编造其来源或要求。',
-      ),
-  });
+  const factSchema = z
+    .object({
+      additionalCanonStatus: z
+        .enum(['consistent', 'contradicted', 'uncertain'])
+        .describe(
+          '仅凭正文，时间、人数、金额、道具、信息或选择代价是否存在确切的内部矛盾。consistent=无矛盾；contradicted=有直接反证；uncertain=证据不足。不要默默把错误原文改成合理版本再判断。',
+        ),
+      additionalCanonEvidence: z
+        .array(z.string().min(1).max(1000))
+        .max(5)
+        .describe(
+          'additionalCanonStatus 为 contradicted 时，逐项给出互相冲突的正文场号和逐字原句；为 uncertain 时说明缺少什么；为 consistent 时填 []。本次未提供外部设定，不编造其来源或要求。',
+        ),
+    })
+    .strict();
 
   const material = {
     request,
@@ -267,9 +269,9 @@ export async function reviewScreenplay(
     throw new Error('Independent screenplay review did not complete.');
   const output = factSchema.parse(factResult.value);
   const factualAudit = {
-    canonChecks: [...output.canonChecks],
+    canonChecks: [] as string[],
     canonConflicts: [] as string[],
-    uncertainties: [...output.uncertainties],
+    uncertainties: [] as string[],
     characterizationNotes: [] as string[],
   };
   const conflictVerifications = [];

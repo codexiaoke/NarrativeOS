@@ -108,12 +108,15 @@ describe('independent screenplay review', () => {
           stopReason: 'completed' as const,
           output: focused
             ? {
-                rule_1: {
-                  status: 'contradicted',
-                  constraintNature: 'character_tendency',
-                  explanation: '这句对白是否适合其声线需要文学审读。',
-                  evidenceLineNumbers: [4],
-                },
+                findings: [
+                  {
+                    ruleKey: 'rule_1',
+                    status: 'contradicted',
+                    constraintNature: 'character_tendency',
+                    explanation: '这句对白是否适合其声线需要文学审读。',
+                    evidenceLineNumbers: [4],
+                  },
+                ],
               }
             : outputFor(request),
         },
@@ -276,23 +279,21 @@ describe('independent screenplay review', () => {
           { text: string }
         >;
         expect(Object.keys(rules)).toHaveLength(7);
-        expect(schema.required).toEqual(Object.keys(rules));
+        expect(schema.required).toEqual(['findings']);
         return {
           ok: true as const,
           operation: 'agent-runtime.execute' as const,
           requestId: request.requestId,
           result: {
             stopReason: 'completed' as const,
-            output: Object.fromEntries(
-              Object.entries(rules).map(([key, rule]) => [
-                key,
-                {
-                  status: rule.text === '只有许宁一位乘客。' ? 'contradicted' : 'consistent',
-                  explanation: rule.text === '只有许宁一位乘客。' ? '出现了额外乘客。' : '已核对。',
-                  ...(omitEvidence ? {} : { evidenceLineNumbers: [6] }),
-                },
-              ]),
-            ),
+            output: {
+              findings: Object.entries(rules).map(([key, rule]) => ({
+                ruleKey: key,
+                status: rule.text === '只有许宁一位乘客。' ? 'contradicted' : 'consistent',
+                explanation: rule.text === '只有许宁一位乘客。' ? '出现了额外乘客。' : '已核对。',
+                ...(omitEvidence ? {} : { evidenceLineNumbers: [6] }),
+              })),
+            },
           },
         };
       }
@@ -351,7 +352,7 @@ describe('independent screenplay review', () => {
     expect(result.canonConflicts).toHaveLength(1);
     expect(result.canonConflicts[0]).toContain('几个乘客下船');
     expect(result.constraintResults).toHaveLength(7);
-    expect(result.canonChecks).toHaveLength(10);
+    expect(result.canonChecks).toHaveLength(7);
     expect(handleAgentRuntimeRequest).toHaveBeenCalledTimes(4);
     const calls = handleAgentRuntimeRequest.mock.calls.map(([value]) =>
       agentRuntimeExecuteRequestSchema.parse(value),
@@ -460,7 +461,8 @@ describe('independent screenplay review', () => {
         requestId: request.requestId,
         result: {
           output: outputFor(request, {
-            uncertainties: ['场间是否省略时间尚不明确，设定没有限定。'],
+            additionalCanonStatus: 'uncertain',
+            additionalCanonEvidence: ['场间是否省略时间尚不明确，设定没有限定。'],
           }),
           stopReason: 'completed' as const,
         },

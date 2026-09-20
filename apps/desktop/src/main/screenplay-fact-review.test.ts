@@ -232,16 +232,14 @@ it('reviews every rule once in bounded batches while preserving subject, order a
       requestId: request.requestId,
       result: {
         stopReason: 'completed' as const,
-        output: Object.fromEntries(
-          (omitLast ? rules.slice(0, -1) : rules).map(([key]) => [
-            key,
-            {
-              status: 'consistent',
-              explanation: '已核对人物、条件和先后动作。',
-              evidenceLineNumbers: [1],
-            },
-          ]),
-        ),
+        output: {
+          findings: (omitLast ? rules.slice(0, -1) : rules).map(([key]) => ({
+            ruleKey: key,
+            status: 'consistent',
+            explanation: '已核对人物、条件和先后动作。',
+            evidenceLineNumbers: [1],
+          })),
+        },
       },
     };
   });
@@ -263,5 +261,5 @@ it('reviews every rule once in bounded batches while preserving subject, order a
     true,
   );
   omitLast = true;
-  await expect(run()).rejects.toThrow('rule_8');
+  await expect(run()).rejects.toThrow();
 });
