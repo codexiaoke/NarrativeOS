@@ -1307,6 +1307,32 @@ test('drops one unsupported positive state check when other grounded checks rema
   );
 });
 
+test('accepts surplus non-blocking uncertainties and keeps the receipt bounded', async () => {
+  const f = fixture();
+  f.generate.mockReset().mockResolvedValue({
+    issues: [],
+    uncertainties: ['一', '二', '三', '四', '五', '六'],
+    stateChecks: [
+      {
+        subject: '黄伞',
+        dimension: 'possession',
+        before: null,
+        after: '手中',
+        reading: 'enacted',
+        status: 'consistent',
+        evidence: [{ textId: 'c1' }],
+        explanation: '候选原文写明人物持有黄伞。',
+      },
+    ],
+  });
+
+  await expect(
+    reviewCreationCandidate({ ...f, policy: NARRATIVE_CONTINUITY_REVIEW }),
+  ).resolves.toMatchObject({
+    quality: { accepted: true, uncertainties: ['一', '二', '三', '四'] },
+  });
+});
+
 test('drops one issue with a hallucinated evidence id when another blocking issue is grounded', async () => {
   const f = fixture();
   f.generate

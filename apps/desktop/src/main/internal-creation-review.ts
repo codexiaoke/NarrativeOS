@@ -146,7 +146,10 @@ function createReferenceReviewProtocol(
   const base = z
     .object({
       issues: z.array(issue).max(6),
-      uncertainties: reviewSchema.shape.uncertainties,
+      // Uncertainties never authorize a repair. Compatible providers often
+      // return a few extra observations, so accept a bounded surplus and keep
+      // only the canonical four in the persisted quality receipt.
+      uncertainties: z.array(z.string().min(1).max(500)).max(12),
     })
     .passthrough();
   // A top-level union turns the generated JSON Schema into `anyOf`, which is
@@ -297,7 +300,7 @@ function createReferenceReviewProtocol(
         );
       return {
         issues,
-        uncertainties: wire.data.uncertainties,
+        uncertainties: wire.data.uncertainties.slice(0, 4),
         ...(semanticStates ? { stateChecks } : {}),
       };
     },
