@@ -3110,6 +3110,46 @@ describe('scene Shot model output', () => {
     );
   });
 
+  it('normalizes a redundant inherited entry while rejecting inheritance on the first shot', () => {
+    const candidate = {
+      proposalKind: 'revision' as const,
+      summary: '修复连续入口。',
+      openQuestions: [],
+      shots: [],
+      boundaries: [],
+      sceneStartStates: [],
+      sceneEndStates: [],
+      shotChanges: [
+        {
+          shotIndex: 1,
+          continuityStates: [
+            {
+              dimension: 'screen_direction' as const,
+              entryState: '模型重复改写的入口。',
+              entryFromPreviousExit: true as const,
+              exitState: '人物保持从画左向画右行动。',
+              note: '沿用前镜实际出口。',
+            },
+          ],
+        },
+      ],
+    };
+    const validate = new Ajv2020({ strict: false }).compile(
+      createSceneShotOutputParameters(2, true),
+    );
+
+    expect(validate(candidate), JSON.stringify(validate.errors)).toBe(true);
+    const parsed = parseSceneShotToolOutput(candidate, true);
+    expect(parsed.shotChanges[0]!.continuityStates![0]).toEqual({
+      dimension: 'screen_direction',
+      entryFromPreviousExit: true,
+      exitState: '人物保持从画左向画右行动。',
+      note: '沿用前镜实际出口。',
+    });
+    candidate.shotChanges[0]!.shotIndex = 0;
+    expect(validate(candidate)).toBe(false);
+  });
+
   it('resolves an explicit entry alias against the final prior exit without rewriting unrelated facts', () => {
     const references = createReferences();
     const initial = compileSceneShotModelOutput(

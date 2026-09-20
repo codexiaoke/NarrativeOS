@@ -108,6 +108,16 @@ const currentContinuityRevisionSchema = z.union([
         ),
     })
     .strict(),
+  continuitySchema
+    .omit({ transition: true })
+    .extend({
+      entryFromPreviousExit: z
+        .literal(true)
+        .describe(
+          '兼容某些模型同时重迷入口文字的输出；宿主忽略 entryState，仍以前镜最终出口为唯一入口。新输出应省略 entryState。',
+        ),
+    })
+    .strict(),
 ]);
 // Retain historical outputs; newly loaded tools expose only the incoming-cut form.
 const continuityRevisionSchema = z.union([
@@ -555,7 +565,29 @@ export function parseSceneShotToolOutput(
   output: unknown,
   allowExistingRevision: boolean,
 ): SceneShotModelOutput {
-  if (allowExistingRevision) return sceneShotModelOutputSchema.parse(output);
+  if (allowExistingRevision) {
+    const parsed = sceneShotModelOutputSchema.parse(output);
+    if (parsed.proposalKind !== 'revision') return parsed;
+    return sceneShotModelOutputSchema.parse({
+      ...parsed,
+      shotChanges: parsed.shotChanges.map((change) => ({
+        ...change,
+        ...(change.continuityStates === undefined
+          ? {}
+          : {
+              continuityStates: change.continuityStates.map((state) => {
+                if (!('entryFromPreviousExit' in state) || !('entryState' in state)) return state;
+                return {
+                  dimension: state.dimension,
+                  entryFromPreviousExit: true as const,
+                  exitState: state.exitState,
+                  note: state.note,
+                };
+              }),
+            }),
+      })),
+    });
+  }
   if (
     typeof output === 'object' &&
     output !== null &&
@@ -1999,7 +2031,15 @@ export function createSceneShotOutputParameters(
               then: {
                 properties: {
                   continuityStates: {
-                    items: { required: ['entryState'], not: { required: ['entryCut'] } },
+                    items: {
+                      required: ['entryState'],
+                      not: {
+                        anyOf: [
+                          { required: ['entryCut'] },
+                          { required: ['entryFromPreviousExit'] },
+                        ],
+                      },
+                    },
                   },
                 },
               },
