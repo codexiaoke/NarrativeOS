@@ -403,6 +403,7 @@ test('storyline creation shares semantic review and formal episode context', asy
   });
   expect(f.recipeCalls[0]!.systemPrompt).toContain('每个事件的 participants 至少有一名 role=actor');
   expect(f.recipeCalls[0]!.systemPrompt).toContain('stateChanges 必须记录 kind=decision');
+  expect(f.recipeCalls[0]!.generationTimeoutMs).toBe(360_000);
   expect(JSON.stringify(z.toJSONSchema(f.recipeCalls[0]!.schema))).toContain(
     '每个事件至少有一名 role=actor',
   );

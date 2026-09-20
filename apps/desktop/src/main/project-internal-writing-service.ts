@@ -634,6 +634,7 @@ export class ProjectInternalWritingService {
     }
     return this.runner.run(task, {
       ...base,
+      generationTimeoutMs: 360_000,
       schema,
       save,
     });
