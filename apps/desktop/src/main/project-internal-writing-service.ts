@@ -479,7 +479,7 @@ export class ProjectInternalWritingService {
         fields: requestedFields?.toSorted() ?? null,
       },
       ...this.source(task, context),
-      systemPrompt: `${COMMON}\n把本集故事拆成有明确前后状态变化、行动与反作用的因果事件。每个事件的 participants 至少有一名 role=actor 的实际行动者；本集至少一个事件的 stateChanges 必须记录 kind=decision 的人物决定。按 events 数组顺序建立因果链：第一个事件 predecessorEventKeys=[]，后续事件至少引用一个已经出现的 eventKey；只有最后一个事件填写非空 episodeEndHook，前面的事件全部填写 null。人物参与、道具转移、认知变化和保留信息必须对应实际发生的事；不用空泛概述代替事件。序号与集号由宿主添加。`,
+      systemPrompt: `${COMMON}\n把本集故事拆成有明确前后状态变化、行动与反作用的因果事件。输出根对象只能包含 summary 和 events；所有 title、trigger、objective、participants、stakes、turn、outcome、stateChanges 等事件字段必须放在 events 数组的事件对象内，不能放在根级。events 至少两个。participants 只填写人物，收音机等道具不能作为 participant；参与角色只能使用 schema 允许的 actor、affected、beneficiary、source、target、witness。knowledgeChange 中 learns、discardsBeliefs 等数组必须提交原生 JSON 数组，即使为空也使用 []，不能提交包着 JSON 的字符串。每个事件的 participants 至少有一名 role=actor 的实际行动者；本集至少一个事件的 stateChanges 必须记录 kind=decision 的人物决定。按 events 数组顺序建立因果链：第一个事件 predecessorEventKeys=[]，后续事件至少引用一个已经出现的 eventKey；只有最后一个事件填写非空 episodeEndHook，前面的事件全部填写 null。人物参与、道具转移、认知变化和保留信息必须对应实际发生的事；不用空泛概述代替事件。序号与集号由宿主添加。`,
       context: {
         project: context.project,
         story: {
