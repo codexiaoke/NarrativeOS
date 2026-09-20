@@ -5904,6 +5904,37 @@ describe('NarrativeToolGateway', () => {
     },
   );
 
+  it('defers uncertain timing without rewriting an otherwise usable screenplay', async () => {
+    const review = vi.fn(
+      async () =>
+        ({
+          accepted: false,
+          durationSupport: 'uncertain',
+          durationSupportReason: '动作有连续变化，但仍需试读或分镜计时确认九十秒节奏。',
+          criticalProblems: [],
+          canonConflicts: [],
+          dramaticDrive: 4,
+          characterVoice: 4,
+          causality: 4,
+          endingPayoff: 4,
+          pacing: 3,
+          specificity: 4,
+        }) as unknown as ScreenplayEditorialReview,
+    );
+    const { client } = await prepareQualityTransport(review);
+
+    const result = await client.callTool({ name: 'screenplay.check_quality', arguments: {} });
+
+    expect(result.isError, toolText(result)).not.toBe(true);
+    expect(JSON.parse(toolText(result))).toMatchObject({
+      episodeAccepted: false,
+      timingReviewPending: true,
+      repairRequired: false,
+      editorial: { durationSupport: 'uncertain' },
+      nextRequiredAction: expect.stringContaining('不要为得到通过反复重跑审读'),
+    });
+  });
+
   it.each(['cancel', 'timeout'])(
     'propagates MCP %s, blocks same-task retries and permits a new user turn',
     async (mode) => {

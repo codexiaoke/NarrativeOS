@@ -1813,8 +1813,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         editorial?.durationSupport === 'uncertain' &&
         editorial.criticalProblems.length === 0 &&
         editorial.canonConflicts.length === 0 &&
-        editorialScores.every((score) => score >= 3) &&
-        editorialScores.reduce((sum, score) => sum + score, 0) >= 24;
+        editorialScores.every((score) => score >= 3);
       return {
         ...(editorial ? { editorial } : {}),
         episodeNumber,
