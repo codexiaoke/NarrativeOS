@@ -182,7 +182,28 @@ test('single-scene generation receives local original text, neighboring scenes a
 
 test('whole-episode screenplay schema exposes only formal character keys', async () => {
   const f = fixture();
-  Object.assign(f.context, { screenplays: [] });
+  Object.assign(f.context, {
+    screenplays: [],
+    storylines: [
+      {
+        documentId: randomUUID(),
+        current: {
+          versionId: randomUUID(),
+          versionNumber: 1,
+          content: {
+            episodeNumber: 1,
+            events: [
+              {
+                episodeNumber: 1,
+                eventKey: 's1',
+                participants: [{ characterKey: 'lin', role: 'actor' }],
+              },
+            ],
+          },
+        },
+      },
+    ],
+  });
   await f.service.screenplay(
     f.task,
     { episodeNumber: 1, instruction: '完成正式剧本', regenerate: false },
@@ -229,6 +250,21 @@ test('whole-episode screenplay schema exposes only formal character keys', async
   expect(recipe.systemPrompt).toContain('["lin","mei"]');
   expect(recipe.systemPrompt).toContain('*_off_screen');
   expect(recipe.systemPrompt).toContain('不能把“人物名：『台词』”塞进 action');
+  expect(recipe.systemPrompt).toContain('该场 storylineEventKeys 所关联事件参与者的并集');
+  expect(
+    recipe.schema.safeParse({
+      ...candidate,
+      scenes: [
+        {
+          ...candidate.scenes[0],
+          elements: [
+            candidate.scenes[0]!.elements[0],
+            { ...candidate.scenes[0]!.elements[1], characterKey: 'mei' },
+          ],
+        },
+      ],
+    }).success,
+  ).toBe(false);
 });
 
 test('promotes exact formally attributed speech without inventing a character for background voices', async () => {
