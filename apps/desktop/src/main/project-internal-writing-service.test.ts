@@ -482,6 +482,29 @@ test('an empty cast returns correctable scope feedback and then accepts whole-ca
   expect(f.runner.run).toHaveBeenCalledTimes(1);
 });
 
+test('whole-cast save receipt exposes the formal names instead of requiring the agent to repeat its input', async () => {
+  const f = fixture();
+  await f.service.characters(f.task, { instruction: '建立完整人物包', regenerate: false });
+  vi.spyOn(ProjectCreativeDocumentToolService.prototype, 'writeCharacters').mockResolvedValue({
+    versions: {},
+  } as never);
+  const content = {
+    summary: f.context.characters!.current.content.summary,
+    characters: f.context.characters!.current.content.characters,
+    relationships: f.context.characterRelationships!.current.content.relationships,
+  };
+
+  const receipt = await f.recipeCalls[0]!.save(content as never, randomUUID());
+
+  expect(receipt).toMatchObject({
+    savedCharacters: [
+      { characterKey: 'lin', name: '小林' },
+      { characterKey: 'mei', name: '梅姨' },
+    ],
+    savedSummary: '两个人',
+  });
+});
+
 test('targeted character refinement excludes unrelated character dossiers and fixes its stable key at save time', async () => {
   const f = fixture();
   await f.service.characters(f.task, {

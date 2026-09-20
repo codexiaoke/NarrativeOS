@@ -420,8 +420,8 @@ export class ProjectInternalWritingService {
     const save = async (
       content: z.infer<typeof mainAgentCharacterDesignContentSchema>,
       runId: string,
-    ) =>
-      documents.writeCharacters(
+    ) => {
+      const receipt = await documents.writeCharacters(
         {
           content,
           changeSummary: task.instruction.slice(0, 1000),
@@ -432,6 +432,16 @@ export class ProjectInternalWritingService {
         },
         'character-refinement',
       );
+      return {
+        ...receipt,
+        savedCharacters: content.characters.map((character) => ({
+          characterKey: character.characterKey,
+          name: character.name,
+          role: character.role,
+        })),
+        savedSummary: content.summary,
+      };
+    };
     const base = {
       kind: 'characters.develop',
       scope: {
