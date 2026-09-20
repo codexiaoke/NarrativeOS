@@ -233,9 +233,10 @@ it('reviews every rule once in bounded batches while preserving subject, order a
       result: {
         stopReason: 'completed' as const,
         output: {
-          findings: (omitLast ? rules.slice(0, -1) : rules).map(([key]) => ({
+          findings: (omitLast ? rules.slice(0, -1) : rules).map(([key], index) => ({
             ruleKey: key,
             status: 'consistent',
+            ...(index === 0 ? { constraintNature: 'character_tendency' } : {}),
             explanation: '已核对人物、条件和先后动作。',
             evidenceLineNumbers: [1],
           })),
@@ -260,6 +261,7 @@ it('reviews every rule once in bounded batches while preserving subject, order a
   expect(result.every((item) => item.evidenceQuotes[0] === '回到家，钥匙仍在父亲手中。')).toBe(
     true,
   );
+  expect(result[0]!.constraintNature).toBe('literal_constraint');
   omitLast = true;
   await expect(run()).rejects.toThrow();
 });

@@ -207,10 +207,18 @@ async function readConstraintBatch(
     throw new Error('Constraint review must return every rule exactly once.');
   return rules.map(({ key, constraint }) => {
     const { ruleKey: _ruleKey, ...raw } = findings.get(key)!;
+    const allowsCharacterTendency = isCharacterLimitation(constraint.source);
+    // A batch can contain both character limitations and hard canon rules, so its
+    // provider schema must expose both values. MiniMax may still classify a
+    // governing rule as a tendency. The source owns that distinction: only a
+    // character limitation may be downgraded; all other formal rules stay hard.
+    const sourceBoundFinding = allowsCharacterTendency
+      ? raw
+      : { ...raw, constraintNature: 'literal_constraint' as const };
     return {
       ...constraint,
       ...resolveFactFinding(
-        factFindingSchema(lines.length, isCharacterLimitation(constraint.source)).parse(raw),
+        factFindingSchema(lines.length, allowsCharacterTendency).parse(sourceBoundFinding),
         lines,
       ),
     };
