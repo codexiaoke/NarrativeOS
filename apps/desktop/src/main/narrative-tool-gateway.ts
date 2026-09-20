@@ -1009,7 +1009,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             ([name]) =>
               (name === toolName || narrativeCallableToolName(name) === toolName) &&
               capability.task &&
-              taskAllowsTool(capability.task, name),
+              capabilityAllowsTool(capability, name),
           );
           return runTool(async () => ({
             available: false,
@@ -3844,7 +3844,7 @@ function scopedProjectToolNames(capability: ProjectCapability): Set<string> | un
     const writes = new Set<string>([...NARRATIVE_WRITE_TOOL_NAMES]);
     return new Set(
       modern.filter((name) => {
-        if (!taskAllowsTool(capability.task!, name)) return false;
+        if (!capabilityAllowsTool(capability, name)) return false;
         const domain = runtimeToolDomain(name);
         if (capability.creationToolsEnabled) {
           if (name === 'series.read_context')
@@ -3967,7 +3967,7 @@ function captureProjectToolRegistrations(
             assertCapabilityActive(capability);
             return {};
           });
-        if (capability.task && !taskAllowsTool(capability.task, name))
+        if (capability.task && !capabilityAllowsTool(capability, name))
           return runTool(async () => {
             throw new ProjectAgentToolError(
               'TASK_SCOPE_MISMATCH',
@@ -4030,6 +4030,25 @@ function taskAllowsTool(task: RuntimeTaskRecord, name: string): boolean {
     return false;
   const domain = runtimeToolDomain(name);
   return domain !== undefined && task.intent.writeDomains.includes(domain);
+}
+
+function capabilityAllowsTool(capability: ProjectCapability, name: string): boolean {
+  const task = capability.task;
+  if (task === undefined) return true;
+  if (!taskAllowsTool(task, name)) return false;
+  // A new automatic production continuation must first dispatch through the
+  // durable entrypoint. It will reuse an active run or create a new run after
+  // a previous terminal failure. Reading the old terminal receipt first made
+  // models treat STAGE_RETRY_LIMIT as permanent and skip the authorized retry.
+  if (
+    name === 'storyboard.get_scene_task' &&
+    task.intent.mode === 'edit' &&
+    task.intent.deliverable === 'production' &&
+    task.intent.productionStartingStage === 'continue' &&
+    capability.sceneTaskDispatches.size === 0
+  )
+    return false;
+  return true;
 }
 
 function taskExplicitlyRequestsCancellation(message: string): boolean {

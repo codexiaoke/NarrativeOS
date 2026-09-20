@@ -4564,6 +4564,58 @@ describe('NarrativeToolGateway', () => {
     ).toHaveLength(2);
   });
 
+  it('requires a new production continuation to dispatch before reading an old scene receipt', async () => {
+    const request = directingRequest();
+    const gateway = await startGateway(request);
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'production-continuation');
+    const message = '继续把第一场文字分镜做完。';
+    binding.beginTurn?.({ allowWrites: true });
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'production-continuation',
+      projectId: PROJECT_ID,
+      userMessage: message,
+      authorizationSource: message,
+      intent: {
+        objective: message,
+        mode: 'edit',
+        deliverable: 'production',
+        writeDomains: ['production'],
+        productionStartingStage: 'continue',
+        authorizationQuote: message,
+        continuesPrevious: true,
+        constraints: [],
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const client = await connect(binding);
+    expect((await client.listTools()).tools.map((tool) => tool.name)).not.toContain(
+      'storyboard.get_scene_task',
+    );
+    const readBeforeDispatch = await client.callTool({
+      name: 'storyboard.get_scene_task',
+      arguments: { episodeNumber: 1, sceneNumber: 1 },
+    });
+    expect(readBeforeDispatch.isError).toBe(true);
+    expect(
+      request.mock.calls.some(
+        ([input]) => input.operation === PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_OPERATION,
+      ),
+    ).toBe(false);
+
+    const started = await client.callTool({
+      name: 'storyboard.autonomously_remake_scene',
+      arguments: { episodeNumber: 1, sceneNumber: 1 },
+    });
+    expect(started.isError).not.toBe(true);
+    expect((await client.listTools()).tools.map((tool) => tool.name)).toContain(
+      'storyboard.get_scene_task',
+    );
+  });
+
   it('deduplicates each scene while allowing all scenes in the authorized turn', () => {
     const taskRunId = randomUUID();
     const dispatches = new Set<string>();
