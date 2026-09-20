@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
-export const STAGING_SOURCE_REVIEW_VERSION = 'nos.review.staging-source:v13';
+export const STAGING_SOURCE_REVIEW_VERSION = 'nos.review.staging-source:v14';
 const MAX_STORED_EXPLANATION_LENGTH = 900;
 const MAX_MODEL_EXPLANATION_LENGTH = 4_000;
 const index = z.number().int().nonnegative();
@@ -106,15 +106,22 @@ export const stagingSourceReviewSchema = z
             'A director principle mismatch requires both formal script elements and exact directing field paths.',
         });
     });
-    if (
-      review.directorChecks &&
-      hasDuplicates(review.directorChecks.map((item) => item.directingFieldPath))
-    )
-      context.addIssue({
-        code: 'custom',
-        path: ['directorChecks'],
-        message: 'Each directing field may be checked only once.',
+    if (review.directorChecks) {
+      if (hasDuplicates(review.directorChecks.map((item) => item.directingFieldPath)))
+        context.addIssue({
+          code: 'custom',
+          path: ['directorChecks'],
+          message: 'Each directing field may be checked only once.',
+        });
+      review.directorChecks.forEach((check, checkIndex) => {
+        if (check.verdict === 'conflict' && check.scriptElementIndices.length === 0)
+          context.addIssue({
+            code: 'custom',
+            path: ['directorChecks', checkIndex, 'scriptElementIndices'],
+            message: 'A directing conflict requires formal screenplay evidence.',
+          });
       });
+    }
   });
 export type StagingSourceReview = z.infer<typeof stagingSourceReviewSchema>;
 
@@ -180,14 +187,6 @@ export function createStagingSourceReview(options: {
                 code: 'custom',
                 message: 'Check every directing field path exactly once.',
               });
-            checks.forEach((check, checkIndex) => {
-              if (check.verdict === 'conflict' && check.scriptElementIndices.length === 0)
-                context.addIssue({
-                  code: 'custom',
-                  path: [checkIndex, 'scriptElementIndices'],
-                  message: 'A directing conflict requires formal screenplay evidence.',
-                });
-            });
           });
   const outputSchema = z
     .object({
@@ -260,14 +259,19 @@ function normalizeDirectorCheck<T extends z.infer<typeof directorCheckSchema>>(
   check: T,
   allowedScriptElementIndices: readonly number[],
 ): T {
-  if (check.verdict !== 'consistent' || !explicitlyStatesConflict(check.explanation)) return check;
-  const cited = new Set<number>();
+  const cited = new Set(
+    check.scriptElementIndices.filter((value) => allowedScriptElementIndices.includes(value)),
+  );
   for (const match of check.explanation.matchAll(/script\s*elements?([^.;。；]{0,160})/giu))
     for (const number of match[1]?.match(/\d+/gu) ?? []) {
       const value = Number(number);
       if (allowedScriptElementIndices.includes(value)) cited.add(value);
     }
-  if (cited.size === 0) return check;
+  if (check.verdict === 'conflict')
+    return cited.size === 0
+      ? { ...check, verdict: 'consistent', scriptElementIndices: [] }
+      : { ...check, scriptElementIndices: [...cited] };
+  if (!explicitlyStatesConflict(check.explanation) || cited.size === 0) return check;
   return {
     ...check,
     verdict: 'conflict',

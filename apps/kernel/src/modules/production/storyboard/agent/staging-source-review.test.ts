@@ -157,6 +157,27 @@ describe('formal staging source review', () => {
         { directingFieldPath: 'rhythm', verdict: 'consistent' },
       ],
     });
+    expect(
+      review.parse({
+        verdict: 'blocked',
+        findings: [],
+        directorChecks: [
+          {
+            ...directorChecks[0]!,
+            scriptElementIndices: [],
+            explanation: '只说感觉可疑，没有引用任何正式剧本段落。',
+          },
+          directorChecks[1],
+        ],
+      }),
+    ).toMatchObject({
+      verdict: 'consistent',
+      findings: [],
+      directorChecks: [
+        { directingFieldPath: 'soundPrinciples.0', verdict: 'consistent' },
+        { directingFieldPath: 'rhythm', verdict: 'consistent' },
+      ],
+    });
     expect(review.userPrompt).toContain('收音机保持关闭');
     expect(review.systemPrompt).toContain('director_principle_mismatch');
     expect(() =>
@@ -169,13 +190,6 @@ describe('formal staging source review', () => {
         ],
       }),
     ).toThrow();
-    expect(() =>
-      review.parse({
-        verdict: 'blocked',
-        findings: [],
-        directorChecks: [{ ...directorChecks[0]!, scriptElementIndices: [] }, directorChecks[1]],
-      }),
-    ).toThrow('requires formal screenplay evidence');
   });
 
   it('accepts a verbose model explanation and stores a bounded canonical finding', () => {
