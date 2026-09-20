@@ -165,46 +165,49 @@ test('official Flash review uses low even when an older stored snapshot omitted 
   ]);
 });
 
-test('official MiniMax M3 disables adaptive thinking for structured generation', async () => {
-  const handleAgentRuntimeRequest = vi.fn(async () => ({
-    ok: true as const,
-    operation: 'agent-runtime.execute' as const,
-    requestId: randomUUID(),
-    result: { stopReason: 'completed' as const, output: { title: '候选' } },
-  }));
-  const settings = {
-    profiles: [
-      {
-        id: 'minimaxi',
-        protocol: 'openai-completions',
-        baseUrl: 'https://api.minimaxi.com/v1',
-        authentication: { kind: 'none' },
-        models: [
-          {
-            id: 'MiniMax-M3',
-            reasoningEfforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'],
-          },
-        ],
+test.each(['submit_screenplay_candidate', 'submit_creation_review'])(
+  'official MiniMax M3 disables adaptive thinking for structured task %s',
+  async (outputToolName) => {
+    const handleAgentRuntimeRequest = vi.fn(async () => ({
+      ok: true as const,
+      operation: 'agent-runtime.execute' as const,
+      requestId: randomUUID(),
+      result: { stopReason: 'completed' as const, output: { title: '候选' } },
+    }));
+    const settings = {
+      profiles: [
+        {
+          id: 'minimaxi',
+          protocol: 'openai-completions',
+          baseUrl: 'https://api.minimaxi.com/v1',
+          authentication: { kind: 'none' },
+          models: [
+            {
+              id: 'MiniMax-M3',
+              reasoningEfforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'],
+            },
+          ],
+        },
+      ],
+      selection: { providerId: 'minimaxi', modelId: 'MiniMax-M3', reasoningEffort: 'high' },
+    } as TextModelSettings;
+    await executeStructuredTextTask({ handleAgentRuntimeRequest }, settings, {
+      systemPrompt: 'Create a structured screenplay',
+      userPrompt: 'Source',
+      outputTool: {
+        name: outputToolName,
+        label: 'Submit',
+        description: 'Submit',
+        parameters: { type: 'object' },
       },
-    ],
-    selection: { providerId: 'minimaxi', modelId: 'MiniMax-M3', reasoningEffort: 'high' },
-  } as TextModelSettings;
-  await executeStructuredTextTask({ handleAgentRuntimeRequest }, settings, {
-    systemPrompt: 'Create a structured screenplay',
-    userPrompt: 'Source',
-    outputTool: {
-      name: 'submit_screenplay_candidate',
-      label: 'Submit',
-      description: 'Submit',
-      parameters: { type: 'object' },
-    },
-  });
-  expect(handleAgentRuntimeRequest).toHaveBeenCalledWith(
-    expect.objectContaining({
-      payload: expect.objectContaining({
-        model: expect.objectContaining({ reasoningEffort: 'off' }),
+    });
+    expect(handleAgentRuntimeRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          model: expect.objectContaining({ reasoningEffort: 'off' }),
+        }),
       }),
-    }),
-  );
-  expect(settings.selection.reasoningEffort).toBe('high');
-});
+    );
+    expect(settings.selection.reasoningEffort).toBe('high');
+  },
+);

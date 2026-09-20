@@ -49,11 +49,11 @@ export async function executeStructuredTextTask(
   const isReview = REVIEW_OUTPUT_TOOLS.has(request.outputTool.name);
   const isOfficialMiniMaxM3 =
     minimaxModelWireContract(profile, settings.selection.modelId, 'off') !== undefined;
-  // Semantic verification still needs reasoning. Prefer the provider's lowest
-  // reasoning tier; medium aliases high on some providers. Do not silently
-  // disable reasoning selected by the user merely to make reviews faster.
+  // Semantic verification normally uses the provider's lowest reasoning tier.
+  // MiniMax M3 adaptive thinking can consume the whole structured-output window
+  // before calling the required tool, so every isolated structured task uses off.
   const reasoningEffort =
-    !isReview && isOfficialMiniMaxM3 && supportedEfforts?.includes('off')
+    isOfficialMiniMaxM3 && supportedEfforts?.includes('off')
       ? 'off'
       : isReview && ['medium', 'high', 'xhigh', 'max'].includes(selectedEffort)
         ? supportedEfforts?.includes('low')
