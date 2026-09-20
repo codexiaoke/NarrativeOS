@@ -290,6 +290,32 @@ test('storyline review treats a different name for a formal character as an iden
   expect(STORYLINE_CONTINUITY_REVIEW.systemPrompt).toContain('不能只放 uncertainties');
 });
 
+test('an explicitly asserted constraint violation cannot pass as an uncertainty', async () => {
+  const f = fixture();
+  f.generate.mockReset().mockResolvedValue({
+    issues: [],
+    uncertainties: [
+      'Event [c1] directly shows the mother on camera despite [s1]. This appears to be a direct conflict and the most significant constraint violation.',
+    ],
+    stateChecks: [
+      {
+        subject: '人物是否出镜',
+        dimension: 'presentation',
+        before: '妈妈不出镜',
+        after: '妈妈靠在门边说话',
+        reading: 'enacted',
+        status: 'consistent',
+        evidence: [{ origin: 'candidate', path: ['synopsis'], quote: '他拿着黄伞。' }],
+        explanation: '模型错误地把冲突写成了不确定项。',
+      },
+    ],
+  });
+
+  await expect(
+    reviewCreationCandidate({ ...f, policy: STORYLINE_CONTINUITY_REVIEW }),
+  ).rejects.toThrow('必须放入 issues');
+});
+
 test('screenplay fact review does not apply a literary-body style rule to production notes', async () => {
   const f = fixture();
   const candidate = {

@@ -114,7 +114,7 @@ test('single-scene generation receives local original text, neighboring scenes a
   );
   const recipe = f.recipeCalls[0]!;
   expect(recipe.review).toMatchObject({
-    policy: 'screenplay-semantic-narrative-state-v3',
+    policy: 'screenplay-semantic-narrative-state-v4',
     semanticStates: true,
   });
   expect(recipe.context).toMatchObject({
@@ -298,7 +298,7 @@ test('storyline generation and review reject unprofiled people acting or speakin
   const recipe = f.recipeCalls[0]!;
   expect(recipe.systemPrompt).toContain('不能在事件 action、trigger、turn 或 outcome 中行动、说话');
   expect(recipe.review).toMatchObject({
-    policy: 'storyline-semantic-narrative-state-v3',
+    policy: 'storyline-semantic-narrative-state-v4',
     crossFieldScope: true,
   });
   expect(recipe.review?.systemPrompt).toContain('每个实际行动者、说话者、发声者和到场人物');
@@ -643,7 +643,7 @@ test('whole-episode creation keeps the original script once without duplicate pa
     },
   });
   expect(f.recipeCalls[0]!.review).toMatchObject({
-    policy: 'screenplay-semantic-narrative-state-v3',
+    policy: 'screenplay-semantic-narrative-state-v4',
     semanticStates: true,
   });
   expect(f.recipeCalls[0]!.generationTimeoutMs).toBe(480_000);
@@ -689,7 +689,7 @@ test('storyline creation shares semantic review and formal episode context', asy
     rewriteWhole: false,
   });
   expect(f.recipeCalls[0]!.review).toMatchObject({
-    policy: 'storyline-semantic-narrative-state-v3',
+    policy: 'storyline-semantic-narrative-state-v4',
     semanticStates: true,
     crossFieldScope: true,
   });

@@ -33,15 +33,24 @@ export const NARRATIVE_CONTINUITY_REVIEW = {
 };
 export const SCREENPLAY_CONTINUITY_REVIEW = {
   ...NARRATIVE_CONTINUITY_REVIEW,
-  policy: 'screenplay-semantic-narrative-state-v3',
+  policy: 'screenplay-semantic-narrative-state-v4',
   systemPrompt: `${NARRATIVE_CONTINUITY_REVIEW.systemPrompt}\n正式人物档案中 characterKey 对应的 name 是唯一正式姓名；currentTask、任务说明或对话摘要中的不同姓名不构成改名授权。候选把同一 characterKey 的人物写成其他姓名时属于明确身份冲突，必须列入 issues，不能只放 uncertainties。剧本以 elements 中实际发生的动作、对白和表演为事实主体。场景切换可以压缩装箱、走路、开门等不改变剧情方向的日常过程；下一场用可见的新状态承接，不要求把每个机械步骤逐项演出。summary、entryText、exitText、objective、outcome 是场景声明，可以概括 elements 已表达的同一行动，不要求逐字重复每个名词。productionNotes 是专用制作备注字段，不是 elements 文学正文；其中的节奏、表演、声音、灯光、道具或场面安排语言不能仅因“导演向”“面向观众”或表达风格列为事实与连续性问题。只有 productionNotes 与正式事实、用户明确针对制作备注的要求或同场 elements 的实际状态冲突时，才可据此列 issue。只有关键动作被省略、前置状态不可能成立、同一对象前后状态互斥，或执行人、时点、位置、持有关系与正式要求冲突时才列 issue。若候选原句已经直接写出你所称“缺失”或“未演出”的动作，不得再以缺失为由拒绝。普通压缩和表达详略放入 uncertainties。`,
 };
 export const STORYLINE_CONTINUITY_REVIEW = {
   ...NARRATIVE_CONTINUITY_REVIEW,
-  policy: 'storyline-semantic-narrative-state-v3',
+  policy: 'storyline-semantic-narrative-state-v4',
   crossFieldScope: true,
   systemPrompt: `${NARRATIVE_CONTINUITY_REVIEW.systemPrompt}\n正式人物档案中 characterKey 对应的 name 是唯一正式姓名；currentTask、任务说明或对话摘要中的不同姓名不构成改名授权。候选把同一 characterKey 的人物写成其他姓名时属于明确身份冲突，必须列入 issues，不能只放 uncertainties。故事线中的每个实际行动者、说话者、发声者和到场人物都要先核对正式人物设计；除后文明确授权的不出镜声音外，都必须存在于正式人物设计，并列入对应事件 participants。一个事件可以包含多名正式参与者在同一时段各自行动，不存在“单人主语原则”；只要主语清楚、动作能并存，就不能把多人行动判为连续性冲突，也不能要求拆成镜头。物件在前一事件放到某处，后续用更宽泛但相容的文字说明它仍在那里时，状态自然延续，不要求每个事件重新演出“继续放着”；只有明确移动到互斥位置才是位置冲突。别扭比喻、身体措辞或镜头表达偏好属于文学与制作建议，未实际建立互斥状态时放 uncertainties。只在故事中被提到、但没有正式人物档案的人可以作为缺席背景事实被谈及。例外是用户原话或正式故事明确要求的电话、广播、录音等不出镜声音：可作为 action 中的声音事实，不加入 participants，也不能为其虚构 characterKey；不得把这种已授权声音误判成第三个出场人物。除此之外，未建档人物不能行动、说话、从画外发声或到场。若候选违反此规则，引用实际写出该人物行动或声音的候选原文，并把同一事件中必须同步删除或改写的 title、trigger、objective、stakes、turn、outcome、stateChanges、knowledgeChange 文本列入 affectedTextIds；不能给未建档人物虚构 characterKey，也不能把其台词转交给另一个正式人物。按 events 数组顺序检查因果引用：事件不能把自身或尚未出现的后续事件列为 predecessorEventKeys；第一项没有本集内前因时必须是空数组，后续项必须引用已经出现的直接前因。`,
 };
+const nonBlockingUncertaintySchema = z
+  .string()
+  .min(1)
+  .max(500)
+  .regex(
+    /^(?![\s\S]*(?:(?:appears to be|is) a direct conflict|most significant constraint violation|(?:构成|属于|是).{0,16}(?:直接|明确|实质)(?:冲突|违反)|(?:明确|实质)违反.{0,24}(?:约束|要求)))[\s\S]*$/u,
+    '已经断言直接冲突或明确违反约束的结论必须放入 issues 并提供证据，不能放入 uncertainties。',
+  );
+
 const reviewSchema = z
   .object({
     issues: z
@@ -82,7 +91,7 @@ const reviewSchema = z
           .strict(),
       )
       .max(6),
-    uncertainties: z.array(z.string().min(1).max(500)).max(4),
+    uncertainties: z.array(nonBlockingUncertaintySchema).max(4),
   })
   .strict();
 export interface CreationReviewPolicy {
@@ -149,7 +158,7 @@ function createReferenceReviewProtocol(
       // Uncertainties never authorize a repair. Compatible providers often
       // return a few extra observations, so accept a bounded surplus and keep
       // only the canonical four in the persisted quality receipt.
-      uncertainties: z.array(z.string().min(1).max(500)).max(12),
+      uncertainties: z.array(nonBlockingUncertaintySchema).max(12),
     })
     .passthrough();
   // A top-level union turns the generated JSON Schema into `anyOf`, which is
@@ -382,7 +391,7 @@ export async function reviewCreationCandidate<T>(options: {
     const protocol = createReferenceReviewProtocol(references, options.policy.semanticStates);
     const output = await options.generate({
       runId: randomUUID(),
-      systemPrompt: `${USER_REQUIREMENTS_POLICY}\n${options.policy.systemPrompt}\n${CROSS_FIELD_REPAIR_POLICY}\n${TEXT_REFERENCE_POLICY}\npreviousIssues 是此前已经验证证据的问题，用于逐项检查本次候选是否真正修好；不能直接沿用旧引文、旧路径或旧结论。仍有问题时必须选择当前 candidate 的原文编号，已经修好不重复报错，同时检查修复有无引入新矛盾。每次输出必须同时包含 issues 和 uncertainties 两个数组；无实质问题时 issues=[]，无不确定项时 uncertainties=[]。${options.policy.semanticStates ? '语义审读在 issues=[] 时必须包含非空 stateChecks 数组并至少提交一项有原文编号证据的实际状态核对；已有 issue 时，每个 issue 自带的 stateCheck 已经满足冲突证据要求，顶层 stateChecks 可省略。' : ''}若反馈仅缺少字段，保留已完成的审读结论并补齐空数组，不能为了满足格式临时编造实质问题。`,
+      systemPrompt: `${USER_REQUIREMENTS_POLICY}\n${options.policy.systemPrompt}\n${CROSS_FIELD_REPAIR_POLICY}\n${TEXT_REFERENCE_POLICY}\npreviousIssues 是此前已经验证证据的问题，用于逐项检查本次候选是否真正修好；不能直接沿用旧引文、旧路径或旧结论。仍有问题时必须选择当前 candidate 的原文编号，已经修好不重复报错，同时检查修复有无引入新矛盾。每次输出必须同时包含 issues 和 uncertainties 两个数组；无实质问题时 issues=[]，无不确定项时 uncertainties=[]。uncertainties 只记录证据不足或存在多种合理解释的事项；一旦你的文字断言它是 direct conflict、constraint violation、明确冲突或实质违反约束，就必须改填 issues 并选择当前证据编号，不能一边说存在直接冲突一边提交 issues=[]。${options.policy.semanticStates ? '语义审读在 issues=[] 时必须包含非空 stateChecks 数组并至少提交一项有原文编号证据的实际状态核对；已有 issue 时，每个 issue 自带的 stateCheck 已经满足冲突证据要求，顶层 stateChecks 可省略。' : ''}若反馈仅缺少字段，保留已完成的审读结论并补齐空数组，不能为了满足格式临时编造实质问题。`,
       userPrompt: JSON.stringify({
         source: references.source,
         candidate: references.candidate,
