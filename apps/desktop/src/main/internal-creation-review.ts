@@ -229,8 +229,16 @@ function createReferenceReviewProtocol(
       // whose entire state evidence is invalid. Issue evidence below remains
       // strict and can never be discarded this way.
       if (invalidOptionalStateCheck && stateChecks.length === 0) throw invalidOptionalStateCheck;
-      const issues = wire.data.issues.map(
-        ({ textId, counterEvidenceTextIds, affectedTextIds: rawAffectedTextIds, kind, reason }) => {
+      const issues: z.infer<typeof reviewSchema>['issues'] = [];
+      let invalidIssue: ProjectAgentToolError | undefined;
+      for (const {
+        textId,
+        counterEvidenceTextIds,
+        affectedTextIds: rawAffectedTextIds,
+        kind,
+        reason,
+      } of wire.data.issues) {
+        try {
           const primary = references.resolve(textId, 'candidate');
           const counterEvidence = counterEvidenceTextIds.map((id) => references.resolve(id));
           const affectedTextIds = decodeAffectedTextIds(rawAffectedTextIds, candidateId);
@@ -251,7 +259,7 @@ function createReferenceReviewProtocol(
           }
           const related = counterEvidence.find((e) => e.origin === 'candidate');
           const source = counterEvidence.find((e) => e.origin === 'source');
-          return {
+          issues.push({
             kind,
             reason: normalizedReason,
             path: primary.path,
@@ -267,9 +275,17 @@ function createReferenceReviewProtocol(
                   }),
                 }
               : {}),
-          };
-        },
-      );
+          });
+        } catch (error) {
+          if (!(error instanceof ProjectAgentToolError) || error.code !== 'QUALITY_EVIDENCE_INVALID')
+            throw error;
+          invalidIssue ??= error;
+        }
+      }
+      // A grounded blocking issue remains actionable even if the provider also
+      // appends one hallucinated issue ID. Drop only the unresolvable surplus;
+      // if none of the intended issues can be grounded, reject the whole review.
+      if (invalidIssue && issues.length === 0) throw invalidIssue;
       if (semanticStates && stateChecks.length === 0)
         throw new ProjectAgentToolError(
           'QUALITY_EVIDENCE_INVALID',

@@ -1265,6 +1265,57 @@ test('drops one unsupported positive state check when other grounded checks rema
   );
 });
 
+test('drops one issue with a hallucinated evidence id when another blocking issue is grounded', async () => {
+  const f = fixture();
+  f.generate
+    .mockReset()
+    .mockResolvedValueOnce({
+      issues: [
+        {
+          textId: 'c1',
+          counterEvidenceTextIds: ['c2'],
+          kind: 'continuity',
+          reason: '同一把伞已经在手中，却又从伞架拿起。',
+        },
+        {
+          textId: 'c2',
+          counterEvidenceTextIds: ['c999'],
+          kind: 'continuity',
+          reason: '模型附加了一条无法定位的重复问题。',
+        },
+      ],
+      uncertainties: [],
+      stateChecks: [],
+    })
+    .mockResolvedValueOnce({ replacements: [{ field: 'text_1', text: '他拿起黄伞，走进雨里。' }] })
+    .mockResolvedValueOnce({
+      issues: [],
+      uncertainties: [],
+      stateChecks: [
+        {
+          subject: '黄伞',
+          dimension: 'possession',
+          before: '伞架',
+          after: '手中',
+          reading: 'enacted',
+          status: 'consistent',
+          evidence: [{ textId: 'c1' }],
+          explanation: '修复后持有变化只有一次。',
+        },
+      ],
+    });
+
+  await expect(
+    reviewCreationCandidate({ ...f, policy: NARRATIVE_CONTINUITY_REVIEW }),
+  ).resolves.toMatchObject({
+    candidate: { synopsis: '他拿起黄伞，走进雨里。' },
+    quality: { accepted: true, repairAttempts: 1 },
+  });
+  expect(f.record).toHaveBeenCalledWith('validated-issues-0', [
+    expect.objectContaining({ candidateQuote: '他拿着黄伞。' }),
+  ]);
+});
+
 test('rejects a malformed stringified state evidence object before acceptance', async () => {
   const f = fixture();
   f.generate.mockReset().mockResolvedValue({
