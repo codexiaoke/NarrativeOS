@@ -596,6 +596,9 @@ test('whole-episode creation keeps the original script once without duplicate pa
   expect(f.recipeCalls[0]!.systemPrompt).toContain(
     '不能把动作节拍、案板与灶台等同一空间内的机位区域拆成新场',
   );
+  expect(f.recipeCalls[0]!.systemPrompt).toContain(
+    '正式人物身份固定为 [{"characterKey":"lin","name":"小林"},{"characterKey":"mei","name":"梅姨"}]',
+  );
   expect(context.currentEpisode).not.toHaveProperty('revisionTargets');
   expect(context.currentEpisode).toHaveProperty(
     'editableContent.scenes.0.elements.0.text',

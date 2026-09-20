@@ -245,6 +245,9 @@ test('screenplay review policy allows routine action compression but retains fac
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain(
     'productionNotes 是专用制作备注字段',
   );
+  expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain(
+    '候选把同一 characterKey 的人物写成其他姓名时属于明确身份冲突',
+  );
 });
 
 test('storyline review treats a different name for a formal character as an identity conflict', () => {
