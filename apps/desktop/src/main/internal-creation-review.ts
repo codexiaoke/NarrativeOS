@@ -109,6 +109,18 @@ function createReferenceReviewProtocol(
     evidence: true,
     explanation: true,
   });
+  const wireDimension = z.union([
+    narrativeStateChecksSchema.element.shape.dimension,
+    z.literal('decision').describe('兼容工具模型用 decision 表示行动选择或因果决定。'),
+  ]);
+  const wireInterpretation = interpretation.extend({ dimension: wireDimension });
+  const normalizeInterpretation = (value: unknown) => {
+    const parsed = wireInterpretation.parse(value);
+    return interpretation.parse({
+      ...parsed,
+      dimension: parsed.dimension === 'decision' ? 'causality' : parsed.dimension,
+    });
+  };
   const evidenceReference = z.object({ textId }).strict();
   const wireEvidenceReference = z.union([
     evidenceReference,
@@ -137,11 +149,14 @@ function createReferenceReviewProtocol(
       affectedTextIds: z.array(candidateId).max(16).optional(),
     });
   const check = narrativeStateChecksSchema.element.extend({
+    dimension: wireDimension,
     status: z.enum(['consistent', 'uncertain']),
     evidence: z.array(wireEvidenceReference).min(1).max(4),
   });
   const base = reviewSchema.extend({
-    issues: z.array(semanticStates ? issue.extend({ stateCheck: interpretation }) : issue).max(6),
+    issues: z
+      .array(semanticStates ? issue.extend({ stateCheck: wireInterpretation }) : issue)
+      .max(6),
   });
   // A top-level union turns the generated JSON Schema into `anyOf`, which is
   // interpreted poorly by several compatible providers. One explicit object
@@ -176,6 +191,7 @@ function createReferenceReviewProtocol(
               .parse(wire.data.stateChecks)
               .map((item) => ({
                 ...item,
+                dimension: item.dimension === 'decision' ? 'causality' : item.dimension,
                 evidence: item.evidence.map((entry) => {
                   let decoded: unknown = entry;
                   if (typeof entry === 'string') {
@@ -207,7 +223,7 @@ function createReferenceReviewProtocol(
           if (semanticStates) {
             stateCheckIndices = [stateChecks.length];
             stateChecks.push({
-              ...interpretation.parse(stateCheck),
+              ...normalizeInterpretation(stateCheck),
               status: 'contradicted',
               evidence: [primary, ...counterEvidence],
               explanation: rest.reason,

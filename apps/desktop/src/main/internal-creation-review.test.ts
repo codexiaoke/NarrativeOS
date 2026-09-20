@@ -1067,6 +1067,36 @@ test('decodes a MiniMax stringified state evidence object before resolving its t
   );
 });
 
+test('normalizes the MiniMax decision state dimension to canonical causality', async () => {
+  const f = fixture();
+  f.generate.mockReset().mockResolvedValue({
+    issues: [],
+    uncertainties: [],
+    stateChecks: [
+      {
+        subject: '人物选择',
+        dimension: 'decision',
+        before: '尚未取伞',
+        after: '决定带走黄伞',
+        reading: 'enacted',
+        status: 'consistent',
+        evidence: [{ textId: 'c1' }],
+        explanation: '候选写明人物已经拿起黄伞。',
+      },
+    ],
+  });
+
+  await expect(
+    reviewCreationCandidate({ ...f, policy: NARRATIVE_CONTINUITY_REVIEW }),
+  ).resolves.toMatchObject({ quality: { accepted: true } });
+  expect(f.record).toHaveBeenCalledWith(
+    'review-0',
+    expect.objectContaining({
+      stateChecks: [expect.objectContaining({ dimension: 'causality' })],
+    }),
+  );
+});
+
 test('rejects a malformed stringified state evidence object before acceptance', async () => {
   const f = fixture();
   f.generate.mockReset().mockResolvedValue({
