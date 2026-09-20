@@ -17,7 +17,7 @@ import {
 } from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { SceneShotReferenceContext } from './scene-shot-model-output';
 
-export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v35';
+export const SHOT_QUALITY_REVIEW_VERSION = 'nos.review.scene-shot-semantics:v36';
 const MAX_EVIDENCE_QUOTE_LENGTH = 8_000;
 const MAX_REVIEW_TARGETS_PER_BATCH = 2;
 const dimensions = [
@@ -662,26 +662,7 @@ function reviewBatchSource(
     .safeParse(context);
   const projectedFormal =
     formal.success && resolvable
-      ? {
-          scene: {
-            ...formal.data.scene,
-            scriptElements: formal.data.scene.scriptElements.filter((element) =>
-              visibleSourceIndices.has(element.index),
-            ),
-          },
-          ...(formal.data.staging
-            ? {
-                staging: {
-                  ...formal.data.staging,
-                  movements: formal.data.staging.movements.filter(
-                    (movement) =>
-                      movement.scriptElementIndex === null ||
-                      visibleSourceIndices.has(movement.scriptElementIndex),
-                  ),
-                },
-              }
-            : {}),
-        }
+      ? projectFormalReviewContext(formal.data, visibleSourceIndices)
       : {};
   const baselineSourceSchema = z.object({
     index: z.number().int(),
@@ -703,6 +684,37 @@ function reviewBatchSource(
       }),
     },
   };
+}
+
+function projectFormalReviewContext(
+  formal: {
+    scene: { scriptElements: { index: number }[] } & Record<string, unknown>;
+    staging?:
+      | ({ movements: ({ scriptElementIndex: number | null } & Record<string, unknown>)[] } & Record<
+          string,
+          unknown
+        >)
+      | undefined;
+  },
+  visibleSourceIndices: ReadonlySet<number>,
+) {
+  const scene = { ...formal.scene };
+  // `beats` repeat the complete script text already retained in scriptElements.
+  // The visible plans carry their beat IDs, and deterministic adoption validates
+  // those references, so a second prose copy adds no review evidence.
+  delete scene.beats;
+  scene.scriptElements = formal.scene.scriptElements.filter((element) =>
+    visibleSourceIndices.has(element.index),
+  );
+  if (!formal.staging) return { scene };
+  const staging = { ...formal.staging };
+  // Each visible shot already carries its exact action-bound movement as
+  // sourceStagingMovements. Keep only the all-scene movements here so the same
+  // long movement objects are not duplicated in both locations.
+  staging.movements = formal.staging.movements.filter(
+    (movement) => movement.scriptElementIndex === null,
+  );
+  return { scene, staging };
 }
 
 function compactReviewSource(sourcePrompt: string): unknown {

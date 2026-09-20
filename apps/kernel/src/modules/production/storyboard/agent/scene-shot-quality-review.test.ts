@@ -953,7 +953,12 @@ describe('Scene Shot semantic review', () => {
         sourcePrompt:
           '<scene_context>' +
           JSON.stringify({
-            scene: { scriptElements: elements, entryText: '全场起点', exitText: '全场终点' },
+            scene: {
+              scriptElements: elements,
+              beats: [{ index: 0, summary: elements[0]!.text }],
+              entryText: '全场起点',
+              exitText: '全场终点',
+            },
             staging: { movements: [...movements, globalMovement], participants: ['全部角色'] },
             currentShots: [{ index: 0, purpose: '保留原镜头' }],
           }) +
@@ -966,9 +971,14 @@ describe('Scene Shot semantic review', () => {
             unknown ? elements : [elements[0]],
           );
           expect(batch.sourceAndRequest.context.staging.movements).toEqual(
-            unknown ? [...movements, globalMovement] : [movements[0], globalMovement],
+            unknown ? [...movements, globalMovement] : [globalMovement],
           );
+          if (!unknown)
+            expect(batch.proposedSequence[0].sourceStagingMovements).toEqual([movements[0]]);
           expect(batch.sourceAndRequest.context.scene.exitText).toBe('全场终点');
+          expect(batch.sourceAndRequest.context.scene.beats).toEqual(
+            unknown ? [{ index: 0, summary: elements[0]!.text }] : undefined,
+          );
           expect(batch.sourceAndRequest.context.staging.participants).toEqual(['全部角色']);
           return fieldResponse(user, report());
         },
