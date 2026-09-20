@@ -112,13 +112,24 @@ function createReferenceReviewProtocol(
   const wireDimension = z.union([
     narrativeStateChecksSchema.element.shape.dimension,
     z.literal('decision').describe('兼容工具模型用 decision 表示行动选择或因果决定。'),
+    z.literal('action').describe('兼容工具模型用 action 表示行动因果。'),
   ]);
-  const wireInterpretation = interpretation.extend({ dimension: wireDimension });
+  const wireReading = z.union([
+    narrativeStateChecksSchema.element.shape.reading,
+    z.literal('contradicted').describe('兼容工具模型把冲突结论误填进 reading。'),
+  ]);
+  const wireInterpretation = interpretation.extend({
+    dimension: wireDimension,
+    reading: wireReading,
+  });
   const normalizeInterpretation = (value: unknown) => {
     const parsed = wireInterpretation.parse(value);
     return interpretation.parse({
       ...parsed,
-      dimension: parsed.dimension === 'decision' ? 'causality' : parsed.dimension,
+      dimension: ['action', 'decision'].includes(parsed.dimension)
+        ? 'causality'
+        : parsed.dimension,
+      reading: parsed.reading === 'contradicted' ? 'uncertain' : parsed.reading,
     });
   };
   const evidenceReference = z.object({ textId }).strict();
@@ -150,7 +161,8 @@ function createReferenceReviewProtocol(
     });
   const check = narrativeStateChecksSchema.element.extend({
     dimension: wireDimension,
-    status: z.enum(['consistent', 'uncertain']),
+    reading: wireReading,
+    status: z.enum(['consistent', 'uncertain', 'contradicted', 'inconsistent']),
     evidence: z.array(wireEvidenceReference).min(1).max(4),
   });
   const base = reviewSchema.extend({
@@ -163,7 +175,9 @@ function createReferenceReviewProtocol(
   // shape is enough. An issue contributes its inline contradicted state check;
   // a passing review must supply at least one top-level check, which the host
   // enforces after resolving both sources into the canonical review schema.
-  const schema = semanticStates ? base.extend({ stateChecks: z.array(check).max(24) }) : base;
+  const schema = semanticStates
+    ? base.extend({ stateChecks: z.array(check).max(24).optional() })
+    : base;
   return {
     schema,
     resolve(output: unknown): unknown {
@@ -186,12 +200,21 @@ function createReferenceReviewProtocol(
       }
       const stateChecks: z.infer<typeof narrativeStateChecksSchema> = [];
       let invalidOptionalStateCheck: ProjectAgentToolError | undefined;
-      if ('stateChecks' in wire.data)
+      if ('stateChecks' in wire.data && wire.data.stateChecks)
         for (const item of z.array(check).parse(wire.data.stateChecks)) {
+          // Every blocking issue carries its own contradicted state check. Some
+          // providers duplicate that check at the top level with an alias such
+          // as `inconsistent`; skip the duplicate and resolve the inline issue
+          // below, where the evidence is bound to the repair target.
+          if (item.status === 'contradicted' || item.status === 'inconsistent') continue;
           try {
             stateChecks.push({
               ...item,
-              dimension: item.dimension === 'decision' ? 'causality' : item.dimension,
+              dimension: item.dimension === 'action' || item.dimension === 'decision'
+                ? 'causality'
+                : item.dimension,
+              reading: item.reading === 'contradicted' ? 'uncertain' : item.reading,
+              status: item.status,
               evidence: item.evidence.map((entry) => {
                 let decoded: unknown = entry;
                 if (typeof entry === 'string') {
@@ -260,6 +283,11 @@ function createReferenceReviewProtocol(
           };
         },
       );
+      if (semanticStates && stateChecks.length === 0)
+        throw new ProjectAgentToolError(
+          'QUALITY_EVIDENCE_INVALID',
+          '无问题的语义审读至少需要一项有原文编号证据的状态核对。',
+        );
       return { ...wire.data, issues, ...(semanticStates ? { stateChecks } : {}) };
     },
   };
@@ -295,7 +323,7 @@ export async function reviewCreationCandidate<T>(options: {
     const protocol = createReferenceReviewProtocol(references, options.policy.semanticStates);
     const output = await options.generate({
       runId: randomUUID(),
-      systemPrompt: `${USER_REQUIREMENTS_POLICY}\n${options.policy.systemPrompt}\n${CROSS_FIELD_REPAIR_POLICY}\n${TEXT_REFERENCE_POLICY}\npreviousIssues 是此前已经验证证据的问题，用于逐项检查本次候选是否真正修好；不能直接沿用旧引文、旧路径或旧结论。仍有问题时必须选择当前 candidate 的原文编号，已经修好不重复报错，同时检查修复有无引入新矛盾。每次输出必须同时包含 issues 和 uncertainties 两个数组；无实质问题时 issues=[]，无不确定项时 uncertainties=[]。${options.policy.semanticStates ? '语义审读还必须包含非空 stateChecks 数组；即使 issues=[]，也至少提交一项有原文编号证据的实际状态核对。' : ''}若反馈仅缺少字段，保留已完成的审读结论并补齐空数组，不能为了满足格式临时编造实质问题。`,
+      systemPrompt: `${USER_REQUIREMENTS_POLICY}\n${options.policy.systemPrompt}\n${CROSS_FIELD_REPAIR_POLICY}\n${TEXT_REFERENCE_POLICY}\npreviousIssues 是此前已经验证证据的问题，用于逐项检查本次候选是否真正修好；不能直接沿用旧引文、旧路径或旧结论。仍有问题时必须选择当前 candidate 的原文编号，已经修好不重复报错，同时检查修复有无引入新矛盾。每次输出必须同时包含 issues 和 uncertainties 两个数组；无实质问题时 issues=[]，无不确定项时 uncertainties=[]。${options.policy.semanticStates ? '语义审读在 issues=[] 时必须包含非空 stateChecks 数组并至少提交一项有原文编号证据的实际状态核对；已有 issue 时，每个 issue 自带的 stateCheck 已经满足冲突证据要求，顶层 stateChecks 可省略。' : ''}若反馈仅缺少字段，保留已完成的审读结论并补齐空数组，不能为了满足格式临时编造实质问题。`,
       userPrompt: JSON.stringify({
         source: references.source,
         candidate: references.candidate,

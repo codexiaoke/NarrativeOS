@@ -739,7 +739,7 @@ test('semantic evidence failure stops before repair or acceptance', async () => 
   ).rejects.toThrow();
   expect(f.generate).toHaveBeenCalledTimes(1);
   expect(f.generate.mock.calls[0]?.[0].systemPrompt).toContain(
-    '即使 issues=[]，也至少提交一项有原文编号证据的实际状态核对',
+    'issues=[] 时必须包含非空 stateChecks 数组',
   );
 });
 
@@ -1093,6 +1093,60 @@ test('normalizes the MiniMax decision state dimension to canonical causality', a
     'review-0',
     expect.objectContaining({
       stateChecks: [expect.objectContaining({ dimension: 'causality' })],
+    }),
+  );
+});
+
+test('accepts a MiniMax issue with action and contradicted aliases without duplicate top-level checks', async () => {
+  const f = fixture();
+  f.generate
+    .mockReset()
+    .mockResolvedValueOnce({
+      issues: [
+        {
+          textId: 'c1',
+          counterEvidenceTextIds: ['c2'],
+          kind: 'continuity',
+          stateCheck: {
+            subject: '黄伞',
+            dimension: 'action',
+            before: '已经在手里',
+            after: '又从伞架拿起',
+            reading: 'contradicted',
+          },
+          reason: '同一把伞没有放下却被再次拿起。',
+        },
+      ],
+      uncertainties: [],
+    })
+    .mockResolvedValueOnce({ replacements: [{ field: 'text_1', text: '他拿起黄伞，走进雨里。' }] })
+    .mockResolvedValueOnce({
+      issues: [],
+      uncertainties: [],
+      stateChecks: [
+        {
+          subject: '黄伞',
+          dimension: 'possession',
+          before: '伞架',
+          after: '手中',
+          reading: 'enacted',
+          status: 'consistent',
+          evidence: [{ textId: 'c1' }],
+          explanation: '修复后只有一次拿伞动作。',
+        },
+      ],
+    });
+
+  await expect(
+    reviewCreationCandidate({ ...f, policy: NARRATIVE_CONTINUITY_REVIEW }),
+  ).resolves.toMatchObject({
+    candidate: { synopsis: '他拿起黄伞，走进雨里。' },
+    quality: { accepted: true, repairAttempts: 1 },
+  });
+  expect(f.record).toHaveBeenCalledWith(
+    'review-0',
+    expect.objectContaining({
+      stateChecks: [expect.objectContaining({ dimension: 'causality', reading: 'uncertain' })],
     }),
   );
 });
