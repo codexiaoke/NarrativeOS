@@ -16,6 +16,7 @@ import { ProductionStoryboardError } from '../storyboard/domain/storyboard-panel
 
 const MIGRATION_ID = '0054_project_autonomous_scene_creation';
 const MAX_STAGE_ATTEMPTS = 3;
+export const MAX_SOURCE_REPAIR_ATTEMPTS = 4;
 const STAGES: readonly AutonomousSceneCreationStageId[] = [
   'directing',
   'shots',
@@ -408,7 +409,7 @@ export class SqliteAutonomousSceneCreationRepository {
       if (row.activeStageId !== 'shots')
         conflict('Source repair requires the shot stage to be active.');
       // Count durable events, so restart or a return to Shots never resets this allowance.
-      if (this.getSourceRepairCount(input.runId) >= 2) return false;
+      if (this.getSourceRepairCount(input.runId) >= MAX_SOURCE_REPAIR_ATTEMPTS) return false;
       const result = this.database
         .prepare(
           `UPDATE production_autonomous_scene_creation_runs
@@ -442,6 +443,22 @@ export class SqliteAutonomousSceneCreationRepository {
     readonly stageId: AutonomousSceneCreationStageId;
     readonly stageAttempt: number;
   }): string | null {
+    if (input.stageId === 'directing' && input.stageAttempt === 0) {
+      const rows = this.database
+        .prepare(
+          `SELECT json_extract(payload_json, '$.reason') AS reason
+           FROM production_autonomous_scene_creation_events
+           WHERE project_id = ? AND run_id = ? AND stage_id = 'directing'
+             AND event_type = 'StageRetried'
+             AND json_extract(payload_json, '$.sourceRepair') = 1
+           ORDER BY occurred_at ASC, rowid ASC`,
+        )
+        .all(this.projectId, input.runId) as readonly { readonly reason: unknown }[];
+      const reasons = rows
+        .map((row) => row.reason)
+        .filter((reason): reason is string => typeof reason === 'string');
+      return reasons.length === 0 ? null : combineSourceRepairReasons(reasons);
+    }
     const row = this.database
       .prepare(
         `SELECT json_extract(payload_json, '$.reason') AS reason
@@ -807,6 +824,34 @@ export class SqliteAutonomousSceneCreationRepository {
         JSON.stringify(input.payload),
       );
   }
+}
+
+function combineSourceRepairReasons(reasons: readonly string[]): string {
+  const findings: unknown[] = [];
+  let nextAction: unknown;
+  let reviewIndexPolicy: unknown;
+  let sourceIndexMap: unknown;
+  for (const reason of reasons) {
+    try {
+      const parsed = JSON.parse(reason) as Record<string, unknown>;
+      if (Array.isArray(parsed.findings)) findings.push(...parsed.findings);
+      if (parsed.nextAction !== undefined) nextAction = parsed.nextAction;
+      if (parsed.reviewIndexPolicy !== undefined) reviewIndexPolicy = parsed.reviewIndexPolicy;
+      if (parsed.sourceIndexMap !== undefined) sourceIndexMap = parsed.sourceIndexMap;
+    } catch {
+      findings.push({ explanation: reason, kind: 'unstructured_source_review' });
+    }
+  }
+  const uniqueFindings = [
+    ...new Map(findings.map((finding) => [JSON.stringify(finding), finding])).values(),
+  ];
+  return JSON.stringify({
+    sourceReviewCount: reasons.length,
+    ...(reviewIndexPolicy === undefined ? {} : { reviewIndexPolicy }),
+    ...(sourceIndexMap === undefined ? {} : { sourceIndexMap }),
+    findings: uniqueFindings,
+    ...(nextAction === undefined ? {} : { nextAction }),
+  });
 }
 
 const RUN_SELECTION = `SELECT

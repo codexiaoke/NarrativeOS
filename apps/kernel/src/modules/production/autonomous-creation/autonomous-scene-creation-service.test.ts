@@ -43,7 +43,7 @@ afterEach(async () => {
 });
 
 describe('AutonomousSceneCreationService', () => {
-  it('repairs upstream staging within one task and keeps a durable two-repair limit', async () => {
+  it('keeps cumulative source findings while using a durable four-repair limit', async () => {
     const fixture = await createFixture();
     const directing = new FakeStageAgent(fixture.projectId);
     const shots = new FakeStageAgent(fixture.projectId);
@@ -58,13 +58,21 @@ describe('AutonomousSceneCreationService', () => {
       scriptSceneId: sceneId,
       target: 'storyboard_formal',
     });
-    const detail = '陈晓带来的箱子与租客的旧箱子必须区分。';
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    const details = [
+      '陈晓带来的箱子与租客的旧箱子必须区分。',
+      '父亲仍须留在水壶旁，不能提前离场。',
+      '门锁声不在本场正式剧本中。',
+      '女儿的场末位置仍在玄关内。',
+      '最终复核仍发现新增的离场动作。',
+    ];
+    for (let attempt = 1; attempt <= 5; attempt++) {
       await waitFor(() => directing.startCount === attempt);
-      if (attempt > 1) expect(directing.latestInstruction).toContain(detail);
+      for (const priorDetail of details.slice(0, attempt - 1)) {
+        expect(directing.latestInstruction).toContain(priorDetail);
+      }
       directing.makeReviewable();
       await waitFor(() => shots.startCount === attempt);
-      if (attempt === 2) {
+      if (attempt === 3) {
         await expect
           .poll(
             async () =>
@@ -82,11 +90,12 @@ describe('AutonomousSceneCreationService', () => {
         service = createService(fixture, { directing, shots, panels });
         await service.recover([fixture.projectId]);
       }
-      shots.makeFailed(detail, 'SHOT_STAGING_SOURCE_CONFLICT');
+      shots.makeFailed(details[attempt - 1]!, 'SHOT_STAGING_SOURCE_CONFLICT');
     }
     const blocked = await waitForRun(service, fixture.projectId, sceneId, started.runId, 'blocked');
     expect(blocked.blocked?.code).toBe('SHOT_STAGING_SOURCE_CONFLICT');
-    expect(directing.startCount).toBe(3);
+    expect(blocked.blocked?.message).toContain('自动修正4次');
+    expect(directing.startCount).toBe(5);
     expect(panels.startCount).toBe(0);
     await service.close();
     await fixture.projects.close();

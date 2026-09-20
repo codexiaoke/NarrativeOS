@@ -19,6 +19,7 @@ import type { StoryboardPanelAgentService } from '../storyboard/agent/storyboard
 import type { StoryboardReleaseService } from '../storyboard/application/storyboard-release-service';
 import { ProductionStoryboardError } from '../storyboard/domain/storyboard-panels';
 import {
+  MAX_SOURCE_REPAIR_ATTEMPTS,
   SqliteAutonomousSceneCreationRepository,
   SceneCheckpointChangedError,
   type AutonomousSceneCreationExecution,
@@ -418,7 +419,7 @@ export class AutonomousSceneCreationService {
       await this.#block(
         execution,
         errorCodeValue,
-        `本场调度已自动修正两次，仍未通过来源检查：${detail}`,
+        `本场调度已自动修正${MAX_SOURCE_REPAIR_ATTEMPTS}次，仍未通过来源检查：${detail}`,
         signal,
       );
   }
