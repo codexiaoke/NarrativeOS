@@ -102,3 +102,46 @@ test('uses the host field id when a compatible model copies the wrong quote', as
     quote: '他又推回钥匙。',
   });
 });
+
+test('scans every field in bounded batches for compatible tool-calling models', async () => {
+  const manyFields = Object.fromEntries(
+    Array.from({ length: 10 }, (_, index) => [
+      `part${String(index + 1)}`,
+      index === 9 ? '他又推回钥匙。' : `无关内容${String(index + 1)}`,
+    ]),
+  );
+  const generate = vi.fn(async (request) => {
+    const batch = JSON.parse(request.userPrompt).fields as { id: string }[];
+    return {
+      fields: Object.fromEntries(
+        batch.map(({ id }) => [
+          id,
+          id === 'f10' ? [{ issueIndex: 0, reason: '同一动作的遗漏副本' }] : [],
+        ]),
+      ),
+    };
+  });
+  const record = vi.fn().mockResolvedValue(undefined);
+
+  const result = await expandCreationRepairScope({
+    candidate: manyFields,
+    source: {},
+    issues: [issue],
+    generate,
+    record,
+    attempt: 0,
+  });
+
+  expect(generate).toHaveBeenCalledTimes(2);
+  expect(
+    generate.mock.calls.map(([request]) => JSON.parse(request.userPrompt).fields.length),
+  ).toEqual([8, 2]);
+  expect(result[0]?.affectedTexts).toContainEqual({
+    path: ['part10'],
+    quote: '他又推回钥匙。',
+  });
+  expect(record).toHaveBeenCalledWith(
+    'repair-scope-0',
+    expect.objectContaining({ batches: 2, result: { fields: expect.any(Object) } }),
+  );
+});
