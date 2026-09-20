@@ -6,6 +6,7 @@ import {
   compactShotContinuityStates,
   compactSharedShotStates,
   compactShotStagingReferences,
+  compactExplicitShotRevisionContext,
   resolveShotSpatialAnchorAliases,
   compileShotSceneScope,
   extractRequestedContinuityDimensions,
@@ -14,6 +15,38 @@ import {
   resolveSceneTargetDurationFrames,
   shouldReplaceCurrentShots,
 } from './scene-shot-context-compiler';
+
+it('projects an explicit local Shot revision with original indices and adjacent cuts', () => {
+  const context = {
+    currentShots: Array.from({ length: 11 }, (_, index) => ({ index, purpose: `镜${index + 1}` })),
+    scene: { text: '正式正文保持完整' },
+  };
+  const envelope =
+    '以下用户原话由宿主保存。\n' +
+    JSON.stringify({
+      creatorRequest:
+        '开场第一镜我想改成中景，构图集中在正在收拾的姐妹。其他镜头和动作都保留。',
+    });
+  const projected = compactExplicitShotRevisionContext(context, envelope);
+  expect(projected.currentShots.map((shot) => shot.index)).toEqual([0, 1]);
+  expect(projected).toMatchObject({
+    scene: context.scene,
+    currentShotProjection: {
+      mode: 'explicit_local_revision',
+      targetIndices: [0],
+      includedIndices: [0, 1],
+      totalShotCount: 11,
+    },
+  });
+  expect(context.currentShots).toHaveLength(11);
+
+  const middle = compactExplicitShotRevisionContext(context, '只改第六镜的机位。');
+  expect(middle.currentShots.map((shot) => shot.index)).toEqual([4, 5, 6]);
+  expect(middle.currentShotProjection?.targetIndices).toEqual([5]);
+
+  const unchanged = compactExplicitShotRevisionContext(context, '整体检查节奏，暂不点名镜头。');
+  expect(unchanged).toBe(context);
+});
 
 it('keeps adjacent formal boundaries for scope evidence without exposing them as current action indices', () => {
   const scenes = [2, 0, 1, 3].map((order) => ({

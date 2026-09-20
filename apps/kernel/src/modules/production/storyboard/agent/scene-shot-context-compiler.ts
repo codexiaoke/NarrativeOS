@@ -364,10 +364,17 @@ export function compileSceneShotContext(input: {
     fullContextJson.length <= MAX_CONTEXT_CHARACTERS
       ? fullContextJson
       : JSON.stringify(compactSharedShotStates(context));
+  const compactedModelContext = compactShotStagingReferences(compactSharedShotStates(context));
+  const compactedModelContextJson = JSON.stringify(compactedModelContext);
+  const locallyProjectedContextJson = JSON.stringify(
+    compactExplicitShotRevisionContext(compactedModelContext, input.instruction),
+  );
   const modelContextJson =
     contextJson.length <= MAX_CONTEXT_CHARACTERS
       ? contextJson
-      : JSON.stringify(compactShotStagingReferences(compactSharedShotStates(context)));
+      : compactedModelContextJson.length <= MAX_CONTEXT_CHARACTERS
+        ? compactedModelContextJson
+        : locallyProjectedContextJson;
   if (modelContextJson.length > MAX_CONTEXT_CHARACTERS) {
     throw new ProductionShotError(
       'DEPENDENCY_ERROR',
@@ -389,6 +396,8 @@ ${SHOT_SOURCE_AUTHORITY}
 时长证据：交付规格的整部／单集目标只是创作目标，不能自动分配给当前场，也不能通过拉长静止画面或按比例放大每镜时长来凑数。targetDurationFrames 是基于具体动作、对白和停顿的预演计划，不是已实测的视频时长。先为每镜核对顺序动作与对白的可执行时间；一镜包含多个顺序走位、重复手部动作或长对白而预算塞不下时，必须在输出前拆镜或重分配时长，不得把最短可用时长当成可拍证据。requestedTotalDurationFrames 非空时才有本场明确的精确总帧约束；内容不足以合理支撑时应在 openQuestions 指出缺口并提出扩充戏剧动作的方向，不能宣称目标已被内容证明。
 
 ${canRevise ? '现有镜头 currentShots.continuityStates 是每镜正式进入/离开状态，未涉及的维度保持。null/unknown 是未明确的原始证据，需修改时依正式正文明确，不得猜测。连续状态 note 是注释，不能替代 entryState/exitState 的真实结果。' : 'historicalShotDesigns 仅为来源已过期的摄影与节奏参考，不是正式动作、对白、人物位置或道具状态；不能照搬其中的时长与剧情目的。新的镜头事实以当前 scene、staging、subjects、导演、视觉与交付资料为准。旧状态保留在版本记录中，不进入本次生成资料。'}
+
+currentShotProjection 出现时，currentShots 只列出用户明确点名镜头及其相邻切接，index 仍是完整正式序列中的原始 0 起始下标；totalShotCount 是正式镜头总数。未列出的镜头由宿主原样保留，不得补写、重排或假定它们不存在。只提交用户点名镜头所需的最小改动；相邻镜头只供核对切接。
 
 ${canRevise ? '仅 full/split 使用切点：3 镜只有 afterShotIndex=0 和 1 两个切点。若第二镜内部把道具从手里放到柜上，则切点 0 两侧都是“手持道具”，切点 1 两侧都是“道具在柜上”，两切点均为连续承接；第二镜由这两个切点得到不同的进入／离开状态。不要把镜头内发生的动作误写成下一切点两侧凭空换状态。每个切点必须显式给全声明的维度；漏写不代表稳定，系统不会代填。越界 index、遗漏切点、缺少状态必须修正，系统不会替你选择覆盖单元或摄影景别。' : '例如第2镜内部把道具从手里放到柜上：第1镜 exitState 仍为手持道具，第2镜 entryFromPreviousExit=true 且 exitState 为道具在柜上，第3镜再继承该出口。不能把柜上的完成状态提前填入第1镜。每镜必须显式覆盖全部动态维度，漏写不会自动当成不变。'}
 
@@ -954,5 +963,58 @@ export function compactShotStagingReferences<
     stagingSharedActions: actions,
     stagingReferencePolicy:
       'fromAnchor/toAnchor/entryAnchor/exitAnchor的stagingAnchorIndex仅索引stagingSharedAnchors；sourceAction的stagingActionIndex仅索引stagingSharedActions。这些是相同原文的去重存储，不是新的业务索引。生成输出仍使用spatialAnchors.index与scene.scriptElements.index，逐段位置、动作原文和人物归属不得省略。',
+  };
+}
+
+/** Narrow an oversized revision prompt only when the creator names exact Shots. */
+export function compactExplicitShotRevisionContext<
+  T extends { currentShots: null | { index: number }[] },
+>(
+  context: T,
+  instruction: string,
+): T & {
+  readonly currentShotProjection?: {
+    readonly mode: 'explicit_local_revision';
+    readonly targetIndices: readonly number[];
+    readonly includedIndices: readonly number[];
+    readonly totalShotCount: number;
+    readonly indexPolicy: string;
+  };
+} {
+  const shots = context.currentShots;
+  if (shots === null || shots.length === 0) return context;
+  const creatorText = authoritativeCreatorText(instruction);
+  const requested = new Set<number>();
+  for (const match of creatorText.matchAll(
+    /第\s*([零〇一二两三四五六七八九十百\d]{1,8})\s*(?:个)?镜(?:头)?/gu,
+  )) {
+    const ordinal = parseSceneOrdinal(match[1]);
+    if (ordinal !== undefined && ordinal >= 1 && ordinal <= shots.length)
+      requested.add(ordinal - 1);
+  }
+  if (/(?:开场|开头).{0,12}(?:镜头|镜|景别|构图|机位)|首(?:个)?镜(?:头)?/u.test(creatorText))
+    requested.add(0);
+  for (const match of creatorText.matchAll(/(?:shot|sh)\s*[-#:]?\s*0*(\d+)/giu)) {
+    const ordinal = Number(match[1]);
+    if (Number.isSafeInteger(ordinal) && ordinal >= 1 && ordinal <= shots.length)
+      requested.add(ordinal - 1);
+  }
+  if (requested.size === 0) return context;
+  const visible = new Set<number>();
+  for (const index of requested) {
+    visible.add(index);
+    if (index > 0) visible.add(index - 1);
+    if (index + 1 < shots.length) visible.add(index + 1);
+  }
+  return {
+    ...context,
+    currentShots: shots.filter((shot) => visible.has(shot.index)),
+    currentShotProjection: {
+      mode: 'explicit_local_revision',
+      targetIndices: [...requested].sort((left, right) => left - right),
+      includedIndices: [...visible].sort((left, right) => left - right),
+      totalShotCount: shots.length,
+      indexPolicy: 'currentShots.index remains the original full-sequence zero-based index',
+    },
   };
 }
