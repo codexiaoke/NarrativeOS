@@ -11,6 +11,8 @@ import {
   mainAgentScreenplayEpisodeDraftSchema,
   mainAgentScreenplayPerformanceElementSchema,
   mainAgentScreenplaySceneBaseSchema,
+  mainAgentStorylineKnowledgeChangeSchema,
+  mainAgentStorylineParticipantSchema,
   mainAgentStorylineEventSchema,
   storyDocumentWriteContentSchema,
   createCreativeDocumentWriteStorylineRequest,
@@ -166,6 +168,31 @@ function screenplaySceneForCharacterKeys(characterKeys: readonly string[]) {
         message: '同一场景不能重复关联同一个故事线事件。',
         path: ['storylineEventKeys'],
       });
+  });
+}
+
+function storylineEventForCharacterKeys(characterKeys: readonly string[]) {
+  if (characterKeys.length === 0)
+    throw new ProjectAgentToolError('DEPENDENCY_ERROR', '正式人物设计中没有可用于故事线的人物。');
+  const characterKey = z.enum(characterKeys as [string, ...string[]]);
+  const characterUpdate =
+    mainAgentStorylineKnowledgeChangeSchema.shape.characterUpdates.element.extend({
+      characterKey,
+    });
+  const withheld = mainAgentStorylineKnowledgeChangeSchema.shape.withheld.element.extend({
+    fromCharacterKeys: z.array(characterKey).min(1).max(12),
+  });
+  const knowledgeChange = mainAgentStorylineKnowledgeChangeSchema.extend({
+    characterUpdates: z.array(characterUpdate).max(12),
+    withheld: z.array(withheld).max(8),
+  });
+  return mainAgentStorylineEventSchema.extend({
+    knowledgeChange,
+    participants: z
+      .array(mainAgentStorylineParticipantSchema.extend({ characterKey }))
+      .min(1)
+      .max(12)
+      .describe('事件参与者，只能引用正式人物键，且至少包含一名 role=actor 的行动者。'),
   });
 }
 
@@ -517,6 +544,9 @@ export class ProjectInternalWritingService {
     if (selected && new Set(selected.map((e) => e.eventKey)).size !== selected.length)
       throw new ProjectAgentToolError('SCOPE_CONFLICT', '同一事件不能通过标题和键重复指定。');
     const events = context.storylines.flatMap((d) => d.current.content.events);
+    const formalEventSchema = storylineEventForCharacterKeys(
+      context.characters.current.content.characters.map((character) => character.characterKey),
+    );
     const base = {
       kind: 'storyline.develop_episode',
       review: STORYLINE_CONTINUITY_REVIEW,
@@ -560,9 +590,7 @@ export class ProjectInternalWritingService {
       .object({
         summary: z.string().trim().min(1).max(2000),
         events: z
-          .array(
-            mainAgentStorylineEventSchema.omit({ episodeNumber: true, sequenceInEpisode: true }),
-          )
+          .array(formalEventSchema.omit({ episodeNumber: true, sequenceInEpisode: true }))
           .min(2)
           .max(100)
           .describe(
@@ -618,7 +646,7 @@ export class ProjectInternalWritingService {
       };
     };
     if (selected) {
-      const patchSchema = mainAgentStorylineEventSchema
+      const patchSchema = formalEventSchema
         .pick(
           Object.fromEntries(requestedFields!.map((field) => [field, true])) as Partial<
             Record<keyof z.infer<typeof mainAgentStorylineEventSchema>, true>

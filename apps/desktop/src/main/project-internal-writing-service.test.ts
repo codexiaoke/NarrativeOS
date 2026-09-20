@@ -225,6 +225,37 @@ test('storyline generation and review reject unprofiled people acting or speakin
     crossFieldScope: true,
   });
   expect(recipe.review?.systemPrompt).toContain('每个实际行动者、说话者、发声者和到场人物');
+  const event = (eventKey: string, predecessorEventKeys: string[], characterKey: string) => ({
+    action: '人物完成一次可见行动。',
+    episodeEndHook: null,
+    eventKey,
+    eventType: 'action',
+    knowledgeChange: {
+      audienceLearns: [],
+      characterUpdates: [{ characterKey, discardsBeliefs: [], learns: [] }],
+      withheld: [],
+    },
+    objective: '收好店里的最后一件物品。',
+    outcome: '物品被稳妥收好。',
+    participants: [{ characterKey, role: 'actor' }],
+    predecessorEventKeys,
+    stakes: '今晚必须完成关店。',
+    stateChanges: [{ before: '物品未收好', after: '物品已收好', kind: 'physical' }],
+    title: eventKey,
+    trigger: '关店时间到了。',
+    turn: '人物决定马上动手。',
+  });
+  const valid = {
+    summary: '两个人完成关店。',
+    events: [event('event_one', [], 'lin'), event('event_two', ['event_one'], 'mei')],
+  };
+  expect(recipe.schema.safeParse(valid).success).toBe(true);
+  expect(
+    recipe.schema.safeParse({
+      ...valid,
+      events: [valid.events[0], event('radio_event', ['event_one'], 'radio_mama')],
+    }).success,
+  ).toBe(false);
 });
 
 test('existing stories require an explicit episode or global rewrite scope before generation', async () => {
