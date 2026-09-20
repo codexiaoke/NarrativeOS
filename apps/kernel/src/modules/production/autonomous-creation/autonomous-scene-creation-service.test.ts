@@ -243,6 +243,7 @@ describe('AutonomousSceneCreationService', () => {
   it.each([
     ['shots', 'MODEL_OUTPUT_GROUNDING_INVALID'],
     ['shots', 'MODEL_OUTPUT_SCHEMA_INVALID'],
+    ['shots', 'SHOT_SEMANTIC_REVIEW_FAILED'],
     ['storyboard_panels', 'MODEL_OUTPUT_GROUNDING_INVALID'],
     ['storyboard_panels', 'MODEL_OUTPUT_SCHEMA_INVALID'],
   ] as const)(

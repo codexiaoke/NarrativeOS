@@ -374,11 +374,15 @@ export class AutonomousSceneCreationService {
     }
     if (
       childDetail &&
-      ['MODEL_OUTPUT_SCHEMA_INVALID', 'MODEL_OUTPUT_GROUNDING_INVALID'].includes(childError)
+      [
+        'MODEL_OUTPUT_SCHEMA_INVALID',
+        'MODEL_OUTPUT_GROUNDING_INVALID',
+        'SHOT_SEMANTIC_REVIEW_FAILED',
+      ].includes(childError)
     ) {
-      // A child first spends its focused field-repair allowance. The durable
-      // stage then gets a separate bounded retry with the last validation issue
-      // fed back into the next attempt. This lets an ordinary user request
+      // A child first spends its focused field/semantic repair allowance. The
+      // durable stage then gets a separate bounded retry with the last validation
+      // issue fed back into the next attempt. This lets an ordinary user request
       // recover without manual intervention while preserving a hard stop.
       await this.#retryOrBlock(execution, childDetail, signal);
       return;
