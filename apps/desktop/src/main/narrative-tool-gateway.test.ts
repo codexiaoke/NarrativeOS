@@ -4840,6 +4840,57 @@ describe('NarrativeToolGateway', () => {
     },
   );
 
+  it('keeps an automatic consumer production request on the durable scene pipeline', async () => {
+    const request = directingRequest();
+    const gateway = await startGateway(request);
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'automatic-production');
+    const message =
+      '把这场戏做成可拍的文字分镜，镜头怎么安排你来定。先只看文字方案，不生成图片视频。';
+    binding.beginTurn?.({ allowWrites: true });
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'automatic-production',
+      projectId: PROJECT_ID,
+      userMessage: message,
+      authorizationSource: message,
+      intent: {
+        objective: message,
+        mode: 'edit',
+        deliverable: 'production',
+        writeDomains: ['production'],
+        productionStartingStage: 'continue',
+        authorizationQuote: message,
+        continuesPrevious: false,
+        constraints: ['不生成图片视频'],
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const client = await connect(binding);
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+
+    expect(names).toContain('storyboard.autonomously_remake_scene');
+    for (const name of [
+      'directing.start_scene_design',
+      'directing.review_scene_candidate',
+      'storyboard.start_scene_shots',
+      'storyboard.review_scene_shot_candidate',
+      'storyboard.start_scene_board',
+      'storyboard.review_scene_board_candidate',
+    ])
+      expect(names).not.toContain(name);
+    expect(
+      (
+        await client.callTool({
+          name: 'storyboard.start_scene_shots',
+          arguments: { episodeNumber: 1, sceneNumber: 1 },
+        })
+      ).isError,
+    ).toBe(true);
+  });
+
   it('deduplicates each scene while allowing all scenes in the authorized turn', () => {
     const taskRunId = randomUUID();
     const dispatches = new Set<string>();
@@ -4982,7 +5033,9 @@ describe('NarrativeToolGateway', () => {
     const original =
       name === 'directing.start_scene_design'
         ? '修正门内门外锚点归属与路线，保留剧情分析和覆盖，不采用。'
-        : '只改窗边到门口的走位描述，保留锚点。镜头时长不要固定为7秒。';
+        : name === 'storyboard.autonomously_remake_scene'
+          ? '只改窗边到门口的走位描述，保留锚点。镜头时长不要固定为7秒。'
+          : '只生成窗边到门口的文字候选，不采用。保留锚点，镜头时长不要固定为7秒。';
     const scope =
       name === 'directing.start_scene_design' ? 'staging_spatial' : 'staging_descriptions';
     const setTask = () =>

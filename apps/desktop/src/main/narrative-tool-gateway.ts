@@ -4157,6 +4157,13 @@ function taskAllowsTool(task: RuntimeTaskRecord, name: string): boolean {
     !taskExplicitlyRequestsCancellation(task.userMessage)
   )
     return false;
+  if (
+    MANUAL_PRODUCTION_CANDIDATE_TOOLS.has(name) &&
+    task.intent.deliverable === 'production' &&
+    task.intent.mode === 'edit' &&
+    !taskExplicitlyRequestsProductionCandidate(task.userMessage)
+  )
+    return false;
   const writes = new Set<string>([...NARRATIVE_WRITE_TOOL_NAMES]);
   if (!writes.has(name)) return true;
   // A local downstream edit must not rewrite shared set/prop designs as a detour.
@@ -4170,6 +4177,32 @@ function taskAllowsTool(task: RuntimeTaskRecord, name: string): boolean {
     return false;
   const domain = runtimeToolDomain(name);
   return domain !== undefined && task.intent.writeDomains.includes(domain);
+}
+
+const MANUAL_PRODUCTION_CANDIDATE_TOOLS = new Set([
+  'directing.start_scene_design',
+  'directing.review_scene_candidate',
+  'storyboard.start_scene_shots',
+  'storyboard.review_scene_shot_candidate',
+  'storyboard.start_scene_board',
+  'storyboard.review_scene_board_candidate',
+]);
+
+function taskExplicitlyRequestsProductionCandidate(message: string): boolean {
+  const compact = message.replace(/\s+/gu, '');
+  return (
+    /候选/u.test(compact) ||
+    /(?:不要|别|不|暂不)(?:自动)?采用/u.test(compact) ||
+    /(?:每一步|每步|逐步)[^，。；;！？!?]{0,12}(?:等我|由我|让我)[^，。；;！？!?]{0,12}(?:确认|采用|决定)/u.test(
+      compact,
+    ) ||
+    /(?:先出|先做|先生成|生成)[^，。；;！？!?]{0,12}(?:一版|方案)[^，。；;！？!?]{0,12}(?:不要|别|不|暂不)[^，。；;！？!?]{0,8}(?:采用|保存|定稿)/u.test(
+      compact,
+    ) ||
+    /(?:这版|这一版|这个方案|当前方案|刚才的方案)[^，。；;！？!?]{0,12}(?:采用|采纳|接受|放弃|拒绝|就用)/u.test(
+      compact,
+    )
+  );
 }
 
 function capabilityAllowsTool(capability: ProjectCapability, name: string): boolean {
