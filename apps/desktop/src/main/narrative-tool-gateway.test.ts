@@ -3214,6 +3214,62 @@ describe('NarrativeToolGateway', () => {
     expect(binding.readAgentOutput?.()).toEqual(valid);
   });
 
+  it('decodes MiniMax JSON-string containers in a shot candidate before validation', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      description: '提交镜头候选。',
+      label: '镜头候选',
+      name: 'submit_scene_shot_candidate',
+      parameters:
+        createSceneShotOutputParameters() as AgentRuntimeExecuteRequest['payload']['outputTool']['parameters'],
+    });
+    const client = await connect(binding);
+    const state = {
+      dimension: 'prop',
+      entryState: '手表在腕上',
+      exitState: '手表静置窗台',
+      note: '本镜完成放表，下一镜延续窗台状态。',
+    };
+    const accepted = await client.callTool({
+      name: 'submit_scene_shot_candidate',
+      arguments: {
+        proposalKind: 'revision',
+        summary: '修正第4镜放表后的出口状态。',
+        openQuestions: '[]',
+        shots: '[]',
+        shotChanges: JSON.stringify([
+          {
+            shotIndex: 3,
+            continuityStates: JSON.stringify([state]),
+            eyelines: JSON.stringify([
+              { fromSubjectIndex: 0, target: { kind: 'spatial_anchor', index: 1 } },
+            ]),
+          },
+        ]),
+        sceneStartStates: '[]',
+        sceneEndStates: '[]',
+        boundaries: '[]',
+      },
+    });
+    expect(accepted.isError).not.toBe(true);
+    expect(binding.readAgentOutput?.()).toEqual({
+      proposalKind: 'revision',
+      summary: '修正第4镜放表后的出口状态。',
+      openQuestions: [],
+      shots: [],
+      shotChanges: [
+        {
+          shotIndex: 3,
+          continuityStates: [state],
+          eyelines: [{ fromSubjectIndex: 0, target: { kind: 'spatial_anchor', index: 1 } }],
+        },
+      ],
+      sceneStartStates: [],
+      sceneEndStates: [],
+      boundaries: [],
+    });
+  });
+
   it('loads an explicit previous-exit entry alternative in the real shot output tool', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({

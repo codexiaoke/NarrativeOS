@@ -2960,10 +2960,9 @@ function normalizeAgentOutputArguments(
       (['data', 'output', 'result', 'review'].includes(wrapperKey ?? '') &&
         Object.keys(nested).some((key) => Object.hasOwn(rootProperties, key))));
   const unwrapped = canUnwrap ? (nested as Readonly<Record<string, unknown>>) : output;
-  const decoded =
-    toolName === 'submit_creation'
-      ? normalizeSerializedSchemaContainers(unwrapped, schema, schema)
-      : unwrapped;
+  const decoded = SCHEMA_CONTAINER_OUTPUT_TOOLS.has(toolName)
+    ? normalizeSerializedSchemaContainers(unwrapped, schema, schema)
+    : unwrapped;
   const optionalArrays = normalizeOptionalEmptyArrays(decoded, schema, schema) as Readonly<
     Record<string, unknown>
   >;
@@ -2973,6 +2972,11 @@ function normalizeAgentOutputArguments(
   >;
   return normalizeMissingReviewArrays(normalized, schema);
 }
+
+const SCHEMA_CONTAINER_OUTPUT_TOOLS = new Set([
+  'submit_creation',
+  'submit_scene_shot_candidate',
+]);
 
 /**
  * MiniMax-compatible tool calls can preserve valid JSON containers as strings.
