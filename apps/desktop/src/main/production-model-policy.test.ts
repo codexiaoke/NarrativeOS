@@ -8,5 +8,7 @@ test('uses supported non-thinking production after high and medium exhaust outpu
     );
   }
   expect(productionReasoningEffort('deepseek-v4-flash', 'high', ['medium', 'high'])).toBe('high');
+  expect(productionReasoningEffort('MiniMax-M3', 'high', ['off', 'high'])).toBe('off');
+  expect(productionReasoningEffort('MiniMax-M3', 'off', ['off', 'high'])).toBe('off');
   expect(productionReasoningEffort('another-model', 'high', ['off', 'high'])).toBe('high');
 });
