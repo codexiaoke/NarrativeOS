@@ -2499,6 +2499,45 @@ describe('NarrativeToolGateway', () => {
     binding.release();
   });
 
+  it('flattens MiniMax nested string evidence and removes empty review evidence', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      description: '提交剧本事实核对。',
+      label: '事实核对',
+      name: 'submit_screenplay_fact_review',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['additionalCanonStatus', 'additionalCanonEvidence'],
+        properties: {
+          additionalCanonStatus: {
+            type: 'string',
+            enum: ['consistent', 'contradicted', 'uncertain'],
+          },
+          additionalCanonEvidence: {
+            type: 'array',
+            maxItems: 5,
+            items: { type: 'string', minLength: 1 },
+          },
+        },
+      },
+    });
+    const client = await connect(binding);
+    const result = await client.callTool({
+      name: 'submit_screenplay_fact_review',
+      arguments: {
+        additionalCanonStatus: 'contradicted',
+        additionalCanonEvidence: [['第1场与第3场的道具状态相互冲突。'], ''],
+      },
+    });
+    expect(result.isError).not.toBe(true);
+    expect(binding.readAgentOutput?.()).toEqual({
+      additionalCanonStatus: 'contradicted',
+      additionalCanonEvidence: ['第1场与第3场的道具状态相互冲突。'],
+    });
+    binding.release();
+  });
+
   it('seeds an evaluation candidate through the real gateway before the model starts', async () => {
     const gateway = await startGateway(kernelRequest());
     const seed = new SeededOutputReplay(gateway);

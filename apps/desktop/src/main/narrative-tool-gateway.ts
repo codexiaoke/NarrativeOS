@@ -3218,6 +3218,28 @@ function normalizeReviewSchemaContainers(
     ) ?? resolved;
   if (Array.isArray(value)) {
     const items = selected.items;
+    const itemAlternatives = schemaAlternatives(
+      resolveOutputSchema(items, rootSchema),
+      rootSchema,
+    );
+    const requiresStringItems =
+      itemAlternatives.length > 0 &&
+      itemAlternatives.every((candidate) => candidate.type === 'string');
+    if (
+      requiresStringItems &&
+      value.some(Array.isArray) &&
+      value.every(
+        (item) =>
+          typeof item === 'string' ||
+          (Array.isArray(item) && item.every((nested) => typeof nested === 'string')),
+      )
+    ) {
+      return value
+        .flatMap((item) => (Array.isArray(item) ? item : [item]))
+        .filter((item) => item !== '');
+    }
+    if (requiresStringItems && value.every((item) => typeof item === 'string'))
+      return value.filter((item) => item !== '');
     return items === undefined
       ? value
       : value.map((item) => normalizeReviewSchemaContainers(item, items, rootSchema));
