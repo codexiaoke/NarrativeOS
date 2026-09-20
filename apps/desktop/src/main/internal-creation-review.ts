@@ -104,11 +104,6 @@ function createReferenceReviewProtocol(
   // still the authority and rejects IDs that do not exist in this review.
   const textId = z.string().regex(/^[sc][1-9]\d*$/u);
   const candidateId = z.string().regex(/^c[1-9]\d*$/u);
-  const interpretation = narrativeStateChecksSchema.element.omit({
-    status: true,
-    evidence: true,
-    explanation: true,
-  });
   const wireDimension = z.union([
     narrativeStateChecksSchema.element.shape.dimension,
     z.literal('decision').describe('兼容工具模型用 decision 表示行动选择或因果决定。'),
@@ -118,20 +113,6 @@ function createReferenceReviewProtocol(
     narrativeStateChecksSchema.element.shape.reading,
     z.literal('contradicted').describe('兼容工具模型把冲突结论误填进 reading。'),
   ]);
-  const wireInterpretation = interpretation.extend({
-    dimension: wireDimension,
-    reading: wireReading,
-  });
-  const normalizeInterpretation = (value: unknown) => {
-    const parsed = wireInterpretation.parse(value);
-    return interpretation.parse({
-      ...parsed,
-      dimension: ['action', 'decision'].includes(parsed.dimension)
-        ? 'causality'
-        : parsed.dimension,
-      reading: parsed.reading === 'contradicted' ? 'uncertain' : parsed.reading,
-    });
-  };
   const evidenceReference = z.object({ textId }).strict();
   const wireEvidenceReference = z.union([
     evidenceReference,
@@ -141,35 +122,33 @@ function createReferenceReviewProtocol(
       .max(100)
       .describe('兼容工具模型误把 {"textId":"c1"} 序列化成 JSON 字符串的情况。'),
   ]);
-  const issue = reviewSchema.shape.issues.element
-    .omit({
-      path: true,
-      candidateQuote: true,
-      relatedCandidateQuote: true,
-      sourceQuote: true,
-      affectedTexts: true,
-      stateCheckIndices: true,
-    })
-    .extend({
+  const issue = z
+    .object({
       textId: candidateId.describe('要返修的候选原句编号，由宿主定位字段。'),
       counterEvidenceTextIds: z
         .array(textId)
         .min(1)
         .max(3)
         .describe('反证原文编号；不重复 textId，不把合理省略或更早计划当成矛盾。'),
-      affectedTextIds: z.array(candidateId).max(16).optional(),
-    });
+      affectedTextIds: z
+        .union([z.array(candidateId).max(16), z.string().min(2).max(400)])
+        .optional(),
+      kind: z.enum(['unsupported_fact', 'contradiction', 'continuity', 'user_constraint']),
+      reason: z.string().min(1).max(2_000),
+    })
+    .passthrough();
   const check = narrativeStateChecksSchema.element.extend({
     dimension: wireDimension,
     reading: wireReading,
     status: z.enum(['consistent', 'uncertain', 'contradicted', 'inconsistent']),
     evidence: z.array(wireEvidenceReference).min(1).max(4),
   });
-  const base = reviewSchema.extend({
-    issues: z
-      .array(semanticStates ? issue.extend({ stateCheck: wireInterpretation }) : issue)
-      .max(6),
-  });
+  const base = z
+    .object({
+      issues: z.array(issue).max(6),
+      uncertainties: reviewSchema.shape.uncertainties,
+    })
+    .passthrough();
   // A top-level union turns the generated JSON Schema into `anyOf`, which is
   // interpreted poorly by several compatible providers. One explicit object
   // shape is enough. An issue contributes its inline contradicted state check;
@@ -251,24 +230,30 @@ function createReferenceReviewProtocol(
       // strict and can never be discarded this way.
       if (invalidOptionalStateCheck && stateChecks.length === 0) throw invalidOptionalStateCheck;
       const issues = wire.data.issues.map(
-        ({ textId, counterEvidenceTextIds, affectedTextIds, ...item }) => {
+        ({ textId, counterEvidenceTextIds, affectedTextIds: rawAffectedTextIds, kind, reason }) => {
           const primary = references.resolve(textId, 'candidate');
           const counterEvidence = counterEvidenceTextIds.map((id) => references.resolve(id));
-          const { stateCheck, ...rest } = item as typeof item & { stateCheck?: unknown };
+          const affectedTextIds = decodeAffectedTextIds(rawAffectedTextIds, candidateId);
+          const normalizedReason = reason.slice(0, 800);
           let stateCheckIndices: number[] | undefined;
           if (semanticStates) {
             stateCheckIndices = [stateChecks.length];
             stateChecks.push({
-              ...normalizeInterpretation(stateCheck),
+              subject: `${String(primary.path.at(-1) ?? '候选')}：${primary.quote}`.slice(0, 160),
+              dimension: inferIssueStateDimension(primary.path, normalizedReason),
+              before: counterEvidence[0]?.quote.slice(0, 300) ?? null,
+              after: primary.quote.slice(0, 300),
+              reading: 'uncertain',
               status: 'contradicted',
               evidence: [primary, ...counterEvidence],
-              explanation: rest.reason,
+              explanation: normalizedReason.slice(0, 600),
             });
           }
           const related = counterEvidence.find((e) => e.origin === 'candidate');
           const source = counterEvidence.find((e) => e.origin === 'source');
           return {
-            ...rest,
+            kind,
+            reason: normalizedReason,
             path: primary.path,
             candidateQuote: primary.quote,
             ...(stateCheckIndices ? { stateCheckIndices } : {}),
@@ -290,12 +275,46 @@ function createReferenceReviewProtocol(
           'QUALITY_EVIDENCE_INVALID',
           '无问题的语义审读至少需要一项有原文编号证据的状态核对。',
         );
-      return { ...wire.data, issues, ...(semanticStates ? { stateChecks } : {}) };
+      return {
+        issues,
+        uncertainties: wire.data.uncertainties,
+        ...(semanticStates ? { stateChecks } : {}),
+      };
     },
   };
 }
+
+function decodeAffectedTextIds(
+  value: string | string[] | undefined,
+  candidateId: z.ZodType<string>,
+): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (Array.isArray(value)) return value;
+  try {
+    return z.array(candidateId).max(16).parse(JSON.parse(value));
+  } catch {
+    throw new ProjectAgentToolError(
+      'QUALITY_EVIDENCE_INVALID',
+      '审读的同步修改编号不是有效数组，未启动返修或保存。',
+    );
+  }
+}
+
+function inferIssueStateDimension(
+  path: readonly (string | number)[],
+  reason: string,
+): z.infer<typeof narrativeStateChecksSchema>[number]['dimension'] {
+  const text = `${path.map(String).join('.')} ${reason}`;
+  if (/(?:持有|归属|交给|接过|拿起|抱走|装进|带走)/u.test(text)) return 'possession';
+  if (/(?:地点|位置|到达|离开|进入|返回|所在)/u.test(text)) return 'location';
+  if (/(?:开关|开启|关闭|熄灭|亮起|损坏|物件状态|道具状态)/u.test(text))
+    return 'object_state';
+  if (/(?:知情|知道|获知|信息|误以为|发现|认出)/u.test(text)) return 'knowledge';
+  if (/(?:出镜|画外|旁白|呈现|presentation)/iu.test(text)) return 'presentation';
+  return 'causality';
+}
 const TEXT_REFERENCE_POLICY =
-  '证据协议：source 和 candidate 文本中的 [s数字]、[c数字] 是宿主标签，不属于原文；同一字段分段展示但内容和顺序未变。只选择原文编号，不抄引文、不填写路径、不自行编号。issue.textId 必须选择包含所述错误具体文字的候选分段，不能因为相邻分段属于同一字段就选择不含该错误的句子；counterEvidenceTextIds 选择与它构成实质矛盾的另一处原文，affectedTextIds 选择必须同步修改的其他候选字段。语义审读时每个 issue 自带 stateCheck，解释同一对象的前后状态；不要填写关联序号，宿主负责关联问题和证据。顶层 stateChecks 只记录其余 consistent/uncertain 核对，evidence 每项只写 {textId}。编号每轮重新生成，旧问题只用于核对含义。此前问题已经修好时不要继续放入 issues，可简短放入 uncertainties；不得提交 reason 自称“已修好”“修复已生效”却仍要求返修的问题。先通读正文，再核对声明与上游；缺少动作、先计划后执行、重复确认金额、人物随后纠正口误，不自动等于矛盾。故事线的 action 负责记录实际行为，outcome 负责记录行为造成的新局面；outcome 无需重复 action 的动作细节，不能把这种省略判为事实或连续性问题。两字段只是表述重复且没有造成时点、对象或状态冲突时，放入 uncertainties，不能据此拒绝候选。重点保留真正冲突，不能用猜测补满问题数量。';
+  '证据协议：source 和 candidate 文本中的 [s数字]、[c数字] 是宿主标签，不属于原文；同一字段分段展示但内容和顺序未变。只选择原文编号，不抄引文、不填写路径、不自行编号。issue 只填写 textId、counterEvidenceTextIds、可选 affectedTextIds、kind 和短 reason，不填写 stateCheck、路径或引文。issue.textId 必须选择包含所述错误具体文字的候选分段，不能因为相邻分段属于同一字段就选择不含该错误的句子；counterEvidenceTextIds 选择与它构成实质矛盾的另一处原文，affectedTextIds 选择必须同步修改的其他候选字段。宿主根据问题和双证据绑定冲突状态。顶层 stateChecks 只记录其余 consistent/uncertain 核对，evidence 每项只写 {textId}。编号每轮重新生成，旧问题只用于核对含义。此前问题已经修好时不要继续放入 issues，可简短放入 uncertainties；不得提交 reason 自称“已修好”“修复已生效”却仍要求返修的问题。先通读正文，再核对声明与上游；缺少动作、先计划后执行、重复确认金额、人物随后纠正口误，不自动等于矛盾。故事线的 action 负责记录实际行为，outcome 负责记录行为造成的新局面；outcome 无需重复 action 的动作细节，不能把这种省略判为事实或连续性问题。两字段只是表述重复且没有造成时点、对象或状态冲突时，放入 uncertainties，不能据此拒绝候选。重点保留真正冲突，不能用猜测补满问题数量。';
 
 export async function reviewCreationCandidate<T>(options: {
   candidate: T;

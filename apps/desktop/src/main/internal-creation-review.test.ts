@@ -1178,7 +1178,7 @@ test('normalizes the MiniMax decision state dimension to canonical causality', a
   );
 });
 
-test('accepts a MiniMax issue with action and contradicted aliases without duplicate top-level checks', async () => {
+test('accepts a compact MiniMax issue and creates the contradicted state binding in the host', async () => {
   const f = fixture();
   f.generate
     .mockReset()
@@ -1188,13 +1188,6 @@ test('accepts a MiniMax issue with action and contradicted aliases without dupli
           textId: 'c1',
           counterEvidenceTextIds: ['c2'],
           kind: 'continuity',
-          stateCheck: {
-            subject: '黄伞',
-            dimension: 'action',
-            before: '已经在手里',
-            after: '又从伞架拿起',
-            reading: 'contradicted',
-          },
           reason: '同一把伞没有放下却被再次拿起。',
         },
       ],
@@ -1227,7 +1220,7 @@ test('accepts a MiniMax issue with action and contradicted aliases without dupli
   expect(f.record).toHaveBeenCalledWith(
     'review-0',
     expect.objectContaining({
-      stateChecks: [expect.objectContaining({ dimension: 'causality', reading: 'uncertain' })],
+      stateChecks: [expect.objectContaining({ dimension: 'possession', reading: 'uncertain' })],
     }),
   );
 });
