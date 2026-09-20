@@ -1148,6 +1148,40 @@ test('decodes a MiniMax bare state evidence ID before resolving it', async () =>
   );
 });
 
+test('decodes a MiniMax tagged state evidence ID before resolving it', async () => {
+  const f = fixture();
+  f.generate.mockReset().mockResolvedValue({
+    issues: [],
+    uncertainties: [],
+    stateChecks: [
+      {
+        subject: '黄伞',
+        dimension: 'possession',
+        before: null,
+        after: '手中',
+        reading: 'enacted',
+        status: 'consistent',
+        evidence: ['textId>c1'],
+        explanation: '候选原文写明人物持有黄伞。',
+      },
+    ],
+  });
+
+  await expect(
+    reviewCreationCandidate({ ...f, policy: NARRATIVE_CONTINUITY_REVIEW }),
+  ).resolves.toMatchObject({ quality: { accepted: true } });
+  expect(f.record).toHaveBeenCalledWith(
+    'review-0',
+    expect.objectContaining({
+      stateChecks: [
+        expect.objectContaining({
+          evidence: [expect.objectContaining({ origin: 'candidate', quote: '他拿着黄伞。' })],
+        }),
+      ],
+    }),
+  );
+});
+
 test('normalizes the MiniMax decision state dimension to canonical causality', async () => {
   const f = fixture();
   f.generate.mockReset().mockResolvedValue({
