@@ -186,6 +186,7 @@ export class InternalCreationTaskService {
         'TIMEOUT',
         'QUALITY_EVIDENCE_INVALID',
         'QUALITY_NOT_ACCEPTED',
+        'SAVE_REJECTED',
       ].includes(previous.failureCode ?? '') &&
       previous.parentTaskId === task.parentTaskId &&
       previous.requestFingerprint === requestFingerprint
@@ -194,6 +195,8 @@ export class InternalCreationTaskService {
         previous.failureCode!,
         previous.failureCode!.startsWith('QUALITY_')
           ? '本任务尚未通过审读；已保留候选，不在同一任务自动重启。'
+          : previous.failureCode === 'SAVE_REJECTED'
+            ? '候选未通过正式保存校验；已保留候选，不在同一任务重复提交。请在新的用户任务中重新生成并审读。'
           : '本任务内部输出已达到修正或模型调用上限；已保留候选，不在同一任务重新生成。',
       );
     if (previous?.state === 'saving')
@@ -496,14 +499,20 @@ export class InternalCreationTaskService {
           reused: false,
           recoveryWarning: '正式内容已保存，任务回执未完整记录，请以正式版本为准。',
         };
-      // A typed domain rejection is definite; transport/schema failures may have committed.
+      // A typed domain rejection is definite. Re-submitting the identical prepared
+      // candidate cannot repair it and only repeats the same write failure.
       if (saving && error instanceof ProjectAgentToolError && error.code !== 'SAVE_UNCONFIRMED') {
         await writeCheckpoint(path, {
           ...metadata,
-          state: 'prepared',
+          state: 'failed',
           output,
           quality,
           phaseRunIds,
+          failedPhase: 'save',
+          failureCode: 'SAVE_REJECTED',
+          reviewPolicy: recipe.review?.policy,
+          reviewAttempt,
+          reviewFeedback,
         });
         saving = false;
       }

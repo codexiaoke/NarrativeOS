@@ -132,18 +132,27 @@ test('carries the assigned stage alongside the complete user request into creati
   expect(f.save).toHaveBeenCalledOnce();
 });
 
-test('a definite save rejection keeps validated output for retry without spending on creation again', async () => {
+test('a definite save rejection blocks identical resubmission and regenerates for a new task', async () => {
   const f = await fixture();
   f.save.mockRejectedValueOnce(
     new ProjectAgentToolError('VALIDATION_ERROR', 'Fix domain dependency'),
   );
   await expect(f.service.run(f.task, f.recipe)).rejects.toThrow('Fix domain dependency');
-  expect(await new InternalCreationTaskService(f.options).run(f.task, f.recipe)).toMatchObject({
+  await expect(new InternalCreationTaskService(f.options).run(f.task, f.recipe)).rejects.toThrow(
+    '不在同一任务重复提交',
+  );
+  expect(f.generate).toHaveBeenCalledTimes(1);
+  expect(f.save).toHaveBeenCalledTimes(1);
+  expect(
+    await new InternalCreationTaskService(f.options).run(
+      { ...f.task, parentTaskId: randomUUID() },
+      f.recipe,
+    ),
+  ).toMatchObject({
     status: 'saved',
   });
-  expect(f.generate).toHaveBeenCalledTimes(1);
+  expect(f.generate).toHaveBeenCalledTimes(2);
   expect(f.save.mock.calls).toHaveLength(2);
-  expect(f.save.mock.calls[0]).toEqual(f.save.mock.calls[1]);
 });
 
 test('an unknown save outcome blocks another generation after restart', async () => {
@@ -283,10 +292,12 @@ test('preserves the original request separately and does not reuse a receipt for
   expect(f.generate).toHaveBeenCalledTimes(2);
 });
 
-test('a reviewed prepared candidate resumes its failed save without repeating the critic', async () => {
+test('a reviewed candidate rejected by the domain is regenerated and reviewed for a new task', async () => {
   const f = await fixture();
   f.generate
     .mockResolvedValueOnce({ text: 'A grounded scene.' })
+    .mockResolvedValueOnce({ issues: [], uncertainties: [] } as never)
+    .mockResolvedValueOnce({ text: 'A corrected grounded scene.' })
     .mockResolvedValueOnce({ issues: [], uncertainties: [] } as never);
   f.save.mockRejectedValueOnce(
     new ProjectAgentToolError('VALIDATION_ERROR', 'Definite save rejection'),
@@ -296,12 +307,18 @@ test('a reviewed prepared candidate resumes its failed save without repeating th
     review: { policy: 'grounding-v1', systemPrompt: 'Review the facts.' },
   };
   await expect(f.service.run(f.task, recipe)).rejects.toThrow('Definite save rejection');
-  const result = await new InternalCreationTaskService(f.options).run(f.task, recipe);
+  await expect(new InternalCreationTaskService(f.options).run(f.task, recipe)).rejects.toThrow(
+    '不在同一任务重复提交',
+  );
+  const result = await new InternalCreationTaskService(f.options).run(
+    { ...f.task, parentTaskId: randomUUID() },
+    recipe,
+  );
   expect(result).toMatchObject({
     quality: { accepted: true, scope: 'facts_and_continuity' },
     status: 'saved',
   });
-  expect(f.generate).toHaveBeenCalledTimes(2);
+  expect(f.generate).toHaveBeenCalledTimes(4);
   expect(f.save).toHaveBeenCalledTimes(2);
   const audit = JSON.parse(
     await readFile(join(f.root, f.task.projectId, `${result.runId}.json`), 'utf8'),
