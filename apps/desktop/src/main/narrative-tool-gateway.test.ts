@@ -5877,6 +5877,8 @@ describe('NarrativeToolGateway', () => {
             accepted: durationSupport === 'supported',
             durationSupport,
             durationSupportReason: '核对实际正文后的测试结论。',
+            evidence: ['不应回传给主 Agent 的完整逐行审读证据。'],
+            recommendedEdits: ['可选的局部润色建议。'],
             criticalProblems: [],
             canonConflicts: [],
             dramaticDrive: 4,
@@ -5899,6 +5901,8 @@ describe('NarrativeToolGateway', () => {
         repairRequired: durationSupport === 'insufficient',
         episodeReport: { durationAssessment: { totalDurationStatus: 'unverified' } },
       });
+      expect(receipt.editorial).not.toHaveProperty('evidence');
+      expect(receipt.editorial).not.toHaveProperty('recommendedEdits');
       await client.callTool({ name: 'screenplay.check_quality', arguments: {} });
       expect(review).toHaveBeenCalledTimes(1);
     },

@@ -1905,7 +1905,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           '这是耗时的完整模型审查；可直接检查已保存的正式剧本，不需要先调用 screenplay.get_context。项目只有一集正式剧本时 episodeNumber 可省略，多集项目必须指定集号。查询场景数量、顺序或交替请用 screenplay.list_scenes，不要为普通内容查询启动审查。审查刚刚保存的正式剧本版本，而不是保存前草稿。返回当前集的对白粗估范围、未计时部分、剧情容量审读、问题证据和 repairTargets 场景索引。需要返修时 screenplay.develop 内部读取对应正式版本并修复授权范围，质检不重复回传整篇剧本。当前集 P0/P1 必须修复并重检；P2 线索交由独立审稿核实，确认实质问题才返修。episodeReport.status=ready 只代表结构检查通过，仍需独立审稿接受。全剧未写完是全局覆盖问题，不阻止单集验收。只有 episodeAccepted=true 才能报告文学初稿通过，不能据此宣称全片分钟数已验证。timingReviewPending=true 时交付已有稿并说明待试读或分镜计时，不反复扩写或重跑审读。',
         inputSchema: screenplayQualityArgumentsSchema.shape,
       },
-      async (input) => runTool(() => checkScreenplayQuality(input)),
+      async (input) =>
+        runTool(async () => compactInternalScreenplayQuality(await checkScreenplayQuality(input))),
     );
     const creationTask = (input: { regenerate: boolean }): InternalCreationTask => {
       if (
@@ -4534,6 +4535,7 @@ function toToolFailure(error: unknown): {
 
 function compactInternalScreenplayQuality(quality: Record<string, unknown>) {
   const {
+    episodeNumber,
     reviewedVersionId,
     reviewedVersion,
     episodeAccepted,
@@ -4544,16 +4546,19 @@ function compactInternalScreenplayQuality(quality: Record<string, unknown>) {
     structuralAccepted,
     sourceReviewRequired,
     blockedByScope,
+    episodeReport,
     episodeFindings,
     editorial,
     nextRequiredAction,
     repairTargets,
+    currentEpisode,
   } = quality;
   const compactEditorial =
     editorial && typeof editorial === 'object'
       ? compactScreenplayEditorial(editorial as Record<string, unknown>)
       : editorial;
   return {
+    episodeNumber,
     reviewedVersionId,
     reviewedVersion,
     episodeAccepted,
@@ -4564,10 +4569,12 @@ function compactInternalScreenplayQuality(quality: Record<string, unknown>) {
     structuralAccepted,
     sourceReviewRequired,
     blockedByScope,
+    episodeReport,
     episodeFindings,
     editorial: compactEditorial,
     nextRequiredAction,
     repairTargets,
+    currentEpisode,
   };
 }
 
