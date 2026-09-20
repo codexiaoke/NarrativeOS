@@ -462,10 +462,18 @@ test.each([1, 2])(
       });
     }
     expect(f.recipeCalls[0]!.systemPrompt).toContain('不删除重要变化来凑条数');
+    expect(f.recipeCalls[0]!.systemPrompt).toContain('只能且必须恰好一人的 role=protagonist');
     expect(f.recipeCalls[0]!.systemPrompt).toContain('不同姓名年龄，不构成改名授权');
     expect(f.recipeCalls[0]!.systemPrompt).toContain('每一对人物不分 from/to 方向只能提交一条');
     expect(z.toJSONSchema(schema)).toMatchObject({
       properties: {
+        characters: {
+          items: {
+            properties: {
+              role: { description: expect.stringContaining('恰好一人是 protagonist') },
+            },
+          },
+        },
         relationships: {
           description: expect.stringContaining('每一对人物不分方向最多一条'),
           items: {

@@ -451,10 +451,14 @@ export class ProjectInternalWritingService {
       );
     const episodes = context.story.current.content.completeStory.episodes;
     const singleEpisode = episodes.length === 1 ? episodes[0]!.episodeNumber : undefined;
+    const formalCharacterRoleSchema = mainAgentCharacterDesignItemSchema.shape.role.describe(
+      '整个 characters 数组必须恰好一人是 protagonist；按正式 story.storyCore.protagonistDrive.role 选择该人物。其他核心人物使用 supporting 或与正式故事相符的非主角角色，不能因双人戏、群像或关系同等重要而再标一个 protagonist。',
+    );
     const characterSchema =
       singleEpisode === undefined
-        ? mainAgentCharacterDesignItemSchema
+        ? mainAgentCharacterDesignItemSchema.extend({ role: formalCharacterRoleSchema })
         : mainAgentCharacterDesignItemSchema.extend({
+            role: formalCharacterRoleSchema,
             episodeStates: z
               .array(
                 mainAgentCharacterDesignItemSchema.shape.episodeStates.element.extend({
@@ -476,6 +480,7 @@ export class ProjectInternalWritingService {
     const designSchema =
       singleEpisode === undefined
         ? mainAgentCharacterDesignContentSchema.extend({
+            characters: z.array(characterSchema).min(2).max(MAX_CHARACTER_DESIGN_COUNT),
             relationships: z
               .array(wholeCastRelationshipSchema)
               .min(1)
@@ -551,7 +556,7 @@ export class ProjectInternalWritingService {
         fields: input.fields?.toSorted() ?? null,
       },
       ...this.source(task, context),
-      systemPrompt: `${COMMON}\n人物要有具体目标、弱点、行动策略、矛盾、声线和阶段变化。正式故事已经写明的人物姓名、年龄和关系必须逐字继承；currentTask、任务说明或对话摘要若出现不同姓名年龄，不构成改名授权，以正式 story 为准。关系有方向、权力和冲突依据。relationships 只记录本次 characters 中正式建立档案的人物；故事里只被提到、没有人物档案的亲属、路人或画外人物不能建立关系，更不能借用另一正式人物的 characterKey 代替。每一对人物不分 from/to 方向只能提交一条核心关系，把双方诉求写入同一条 fromWants 和 toWants；若 characters 只有两人，relationships 必须恰好一条。只记录状态实际改变的集；同一人物的 episodeStates 和同一关系的 changes 在同一集各只记录一项，将该集多个转折整合到这一项的起点、原因、行动与结果，不删除重要变化来凑条数。${singleEpisode === undefined ? '' : `本项目正式故事仅有第${singleEpisode}集，每个人物的 episodeStates 和每条关系的 changes 必须各有且仅有一项，episodeNumber=${singleEpisode}；场景或动作节点不是新的集。`}`,
+      systemPrompt: `${COMMON}\n人物要有具体目标、弱点、行动策略、矛盾、声线和阶段变化。完整人物包无论是双人戏、群像还是关系双方同等重要，characters 中都只能且必须恰好一人的 role=protagonist；按正式 story.storyCore.protagonistDrive.role 选择这一个人，其余人物使用 supporting 或与正式故事相符的非主角角色。正式故事已经写明的人物姓名、年龄和关系必须逐字继承；currentTask、任务说明或对话摘要若出现不同姓名年龄，不构成改名授权，以正式 story 为准。关系有方向、权力和冲突依据。relationships 只记录本次 characters 中正式建立档案的人物；故事里只被提到、没有人物档案的亲属、路人或画外人物不能建立关系，更不能借用另一正式人物的 characterKey 代替。每一对人物不分 from/to 方向只能提交一条核心关系，把双方诉求写入同一条 fromWants 和 toWants；若 characters 只有两人，relationships 必须恰好一条。只记录状态实际改变的集；同一人物的 episodeStates 和同一关系的 changes 在同一集各只记录一项，将该集多个转折整合到这一项的起点、原因、行动与结果，不删除重要变化来凑条数。${singleEpisode === undefined ? '' : `本项目正式故事仅有第${singleEpisode}集，每个人物的 episodeStates 和每条关系的 changes 必须各有且仅有一项，episodeNumber=${singleEpisode}；场景或动作节点不是新的集。`}`,
     };
     if (selected)
       return this.runner.run(task, {
