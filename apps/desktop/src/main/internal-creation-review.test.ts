@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   CREATION_GROUNDING_REVIEW,
   NARRATIVE_CONTINUITY_REVIEW,
+  SCREENPLAY_CONTINUITY_REVIEW,
   reviewCreationCandidate,
 } from './internal-creation-review';
 import type { CharacterPromptModelRequest } from './character-prompt-preparation';
@@ -140,6 +141,37 @@ test.each([
     },
   });
   expect(f.generate).toHaveBeenCalledTimes(1);
+});
+
+test('does not retry an issue whose own review says the historical problem is fixed', async () => {
+  const f = fixture();
+  f.generate.mockReset().mockResolvedValueOnce({
+    issues: [
+      {
+        path: ['synopsis'],
+        kind: 'continuity',
+        candidateQuote: '他拿着黄伞。',
+        relatedCandidateQuote: '随后从伞架拿起同一把黄伞。',
+        affectedTexts: [],
+        reason: '上一轮问题已经修好，修复已生效，无残留。',
+      },
+    ],
+    uncertainties: [],
+  });
+
+  await expect(reviewCreationCandidate(f)).resolves.toMatchObject({
+    quality: {
+      accepted: true,
+      repairAttempts: 0,
+      uncertainties: [expect.stringContaining('修复已生效')],
+    },
+  });
+  expect(f.generate).toHaveBeenCalledTimes(1);
+});
+
+test('screenplay review policy allows routine action compression but retains factual checks', () => {
+  expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('场景切换可以压缩');
+  expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('状态互斥');
 });
 
 test.each([

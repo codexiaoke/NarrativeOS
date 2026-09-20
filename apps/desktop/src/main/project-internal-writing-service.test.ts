@@ -113,7 +113,7 @@ test('single-scene generation receives local original text, neighboring scenes a
   );
   const recipe = f.recipeCalls[0]!;
   expect(recipe.review).toMatchObject({
-    policy: 'semantic-narrative-state-v2',
+    policy: 'screenplay-semantic-narrative-state-v3',
     semanticStates: true,
   });
   expect(recipe.context).toMatchObject({
@@ -157,6 +157,25 @@ test('single-scene generation receives local original text, neighboring scenes a
         },
       ],
     }).success,
+  ).toBe(false);
+  expect(
+    recipe.schema.safeParse({
+      heading: '内景 修伞铺 夜',
+      summary: '小林松开钥匙',
+      productionNotes: '用中景让观众看清她的手。',
+      elements: [{ kind: 'action', text: '小林松开手，钥匙贴着柜台落下。' }],
+    }).success,
+  ).toBe(false);
+  const validateProviderOutput = new Ajv2020({ strict: false }).compile(
+    z.toJSONSchema(recipe.schema),
+  );
+  expect(
+    validateProviderOutput({
+      heading: '内景 修伞铺 夜',
+      summary: '小林松开钥匙',
+      productionNotes: '用中景让观众看清她的手。',
+      elements: [{ kind: 'action', text: '小林松开手，钥匙贴着柜台落下。' }],
+    }),
   ).toBe(false);
 });
 
@@ -486,7 +505,7 @@ test('whole-episode creation keeps the original script once without duplicate pa
     },
   });
   expect(f.recipeCalls[0]!.review).toMatchObject({
-    policy: 'semantic-narrative-state-v2',
+    policy: 'screenplay-semantic-narrative-state-v3',
     semanticStates: true,
   });
   expect(f.recipeCalls[0]!.generationTimeoutMs).toBe(480_000);

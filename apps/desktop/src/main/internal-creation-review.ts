@@ -31,6 +31,11 @@ export const NARRATIVE_CONTINUITY_REVIEW = {
   semanticStates: true,
   systemPrompt: `${CREATION_GROUNDING_REVIEW.systemPrompt}\n${NARRATIVE_STATE_POLICY}`,
 };
+export const SCREENPLAY_CONTINUITY_REVIEW = {
+  ...NARRATIVE_CONTINUITY_REVIEW,
+  policy: 'screenplay-semantic-narrative-state-v3',
+  systemPrompt: `${NARRATIVE_CONTINUITY_REVIEW.systemPrompt}\n剧本以 elements 中实际发生的动作、对白和表演为事实主体。场景切换可以压缩装箱、走路、开门等不改变剧情方向的日常过程；下一场用可见的新状态承接，不要求把每个机械步骤逐项演出。summary、entryText、exitText、objective、outcome 是场景声明，可以概括 elements 已表达的同一行动，不要求逐字重复每个名词。只有关键动作被省略、前置状态不可能成立、同一对象前后状态互斥，或执行人、时点、位置、持有关系与正式要求冲突时才列 issue。若候选原句已经直接写出你所称“缺失”或“未演出”的动作，不得再以缺失为由拒绝。普通压缩和表达详略放入 uncertainties。`,
+};
 export const STORYLINE_CONTINUITY_REVIEW = {
   ...NARRATIVE_CONTINUITY_REVIEW,
   policy: 'storyline-semantic-narrative-state-v3',
@@ -205,7 +210,7 @@ function createReferenceReviewProtocol(
   };
 }
 const TEXT_REFERENCE_POLICY =
-  '证据协议：source 和 candidate 文本中的 [s数字]、[c数字] 是宿主标签，不属于原文；同一字段分段展示但内容和顺序未变。只选择原文编号，不抄引文、不填写路径、不自行编号。issue.textId 选择要修改的候选原句，counterEvidenceTextIds 选择与它构成实质矛盾的另一处原文，affectedTextIds 选择必须同步修改的其他候选字段。语义审读时每个 issue 自带 stateCheck，解释同一对象的前后状态；不要填写关联序号，宿主负责关联问题和证据。顶层 stateChecks 只记录其余 consistent/uncertain 核对，evidence 每项只写 {textId}。编号每轮重新生成，旧问题只用于核对含义。先通读正文，再核对声明与上游；缺少动作、先计划后执行、重复确认金额、人物随后纠正口误，不自动等于矛盾。故事线的 action 负责记录实际行为，outcome 负责记录行为造成的新局面；outcome 无需重复 action 的动作细节，不能把这种省略判为事实或连续性问题。两字段只是表述重复且没有造成时点、对象或状态冲突时，放入 uncertainties，不能据此拒绝候选。重点保留真正冲突，不能用猜测补满问题数量。';
+  '证据协议：source 和 candidate 文本中的 [s数字]、[c数字] 是宿主标签，不属于原文；同一字段分段展示但内容和顺序未变。只选择原文编号，不抄引文、不填写路径、不自行编号。issue.textId 必须选择包含所述错误具体文字的候选分段，不能因为相邻分段属于同一字段就选择不含该错误的句子；counterEvidenceTextIds 选择与它构成实质矛盾的另一处原文，affectedTextIds 选择必须同步修改的其他候选字段。语义审读时每个 issue 自带 stateCheck，解释同一对象的前后状态；不要填写关联序号，宿主负责关联问题和证据。顶层 stateChecks 只记录其余 consistent/uncertain 核对，evidence 每项只写 {textId}。编号每轮重新生成，旧问题只用于核对含义。此前问题已经修好时不要继续放入 issues，可简短放入 uncertainties；不得提交 reason 自称“已修好”“修复已生效”却仍要求返修的问题。先通读正文，再核对声明与上游；缺少动作、先计划后执行、重复确认金额、人物随后纠正口误，不自动等于矛盾。故事线的 action 负责记录实际行为，outcome 负责记录行为造成的新局面；outcome 无需重复 action 的动作细节，不能把这种省略判为事实或连续性问题。两字段只是表述重复且没有造成时点、对象或状态冲突时，放入 uncertainties，不能据此拒绝候选。重点保留真正冲突，不能用猜测补满问题数量。';
 
 export async function reviewCreationCandidate<T>(options: {
   candidate: T;
@@ -282,7 +287,9 @@ export async function reviewCreationCandidate<T>(options: {
     }));
     const nonBlockingOutcomeRoleIssues = resolvedIssues.filter(
       (issue) =>
-        isNonBlockingOutcomeRoleIssue(candidate, issue) || isNonBlockingProseRepetitionIssue(issue),
+        isNonBlockingOutcomeRoleIssue(candidate, issue) ||
+        isNonBlockingProseRepetitionIssue(issue) ||
+        isResolvedHistoricalIssue(issue),
     );
     const review = {
       ...rawReview,
@@ -511,6 +518,18 @@ function isNonBlockingProseRepetitionIssue(issue: {
   if (!describesOnlyRepetition) return false;
   return !/(?:冲突|偏离|提前|错位|缺失|消失|违反|改变(?:了)?|执行人|施动者|时点|顺序|因果|前因|后果|知情|归属|位置|数量)/u.test(
     issue.reason,
+  );
+}
+
+function isResolvedHistoricalIssue(issue: {
+  readonly reason: string;
+  readonly affectedTexts?: readonly unknown[] | undefined;
+}): boolean {
+  return (
+    (issue.affectedTexts?.length ?? 0) === 0 &&
+    /(?:已修好|已经修好|修复已生效|修复完成|基本修复完成|无残留|未发现残留)/u.test(
+      issue.reason,
+    )
   );
 }
 
