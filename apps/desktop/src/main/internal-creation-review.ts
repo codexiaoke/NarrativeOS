@@ -218,14 +218,16 @@ function createReferenceReviewProtocol(
               evidence: item.evidence.map((entry) => {
                 let decoded: unknown = entry;
                 if (typeof entry === 'string') {
-                  try {
-                    decoded = JSON.parse(entry);
-                  } catch {
-                    throw new ProjectAgentToolError(
-                      'QUALITY_EVIDENCE_INVALID',
-                      '审读证据字符串不是有效的原文编号对象，未启动返修或保存。',
-                    );
-                  }
+                  if (textId.safeParse(entry).success) decoded = { textId: entry };
+                  else
+                    try {
+                      decoded = JSON.parse(entry);
+                    } catch {
+                      throw new ProjectAgentToolError(
+                        'QUALITY_EVIDENCE_INVALID',
+                        '审读证据字符串不是有效的原文编号对象，未启动返修或保存。',
+                      );
+                    }
                 }
                 const evidence = evidenceReference.safeParse(decoded);
                 if (!evidence.success)
