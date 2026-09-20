@@ -3604,6 +3604,7 @@ describe('NarrativeToolGateway', () => {
     expect(screenplayQualityDescription).toContain('repairTargets');
     expect(screenplayQualityDescription).toContain('P2 线索交由独立审稿核实');
     expect(screenplayQualityDescription).toContain('episodeAccepted=true');
+    expect(screenplayQualityDescription).toContain('不需要先调用 screenplay.get_context');
   });
 
   it('keeps future character secrets out of the episode screenplay context', () => {
@@ -5509,6 +5510,23 @@ describe('NarrativeToolGateway', () => {
     expect(toolText(result)).toContain('审读期间正式来源已变化');
   });
 
+  it('automatically loads the only saved episode before a quality check', async () => {
+    const review = vi.fn(async () => ({
+      accepted: true,
+      durationSupport: 'supported',
+    })) as NonNullable<NarrativeToolGatewayDependencies['reviewScreenplay']>;
+    const { client } = await prepareQualityTransport(review, {}, false);
+
+    const result = await client.callTool({ name: 'screenplay.check_quality', arguments: {} });
+
+    expect(result.isError, toolText(result)).not.toBe(true);
+    expect(JSON.parse(toolText(result))).toMatchObject({
+      episodeAccepted: true,
+      currentEpisode: { episodeNumber: 1 },
+    });
+    expect(review).toHaveBeenCalledTimes(1);
+  });
+
   it('shares an in-flight review and invalidates its cache when formal references change', async () => {
     let finish!: (result: ScreenplayEditorialReview) => void;
     let entered!: () => void;
@@ -5744,6 +5762,7 @@ async function startGateway(
 async function prepareQualityTransport(
   reviewScreenplay?: NonNullable<NarrativeToolGatewayDependencies['reviewScreenplay']>,
   dependencies: NarrativeToolGatewayDependencies = {},
+  loadContext = true,
 ) {
   const raw = JSON.parse(
     await readFile(
@@ -5778,11 +5797,13 @@ async function prepareQualityTransport(
   });
   const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'quality-transport');
   const client = await connect(binding);
-  const loaded = await client.callTool({
-    name: 'screenplay.get_context',
-    arguments: { episodeNumber: 1 },
-  });
-  expect(loaded.isError, toolText(loaded)).not.toBe(true);
+  if (loadContext) {
+    const loaded = await client.callTool({
+      name: 'screenplay.get_context',
+      arguments: { episodeNumber: 1 },
+    });
+    expect(loaded.isError, toolText(loaded)).not.toBe(true);
+  }
   return { client, context, knowledge, binding };
 }
 

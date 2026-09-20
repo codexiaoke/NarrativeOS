@@ -200,6 +200,15 @@ const agentOutputAjv = new Ajv2020({ allErrors: true, strict: false, validateFor
 const screenplayEpisodeArgumentsSchema = z.object({
   episodeNumber: z.number().int().min(1).max(1_000),
 });
+const screenplayQualityArgumentsSchema = z.object({
+  episodeNumber: z
+    .number()
+    .int()
+    .min(1)
+    .max(1_000)
+    .optional()
+    .describe('检查指定集；项目只有一集正式剧本时可省略，由宿主自动定位。'),
+});
 const directingSceneArgumentsSchema = z.object({
   episodeNumber: z.number().int().min(1).max(1_000).optional(),
   sceneNumber: z.number().int().min(1).max(10_000),
@@ -1846,10 +1855,31 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           .map(({ sceneKey, kind, before, after }) => ({ sceneKey, kind, before, after })),
       };
     };
-    const checkScreenplayQuality = async () => {
-      const episodeNumber = capability.screenplayContext?.episodeNumber;
+    const checkScreenplayQuality = async (
+      input: z.infer<typeof screenplayQualityArgumentsSchema> = {},
+    ) => {
+      let episodeNumber = input.episodeNumber ?? capability.screenplayContext?.episodeNumber;
+      if (episodeNumber === undefined) {
+        const context = await creativeDocuments.readSeriesContext();
+        const episodeNumbers = [
+          ...new Set(context.screenplays.map((item) => item.current.content.episodeNumber)),
+        ].toSorted((left, right) => left - right);
+        if (episodeNumbers.length === 0)
+          throw new ProjectAgentToolError(
+            'SCREENPLAY_EPISODE_REQUIRED',
+            '项目还没有正式剧本，无法执行质量检查。',
+          );
+        if (episodeNumbers.length > 1)
+          throw new ProjectAgentToolError(
+            'SCREENPLAY_CONTEXT_REQUIRED',
+            '项目有多集正式剧本，请在 screenplay.check_quality 中传入 episodeNumber。',
+          );
+        episodeNumber = episodeNumbers[0]!;
+      }
+      if (capability.screenplayContext?.episodeNumber !== episodeNumber)
+        await refreshScreenplayCapability(capability, creativeDocuments, episodeNumber);
       const stoppedReviews = capability.screenplayReviewStopped;
-      if (episodeNumber !== undefined && stoppedReviews.has(episodeNumber))
+      if (stoppedReviews.has(episodeNumber))
         throw new ProjectAgentToolError(
           'QUALITY_REVIEW_STOPPED',
           '本任务的正式审读已停止，不能重复审查或重新生成；请报告已保存版本与审读失败原因，等待新的用户任务。',
@@ -1860,7 +1890,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           AbortSignal.any([capability.abort.signal, requestSignal]),
         );
       } catch (error) {
-        if (episodeNumber !== undefined) stoppedReviews.add(episodeNumber);
+        stoppedReviews.add(episodeNumber);
         throw error;
       }
     };
@@ -1868,10 +1898,10 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.check_quality',
       {
         description:
-          '这是耗时的完整模型审查；查询场景数量、顺序或交替请用 screenplay.list_scenes，不要为普通内容查询启动审查。审查刚刚保存的正式剧本版本，而不是保存前草稿。返回当前集的对白粗估范围、未计时部分、剧情容量审读、问题证据和 repairTargets 场景索引。需要返修时 screenplay.develop 内部读取对应正式版本并修复授权范围，质检不重复回传整篇剧本。当前集 P0/P1 必须修复并重检；P2 线索交由独立审稿核实，确认实质问题才返修。episodeReport.status=ready 只代表结构检查通过，仍需独立审稿接受。全剧未写完是全局覆盖问题，不阻止单集验收。只有 episodeAccepted=true 才能报告文学初稿通过，不能据此宣称全片分钟数已验证。timingReviewPending=true 时交付已有稿并说明待试读或分镜计时，不反复扩写或重跑审读。',
-        inputSchema: {},
+          '这是耗时的完整模型审查；可直接检查已保存的正式剧本，不需要先调用 screenplay.get_context。项目只有一集正式剧本时 episodeNumber 可省略，多集项目必须指定集号。查询场景数量、顺序或交替请用 screenplay.list_scenes，不要为普通内容查询启动审查。审查刚刚保存的正式剧本版本，而不是保存前草稿。返回当前集的对白粗估范围、未计时部分、剧情容量审读、问题证据和 repairTargets 场景索引。需要返修时 screenplay.develop 内部读取对应正式版本并修复授权范围，质检不重复回传整篇剧本。当前集 P0/P1 必须修复并重检；P2 线索交由独立审稿核实，确认实质问题才返修。episodeReport.status=ready 只代表结构检查通过，仍需独立审稿接受。全剧未写完是全局覆盖问题，不阻止单集验收。只有 episodeAccepted=true 才能报告文学初稿通过，不能据此宣称全片分钟数已验证。timingReviewPending=true 时交付已有稿并说明待试读或分镜计时，不反复扩写或重跑审读。',
+        inputSchema: screenplayQualityArgumentsSchema.shape,
       },
-      async () => runTool(checkScreenplayQuality),
+      async (input) => runTool(() => checkScreenplayQuality(input)),
     );
     const creationTask = (input: { regenerate: boolean }): InternalCreationTask => {
       if (
