@@ -397,6 +397,7 @@ describe('Scene Shot semantic review', () => {
       ]);
       expect(JSON.parse(user).sourceAndRequest.context.currentShots).toBeNull();
       expect(_system).toContain('版本引用只证明绑定关系');
+      expect(_system).toContain('同一正式动作块可以按原顺序拆给连续多镜');
       expect(shot.sourceActions).toEqual([{ scriptElementIndex: 0, text: '海生回到桌边坐下。' }]);
       return response({
         checks: report().checks.map((check) => ({
