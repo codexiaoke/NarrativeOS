@@ -613,3 +613,40 @@ test('persists the semantic production stage independently of the executing agen
       .productionStartingStage,
   ).toBe('shots');
 });
+
+test('normalizes a first whole-scene text production request to dependency-aware continue', () => {
+  const text = '把这场戏做成可拍的文字分镜，镜头怎么安排你来定。先只看文字方案，不生成图片视频。';
+  const intent = resolveTaskIntent(
+    { text, projectId },
+    {
+      objective: text,
+      mode: 'edit',
+      deliverable: 'production',
+      writeDomains: ['production'],
+      productionStartingStage: 'shots',
+      authorizationSource: 'current_message',
+      continuesPrevious: false,
+      constraints: ['不生成图片视频'],
+    },
+  );
+  expect(intent.productionStartingStage).toBe('continue');
+});
+
+test('does not widen an explicit local shot revision to an earlier production stage', () => {
+  const text =
+    '把这一镜改成中景，其他镜头、人物动作、对白和时长都保留，只看文字分镜，不生成图片视频。';
+  const intent = resolveTaskIntent(
+    { text, projectId },
+    {
+      objective: text,
+      mode: 'edit',
+      deliverable: 'production',
+      writeDomains: ['production'],
+      productionStartingStage: 'shots',
+      authorizationSource: 'current_message',
+      continuesPrevious: false,
+      constraints: ['其他内容保留'],
+    },
+  );
+  expect(intent.productionStartingStage).toBe('shots');
+});
