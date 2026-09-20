@@ -418,6 +418,8 @@ test('requires consumer continuations to resume the earliest missing formal stag
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('current_task.intent.continuesPrevious=true');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('还没有正式剧本，必须先调用 screenplay.develop');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不要求用户重述需求');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不要先在工具 instruction');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('用户说“名字年龄按故事来”');
 });
 
 test('requires the episode storyline skill to inspect full events and actually save revisions', async () => {

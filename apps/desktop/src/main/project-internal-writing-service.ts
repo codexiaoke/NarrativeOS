@@ -384,6 +384,13 @@ export class ProjectInternalWritingService {
         versionId: result.document.current.versionId,
         version: result.document.current.versionNumber,
         message: '故事已保存；下游人物、故事线和剧本需要按变化范围复核。',
+        preview: {
+          title: content.title,
+          logline: content.logline,
+          protagonist: content.storyCore.protagonistDrive.role.slice(0, 500),
+          synopsis: content.completeStory.synopsis.slice(0, 1_200),
+          ending: content.completeStory.ending.finalState.slice(0, 600),
+        },
       };
     };
     const base = {

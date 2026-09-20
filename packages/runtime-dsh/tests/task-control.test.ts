@@ -10,6 +10,7 @@ import {
   resumeIncompleteTask,
   RuntimeTaskStore,
   resolveTaskIntent,
+  TASK_PLANNING_PROMPT,
   taskPlanningParameters,
 } from '../src/task-control';
 
@@ -25,6 +26,11 @@ const edit: RuntimeTaskIntent = {
 };
 const request = { text: '给故事加一个叫陈姨的配角，保留现有人物。', projectId };
 const record = () => createTaskRecord(request, edit, 'task-test', randomUUID());
+
+test('keeps assistant-invented delegated details out of task constraints', () => {
+  expect(TASK_PLANNING_PROMPT).toContain('constraint 只能写“继承正式故事姓名年龄”');
+  expect(TASK_PLANNING_PROMPT).toContain('不能从 assistant 历史填入具体姓名年龄');
+});
 
 test('copies authorization in the host instead of asking the model to reconstruct quotations', () => {
   const { authorizationQuote: _quote, ...output } = edit;

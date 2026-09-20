@@ -370,6 +370,44 @@ test('whole story creation leaves enough time for MiniMax schema repair', async 
   );
 });
 
+test('whole story save receipt exposes generated facts instead of the agent input draft', async () => {
+  const f = fixture();
+  Object.assign(f.context, { story: null });
+  await f.service.story(f.task, {
+    instruction: '名字、年龄和店铺种类由内部创作决定',
+    regenerate: false,
+    rewriteWhole: false,
+  });
+  vi.spyOn(ProjectCreativeDocumentToolService.prototype, 'writeStory').mockResolvedValue({
+    document: {
+      documentId: randomUUID(),
+      current: { versionId: randomUUID(), versionNumber: 1 },
+    },
+  } as never);
+
+  const receipt = await f.recipeCalls[0]!.save(
+    {
+      title: '关店以后',
+      logline: '林小满和林小禾一起关掉粮油店。',
+      storyCore: { protagonistDrive: { role: '妹妹林小禾，32岁。' } },
+      completeStory: {
+        synopsis: '姐姐林小满和妹妹林小禾在粮油店完成最后一次打烊。',
+        ending: { finalState: '两人带着收音机离开已经熄灯的粮油店。' },
+      },
+    } as never,
+    randomUUID(),
+  );
+
+  expect(receipt).toMatchObject({
+    preview: {
+      title: '关店以后',
+      protagonist: '妹妹林小禾，32岁。',
+      synopsis: expect.stringContaining('姐姐林小满和妹妹林小禾'),
+      ending: expect.stringContaining('粮油店'),
+    },
+  });
+});
+
 test('an outdated writing context or nonexistent scene fails before creating a model recipe', async () => {
   const f = fixture();
   await expect(
