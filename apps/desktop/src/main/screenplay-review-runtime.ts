@@ -4,7 +4,11 @@ import {
   agentRuntimeExecuteRequestSchema,
   agentRuntimeExecuteResponseSchema,
 } from '@narrativeos/contracts/internal';
-import { prepareDeepSeekProfile, type DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
+import {
+  minimaxModelWireContract,
+  prepareDeepSeekProfile,
+  type DshRuntimeAdapter,
+} from '@narrativeos/runtime-dsh';
 import { ProjectAgentToolError } from './project-agent-query-service';
 
 type ReviewRequest = {
@@ -42,16 +46,20 @@ export async function executeStructuredTextTask(
   const supportedEfforts = profile.models?.find(
     (model) => model.id === settings.selection.modelId,
   )?.reasoningEfforts;
+  const isReview = REVIEW_OUTPUT_TOOLS.has(request.outputTool.name);
+  const isOfficialMiniMaxM3 =
+    minimaxModelWireContract(profile, settings.selection.modelId, 'off') !== undefined;
   // Semantic verification still needs reasoning. Prefer the provider's lowest
   // reasoning tier; medium aliases high on some providers. Do not silently
   // disable reasoning selected by the user merely to make reviews faster.
   const reasoningEffort =
-    REVIEW_OUTPUT_TOOLS.has(request.outputTool.name) &&
-    ['medium', 'high', 'xhigh', 'max'].includes(selectedEffort)
-      ? supportedEfforts?.includes('low')
-        ? 'low'
-        : selectedEffort
-      : selectedEffort;
+    !isReview && isOfficialMiniMaxM3 && supportedEfforts?.includes('off')
+      ? 'off'
+      : isReview && ['medium', 'high', 'xhigh', 'max'].includes(selectedEffort)
+        ? supportedEfforts?.includes('low')
+          ? 'low'
+          : selectedEffort
+        : selectedEffort;
   const runId = request.runId ?? randomUUID();
   const cancel = () => {
     void runtime
