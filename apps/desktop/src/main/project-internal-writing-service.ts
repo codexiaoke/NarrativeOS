@@ -289,7 +289,7 @@ export class ProjectInternalWritingService {
       review: STORY_GROUNDING_REVIEW,
       scope: { episodeNumber: input.episodeNumber ?? null, rewriteWhole: input.rewriteWhole },
       ...this.source(task, context),
-      systemPrompt: `${COMMON}\n本步骤只创作故事：用完整因果梗概交付，不在 synopsis 中混入人物档案、故事线表格或分场剧本。故事必须有清楚的欲望、阻力、选择、代价和结果，完整兑现正式结局。世界设定与项目时代地域一致。首次原创时可以在用户要求内建立人物与事实；修改单集时保持其他集原文，遵守全剧因果与伏笔回收。`,
+      systemPrompt: `${COMMON}\n本步骤只创作故事：用完整因果梗概交付，不在 synopsis 中混入人物档案、故事线表格或分场剧本。故事必须有清楚的欲望、阻力、选择、代价和结果，完整兑现正式结局。世界设定与项目时代地域一致。world.governingRules 只写跨全片稳定成立、可逐字核对的世界事实、能力、资源或明确禁令；不得把目标时长、题材、叙事范围，或“故事发生在某动作之前／期间”等梗概摘要写成世界规则，这些信息属于项目规格、timeAndPlace 或 synopsis。每条世界规则必须与 ending、causalSpine.storyTruth、episodes 的状态变化和用户要求的最终动作同时成立，不能把正式结局写成被规则禁止。首次原创时可以在用户要求内建立人物与事实；修改单集时保持其他集原文，遵守全剧因果与伏笔回收。`,
     };
     if (selected && current)
       return this.runner.run(task, {

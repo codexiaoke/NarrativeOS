@@ -66,7 +66,9 @@ export const storyWorldDocumentSchema = creativeSettingDocumentSchema.shape.back
   .extend({
     governingRules: creativeSettingDocumentSchema.shape.backgroundAndWorld.shape.governingRules
       .min(1)
-      .describe('实际约束故事事件的世界规则，至少一条。'),
+      .describe(
+        '跨全片稳定成立并实际约束事件的世界事实、能力、资源或明确禁令，至少一条。不得填写目标时长、题材、叙事范围、故事发生在某动作之前或期间等项目规格或梗概；每条规则必须与正式结局和状态变化同时成立。',
+      ),
     timeAndPlace:
       creativeSettingDocumentSchema.shape.backgroundAndWorld.shape.timeAndPlace.describe(
         '故事发生的具体时间、地点与空间范围。',

@@ -305,6 +305,15 @@ test('whole story creation leaves enough time for MiniMax schema repair', async 
     rewriteWhole: false,
   });
   expect(f.recipeCalls[0]!.generationTimeoutMs).toBe(360_000);
+  expect(f.recipeCalls[0]!.systemPrompt).toContain(
+    '不得把目标时长、题材、叙事范围',
+  );
+  expect(f.recipeCalls[0]!.systemPrompt).toContain(
+    '不能把正式结局写成被规则禁止',
+  );
+  expect(JSON.stringify(z.toJSONSchema(f.recipeCalls[0]!.schema))).toContain(
+    '每条规则必须与正式结局和状态变化同时成立',
+  );
 });
 
 test('an outdated writing context or nonexistent scene fails before creating a model recipe', async () => {
