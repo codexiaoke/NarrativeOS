@@ -128,6 +128,35 @@ describe('formal staging source review', () => {
       findings: [finding],
       directorChecks,
     });
+    expect(
+      review.parse({
+        verdict: 'consistent',
+        findings: [],
+        directorChecks: [
+          {
+            ...directorChecks[0]!,
+            verdict: 'consistent',
+            scriptElementIndices: [],
+            explanation:
+              'soundPrinciples.0 keeps the radio off, while scriptElements 6 turns it on. This is a clear factual conflict and directly negates the scripted event.',
+          },
+          directorChecks[1],
+        ],
+      }),
+    ).toMatchObject({
+      verdict: 'blocked',
+      findings: [
+        {
+          kind: 'director_principle_mismatch',
+          scriptElementIndices: [6],
+          directingFieldPaths: ['soundPrinciples.0'],
+        },
+      ],
+      directorChecks: [
+        { directingFieldPath: 'soundPrinciples.0', verdict: 'conflict' },
+        { directingFieldPath: 'rhythm', verdict: 'consistent' },
+      ],
+    });
     expect(review.userPrompt).toContain('收音机保持关闭');
     expect(review.systemPrompt).toContain('director_principle_mismatch');
     expect(() =>

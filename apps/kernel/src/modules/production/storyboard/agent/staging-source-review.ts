@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
-export const STAGING_SOURCE_REVIEW_VERSION = 'nos.review.staging-source:v12';
+export const STAGING_SOURCE_REVIEW_VERSION = 'nos.review.staging-source:v13';
 const MAX_STORED_EXPLANATION_LENGTH = 900;
 const MAX_MODEL_EXPLANATION_LENGTH = 4_000;
 const index = z.number().int().nonnegative();
@@ -215,7 +215,10 @@ export function createStagingSourceReview(options: {
     parameters,
     parse: (output: unknown): StagingSourceReview => {
       const parsed = outputSchema.parse(output);
-      const directorFindings = parsed.directorChecks.flatMap((check) =>
+      const normalizedDirectorChecks = parsed.directorChecks.map((check) =>
+        normalizeDirectorCheck(check, choices.scriptElementIndices),
+      );
+      const directorFindings = normalizedDirectorChecks.flatMap((check) =>
         check.verdict === 'consistent'
           ? []
           : [
@@ -237,10 +240,10 @@ export function createStagingSourceReview(options: {
       return stagingSourceReviewSchema.parse({
         verdict: findings.length === 0 ? 'consistent' : 'blocked',
         findings,
-        ...(parsed.directorChecks.length === 0
+        ...(normalizedDirectorChecks.length === 0
           ? {}
           : {
-              directorChecks: parsed.directorChecks.map((check) => ({
+              directorChecks: normalizedDirectorChecks.map((check) => ({
                 ...check,
                 explanation: limitModelExplanation(
                   check.explanation,
@@ -251,6 +254,31 @@ export function createStagingSourceReview(options: {
       });
     },
   };
+}
+
+function normalizeDirectorCheck<T extends z.infer<typeof directorCheckSchema>>(
+  check: T,
+  allowedScriptElementIndices: readonly number[],
+): T {
+  if (check.verdict !== 'consistent' || !explicitlyStatesConflict(check.explanation)) return check;
+  const cited = new Set<number>();
+  for (const match of check.explanation.matchAll(/script\s*elements?([^.;。；]{0,160})/giu))
+    for (const number of match[1]?.match(/\d+/gu) ?? []) {
+      const value = Number(number);
+      if (allowedScriptElementIndices.includes(value)) cited.add(value);
+    }
+  if (cited.size === 0) return check;
+  return {
+    ...check,
+    verdict: 'conflict',
+    scriptElementIndices: [...cited],
+  };
+}
+
+function explicitlyStatesConflict(explanation: string): boolean {
+  return /\bclear factual conflict\b|\bdirectly (?:negates?|contradicts?|conflicts? with)\b|(?:明确|直接)(?:否定|相反|冲突|矛盾)/iu.test(
+    explanation,
+  );
 }
 
 function hasDuplicates(values: readonly unknown[]): boolean {
