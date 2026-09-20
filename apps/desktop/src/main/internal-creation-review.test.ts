@@ -939,3 +939,61 @@ test('live semantic review schema stays compact and keeps one explicit object sh
     await reviewCreationCandidate({ ...f, policy: NARRATIVE_CONTINUITY_REVIEW }),
   ).toMatchObject({ quality: { accepted: true } });
 });
+
+test('decodes a MiniMax stringified state evidence object before resolving its text ID', async () => {
+  const f = fixture();
+  f.generate.mockReset().mockResolvedValue({
+    issues: [],
+    uncertainties: [],
+    stateChecks: [
+      {
+        subject: '黄伞',
+        dimension: 'possession',
+        before: null,
+        after: '手中',
+        reading: 'enacted',
+        status: 'consistent',
+        evidence: [JSON.stringify({ textId: 'c1' })],
+        explanation: '候选原文写明人物持有黄伞。',
+      },
+    ],
+  });
+
+  await expect(
+    reviewCreationCandidate({ ...f, policy: NARRATIVE_CONTINUITY_REVIEW }),
+  ).resolves.toMatchObject({ quality: { accepted: true } });
+  expect(f.record).toHaveBeenCalledWith(
+    'review-0',
+    expect.objectContaining({
+      stateChecks: [
+        expect.objectContaining({
+          evidence: [expect.objectContaining({ origin: 'candidate', quote: '他拿着黄伞。' })],
+        }),
+      ],
+    }),
+  );
+});
+
+test('rejects a malformed stringified state evidence object before acceptance', async () => {
+  const f = fixture();
+  f.generate.mockReset().mockResolvedValue({
+    issues: [],
+    uncertainties: [],
+    stateChecks: [
+      {
+        subject: '黄伞',
+        dimension: 'possession',
+        before: null,
+        after: '手中',
+        reading: 'enacted',
+        status: 'consistent',
+        evidence: ['{"wrong":"c1"}'],
+        explanation: '候选原文写明人物持有黄伞。',
+      },
+    ],
+  });
+
+  await expect(
+    reviewCreationCandidate({ ...f, policy: NARRATIVE_CONTINUITY_REVIEW }),
+  ).rejects.toMatchObject({ code: 'QUALITY_EVIDENCE_INVALID' });
+});

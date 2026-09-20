@@ -109,6 +109,15 @@ function createReferenceReviewProtocol(
     evidence: true,
     explanation: true,
   });
+  const evidenceReference = z.object({ textId }).strict();
+  const wireEvidenceReference = z.union([
+    evidenceReference,
+    z
+      .string()
+      .min(2)
+      .max(100)
+      .describe('兼容工具模型误把 {"textId":"c1"} 序列化成 JSON 字符串的情况。'),
+  ]);
   const issue = reviewSchema.shape.issues.element
     .omit({
       path: true,
@@ -129,7 +138,7 @@ function createReferenceReviewProtocol(
     });
   const check = narrativeStateChecksSchema.element.extend({
     status: z.enum(['consistent', 'uncertain']),
-    evidence: z.array(z.object({ textId }).strict()).min(1).max(4),
+    evidence: z.array(wireEvidenceReference).min(1).max(4),
   });
   const base = reviewSchema.extend({
     issues: z.array(semanticStates ? issue.extend({ stateCheck: interpretation }) : issue).max(6),
@@ -167,7 +176,26 @@ function createReferenceReviewProtocol(
               .parse(wire.data.stateChecks)
               .map((item) => ({
                 ...item,
-                evidence: item.evidence.map((e) => references.resolve(e.textId)),
+                evidence: item.evidence.map((entry) => {
+                  let decoded: unknown = entry;
+                  if (typeof entry === 'string') {
+                    try {
+                      decoded = JSON.parse(entry);
+                    } catch {
+                      throw new ProjectAgentToolError(
+                        'QUALITY_EVIDENCE_INVALID',
+                        '审读证据字符串不是有效的原文编号对象，未启动返修或保存。',
+                      );
+                    }
+                  }
+                  const evidence = evidenceReference.safeParse(decoded);
+                  if (!evidence.success)
+                    throw new ProjectAgentToolError(
+                      'QUALITY_EVIDENCE_INVALID',
+                      '审读证据字符串不是有效的原文编号对象，未启动返修或保存。',
+                    );
+                  return references.resolve(evidence.data.textId);
+                }),
               })) as z.infer<typeof narrativeStateChecksSchema>)
           : [];
       const issues = wire.data.issues.map(
