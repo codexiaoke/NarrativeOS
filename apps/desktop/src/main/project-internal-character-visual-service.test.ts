@@ -86,7 +86,11 @@ async function fixture() {
     ],
   });
   const data = {
-    project: { name: '雨停之前', creativeBrief: { content: { presentation: 'live-action' } } },
+    project: {
+      name: '雨停之前',
+      contentFormTermId: 'nos.delivery.form.film',
+      creativeBrief: { content: { presentation: 'live-action' } },
+    },
     story: doc({ world: { era: '当代' } }),
     characters: doc({
       characters: [
@@ -264,6 +268,24 @@ test('first design uses project medium, requires complete directions and checkpo
   expect(f.save.mock.calls[0]![0].targetCharacterKeys).toBeUndefined();
   expect(f.save.mock.calls[0]![0].characterDirections).toHaveLength(2);
   expect(f.generate).toHaveBeenCalledTimes(2);
+});
+
+test('infers live action for a film when the creative brief omits presentation', async () => {
+  const f = await fixture();
+  f.data.characterVisual = null;
+  f.data.project.creativeBrief = { content: {} } as never;
+  f.generate.mockResolvedValueOnce({
+    characters: { lin: direction },
+    projectProfile: profile,
+  } as never);
+
+  const result = await f.service.develop(
+    f.task,
+    developCharacterVisualSchema.parse({ character: '小林' }),
+  );
+
+  expect(result).toMatchObject({ status: 'saved', mediaGenerated: false });
+  expect(f.save.mock.calls[0]![0].projectProfile.visualMedium).toBe('live_action');
 });
 
 test('creates only the requested first character together with the project profile', async () => {

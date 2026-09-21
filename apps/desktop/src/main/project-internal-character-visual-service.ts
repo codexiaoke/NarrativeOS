@@ -140,7 +140,13 @@ export class ProjectInternalCharacterVisualService {
           : presentation === '3d'
             ? 'three_d_animation'
             : undefined;
-    const medium = current?.projectProfile.visualMedium ?? configured ?? input.visualMedium;
+    const inferred = ['nos.delivery.form.film', 'nos.delivery.form.short_drama'].includes(
+      series.project.contentFormTermId,
+    )
+      ? 'live_action'
+      : undefined;
+    const medium =
+      current?.projectProfile.visualMedium ?? configured ?? input.visualMedium ?? inferred;
     if (!medium)
       throw new ProjectAgentToolError(
         'SCOPE_REQUIRED',
