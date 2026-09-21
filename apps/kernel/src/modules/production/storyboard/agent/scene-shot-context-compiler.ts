@@ -608,10 +608,6 @@ export function extractRequestedTotalDurationFrames(
         ) ||
         /左右|上下/u.test(suffix) ||
         /\d(?:\.\d+)?\s*[-–—~～至到]\s*$/u.test(prefix);
-      const projectTarget =
-        /全片|整片|整部|全剧|单集|整集|项目|交付|[一二三四五六七八九十百\d]+场\s*(?:总计|合计)/u.test(
-          prefix,
-        ) && !/本场|这一场|此场/u.test(prefix);
       const numberedScene = parseSceneOrdinal(
         [...sentencePrefix.matchAll(/第\s*([零〇一二两三四五六七八九十百\d]{1,8})\s*场/gu)].at(
           -1,
@@ -621,6 +617,13 @@ export function extractRequestedTotalDurationFrames(
         sceneOrder !== undefined && numberedScene !== undefined && numberedScene !== sceneOrder + 1;
       const matchingNumberedScene =
         sceneOrder !== undefined && numberedScene !== undefined && numberedScene === sceneOrder + 1;
+      const projectTarget =
+        (/全片|整片|整部|全剧|单集|整集|项目|交付/u.test(prefix) ||
+          (numberedScene === undefined &&
+            /(?:多|[两三四五六七八九十百\d]+)场[^，。；;！？!?\n]{0,20}(?:总计|合计)/u.test(
+              prefix,
+            ))) &&
+        !/本场|这一场|此场/u.test(prefix);
       const strongTarget = /目标|硬性|必须|精确|等于|做到|收敛到|调整为|合计\s*[=:：]/u.test(
         prefix,
       );

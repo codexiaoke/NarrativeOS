@@ -237,6 +237,14 @@ describe('Scene Shot requested duration', () => {
     expect(extractRequestedTotalDurationFrames(envelope('本场精确75秒。'), frameRate)).toBe(1800);
     expect(
       extractRequestedTotalDurationFrames(
+        envelope(
+          '现在三场文字分镜合计92.25秒，和项目要求的90秒不一致。请调整镜头，让整片三场合计精确90秒。',
+        ),
+        frameRate,
+      ),
+    ).toBeNull();
+    expect(
+      extractRequestedTotalDurationFrames(
         envelope('本场精确75秒。', '继续，不固定总时长。'),
         frameRate,
       ),
