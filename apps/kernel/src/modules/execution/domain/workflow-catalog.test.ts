@@ -127,6 +127,91 @@ describe('Workflow Catalog domain', () => {
     expect(analysis.modelFiles).toContain('union.safetensors');
   });
 
+  it('maps MiniMax H3 direct controls and selects the persisted video output', () => {
+    const analysis = analyzeComfyUiWorkflow({
+      artifactId: randomUUID(),
+      artifactSha256: 'a'.repeat(64),
+      displayName: 'H3 多图参考 720p',
+      generateId: randomUUID,
+      mediaKind: 'video',
+      text: JSON.stringify({
+        136: {
+          class_type: 'MiniMaxH3ReferenceToVideo',
+          inputs: {
+            height: 736,
+            length: 124,
+            prompt: 'One continuous five-second shot.',
+            width: 1280,
+          },
+        },
+        4000: { class_type: 'CreateVideo', inputs: { audio: ['121', 0], fps: 24 } },
+        4001: { class_type: 'SaveVideo', inputs: { video: ['4000', 0] } },
+        5000: { class_type: 'LoadImage', inputs: { image: 'character.png' } },
+        5001: { class_type: 'LoadImage', inputs: { image: 'location.png' } },
+      }),
+    });
+
+    expect(analysis).toMatchObject({
+      executable: true,
+      suggestedManifest: {
+        outputSlots: [{ nodeId: '4001', slotId: 'primary_video' }],
+      },
+    });
+    expect(analysis.suggestedManifest?.inputSlots).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          inputName: 'prompt',
+          nodeId: '136',
+          slotId: 'positive_prompt',
+        }),
+        expect.objectContaining({
+          inputName: 'length',
+          nodeId: '136',
+          runtimeSource: expect.objectContaining({ parameterKey: 'durationFrames' }),
+          slotId: 'duration_frames',
+        }),
+        expect.objectContaining({
+          inputName: 'fps',
+          nodeId: '4000',
+          runtimeSource: expect.objectContaining({ parameterKey: 'frameRate' }),
+          slotId: 'frame_rate',
+        }),
+        expect.objectContaining({ nodeId: '5000', slotId: 'source_image' }),
+        expect.objectContaining({ nodeId: '5001', slotId: 'source_image' }),
+      ]),
+    );
+  });
+
+  it('leaves multi-segment direct prompts for explicit AI mapping', () => {
+    const analysis = analyzeComfyUiWorkflow({
+      artifactId: randomUUID(),
+      artifactSha256: 'a'.repeat(64),
+      displayName: 'H3 连续分镜',
+      generateId: randomUUID,
+      mediaKind: 'video',
+      text: JSON.stringify({
+        210: { class_type: 'MiniMaxH3DirectorGroupImageToVideo', inputs: { prompt: 'Shot 1' } },
+        211: { class_type: 'MiniMaxH3DirectorGroupImageToVideo', inputs: { prompt: 'Shot 2' } },
+        230: { class_type: 'MiniMaxH3Director', inputs: { height: 720, seed: 9, width: 1280 } },
+        240: { class_type: 'CreateVideo', inputs: { audio: ['230', 1], fps: 24 } },
+        250: { class_type: 'SaveVideo', inputs: { video: ['240', 0] } },
+      }),
+    });
+
+    expect(analysis.suggestedManifest?.inputSlots).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ slotId: 'positive_prompt' })]),
+    );
+    expect(analysis.findings).toContainEqual(
+      expect.objectContaining({ code: 'MAPPING_INCOMPLETE', severity: 'warning' }),
+    );
+    expect(analysis.discoveredInputs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ inputName: 'prompt', nodeId: '210' }),
+        expect.objectContaining({ inputName: 'prompt', nodeId: '211' }),
+      ]),
+    );
+  });
+
   it('分析普通界面工作流但保持阻断，等待对应 API 图后再执行', () => {
     const uiGraph = {
       last_node_id: 4,

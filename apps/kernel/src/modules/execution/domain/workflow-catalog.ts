@@ -594,6 +594,23 @@ function inferInputSlots(graph: Readonly<Record<string, unknown>>): WorkflowMani
       valueType: 'text',
     });
   }
+  const directPromptNodes = workflowNodes(graph).filter(
+    ({ node }) => typeof node.inputs.prompt === 'string',
+  );
+  if (
+    !slots.some((slot) => slot.slotId === 'positive_prompt') &&
+    directPromptNodes.length === 1 &&
+    directPromptNodes[0] !== undefined
+  ) {
+    add({
+      inputName: 'prompt',
+      nodeId: directPromptNodes[0].nodeId,
+      required: true,
+      runtimeSource: { kind: 'positive_prompt' },
+      slotId: 'positive_prompt',
+      valueType: 'text',
+    });
+  }
   for (const { node, nodeId } of workflowNodes(graph)) {
     for (const [inputName, value] of Object.entries(node.inputs)) {
       if (linkedNodeId(value) !== null) continue;
@@ -632,6 +649,15 @@ function inferInputSlots(graph: Readonly<Record<string, unknown>>): WorkflowMani
           runtimeSource: parameterSource('durationFrames', value),
           slotId: 'duration_frames',
           valueType: 'integer',
+        });
+      } else if (/^(fps|frame_rate)$/u.test(inputName) && typeof value === 'number') {
+        add({
+          inputName,
+          nodeId,
+          required: false,
+          runtimeSource: parameterSource('frameRate', value),
+          slotId: 'frame_rate',
+          valueType: Number.isInteger(value) ? 'integer' : 'number',
         });
       } else if (['denoise', 'steps', 'cfg'].includes(inputName) && typeof value === 'number') {
         add({
@@ -720,12 +746,18 @@ function inferOutputSlots(
   graph: Readonly<Record<string, unknown>>,
   mediaKind: ComfyUiWorkflowMediaKind,
 ): WorkflowManifest['outputSlots'] {
-  const output = workflowNodes(graph).find(({ node }) => {
+  const candidates = workflowNodes(graph).filter(({ node }) => {
     const nodeType = String(node.class_type);
     return mediaKind === 'video'
       ? /video|animated|vhs.*combine/iu.test(nodeType)
       : /saveimage|previewimage|image.*save/iu.test(nodeType);
   });
+  const output = candidates.sort((left, right) => {
+    return (
+      outputNodePriority(right.node.class_type, mediaKind) -
+      outputNodePriority(left.node.class_type, mediaKind)
+    );
+  })[0];
   if (output === undefined) return [];
   return [
     {
@@ -737,6 +769,18 @@ function inferOutputSlots(
       slotId: mediaKind === 'video' ? 'primary_video' : 'primary_image',
     },
   ];
+}
+
+function outputNodePriority(nodeType: string, mediaKind: ComfyUiWorkflowMediaKind): number {
+  if (mediaKind === 'video') {
+    if (/^(?:save.*video|video.*save)$/iu.test(nodeType)) return 4;
+    if (/vhs.*combine|combine.*video/iu.test(nodeType)) return 3;
+    if (/^createvideo$/iu.test(nodeType)) return 2;
+    return 1;
+  }
+  if (/^saveimage$/iu.test(nodeType) || /image.*save/iu.test(nodeType)) return 3;
+  if (/^previewimage$/iu.test(nodeType)) return 2;
+  return 1;
 }
 
 function inferModelRequirements(
