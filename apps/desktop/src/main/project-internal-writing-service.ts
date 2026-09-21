@@ -1105,7 +1105,7 @@ export class ProjectInternalWritingService {
         .strict();
       return this.runner.run(task, {
         ...base,
-        systemPrompt: `${base.systemPrompt}\n本次只返修 currentScene。提交 targetSceneKey=${JSON.stringify(selected.sceneKey)} 作为范围锚点；neighboringScenes、continuityScenes 和 episodeScenePlan 只用于连续性核对，严禁复制或改写其中任何其他场次。`,
+        systemPrompt: `${base.systemPrompt}\n本次只返修 currentScene。提交 targetSceneKey=${JSON.stringify(selected.sceneKey)} 作为范围锚点；neighboringScenes、continuityScenes 和 episodeScenePlan 只用于连续性核对，严禁复制或改写其中任何其他场次。提交的是修改后的完整场次，不是差异片段：currentScene 中未被本次要求点名修改的动作、对白和表演必须原样保留。用户要求观众清楚听见的原话必须逐字出现在 elements；若说话者没有正式人物档案，将带引号的可听原话写进 action.text，不能只写进 summary、objective 或 productionNotes，也不能为其编造 dialogue.characterKey。`,
         context: {
           ...writingContext,
           currentEpisode: undefined,

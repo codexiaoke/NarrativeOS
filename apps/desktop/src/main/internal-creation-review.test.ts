@@ -293,11 +293,17 @@ test('does not repair an issue that the same semantic review explicitly withdraw
 });
 
 test('screenplay review policy allows routine action compression but retains factual checks', () => {
-  expect(SCREENPLAY_CONTINUITY_REVIEW.policy).toBe('screenplay-semantic-narrative-state-v5');
+  expect(SCREENPLAY_CONTINUITY_REVIEW.policy).toBe('screenplay-semantic-narrative-state-v6');
   expect(SCREENPLAY_CONTINUITY_REVIEW.crossFieldScope).toBe(true);
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('场景切换可以压缩');
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('状态互斥');
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('productionNotes 是专用制作备注字段');
+  expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain(
+    'elements 必须实际包含对应声音原文、对白或动作',
+  );
+  expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain(
+    '候选因只提交差异片段而删除 currentScene 的未授权内容',
+  );
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain(
     '候选把同一 characterKey 的人物写成其他姓名时属于明确身份冲突',
   );
