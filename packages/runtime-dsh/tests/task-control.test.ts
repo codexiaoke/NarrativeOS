@@ -345,6 +345,31 @@ test('treats a consumer request to draw a character sheet as generation even whe
   });
 });
 
+test('does not turn a story and character save into image generation when the user explicitly defers images', () => {
+  const text =
+    '现在把我们已经聊定的90秒故事正式整理保存，再按这个选择建立两姐妹的人物档案；做到人物建档就停，先不要生成图片。';
+  expect(
+    resolveTaskIntent(
+      { text, projectId },
+      {
+        objective: '保存正式故事和两姐妹人物档案',
+        mode: 'edit',
+        deliverable: 'characters',
+        writeDomains: ['story', 'characters'],
+        authorizationSource: 'current_message',
+        continuesPrevious: false,
+        constraints: ['做到人物建档就停', '先不要生成图片'],
+        allowDynamicCreativeQuestions: true,
+      },
+    ),
+  ).toMatchObject({
+    authorizationQuote: text,
+    deliverable: 'characters',
+    mode: 'edit',
+    writeDomains: ['story', 'characters'],
+  });
+});
+
 test('keeps text-only directing requests in production despite character and negated media words', () => {
   const text =
     '为第 1 集 · 第 1 场「外景 老屋门口 黄昏」完成导演意图、场面调度、镜头序列与首尾帧文字设计；复用正式剧本和人物场景版本，不生成图片或视频。';
