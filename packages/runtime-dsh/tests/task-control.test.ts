@@ -163,6 +163,62 @@ test('keeps explicit permission for important creative questions discovered duri
   ).toBe(false);
 });
 
+test('repairs an explicit screenplay continuity edit misclassified as production', () => {
+  const text =
+    '我发现剧本里卷帘门的动作对不上，请把这个连续性问题修好并保存正式剧本。修完做一次完整连续性和文学质量检查，仍然是90秒。';
+  const intent = resolveTaskIntent(
+    { text, projectId },
+    {
+      objective: '修复卷帘门动作并保持90秒',
+      mode: 'edit',
+      deliverable: 'production',
+      writeDomains: ['production'],
+      authorizationSource: 'current_message',
+      continuesPrevious: false,
+      constraints: ['仍然是90秒'],
+      productionStartingStage: 'shots',
+      allowDynamicCreativeQuestions: true,
+    },
+  );
+
+  expect(intent).toMatchObject({
+    authorizationQuote: text,
+    deliverable: 'screenplay',
+    mode: 'edit',
+    writeDomains: ['screenplay'],
+  });
+  expect(intent.productionStartingStage).toBeUndefined();
+  expect(intent.allowDynamicCreativeQuestions).toBeUndefined();
+});
+
+test('drops creative-question controls when the planned task has no creative write domain', () => {
+  const text = '把现有剧本做成文字分镜，不生成图片或视频。';
+  const intent = resolveTaskIntent(
+    { text, projectId },
+    {
+      objective: '制作文字分镜',
+      mode: 'edit',
+      deliverable: 'production',
+      writeDomains: ['production'],
+      authorizationSource: 'current_message',
+      continuesPrevious: false,
+      constraints: ['不生成图片或视频'],
+      productionStartingStage: 'continue',
+      allowDynamicCreativeQuestions: true,
+      requiredQuestions: [
+        {
+          id: 'camera_style',
+          question: '镜头风格怎么处理？',
+        },
+      ],
+    },
+  );
+
+  expect(intent.deliverable).toBe('production');
+  expect(intent.allowDynamicCreativeQuestions).toBeUndefined();
+  expect(intent.requiredQuestions).toBeUndefined();
+});
+
 test('carries confirmed story choices only when the user continues the same task', () => {
   const previous = {
     ...record(),

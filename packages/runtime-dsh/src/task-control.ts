@@ -77,7 +77,9 @@ export function taskPlanningParameters(input: TaskPlanningInput) {
 }
 
 export function resolveTaskIntent(input: TaskPlanningInput, output: unknown): RuntimeTaskIntent {
-  const { authorizationSource, ...plannedIntent } = taskPlanningSchema(input).parse(output);
+  const { authorizationSource, ...plannedIntent } = taskPlanningSchema(input).parse(
+    normalizeNonCreativePlanningQuestions(output),
+  );
   const intent = removeUnauthorizedTechnicalQuestions(input.text, plannedIntent);
   if (isReadOnlyExistingMediaPresentationRequest(input.text)) {
     return runtimeTaskIntentSchema.parse({
@@ -114,6 +116,17 @@ export function resolveTaskIntent(input: TaskPlanningInput, output: unknown): Ru
       writeDomains: ['story'],
     });
   }
+  if (isExplicitExistingScreenplayWriteRequest(input.text)) {
+    return runtimeTaskIntentSchema.parse({
+      ...intent,
+      authorizationQuote: input.text.slice(0, 4_000),
+      continuesPrevious: false,
+      deliverable: 'screenplay',
+      mode: 'edit',
+      productionStartingStage: undefined,
+      writeDomains: ['screenplay'],
+    });
+  }
   if (isExplicitTextProductionRequest(input.text)) {
     return runtimeTaskIntentSchema.parse({
       ...intent,
@@ -145,6 +158,23 @@ export function resolveTaskIntent(input: TaskPlanningInput, output: unknown): Ru
     ...intent,
     authorizationQuote: original.slice(0, 4000),
   });
+}
+
+function normalizeNonCreativePlanningQuestions(output: unknown): unknown {
+  if (typeof output !== 'object' || output === null || Array.isArray(output)) return output;
+  const candidate = output as Record<string, unknown>;
+  const writeDomains = Array.isArray(candidate.writeDomains) ? candidate.writeDomains : [];
+  const hasCreativeWrite = writeDomains.some(
+    (domain) =>
+      typeof domain === 'string' &&
+      ['story', 'characters', 'storyline', 'screenplay'].includes(domain),
+  );
+  if (candidate.mode !== 'answer' && hasCreativeWrite) return output;
+  return {
+    ...candidate,
+    allowDynamicCreativeQuestions: undefined,
+    requiredQuestions: undefined,
+  };
 }
 
 function removeUnauthorizedTechnicalQuestions<
@@ -283,6 +313,20 @@ function isExplicitStoryOnlyWriteRequest(text: string) {
       text,
     );
   return limitsCurrentWorkToStory || defersOtherCreativeDomains;
+}
+
+function isExplicitExistingScreenplayWriteRequest(text: string): boolean {
+  const asksToChangeOrSaveScreenplay =
+    /(?:修好|修正|修改|调整|改写|重写|完善|保存|复核|检查)[^，。；;！？!?\n]{0,20}(?:正式)?剧本/u.test(
+      text,
+    ) ||
+    /(?:正式)?剧本[^，。；;！？!?\n]{0,20}(?:修好|修正|修改|调整|改写|重写|完善|保存|复核|检查)/u.test(
+      text,
+    );
+  if (!asksToChangeOrSaveScreenplay) return false;
+  return !/(?:先|只|仅)(?:讨论|分析|看看|给建议)|(?:怎么|如何|是否|要不要|能不能)[^，。；;！？!?\n]{0,12}(?:修改|调整|改写)/u.test(
+    text,
+  );
 }
 
 function isExplicitTextProductionRequest(text: string) {
