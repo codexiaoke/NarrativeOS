@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import {
   comfyUiWorkflowAnalysisSchema,
+  resolveComfyUiApiGraph,
   workflowControlHasInput,
   workflowImportCandidateSchema,
   workflowProfileVersionSchema,
@@ -220,7 +221,7 @@ export function parseWorkflowGraphs(input: {
   ) {
     throw new WorkflowCatalogError('VALIDATION_ERROR', 'Workflow Artifact exceeds the size limit.');
   }
-  const apiGraph = parseObject(input.apiText, 'API Workflow');
+  const apiGraph = resolveComfyUiApiGraph(parseObject(input.apiText, 'API Workflow'));
   const authorGraph = parseObject(input.authorText, 'Author Workflow');
   const maximumDepth = Math.max(measureGraph(authorGraph), measureGraph(apiGraph));
   const nodeTypes: string[] = [];

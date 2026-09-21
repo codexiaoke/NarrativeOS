@@ -182,6 +182,39 @@ describe('Workflow Catalog domain', () => {
     );
   });
 
+  it('analyzes the request envelope recorded by the native ComfyUI prompt API', () => {
+    const analysis = analyzeComfyUiWorkflow({
+      artifactId: randomUUID(),
+      artifactSha256: 'a'.repeat(64),
+      displayName: 'H3 API 请求记录',
+      generateId: randomUUID,
+      mediaKind: 'video',
+      text: JSON.stringify({
+        client_id: 'recorded-client',
+        prompt: {
+          136: {
+            class_type: 'MiniMaxH3ReferenceToVideo',
+            inputs: { height: 736, length: 124, prompt: 'A five-second shot.', width: 1280 },
+          },
+          4000: { class_type: 'CreateVideo', inputs: { fps: 24 } },
+          4001: { class_type: 'SaveVideo', inputs: { video: ['4000', 0] } },
+        },
+      }),
+    });
+
+    expect(analysis).toMatchObject({
+      executable: true,
+      format: 'api',
+      nodeTypes: ['CreateVideo', 'MiniMaxH3ReferenceToVideo', 'SaveVideo'],
+      suggestedManifest: {
+        inputSlots: expect.arrayContaining([
+          expect.objectContaining({ nodeId: '136', slotId: 'positive_prompt' }),
+        ]),
+        outputSlots: [{ nodeId: '4001', slotId: 'primary_video' }],
+      },
+    });
+  });
+
   it('leaves multi-segment direct prompts for explicit AI mapping', () => {
     const analysis = analyzeComfyUiWorkflow({
       artifactId: randomUUID(),

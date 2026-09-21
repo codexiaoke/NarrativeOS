@@ -55,6 +55,14 @@ export interface ComfyUiWorkflowValues {
   readonly parametersSnapshot: Readonly<Record<string, unknown>>;
 }
 
+/** Accept both a raw API graph and the request envelope recorded by ComfyUI's `/prompt` API. */
+export function resolveComfyUiApiGraph(document: Record<string, unknown>): Record<string, unknown> {
+  const embedded = document.prompt;
+  if (!isRecord(embedded) || isComfyUiNode(embedded)) return document;
+  const nodes = Object.values(embedded);
+  return nodes.length > 0 && nodes.every(isComfyUiNode) ? embedded : document;
+}
+
 export function comfyUiWorkflowInputValue(
   slot: WorkflowManifest['inputSlots'][number],
   input: ComfyUiWorkflowValues,
@@ -182,6 +190,10 @@ export function comfyUiWorkflowInputIssue(
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isComfyUiNode(value: unknown): boolean {
+  return isRecord(value) && typeof value.class_type === 'string' && isRecord(value.inputs);
 }
 
 function runtimeValueMatchesType(

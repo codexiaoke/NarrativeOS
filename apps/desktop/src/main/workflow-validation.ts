@@ -8,6 +8,7 @@ import {
   executionGetWorkflowCatalogResponseSchema,
   executionValidateWorkflowCandidateResponseSchema,
   mediaGenerationGetWorkspaceResponseSchema,
+  resolveComfyUiApiGraph,
   type ComfyUiImageBinding,
   type MediaGenerationConnection,
   type WorkflowImportCandidate,
@@ -121,7 +122,7 @@ async function runTrialIfReady(input: {
     if (artifact.result.sha256 !== input.candidate.manifest.apiWorkflowArtifact.expectedSha256) {
       throw new Error('WORKFLOW_HASH_MISMATCH');
     }
-    const graph = structuredClone(artifact.result.json);
+    const graph = resolveComfyUiApiGraph(structuredClone(artifact.result.json));
     const values = {
       effectivePositivePrompt: 'A red cup on a white table, natural light',
       effectiveNegativePrompt: 'blurry, watermark',

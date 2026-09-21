@@ -20,6 +20,7 @@ import {
   executionGetWorkflowCatalogResponseSchema,
   mediaGenerationGetWorkspaceResponseSchema,
   projectListResponseSchema,
+  resolveComfyUiApiGraph,
   type MediaGenerationJob,
   type MediaGenerationJobStatus,
   type MediaGenerationPreset,
@@ -605,7 +606,7 @@ function prepareGraph(
   ) {
     throw new Error('WORKFLOW_INPUT_UNSUPPORTED');
   }
-  const graph = structuredClone(source);
+  const graph = resolveComfyUiApiGraph(structuredClone(source));
   applyComfyUiWorkflowInputs(graph, manifest, job);
   applyCandidateCount(graph, job.parametersSnapshot);
   return graph;
