@@ -302,7 +302,7 @@ test('does not repair an issue that the same semantic review explicitly withdraw
 });
 
 test('screenplay review policy allows routine action compression but retains factual checks', () => {
-  expect(SCREENPLAY_CONTINUITY_REVIEW.policy).toBe('screenplay-semantic-narrative-state-v6');
+  expect(SCREENPLAY_CONTINUITY_REVIEW.policy).toBe('screenplay-semantic-narrative-state-v7');
   expect(SCREENPLAY_CONTINUITY_REVIEW.crossFieldScope).toBe(true);
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('场景切换可以压缩');
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('状态互斥');
@@ -322,6 +322,8 @@ test('screenplay review policy allows routine action compression but retains fac
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain(
     '明确写出发声者的身体、可见位置、现场动作',
   );
+  expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('跨场必须追踪同一门');
+  expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('从门底缝穿过');
 });
 
 test('story review does not invent possession or reject an established offscreen destination', () => {
@@ -333,9 +335,7 @@ test('story review does not invent possession or reject an established offscreen
   expect(STORY_GROUNDING_REVIEW.systemPrompt).toContain(
     '以门作语法主语，不等于正文明确声明门自动关闭',
   );
-  expect(STORY_GROUNDING_REVIEW.systemPrompt).toContain(
-    '不能用目的地是甲家、甲与持有人同行',
-  );
+  expect(STORY_GROUNDING_REVIEW.systemPrompt).toContain('不能用目的地是甲家、甲与持有人同行');
   expect(STORY_GROUNDING_REVIEW.systemPrompt).toContain(
     '不得在 stateChecks 中把未写出的交接描述成已经发生',
   );

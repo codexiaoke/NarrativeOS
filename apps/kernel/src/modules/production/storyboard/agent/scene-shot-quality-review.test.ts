@@ -13,6 +13,7 @@ import {
   createBatchShotReviewParameters,
   createShotReviewRepairIndexMap,
   executeReviewedShotProposal,
+  findRepeatedPlaybackActionChecks,
   reviewSceneShotQuality,
   reviewCoversShotSequence,
   type SceneShotQualityReview,
@@ -32,6 +33,52 @@ const proposal = {
 } as unknown as SceneShotAgentProposal;
 
 const references = { currentShots: null, scriptElements: [], subjects: [], spatialAnchorIds: [] };
+
+it('blocks a completed action repeated by the next playback shot', () => {
+  const checks = findRepeatedPlaybackActionChecks([
+    {
+      shotIndex: 0,
+      sourceActions: [{ scriptElementIndex: 0 }],
+      plan: {
+        performanceActions: ['姐姐走至卷帘门继续往下拉到底，弯腰抽出旧木板靠在墙边，走回柜台。'],
+      },
+    },
+    {
+      shotIndex: 1,
+      sourceActions: [{ scriptElementIndex: 0 }],
+      plan: { performanceActions: ['姐姐把卷帘门继续往下拉到底，弯腰抽出旧木板靠在墙边。'] },
+    },
+  ]);
+  expect(checks).toEqual([
+    expect.objectContaining({
+      dimension: 'source_fidelity',
+      verdict: 'blocking',
+      reviewedShotIndices: [0, 1],
+    }),
+  ]);
+  expect(checks[0]?.evidence[1]).toMatchObject({
+    fieldPath: 'plan.performanceActions.0',
+    purpose: 'repair_target',
+    shotIndex: 1,
+  });
+});
+
+it('allows adjacent shots that split one formal action into different phases', () => {
+  expect(
+    findRepeatedPlaybackActionChecks([
+      {
+        shotIndex: 0,
+        sourceActions: [{ scriptElementIndex: 0 }],
+        plan: { performanceActions: ['姐姐弯腰握住卷帘门底部的把手。'] },
+      },
+      {
+        shotIndex: 1,
+        sourceActions: [{ scriptElementIndex: 0 }],
+        plan: { performanceActions: ['姐姐起身把卷帘门缓慢拉到一半。'] },
+      },
+    ]),
+  ).toEqual([]);
+});
 
 function report(blocking = false): SceneShotQualityReview {
   return {

@@ -149,6 +149,14 @@ export function compileSceneShotContext(input: {
           }
           return { plan, sequenceItem: item };
         });
+  const currentShotSourcesAreStale = Boolean(
+    currentShots?.some(
+      ({ plan }) =>
+        plan.scriptSceneRef.scriptSceneId !== scene.scene.scriptSceneId ||
+        plan.scriptSceneRef.version !== scene.scene.version ||
+        JSON.stringify(plan.upstream) !== JSON.stringify(input.source.upstream),
+    ),
+  );
   const orderedScriptScenes = [...script.scenes].sort((left, right) => left.order - right.order);
   const sceneElementWeights = orderedScriptScenes.map((candidate) => {
     const sceneBeatIds = new Set(
@@ -172,7 +180,10 @@ export function compileSceneShotContext(input: {
     ),
     sceneWeights: sceneElementWeights,
     structure: delivery.deliveryClassification.structure,
-    useDeliveryTarget: currentShots === null || requestsFullShotReplacement(input.instruction),
+    useDeliveryTarget:
+      currentShots === null ||
+      currentShotSourcesAreStale ||
+      requestsFullShotReplacement(input.instruction),
   });
   const replaceCurrentShots = shouldReplaceCurrentShots({
     currentTotalDurationFrames:
