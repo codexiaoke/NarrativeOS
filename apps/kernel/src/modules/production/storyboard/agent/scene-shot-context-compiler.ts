@@ -149,12 +149,30 @@ export function compileSceneShotContext(input: {
           }
           return { plan, sequenceItem: item };
         });
+  const orderedScriptScenes = [...script.scenes].sort((left, right) => left.order - right.order);
+  const sceneElementWeights = orderedScriptScenes.map((candidate) => {
+    const sceneBeatIds = new Set(
+      script.scriptBeats
+        .filter((beat) => beat.scriptSceneId === candidate.scriptSceneId)
+        .map((beat) => beat.scriptBeatId),
+    );
+    return Math.max(
+      1,
+      script.actionBlocks.filter((action) => sceneBeatIds.has(action.scriptBeatId)).length +
+        script.dialogueLines.filter((line) => sceneBeatIds.has(line.scriptBeatId)).length,
+    );
+  });
   const requestedTotalDurationFrames = resolveSceneTargetDurationFrames({
     frameRate: delivery.deliverySpecification.frameRate,
     instruction: input.instruction,
     sceneOrder: scriptScene.order,
     sceneCount: script.scenes.length,
+    sceneIndex: orderedScriptScenes.findIndex(
+      (candidate) => candidate.scriptSceneId === scriptScene.scriptSceneId,
+    ),
+    sceneWeights: sceneElementWeights,
     structure: delivery.deliveryClassification.structure,
+    useDeliveryTarget: currentShots === null || requestsFullShotReplacement(input.instruction),
   });
   const replaceCurrentShots = shouldReplaceCurrentShots({
     currentTotalDurationFrames:
@@ -397,7 +415,7 @@ ${SHOT_SOURCE_AUTHORITY}
 
 创作规则：每个 required 覆盖单元至少被一个镜头保护；尊重空间轴线、人物走位、对白、装造和视觉负面约束；镜头数量服从创作者的节奏要求；时长使用帧数。镜头状态必须贴合该镜实际完成的动作，不能把下一镜动作当成已经完成；${canRevise ? '现有镜头的 revision 直接修改本镜 continuityStates，禁止同时填写切点或场首尾数组。full/split 的 transition 约束相邻切点；revision 的 entryCut 只约束前镜出口到本镜入口。稳定切点用 maintain 和 state，确实跳变用 must_change 与不同的 beforeState/afterState。' : '整场重建在每镜 continuityStates 中写自己的 entryState/exitState。首镜明确入口，后续连续承接用 entryFromPreviousExit=true；实际切接跳变才明确新的 entryState。内核生成切点标记，不填写 boundaries、sceneStartStates 或 sceneEndStates。'}每个连续性维度须完整覆盖，不得只存在于切点一侧。
 
-时长证据：交付规格的整部／单集目标只是创作目标，不能自动分配给当前场，也不能通过拉长静止画面或按比例放大每镜时长来凑数。targetDurationFrames 是基于具体动作、对白和停顿的预演计划，不是已实测的视频时长。先为每镜核对顺序动作与对白的可执行时间；一镜包含多个顺序走位、重复手部动作或长对白而预算塞不下时，必须在输出前拆镜或重分配时长，不得把最短可用时长当成可拍证据。requestedTotalDurationFrames 非空时才有本场明确的精确总帧约束；内容不足以合理支撑时应在 openQuestions 指出缺口并提出扩充戏剧动作的方向，不能宣称目标已被内容证明。
+时长证据：整集首轮设计或明确整场重建时，宿主会按正式剧本元素工作量把交付总时长分配为本场 requestedTotalDurationFrames；局部修改不会重新分配。不得通过拉长静止画面来凑数。targetDurationFrames 是基于具体动作、对白和停顿的预演计划，不是已实测的视频时长。先为每镜核对顺序动作与对白的可执行时间；一镜包含多个顺序走位、重复手部动作或长对白而预算塞不下时，必须在输出前拆镜、合并重复覆盖或重分配时长，不得把最短可用时长当成可拍证据。requestedTotalDurationFrames 非空时是本场精确总帧约束；内容不足以合理支撑时应在 openQuestions 明确指出，不能宣称目标已被内容证明。
 
 ${canRevise ? '现有镜头 currentShots.continuityStates 是每镜正式进入/离开状态，未涉及的维度保持。null/unknown 是未明确的原始证据，需修改时依正式正文明确，不得猜测。连续状态 note 是注释，不能替代 entryState/exitState 的真实结果。' : 'historicalShotDesigns 仅为来源已过期的摄影与节奏参考，不是正式动作、对白、人物位置或道具状态；不能照搬其中的时长与剧情目的。新的镜头事实以当前 scene、staging、subjects、导演、视觉与交付资料为准。旧状态保留在版本记录中，不进入本次生成资料。'}
 
@@ -717,11 +735,48 @@ export function resolveSceneTargetDurationFrames(input: {
   readonly instruction: string;
   readonly sceneOrder?: number;
   readonly sceneCount: number;
+  readonly sceneIndex?: number;
+  readonly sceneWeights?: readonly number[];
   readonly structure: SceneShotAgentContextSource['delivery']['deliveryClassification']['structure'];
+  readonly useDeliveryTarget?: boolean;
 }): number | null {
-  // A delivery target is not evidence that the current scene can sustain it,
-  // even when this is the only scene written so far.
-  return extractRequestedTotalDurationFrames(input.instruction, input.frameRate, input.sceneOrder);
+  const explicit = extractRequestedTotalDurationFrames(
+    input.instruction,
+    input.frameRate,
+    input.sceneOrder,
+  );
+  if (explicit !== null || input.useDeliveryTarget !== true) return explicit;
+
+  const targetSeconds =
+    input.structure.kind === 'single'
+      ? input.structure.targetDurationSeconds
+      : input.structure.targetEpisodeDurationSeconds;
+  const totalFrames = Math.round(
+    (targetSeconds * input.frameRate.numerator) / input.frameRate.denominator,
+  );
+  const sceneIndex = input.sceneIndex ?? input.sceneOrder ?? 0;
+  const suppliedWeights = input.sceneWeights;
+  const weights = Array.from({ length: input.sceneCount }, (_, index) =>
+    Math.max(1, Math.floor(suppliedWeights?.[index] ?? 1)),
+  );
+  if (sceneIndex < 0 || sceneIndex >= weights.length) {
+    throw new ProductionShotError(
+      'DEPENDENCY_ERROR',
+      'Scene duration allocation requires the current formal scene index.',
+    );
+  }
+  const weightTotal = weights.reduce((sum, weight) => sum + weight, 0);
+  const exactAllocations = weights.map((weight) => (totalFrames * weight) / weightTotal);
+  const allocations = exactAllocations.map(Math.floor);
+  const unassigned = totalFrames - allocations.reduce((sum, frames) => sum + frames, 0);
+  const remainderOrder = exactAllocations
+    .map((frames, index) => ({ fraction: frames - Math.floor(frames), index }))
+    .sort((left, right) => right.fraction - left.fraction || left.index - right.index);
+  for (let index = 0; index < unassigned; index += 1) {
+    const target = remainderOrder[index]!.index;
+    allocations[target] = allocations[target]! + 1;
+  }
+  return allocations[sceneIndex]!;
 }
 
 export function extractRequestedContinuityDimensions(

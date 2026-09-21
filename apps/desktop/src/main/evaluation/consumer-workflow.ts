@@ -7,6 +7,8 @@ import {
   seriesCreativeDocumentContextSchema,
   createProjectGetSettingsRequest,
   projectSettingsSchema,
+  createProjectGetDeliveryBriefsRequest,
+  deliveryBriefReleaseCollectionSchema,
   createProductionGetDirectingWorkspaceRequest,
   directingWorkspaceSchema,
   createProductionGetShotWorkspaceRequest,
@@ -328,7 +330,47 @@ export async function evaluateConsumerWorkflow(options: {
           );
           scenes.push({ scene, shots, board });
         }
-        turn.production = { directing, scenes };
+        const deliveryBriefs = deliveryBriefReleaseCollectionSchema.parse(
+          await invoke(
+            createProjectGetDeliveryBriefsRequest(randomUUID(), {
+              projectId,
+              deliveryBriefReleaseId: null,
+            }),
+          ),
+        );
+        const currentDelivery = deliveryBriefs.items.find(
+          (item) => item.deliveryBriefReleaseId === deliveryBriefs.currentReleaseId,
+        );
+        const totalDurationFrames = scenes.reduce(
+          (total, { shots }) =>
+            total +
+            (shots.currentSequence?.items.reduce(
+              (sceneTotal, item) => sceneTotal + item.targetDurationFrames,
+              0,
+            ) ?? 0),
+          0,
+        );
+        const targetDurationSeconds =
+          settings.project.structure?.kind === 'single'
+            ? settings.project.structure.targetDurationSeconds
+            : settings.project.structure?.targetEpisodeDurationSeconds;
+        const frameRate = currentDelivery?.deliverySpecification.frameRate;
+        const durationMatchesTarget = Boolean(
+          frameRate &&
+          targetDurationSeconds &&
+          totalDurationFrames * frameRate.denominator ===
+            targetDurationSeconds * frameRate.numerator,
+        );
+        turn.production = {
+          directing,
+          scenes,
+          duration: {
+            frameRate: frameRate ?? null,
+            targetDurationSeconds: targetDurationSeconds ?? null,
+            totalDurationFrames,
+            matchesTarget: durationMatchesTarget,
+          },
+        };
         checks.shotsSaved =
           scenes.length > 0 &&
           scenes.every(({ shots }) => Boolean(shots.currentSequence?.items.length));
@@ -341,6 +383,7 @@ export async function evaluateConsumerWorkflow(options: {
               board.currentTimingPlan?.shotSequenceVersionId ===
                 shots.currentSequence?.shotSequenceVersionId,
           );
+        checks.productionDurationMatchesTarget = durationMatchesTarget;
         if (id === 'shot_revision') {
           const initial = turns.find((turn) => turn.id === 'production')!.production as {
             directing: ReturnType<typeof directingWorkspaceSchema.parse>;

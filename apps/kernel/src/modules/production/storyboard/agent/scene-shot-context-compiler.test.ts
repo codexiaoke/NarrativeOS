@@ -24,8 +24,7 @@ it('projects an explicit local Shot revision with original indices and adjacent 
   const envelope =
     '以下用户原话由宿主保存。\n' +
     JSON.stringify({
-      creatorRequest:
-        '开场第一镜我想改成中景，构图集中在正在收拾的姐妹。其他镜头和动作都保留。',
+      creatorRequest: '开场第一镜我想改成中景，构图集中在正在收拾的姐妹。其他镜头和动作都保留。',
     });
   const projected = compactExplicitShotRevisionContext(context, envelope);
   expect(projected.currentShots.map((shot) => shot.index)).toEqual([0, 1]);
@@ -310,7 +309,7 @@ describe('Scene Shot requested duration', () => {
     ).toBe(1260);
   });
 
-  it('does not allocate the whole episode duration to its only currently written scene', () => {
+  it('does not apply the delivery target during an ordinary local revision', () => {
     expect(
       resolveSceneTargetDurationFrames({
         frameRate: { denominator: 1, numerator: 30 },
@@ -323,6 +322,36 @@ describe('Scene Shot requested duration', () => {
         },
       }),
     ).toBeNull();
+  });
+
+  it('allocates the exact delivery duration across formal scenes by screenplay workload', () => {
+    const shared = {
+      frameRate: { denominator: 1, numerator: 24 },
+      instruction: '把整集镜头重新设计一遍。',
+      sceneCount: 3,
+      sceneWeights: [5, 5, 9],
+      structure: { kind: 'single' as const, targetDurationSeconds: 90 },
+      useDeliveryTarget: true,
+    };
+    const allocations = [0, 1, 2].map((sceneIndex) =>
+      resolveSceneTargetDurationFrames({ ...shared, sceneIndex }),
+    );
+    expect(allocations).toEqual([569, 568, 1_023]);
+    expect(allocations.reduce<number>((sum, frames) => sum + (frames ?? 0), 0)).toBe(2_160);
+  });
+
+  it('lets an explicit scene duration override the allocated delivery budget', () => {
+    expect(
+      resolveSceneTargetDurationFrames({
+        frameRate: { denominator: 1, numerator: 24 },
+        instruction: '本场精确收敛到20秒。',
+        sceneCount: 3,
+        sceneIndex: 1,
+        sceneWeights: [5, 5, 9],
+        structure: { kind: 'single', targetDurationSeconds: 90 },
+        useDeliveryTarget: true,
+      }),
+    ).toBe(480);
   });
 
   it.each([
