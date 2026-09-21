@@ -127,6 +127,7 @@ test('single-scene generation receives local original text, neighboring scenes a
     .spyOn(ProjectMainAgentScreenplayToolService.prototype, 'saveEpisode')
     .mockResolvedValue({ changed: true } as never);
   const output = recipe.schema.parse({
+    targetSceneKey: 's2',
     heading: '内景 修伞铺 夜',
     summary: '小林松开钥匙',
     elements: [{ kind: 'action', text: '小林松开手，钥匙贴着柜台落下。' }],
@@ -144,6 +145,15 @@ test('single-scene generation receives local original text, neighboring scenes a
   });
   expect(
     recipe.schema.safeParse({
+      targetSceneKey: 's1',
+      heading: '内景 修伞铺 夜',
+      summary: '小林松开钥匙',
+      elements: [{ kind: 'action', text: '小林松开手，钥匙贴着柜台落下。' }],
+    }).success,
+  ).toBe(false);
+  expect(
+    recipe.schema.safeParse({
+      targetSceneKey: 's2',
       heading: '内景 修伞铺 夜',
       summary: '陌生人说话',
       elements: [
@@ -161,6 +171,7 @@ test('single-scene generation receives local original text, neighboring scenes a
   ).toBe(false);
   expect(
     recipe.schema.safeParse({
+      targetSceneKey: 's2',
       heading: '内景 修伞铺 夜',
       summary: '小林松开钥匙',
       productionNotes: '用中景让观众看清她的手。',
@@ -172,12 +183,33 @@ test('single-scene generation receives local original text, neighboring scenes a
   );
   expect(
     validateProviderOutput({
+      targetSceneKey: 's2',
       heading: '内景 修伞铺 夜',
       summary: '小林松开钥匙',
       productionNotes: '用中景让观众看清她的手。',
       elements: [{ kind: 'action', text: '小林松开手，钥匙贴着柜台落下。' }],
     }),
   ).toBe(false);
+  expect(() =>
+    recipe.validate?.(
+      recipe.schema.parse({
+        targetSceneKey: 's2',
+        heading: '内景 修伞铺 夜',
+        summary: '保留这句原文。',
+        entryText: '小林进门',
+        exitText: '钥匙仍在手里',
+        interiorExterior: 'interior',
+        location: '修伞铺',
+        timeOfDay: '夜',
+        objective: '还钥匙',
+        obstacle: '梅姨回避',
+        turn: '小林坚持',
+        outcome: '继续告别',
+        productionNotes: '',
+        elements: [{ kind: 'action', text: '保留这句原文。' }],
+      }),
+    ),
+  ).toThrow('完整复制了其他场次“s1”');
 });
 
 test('whole-episode screenplay schema exposes only formal character keys', async () => {

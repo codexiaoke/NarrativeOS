@@ -265,6 +265,38 @@ function editableScreenplaySceneForCharacterKeys(identities: readonly FormalChar
     }));
 }
 
+function localSceneContentSignature(scene: {
+  readonly heading?: string | undefined;
+  readonly summary?: string | undefined;
+  readonly entryText?: string | undefined;
+  readonly exitText?: string | undefined;
+  readonly interiorExterior?: string | undefined;
+  readonly location?: string | undefined;
+  readonly timeOfDay?: string | undefined;
+  readonly objective?: string | undefined;
+  readonly obstacle?: string | undefined;
+  readonly turn?: string | undefined;
+  readonly outcome?: string | undefined;
+  readonly elements: readonly Record<string, unknown>[];
+}) {
+  return JSON.stringify({
+    heading: scene.heading,
+    summary: scene.summary,
+    entryText: scene.entryText,
+    exitText: scene.exitText,
+    interiorExterior: scene.interiorExterior,
+    location: scene.location,
+    timeOfDay: scene.timeOfDay,
+    objective: scene.objective,
+    obstacle: scene.obstacle,
+    turn: scene.turn,
+    outcome: scene.outcome,
+    elements: scene.elements.map((element) =>
+      Object.fromEntries(Object.entries(element).filter(([key]) => key !== 'elementId')),
+    ),
+  });
+}
+
 function screenplaySceneForCharacterKeys(identities: readonly FormalCharacterIdentity[]) {
   return screenplaySceneBaseForCharacterKeys(identities).superRefine((scene, context) => {
     const eventKeys =
@@ -1064,8 +1096,16 @@ export class ProjectInternalWritingService {
     };
     if (selected && editable) {
       const currentIndex = input.sceneNumber! - 1;
+      const scopedEditableScene = editableScene
+        .extend({
+          targetSceneKey: z
+            .literal(selected.sceneKey)
+            .describe('本次唯一允许修改的正式场次键，必须与 currentScene.sceneKey 完全一致。'),
+        })
+        .strict();
       return this.runner.run(task, {
         ...base,
+        systemPrompt: `${base.systemPrompt}\n本次只返修 currentScene。提交 targetSceneKey=${JSON.stringify(selected.sceneKey)} 作为范围锚点；neighboringScenes、continuityScenes 和 episodeScenePlan 只用于连续性核对，严禁复制或改写其中任何其他场次。`,
         context: {
           ...writingContext,
           currentEpisode: undefined,
@@ -1083,12 +1123,31 @@ export class ProjectInternalWritingService {
             storylineEventKeys: s.storylineEventKeys,
           })),
         },
-        schema: editableScene,
-        save: (output, runId) =>
-          save(
-            editable.scenes.map((s, i) => (i === currentIndex ? { ...s, ...output } : s)),
+        schema: scopedEditableScene,
+        validate: (output) => {
+          const { targetSceneKey, ...candidate } = output;
+          void targetSceneKey;
+          const signature = localSceneContentSignature(candidate);
+          const copiedScene = editable.scenes.find(
+            (scene, index) =>
+              index !== currentIndex && localSceneContentSignature(scene) === signature,
+          );
+          if (copiedScene)
+            throw new ProjectAgentToolError(
+              'VALIDATION_ERROR',
+              `第 ${String(input.sceneNumber)} 场的局部返修完整复制了其他场次“${copiedScene.sceneKey}”，未保存。请只修改 currentScene，并保留该场原有行动与结尾。`,
+            );
+        },
+        save: (output, runId) => {
+          const { targetSceneKey, ...candidate } = output;
+          void targetSceneKey;
+          return save(
+            editable.scenes.map((scene, index) =>
+              index === currentIndex ? { ...scene, ...candidate } : scene,
+            ),
             runId,
-          ),
+          );
+        },
       });
     }
     return this.runner.run(task, {
