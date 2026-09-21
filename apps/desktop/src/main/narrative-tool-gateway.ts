@@ -2511,11 +2511,19 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           ) {
             if (!this.#internalCharacterVisual)
               throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '内部人物视觉服务尚未就绪。');
-            await this.#internalCharacterVisual.develop(creationTask({ regenerate: false }), {
-              character: input.character,
-              regenerate: false,
-              rewriteWhole: false,
-            });
+            try {
+              await this.#internalCharacterVisual.develop(creationTask({ regenerate: false }), {
+                character: input.character,
+                regenerate: false,
+                rewriteWhole: false,
+              });
+            } catch (error) {
+              if (!isInternalCharacterVisualPreparationFailure(error)) throw error;
+              throw new ProjectAgentToolError(
+                'CHARACTER_VISUAL_PREPARATION_FAILED',
+                '人物视觉准备尚未完成，图片任务还没有提交。可以直接再试一次，系统会继续内部校正。',
+              );
+            }
           }
           return generateCharacterImage(input, capability.task.runId);
         }),
@@ -4531,6 +4539,15 @@ function toToolFailure(error: unknown): {
     message: '读取项目数据失败，请稍后重试。',
     retryable: true,
   };
+}
+
+function isInternalCharacterVisualPreparationFailure(error: unknown): boolean {
+  return (
+    error instanceof ProjectAgentToolError &&
+    (error.code.startsWith('QUALITY_') ||
+      error.code.startsWith('REPAIR_') ||
+      error.code.startsWith('INTERNAL_FORMAT_'))
+  );
 }
 
 function compactInternalScreenplayQuality(quality: Record<string, unknown>) {

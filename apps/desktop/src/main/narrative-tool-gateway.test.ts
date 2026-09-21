@@ -1740,6 +1740,58 @@ describe('NarrativeToolGateway', () => {
       runId,
     );
   });
+  it('hides internal character visual review details from the consumer tool response', async () => {
+    const internalCharacterVisual = {
+      develop: vi.fn().mockRejectedValue(
+        new ProjectAgentToolError(
+          'QUALITY_NOT_ACCEPTED',
+          '内部字段 complexion 与 wardrobe 审读失败：这些细节不应展示给用户。',
+        ),
+      ),
+    } as unknown as ProjectInternalCharacterVisualService;
+    vi.spyOn(ProjectMainAgentCharacterVisualToolService.prototype, 'readContext').mockResolvedValue({
+      imageGenerationTargets: [],
+    } as never);
+    const gateway = await startGateway(kernelRequest(), undefined, { internalCharacterVisual });
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'character-visual-error');
+    binding.beginTurn?.({ allowWrites: true });
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'character-visual-error',
+      projectId: PROJECT_ID,
+      userMessage: '给陈桂芳画一张人物三视图',
+      authorizationSource: '给陈桂芳画一张人物三视图',
+      intent: {
+        objective: '生成人物三视图',
+        mode: 'edit',
+        deliverable: 'media_generation',
+        writeDomains: ['character_visual', 'media_generation'],
+        authorizationQuote: '给陈桂芳画一张人物三视图',
+        continuesPrevious: false,
+        constraints: [],
+        adoptMediaCandidates: false,
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const client = await connect(binding);
+    await client.callTool({
+      name: 'tool.load',
+      arguments: { domains: ['character_visual', 'media_generation'] },
+    });
+    const result = await client.callTool({
+      name: 'media_generation.generate_character_image',
+      arguments: { character: '陈桂芳' },
+    });
+    const text = JSON.stringify(result.content);
+
+    expect(result.isError).toBe(true);
+    expect(text).toContain('人物视觉准备尚未完成');
+    expect(text).not.toContain('complexion');
+    expect(text).not.toContain('wardrobe');
+  });
   it('keeps task write domains host-owned when skills are loaded', async () => {
     const request = kernelRequest();
     const gateway = await startGateway(request);

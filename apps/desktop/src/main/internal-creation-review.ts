@@ -100,6 +100,13 @@ export interface CreationReviewPolicy {
   semanticStates?: boolean;
   crossFieldScope?: boolean;
   systemPrompt: string;
+  isNonBlockingIssue?(issue: {
+    readonly candidateQuote: string;
+    readonly kind: 'unsupported_fact' | 'contradiction' | 'continuity' | 'user_constraint';
+    readonly path: readonly (string | number)[];
+    readonly reason: string;
+    readonly sourceQuote?: string | undefined;
+  }): boolean;
 }
 
 const MAX_INTERNAL_REPAIR_ATTEMPTS = 2;
@@ -443,7 +450,8 @@ export async function reviewCreationCandidate<T>(options: {
         isNonBlockingProseRepetitionIssue(issue) ||
         isReviewerDisclaimedIssue(issue) ||
         isResolvedHistoricalIssue(issue) ||
-        isNonBlockingScreenplayProductionNoteIssue(options.policy, issue),
+        isNonBlockingScreenplayProductionNoteIssue(options.policy, issue) ||
+        options.policy.isNonBlockingIssue?.(issue) === true,
     );
     const review = {
       ...rawReview,

@@ -69,6 +69,36 @@ test('uncertainties alone do not trigger a rewrite or imply full literary qualit
   expect(f.generate).toHaveBeenCalledTimes(1);
 });
 
+test('lets a domain policy downgrade permitted creative elaboration without spending a repair', async () => {
+  const f = fixture();
+  f.generate.mockReset().mockResolvedValueOnce({
+    issues: [
+      {
+        path: ['synopsis'],
+        kind: 'unsupported_fact',
+        candidateQuote: '他拿着黄伞。',
+        sourceQuote: '补足动作衔接',
+        reason: '候选补全了可见细节。',
+      },
+    ],
+    uncertainties: [],
+  });
+
+  await expect(
+    reviewCreationCandidate({
+      ...f,
+      policy: {
+        ...f.policy,
+        isNonBlockingIssue: (issue) => issue.kind === 'unsupported_fact',
+      },
+    }),
+  ).resolves.toMatchObject({
+    candidate: f.candidate,
+    quality: { accepted: true, repairAttempts: 0 },
+  });
+  expect(f.generate).toHaveBeenCalledTimes(1);
+});
+
 test('a negated direct-conflict phrase remains a non-blocking uncertainty', async () => {
   const f = fixture();
   const uncertainty = '属于候选新增内容，但未与用户约束直接冲突，是否保留仍需确认。';

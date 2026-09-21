@@ -75,6 +75,53 @@ function assertEnglish(value: unknown) {
     throw new ProjectAgentToolError('VALIDATION_ERROR', '用于出图的视觉字段须使用英文；未保存。');
 }
 
+const creativeVisualFields = new Set([
+  'accessories',
+  'ageAppearance',
+  'bodyProportions',
+  'complexion',
+  'condition',
+  'facialStructure',
+  'identityMarkers',
+  'immutableConstraints',
+  'makeup',
+  'stableHair',
+  'wardrobe',
+]);
+
+function isNonBlockingVisualDesignIssue(issue: {
+  readonly candidateQuote: string;
+  readonly kind: 'unsupported_fact' | 'contradiction' | 'continuity' | 'user_constraint';
+  readonly path: readonly (string | number)[];
+  readonly reason: string;
+  readonly sourceQuote?: string | undefined;
+}) {
+  const characterField = issue.path[0] === 'characters' ? issue.path[2] : undefined;
+  if (typeof characterField === 'string' && creativeVisualFields.has(characterField)) {
+    // First-pass visual design must make concrete, visible choices where the story
+    // only supplied a broad direction. Those choices remain reviewable image design,
+    // not new narrative facts.
+    if (issue.kind === 'unsupported_fact') return true;
+
+    // A blocking comparison must quote the text that actually carries the alleged
+    // conflict. Some compatible reviewers select a trailing text chunk while their
+    // reason discusses a different phrase; that is not usable repair evidence.
+    const quotedClaims = [...issue.reason.matchAll(/「([^」]{3,})」/gu)].map((match) =>
+      match[1]!.toLocaleLowerCase(),
+    );
+    if (
+      quotedClaims.length > 0 &&
+      !quotedClaims.some(
+        (claim) =>
+          issue.candidateQuote.toLocaleLowerCase().includes(claim) ||
+          issue.sourceQuote?.toLocaleLowerCase().includes(claim),
+      )
+    )
+      return true;
+  }
+  return false;
+}
+
 export class ProjectInternalCharacterVisualService {
   constructor(
     private readonly runner: InternalCreationTaskService,
@@ -267,8 +314,9 @@ export class ProjectInternalCharacterVisualService {
       schema: loaded.schema,
       review: {
         ...CREATION_GROUNDING_REVIEW,
-        policy: 'character-visual-facts-v2',
-        systemPrompt: `${CREATION_GROUNDING_REVIEW.systemPrompt} 已有项目视觉配置时单人候选直接包含所选字段；首次候选包含 projectProfile 与 characters，characters 键是正式人物键；当前视觉在 currentVisuals。只审读提交字段；其余字段由宿主保留。按明确用户要求作美术设计选择是允许的，但不能改变正式年龄、身份、来历或剧情事实。检查服装、头发、面部与身份标记是否自相矛盾，不把抽象背景转成可见道具。`,
+        policy: 'character-visual-facts-v3',
+        isNonBlockingIssue: isNonBlockingVisualDesignIssue,
+        systemPrompt: `${CREATION_GROUNDING_REVIEW.systemPrompt} 已有项目视觉配置时单人候选直接包含所选字段；首次候选包含 projectProfile 与 characters，characters 键是正式人物键；当前视觉在 currentVisuals。只审读提交字段；其余字段由宿主保留。首次人物视觉必须把宽泛方向落成可见设计：在不冲突前提下补全肤色倾向、发质、面部细节、布料与材质是允许的美术设计，不是未授权剧情事实；合理的英文翻译、同义表达或材质选择不得因未逐字重复中文而拒绝。只在候选真正改变用户或正式资料已锁定的年龄、性别、脸型、发型、服装品类或颜色时列 issues。检查服装、头发、面部与身份标记是否存在这类实质冲突，不把抽象背景转成可见道具。`,
       },
       systemPrompt:
         '你是人物视觉设计师。严格按输出工具结构提交：首次建立项目视觉（包括只创建一个人物）须提交 projectProfile 和 characters；已有项目视觉配置时单个人物任务只输出指定字段（如 wardrobe 字符串数组），不套人物键、characters 或 item 对象；整套任务按工具定义提交。依据真实用户要求和正式故事、人物外观、相关剧本与已有视觉，输出完整英文可视化字段。只修改 editableFields；其他字段由宿主保留。保留已锁定媒介及未要求变化的年龄感、脸型、发型、体型、肤色、服装和配饰；稳定身份与当前装造分开。不把姓名、关系、经历、用途说明或物件来历写进出图字段。不能把角色职业自动变成随身道具，不能把一次剧情动作固化为永久外观。没有正式依据的文化、城市、年份不要编为确定设定。首次设计可提出与用户方向兼容的具体美术选择，既有视觉只在用户要求范围内修改。宿主将编译各图片用途，保留其他人物、图片视角和手工提示词。本工具不生成图片视频，也不确认任何图片。',
