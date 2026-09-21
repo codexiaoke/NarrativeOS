@@ -73,6 +73,7 @@ import {
 } from './project-image-prompt-service';
 import {
   ensureBundledCharacterReferencePreset,
+  ensureBundledCharacterTextPreset,
   registerProjectImageTools,
 } from './project-image-tools';
 import {
@@ -1246,6 +1247,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             input.expectedSha256,
           )
         ).crop,
+      (input) => ensureBundledCharacterTextPreset(this.#kernel, this.#validateWorkflow, input),
     );
     registerDirectorWorkbenchTools(
       server,

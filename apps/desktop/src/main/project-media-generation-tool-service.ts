@@ -42,14 +42,18 @@ import { z } from 'zod';
 
 import type { MediaGenerationJobExecutor } from './media-generation-executor';
 import {
+  BUNDLED_CHARACTER_TEXT_WORKFLOWS,
   CHARACTER_COSTUME_SHEET_PRESET_NAME,
   CHARACTER_EXPRESSION_PRESET_NAME,
   CHARACTER_FACE_CLOSEUP_PRESET_NAME,
   CHARACTER_POSE_SHEET_PRESET_NAME,
   CHARACTER_REFERENCE_PRESET_NAME,
+  CHARACTER_TEXT_PRESET_NAME,
   STORYBOARD_CHARACTER_FRAME_PRESET_NAME,
+  bundledCharacterTextWorkflowHash,
   bundledCharacterWorkflowHash,
   type BundledCharacterReferenceWorkflow,
+  type BundledCharacterTextWorkflow,
 } from './project-image-tools';
 import { ProjectAgentToolError } from './project-agent-query-service';
 
@@ -193,6 +197,15 @@ export class ProjectMediaGenerationToolService {
       readonly expectedSha256: string;
       readonly projectId: string;
     }) => Promise<ImageCropReceipt>,
+    private readonly ensureCharacterTextPreset?: (input: {
+      readonly connectionId: string;
+      readonly existingProfileVersionId?: string;
+      readonly existingWorkflow?: BundledCharacterTextWorkflow;
+      readonly expectedCurrentPresetVersionId?: string;
+      readonly existingPresetId?: string;
+      readonly projectId: string;
+      readonly promptTemplateVersionId: string;
+    }) => Promise<void>,
   ) {}
 
   public async getWorkspace(input: z.infer<typeof mediaGenerationGetWorkspaceArgumentsSchema>) {
@@ -308,12 +321,10 @@ export class ProjectMediaGenerationToolService {
       // Older or weaker models sometimes copy character-only arguments into a panel request.
       // Panel references are resolved from the formal shot below, so these hints must never
       // bypass or block the host-owned artifact binding.
-      const {
-        characterReferenceCandidateId: _characterReferenceCandidateId,
-        characterGenerationMode: _characterGenerationMode,
-        characterReferenceCrop: _characterReferenceCrop,
-        ...storyboardInput
-      } = input;
+      const storyboardInput = { ...input };
+      delete storyboardInput.characterReferenceCandidateId;
+      delete storyboardInput.characterGenerationMode;
+      delete storyboardInput.characterReferenceCrop;
       input = storyboardInput;
     }
     if (
@@ -333,10 +344,11 @@ export class ProjectMediaGenerationToolService {
     if (this.executor === undefined) {
       throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '桌面生成执行器尚未就绪。');
     }
-    let [workspace, catalog] = await Promise.all([
+    const [workspace, loadedCatalog] = await Promise.all([
       this.loadWorkspace(),
       this.loadWorkflowCatalog(),
     ]);
+    let catalog = loadedCatalog;
     let preset = workspace.presets.find(
       (candidate) => candidate.current.versionId === input.presetVersionId,
     );
@@ -1061,6 +1073,79 @@ export class ProjectMediaGenerationToolService {
       const reference = characterReferenceInputSlot(profile.manifest);
       return initial ? reference === undefined : reference !== undefined;
     });
+    if (presets.length === 0 && initial && this.ensureCharacterTextPreset) {
+      const connection =
+        workspace.connections.find((item) => item.isDefault && item.status === 'available') ??
+        workspace.connections.find((item) => item.status === 'available');
+      const promptTemplate =
+        workspace.promptTemplates.find(
+          (template) =>
+            template.mediaKind === 'image' &&
+            template.scope === 'character' &&
+            template.name === '人物标准三视图',
+        ) ??
+        workspace.promptTemplates.find(
+          (template) => template.mediaKind === 'image' && template.scope === 'character',
+        );
+      if (!connection || !promptTemplate)
+        throw new ProjectAgentToolError(
+          'WORKFLOW_REQUIRED',
+          '当前图片连接还没有准备好，暂时不能生成人物图。请检查图片连接后再试。',
+        );
+      const existingProfile = catalog.profiles
+        .filter((profile) => profile.status === 'published')
+        .map((profile) => ({
+          profile,
+          workflow: BUNDLED_CHARACTER_TEXT_WORKFLOWS.find(
+            (candidate) =>
+              bundledCharacterTextWorkflowHash(candidate) ===
+              profile.manifest.apiWorkflowArtifact.expectedSha256,
+          ),
+        }))
+        .find((item) => item.workflow !== undefined);
+      const existingPreset = workspace.presets.find(
+        (preset) => preset.name === CHARACTER_TEXT_PRESET_NAME,
+      );
+      await this.ensureCharacterTextPreset({
+        projectId: this.requireProject(),
+        connectionId: connection.id,
+        ...(existingPreset
+          ? {
+              existingPresetId: existingPreset.id,
+              expectedCurrentPresetVersionId: existingPreset.current.versionId,
+            }
+          : {}),
+        ...(existingProfile?.workflow
+          ? {
+              existingProfileVersionId: existingProfile.profile.profileVersionId,
+              existingWorkflow: existingProfile.workflow,
+            }
+          : {}),
+        promptTemplateVersionId: promptTemplate.current.versionId,
+      });
+      [workspace, catalog] = await Promise.all([this.loadWorkspace(), this.loadWorkflowCatalog()]);
+      const acceptedHashes = new Set(
+        BUNDLED_CHARACTER_TEXT_WORKFLOWS.map(bundledCharacterTextWorkflowHash),
+      );
+      presets = workspace.presets.filter((preset) => {
+        if (
+          preset.mediaKind !== 'image' ||
+          preset.name !== CHARACTER_TEXT_PRESET_NAME ||
+          !preset.current.supportedTargetTypes.includes('character')
+        )
+          return false;
+        const profile = catalog.profiles.find(
+          (item) =>
+            item.profileVersionId === preset.current.workflowProfileVersionId &&
+            item.status === 'published',
+        );
+        return (
+          profile !== undefined &&
+          acceptedHashes.has(profile.manifest.apiWorkflowArtifact.expectedSha256) &&
+          characterReferenceInputSlot(profile.manifest) === undefined
+        );
+      });
+    }
     if (
       presets.length === 0 &&
       !initial &&
@@ -1132,15 +1217,12 @@ export class ProjectMediaGenerationToolService {
       });
     }
     if (presets.length === 0)
-      return {
-        contractVersion: 1,
-        ready: false,
-        setupRequired: true,
-        requiredWorkflow: initial ? 'text' : preferredWorkflow,
-        message: initial
-          ? '当前还没有可用的人物文生图预设。请准备应用内置“文生图”工作流，完成真实试跑、发布和预设后再调用本工具。'
-          : workflow.setupMessage,
-      };
+      throw new ProjectAgentToolError(
+        'WORKFLOW_REQUIRED',
+        initial
+          ? '当前图片连接里还没有可用的人物文生图工作流。请在工作流页选择或导入一条人物文生图工作流后再试。'
+          : '当前人物参考图工作流还没有准备好，请稍后再试。',
+      );
     if (presets.length !== 1)
       throw new ProjectAgentToolError(
         'VALIDATION_ERROR',

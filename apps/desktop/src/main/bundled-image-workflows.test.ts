@@ -13,6 +13,37 @@ import {
 import { bundledImageWorkflows, bundledImageWorkflowManifest } from './bundled-image-workflows';
 
 describe('bundled Qwen character reference workflows', () => {
+  it('offers a BF16 character text workflow with runtime prompts and no image dependency', () => {
+    const item = bundledImageWorkflows['character-text-quality-bf16'];
+    const text = JSON.stringify(item.graph);
+    const analysis = analyzeComfyUiWorkflow({
+      artifactId: randomUUID(),
+      artifactSha256: 'a'.repeat(64),
+      displayName: item.name,
+      generateId: randomUUID,
+      mediaKind: 'image',
+      text,
+    });
+    expect(analysis.executable).toBe(true);
+    const manifest = bundledImageWorkflowManifest(
+      'character-text-quality-bf16',
+      analysis.suggestedManifest!,
+    );
+    expect(
+      validateWorkflowManifest(manifest, parseWorkflowGraphs({ apiText: text, authorText: text })),
+    ).toEqual([]);
+    expect(manifest.inputSlots).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ slotId: 'positive_prompt', nodeId: '6', inputName: 'text' }),
+        expect.objectContaining({ slotId: 'negative_prompt', nodeId: '7', inputName: 'text' }),
+      ]),
+    );
+    expect(manifest.inputSlots.some((slot) => slot.valueType === 'artifact')).toBe(false);
+    expect(manifest.outputSlots).toEqual(
+      expect.arrayContaining([expect.objectContaining({ nodeId: '10', candidateEligible: true })]),
+    );
+  });
+
   it.each(['character-reference-quality', 'character-reference-preview'] as const)(
     '%s binds an image to both Qwen conditioning paths and exposes usable runtime inputs',
     (workflow) => {

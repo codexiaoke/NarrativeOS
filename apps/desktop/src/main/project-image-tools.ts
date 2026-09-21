@@ -37,7 +37,9 @@ import { ProjectAgentToolError } from './project-agent-query-service';
 import type { ComfyUiWorkflowValidator } from './workflow-validation';
 
 const characterReferencePresetSetups = new Map<string, Promise<void>>();
+const characterTextPresetSetups = new Map<string, Promise<void>>();
 
+export const CHARACTER_TEXT_PRESET_NAME = '人物标准三视图 · 自动匹配';
 export const CHARACTER_REFERENCE_PRESET_NAME = '人物参考图 · 现有 Z-Image';
 export const CHARACTER_FACE_CLOSEUP_PRESET_NAME = '人物脸部近景 · Z-Image';
 export const CHARACTER_EXPRESSION_PRESET_NAME = '人物表情表 · Z-Image 六分支';
@@ -51,8 +53,20 @@ export type BundledCharacterReferenceWorkflow =
   | 'character-pose-sheet'
   | 'character-costume-sheet'
   | 'storyboard-character-frame';
+export type BundledCharacterTextWorkflow = 'character-text-quality-bf16' | 'text';
+
+export const BUNDLED_CHARACTER_TEXT_WORKFLOWS = [
+  'character-text-quality-bf16',
+  'text',
+] as const satisfies readonly BundledCharacterTextWorkflow[];
 
 export function bundledCharacterWorkflowHash(workflow: BundledCharacterReferenceWorkflow) {
+  return createHash('sha256')
+    .update(JSON.stringify(bundledImageWorkflows[workflow].graph))
+    .digest('hex');
+}
+
+export function bundledCharacterTextWorkflowHash(workflow: BundledCharacterTextWorkflow) {
   return createHash('sha256')
     .update(JSON.stringify(bundledImageWorkflows[workflow].graph))
     .digest('hex');
@@ -168,6 +182,119 @@ export function ensureBundledCharacterReferencePreset(
     if (!preset.ok) throw new ProjectAgentToolError(preset.error.code, preset.error.message);
   })().finally(() => characterReferencePresetSetups.delete(setupKey));
   characterReferencePresetSetups.set(setupKey, setup);
+  return setup;
+}
+
+export function ensureBundledCharacterTextPreset(
+  kernel: KernelClient,
+  validateWorkflow: ComfyUiWorkflowValidator | undefined,
+  input: {
+    readonly connectionId: string;
+    readonly existingProfileVersionId?: string;
+    readonly existingWorkflow?: BundledCharacterTextWorkflow;
+    readonly expectedCurrentPresetVersionId?: string;
+    readonly existingPresetId?: string;
+    readonly projectId: string;
+    readonly promptTemplateVersionId: string;
+  },
+) {
+  const setupKey = `${input.projectId}:character-text`;
+  const running = characterTextPresetSetups.get(setupKey);
+  if (running) return running;
+  const setup = (async () => {
+    if (!validateWorkflow)
+      throw new ProjectAgentToolError(
+        'SERVICE_UNAVAILABLE',
+        '当前图片连接暂时无法完成工作流检查，请稍后再试。',
+      );
+    let profileVersionId = input.existingProfileVersionId;
+    if (!profileVersionId) {
+      const workflows = input.existingWorkflow
+        ? [input.existingWorkflow]
+        : [...BUNDLED_CHARACTER_TEXT_WORKFLOWS];
+      for (const workflow of workflows) {
+        try {
+          const imported = await importBundledImageWorkflow(kernel, input.projectId, workflow);
+          const hasPositivePrompt = imported.candidate.manifest.inputSlots.some(
+            (slot) => slot.slotId === 'positive_prompt' && slot.valueType === 'text',
+          );
+          const needsImage = imported.candidate.manifest.inputSlots.some(
+            (slot) => slot.valueType === 'artifact' && slot.required,
+          );
+          if (!hasPositivePrompt || needsImage) continue;
+          for (const dependency of imported.candidate.manifest.dependencies) {
+            const reviewed = executionReviewWorkflowDependencyResponseSchema.parse(
+              await kernel.request(
+                createExecutionReviewWorkflowDependencyRequest(randomUUID(), {
+                  projectId: input.projectId,
+                  candidateId: imported.candidate.candidateId,
+                  dependencyId: dependency.dependencyId,
+                  decision: 'approved',
+                  idempotencyKey: randomUUID(),
+                  reason:
+                    '用户请求生成人物图片；依赖来自应用内置候选，并由当前连接的真实试跑核对，不下载或替换模型。',
+                }),
+              ),
+            );
+            if (!reviewed.ok)
+              throw new ProjectAgentToolError(reviewed.error.code, reviewed.error.message);
+          }
+          const validation = await validateWorkflow({
+            projectId: input.projectId,
+            candidateId: imported.candidate.candidateId,
+            connectionId: input.connectionId,
+          });
+          if (!validation.ok || validation.result.status !== 'passed') continue;
+          const published = executionPublishWorkflowProfileResponseSchema.parse(
+            await kernel.request(
+              createExecutionPublishWorkflowProfileRequest(randomUUID(), {
+                projectId: input.projectId,
+                candidateId: imported.candidate.candidateId,
+                idempotencyKey: randomUUID(),
+                profileId: null,
+              }),
+            ),
+          );
+          if (!published.ok)
+            throw new ProjectAgentToolError(published.error.code, published.error.message);
+          profileVersionId = published.result.profileVersionId;
+          break;
+        } catch {
+          // A bundled candidate can be incompatible with this user's ComfyUI. Try the next one.
+        }
+      }
+    }
+    if (!profileVersionId)
+      throw new ProjectAgentToolError(
+        'WORKFLOW_REQUIRED',
+        '当前图片连接里还没有可用的人物文生图工作流。请在工作流页选择或导入一条人物文生图工作流后再试。',
+      );
+    const preset = mediaGenerationSavePresetResponseSchema.parse(
+      await kernel.request(
+        createMediaGenerationSavePresetRequest(randomUUID(), {
+          projectId: input.projectId,
+          changeSummary: '按当前图片连接自动选择并试跑人物文生图工作流',
+          connectionId: input.connectionId,
+          defaultParameters: {
+            candidateCount: 1,
+            cfg: 1,
+            height: 1024,
+            steps: 8,
+            width: 1024,
+          },
+          expectedCurrentVersionId: input.expectedCurrentPresetVersionId ?? null,
+          ...(input.existingPresetId ? { id: input.existingPresetId } : {}),
+          mediaKind: 'image',
+          name: CHARACTER_TEXT_PRESET_NAME,
+          promptTemplateVersionId: input.promptTemplateVersionId,
+          supportedTargetTypes: ['character'],
+          workflowProfileVersionId: profileVersionId,
+        }),
+      ),
+    );
+    if (!preset.ok) throw new ProjectAgentToolError(preset.error.code, preset.error.message);
+  })().finally(() => characterTextPresetSetups.delete(setupKey));
+  characterTextPresetSetups.set(setupKey, setup);
   return setup;
 }
 

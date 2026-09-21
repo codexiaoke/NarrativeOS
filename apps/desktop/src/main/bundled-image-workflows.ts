@@ -14,6 +14,7 @@ import { createInternalArtifactImportRequest } from '@narrativeos/contracts/inte
 import type { KernelClient } from '@narrativeos/kernel-client';
 import { ProjectAgentToolError } from './project-agent-query-service';
 import graph0 from '../../../../workflows/comfyui/narrativeos-z-image-text-preview.api.json';
+import characterTextQualityBf16 from '../../../../workflows/comfyui/z-image-character-text-quality-bf16.api.json';
 import graph1 from '../../../../workflows/comfyui/z-image-int8-reference-img2img.api.json';
 import graph2 from '../../../../workflows/comfyui/z-image-int8-local-edit.api.json';
 import graph3 from '../../../../workflows/comfyui/z-image-int8-outpaint.api.json';
@@ -32,6 +33,12 @@ import characterPoseSheet from '../../../../workflows/comfyui/z-image-int8-chara
 import characterCostumeSheet from '../../../../workflows/comfyui/z-image-int8-character-costume-sheet.api.json';
 import storyboardCharacterFrame from '../../../../workflows/comfyui/z-image-int8-storyboard-character-frame.api.json';
 export const bundledImageWorkflows = {
+  'character-text-quality-bf16': {
+    name: '人物标准三视图 · Z-Image BF16',
+    limitations:
+      'BF16 基础模型配合 8 步蒸馏 LoRA；已在云端 ComfyUI 实际生成通过。人物身份、三视图一致性、手脚和服装结构仍需由用户查看候选后确认。',
+    graph: characterTextQualityBf16,
+  },
   text: {
     name: '文生图',
     limitations: 'Turbo INT8 预览配置，不能据此认定最终质量。',

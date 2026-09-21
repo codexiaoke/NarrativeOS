@@ -20,7 +20,11 @@ import type { KernelClient } from '@narrativeos/kernel-client';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { MediaGenerationJobExecutor } from './media-generation-executor';
-import { bundledCharacterWorkflowHash } from './project-image-tools';
+import {
+  CHARACTER_TEXT_PRESET_NAME,
+  bundledCharacterTextWorkflowHash,
+  bundledCharacterWorkflowHash,
+} from './project-image-tools';
 import {
   ProjectMediaGenerationToolService,
   characterExecutionPrompt,
@@ -768,7 +772,7 @@ describe('ProjectMediaGenerationToolService', () => {
     ).toBe(true);
   });
 
-  it('returns one setup action instead of failing repeatedly when a derived image lacks a reference preset', async () => {
+  it('returns one plain-language error when a derived image lacks a reference preset', async () => {
     const job = generationJob('completed', true);
     job.role = '人物三视图合图';
     const state = workspace(job);
@@ -798,10 +802,9 @@ describe('ProjectMediaGenerationToolService', () => {
         { character: 'lin-wanqiu', role: '正面脸部近景' },
         'derive-face',
       ),
-    ).resolves.toMatchObject({
-      ready: false,
-      setupRequired: true,
-      requiredWorkflow: 'character-face-closeup',
+    ).rejects.toMatchObject({
+      code: 'WORKFLOW_REQUIRED',
+      message: '当前人物参考图工作流还没有准备好，请稍后再试。',
     });
     expect(executor.execute).not.toHaveBeenCalled();
   });
@@ -1022,6 +1025,130 @@ describe('ProjectMediaGenerationToolService', () => {
           }),
           parametersSnapshot: expect.objectContaining({ candidateCount: 1 }),
         }),
+      }),
+    );
+  });
+
+  it('prepares a compatible text workflow internally before the first character image', async () => {
+    const created = generationJob('preparing');
+    const state = workspace(created);
+    state.jobs = [{ ...generationJob('completed', true), targetId: 'another-person' }];
+    state.presets = [];
+    state.connections.push({
+      baseUrl: 'http://192.0.2.10:8188',
+      capabilitySnapshot: {},
+      connectorType: 'comfyui',
+      createdAt: NOW,
+      credentialConfigured: false,
+      deploymentMode: 'remote_self_hosted',
+      id: '10000000-0000-4000-8000-000000000090',
+      isDefault: true,
+      lastCheckedAt: NOW,
+      name: '云端 ComfyUI',
+      proxyUrl: 'http://127.0.0.1:8189',
+      status: 'available',
+      updatedAt: NOW,
+    } as never);
+    state.promptTemplates.push({
+      createdAt: NOW,
+      current: {
+        changeSummary: 'built in',
+        createdAt: NOW,
+        negativeTemplate: 'watermark',
+        parentVersionId: null,
+        positiveTemplate: 'character turnaround',
+        projectTypeConstraints: {},
+        variableSchema: {},
+        version: 1,
+        versionId: '10000000-0000-4000-8000-000000000091',
+      },
+      id: '10000000-0000-4000-8000-000000000092',
+      locale: 'zh-CN',
+      mediaKind: 'image',
+      name: '人物标准三视图',
+      projectId: PROJECT_ID,
+      scope: 'character',
+      sourceType: 'builtin',
+      updatedAt: NOW,
+    });
+    const catalog = workflowCatalog();
+    const visual = characterVisualFixture();
+    const character = visual.current.content.characters[0]!;
+    character.prompts[0]!.effectivePositivePrompt = 'A realistic character turnaround sheet';
+    character.prompts[0]!.effectiveNegativePrompt = 'watermark';
+    character.prompts.push({
+      ...character.prompts[0]!,
+      promptId: 'sheet-prompt',
+      view: 'turnaround_sheet',
+    });
+    const ensureText = vi.fn(async () => {
+      const profile = structuredClone(catalog.profiles[0]!);
+      profile.profileVersionId = '10000000-0000-4000-8000-000000000093';
+      profile.manifest.displayName = '人物标准三视图 · Z-Image BF16';
+      profile.manifest.apiWorkflowArtifact.expectedSha256 = bundledCharacterTextWorkflowHash(
+        'character-text-quality-bf16',
+      );
+      profile.manifest.inputSlots = [profile.manifest.inputSlots[0]!];
+      catalog.profiles.push(profile);
+      state.presets.push({
+        createdAt: NOW,
+        current: {
+          changeSummary: 'auto matched',
+          connectionId: state.connections[0]!.id,
+          createdAt: NOW,
+          defaultParameters: { candidateCount: 1, cfg: 1, height: 1024, steps: 8, width: 1024 },
+          parentVersionId: null,
+          promptTemplateVersionId: state.promptTemplates[0]!.current.versionId,
+          supportedTargetTypes: ['character'],
+          version: 1,
+          versionId: '10000000-0000-4000-8000-000000000094',
+          workflowProfileVersionId: profile.profileVersionId,
+        },
+        id: '10000000-0000-4000-8000-000000000095',
+        mediaKind: 'image',
+        name: CHARACTER_TEXT_PRESET_NAME,
+        projectId: PROJECT_ID,
+        updatedAt: NOW,
+      });
+    });
+    const request = vi.fn(async (message: { operation: string }) => {
+      if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION)
+        return success(message.operation, state);
+      if (message.operation === EXECUTION_GET_WORKFLOW_CATALOG_OPERATION)
+        return success(message.operation, catalog);
+      throw new Error(`unexpected operation ${message.operation}`);
+    });
+    const service = new ProjectMediaGenerationToolService(
+      { request } as unknown as KernelClient,
+      PROJECT_ID,
+      generationExecutor(),
+      async () => visual,
+      undefined,
+      undefined,
+      undefined,
+      ensureText,
+    );
+    const create = vi.spyOn(service, 'createJob').mockResolvedValue({
+      contractVersion: 1,
+      job: created,
+      message: 'submitted',
+    });
+
+    await expect(
+      service.generateCharacterImage(
+        { character: character.name, role: '人物三视图合图' },
+        'first-character-image',
+      ),
+    ).resolves.toMatchObject({ job: { status: 'preparing' } });
+    expect(ensureText).toHaveBeenCalledWith({
+      connectionId: state.connections[0]!.id,
+      projectId: PROJECT_ID,
+      promptTemplateVersionId: state.promptTemplates[0]!.current.versionId,
+    });
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        presetVersionId: state.presets[0]!.current.versionId,
+        role: '人物三视图合图',
       }),
     );
   });
