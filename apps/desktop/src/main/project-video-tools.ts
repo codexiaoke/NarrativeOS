@@ -1,19 +1,24 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  createExecutionGetWorkflowCatalogRequest,
   createExecutionPublishWorkflowProfileRequest,
   createExecutionReviewWorkflowDependencyRequest,
   createMediaGenerationSavePromptTemplateRequest,
   createMediaGenerationSavePresetRequest,
+  executionGetWorkflowCatalogResponseSchema,
   executionPublishWorkflowProfileResponseSchema,
   executionReviewWorkflowDependencyResponseSchema,
   mediaGenerationSavePromptTemplateResponseSchema,
   mediaGenerationSavePresetResponseSchema,
   type ComfyUiImageBinding,
+  type WorkflowCatalog,
+  type WorkflowImportCandidate,
 } from '@narrativeos/contracts';
 import type { KernelClient } from '@narrativeos/kernel-client';
 
 import {
+  bundledMultiReferenceVideoWorkflowHash,
   importBundledMultiReferenceVideoWorkflow,
   MULTI_REFERENCE_VIDEO_PRESET_NAME,
 } from './bundled-video-workflows';
@@ -21,6 +26,57 @@ import { ProjectAgentToolError } from './project-agent-query-service';
 import type { ComfyUiWorkflowValidator } from './workflow-validation';
 
 const setupTasks = new Map<string, Promise<void>>();
+const CLOUD_VIDEO_UNAVAILABLE_MESSAGE =
+  '云端视频服务暂时没有响应，已保留工作流配置；连接恢复后可直接继续生成。';
+
+export function findReusableMultiReferenceVideoCandidate(
+  catalog: WorkflowCatalog,
+): WorkflowImportCandidate | undefined {
+  return catalog.candidates
+    .filter(
+      (candidate) =>
+        candidate.status !== 'blocked' &&
+        candidate.manifest.apiWorkflowArtifact.expectedSha256 ===
+          bundledMultiReferenceVideoWorkflowHash,
+    )
+    .toSorted((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
+}
+
+function latestDependencyDecisions(catalog: WorkflowCatalog, candidateId: string) {
+  const decisions = new Map<string, 'approved' | 'rejected'>();
+  for (const review of catalog.dependencyReviews
+    .filter((item) => item.candidateId === candidateId)
+    .toSorted((left, right) => left.createdAt.localeCompare(right.createdAt))) {
+    decisions.set(review.dependencyId, review.decision);
+  }
+  return decisions;
+}
+
+function passedValidationExists(catalog: WorkflowCatalog, candidateId: string): boolean {
+  return catalog.validationReports.some(
+    (report) => report.candidateId === candidateId && report.status === 'passed',
+  );
+}
+
+function publishedProfileVersionId(
+  catalog: WorkflowCatalog,
+  candidateId: string,
+): string | undefined {
+  return catalog.profiles
+    .filter((profile) => profile.candidateId === candidateId && profile.status === 'published')
+    .toSorted((left, right) => right.publishedAt.localeCompare(left.publishedAt))[0]
+    ?.profileVersionId;
+}
+
+async function getWorkflowCatalog(kernel: KernelClient, projectId: string) {
+  const response = executionGetWorkflowCatalogResponseSchema.parse(
+    await kernel.request(
+      createExecutionGetWorkflowCatalogRequest(randomUUID(), { limit: 200, projectId }),
+    ),
+  );
+  if (!response.ok) throw new ProjectAgentToolError(response.error.code, response.error.message);
+  return response.result;
+}
 
 export function ensureBundledMultiReferenceVideoPreset(
   kernel: KernelClient,
@@ -43,10 +99,22 @@ export function ensureBundledMultiReferenceVideoPreset(
         'SERVICE_UNAVAILABLE',
         '当前云端视频连接暂时无法完成工作流检查，请稍后再试。',
       );
-    let profileVersionId = input.existingProfileVersionId;
+    const catalog = await getWorkflowCatalog(kernel, input.projectId);
+    const reusableCandidate = findReusableMultiReferenceVideoCandidate(catalog);
+    let profileVersionId =
+      input.existingProfileVersionId ??
+      (reusableCandidate
+        ? publishedProfileVersionId(catalog, reusableCandidate.candidateId)
+        : undefined);
     if (!profileVersionId) {
-      const candidate = await importBundledMultiReferenceVideoWorkflow(kernel, input.projectId);
+      const candidate =
+        reusableCandidate ??
+        (await importBundledMultiReferenceVideoWorkflow(kernel, input.projectId));
+      const dependencyDecisions = reusableCandidate
+        ? latestDependencyDecisions(catalog, candidate.candidateId)
+        : new Map<string, 'approved' | 'rejected'>();
       for (const dependency of candidate.manifest.dependencies) {
+        if (dependencyDecisions.get(dependency.dependencyId) === 'approved') continue;
         const reviewed = executionReviewWorkflowDependencyResponseSchema.parse(
           await kernel.request(
             createExecutionReviewWorkflowDependencyRequest(randomUUID(), {
@@ -63,19 +131,26 @@ export function ensureBundledMultiReferenceVideoPreset(
         if (!reviewed.ok)
           throw new ProjectAgentToolError(reviewed.error.code, reviewed.error.message);
       }
-      const validation = await validateWorkflow({
-        projectId: input.projectId,
-        candidateId: candidate.candidateId,
-        connectionId: input.connectionId,
-        referenceImages: [...input.referenceImages],
-      });
-      if (!validation.ok)
-        throw new ProjectAgentToolError(validation.error.code, validation.error.message);
-      if (validation.result.status !== 'passed')
-        throw new ProjectAgentToolError(
-          'WORKFLOW_REQUIRED',
-          '云端 H3 多图视频工作流真实试跑未通过，未发布也未提交正式视频。',
-        );
+      if (!passedValidationExists(catalog, candidate.candidateId)) {
+        let validation: Awaited<ReturnType<ComfyUiWorkflowValidator>>;
+        try {
+          validation = await validateWorkflow({
+            projectId: input.projectId,
+            candidateId: candidate.candidateId,
+            connectionId: input.connectionId,
+            referenceImages: [...input.referenceImages],
+          });
+        } catch {
+          throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', CLOUD_VIDEO_UNAVAILABLE_MESSAGE);
+        }
+        if (!validation.ok)
+          throw new ProjectAgentToolError(validation.error.code, validation.error.message);
+        if (validation.result.status !== 'passed')
+          throw new ProjectAgentToolError(
+            'WORKFLOW_REQUIRED',
+            '当前云端视频工作流还不能正常运行，已保留配置，暂未提交正式视频。',
+          );
+      }
       const published = executionPublishWorkflowProfileResponseSchema.parse(
         await kernel.request(
           createExecutionPublishWorkflowProfileRequest(randomUUID(), {
