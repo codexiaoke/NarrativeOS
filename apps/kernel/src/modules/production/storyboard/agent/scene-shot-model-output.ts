@@ -821,7 +821,10 @@ export function compileSceneShotModelOutput(
   const compiledShots = output.shots.map((shot, shotIndex) =>
     compileShot(shot, references, at(continuityByShot, shotIndex, '镜头连续性')),
   );
-  const shots = compressShotDurations(compiledShots, references.requestedTotalDurationFrames);
+  const shots = fitShotDurationsToRequestedTotal(
+    compiledShots,
+    references.requestedTotalDurationFrames,
+  );
   assertAudibleDialogueOrder(shots, references);
   assertShotScreenplayCoverage(shots, references.coverageUnits, references.scriptElements);
   const proposal = sceneShotAgentProposalSchema.parse({
@@ -2434,22 +2437,33 @@ function assertRequestedTotalDuration(
   }
 }
 
-function compressShotDurations(
+function fitShotDurationsToRequestedTotal(
   shots: readonly ShotPlanDraft[],
   requestedTotalDurationFrames: number | null,
 ): readonly ShotPlanDraft[] {
   if (requestedTotalDurationFrames === null) return shots;
   const currentTotal = shots.reduce((sum, shot) => sum + shot.timing.targetDurationFrames, 0);
-  if (requestedTotalDurationFrames >= currentTotal) return shots;
+  if (requestedTotalDurationFrames === currentTotal) return shots;
   if (requestedTotalDurationFrames < shots.length) {
     throw new ProductionShotError(
       'VALIDATION_ERROR',
       'The requested scene duration is shorter than one frame per Shot.',
     );
   }
-  const raw = shots.map(
-    (shot) => (shot.timing.targetDurationFrames * requestedTotalDurationFrames) / currentTotal,
-  );
+  const expanding = requestedTotalDurationFrames > currentTotal;
+  const maximumTotal = shots.reduce((sum, shot) => sum + shot.timing.maximumDurationFrames, 0);
+  if (expanding && requestedTotalDurationFrames > maximumTotal) return shots;
+  const raw = expanding
+    ? shots.map(
+        (shot) =>
+          shot.timing.targetDurationFrames +
+          ((shot.timing.maximumDurationFrames - shot.timing.targetDurationFrames) *
+            (requestedTotalDurationFrames - currentTotal)) /
+            (maximumTotal - currentTotal),
+      )
+    : shots.map(
+        (shot) => (shot.timing.targetDurationFrames * requestedTotalDurationFrames) / currentTotal,
+      );
   const durations = raw.map((value) => Math.max(1, Math.floor(value)));
   let remaining = requestedTotalDurationFrames - durations.reduce((sum, value) => sum + value, 0);
   const byRemainder = raw
@@ -2464,8 +2478,12 @@ function compressShotDurations(
       ...shot,
       timing: {
         ...shot.timing,
-        maximumDurationFrames: Math.max(shot.timing.maximumDurationFrames, targetDurationFrames),
-        minimumDurationFrames: Math.min(shot.timing.minimumDurationFrames, targetDurationFrames),
+        maximumDurationFrames: expanding
+          ? shot.timing.maximumDurationFrames
+          : Math.max(shot.timing.maximumDurationFrames, targetDurationFrames),
+        minimumDurationFrames: expanding
+          ? shot.timing.minimumDurationFrames
+          : Math.min(shot.timing.minimumDurationFrames, targetDurationFrames),
         targetDurationFrames,
       },
     };

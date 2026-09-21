@@ -2578,6 +2578,23 @@ describe('scene Shot model output', () => {
     expect(proposal.shots.every((shot) => shot.timing.maximumDurationFrames === 250)).toBe(true);
   });
 
+  it('fits a replacement sequence upward within the model-declared timing bounds', () => {
+    const references = createReferences();
+    references.requestedTotalDurationFrames = 600;
+    const output = createTwoShotOutput();
+    output.shots.forEach((shot) => {
+      shot.maximumDurationFrames = 400;
+    });
+
+    const proposal = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse(output),
+      references,
+    );
+
+    expect(proposal.sequence.map((item) => item.targetDurationFrames)).toEqual([300, 300]);
+    expect(proposal.shots.map((shot) => shot.timing.maximumDurationFrames)).toEqual([400, 400]);
+  });
+
   it('compresses a replacement sequence to an explicit shorter scene duration', () => {
     const references = createReferences();
     references.requestedTotalDurationFrames = 300;
