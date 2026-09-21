@@ -48,7 +48,7 @@ const nonBlockingUncertaintySchema = z
   .min(1)
   .max(500)
   .regex(
-    /^(?![\s\S]*(?:(?:appears to be|is) a direct conflict|most significant constraint violation|(?:构成|属于|是).{0,16}(?:直接|明确|实质)(?:冲突|违反)|(?:明确|实质)违反.{0,24}(?:约束|要求)))[\s\S]*$/u,
+    /^(?![\s\S]*(?:(?:appears to be|is) a direct conflict|most significant constraint violation|(?:构成|是|属于(?![^。；]{0,20}(?:未|不))).{0,16}(?:直接|明确|实质)(?:冲突|违反)|(?:明确|实质)违反.{0,24}(?:约束|要求)))[\s\S]*$/u,
     '已经断言直接冲突或明确违反约束的结论必须放入 issues 并提供证据，不能放入 uncertainties。',
   );
 

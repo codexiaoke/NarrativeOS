@@ -2395,6 +2395,7 @@ describe('NarrativeToolGateway', () => {
               required: ['counterEvidenceTextIds'],
               properties: {
                 counterEvidenceTextIds: { type: 'array', items: { type: 'string' } },
+                affectedTextIds: { type: 'array', items: { type: 'string' } },
               },
             },
           },
@@ -2425,9 +2426,18 @@ describe('NarrativeToolGateway', () => {
     const result = await client.callTool({
       name: 'submit_creation_review',
       arguments: {
-        issues: JSON.stringify([{ counterEvidenceTextIds: { c2: '' } }]),
+        issues: JSON.stringify([
+          {
+            counterEvidenceTextIds: { item: { item: ['c2'] } },
+            affectedTextIds: { item: { item: ['c3', 'c4'] } },
+          },
+        ]),
         uncertainties: [
-          { status: 'uncertain', description: '还需在分镜阶段确认门口停顿的实际时长。' },
+          {
+            status: 'uncertain',
+            description: '还需在分镜阶段确认门口停顿的实际时长。',
+            evidence: [{ textId: 'c1' }],
+          },
         ],
         stateChecks: JSON.stringify([
           { evidence: ['textId: c1', 'c2'] },
@@ -2437,7 +2447,7 @@ describe('NarrativeToolGateway', () => {
     });
     expect(result.isError).not.toBe(true);
     expect(binding.readAgentOutput?.()).toEqual({
-      issues: [{ counterEvidenceTextIds: ['c2'] }],
+      issues: [{ counterEvidenceTextIds: ['c2'], affectedTextIds: ['c3', 'c4'] }],
       uncertainties: ['还需在分镜阶段确认门口停顿的实际时长。'],
       stateChecks: [
         { evidence: [{ textId: 'c1' }, { textId: 'c2' }] },

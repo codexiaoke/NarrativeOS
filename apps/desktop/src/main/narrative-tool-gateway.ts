@@ -3132,7 +3132,11 @@ function normalizeReviewSchemaContainers(
     if (entries.length === 1 && ['item', 'items', 'entries'].includes(entries[0]![0])) {
       const wrapped = entries[0]![1];
       return normalizeReviewSchemaContainers(
-        Array.isArray(wrapped) ? wrapped : [wrapped],
+        wrapped !== null && typeof wrapped === 'object' && !Array.isArray(wrapped)
+          ? wrapped
+          : Array.isArray(wrapped)
+            ? wrapped
+            : [wrapped],
         arraySchema,
         rootSchema,
       );
@@ -3360,8 +3364,7 @@ function normalizeOptionalEmptyArrays(
 
 function reviewTextFromObject(value: Readonly<Record<string, unknown>>): string | undefined {
   const entries = Object.entries(value);
-  if (entries.length === 0 || entries.some(([, item]) => typeof item !== 'string'))
-    return undefined;
+  if (entries.length === 0) return undefined;
   const preferred = [
     'message',
     'description',

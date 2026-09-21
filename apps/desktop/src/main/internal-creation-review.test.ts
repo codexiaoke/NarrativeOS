@@ -69,6 +69,15 @@ test('uncertainties alone do not trigger a rewrite or imply full literary qualit
   expect(f.generate).toHaveBeenCalledTimes(1);
 });
 
+test('a negated direct-conflict phrase remains a non-blocking uncertainty', async () => {
+  const f = fixture();
+  const uncertainty = '属于候选新增内容，但未与用户约束直接冲突，是否保留仍需确认。';
+  f.generate.mockReset().mockResolvedValue({ issues: [], uncertainties: [uncertainty] });
+  await expect(reviewCreationCandidate(f)).resolves.toMatchObject({
+    quality: { repairAttempts: 0, uncertainties: [uncertainty] },
+  });
+});
+
 test('drops an uncertainty that quotes text absent from the current candidate and source', async () => {
   const f = fixture();
   f.generate.mockReset().mockResolvedValue({
