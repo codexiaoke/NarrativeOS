@@ -200,6 +200,9 @@ describe('Scene Shot requested duration', () => {
     expect(requestsFullShotReplacement('镜头别重做，只换这一处构图。')).toBe(false);
     expect(requestsFullShotReplacement('这些镜头不用全部重建，先调整问话镜。')).toBe(false);
     expect(requestsFullShotReplacement('这些镜头全部重建，重新安排节奏。')).toBe(true);
+    expect(
+      requestsFullShotReplacement('请重新调整三场的镜头设计和时长，让整片三场合计精确90秒。'),
+    ).toBe(true);
   });
 
   it('rebuilds an existing sequence when a consumer asks for a shorter exact scene', () => {

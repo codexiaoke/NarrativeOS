@@ -485,11 +485,11 @@ currentShots.eyelines 中可解析项已映射为当前 scene 的索引。requir
 export function requestsFullShotReplacement(instruction: string): boolean {
   const clauses = authoritativeCreatorText(instruction).split(/[。；;\n]/u);
   const replacement =
-    /(?:合并|删(?:掉|除)?|减少|精简|重做|重建|重新设计).{0,12}镜头|镜头.{0,12}(?:合并|删(?:掉|除)?|减少|精简|重做|重建|重新设计)/u;
+    /(?:合并|删(?:掉|除)?|减少|精简|重做|重建|重新设计|重新调整).{0,12}镜头|镜头.{0,12}(?:合并|删(?:掉|除)?|减少|精简|重做|重建|重新设计|重新调整)/u;
   // Negation may precede either the action or the noun. In particular,
   // “镜头时长都保留，其他内容别重做” contains a replacement verb but forbids it.
   const negated =
-    /(?:不要|不用|不能|别|无需|不必).{0,12}(?:合并|删(?:掉|除)?|减少|精简|重做|重建|重新设计).{0,12}镜头|(?:不要|不用|不能|别|无需|不必).{0,12}镜头.{0,12}(?:合并|删(?:掉|除)?|减少|精简|重做|重建|重新设计)|镜头.{0,12}(?:不要|不用|不能|别|无需|不必).{0,6}(?:合并|删(?:掉|除)?|减少|精简|重做|重建|重新设计)/u;
+    /(?:不要|不用|不能|别|无需|不必).{0,12}(?:合并|删(?:掉|除)?|减少|精简|重做|重建|重新设计|重新调整).{0,12}镜头|(?:不要|不用|不能|别|无需|不必).{0,12}镜头.{0,12}(?:合并|删(?:掉|除)?|减少|精简|重做|重建|重新设计|重新调整)|镜头.{0,12}(?:不要|不用|不能|别|无需|不必).{0,6}(?:合并|删(?:掉|除)?|减少|精简|重做|重建|重新设计|重新调整)/u;
   return clauses.some((clause) => replacement.test(clause) && !negated.test(clause));
 }
 
