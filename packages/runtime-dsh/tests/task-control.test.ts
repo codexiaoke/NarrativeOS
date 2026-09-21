@@ -716,6 +716,25 @@ test('normalizes a first whole-scene text production request to dependency-aware
   expect(intent.productionStartingStage).toBe('continue');
 });
 
+test('restarts from shots when rebuilding an existing whole episode to its duration target', () => {
+  const text =
+    '整集文字分镜现在超过90秒。请重新设计三场镜头，把整集精确收敛到90秒，不生成图片或视频。';
+  const intent = resolveTaskIntent(
+    { text, projectId },
+    {
+      objective: text,
+      mode: 'edit',
+      deliverable: 'production',
+      writeDomains: ['production'],
+      productionStartingStage: 'continue',
+      authorizationSource: 'current_message',
+      continuesPrevious: false,
+      constraints: ['整集精确90秒', '不生成图片或视频'],
+    },
+  );
+  expect(intent.productionStartingStage).toBe('shots');
+});
+
 test('does not widen an explicit local shot revision to an earlier production stage', () => {
   const text =
     '把这一镜改成中景，其他镜头、人物动作、对白和时长都保留，只看文字分镜，不生成图片视频。';

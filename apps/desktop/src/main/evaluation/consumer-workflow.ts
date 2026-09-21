@@ -7,8 +7,6 @@ import {
   seriesCreativeDocumentContextSchema,
   createProjectGetSettingsRequest,
   projectSettingsSchema,
-  createProjectGetDeliveryBriefsRequest,
-  deliveryBriefReleaseCollectionSchema,
   createProductionGetDirectingWorkspaceRequest,
   directingWorkspaceSchema,
   createProductionGetShotWorkspaceRequest,
@@ -330,17 +328,6 @@ export async function evaluateConsumerWorkflow(options: {
           );
           scenes.push({ scene, shots, board });
         }
-        const deliveryBriefs = deliveryBriefReleaseCollectionSchema.parse(
-          await invoke(
-            createProjectGetDeliveryBriefsRequest(randomUUID(), {
-              projectId,
-              deliveryBriefReleaseId: null,
-            }),
-          ),
-        );
-        const currentDelivery = deliveryBriefs.items.find(
-          (item) => item.deliveryBriefReleaseId === deliveryBriefs.currentReleaseId,
-        );
         const totalDurationFrames = scenes.reduce(
           (total, { shots }) =>
             total +
@@ -354,9 +341,15 @@ export async function evaluateConsumerWorkflow(options: {
           settings.project.structure?.kind === 'single'
             ? settings.project.structure.targetDurationSeconds
             : settings.project.structure?.targetEpisodeDurationSeconds;
-        const frameRate = currentDelivery?.deliverySpecification.frameRate;
+        const frameRate = scenes[0]?.board.currentTimingPlan?.frameRate;
+        const frameRatesAgree = scenes.every(
+          ({ board }) =>
+            board.currentTimingPlan?.frameRate.numerator === frameRate?.numerator &&
+            board.currentTimingPlan?.frameRate.denominator === frameRate?.denominator,
+        );
         const durationMatchesTarget = Boolean(
           frameRate &&
+          frameRatesAgree &&
           targetDurationSeconds &&
           totalDurationFrames * frameRate.denominator ===
             targetDurationSeconds * frameRate.numerator,

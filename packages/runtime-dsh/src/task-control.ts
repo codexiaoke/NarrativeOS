@@ -121,9 +121,11 @@ export function resolveTaskIntent(input: TaskPlanningInput, output: unknown): Ru
       continuesPrevious: false,
       deliverable: 'production',
       mode: 'edit',
-      ...(isInitialTextProductionBuildRequest(input.text)
-        ? { productionStartingStage: 'continue' as const }
-        : {}),
+      ...(isExistingTextProductionRebuildRequest(input.text)
+        ? { productionStartingStage: 'shots' as const }
+        : isInitialTextProductionBuildRequest(input.text)
+          ? { productionStartingStage: 'continue' as const }
+          : {}),
       writeDomains: ['production'],
     });
   }
@@ -306,6 +308,21 @@ function isInitialTextProductionBuildRequest(text: string): boolean {
   return !/(?:只改|仅改|只调整|仅调整|这一镜|这一个镜头|某一镜|第\s*\d+\s*镜|其他镜头[^，。；;！？!\n]{0,16}保留)/u.test(
     text,
   );
+}
+
+function isExistingTextProductionRebuildRequest(text: string): boolean {
+  const asksForRebuild =
+    /(?:重新设计|重做|重建|重新安排|重新制作|压缩|收敛)[^，。；;！？!?\n]{0,24}(?:三场|多场|整集|整片|全部|全场|镜头|文字分镜)/u.test(
+      text,
+    ) ||
+    /(?:三场|多场|整集|整片|全部|全场|镜头|文字分镜)[^，。；;！？!?\n]{0,24}(?:重新设计|重做|重建|重新安排|重新制作|压缩|收敛)/u.test(
+      text,
+    );
+  const changesWholeTiming =
+    /(?:整集|整片|全片|三场|多场)[^，。；;！？!?\n]{0,24}(?:总时长|合计|精确)[^，。；;！？!?\n]{0,16}(?:调整|收敛|压缩|改|秒|帧)/u.test(
+      text,
+    );
+  return asksForRebuild || changesWholeTiming;
 }
 
 /** A plan may interpret user language, but cannot invent the evidence authorizing it. */
