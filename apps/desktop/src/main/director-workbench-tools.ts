@@ -14,6 +14,7 @@ import {
   executionGetWorkflowCatalogResponseSchema,
   type DirectorScene,
   type DirectorShot,
+  isComfyUiImageSlot,
 } from '@narrativeos/contracts';
 import type { ProjectMediaGenerationToolService } from './project-media-generation-tool-service';
 import { mediaGenerationCreateJobArgumentsSchema } from './project-media-generation-tool-service';
@@ -21,7 +22,7 @@ import { ProjectAgentToolError } from './project-agent-query-service';
 
 export function directorConfirmationPhrase(scene: DirectorScene, shot: DirectorShot) {
   const s = scene.directing.scene;
-  return `确认第${s.episodeNumber ?? 1}集第${s.sceneNumber ?? s.order + 1}场${shot.item.productionCode}本版首尾帧与动作方案`;
+  return `确认第${s.episodeNumber ?? 1}集第${s.sceneNumber ?? s.order + 1}场${shot.item.productionCode}本版参考素材与动作方案`;
 }
 // Only an exact current user command authorizes a conversational receipt. The model
 // cannot supply evidence, and quotations/negations inside a longer request do not qualify.
@@ -96,7 +97,7 @@ export function registerDirectorWorkbenchTools(
     'director.get_workspace',
     {
       description:
-        '读取导演工作台同一套场景、镜头、首尾帧、确认版本与缺项。只读。指定集、场、shotCode 时返回该镜头完整正式规格与执行提示词，否则返回整集聚合。生成视频前必须有用户对当前完整方案的确认，不能替用户确认。',
+        '读取导演工作台同一套场景、镜头、多图参考、确认版本与缺项。只读。指定集、场、shotCode 时返回该镜头完整正式规格与执行提示词，否则返回整集聚合。生成视频前必须有用户对当前完整方案的确认，不能替用户确认。',
       inputSchema: z.object(locator).partial().shape,
     },
     (input) =>
@@ -240,7 +241,7 @@ export function registerDirectorWorkbenchTools(
     'director.generate_video',
     {
       description:
-        '实际生成已由用户确认的当前镜头视频。系统固定当前执行提示词、两帧真实素材、动作与计划时长，不能传入替代方案。先读取导演工作台和生成预设；本轮须有实际视频生成委托。只支持明确接收首尾两帧的已发布 ComfyUI 工作流，缺少条件则不提交。成功使用既有耐久任务及桌面执行器，候选不自动采用。',
+        '实际生成已由用户确认的当前镜头视频。系统固定当前执行提示词、多张真实人物／场景／道具参考、动作与计划时长，不能传入替代方案。先读取导演工作台和生成预设；本轮须有实际视频生成委托。只支持至少两个图片输入的已发布 ComfyUI 多图工作流，缺少条件则不提交。成功使用既有耐久任务及桌面执行器，候选不自动采用。',
       inputSchema: {
         ...locator,
         expectedSchemeHash: z.string().regex(/^[a-f0-9]{64}$/u),
@@ -269,7 +270,7 @@ export function registerDirectorWorkbenchTools(
         if (!entry?.shot.confirmationValid || !entry.shot.confirmation || !entry.shot.videoPrompt)
           throw new ProjectAgentToolError(
             'CONFLICT',
-            '请先准备视频执行提示词，并由用户确认当前首尾帧与动作方案。',
+            '请先准备视频执行提示词，并由用户确认当前参考素材与动作方案。',
           );
         const preset = mediaWorkspace.presets.find(
           (p) => p.current.versionId === input.presetVersionId && p.mediaKind === 'video',
@@ -295,16 +296,29 @@ export function registerDirectorWorkbenchTools(
           );
         const unit = shot.units.find((u) => u.kind === 'shot_video');
         if (!unit) throw new ProjectAgentToolError('CONFLICT', '请先更新本镜生成规格。');
-        const referenceImages = (['start', 'end'] as const).map((kind) => {
-          const matches = profile.manifest.inputSlots.filter(
-            (s) => s.slotId === `${kind}_frame` && s.valueType === 'artifact',
+        const artifacts = unit.textSpecification?.referenceSlots.flatMap((reference) =>
+          reference.artifact ? [reference.artifact] : [],
+        );
+        const imageSlots = profile.manifest.inputSlots
+          .filter(isComfyUiImageSlot)
+          .toSorted((left, right) =>
+            `${left.nodeId}:${left.inputName}`.localeCompare(`${right.nodeId}:${right.inputName}`),
           );
-          const artifact = shot[kind]?.artifact;
-          if (matches.length !== 1 || !artifact)
-            throw new ProjectAgentToolError('CONFLICT', '当前视频流程不能使用已确认的首尾两帧。');
+        if (!artifacts || artifacts.length < 2 || imageSlots.length < 2)
+          throw new ProjectAgentToolError(
+            'CONFLICT',
+            '当前镜头或视频工作流缺少多图参考，未提交生成。',
+          );
+        if (artifacts.length > imageSlots.length)
+          throw new ProjectAgentToolError(
+            'CONFLICT',
+            `本镜需要${artifacts.length}张正式参考图，当前工作流只能接收${imageSlots.length}张。`,
+          );
+        const referenceImages = imageSlots.map((slot, index) => {
+          const artifact = artifacts[index % artifacts.length]!;
           return {
-            nodeId: matches[0]!.nodeId,
-            inputName: matches[0]!.inputName,
+            nodeId: slot.nodeId,
+            inputName: slot.inputName,
             artifactId: artifact.artifactId,
             expectedSha256: artifact.sha256,
           };

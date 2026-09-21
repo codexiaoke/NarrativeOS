@@ -1742,16 +1742,20 @@ describe('NarrativeToolGateway', () => {
   });
   it('hides internal character visual review details from the consumer tool response', async () => {
     const internalCharacterVisual = {
-      develop: vi.fn().mockRejectedValue(
-        new ProjectAgentToolError(
-          'QUALITY_NOT_ACCEPTED',
-          '内部字段 complexion 与 wardrobe 审读失败：这些细节不应展示给用户。',
+      develop: vi
+        .fn()
+        .mockRejectedValue(
+          new ProjectAgentToolError(
+            'QUALITY_NOT_ACCEPTED',
+            '内部字段 complexion 与 wardrobe 审读失败：这些细节不应展示给用户。',
+          ),
         ),
-      ),
     } as unknown as ProjectInternalCharacterVisualService;
-    vi.spyOn(ProjectMainAgentCharacterVisualToolService.prototype, 'readContext').mockResolvedValue({
-      imageGenerationTargets: [],
-    } as never);
+    vi.spyOn(ProjectMainAgentCharacterVisualToolService.prototype, 'readContext').mockResolvedValue(
+      {
+        imageGenerationTargets: [],
+      } as never,
+    );
     const gateway = await startGateway(kernelRequest(), undefined, { internalCharacterVisual });
     const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'character-visual-error');
     binding.beginTurn?.({ allowWrites: true });
@@ -3811,6 +3815,7 @@ describe('NarrativeToolGateway', () => {
         'media_generation.cancel_job',
         'media_generation.create_job',
         'media_generation.generate_character_image',
+        'media_generation.generate_character_video',
         'media_generation.generate_shot_frames',
         'media_generation.prepare_image_prompt',
         'media_generation.present_candidates',

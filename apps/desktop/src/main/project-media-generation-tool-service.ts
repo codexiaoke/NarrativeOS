@@ -15,6 +15,7 @@ import {
   createCreativeDocumentGetSeriesContextRequest,
   creativeDocumentGetSeriesContextResponseSchema,
   type CharacterVisualCreativeDocument,
+  type ComfyUiImageBinding,
   type ImageCropReceipt,
   type MediaGenerationJob,
 } from '@narrativeos/contracts';
@@ -55,6 +56,11 @@ import {
   type BundledCharacterReferenceWorkflow,
   type BundledCharacterTextWorkflow,
 } from './project-image-tools';
+import {
+  bundledMultiReferenceVideoWorkflowHash,
+  MULTI_REFERENCE_VIDEO_INPUTS,
+  MULTI_REFERENCE_VIDEO_PRESET_NAME,
+} from './bundled-video-workflows';
 import { ProjectAgentToolError } from './project-agent-query-service';
 
 const jsonObjectSchema = z.record(z.string(), z.json());
@@ -97,10 +103,10 @@ export const mediaGenerationCreateJobArgumentsSchema = z
         '仅适用于 targetType=character。已检查的同一人物参考图片候选的 candidateId（候选 id），不是 artifactId。可从 get_workspace 的 characterReferenceCandidates 获取。系统校验来源并自动绑定图生图原图或人物参考端口；不会自动采用。分镜的人物图片由宿主从正式镜头自动定位并绑定；其他参考图使用 referenceImages。省略时仅使用已采用的主三视图。',
       ),
     characterGenerationMode: z
-      .enum(['reference', 'initial_design'])
+      .enum(['reference', 'initial_design', 'reference_video'])
       .optional()
       .describe(
-        '默认 reference。initial_design 只用于尚无图片的人物首次三视图设计；不能绕过已有角色的图片约束。',
+        '默认 reference。initial_design 只用于尚无图片的人物首次三视图设计；reference_video 仅由人物多图视频入口生成并校验。',
       ),
     negativePrompt: z.string().trim().max(100_000).default(''),
     parameters: jsonObjectSchema.default({}),
@@ -167,6 +173,24 @@ export const generateCharacterImageArgumentsSchema = z
   })
   .strict();
 
+export const generateCharacterVideoArgumentsSchema = z
+  .object({
+    action: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2_000)
+      .describe(
+        '把用户希望看到的动作、场景和镜头要求整理为简洁英文；人物身份和装造由宿主从正式资料与参考图补齐。',
+      ),
+    character: z.string().trim().min(1).max(120).describe('正式人物名称，例如陈穗。'),
+    regenerate: z
+      .boolean()
+      .optional()
+      .describe('仅当用户明确要求重新生成时为 true；默认复用当前版本同一动作的已完成视频。'),
+  })
+  .strict();
+
 export class ProjectMediaGenerationToolService {
   public constructor(
     private readonly kernel: KernelClient,
@@ -206,6 +230,20 @@ export class ProjectMediaGenerationToolService {
       readonly projectId: string;
       readonly promptTemplateVersionId: string;
     }) => Promise<void>,
+    private readonly ensureCharacterVideoPreset?: (input: {
+      readonly connectionId: string;
+      readonly existingPresetId?: string;
+      readonly existingProfileVersionId?: string;
+      readonly expectedCurrentPresetVersionId?: string;
+      readonly projectId: string;
+      readonly promptTemplateVersionId?: string;
+      readonly referenceImages: readonly ComfyUiImageBinding[];
+    }) => Promise<void>,
+    private readonly prepareCharacterVideoReferences?: (input: {
+      readonly artifactId: string;
+      readonly expectedSha256: string;
+      readonly projectId: string;
+    }) => Promise<readonly (ImageCropReceipt | null)[]>,
   ) {}
 
   public async getWorkspace(input: z.infer<typeof mediaGenerationGetWorkspaceArgumentsSchema>) {
@@ -361,9 +399,15 @@ export class ProjectMediaGenerationToolService {
       preset = resolved.preset;
       catalog = resolved.catalog;
     }
-    if (input.targetType === 'character' && preset.mediaKind !== 'image') {
-      throw new ProjectAgentToolError('CONFLICT', '人物图片槽位必须使用图片预设。');
-    }
+    if (
+      input.targetType === 'character' &&
+      preset.mediaKind === 'video' &&
+      input.characterGenerationMode !== 'reference_video'
+    )
+      throw new ProjectAgentToolError(
+        'CONFLICT',
+        '人物视频请使用多图参考视频入口，系统会自动准备和核对参考集。',
+      );
     const capabilities = promptCapabilitiesForPreset(
       catalog,
       preset.current.workflowProfileVersionId,
@@ -388,7 +432,10 @@ export class ProjectMediaGenerationToolService {
     const parameters = { ...preset.current.defaultParameters, ...input.parameters };
     const characterTarget =
       input.targetType === 'character'
-        ? await this.resolveCharacterTarget(input.targetId, input.role)
+        ? await this.resolveCharacterTarget(
+            input.targetId,
+            input.characterGenerationMode === 'reference_video' ? '人物三视图合图' : input.role,
+          )
         : null;
     const context: z.infer<typeof jsonObjectSchema> = {
       ...input.context,
@@ -409,6 +456,89 @@ export class ProjectMediaGenerationToolService {
             'CONFLICT',
             '已有图片的人物必须使用参考图；首次设计只允许尚无图片的三视图。',
           );
+      } else if (context.characterGenerationMode === 'reference_video') {
+        if (preset.mediaKind !== 'video')
+          throw new ProjectAgentToolError('CONFLICT', '人物多图视频必须使用视频预设。');
+        const profile = catalog.profiles.find(
+          (entry) =>
+            entry.profileVersionId === preset.current.workflowProfileVersionId &&
+            entry.status === 'published',
+        );
+        const imageSlots = profile?.manifest.inputSlots.filter(
+          (slot) => slot.runtimeSource.kind === 'artifact' && slot.valueType === 'artifact',
+        );
+        if (!profile || !imageSlots || imageSlots.length < 2)
+          throw new ProjectAgentToolError('CONFLICT', '当前视频工作流没有可核对的多图参考输入。');
+        const bindings = comfyUiImageBindingsSchema.parse(referenceImages ?? []);
+        if (
+          bindings.length !== imageSlots.length ||
+          imageSlots.some(
+            (slot) =>
+              !bindings.some(
+                (binding) => binding.nodeId === slot.nodeId && binding.inputName === slot.inputName,
+              ),
+          )
+        )
+          throw new ProjectAgentToolError(
+            'CONFLICT',
+            '人物视频参考集没有完整绑定到当前云端工作流。',
+          );
+        const source = input.characterReferenceCandidateId
+          ? jobs
+              .flatMap((job) => job.candidates.map((candidate) => ({ candidate, job })))
+              .find(
+                ({ candidate }) =>
+                  candidate.id === input.characterReferenceCandidateId &&
+                  candidate.mediaKind === 'image' &&
+                  candidate.status !== 'rejected',
+              )
+          : selectCharacterReference(jobs, characterTarget.targetIds);
+        if (!source)
+          throw new ProjectAgentToolError(
+            'CONFLICT',
+            '当前人物缺少可用的三视图参考，视频任务没有提交。',
+          );
+        const currentReferenceTarget = await this.resolveCharacterTarget(
+          characterTarget.targetId,
+          source.job.role,
+        );
+        if (
+          characterImageSourceStatus(source.job.contextSnapshot, currentReferenceTarget.context) ===
+            'outdated' &&
+          !characterReferencePromptStillMatches(source.job, currentReferenceTarget)
+        )
+          throw new ProjectAgentToolError(
+            'CONFLICT',
+            '参考图不属于当前人物视觉与装造版本，请先复核来源。',
+          );
+        for (const binding of bindings) {
+          if (
+            binding.artifactId !== source.candidate.artifactId ||
+            binding.expectedSha256 !== source.candidate.sha256
+          )
+            throw new ProjectAgentToolError(
+              'CONFLICT',
+              '人物视频参考集包含其他来源图片，未提交生成。',
+            );
+          if (binding.crop)
+            await verifyImageCrop(
+              this.kernel,
+              projectId,
+              source.candidate.artifactId,
+              source.candidate.sha256,
+              binding.crop,
+            );
+        }
+        context.characterReference = {
+          candidateId: source.candidate.id,
+          sourceJobId: source.job.id,
+          artifactId: source.candidate.artifactId,
+          sha256: source.candidate.sha256,
+          targetId: characterTarget.targetId,
+          visualVersionId: stableIdSchema.parse(source.job.contextSnapshot.visualVersionId),
+          lookId: characterTarget.context.lookId,
+        };
+        context.characterReferenceMethod = 'multi_reference_video';
       } else {
         const profile = catalog.profiles.find(
           (entry) =>
@@ -540,12 +670,15 @@ export class ProjectMediaGenerationToolService {
           effectivePositivePrompt: input.positivePrompt,
           idempotencyKey: stableUuid(`${projectId}:media-generation:${input.requestKey}`),
           parametersSnapshot:
-            characterTarget?.prompt.view === 'turnaround_sheet'
+            preset.mediaKind === 'image' && characterTarget?.prompt.view === 'turnaround_sheet'
               ? { ...parameters, candidateCount: 1 }
               : parameters,
           presetVersionId: input.presetVersionId,
           projectId,
-          role: characterTarget?.role ?? input.role,
+          role:
+            input.characterGenerationMode === 'reference_video'
+              ? input.role
+              : (characterTarget?.role ?? input.role),
           targetId: characterTarget?.targetId ?? input.targetId,
           targetType: input.targetType,
         }),
@@ -1289,6 +1422,171 @@ export class ProjectMediaGenerationToolService {
     };
   }
 
+  public async generateCharacterVideo(
+    input: z.infer<typeof generateCharacterVideoArgumentsSchema>,
+    taskId: string,
+  ) {
+    assertEnglishExecutionPrompt(input.action, '人物视频动作描述');
+    const projectId = this.requireProject();
+    const target = await this.resolveCharacterTarget(input.character, '人物三视图合图');
+    let [workspace, catalog] = await Promise.all([
+      this.loadWorkspace(),
+      this.loadWorkflowCatalog(),
+    ]);
+    const source = selectCharacterReference(workspace.jobs, target.targetIds);
+    if (!source)
+      throw new ProjectAgentToolError(
+        'DEPENDENCY_ERROR',
+        `${target.name}还没有可用的人物三视图，请先生成并查看人物图片。`,
+      );
+    const actionHash = createHash('sha256').update(input.action).digest('hex');
+    const reusable = workspace.jobs
+      .filter(
+        (job) =>
+          job.targetType === 'character' &&
+          target.targetIds.includes(job.targetId) &&
+          job.role === '人物动态测试' &&
+          job.contextSnapshot.characterVideoActionHash === actionHash &&
+          job.contextSnapshot.visualVersionId === target.context.visualVersionId &&
+          job.contextSnapshot.lookId === target.context.lookId &&
+          job.status === 'completed' &&
+          job.candidates.some(
+            (candidate) => candidate.mediaKind === 'video' && candidate.status !== 'rejected',
+          ),
+      )
+      .toSorted((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
+    if (!input.regenerate && reusable)
+      return {
+        contractVersion: 1,
+        reused: true,
+        message: '当前人物版本已有同一动作的视频，直接展示已有候选；没有重复生成。',
+        job: {
+          id: reusable.id,
+          status: reusable.status,
+          targetId: reusable.targetId,
+          role: reusable.role,
+          candidates: reusable.candidates.filter(
+            (candidate) => candidate.mediaKind === 'video' && candidate.status !== 'rejected',
+          ),
+        },
+      };
+    if (!this.prepareCharacterVideoReferences || !this.ensureCharacterVideoPreset)
+      throw new ProjectAgentToolError(
+        'SERVICE_UNAVAILABLE',
+        '人物多图视频服务尚未就绪，请稍后再试。',
+      );
+    const crops = await this.prepareCharacterVideoReferences({
+      projectId,
+      artifactId: source.candidate.artifactId,
+      expectedSha256: source.candidate.sha256,
+    });
+    if (crops.length !== MULTI_REFERENCE_VIDEO_INPUTS.length)
+      throw new ProjectAgentToolError('DEPENDENCY_ERROR', '人物多视角参考准备不完整。');
+    const referenceImages = MULTI_REFERENCE_VIDEO_INPUTS.map((slot, index) => ({
+      ...slot,
+      artifactId: source.candidate.artifactId,
+      expectedSha256: source.candidate.sha256,
+      ...(crops[index] ? { crop: crops[index]! } : {}),
+    }));
+    const profileMatches = (profileVersionId: string | null) =>
+      catalog.profiles.some(
+        (profile) =>
+          profile.profileVersionId === profileVersionId &&
+          profile.status === 'published' &&
+          profile.manifest.apiWorkflowArtifact.expectedSha256 ===
+            bundledMultiReferenceVideoWorkflowHash,
+      );
+    let preset = workspace.presets.find(
+      (candidate) =>
+        candidate.name === MULTI_REFERENCE_VIDEO_PRESET_NAME &&
+        candidate.mediaKind === 'video' &&
+        candidate.current.supportedTargetTypes.includes('character') &&
+        profileMatches(candidate.current.workflowProfileVersionId),
+    );
+    if (!preset) {
+      const connection =
+        workspace.connections.find((item) => item.isDefault && item.status === 'available') ??
+        workspace.connections.find((item) => item.status === 'available');
+      const promptTemplate =
+        workspace.promptTemplates.find(
+          (template) => template.mediaKind === 'video' && template.scope === 'character',
+        ) ?? workspace.promptTemplates.find((template) => template.mediaKind === 'video');
+      if (!connection)
+        throw new ProjectAgentToolError('DEPENDENCY_ERROR', '当前没有可用的云端视频连接。');
+      const existingPreset = workspace.presets.find(
+        (candidate) => candidate.name === MULTI_REFERENCE_VIDEO_PRESET_NAME,
+      );
+      const existingProfile = catalog.profiles.find(
+        (profile) =>
+          profile.status === 'published' &&
+          profile.manifest.apiWorkflowArtifact.expectedSha256 ===
+            bundledMultiReferenceVideoWorkflowHash,
+      );
+      await this.ensureCharacterVideoPreset({
+        projectId,
+        connectionId: connection.id,
+        referenceImages,
+        ...(promptTemplate ? { promptTemplateVersionId: promptTemplate.current.versionId } : {}),
+        ...(existingPreset
+          ? {
+              existingPresetId: existingPreset.id,
+              expectedCurrentPresetVersionId: existingPreset.current.versionId,
+            }
+          : {}),
+        ...(existingProfile ? { existingProfileVersionId: existingProfile.profileVersionId } : {}),
+      });
+      [workspace, catalog] = await Promise.all([this.loadWorkspace(), this.loadWorkflowCatalog()]);
+      preset = workspace.presets.find(
+        (candidate) =>
+          candidate.name === MULTI_REFERENCE_VIDEO_PRESET_NAME &&
+          candidate.mediaKind === 'video' &&
+          candidate.current.supportedTargetTypes.includes('character') &&
+          catalog.profiles.some(
+            (profile) =>
+              profile.profileVersionId === candidate.current.workflowProfileVersionId &&
+              profile.status === 'published' &&
+              profile.manifest.apiWorkflowArtifact.expectedSha256 ===
+                bundledMultiReferenceVideoWorkflowHash,
+          ),
+      );
+    }
+    if (!preset)
+      throw new ProjectAgentToolError(
+        'WORKFLOW_REQUIRED',
+        '云端 H3 多图参考视频工作流还没有准备完成。',
+      );
+    const result = await this.createJob(
+      mediaGenerationCreateJobArgumentsSchema.parse({
+        targetType: 'character',
+        targetId: target.targetId,
+        role: '人物动态测试',
+        presetVersionId: preset.current.versionId,
+        requestKey: `character-video.${stableUuid(`${taskId}:${target.targetId}:${actionHash}`)}`,
+        positivePrompt: characterVideoPrompt(target.prompt.effectivePositivePrompt, input.action),
+        negativePrompt: '',
+        context: {
+          ...target.context,
+          characterVideoActionHash: actionHash,
+          characterVideoReferenceVersion: 'turnaround-five-view-v1',
+        },
+        characterGenerationMode: 'reference_video',
+        characterReferenceCandidateId: source.candidate.id,
+        referenceImages,
+      }),
+    );
+    return {
+      contractVersion: result.contractVersion,
+      message: result.message,
+      job: {
+        id: result.job.id,
+        status: result.job.status,
+        targetId: result.job.targetId,
+        role: result.job.role,
+        candidates: result.job.candidates,
+      },
+    };
+  }
+
   public async adoptCandidate(input: z.infer<typeof mediaGenerationAdoptCandidateArgumentsSchema>) {
     const projectId = this.requireProject();
     const workspace = await this.loadWorkspace();
@@ -1594,6 +1892,20 @@ export function characterExecutionPrompt(value: string, view: string): string {
   if (view === 'pose_sheet')
     return `${identityPrompt}. Generate exactly one complete full-body person and one view in this branch. The workflow assigns the pose and assembles the four branches into a 2 by 2 sheet.`;
   return `${identityPrompt}. Generate exactly one costume study and one view in this branch. The workflow assigns the garment view or detail and assembles the four branches into a 2 by 2 sheet.`;
+}
+
+export function characterVideoPrompt(identityPrompt: string, action: string): string {
+  const identity = identityPrompt
+    .replace(/(?:^|\n)\s*(?:Composition|Layout):[^\n]*/giu, ' ')
+    .replace(/[^.]*\b(?:three-view|turnaround|reference sheet|contact sheet)\b[^.]*\./giu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
+  return `subject_definitions:
+<Subject 1> is the same adult person shown in <Picture 1>, <Picture 2>, <Picture 3>, <Picture 4>, and <Picture 5>. Pictures 1-3 define the front, profile, and back appearance; Picture 4 defines the face; Picture 5 is the complete identity and wardrobe reference. Preserve the exact identity, age, face, hairstyle, body proportions, clothing layers, colors, materials, accessories, and footwear. Formal identity notes: ${identity}
+integrated_multimodal_description:
+One continuous five-second cinematic live-action shot. ${action} Preserve the same person and wardrobe throughout. One person only, natural anatomy, two hands, no wardrobe change, no cut, no visible writing, no signs, no logos, no subtitles.
+overall_soundscape: Natural restrained ambience matching the scene. No speech unless the action explicitly requires dialogue.
+non_diegetic_music: N/A.`;
 }
 
 function characterReferencePromptStillMatches(

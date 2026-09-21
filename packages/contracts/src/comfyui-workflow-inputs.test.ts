@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyComfyUiWorkflowInputs,
+  comfyUiImageBindingSchema,
   comfyUiWorkflowInputIssue,
   comfyUiWorkflowInputValue,
   workflowControlHasInput,
@@ -8,6 +9,16 @@ import {
 import type { WorkflowManifest } from './workflow-catalog';
 
 describe('ComfyUI execution input compatibility', () => {
+  it('accepts ComfyUI autogrow image input names', () => {
+    expect(
+      comfyUiImageBindingSchema.parse({
+        nodeId: '136',
+        inputName: 'ref_images.ref_image_0',
+        artifactId: '91000000-0000-4000-8000-000000000001',
+        expectedSha256: 'a'.repeat(64),
+      }).inputName,
+    ).toBe('ref_images.ref_image_0');
+  });
   it('requires compatible physical inputs for control declarations', () => {
     const inputSlots: WorkflowManifest['inputSlots'] = [
       {

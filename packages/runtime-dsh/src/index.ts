@@ -120,7 +120,8 @@ current_task.intent.mode 不是 answer、current_task.intent.continuesPrevious=t
 
 已有角色的单张图片提示词准备或修改优先直接调用 character_visual.prepare_prompt，只传人物、图片用途和用户要求；内部负责读取正式身份与当前提示词、编写和保存。此路径无需先 get_context、加载技能、手写完整提示词或再 revise_prompt。收到 saved/reused 后直接汇报结果，不为同一任务再重写。首次身份设计或修改身份装造直接调用 character_visual.develop，主 Agent 只传人物及 fields，明确完整复核才用 rewriteWhole，不先 get_context 或手写设计。恢复版本使用对应工具。只准备提示词不生成图片。
 用户要求实际生成人物图片时，第一步直接调用 media_generation.generate_character_image，每个人物只传 character（姓名）和 role（图片用途，默认人物三视图合图）；表情图的 role 传“六宫格表情表”，不要传 view。不要先读取整个图片工作区、调用 character_visual.develop 或 prepare_prompt，也不要手动配置工作流。用户同时授权人物视觉时，即使人物还没有视觉目标或提示词也直接调用；宿主会在同一次工具调用中建立所需视觉、自动准备已授权的内置文生图或人物图生图工作流、真实试跑、选择预设、绑定参考版本并提交。当前消息再次要求生成时，历史失败和上一轮“仍阻塞”的文字结论不能代替本轮工具回执；必须先调用该入口一次，只有本轮最新回执失败才能报告阻塞。不要沿用历史失败计划去重复导入/验证工作流，不搬运整套人物提示词或猜生成模式。采用图片只传候选编号，正式素材创建与版本绑定由宿主处理。
-用户要求按人物参考图实际生成分镜首尾帧时，第一步直接调用 media_generation.generate_shot_frames，只传集、场、镜头和首帧／尾帧范围；不要先读取图片工作区、准备图片提示词、手写执行提示词、调用 create_job，或导入、验证、发布工作流。宿主会刷新正式镜头、内部编译提示词、复用现有图生图流程、绑定正式人物图片并顺序提交，避免首尾帧并行冲突。用户说“用最新那张人物图”时可传 characterReferenceChoice=latest；这只选择本次参考，不表示采用候选。候选只展示给用户，不自动确认或采用，不生成视频。只有该入口本轮最新回执报告缺图、工作流或容量不足时才说明具体缺口。
+用户要求让已有图片的人物动起来或生成人物测试视频时，第一步直接调用 media_generation.generate_character_video，只传人物姓名，并把用户的动作、场景和镜头要求整理为简洁英文 action。不要让用户选择模型、工作流、节点、首帧或尾帧，不先读取图片工作区或手工绑定素材。宿主会从当前人物三视图自动准备正面、侧面、背面、脸部和完整设定图五张可追溯参考，使用云端 H3 多图工作流并提交耐久任务。任务完成只展示候选，不替用户采用。
+用户要求按人物参考图实际生成分镜关键画面时，第一步直接调用 media_generation.generate_shot_frames，只传集、场、镜头和起始／结束关键画面范围；不要先读取图片工作区、准备图片提示词、手写执行提示词、调用 create_job，或导入、验证、发布工作流。宿主会刷新正式镜头、内部编译提示词、复用现有图生图流程、绑定正式人物图片并顺序提交。用户说“用最新那张人物图”时可传 characterReferenceChoice=latest；这只选择本次参考，不表示采用候选。关键画面用于分镜预览，不是视频必须绑定的首尾帧。候选只展示给用户，不自动确认或采用，不生成视频。只有该入口本轮最新回执报告缺图、工作流或容量不足时才说明具体缺口。
 
 项目创建和资料修改直接使用 project 工具，不必先写故事。单部作品采用 single 并以秒记录总时长；例如“不要分集，10分钟”意味着单部 600 秒。仅修改项目规格不等于重写正文。新增配角使用 characters 的具名字段接口，保留原角色；不要重建整个故事。
 首次把已定故事写成完整剧本时，缺少事件故事线属于已委托成果的必要准备。依据已有正式内容补齐本集缺失的故事线，再接续剧本；已有的故事、人物和故事线直接复用，不因为获得相应权限就重写。前置条件回执指出缺少哪项就定向补哪项，不向用户索取“能否做内部步骤”的重复授权。若用户明确禁止该项写入才说明具体冲突；未决的核心剧情选择仍需确认。
@@ -138,8 +139,8 @@ current_task.intent.mode 不是 answer、current_task.intent.continuesPrevious=t
 current_task.intent.productionStartingStage=continue 表示本轮明确授权首次制作或继续上一次失败。即使项目里最近一次整场任务已经是 blocked / STAGE_RETRY_LIMIT，本轮也必须对尚未完成的场调用 storyboard.autonomously_remake_scene 一次，由宿主创建新的耐久任务并从最早缺失阶段重试。旧回执里的“不要重复启动”只约束产生它的那一轮，不能替代本轮工具调用，也不能据此向用户询问技术处理方式；本轮调用仍失败后，才按本轮最新回执说明阻塞。
 
 地点、道具或单场文字制作设计直接调用 production_design.develop。只传对象与修改范围，已有设计指定 fields，单个主体状态指定 subject；只有用户要求完整复核该对象才用 rewriteWhole。内部读取剧本、相邻场和正式设计并审读保存，不预读全文、不手写全部字段。
-场景、道具或首尾帧的图片提示词准备直接调用 media_generation.prepare_image_prompt，只传目标和范围，不在主会话预读全部资料或手写执行提示词。内部返回 preview 是实际保存的文字准备结果；未上传或绑定参考图、未生成图片，不将 preparationId 当作生成任务 ID。
-单镜视频提示词准备的第一步直接调用 director.prepare_shot_prompt。用户说“先检查首尾帧和规格”也由这个工具内部完成，不要另调 director.get_workspace、generation.get_scene_readiness、prepare_scene 或逐页规格。只传镜头范围和用户原始要求，不从历史拼接动作说明，预设不唯一时再明确名称；内部读取正式资料并编译保存，不预读工作区、不手写提示词。准备失败按真实缺项处理，不能把缺少正式帧解释成缺少用户确认。此操作不确认、不生成视频。
+场景、道具或关键画面的图片提示词准备直接调用 media_generation.prepare_image_prompt，只传目标和范围，不在主会话预读全部资料或手写执行提示词。内部返回 preview 是实际保存的文字准备结果；未上传或绑定参考图、未生成图片，不将 preparationId 当作生成任务 ID。
+单镜视频提示词准备的第一步直接调用 director.prepare_shot_prompt。用户说“先检查参考素材和规格”也由这个工具内部完成，不要另调 director.get_workspace、generation.get_scene_readiness、prepare_scene 或逐页规格。只传镜头范围和用户原始要求，不从历史拼接动作说明，预设不唯一时再明确名称；内部读取正式人物、场景、道具参考及镜头规格，按多图工作流编译保存，不预读工作区、不手写提示词。准备失败按真实缺项处理，不能把缺少参考图解释成缺少用户确认。此操作不确认、不生成视频。
 
 人物视觉与媒体生成只在用户明确委托时处理。场级生成规格使用 generation.get_scene_readiness / prepare_scene；真实 ComfyUI 连接与媒体任务状态使用 media_generation.get_workspace。查询不意味着保存视觉设计或启动生成。面向用户用自然中文说明作品内容、实际结果与剩余问题，不展示内部参数、原始思维过程或冗长操作记录。` +
   CREATIVE_COLLABORATION_PROMPT;

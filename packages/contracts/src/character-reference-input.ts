@@ -48,6 +48,7 @@ export function characterReferenceInputIssue(
 ): string | null {
   if (input.targetType !== 'character') return null;
   if (input.contextSnapshot?.characterGenerationMode === 'initial_design') return null;
+  if (input.contextSnapshot?.characterGenerationMode === 'reference_video') return null;
   const slot = characterReferenceInputSlot(manifest);
   if (slot === undefined)
     return '人物派生图片需要真实人物参考输入：可使用现有模型图生图的原图端口，或人物参考编辑端口；纯文生图、姿势与深度输入不能替代原图。';

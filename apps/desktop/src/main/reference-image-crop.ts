@@ -192,3 +192,63 @@ export async function persistTurnaroundFullBodyCrop(
     purpose: 'full_body',
   });
 }
+
+/** Five immutable views for reference-to-video: front, profile, back, face, and the full sheet. */
+export async function persistTurnaroundVideoReferences(
+  kernel: KernelClient,
+  projectId: string,
+  artifactId: string,
+  expectedSha256: string,
+) {
+  const original = await read(kernel, projectId, artifactId, expectedSha256);
+  const size = (await decodedImage(original.bytes)).getSize();
+  const panelWidth = Math.max(1, Math.floor(size.width / 3));
+  const lastPanelWidth = Math.max(1, size.width - panelWidth * 2);
+  const faceInset = Math.floor(panelWidth * 0.16);
+  const faceHeight = Math.max(1, Math.min(size.height, Math.floor(size.height * 0.44)));
+  const regions = [
+    {
+      x: 0,
+      y: 0,
+      width: panelWidth,
+      height: size.height,
+      sourceWidth: size.width,
+      sourceHeight: size.height,
+      purpose: 'full_body' as const,
+    },
+    {
+      x: panelWidth,
+      y: 0,
+      width: panelWidth,
+      height: size.height,
+      sourceWidth: size.width,
+      sourceHeight: size.height,
+      purpose: 'full_body' as const,
+    },
+    {
+      x: panelWidth * 2,
+      y: 0,
+      width: lastPanelWidth,
+      height: size.height,
+      sourceWidth: size.width,
+      sourceHeight: size.height,
+      purpose: 'full_body' as const,
+    },
+    {
+      x: faceInset,
+      y: 0,
+      width: Math.max(1, panelWidth - faceInset * 2),
+      height: faceHeight,
+      sourceWidth: size.width,
+      sourceHeight: size.height,
+      purpose: 'face' as const,
+    },
+  ];
+  const crops = [];
+  for (const region of regions) {
+    crops.push(
+      (await persistImageCrop(kernel, projectId, artifactId, expectedSha256, region)).crop,
+    );
+  }
+  return [...crops, null] as const;
+}

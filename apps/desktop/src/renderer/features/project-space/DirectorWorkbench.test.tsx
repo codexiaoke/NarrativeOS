@@ -56,7 +56,7 @@ function fixture() {
     schemeHash: null,
     confirmation: null,
     confirmationValid: false,
-    issues: ['需要当前首帧和尾帧的真实图片。'],
+    issues: ['需要至少两张当前人物、场景或道具的真实参考图。'],
   })) as unknown as DirectorShot[];
   const workspace = {
     projectId,
@@ -131,7 +131,7 @@ describe('director frame review flow', () => {
     expect(pendingFrameCandidate(f.props.mediaWorkspace, shot, 'start')).toBe(candidate);
     render(<DirectorWorkbench {...f.props} />);
     expect(screen.getByText('候选 · 待选用')).toBeTruthy();
-    expect(screen.getByText('已有画面待选用')).toBeTruthy();
+    expect(screen.getByText('已有关键画面待选用')).toBeTruthy();
     expect(f.props.bridge.director!.confirmShot).not.toHaveBeenCalled();
     expect(shot.start?.artifact).toBeNull();
     job.contextSnapshot.storyboardBinding.unitId = 'old-unit';
@@ -141,13 +141,13 @@ describe('director frame review flow', () => {
     expect(pendingFrameCandidate(f.props.mediaWorkspace, shot, 'start')).toBeUndefined();
   });
 
-  it('opens the same shot from scene and aggregate views, blocks empty frames, and pages without leaving the dialog', () => {
+  it('opens the same shot from scene and aggregate views, blocks an incomplete reference set, and pages without leaving the dialog', () => {
     const f = fixture();
     render(<DirectorWorkbench {...f.props} />);
     fireEvent.click(screen.getByRole('button', { name: /查看 第 1 集 · 第 1 场 SH001/ }));
     let dialog = screen.getByRole('dialog');
     expect(
-      (within(dialog).getByRole('button', { name: '确认本版首尾帧与动作' }) as HTMLButtonElement)
+      (within(dialog).getByRole('button', { name: '确认本版参考与动作' }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
     expect(within(dialog).getByText('第1镜动作')).toBeTruthy();
@@ -156,7 +156,7 @@ describe('director frame review flow', () => {
     expect(within(dialog).getByText('第2镜动作')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: '关闭镜头详情' }));
     fireEvent.click(screen.getByRole('button', { name: '整集总览' }));
-    expect(screen.getAllByRole('button', { name: /首尾帧与详情/ })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /关键画面、参考素材与详情/ })).toHaveLength(2);
     expect(
       (screen.getByRole('button', { name: '生成所选镜头视频' }) as HTMLButtonElement).disabled,
     ).toBe(true);
@@ -169,7 +169,7 @@ describe('director frame review flow', () => {
     shot.issues = [];
     render(<DirectorWorkbench {...f.props} />);
     fireEvent.click(screen.getByRole('button', { name: /查看 第 1 集 · 第 1 场 SH001/ }));
-    fireEvent.click(screen.getByRole('button', { name: '确认本版首尾帧与动作' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认本版参考与动作' }));
     await waitFor(() =>
       expect(f.props.bridge.director!.confirmShot).toHaveBeenCalledWith({
         projectId: f.props.workspace.projectId,
@@ -189,7 +189,7 @@ describe('director frame review flow', () => {
     render(<DirectorWorkbench {...f.props} />);
     fireEvent.click(screen.getByRole('button', { name: '整集总览' }));
     fireEvent.click(screen.getAllByRole('checkbox')[1]!);
-    fireEvent.click(screen.getByRole('button', { name: '确认所选 1 镜首尾帧与动作' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认所选 1 镜参考与动作' }));
     await waitFor(() => expect(f.props.bridge.director!.confirmShot).toHaveBeenCalledOnce());
     expect(f.props.bridge.director!.confirmShot).toHaveBeenCalledWith({
       projectId: f.props.workspace.projectId,

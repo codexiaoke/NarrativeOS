@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 import {
+  comfyUiImageBindingsSchema,
   comfyUiWorkflowInputIssue,
   characterReferenceInputIssue,
   characterReferenceFramingIssue,
@@ -1082,9 +1083,15 @@ export class MediaGenerationService {
       WHERE pv.workflow_profile_version_id = ? AND p.media_kind = 'video' LIMIT 1`,
       )
       .get(profileVersionId);
-    if (forceVideo || videoPreset || profile.manifest.capability?.targetMedia.includes('video')) {
+    if (
+      input.targetType === 'scene' &&
+      (forceVideo || videoPreset || profile.manifest.capability?.targetMedia.includes('video'))
+    ) {
       if (!this.options.assertVideo)
-        throw new MediaGenerationError('DEPENDENCY_ERROR', '视频生成需要用户确认首尾帧方案。');
+        throw new MediaGenerationError(
+          'DEPENDENCY_ERROR',
+          '镜头视频生成需要用户确认当前参考与动作方案。',
+        );
       await this.options.assertVideo(projectId, profile.manifest, input, profileVersionId);
     }
     const issue = comfyUiWorkflowInputIssue(profile.manifest, input);
@@ -1189,6 +1196,23 @@ export class MediaGenerationService {
         .get(source.crop.artifactId) as { sha256: string; state: string } | undefined;
       if (crop?.state !== 'active' || crop.sha256 !== source.crop.sha256)
         conflict('人物裁切参考图已不可用或校验不匹配。');
+    }
+    if (input.contextSnapshot.characterGenerationMode === 'reference_video') {
+      const bindings = comfyUiImageBindingsSchema.parse(
+        input.contextSnapshot.workflowInputArtifacts ?? [],
+      );
+      if (bindings.length < 2) conflict('人物视频至少需要两张可追溯参考图，当前参考集不完整。');
+      for (const binding of bindings) {
+        if (binding.artifactId !== source.artifactId || binding.expectedSha256 !== source.sha256)
+          conflict('人物视频参考集只能来自当前人物的已核对图片。');
+        if (binding.crop !== undefined) {
+          const crop = project
+            .prepare(`SELECT sha256, state FROM artifacts WHERE artifact_id=?`)
+            .get(binding.crop.artifactId) as { sha256: string; state: string } | undefined;
+          if (crop?.state !== 'active' || crop.sha256 !== binding.crop.sha256)
+            conflict('人物视频参考裁切已不可用或校验不匹配。');
+        }
+      }
     }
   }
 

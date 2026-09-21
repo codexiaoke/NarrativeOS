@@ -35,7 +35,32 @@ async function fixture() {
               artifact: { artifactId: randomUUID(), sha256: 'c'.repeat(64) },
               actionState: '钥匙放在柜台',
             },
-            units: [{ kind: 'shot_video', textSpecification: { action: '放下钥匙，抬眼看店主' } }],
+            units: [
+              {
+                kind: 'shot_video',
+                textSpecification: {
+                  action: '放下钥匙，抬眼看店主',
+                  referenceSlots: [
+                    {
+                      role: 'character_look',
+                      sourceVersionId: randomUUID(),
+                      label: '陈穗人物参考：黑色高领与深色外套',
+                      required: true,
+                      artifact: { artifactId: randomUUID(), sha256: 'd'.repeat(64) },
+                      status: 'available',
+                    },
+                    {
+                      role: 'environment',
+                      sourceVersionId: randomUUID(),
+                      label: '关店后的餐馆空间参考',
+                      required: true,
+                      artifact: { artifactId: randomUUID(), sha256: 'e'.repeat(64) },
+                      status: 'available',
+                    },
+                  ],
+                },
+              },
+            ],
           },
         ],
       },
@@ -43,7 +68,7 @@ async function fixture() {
   } as unknown as DirectorWorkspace;
   const preset = {
     id: randomUUID(),
-    name: '既有首尾帧视频',
+    name: '既有多图参考视频',
     mediaKind: 'video',
     current: {
       versionId: randomUUID(),
@@ -56,15 +81,15 @@ async function fixture() {
       modelDependencies: ['existing-model'],
       knownLimitations: ['无声音输出'],
       availableInputSlots: [
-        'start_frame',
-        'end_frame',
+        'custom.reference_image_1',
+        'custom.reference_image_2',
         'positive_prompt',
         'duration_frames',
         'frame_rate',
       ],
       inputSlots: [
-        'start_frame',
-        'end_frame',
+        'custom.reference_image_1',
+        'custom.reference_image_2',
         'positive_prompt',
         'duration_frames',
         'frame_rate',
@@ -139,7 +164,8 @@ test('one internal call compiles formal shot and workflow context, pins the save
   const request = f.generate.mock.calls[0] as unknown as [
     { userPrompt: string; outputTool: { parameters: unknown } },
   ];
-  expect(request[0].userPrompt).toContain('手握钥匙');
+  expect(request[0].userPrompt).toContain('陈穗人物参考：黑色高领与深色外套');
+  expect(request[0].userPrompt).toContain('关店后的餐馆空间参考');
   expect(request[0].userPrompt).toContain('无声音输出');
   expect(JSON.stringify(request[0].outputTool.parameters)).toContain('const');
   expect(await f.service.prepare(f.task, f.input)).toMatchObject({ reused: true });
@@ -147,7 +173,7 @@ test('one internal call compiles formal shot and workflow context, pins the save
   expect(f.sources.save).toHaveBeenCalledTimes(1);
 });
 
-test('missing frames or video specification returns a concrete prerequisite before spending tokens', async () => {
+test('missing references or video specification returns a concrete prerequisite before spending tokens', async () => {
   const f = await fixture();
   f.shot.baseSchemeHash = null;
   f.workspace.scenes[0]!.issues = ['Current directing, delivery and visual releases are required.'];
@@ -161,7 +187,7 @@ test('missing frames or video specification returns a concrete prerequisite befo
   expect(f.sources.save).not.toHaveBeenCalled();
 });
 
-test('incompatible frame bindings and unsupported negative prompts cannot be saved', async () => {
+test('incompatible reference bindings and unsupported negative prompts cannot be saved', async () => {
   const f = await fixture();
   f.preset.promptCapabilities.inputSlots[1]!.nodeId = '0';
   await expect(f.service.prepare(f.task, f.input)).rejects.toThrow('独立');
@@ -184,7 +210,7 @@ test('requires numeric duration controls, including integer ports, before callin
   expect(await f.service.prepare(f.task, f.input)).toMatchObject({ status: 'saved' });
 });
 
-test('a prompt changed during generation is detected even when the frame scheme stays the same', async () => {
+test('a prompt changed during generation is detected even when the reference scheme stays the same', async () => {
   const f = await fixture();
   f.generate.mockImplementationOnce(async () => {
     f.shot.videoPrompt = {

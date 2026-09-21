@@ -40,6 +40,8 @@ async function fixture() {
   });
   const start = { artifactId: randomUUID(), sha256: 'b'.repeat(64) },
     end = { artifactId: randomUUID(), sha256: 'c'.repeat(64) };
+  const characterLookVersionId = randomUUID();
+  const environmentVersionId = randomUUID();
   const workspace = {
     projectId,
     scenes: [
@@ -66,7 +68,26 @@ async function fixture() {
               {
                 kind: 'shot_video',
                 frameRate: { numerator: 24, denominator: 1 },
-                textSpecification: {},
+                textSpecification: {
+                  referenceSlots: [
+                    {
+                      role: 'character_look',
+                      sourceVersionId: characterLookVersionId,
+                      label: '人物当前装造',
+                      required: true,
+                      artifact: start,
+                      status: 'available',
+                    },
+                    {
+                      role: 'environment',
+                      sourceVersionId: environmentVersionId,
+                      label: '场景空间参考',
+                      required: true,
+                      artifact: end,
+                      status: 'available',
+                    },
+                  ],
+                },
               },
             ],
           },
@@ -85,10 +106,38 @@ async function fixture() {
   };
   const manifest = {
     inputSlots: [
-      { slotId: 'start_frame', valueType: 'artifact', nodeId: '10', inputName: 'start' },
-      { slotId: 'end_frame', valueType: 'artifact', nodeId: '11', inputName: 'end' },
-      { slotId: 'duration_frames', valueType: 'number', nodeId: '12', inputName: 'length' },
-      { slotId: 'frame_rate', valueType: 'number', nodeId: '13', inputName: 'fps' },
+      {
+        slotId: 'custom.reference_image_1',
+        valueType: 'artifact',
+        nodeId: '10',
+        inputName: 'image',
+        required: true,
+        runtimeSource: { kind: 'artifact' },
+      },
+      {
+        slotId: 'custom.reference_image_2',
+        valueType: 'artifact',
+        nodeId: '11',
+        inputName: 'image',
+        required: true,
+        runtimeSource: { kind: 'artifact' },
+      },
+      {
+        slotId: 'duration_frames',
+        valueType: 'number',
+        nodeId: '12',
+        inputName: 'length',
+        required: true,
+        runtimeSource: { kind: 'parameter', parameterKey: 'durationFrames' },
+      },
+      {
+        slotId: 'frame_rate',
+        valueType: 'number',
+        nodeId: '13',
+        inputName: 'fps',
+        required: true,
+        runtimeSource: { kind: 'parameter', parameterKey: 'frameRate' },
+      },
     ],
   } as Pick<WorkflowManifest, 'inputSlots'>;
   const input: {
@@ -109,11 +158,16 @@ async function fixture() {
       workflowInputArtifacts: [
         {
           nodeId: '10',
-          inputName: 'start',
+          inputName: 'image',
           artifactId: start.artifactId,
           expectedSha256: start.sha256,
         },
-        { nodeId: '11', inputName: 'end', artifactId: end.artifactId, expectedSha256: end.sha256 },
+        {
+          nodeId: '11',
+          inputName: 'image',
+          artifactId: end.artifactId,
+          expectedSha256: end.sha256,
+        },
       ],
     },
   };
@@ -208,7 +262,7 @@ describe('director confirmation boundary', () => {
     db.close();
   });
 
-  it('rejects a different executable workflow even with confirmed frames and identical text', async () => {
+  it('rejects a different executable workflow even with confirmed references and identical text', async () => {
     const f = await fixture();
     await f.approve();
     const workflowProfileVersionId = randomUUID();
@@ -236,7 +290,7 @@ describe('director confirmation boundary', () => {
     f.shot.issues = ['missing frame'];
     await expect(f.service.confirm(f.confirmInput)).rejects.toThrow('尚未就绪');
   });
-  it('allows exactly the confirmed frames, prompt, scene and duration', async () => {
+  it('allows exactly the confirmed references, prompt, scene and duration', async () => {
     const f = await fixture();
     await f.approve();
     await expect(f.service.assertVideo(f.projectId, f.manifest, f.input)).resolves.toBeUndefined();
@@ -248,8 +302,8 @@ describe('director confirmation boundary', () => {
     'duration',
     'frameRate',
     'scene',
-    'end frame',
-    'single frame',
+    'changed reference',
+    'single reference',
     'same port',
     'missing execution',
   ] as const)('rejects %s before submission', async (kind) => {
@@ -260,13 +314,13 @@ describe('director confirmation boundary', () => {
     if (kind === 'duration') f.input.parametersSnapshot.durationFrames = 240;
     if (kind === 'frameRate') f.input.parametersSnapshot.frameRate = 30;
     if (kind === 'scene') f.input.targetId = randomUUID();
-    if (kind === 'end frame')
+    if (kind === 'changed reference')
       (f.input.contextSnapshot!.workflowInputArtifacts as { artifactId: string }[])[1]!.artifactId =
         randomUUID();
-    if (kind === 'single frame') f.manifest.inputSlots.splice(1, 1);
+    if (kind === 'single reference') f.manifest.inputSlots.splice(1, 1);
     if (kind === 'same port') {
       f.manifest.inputSlots[1]!.nodeId = '10';
-      f.manifest.inputSlots[1]!.inputName = 'start';
+      f.manifest.inputSlots[1]!.inputName = 'image';
     }
     if (kind === 'missing execution') f.shot.videoPrompt = null;
     await expect(f.service.assertVideo(f.projectId, f.manifest, f.input)).rejects.toThrow();

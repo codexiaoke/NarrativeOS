@@ -26,8 +26,14 @@ import {
   bundledCharacterWorkflowHash,
 } from './project-image-tools';
 import {
+  bundledMultiReferenceVideoWorkflowHash,
+  MULTI_REFERENCE_VIDEO_INPUTS,
+  MULTI_REFERENCE_VIDEO_PRESET_NAME,
+} from './bundled-video-workflows';
+import {
   ProjectMediaGenerationToolService,
   characterExecutionPrompt,
+  characterVideoPrompt,
 } from './project-media-generation-tool-service';
 
 const PROJECT_ID = '10000000-0000-4000-8000-000000000001';
@@ -50,6 +56,184 @@ describe('ProjectMediaGenerationToolService', () => {
     expect(result).toContain('Generate exactly one complete full-body person and one view');
     expect(result).not.toMatch(
       /Four-panel|Panel [1-4],|across all four panels|every panel|all four frames/u,
+    );
+  });
+
+  it('turns a character sheet prompt into a five-reference H3 video prompt', () => {
+    const result = characterVideoPrompt(
+      'Live-action Chinese woman, age 45. Composition: three-view turnaround reference sheet on a plain background.',
+      'Inside a closed restaurant at night, she looks down at a brass key and then toward the door.',
+    );
+    expect(result).toContain('<Picture 1>');
+    expect(result).toContain('<Picture 5>');
+    expect(result).toContain('closed restaurant at night');
+    expect(result).not.toContain('three-view turnaround');
+    expect(result).toContain('no visible writing');
+  });
+
+  it('prepares the cloud five-reference workflow and submits one character video job', async () => {
+    const source = generationJob('completed', true);
+    source.role = '人物三视图合图';
+    const created = generationJob('preparing');
+    created.candidates = [];
+    created.role = '人物动态测试';
+    const state = workspace(source);
+    state.presets = [];
+    state.connections.push({
+      baseUrl: 'http://192.0.2.10:8188',
+      capabilitySnapshot: {},
+      connectorType: 'comfyui',
+      createdAt: NOW,
+      credentialConfigured: false,
+      deploymentMode: 'remote_self_hosted',
+      id: '10000000-0000-4000-8000-000000000090',
+      isDefault: true,
+      lastCheckedAt: NOW,
+      name: '云端 ComfyUI',
+      proxyUrl: 'http://127.0.0.1:8189',
+      status: 'available',
+      updatedAt: NOW,
+    } as never);
+    const catalog = workflowCatalog();
+    catalog.profiles = [];
+    const videoProfileVersionId = '10000000-0000-4000-8000-000000000093';
+    const videoPresetVersionId = '10000000-0000-4000-8000-000000000094';
+    const ensureVideo = vi.fn(async () => {
+      const manifest = workflowManifest();
+      manifest.apiWorkflowArtifact.expectedSha256 = bundledMultiReferenceVideoWorkflowHash;
+      manifest.capability.targetMedia = ['video'];
+      manifest.capability.maximumReferenceCount = 5;
+      manifest.inputSlots = [
+        manifest.inputSlots[0]!,
+        ...MULTI_REFERENCE_VIDEO_INPUTS.map(({ nodeId, inputName }, index) => ({
+          inputName,
+          nodeId,
+          required: true,
+          runtimeSource: { kind: 'artifact' as const },
+          slotId: `custom.reference_image_${String(index + 1)}` as const,
+          valueType: 'artifact' as const,
+        })),
+      ];
+      catalog.profiles.push({
+        ...workflowCatalog().profiles[0]!,
+        capability: manifest.capability,
+        manifest,
+        profileVersionId: videoProfileVersionId,
+      });
+      state.presets.push({
+        createdAt: NOW,
+        current: {
+          changeSummary: 'cloud H3',
+          connectionId: state.connections[0]!.id,
+          createdAt: NOW,
+          defaultParameters: {
+            durationFrames: 124,
+            frameRate: 24,
+            height: 736,
+            steps: 8,
+            width: 1280,
+          },
+          parentVersionId: null,
+          promptTemplateVersionId: '10000000-0000-4000-8000-000000000091',
+          supportedTargetTypes: ['character', 'scene'],
+          version: 1,
+          versionId: videoPresetVersionId,
+          workflowProfileVersionId: videoProfileVersionId,
+        },
+        id: '10000000-0000-4000-8000-000000000095',
+        mediaKind: 'video',
+        name: MULTI_REFERENCE_VIDEO_PRESET_NAME,
+        projectId: PROJECT_ID,
+        updatedAt: NOW,
+      });
+    });
+    const crops = MULTI_REFERENCE_VIDEO_INPUTS.map((_, index) =>
+      index === 4
+        ? null
+        : {
+            artifactId: `10000000-0000-4000-8000-${String(100 + index).padStart(12, '0')}`,
+            sha256: String(index + 1).repeat(64),
+            x: index * 100,
+            y: 0,
+            width: 100,
+            height: index === 3 ? 400 : 1_536,
+            sourceWidth: 1_024,
+            sourceHeight: 1_536,
+            purpose: index === 3 ? ('face' as const) : ('full_body' as const),
+          },
+    );
+    const prepareReferences = vi.fn(async () => crops);
+    const request = vi.fn(async (message: { operation: string }) => {
+      if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION)
+        return success(message.operation, state);
+      if (message.operation === EXECUTION_GET_WORKFLOW_CATALOG_OPERATION)
+        return success(message.operation, catalog);
+      throw new Error(`unexpected operation ${message.operation}`);
+    });
+    const visual = characterVisualFixture();
+    visual.current.content.characters[0]!.prompts[0]!.view = 'turnaround_sheet';
+    visual.current.content.characters[0]!.prompts[0]!.effectivePositivePrompt =
+      'Live-action Chinese woman, age 45. Composition: three-view turnaround reference sheet.';
+    const service = new ProjectMediaGenerationToolService(
+      { request } as unknown as KernelClient,
+      PROJECT_ID,
+      generationExecutor(),
+      async () => visual,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      ensureVideo,
+      prepareReferences,
+    );
+    const create = vi.spyOn(service, 'createJob').mockResolvedValue({
+      contractVersion: 1,
+      job: created,
+      message: 'submitted',
+    });
+
+    await expect(
+      service.generateCharacterVideo(
+        {
+          character: '林晚秋',
+          action:
+            'Inside a closed restaurant at night, she looks at a brass key, then toward the door.',
+        },
+        'consumer-video-turn',
+      ),
+    ).resolves.toMatchObject({ job: { role: '人物动态测试', status: 'preparing' } });
+    expect(prepareReferences).toHaveBeenCalledWith({
+      projectId: PROJECT_ID,
+      artifactId: ARTIFACT_ID,
+      expectedSha256: 'a'.repeat(64),
+    });
+    expect(ensureVideo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        connectionId: state.connections[0]!.id,
+        projectId: PROJECT_ID,
+        referenceImages: expect.arrayContaining([
+          expect.objectContaining({ nodeId: '5000', inputName: 'image', crop: crops[0] }),
+          expect.objectContaining({ nodeId: '5004', inputName: 'image' }),
+        ]),
+      }),
+    );
+    expect(ensureVideo).toHaveBeenCalledWith(
+      expect.not.objectContaining({ promptTemplateVersionId: expect.anything() }),
+    );
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetType: 'character',
+        targetId: 'lin-wanqiu',
+        role: '人物动态测试',
+        presetVersionId: videoPresetVersionId,
+        characterGenerationMode: 'reference_video',
+        characterReferenceCandidateId: CANDIDATE_ID,
+        positivePrompt: expect.stringContaining('<Picture 5>'),
+        referenceImages: expect.arrayContaining([
+          expect.objectContaining({ nodeId: '5003', crop: crops[3] }),
+          expect.objectContaining({ nodeId: '5004', artifactId: ARTIFACT_ID }),
+        ]),
+      }),
     );
   });
 

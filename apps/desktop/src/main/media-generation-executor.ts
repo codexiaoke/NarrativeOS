@@ -663,7 +663,7 @@ function executionErrorCode(error: unknown): string {
 function executionErrorMessage(error: unknown): string {
   const code = error instanceof Error ? error.message : '';
   if (code === 'DIRECTOR_CONFIRMATION_CHANGED')
-    return '本镜尚未确认或上传期间方案已变化，视频未提交。请查看当前首尾帧与动作方案后重新确认。';
+    return '本镜尚未确认或上传期间方案已变化，视频未提交。请查看当前参考素材与动作方案后重新确认。';
   if (code === 'WORKFLOW_NOT_PUBLISHED') return '所选工作流尚未完成真实试跑并发布。';
   if (code === 'CONNECTION_NOT_FOUND') return '没有找到可用的 ComfyUI 连接。';
   if (code === 'CANDIDATE_BATCH_UNSUPPORTED')

@@ -8,6 +8,7 @@ import {
   type DirectorSaveVideoPromptInput,
   directorWorkspaceSchema,
   comfyUiImageBindings,
+  isComfyUiImageSlot,
   type DirectorWorkspace,
   type DirectorShot,
   type DirectorConfirmShotInput,
@@ -108,13 +109,6 @@ export class DirectorWorkbenchService {
               );
               const start = starts.length === 1 ? starts[0]! : null;
               const end = ends.length === 1 ? ends[0]! : null;
-              if (starts.length > 1 || ends.length > 1)
-                issues.push('本镜有多个首帧或尾帧定义，需要先明确配对。');
-              const framesReady = [start, end].every(
-                (p) =>
-                  p?.artifact && this.artifactValid(db, p.artifact.artifactId, p.artifact.sha256),
-              );
-              if (!framesReady) issues.push('需要当前首帧和尾帧的真实图片。');
               const units =
                 handoffs.state === 'ready'
                   ? (handoffs.currentHandoff?.units.filter(
@@ -123,16 +117,33 @@ export class DirectorWorkbenchService {
                         u.sequenceItemId === item.sequenceItemId,
                     ) ?? [])
                   : [];
-              const baseSchemeHash = framesReady
+              const videoUnit = units.find((unit) => unit.kind === 'shot_video');
+              const references = videoUnit?.textSpecification?.referenceSlots ?? [];
+              const requiredReferences = references.filter((reference) => reference.required);
+              const referenceArtifacts = references.flatMap((reference) =>
+                reference.artifact ? [reference.artifact] : [],
+              );
+              const referencesReady =
+                requiredReferences.every(
+                  (reference) =>
+                    reference.artifact !== null &&
+                    this.artifactValid(
+                      db,
+                      reference.artifact.artifactId,
+                      reference.artifact.sha256,
+                    ),
+                ) && referenceArtifacts.length >= 2;
+              if (!referencesReady) issues.push('需要至少两张当前人物、场景或道具的真实参考图。');
+              const baseSchemeHash = referencesReady
                 ? digest({
                     plan: plan.contentHash,
                     duration: item.targetDurationFrames,
-                    frames: [start, end].map((p) => ({
-                      contentHash: p!.contentHash,
-                      artifact: p!.artifact,
+                    references: references.map((reference) => ({
+                      role: reference.role,
+                      sourceVersionId: reference.sourceVersionId,
+                      artifact: reference.artifact,
                     })),
-                    specification:
-                      units.find((u) => u.kind === 'shot_video')?.textSpecification ?? null,
+                    specification: videoUnit?.textSpecification ?? null,
                   })
                 : null;
               const promptRow = db
@@ -196,7 +207,7 @@ export class DirectorWorkbenchService {
         );
         scenes.push(...batch);
       }
-      if (before !== this.stamp(db)) conflict('制作内容刚刚更新，请刷新后再检查首尾帧。');
+      if (before !== this.stamp(db)) conflict('制作内容刚刚更新，请刷新后再检查参考素材。');
       return directorWorkspaceSchema.parse({ projectId, scenes });
     } finally {
       db.close();
@@ -212,7 +223,7 @@ export class DirectorWorkbenchService {
         .flatMap((s) => s.shots)
         .find((s) => s.plan.shotId === input.shotId && s.schemeHash === input.expectedSchemeHash);
       if (!shot || shot.schemeHash !== input.expectedSchemeHash || shot.issues.length)
-        conflict('首尾帧或镜头方案已变化／尚未就绪，请查看当前方案后确认。');
+        conflict('参考素材或镜头方案已变化／尚未就绪，请查看当前方案后确认。');
       return db
         .transaction(() => {
           if (before !== this.stamp(db)) conflict('方案在确认期间发生变化，请重新查看。');
@@ -263,7 +274,7 @@ export class DirectorWorkbenchService {
             s.plan.shotId === input.shotId && s.baseSchemeHash === input.expectedBaseSchemeHash,
         );
       if (!shot || shot.issues.length)
-        conflict('当前首尾帧与镜头方案尚未就绪或已经变化，请重新读取。');
+        conflict('当前参考素材与镜头方案尚未就绪或已经变化，请重新读取。');
       const previousRow = db
         .prepare(
           'SELECT snapshot_json FROM director_video_prompts WHERE project_id = ? AND shot_id = ? AND base_scheme_hash = ?',
@@ -321,7 +332,7 @@ export class DirectorWorkbenchService {
   ): Promise<void> {
     const snapshot = input.contextSnapshot?.directorConfirmation as
       { shotId?: string; schemeHash?: string; id?: string } | undefined;
-    if (!snapshot?.shotId) conflict('生成视频前，请用户确认本镜首尾帧与动作方案。');
+    if (!snapshot?.shotId) conflict('生成视频前，请用户确认本镜参考素材与动作方案。');
     const workspace = await this.getWorkspace(projectId);
     const scene = workspace.scenes.find((s) =>
       s.shots.some(
@@ -336,7 +347,7 @@ export class DirectorWorkbenchService {
       snapshot.id !== shot.confirmation?.id ||
       snapshot.schemeHash !== shot.schemeHash
     )
-      conflict('本镜尚未确认，或确认已失效；请查看当前首尾帧后重新确认。');
+      conflict('本镜尚未确认，或确认已失效；请查看当前参考素材后重新确认。');
     if (input.targetType !== 'scene' || input.targetId !== scene!.directing.scene.scriptSceneId)
       conflict('视频必须提交到确认方案所属的场景。');
     const unit = shot.units.find((u) => u.kind === 'shot_video');
@@ -368,30 +379,37 @@ export class DirectorWorkbenchService {
       )
         conflict('当前视频流程无法按本镜确认的时长和帧率执行，请选择有对应控制输入的工作流。');
     }
+    const referenceArtifacts = (unit.textSpecification.referenceSlots ?? []).flatMap((reference) =>
+      reference.artifact ? [reference.artifact] : [],
+    );
     const bindings = comfyUiImageBindings(input);
-    if (bindings.length !== 2)
-      conflict('当前确认方案的视频输入是首帧与尾帧，不能临时加入其他未确认图片。');
-    const slots = ['start_frame', 'end_frame'].map((role, i) => {
-      const matches = manifest.inputSlots.filter(
-        (s) => s.slotId === role && s.valueType === 'artifact',
-      );
-      if (matches.length !== 1)
-        conflict('当前视频流程不能明确接收首尾两帧，请选择支持首尾帧的工作流。');
-      const slot = matches[0]!;
-      const frame = (i === 0 ? shot.start : shot.end)!.artifact!;
-      const bound = bindings.find(
-        (b) => b.nodeId === slot.nodeId && b.inputName === slot.inputName,
-      );
-      if (
-        !bound ||
-        bound.crop ||
-        bound.artifactId !== frame.artifactId ||
-        bound.expectedSha256 !== frame.sha256
+    const imageSlots = manifest.inputSlots.filter(isComfyUiImageSlot);
+    if (referenceArtifacts.length < 2 || bindings.length < 2 || imageSlots.length < 2)
+      conflict('当前视频方案需要至少两张正式参考图，并绑定到多图工作流。');
+    if (
+      new Set(imageSlots.map((slot) => `${slot.nodeId}:${slot.inputName}`)).size < 2 ||
+      new Set(bindings.map((binding) => `${binding.nodeId}:${binding.inputName}`)).size < 2
+    )
+      conflict('多张参考图必须绑定到云端工作流的独立输入端口。');
+    if (
+      referenceArtifacts.some(
+        (artifact) =>
+          !bindings.some(
+            (binding) =>
+              binding.artifactId === artifact.artifactId &&
+              binding.expectedSha256 === artifact.sha256,
+          ),
+      ) ||
+      bindings.some(
+        (binding) =>
+          !referenceArtifacts.some(
+            (artifact) =>
+              binding.artifactId === artifact.artifactId &&
+              binding.expectedSha256 === artifact.sha256,
+          ),
       )
-        conflict('视频必须实际绑定用户确认的首帧和尾帧原图。');
-      return `${slot.nodeId}:${slot.inputName}`;
-    });
-    if (slots[0] === slots[1]) conflict('首帧和尾帧必须有独立输入。');
+    )
+      conflict('视频必须实际绑定用户确认的当前人物、场景与道具参考图。');
   }
 
   private artifactValid(db: Database.Database, artifactId: string, sha256: string) {

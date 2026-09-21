@@ -80,7 +80,9 @@ import {
   persistTurnaroundExpressionCrop,
   persistTurnaroundFaceCrop,
   persistTurnaroundFullBodyCrop,
+  persistTurnaroundVideoReferences,
 } from './reference-image-crop';
+import { ensureBundledMultiReferenceVideoPreset } from './project-video-tools';
 import {
   developCharacterVisualSchema,
   type ProjectInternalCharacterVisualService,
@@ -182,6 +184,7 @@ import {
   mediaGenerationAdoptCandidateArgumentsSchema,
   mediaGenerationCreateJobArgumentsSchema,
   generateCharacterImageArgumentsSchema,
+  generateCharacterVideoArgumentsSchema,
   mediaGenerationGetWorkspaceArgumentsSchema,
   mediaGenerationJobActionArgumentsSchema,
   mediaGenerationPresentCandidatesArgumentsSchema,
@@ -1248,6 +1251,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           )
         ).crop,
       (input) => ensureBundledCharacterTextPreset(this.#kernel, this.#validateWorkflow, input),
+      (input) =>
+        ensureBundledMultiReferenceVideoPreset(this.#kernel, this.#validateWorkflow, input),
+      (input) =>
+        persistTurnaroundVideoReferences(
+          this.#kernel,
+          input.projectId,
+          input.artifactId,
+          input.expectedSha256,
+        ),
     );
     registerDirectorWorkbenchTools(
       server,
@@ -2013,7 +2025,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'director.prepare_shot_prompt',
       {
         description:
-          '为一个正式镜头内部编写并保存英文视频提示词。只传集、场、镜头编号和要求，可选视频预设名称；内部读取本镜动作、首尾帧元数据和现有工作流能力，绑定版本，无需预读工作台或手写提示词。缺少正式帧或规格时先返回缺项，不循环生成。只保存文字，不确认、不生成视频。',
+          '为一个正式镜头内部编写并保存英文视频提示词。只传集、场、镜头编号和要求，可选视频预设名称；内部读取本镜动作、多图参考元数据和现有工作流能力，绑定版本，无需预读工作台或手写提示词。缺少正式参考图或规格时先返回缺项，不循环生成。只保存文字，不确认、不生成视频。',
         inputSchema: prepareDirectorPromptSchema,
       },
       (input) =>
@@ -2528,6 +2540,20 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             }
           }
           return generateCharacterImage(input, capability.task.runId);
+        }),
+    );
+    server.registerTool(
+      'media_generation.generate_character_video',
+      {
+        description:
+          '用当前人物三视图生成约五秒的真实人物视频。用户只需说人物、动作、场景或镜头感觉；把这些要求整理为简洁英文 action 后直接调用，不要让用户选择工作流、节点、模型、首帧或尾帧。宿主会从当前人物图确定性准备正面、侧面、背面、脸部和完整设定图五张可追溯参考，自动试跑并发布云端 H3 多图工作流，再提交耐久任务。不会自动采用候选。',
+        inputSchema: generateCharacterVideoArgumentsSchema,
+      },
+      (input) =>
+        runTool(async () => {
+          if (!capability.task)
+            throw new ProjectAgentToolError('SCOPE_REQUIRED', '请先明确人物视频任务。');
+          return mediaGeneration.generateCharacterVideo(input, capability.task.runId);
         }),
     );
     server.registerTool(

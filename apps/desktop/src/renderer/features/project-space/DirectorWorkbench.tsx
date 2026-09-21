@@ -23,8 +23,8 @@ const seconds = (shot: DirectorShot) =>
   shot.plan.timing.frameRate.numerator;
 function directorShotStatus(shot: DirectorShot, media: MediaGenerationWorkspace) {
   if (pendingFrameCandidate(media, shot, 'start') || pendingFrameCandidate(media, shot, 'end'))
-    return '已有画面待选用';
-  if (!shot.start?.artifact || !shot.end?.artifact) return '待生成首尾帧';
+    return '已有关键画面待选用';
+  if (shot.issues.some((issue) => issue.includes('参考图'))) return '待补多图参考';
   if (shot.issues.length) return '需更新方案';
   if (shot.confirmationValid) return '已确认方案';
   return shot.confirmation ? '需重新确认' : '待确认方案';
@@ -86,7 +86,7 @@ export function DirectorWorkbench({
   const visible = (shot: DirectorShot) =>
     filter === 'all' ||
     (filter === 'confirm' && !shot.confirmationValid) ||
-    (filter === 'frames' && (!shot.start?.artifact || !shot.end?.artifact)) ||
+    (filter === 'references' && shot.issues.some((issue) => issue.includes('参考图'))) ||
     (filter === 'video' && !adoptedVideo(mediaWorkspace, shot)) ||
     (filter === 'failed' && videoJobs(mediaWorkspace, shot).some((j) => j.status === 'failed')) ||
     (filter === 'candidates' &&
@@ -137,7 +137,7 @@ export function DirectorWorkbench({
   };
   const generate = (entries: typeof all) =>
     request(
-      `生成以下已确认镜头方案的视频：${entries.map((e) => shotLabel(e.scene, e.shot)).join('、')}。先读取导演工作台，保持已确认首尾帧、动作、运镜和时长；如果执行提示词尚未准备，先准备并展示给我确认新版方案，不提交视频；逐镜检查实际接收首尾两帧的已发布 ComfyUI 流程。只处理当前已确认且条件就绪的镜头，保留其他候选，不自动采用、不下载模型。`,
+      `生成以下已确认镜头方案的视频：${entries.map((e) => shotLabel(e.scene, e.shot)).join('、')}。先读取导演工作台，保持已确认的人物、场景、道具参考、动作、运镜和时长；如果执行提示词尚未准备，先准备并展示给我确认新版方案，不提交视频；逐镜使用已发布的云端 ComfyUI 多图参考流程。只处理当前已确认且条件就绪的镜头，保留其他候选，不自动采用、不下载模型。`,
     );
 
   const [appliedFocus, setAppliedFocus] = useState<string | undefined>(undefined);
@@ -158,7 +158,7 @@ export function DirectorWorkbench({
       <section className={css.empty}>
         <span className={css.eyebrow}>导演工作台</span>
         <h3>从第一场戏开始</h3>
-        <p>先完成正式剧本，再由 Agent 把每场戏设计成镜头和首尾帧。</p>
+        <p>先完成正式剧本，再由 Agent 把每场戏设计成镜头、关键画面和参考素材。</p>
         <button
           disabled={!onRequestAgent}
           onClick={() =>
@@ -194,14 +194,14 @@ export function DirectorWorkbench({
             </select>
           )}
         </div>
-        <p>先看首尾帧与动作方案，确认后再生成视频。</p>
+        <p>先看多图参考与动作方案，确认后再生成视频。</p>
         <div className={css.stats}>
           {[
             ['场景', scenes.length],
             ['镜头', all.length],
             [
-              '首尾帧齐全',
-              all.filter((e) => e.shot.start?.artifact && e.shot.end?.artifact).length,
+              '参考集就绪',
+              all.filter((e) => !e.shot.issues.some((issue) => issue.includes('参考图'))).length,
             ],
             ['已确认', all.filter((e) => e.shot.confirmationValid).length],
             ['视频已采用', all.filter((e) => adoptedVideo(mediaWorkspace, e.shot)).length],
@@ -256,7 +256,7 @@ export function DirectorWorkbench({
                 >
                   <option value="all">全部镜头</option>
                   <option value="confirm">待确认／需更新</option>
-                  <option value="frames">缺少首尾帧</option>
+                  <option value="references">缺少参考图</option>
                   <option value="video">未采用视频</option>
                   <option value="candidates">有视频候选</option>
                   <option value="failed">视频生成失败</option>
@@ -308,7 +308,7 @@ export function DirectorWorkbench({
                           disabled={!onRequestAgent}
                           onClick={() =>
                             request(
-                              `为${sceneLabel(scene)}「${source.heading}」完成导演意图、场面调度、镜头序列与首尾帧文字设计；复用正式剧本和人物场景版本，不生成图片或视频。`,
+                              `为${sceneLabel(scene)}「${source.heading}」完成导演意图、场面调度、镜头序列与关键画面文字设计；复用正式剧本和人物场景版本，不生成图片或视频。`,
                             )
                           }
                         >
@@ -325,7 +325,7 @@ export function DirectorWorkbench({
                           </div>
                           <button
                             className={css.framePairButton}
-                            aria-label={`查看 ${shotLabel(scene, shot)} 首尾帧与详情`}
+                            aria-label={`查看 ${shotLabel(scene, shot)} 关键画面、参考素材与详情`}
                             onClick={() => setSelected(shot.item.sequenceItemId)}
                           >
                             <FramePair
@@ -393,7 +393,7 @@ export function DirectorWorkbench({
                             disabled={!onRequestAgent}
                             onClick={() =>
                               request(
-                                `继续完善${sceneLabel(scene)}「${source.heading}」：读取当前导演工作台，优先补齐缺失的首尾帧设计和图片，保持已确认方案，沿用已安装 ComfyUI 模型；生成前核对人物与场景实际参考输入，不生成视频、不自动确认。`,
+                                `继续完善${sceneLabel(scene)}「${source.heading}」：读取当前导演工作台，优先补齐人物、场景、道具的多图参考和缺失关键画面，保持已确认方案，使用现有云端 ComfyUI 工作流；不生成视频、不自动确认。`,
                               )
                             }
                           >
@@ -442,7 +442,7 @@ export function DirectorWorkbench({
                 >
                   {confirmingBatch
                     ? '正在保存确认…'
-                    : `确认所选 ${confirmable.length} 镜首尾帧与动作`}
+                    : `确认所选 ${confirmable.length} 镜参考与动作`}
                 </button>
               )}
               {!confirmed.length && all.some((e) => !e.shot.confirmationValid) && (
@@ -510,8 +510,8 @@ function FramePair({
     <div className={css.framePair}>
       {(
         [
-          ['start', '首帧'],
-          ['end', '尾帧'],
+          ['start', '起始关键画面'],
+          ['end', '结束关键画面'],
         ] as const
       ).map(([kind, label]) => (
         <figure key={kind}>
@@ -727,11 +727,11 @@ function ShotDialog({
           <div className={css.detailGrid}>
             <div>
               <strong>起始状态</strong>
-              <p>{shot.start?.actionState ?? '尚未设计首帧状态'}</p>
+              <p>{shot.start?.actionState ?? '尚未设计起始状态'}</p>
             </div>
             <div>
               <strong>结束状态</strong>
-              <p>{shot.end?.actionState ?? '尚未设计尾帧状态'}</p>
+              <p>{shot.end?.actionState ?? '尚未设计结束状态'}</p>
             </div>
             <div>
               <strong>摄影机</strong>
@@ -774,7 +774,7 @@ function ShotDialog({
           ))}
         </details>
         <details>
-          <summary>提示词 · 首帧／尾帧／视频</summary>
+          <summary>提示词 · 关键画面／视频</summary>
           {(['start', 'end'] as const).map((kind) => {
             const frame = shot[kind];
             const spec = shot.units.find(
@@ -785,7 +785,7 @@ function ShotDialog({
             )?.textSpecification;
             return (
               <div key={kind}>
-                <h4>{kind === 'start' ? '首帧' : '尾帧'}图片提示词</h4>
+                <h4>{kind === 'start' ? '起始关键画面' : '结束关键画面'}图片提示词</h4>
                 <pre>{spec?.prompts.image ?? '尚未编译当前版本提示词。'}</pre>
               </div>
             );
@@ -805,7 +805,7 @@ function ShotDialog({
             disabled={!onRequest || !shot.baseSchemeHash || !!shot.issues.length}
             onClick={() =>
               onRequest?.(
-                `为${shotLabel(scene, shot)}准备适配现有视频工作流的英文执行提示词，忠实保留当前首尾帧、动作、运镜、时长和声音要求，保存并展示给我核对；不替我确认，不生成视频，不下载模型。`,
+                `为${shotLabel(scene, shot)}准备适配现有云端多图视频工作流的英文执行提示词，按顺序定义人物、场景和道具参考图，忠实保留动作、运镜、时长和声音要求，保存并展示给我核对；不替我确认，不生成视频，不下载模型。`,
               )
             }
           >
@@ -817,7 +817,7 @@ function ShotDialog({
             disabled={!onRequest}
             onClick={() =>
               onRequest?.(
-                `检查${shotLabel(scene, shot)}的首尾帧与视频提示词，先说明建议修改范围，不直接改动已确认方案，不生成视频。`,
+                `检查${shotLabel(scene, shot)}的多图参考与视频提示词，先说明建议修改范围，不直接改动已确认方案，不生成视频。`,
               )
             }
           >
@@ -832,7 +832,7 @@ function ShotDialog({
           {shot.confirmation && (
             <p>上次用户确认：{new Date(shot.confirmation.confirmedAt).toLocaleString('zh-CN')}</p>
           )}
-          <p>更换首尾帧、修改动作、运镜或时长后，需要确认新版方案。旧候选保留。</p>
+          <p>更换参考素材、修改动作、运镜或时长后，需要确认新版方案。旧候选保留。</p>
           {shot.issues.map((issue, i) => (
             <p key={i}>{issue}</p>
           ))}
@@ -926,23 +926,23 @@ function ShotDialog({
           </button>
         </div>
         <div className={css.primaryActions}>
-          {(!shot.start?.artifact || !shot.end?.artifact) && (
+          {shot.issues.some((issue) => issue.includes('参考图')) && (
             <button
               disabled={!onRequest}
               onClick={() =>
                 onRequest?.(
-                  `补齐${shotLabel(scene, shot)}当前缺少的首尾帧设计和图片，只处理这一镜，复用正式人物与场景参考及现有 ComfyUI 模型；之后准备当前方案的视频执行提示词供我核对。不要替我确认，不生成视频，不下载模型。`,
+                  `补齐${shotLabel(scene, shot)}当前缺少的人物、场景或道具参考图，只处理这一镜，使用现有云端 ComfyUI 工作流；之后准备当前方案的视频执行提示词供我核对。不要替我确认，不生成视频，不下载模型。`,
                 )
               }
             >
-              让 Agent 补齐本镜首尾帧
+              让 Agent 补齐本镜参考图
             </button>
           )}
           <button
             disabled={!onRequest}
             onClick={() =>
               onRequest?.(
-                `我要修改${shotLabel(scene, shot)}，请先读取当前首尾帧与镜头方案，结合我接下来的要求修改这一镜，保留其他镜头。`,
+                `我要修改${shotLabel(scene, shot)}，请先读取当前参考素材与镜头方案，结合我接下来的要求修改这一镜，保留其他镜头。`,
               )
             }
           >
@@ -957,7 +957,7 @@ function ShotDialog({
               disabled={busy || !shot.schemeHash || !!shot.issues.length || !bridge.director}
               onClick={() => void confirm()}
             >
-              {busy ? '正在保存…' : '确认本版首尾帧与动作'}
+              {busy ? '正在保存…' : '确认本版参考与动作'}
             </button>
           )}
         </div>
@@ -966,7 +966,7 @@ function ShotDialog({
             ? '本版方案已由用户确认。执行提示词变化后需重新确认，视频结果仍需查看。'
             : pendingFrameCandidate(media, shot, 'start') ||
                 pendingFrameCandidate(media, shot, 'end')
-              ? '已有候选图，可告诉 Agent 选用哪张或需要怎么修改；选用后再确认画面方案。'
+              ? '已有关键画面候选，可告诉 Agent 选用哪张或需要怎么修改；它们用于分镜查看，不再作为视频的固定首尾输入。'
               : (shot.issues[0] ?? '确认只保存本版方案，不会自动生成视频。')}
         </small>
       </footer>
@@ -1038,7 +1038,7 @@ function DirectorPlayback({
           bridge={bridge}
           projectId={projectId}
           artifact={entry.shot[frame]?.artifact ?? null}
-          label={frame === 'start' ? '首帧' : '尾帧'}
+          label={frame === 'start' ? '起始关键画面' : '结束关键画面'}
         />
       )}
       <div className={css.playbackControls}>
@@ -1060,7 +1060,7 @@ function DirectorPlayback({
         <button onClick={() => onOpen(entry.shot.item.sequenceItemId)}>查看本镜</button>
       </div>
       <p className={css.hint}>
-        空缺镜头不会被跳过。静帧仅表示首尾画面与计划时长，不代表真实动作或声音。
+        空缺镜头不会被跳过。关键画面用于分镜预览，视频执行使用已确认的多图参考、动作与计划时长。
       </p>
       <div className={css.timeline}>
         {entries.map((e, i) => (
