@@ -1730,6 +1730,72 @@ test('injects the host-read latest scene task so a status answer needs no model 
   }
 });
 
+test('requires the exact current character image tool for a direct generation request', async () => {
+  const toolName = narrativeCallableToolName('media_generation.generate_character_image');
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-character-image-completion-'));
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'cordis.yml',
+    structuredRuntimeSource(`
+      const taskControl = JSON.parse(process.env.NARRATIVEOS_TASK_CONTROL_JSON);
+      if (taskControl.preferredCompletionTool !== '${toolName}') throw new Error('preferred character image tool missing');
+      if (taskControl.requiredCurrentTool !== '${toolName}') throw new Error('required current character image tool missing');
+      if (taskControl.maxModelSteps !== 8) throw new Error('character image step budget missing');
+      if (JSON.stringify(taskControl.completionTools) !== JSON.stringify(['${toolName}'])) throw new Error('character image completion tools are not narrowed');
+      notify('session.status', { sessionId, status: 'running' });
+      notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'character-image', name: '${toolName}', arguments: '{"character":"陈穗","role":"人物三视图合图"}' } } });
+      notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'character-image' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"status":"queued"}' }] }] } } } });
+      notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '陈穗的人物三视图已经开始生成。' }] } } } });
+      notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
+      notify('session.status', { sessionId, status: 'idle' });
+    `),
+  );
+  const runtime = new DshRuntimeAdapter({
+    taskPlanner: {
+      async plan({ text }) {
+        return {
+          objective: text,
+          mode: 'edit',
+          deliverable: 'media_generation',
+          writeDomains: ['character_visual', 'media_generation'],
+          authorizationQuote: text,
+          continuesPrevious: false,
+          constraints: [],
+        };
+      },
+    },
+    credentialResolver: { resolve: async () => 'test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: toolBindingProvider(),
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('character-image-completion', PROJECT_ID);
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+    const accepted = await runtime.sendMessage(sessionId, '给陈穗画一张人物三视图吧。');
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({ type: 'run.completed', runId: accepted.runId }),
+      ),
+    );
+    expect(events.filter((event) => event.type === 'tool.started')).toHaveLength(1);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'message.completed',
+        text: '陈穗的人物三视图已经开始生成。',
+      }),
+    );
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
 test('recognizes a successful production task started through a truncated hashed tool name', async () => {
   const toolName = narrativeCallableToolName('storyboard.autonomously_remake_scene');
   expect(toolName).toBe('mcp__narrativeos__storyboard_autonomously_remake_sc_76434df9eb8b');

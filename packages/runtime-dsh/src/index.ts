@@ -46,6 +46,7 @@ import type {
 import { runtimeQuestionAnswerSchema, runtimeToolDomain } from '@narrativeos/runtime-contracts';
 import {
   createTaskRecord,
+  isCurrentCharacterImageGenerationRequest,
   isTaskContinuation,
   resumeIncompleteTask,
   RuntimeTaskStore,
@@ -2045,6 +2046,13 @@ function runtimeEnvironment(
   environment.DSH_SYSTEM_PROMPT = overrides.systemPrompt ?? MAIN_AGENT_SYSTEM_PROMPT;
   const task = overrides.task;
   if (task || overrides.outputTool) {
+    const requiresCurrentCharacterImageInvocation =
+      task !== undefined && isDirectCharacterImageGenerationTask(task);
+    const preferredTaskCompletionTool = requiresCurrentCharacterImageInvocation
+      ? narrativeCallableToolName('media_generation.generate_character_image')
+      : task?.intent.productionStartingStage === undefined
+        ? undefined
+        : narrativeCallableToolName('storyboard.autonomously_remake_scene');
     const completionTools = overrides.outputTool
       ? [
           narrativeCallableToolName(overrides.outputTool),
@@ -2058,13 +2066,16 @@ function runtimeEnvironment(
       ...(task ? { originalRequest: task.userMessage } : {}),
       completionTools,
       ...(task?.intent.productionStartingStage === undefined
-        ? {}
+        ? preferredTaskCompletionTool === undefined
+          ? {}
+          : { preferredCompletionTool: preferredTaskCompletionTool }
         : {
-            preferredCompletionTool: narrativeCallableToolName(
-              'storyboard.autonomously_remake_scene',
-            ),
+            preferredCompletionTool: preferredTaskCompletionTool,
             productionStartingStage: task.intent.productionStartingStage,
           }),
+      ...(requiresCurrentCharacterImageInvocation
+        ? { requiredCurrentTool: preferredTaskCompletionTool }
+        : {}),
       ...(task?.intent.deliverable === 'screenplay'
         ? {
             qualityTool: narrativeCallableToolName('screenplay.check_quality'),
@@ -2073,7 +2084,11 @@ function runtimeEnvironment(
         : {}),
       maxRecoveries: overrides.outputTool ? 4 : 3,
       researchRequired: task === undefined ? false : taskRequiresExternalResearch(task),
-      ...(overrides.maxModelSteps === undefined ? {} : { maxModelSteps: overrides.maxModelSteps }),
+      ...(overrides.maxModelSteps === undefined
+        ? requiresCurrentCharacterImageInvocation
+          ? { maxModelSteps: 8 }
+          : {}
+        : { maxModelSteps: overrides.maxModelSteps }),
     });
   }
   if (options.webAccess !== undefined && overrides.configName !== 'agent-runtime.yml') {
@@ -2089,6 +2104,9 @@ function runtimeEnvironment(
 }
 
 function taskCompletionToolNames(task: RuntimeTaskRecord): readonly string[] {
+  if (isDirectCharacterImageGenerationTask(task)) {
+    return ['media_generation.generate_character_image'];
+  }
   if (
     task.intent.deliverable === 'production' &&
     task.intent.productionStartingStage !== undefined
@@ -2097,6 +2115,16 @@ function taskCompletionToolNames(task: RuntimeTaskRecord): readonly string[] {
   }
   return NARRATIVE_WRITE_TOOL_NAMES.filter(
     (name) => runtimeToolDomain(name) === task.intent.deliverable,
+  );
+}
+
+function isDirectCharacterImageGenerationTask(task: RuntimeTaskRecord): boolean {
+  return (
+    task.intent.mode === 'edit' &&
+    task.intent.deliverable === 'media_generation' &&
+    task.intent.writeDomains.includes('character_visual') &&
+    task.intent.writeDomains.includes('media_generation') &&
+    isCurrentCharacterImageGenerationRequest(task.authorizationSource)
   );
 }
 

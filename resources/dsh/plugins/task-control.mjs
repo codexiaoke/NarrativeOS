@@ -46,6 +46,7 @@ export const inject = ['tools'];
 /** Completion evidence belongs to the task, never to a selected writing skill. */
 export function createCompletionTracker(config) {
   const expected = new Set(config.completionTools);
+  let requiredCurrentToolInvoked = false;
   let saved = false;
   let checked = false;
   let timingReviewPending = false;
@@ -57,6 +58,7 @@ export function createCompletionTracker(config) {
   let reminders = 0;
   return {
     observe(toolName, result) {
+      if (toolName === config.requiredCurrentTool) requiredCurrentToolInvoked = true;
       if ((toolName === 'web_search' || toolName === 'web_fetch') && !result.isError) {
         researchSucceeded = true;
       }
@@ -117,22 +119,29 @@ export function createCompletionTracker(config) {
             timingReviewPending ||
             blockedByScope ||
             automaticRepairStopped));
-      if (writeSatisfied && researchSatisfied) return undefined;
-      if (reminders >= config.maxRecoveries) return undefined;
+      const currentToolSatisfied =
+        config.requiredCurrentTool === undefined || requiredCurrentToolInvoked;
+      if (writeSatisfied && researchSatisfied && currentToolSatisfied) return undefined;
+      // Direct execution requests may inherit old receipts in the conversation.
+      // Never let reminder exhaustion turn that stale history into current-turn
+      // completion evidence. The host step budget remains the bounded fail-safe.
+      if (currentToolSatisfied && reminders >= config.maxRecoveries) return undefined;
       reminders += 1;
-      const missing = !researchSatisfied
-        ? saved
-          ? '已保存明确的项目修改，但用户询问的外部事实尚未通过 web_search 或 web_fetch 核实。请先检索可靠来源，再回答事实问题；不要用模型记忆代替检索。'
-          : '用户询问的外部事实尚未通过 web_search 或 web_fetch 核实。请先检索可靠来源，再继续依赖该事实的保存或回答。'
-        : pendingFailure
-          ? '上一次目标保存失败，请依据具体错误修正同一草稿或操作。'
-          : unavailableTool && config.preferredCompletionTool
-            ? `刚才调用的 ${unavailableTool} 是本回合不存在的历史工具名，没有执行任何业务操作。当前任务的准确入口是 ${config.preferredCompletionTool}；直接调用它，不要再查询 tool.describe、猜测别名或引用旧回合状态。`
-            : config.preferredCompletionTool
-              ? `当前目标尚未通过 ${config.preferredCompletionTool} 成功提交。直接调用这个本回合已加载的准确入口，不要先读取状态、查询 tool.describe 或引用旧回合的 blocked、repeatedDispatch 和失败结论。`
-              : saved
-                ? '目标剧本已保存，但保存后质量检查尚未通过。请检查实际版本并修复剩余问题。'
-                : '当前目标尚无成功提交记录。请实际完成目标内容并保存，不能仅复述计划。';
+      const missing = !currentToolSatisfied
+        ? `用户要求本轮实际执行，但尚未调用 ${config.requiredCurrentTool}。历史失败、旧回执、状态读取或其他工具都不能替代本轮调用。现在直接调用该入口一次，再只依据它的本轮最新回执继续。`
+        : !researchSatisfied
+          ? saved
+            ? '已保存明确的项目修改，但用户询问的外部事实尚未通过 web_search 或 web_fetch 核实。请先检索可靠来源，再回答事实问题；不要用模型记忆代替检索。'
+            : '用户询问的外部事实尚未通过 web_search 或 web_fetch 核实。请先检索可靠来源，再继续依赖该事实的保存或回答。'
+          : pendingFailure
+            ? '上一次目标保存失败，请依据具体错误修正同一草稿或操作。'
+            : unavailableTool && config.preferredCompletionTool
+              ? `刚才调用的 ${unavailableTool} 是本回合不存在的历史工具名，没有执行任何业务操作。当前任务的准确入口是 ${config.preferredCompletionTool}；直接调用它，不要再查询 tool.describe、猜测别名或引用旧回合状态。`
+              : config.preferredCompletionTool
+                ? `当前目标尚未通过 ${config.preferredCompletionTool} 成功提交。直接调用这个本回合已加载的准确入口，不要先读取状态、查询 tool.describe 或引用旧回合的 blocked、repeatedDispatch 和失败结论。`
+                : saved
+                  ? '目标剧本已保存，但保存后质量检查尚未通过。请检查实际版本并修复剩余问题。'
+                  : '当前目标尚无成功提交记录。请实际完成目标内容并保存，不能仅复述计划。';
       const productionRecovery = config.productionStartingStage
         ? `本轮是新的制作委托，历史任务的停止状态不能替代本轮调用。调用时从当前用户原话定位集场，restartFrom 使用 ${config.productionStartingStage}，省略 instruction，让宿主保留真实原话并创建本轮任务。`
         : '';

@@ -278,7 +278,7 @@ export function isTaskContinuation(text: string): boolean {
   );
 }
 
-function isCurrentCharacterImageGenerationRequest(text: string) {
+export function isCurrentCharacterImageGenerationRequest(text: string) {
   if (
     /(?:不|不要|不用|无需|别|不能|不可|禁止|暂不|先不)[^，。；;！？!\n]{0,16}(?:生成|出图|画|制作|做)[^，。；;！？!\n]{0,12}(?:图片|图像|人物图|角色图|三视图)/u.test(
       text,

@@ -162,6 +162,49 @@ test('directs stale production history to the exact current completion tool', ()
   expect(reminder).toContain('历史任务的停止状态不能替代本轮调用');
 });
 
+test('never accepts stale history in place of the required current character image call', () => {
+  const requiredCurrentTool = 'mcp__narrativeos__media_generation_generate_character_image_fixture';
+  const tracker = createCompletionTracker({
+    ...config,
+    completionTools: [requiredCurrentTool],
+    preferredCompletionTool: requiredCurrentTool,
+    requiredCurrentTool,
+    maxRecoveries: 2,
+  });
+
+  tracker.observe('mcp__narrativeos__media_generation_get_workspace_fixture', {
+    isError: false,
+  });
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const reminder = tracker.reminder();
+    expect(reminder).toBeDefined();
+    expect(reminder.content[0].text).toContain(requiredCurrentTool);
+    expect(reminder.content[0].text).toContain('历史失败、旧回执');
+  }
+
+  tracker.observe(requiredCurrentTool, { isError: false });
+  expect(tracker.reminder()).toBeUndefined();
+});
+
+test('a current failed character image call permits a bounded plain-language failure report', () => {
+  const requiredCurrentTool = 'mcp__narrativeos__media_generation_generate_character_image_fixture';
+  const tracker = createCompletionTracker({
+    ...config,
+    completionTools: [requiredCurrentTool],
+    preferredCompletionTool: requiredCurrentTool,
+    requiredCurrentTool,
+    maxRecoveries: 2,
+  });
+
+  tracker.observe(requiredCurrentTool, {
+    isError: true,
+    content: [{ type: 'text', text: '本轮工作流尚未准备好' }],
+  });
+  expect(tracker.reminder()).toBeDefined();
+  expect(tracker.reminder()).toBeDefined();
+  expect(tracker.reminder()).toBeUndefined();
+});
+
 test('an unrelated save or a rejected commit cannot satisfy the requested deliverable', () => {
   const tracker = createCompletionTracker(config);
   tracker.observe('save_visual', { isError: false });
