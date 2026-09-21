@@ -220,6 +220,12 @@ it('reviews every rule once in bounded batches while preserving subject, order a
   const handleAgentRuntimeRequest = vi.fn(async (value: unknown) => {
     const request = agentRuntimeExecuteRequestSchema.parse(value);
     expect(request.payload.outputTool.name).toBe('submit_screenplay_constraint_batch');
+    const parameters = request.payload.outputTool.parameters as {
+      required?: string[];
+      properties?: { findings?: { items?: { required?: string[] } } };
+    };
+    expect(parameters.required).not.toContain('constraintNature');
+    expect(parameters.properties?.findings?.items?.required).not.toContain('constraintNature');
     const material = JSON.parse(request.payload.userPrompt);
     expect(material.screenplay).toBe('[1] 回到家，钥匙仍在父亲手中。');
     expect(material.reference).toBe('完整正式来源');

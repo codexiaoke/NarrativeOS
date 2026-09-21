@@ -47,7 +47,7 @@ function factFindingSchema(lineCount: number, allowCharacterTendency: boolean) {
         ? z.enum(['literal_constraint', 'character_tendency'])
         : z.literal('literal_constraint')
       )
-        .default('literal_constraint')
+        .optional()
         .describe(
           '先解释规则性质：客观能力、知识、资源及明确禁止行为为 literal_constraint；仅人物习惯、偏好和初始心理为 character_tendency，后者的偏离供文学审读参考，不作为硬性事实退稿。',
         ),
@@ -82,6 +82,7 @@ function resolveFactFinding(
   const evidenceLineNumbers = [...new Set(result.evidenceLineNumbers)];
   return {
     ...result,
+    constraintNature: result.constraintNature ?? ('literal_constraint' as const),
     evidenceLineNumbers,
     evidenceQuotes: evidenceLineNumbers.map((number) => lines[number - 1]!),
   };
@@ -206,7 +207,13 @@ async function readConstraintBatch(
   if (findings.size !== rules.length || rules.some(({ key }) => !findings.has(key)))
     throw new Error('Constraint review must return every rule exactly once.');
   return rules.map(({ key, constraint }) => {
-    const { ruleKey: _ruleKey, ...raw } = findings.get(key)!;
+    const item = findings.get(key)!;
+    const raw = {
+      constraintNature: item.constraintNature,
+      evidenceLineNumbers: item.evidenceLineNumbers,
+      explanation: item.explanation,
+      status: item.status,
+    };
     const allowsCharacterTendency = isCharacterLimitation(constraint.source);
     // A batch can contain both character limitations and hard canon rules, so its
     // provider schema must expose both values. MiniMax may still classify a
