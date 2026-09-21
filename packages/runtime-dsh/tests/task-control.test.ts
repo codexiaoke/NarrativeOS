@@ -320,6 +320,31 @@ test('upgrades legacy character image tasks to the complete visual and generatio
   });
 });
 
+test('treats a consumer request to draw a character sheet as generation even when the planner calls it a question', () => {
+  const text = '给姐姐画一张人物三视图吧。';
+  expect(
+    resolveTaskIntent(
+      { text, projectId },
+      {
+        objective: '询问能否为姐姐生成一张人物三视图',
+        mode: 'answer',
+        deliverable: 'answer',
+        writeDomains: [],
+        readDomains: ['characters', 'media_generation'],
+        authorizationSource: 'current_message',
+        continuesPrevious: false,
+        constraints: [],
+        adoptMediaCandidates: false,
+      },
+    ),
+  ).toMatchObject({
+    authorizationQuote: text,
+    deliverable: 'media_generation',
+    mode: 'edit',
+    writeDomains: ['character_visual', 'media_generation'],
+  });
+});
+
 test('keeps text-only directing requests in production despite character and negated media words', () => {
   const text =
     '为第 1 集 · 第 1 场「外景 老屋门口 黄昏」完成导演意图、场面调度、镜头序列与首尾帧文字设计；复用正式剧本和人物场景版本，不生成图片或视频。';

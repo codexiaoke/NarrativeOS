@@ -424,7 +424,7 @@ function isCharacterImageGenerationOnly(task: RuntimeTaskRecord) {
     return false;
   }
   const asksForImage =
-    /(生成|做出|做好|做成|画出|画好|出图|补做|补一?张|缺一?张|来一?张|要一?张|做一?张|重新做|重做).{0,30}(图|图片|近景|表情|六宫格|姿态|服装)|(?:图|图片|近景|表情|六宫格|姿态|服装).{0,30}(生成|做出来|做好|做成|画出来|画好|出图|补做|重新做|重做)/u.test(
+    /(生成|做出|做好|做成|画出|画好|画一?张|出图|补做|补一?张|缺一?张|来一?张|要一?张|做一?张|重新做|重做).{0,30}(图|图片|近景|表情|六宫格|姿态|服装)|(?:图|图片|近景|表情|六宫格|姿态|服装).{0,30}(生成|做出来|做好|做成|画出来|画好|画一?张|出图|补做|重新做|重做)/u.test(
       message,
     );
   const asksToEditPrompt =
@@ -3222,10 +3222,7 @@ function normalizeReviewSchemaContainers(
     ) ?? resolved;
   if (Array.isArray(value)) {
     const items = selected.items;
-    const itemAlternatives = schemaAlternatives(
-      resolveOutputSchema(items, rootSchema),
-      rootSchema,
-    );
+    const itemAlternatives = schemaAlternatives(resolveOutputSchema(items, rootSchema), rootSchema);
     const requiresStringItems =
       itemAlternatives.length > 0 &&
       itemAlternatives.every((candidate) => candidate.type === 'string');

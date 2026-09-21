@@ -1707,6 +1707,9 @@ describe('NarrativeToolGateway', () => {
       detail: '',
     });
     const client = await connect(binding);
+    const initialTools = (await client.listTools()).tools.map((tool) => tool.name);
+    expect(initialTools).toContain('media_generation.generate_character_image');
+    expect(initialTools).not.toContain('character_visual.develop');
     await client.callTool({
       name: 'tool.load',
       arguments: { domains: ['character_visual', 'media_generation'] },

@@ -53,6 +53,7 @@ allowDynamicCreativeQuestions：故事、人物、故事线或剧本正式写入
 示例："目前可以修改项目基础信息吗？" → answer。
 示例："第一场现在有多少个镜头？" → answer / readDomains=[production]。
 示例："陈晓最新一张人物三视图是什么状态？" → answer / readDomains=[media_generation]。
+示例："给姐姐画一张人物三视图吧" → edit / media_generation / writeDomains=[character_visual, media_generation]；这是明确生成委托，不是能力咨询，即使正式人物或视觉资料尚未建立也由生成入口内部补齐。
 示例："把刚才生成的候选放在这里给我看，不重新生成，也不要采用" → answer；展示既有候选是只读交付。
 示例："人物视觉原文全部保留，核对新故事和人物后保存来源复核版本，不生成图片视频" → edit / character_visual；故事和人物只读，不授权 media_generation。
 示例："帮我把故事做出来：多年没见的父女在老屋门口重逢，我还没想好最后是和解还是彻底分开" → answer；用户还在寻找方向，先讨论关系，不直接成稿。
@@ -104,6 +105,16 @@ export function resolveTaskIntent(input: TaskPlanningInput, output: unknown): Ru
       writeDomains: ['project'],
     });
   }
+  if (isCurrentCharacterImageGenerationRequest(input.text)) {
+    return runtimeTaskIntentSchema.parse({
+      ...intent,
+      authorizationQuote: input.text.slice(0, 4_000),
+      continuesPrevious: false,
+      deliverable: 'media_generation',
+      mode: 'edit',
+      writeDomains: ['character_visual', 'media_generation'],
+    });
+  }
   // Legacy lexical repairs can narrow a write, never turn a discussion into one.
   if (intent.mode === 'answer')
     return runtimeTaskIntentSchema.parse({ ...intent, authorizationQuote: '' });
@@ -140,16 +151,6 @@ export function resolveTaskIntent(input: TaskPlanningInput, output: unknown): Ru
           ? { productionStartingStage: 'continue' as const }
           : {}),
       writeDomains: ['production'],
-    });
-  }
-  if (isCurrentCharacterImageGenerationRequest(input.text)) {
-    return runtimeTaskIntentSchema.parse({
-      ...intent,
-      authorizationQuote: input.text.slice(0, 4_000),
-      continuesPrevious: false,
-      deliverable: 'media_generation',
-      mode: 'edit',
-      writeDomains: ['character_visual', 'media_generation'],
     });
   }
   const original =
@@ -282,13 +283,15 @@ function isCurrentCharacterImageGenerationRequest(text: string) {
     /(?:不|不要|不用|无需|别|不能|不可|禁止|暂不|先不)[^，。；;！？!\n]{0,24}(?:生成|出图|画|制作|做)[^，。；;！？!\n]{0,24}/gu,
     '',
   );
-  const asksForCharacterImage =
-    /(?:人物|角色|三视图|表情(?:图|表)|六宫格|脸部|面部|近景|特写|姿态|姿势|服装(?:图|参考图)?)/u.test(
-      actionableText,
-    ) &&
-    /(?:生成(?!的|结果|完成|成功|好了|好|过)|出图|画(?:一|出|好|成)?|做(?:一|出|好|成)?|补(?:一|做|齐)?|缺一?张|来一?张|要一?张|重新(?:生成|画|做)|重做)/u.test(
-      actionableText,
-    );
+  const asksForCharacterImage = (actionableText.match(/[^，。；;！？!\n]+/gu) ?? []).some(
+    (clause) =>
+      /(?:人物|角色|三视图|表情(?:图|表)|六宫格|脸部|面部|近景|特写|姿态|姿势|服装(?:图|参考图)?)/u.test(
+        clause,
+      ) &&
+      /(?:生成(?!的|结果|完成|成功|好了|好|过)|出图|画(?:一|出|好|成)?|做(?:一|出|好|成)?|补(?:一|做|齐)?|缺一?张|来一?张|要一?张|重新(?:生成|画|做)|重做)/u.test(
+        clause,
+      ),
+  );
   if (!asksForCharacterImage) return false;
   const asksToChangeIdentity =
     /(?:修改|调整|重写|重设|重新设计|换|改变).{0,16}(?:人物|角色|身份|长相|脸型|发型|体型|肤色|服装|衣服|装造|配饰)/u.test(
