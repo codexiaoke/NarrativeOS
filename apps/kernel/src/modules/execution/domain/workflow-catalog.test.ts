@@ -145,7 +145,15 @@ describe('Workflow Catalog domain', () => {
           },
         },
         4000: { class_type: 'CreateVideo', inputs: { audio: ['121', 0], fps: 24 } },
-        4001: { class_type: 'SaveVideo', inputs: { video: ['4000', 0] } },
+        4001: {
+          class_type: 'SaveVideo',
+          inputs: {
+            'format.codec': 'h264',
+            'format.codec.encoding': 're-encode',
+            'format.codec.encoding.crf': 16,
+            video: ['4000', 0],
+          },
+        },
         5000: { class_type: 'LoadImage', inputs: { image: 'character.png' } },
         5001: { class_type: 'LoadImage', inputs: { image: 'location.png' } },
       }),
@@ -178,6 +186,15 @@ describe('Workflow Catalog domain', () => {
         }),
         expect.objectContaining({ nodeId: '5000', slotId: 'source_image' }),
         expect.objectContaining({ nodeId: '5001', slotId: 'source_image' }),
+      ]),
+    );
+    expect(analysis.discoveredInputs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          inputName: 'format.codec.encoding.crf',
+          nodeId: '4001',
+          valueType: 'integer',
+        }),
       ]),
     );
   });

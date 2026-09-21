@@ -365,7 +365,7 @@ export const comfyUiWorkflowAnalysisFindingSchema = z
 export const comfyUiDiscoveredInputSchema = z
   .object({
     currentValue: z.union([z.boolean(), z.number(), boundedText(500)]).nullable(),
-    inputName: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,119}$/u),
+    inputName: z.string().regex(/^[A-Za-z_][A-Za-z0-9_.]{0,119}$/u),
     nodeId: z.string().regex(/^[A-Za-z0-9_.:-]{1,120}$/u),
     nodeType: boundedText(200),
     sensitive: z.boolean(),
