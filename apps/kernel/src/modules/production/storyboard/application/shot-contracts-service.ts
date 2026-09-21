@@ -59,6 +59,7 @@ import { collectSceneShotSubjectEntityIds } from '../domain/shot-subjects';
 export interface SceneShotAgentContextSource {
   readonly historicalStagingPlans?: DirectingWorkspace['stagingPlanVersions'];
   readonly currentShotWorkspace: ShotWorkspace;
+  readonly projectShotWorkspace: ShotWorkspace;
   readonly delivery: ProductionDelivery;
   readonly directing: Awaited<ReturnType<DirectingPlansReader['getSceneDirectingAgentContext']>>;
   readonly directingKnowledge: DirectingKnowledgeCatalog;
@@ -489,10 +490,11 @@ export class ShotContractsService {
     projectId: string,
     scriptSceneId: string,
   ): Promise<SceneShotAgentContextSource> {
-    const [resolved, directing, currentShotWorkspace] = await Promise.all([
+    const [resolved, directing, currentShotWorkspace, projectShotWorkspace] = await Promise.all([
       this.#resolve(projectId, scriptSceneId),
       this.options.directingPlans.getSceneDirectingAgentContext(projectId, scriptSceneId),
       this.getWorkspace({ projectId, scriptSceneId }),
+      this.getWorkspace({ projectId, scriptSceneId: null }),
     ]);
     if (
       directing.scene.scene.scriptSceneId !== resolved.scene.scene.scriptSceneId ||
@@ -506,6 +508,7 @@ export class ShotContractsService {
     }
     return {
       currentShotWorkspace,
+      projectShotWorkspace,
       historicalStagingPlans: resolved.directing.stagingPlanVersions,
       delivery: resolved.delivery,
       directing,

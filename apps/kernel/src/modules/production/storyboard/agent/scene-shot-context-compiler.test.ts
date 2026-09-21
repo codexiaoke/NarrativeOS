@@ -153,6 +153,35 @@ describe('current Shot continuity context', () => {
 });
 
 describe('Scene Shot requested duration', () => {
+  it('preserves an exact existing episode allocation when screenplay element weights change', () => {
+    const shared = {
+      frameRate: { denominator: 1, numerator: 24 },
+      instruction: '重新制作修改过剧本的文字分镜。',
+      sceneCount: 3,
+      sceneWeights: [5, 5, 11],
+      structure: { kind: 'single' as const, targetDurationSeconds: 90 },
+      useDeliveryTarget: true,
+    };
+    expect(
+      [0, 1, 2].map((sceneIndex) =>
+        resolveSceneTargetDurationFrames({
+          ...shared,
+          existingSceneDurations: [569, 568, 1023],
+          sceneIndex,
+        }),
+      ),
+    ).toEqual([569, 568, 1023]);
+    expect(
+      [0, 1, 2].map((sceneIndex) =>
+        resolveSceneTargetDurationFrames({
+          ...shared,
+          existingSceneDurations: [514, 568, 1132],
+          sceneIndex,
+        }),
+      ),
+    ).toEqual([514, 514, 1132]);
+  });
+
   it('recognizes consumer requests that require a replacement shot sequence', () => {
     expect(requestsFullShotReplacement('把功能重复或同义的镜头合并，整场压到40秒。')).toBe(true);
     expect(requestsFullShotReplacement('删掉重复镜头，核心对白保留。')).toBe(true);

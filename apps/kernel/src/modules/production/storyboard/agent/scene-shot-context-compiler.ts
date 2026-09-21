@@ -170,7 +170,14 @@ export function compileSceneShotContext(input: {
         script.dialogueLines.filter((line) => sceneBeatIds.has(line.scriptBeatId)).length,
     );
   });
+  const existingSceneDurations = orderedScriptScenes.map((candidate) => {
+    const sequence = input.source.projectShotWorkspace.currentSequences?.find(
+      (item) => item.scriptSceneRef.scriptSceneId === candidate.scriptSceneId,
+    );
+    return sequence?.totalDurationFrames ?? null;
+  });
   const requestedTotalDurationFrames = resolveSceneTargetDurationFrames({
+    existingSceneDurations,
     frameRate: delivery.deliverySpecification.frameRate,
     instruction: input.instruction,
     sceneOrder: scriptScene.order,
@@ -742,6 +749,7 @@ function authoritativeCreatorText(instruction: string): string {
 }
 
 export function resolveSceneTargetDurationFrames(input: {
+  readonly existingSceneDurations?: readonly (number | null)[];
   readonly frameRate: { readonly denominator: number; readonly numerator: number };
   readonly instruction: string;
   readonly sceneOrder?: number;
@@ -766,6 +774,24 @@ export function resolveSceneTargetDurationFrames(input: {
     (targetSeconds * input.frameRate.numerator) / input.frameRate.denominator,
   );
   const sceneIndex = input.sceneIndex ?? input.sceneOrder ?? 0;
+  const existingDurations = input.existingSceneDurations;
+  if (
+    existingDurations?.length === input.sceneCount &&
+    existingDurations.every(
+      (duration): duration is number =>
+        duration !== null && Number.isSafeInteger(duration) && duration > 0,
+    ) &&
+    existingDurations.reduce((sum, duration) => sum + duration, 0) === totalFrames
+  ) {
+    const duration = existingDurations[sceneIndex];
+    if (duration === undefined) {
+      throw new ProductionShotError(
+        'DEPENDENCY_ERROR',
+        'Scene duration preservation requires the current formal scene index.',
+      );
+    }
+    return duration;
+  }
   const suppliedWeights = input.sceneWeights;
   const weights = Array.from({ length: input.sceneCount }, (_, index) =>
     Math.max(1, Math.floor(suppliedWeights?.[index] ?? 1)),
