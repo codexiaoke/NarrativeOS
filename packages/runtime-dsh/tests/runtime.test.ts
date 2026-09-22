@@ -217,6 +217,14 @@ test('keeps task intent, tool availability and creative methods separate', () =>
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('尚未有同 id 的 current_task.confirmedDecisions');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('已回答时按其决定接续，不重复提问');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('项目写入成功不能替代回答事实问题');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
+    '先完成本项目全部主要人物及当前剧情所需人物的视觉资产',
+  );
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
+    '正式项目中的某场戏、剧情片段、分镜镜头或整集视频不属于人物测试',
+  );
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('再调用 director.generate_video');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('视频不采用首尾帧控制模式');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('每个用户回合只加载并激活一个');
 });
 

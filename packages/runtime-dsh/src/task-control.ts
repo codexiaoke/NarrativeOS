@@ -78,10 +78,20 @@ export function taskPlanningParameters(input: TaskPlanningInput) {
 }
 
 export function resolveTaskIntent(input: TaskPlanningInput, output: unknown): RuntimeTaskIntent {
-  const { authorizationSource, ...plannedIntent } = taskPlanningSchema(input).parse(
-    normalizeNonCreativePlanningQuestions(output),
-  );
-  const intent = removeUnauthorizedTechnicalQuestions(input.text, plannedIntent);
+  const { authorizationSource: plannedAuthorizationSource, ...plannedIntent } = taskPlanningSchema(
+    input,
+  ).parse(normalizeNonCreativePlanningQuestions(output));
+  const authorizationSource =
+    plannedAuthorizationSource === 'previous_task' &&
+    !isExplicitTaskContinuationReference(input.text)
+      ? 'current_message'
+      : plannedAuthorizationSource;
+  const intent = removeUnauthorizedTechnicalQuestions(input.text, {
+    ...plannedIntent,
+    // A complete commission in the current message is a new task boundary. It may
+    // use formal project context, but must not resume an older tool plan or failure.
+    continuesPrevious: authorizationSource === 'previous_task' && plannedIntent.continuesPrevious,
+  });
   if (isReadOnlyExistingMediaPresentationRequest(input.text)) {
     return runtimeTaskIntentSchema.parse({
       ...intent,
@@ -275,6 +285,13 @@ export function resumeIncompleteTask(input: TaskPlanningInput): RuntimeTaskInten
 export function isTaskContinuation(text: string): boolean {
   return /^(?:好(?:的|滴)?[，,\s]*)?(?:继续(?:做|完成|处理|修改|创作)?(?:吧|一下)?|接着(?:做|完成|处理)?(?:吧|一下)?|进行(?:吧|一下)?|再试(?:一次|一下)?|重试(?:一次|一下)?|把(?:它|这个|刚才的)?(?:继续)?做完)[。！!\s]*$/u.test(
     text.trim(),
+  );
+}
+
+function isExplicitTaskContinuationReference(text: string): boolean {
+  if (isTaskContinuation(text)) return true;
+  return /(?:按|照|根据|沿用|接着|继续|把)[^，。；;！？!?\n]{0,16}(?:刚才|上次|上一(?:步|轮|版|个任务)|前面|之前)[^，。；;！？!?\n]{0,28}(?:建议|方向|方案|内容|结果|任务|版本|那个|这个)?[^，。；;！？!?\n]{0,16}(?:改|修改|完成|做完|继续|处理|执行|保存|生成|重试)/u.test(
+    text,
   );
 }
 

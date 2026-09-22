@@ -61,6 +61,53 @@ test('copies authorization in the host instead of asking the model to reconstruc
   expect(JSON.stringify(taskPlanningParameters(request))).not.toContain('authorizationQuote');
 });
 
+test('treats a fully restated current commission as a new task boundary', () => {
+  const previous = record();
+  const text = '云端已经恢复了。请重新生成：让陈穗在关店后的餐馆里拿着钥匙看向门口，做成五秒视频。';
+  const intent = resolveTaskIntent(
+    { text, projectId, previous },
+    {
+      objective: '生成陈穗五秒视频',
+      mode: 'edit',
+      deliverable: 'media_generation',
+      writeDomains: ['media_generation'],
+      authorizationSource: 'previous_task',
+      continuesPrevious: true,
+      constraints: ['五秒'],
+      adoptMediaCandidates: false,
+    },
+  );
+  expect(intent).toMatchObject({
+    authorizationQuote: text,
+    continuesPrevious: false,
+    mode: 'edit',
+  });
+  expect(
+    createTaskRecord({ text, projectId, previous }, intent, 'task-test', randomUUID()),
+  ).toMatchObject({ authorizationSource: text, userMessage: text });
+});
+
+test('keeps an explicit reference to the previous task as a continuation', () => {
+  const previous = record();
+  const text = '按刚才的建议改好并保存。';
+  const intent = resolveTaskIntent(
+    { text, projectId, previous },
+    {
+      objective: '按上一轮建议完成修改',
+      mode: 'edit',
+      deliverable: 'characters',
+      writeDomains: ['characters'],
+      authorizationSource: 'previous_task',
+      continuesPrevious: true,
+      constraints: [],
+    },
+  );
+  expect(intent).toMatchObject({
+    authorizationQuote: previous.authorizationSource,
+    continuesPrevious: true,
+  });
+});
+
 test('preserves semantic story questions for the visible agent and rejects invalid question shapes', () => {
   const text = '把父女重逢的故事写出来，我还没想好最后和解还是分开。';
   const input = { text, projectId };
