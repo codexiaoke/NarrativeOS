@@ -3,6 +3,8 @@ import { ProjectCreateInputSchema, ProjectCreateOutputSchema, ProjectListInputSc
 import { DecisionEvaluateInputSchema, DecisionReadInputSchema, DecisionOutputSchema } from '@narrativeos/contracts/decisions';
 import type { Application, ExecutionContext } from '../create-application.js';
 import { authorize } from '../access/authorize.js';
+import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadInputSchema, ContentReadOutputSchema, ImpactInputSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
+import { GraphReadInputSchema, GraphReadOutputSchema } from '@narrativeos/contracts/changes';
 export interface Capability {
   name: string; path: string; description: string; inputSchema: TObject; outputSchema: TObject;
   permission: 'read' | 'write'; readOnly: boolean; idempotent: boolean; external: boolean;
@@ -22,6 +24,14 @@ function define<I extends TObject, O extends TObject>(definition: Omit<Capabilit
 }
 export function createCapabilities(application: Application): readonly Capability[] {
   return [
+    define({ name: 'graph_query', path: '/api/graph/query', description: '分页读取图谱断言，或按 entityRef 读取其关系与来源引用。context_read 的 claimsTruncated=true 时使用本工具继续读取。翻页沿用 revision 和 nextCursor；reviewRefs 中的断言来源已变化，需重新核对。',
+      inputSchema: GraphReadInputSchema, outputSchema: GraphReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.graphRead }),
+    define({ name: 'changes_commit', path: '/api/changes/commit', description: '原子保存故事、人物、剧情、场次、资料、用户决定、未知项及其图谱断言。草稿可不完整；引用使用读取结果的稳定 ID，新对象使用 new:名称 临时引用。常规编辑用 entity_update 只提交改变字段。expectedRevision 来自 context_read；同一次重试复用 idempotencyKey。采用断言时服务端发送实际断言及来源到 Jev 检查，失败不会保存本次正文变更。不自动创作、不推进阶段。',
+      inputSchema: ChangesCommitInputSchema, outputSchema: ChangesCommitOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: application.changesCommit }),
+    define({ name: 'context_read', path: '/api/context/read', description: '读取同一分支的正文、已确定方向、未知项、来源及相关图谱断言，返回本体和版本。不把无关联正文当成完整图谱；coverage 显示覆盖范围，reviewRefs 中的断言需复核。翻页时同时沿用 revision 和 nextCursor，避免混合版本。',
+      inputSchema: ContentReadInputSchema, outputSchema: ContentReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.contentRead }),
+    define({ name: 'impact_assess', path: '/api/impact/assess', description: '沿本体明确声明的依赖关系查询修改可能影响的对象。包含草稿依赖；返回具体关联断言供核对，不自动改变任何事实。truncated=true 时存在超出深度或数量上限的依赖。',
+      inputSchema: ImpactInputSchema, outputSchema: ImpactOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.impactAssess }),
     define({ name: 'project_create', path: '/api/projects/create', description: '创建一个暂定名也可以的项目。一次逻辑创建使用同一 idempotencyKey 重试。不会自动写故事或推进创作阶段。',
       inputSchema: ProjectCreateInputSchema, outputSchema: ProjectCreateOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: application.projectCreate }),
     define({ name: 'project_list', path: '/api/projects/list', description: '列出当前连接可访问的项目。使用返回的 projectRef 打开项目；nextCursor 用作下一页 after。',

@@ -1,6 +1,6 @@
 import { BusinessError } from '@narrativeos/contracts/common';
 import { initializeRuntime, acquireRuntimeLock, readPrivateJson, atomicJson } from '@narrativeos/adapters/files';
-import { readApplicationConfig } from '@narrativeos/adapters/files';
+import { readApplicationConfig, loadOntology } from '@narrativeos/adapters/files';
 import { IdentitySchema } from '@narrativeos/contracts/runtime';
 import { join } from 'node:path';
 import { readFile, rm } from 'node:fs/promises';
@@ -11,10 +11,11 @@ import { createApplication } from '@narrativeos/core/application';
 import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
 import { system } from '@narrativeos/adapters/system';
 import { createServer, type ClientCredential } from './http/create-server.js';
-export function bootstrap(options: { databasePath: string; migrationsDirectory: string; credentials: readonly ClientCredential[]; instanceId: string; config?: ApplicationConfig; configPath?: string; webDirectory?: string; version?: string }) {
+export function bootstrap(options: { databasePath: string; migrationsDirectory: string; ontologyPath?: string; credentials: readonly ClientCredential[]; instanceId: string; config?: ApplicationConfig; configPath?: string; webDirectory?: string; version?: string }) {
+  const ontology = options.ontologyPath ? loadOntology(options.ontologyPath) : undefined;
   const persistence = createSqlitePersistence(options);
   const configuration = options.configPath ? createConfigurationStore(options.configPath) : undefined;
-  const application = createApplication({ persistence, system, ...(configuration ? { configuration, getDecisionProvider: async () => createJevProvider((await configuration.read()).config.jev) } : {}), ...(options.config ? { decisionProvider: createJevProvider(options.config.jev) } : {}) });
+  const application = createApplication({ persistence, system, ...(ontology ? { ontology } : {}), ...(configuration ? { configuration, getDecisionProvider: async () => createJevProvider((await configuration.read()).config.jev) } : {}), ...(options.config ? { decisionProvider: createJevProvider(options.config.jev) } : {}) });
   const server = createServer({ ...options, application });
   server.addHook('onClose', async () => { persistence.close(); });
   return server;
@@ -29,6 +30,7 @@ export async function serveInstalled(root: string, packageDirectory: string) {
     const config = await readApplicationConfig(paths.config);
     const manifest = JSON.parse(await readFile(join(packageDirectory, 'package.json'), 'utf8')) as { version: string };
     server = bootstrap({ databasePath: paths.database, migrationsDirectory: join(packageDirectory, 'resources', 'migrations'), webDirectory: join(packageDirectory, 'dist', 'web'),
+      ontologyPath: join(packageDirectory, 'resources', 'ontologies', 'filmmaking', 'versions', '0.1.0', 'manifest.json'),
       configPath: paths.config, config, instanceId: identity.instanceId, version: manifest.version, credentials: [
         { token: identity.adminToken, context: { clientId: 'local-admin', permissions: ['read', 'write', 'admin'], allowedProjectRefs: null } },
         { token: identity.clientTokens.codex, context: { clientId: 'codex', permissions: ['read', 'write'], allowedProjectRefs: null } },

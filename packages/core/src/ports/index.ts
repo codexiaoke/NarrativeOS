@@ -3,3 +3,5 @@ export type { System } from './system.js';
 export type { ExecutionContext } from '../application/execution-context.js';
 export type { ChoiceQuestion, ChoiceAnswer, DecisionFailure, ProviderEvaluation, DecisionProvider } from './decision-provider.js';
 export type { ConfigurationStore, ConfigurationSnapshot } from './configuration.js';
+
+export type { ContentRepository } from './content.js';

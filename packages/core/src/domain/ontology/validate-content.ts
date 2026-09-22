@@ -1,0 +1,58 @@
+import { BusinessError, Value } from '@narrativeos/contracts/common';
+import { OntologySchema, type Ontology } from '@narrativeos/contracts/ontology';
+import type { ContentSnapshot, EntityRecord, ClaimRecord } from '@narrativeos/contracts/changes';
+const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
+export function validateOntology(value: unknown): Ontology {
+  if (!Value.Check(OntologySchema, value)) return invalid('本体声明格式不受支持。');
+  if (new Set(value.predicates.map(p => p.name)).size !== value.predicates.length) return invalid('本体谓词名称重复。');
+  for (const p of value.predicates) if (p.subjectTypes.some(t => !value.entities.includes(t)) || p.objectTypes.some(t => !value.entities.includes(t)) || (p.objectKind === 'reference' && !p.objectTypes.length) || (p.objectKind === 'text' && p.objectTypes.length)) return invalid('本体关系端点声明不一致。');
+  return value;
+}
+export function validateContent(snapshot: ContentSnapshot): void {
+  const ontology = validateOntology(snapshot.ontology);
+  if (snapshot.entities.length > 1000 || snapshot.claims.length > 4000) invalid('当前实例超过首轮单分支容量，请拆分项目。');
+  const entities = new Map(snapshot.entities.map(e => [e.entityRef, e]));
+  if (entities.size !== snapshot.entities.length || new Set(snapshot.claims.map(c => c.claimRef)).size !== snapshot.claims.length) invalid('对象引用重复。');
+  function entity(ref: string, types?: readonly string[]): EntityRecord {
+    const found = entities.get(ref); if (!found) return invalid(`关联对象不存在于当前分支：${ref}`);
+    if (types && !types.includes(found.payload.entityType)) return invalid(`关联对象类型不符：${ref}`);
+    return found;
+  }
+  for (const e of snapshot.entities) {
+    if (!ontology.entities.includes(e.payload.entityType)) invalid('实体类型未被当前本体注册。');
+    if (e.payload.entityType === 'Source' && e.payload.data.kind === 'web') {
+      if (!e.payload.data.url || !e.payload.data.accessedAt || !e.payload.data.locator) invalid('外部资料需要 URL、读取时间与原文定位；可先保存为尚未取得的待定问题。');
+      try { const url = new URL(e.payload.data.url!); if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) invalid('来源 URL 无效。'); } catch { invalid('来源 URL 无效。'); }
+      if (!Number.isFinite(Date.parse(e.payload.data.accessedAt!))) invalid('来源读取时间无效。');
+    }
+    if (e.payload.entityType === 'UserDecision') {
+      const source = entity(e.payload.data.sourceRef, ['Source']);
+      if (source.payload.entityType !== 'Source' || source.payload.data.kind !== 'user') invalid('用户决定必须引用用户原话来源，不能以 AI 推断代替。');
+    }
+    if (e.payload.entityType === 'OpenQuestion' && e.payload.data.status === 'resolved') {
+      if (!e.payload.data.resolution || !e.payload.data.decisionRef) invalid('解决待定问题需要记录结论及用户决定。');
+      entity(e.payload.data.decisionRef!, ['UserDecision']);
+    }
+  }
+  for (const record of snapshot.claims) {
+    const claim = record.claim;
+    const rule = ontology.predicates.find(p => p.name === claim.predicate);
+    if (!rule) return invalid(`当前本体未注册谓词：${claim.predicate}`);
+    entity(claim.subjectRef, rule.subjectTypes);
+    if (rule.objectKind !== claim.object.kind) invalid('断言对象形式与本体不符。');
+    if (claim.object.kind === 'reference') entity(claim.object.entityRef, rule.objectTypes);
+    if (claim.perspective.kind === 'belief' && !claim.perspective.characterRef) invalid('人物信念必须注明是谁的认知。');
+    if (claim.perspective.characterRef) entity(claim.perspective.characterRef, ['Character']);
+    if (claim.narrativeScope.sceneRef) entity(claim.narrativeScope.sceneRef, ['Scene']);
+    if (claim.narrativeScope.eventRef) entity(claim.narrativeScope.eventRef, ['Event']);
+    for (const ref of claim.evidenceRefs) entity(ref, ['Source', 'UserDecision']);
+    if (claim.status === 'adopted' && !claim.evidenceRefs.length) invalid('采用断言需要来源，不能把无依据推断标记为已确定。');
+  }
+}
+export function reviewRefs(snapshot: ContentSnapshot): string[] {
+  const entities = new Map(snapshot.entities.map(e => [e.entityRef, e.recordRevision]));
+  return snapshot.claims.filter(c => c.evidenceVersions.some(e => entities.get(e.entityRef) !== e.recordRevision)).map(c => c.claimRef);
+}
+export function relatedClaims(claims: readonly ClaimRecord[], refs: Set<string>): ClaimRecord[] {
+  return claims.filter(c => refs.has(c.claim.subjectRef) || (c.claim.object.kind === 'reference' && refs.has(c.claim.object.entityRef)) || c.claim.evidenceRefs.some(ref => refs.has(ref)));
+}

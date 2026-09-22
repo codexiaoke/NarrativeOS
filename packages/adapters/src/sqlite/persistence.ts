@@ -1,3 +1,4 @@
+import { createContentRepository } from './content-repository.js';
 import Database from 'better-sqlite3';
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -47,6 +48,7 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
   };
   const tx: UnitOfWork = {
     projects,
+    content: createContentRepository(db),
     decisions: {
       find(scopeRef, fingerprint, providerIdentity) {
         const row = db.prepare('SELECT data_json FROM decision_records WHERE scope_ref=? AND fingerprint=? AND provider_identity=? ORDER BY rowid DESC LIMIT 1').get(scopeRef, fingerprint, providerIdentity) as { data_json: string } | undefined;
@@ -80,7 +82,7 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
     },
   };
   return {
-    read: { projects, decisions: tx.decisions },
+    read: { projects, decisions: tx.decisions, content: tx.content },
     transaction(work) {
       return db.transaction(() => {
         const result = work(tx);

@@ -9,9 +9,11 @@ export const ErrorSchema = Type.Object({
     Type.Literal('INVALID_INPUT'), Type.Literal('NOT_FOUND'), Type.Literal('FORBIDDEN'),
     Type.Literal('UNAUTHENTICATED'), Type.Literal('IDEMPOTENCY_CONFLICT'),
     Type.Literal('REVISION_CONFLICT'), Type.Literal('INTERNAL_ERROR'),
+    Type.Literal('SEMANTIC_REVIEW_REQUIRED'), Type.Literal('DECISION_UNAVAILABLE'),
   ]),
   message: Type.String(), retryable: Type.Boolean(),
   currentRevision: Type.Optional(ReferenceSchema),
+  decisionRef: Type.Optional(ReferenceSchema),
 }, { additionalProperties: false });
 export type ErrorDetail = Static<typeof ErrorSchema>;
 export const ErrorResponseSchema = Type.Object({ error: ErrorSchema }, { additionalProperties: false });

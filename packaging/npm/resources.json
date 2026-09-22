@@ -1,5 +1,6 @@
 {
   "copies": [
+    { "from": "ontologies", "to": "resources/ontologies" },
     { "from": "packages/adapters/src/sqlite/migrations", "to": "resources/migrations" },
     { "from": "apps/web/dist", "to": "dist/web" }
   ]

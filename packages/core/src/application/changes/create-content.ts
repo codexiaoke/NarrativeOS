@@ -1,0 +1,205 @@
+import { BusinessError, Value, type TSchema } from '@narrativeos/contracts/common';
+import { GraphReadInputSchema, type GraphReadInput, type GraphReadOutput } from '@narrativeos/contracts/changes';
+import { ChangesCommitInputSchema, ContentReadInputSchema, ImpactInputSchema, EntityPayloadSchema,
+  type ChangesCommitInput, type ChangesCommitOutput, type ContentSnapshot, type ContentReadInput, type ContentReadOutput,
+  type ImpactInput, type ImpactOutput, type EntityPayload, type ClaimInput, type ClaimRecord } from '@narrativeos/contracts/changes';
+import type { Ontology } from '@narrativeos/contracts/ontology';
+import type { DecisionEvaluateInput, DecisionOutput } from '@narrativeos/contracts/decisions';
+import type { Persistence, UnitOfWork } from '../../ports/persistence.js';
+import type { System } from '../../ports/system.js';
+import type { ExecutionContext } from '../execution-context.js';
+import { authorize } from '../access/authorize.js';
+import { validateContent, validateOntology, relatedClaims, reviewRefs } from '../../domain/ontology/validate-content.js';
+function invalid(message: string): never { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); }
+const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '未找到当前项目中的对象或版本，请重新读取项目。', retryable: false }); };
+function check(schema: TSchema, input: unknown) { if (!Value.Check(schema, input)) invalid('参数不符合业务契约。'); }
+function revision(actual: string, expected: string) {
+  if (actual !== expected) throw new BusinessError({ code: 'REVISION_CONFLICT', currentRevision: actual, message: '作品已更新，请先读取最新内容，再合并本次修改。', retryable: false });
+}
+export function createContent(ports: { persistence: Persistence; system: System; ontology?: Ontology;
+  decisionEvaluate(input: DecisionEvaluateInput, ctx: ExecutionContext): Promise<DecisionOutput> }) {
+  const { persistence, system } = ports;
+  const ontology = ports.ontology ? structuredClone(validateOntology(ports.ontology)) : undefined;
+  function open(scopeRef: string, ctx: ExecutionContext, permission: 'read' | 'write') {
+    authorize(ctx, permission);
+    const project = persistence.read.projects.openScope(scopeRef) ?? missing();
+    authorize(ctx, permission, project.project.projectRef);
+    return project;
+  }
+  function snapshot(scopeRef: string, version: string): ContentSnapshot {
+    const stored = persistence.read.content.read(scopeRef, version);
+    if (stored) return stored;
+    if (!persistence.read.content.isInitialRevision(scopeRef, version)) return missing();
+    if (!ontology) return invalid('当前服务没有安装本体定义，请修复安装后重试。');
+    return { scopeRef, revision: version, ontology: structuredClone(ontology), entities: [], claims: [] };
+  }
+  return {
+    async changesCommit(input: ChangesCommitInput, ctx: ExecutionContext): Promise<ChangesCommitOutput> {
+      check(ChangesCommitInputSchema, input);
+      const project = open(input.scopeRef, ctx, 'write');
+      const operation = { clientId: ctx.clientId, action: 'changes_commit', scopeRef: input.scopeRef, key: input.idempotencyKey };
+      const fingerprint = system.fingerprint(input);
+      function replay(tx: UnitOfWork): ChangesCommitOutput | undefined {
+        const prior = tx.operations.find(operation);
+        if (!prior) return undefined;
+        if (prior.fingerprint !== fingerprint) throw new BusinessError({ code: 'IDEMPOTENCY_CONFLICT', message: '这个操作标识已用于不同内容。请读取原结果，为新修改使用新的操作标识。', retryable: false });
+        if (!('created' in prior.result)) throw new Error('Unexpected stored operation result.');
+        return { ...prior.result, replayed: true };
+      }
+      const prior = persistence.transaction(replay);
+      if (prior) return prior;
+      revision(project.scope.revision, input.expectedRevision);
+      const initial = snapshot(input.scopeRef, input.expectedRevision);
+      const next = structuredClone(initial);
+      next.revision = system.newRef('rev');
+      const refs = new Map<string, string>();
+      for (const op of input.operations) if ('localRef' in op) {
+        if (refs.has(op.localRef)) invalid('一次保存中的临时引用不能重复。');
+        refs.set(op.localRef, system.newRef(op.action === 'entity_create' ? 'entity' : 'claim'));
+      }
+      const resolveRef = (ref: string): string => ref.startsWith('new:') ? refs.get(ref) ?? invalid('临时引用未在本次保存中声明。') : ref;
+      function payloadRefs(value: EntityPayload): EntityPayload {
+        const payload = structuredClone(value);
+        if (payload.entityType === 'UserDecision') payload.data.sourceRef = resolveRef(payload.data.sourceRef);
+        if (payload.entityType === 'OpenQuestion' && payload.data.decisionRef) payload.data.decisionRef = resolveRef(payload.data.decisionRef);
+        return payload;
+      }
+      function claimRefs(value: ClaimInput): ClaimInput {
+        const claim = structuredClone(value);
+        claim.subjectRef = resolveRef(claim.subjectRef);
+        if (claim.object.kind === 'reference') claim.object.entityRef = resolveRef(claim.object.entityRef);
+        if (claim.perspective.characterRef) claim.perspective.characterRef = resolveRef(claim.perspective.characterRef);
+        if (claim.narrativeScope.sceneRef) claim.narrativeScope.sceneRef = resolveRef(claim.narrativeScope.sceneRef);
+        if (claim.narrativeScope.eventRef) claim.narrativeScope.eventRef = resolveRef(claim.narrativeScope.eventRef);
+        claim.evidenceRefs = claim.evidenceRefs.map(resolveRef);
+        return claim;
+      }
+      const changed = new Set<string>();
+      const changedClaims: ClaimRecord[] = [];
+      for (const op of input.operations) {
+        const ref = 'localRef' in op ? resolveRef(op.localRef) : 'entityRef' in op ? op.entityRef : op.claimRef;
+        if (changed.has(ref)) invalid('一次保存只能修改同一对象一次，请合并该对象的修改。');
+        changed.add(ref);
+        if (op.action === 'entity_create') {
+          next.entities.push({ entityRef: ref, recordRevision: next.revision, payload: payloadRefs(op.payload), coverage: 'unlinked', clientId: ctx.clientId });
+        } else if (op.action === 'entity_replace' || op.action === 'entity_update') {
+          const entity = next.entities.find(e => e.entityRef === ref) ?? missing();
+          if ((op.action === 'entity_replace' ? op.payload.entityType : op.changes.entityType) !== entity.payload.entityType) invalid('不能通过修改把对象变为另一种类型。');
+          const replacement: unknown = op.action === 'entity_replace' ? op.payload : { entityType: op.changes.entityType, data: { ...entity.payload.data, ...op.changes.data } };
+          if (!Value.Check(EntityPayloadSchema, replacement)) invalid('修改后的对象不符合业务契约。');
+          entity.payload = payloadRefs(replacement); entity.recordRevision = next.revision; entity.clientId = ctx.clientId;
+        } else {
+          const record: ClaimRecord = { claimRef: ref, recordRevision: next.revision, claim: claimRefs(op.claim), evidenceVersions: [], decisionRefs: [], clientId: ctx.clientId };
+          if (op.action === 'claim_create') next.claims.push(record);
+          else {
+            const index = next.claims.findIndex(c => c.claimRef === ref);
+            if (index < 0) return missing();
+            next.claims[index] = record;
+          }
+          changedClaims.push(record);
+        }
+      }
+      validateContent(next);
+      const entities = new Map(next.entities.map(e => [e.entityRef, e]));
+      for (const entity of next.entities) entity.coverage = next.claims.some(c => c.claim.status !== 'rejected' && (c.claim.subjectRef === entity.entityRef || (c.claim.object.kind === 'reference' && c.claim.object.entityRef === entity.entityRef))) ? 'partial' : 'unlinked';
+      for (const record of changedClaims) {
+        const claim = record.claim;
+        // Record both evidence and assertion endpoints: editing either requires renewed review.
+        const dependencies = new Set([claim.subjectRef, ...claim.evidenceRefs]);
+        if (claim.object.kind === 'reference') dependencies.add(claim.object.entityRef);
+        for (const ref of [claim.perspective.characterRef, claim.narrativeScope.sceneRef, claim.narrativeScope.eventRef]) if (ref) dependencies.add(ref);
+        const excerpts: string[] = [];
+        for (const ref of claim.evidenceRefs) {
+          const evidence = entities.get(ref)!;
+          const payload = evidence.payload;
+          if (payload.entityType === 'UserDecision') {
+            dependencies.add(payload.data.sourceRef);
+            const source = entities.get(payload.data.sourceRef)!;
+            if (source.payload.entityType === 'Source') excerpts.push(JSON.stringify({ kind: 'user', original: source.payload.data.excerpt, recordedDecision: payload.data.text }));
+          } else if (payload.entityType === 'Source') {
+            if (claim.status === 'adopted' && payload.data.kind === 'inference') invalid('推断不能作为采用断言的依据；请保留为待定，或补充用户原话与资料来源。');
+            excerpts.push(JSON.stringify({ kind: payload.data.kind, excerpt: payload.data.excerpt, url: payload.data.url, locator: payload.data.locator }));
+          }
+        }
+        record.evidenceVersions = [...dependencies].map(entityRef => ({ entityRef, recordRevision: entities.get(entityRef)!.recordRevision }));
+        if (claim.status !== 'adopted') continue;
+        const sourceExcerpt = excerpts.join('\n');
+        if (sourceExcerpt.length > 48000) invalid('本条断言的资料过长，请为它保存更精确的原文摘录。');
+        const label = (ref: string) => {
+          const payload = entities.get(ref)!.payload;
+          const data = payload.data;
+          return { entityType: payload.entityType, label: 'name' in data ? data.name : 'title' in data ? data.title : data.question };
+        };
+        const assertion = JSON.stringify({ assertion: claim.text, subject: label(claim.subjectRef), predicate: claim.predicate,
+          predicateMeaning: next.ontology.predicates.find(p => p.name === claim.predicate)!.description,
+          object: claim.object.kind === 'text' ? claim.object.value : label(claim.object.entityRef),
+          perspective: { kind: claim.perspective.kind, character: claim.perspective.characterRef ? label(claim.perspective.characterRef) : undefined },
+          narrativeScope: { scene: claim.narrativeScope.sceneRef ? label(claim.narrativeScope.sceneRef) : undefined, event: claim.narrativeScope.eventRef ? label(claim.narrativeScope.eventRef) : undefined, timeLabel: claim.narrativeScope.timeLabel } });
+        if (assertion.length > 12000) invalid('断言上下文过长，请拆分为具体事实。');
+        const judgment = await ports.decisionEvaluate({ scopeRef: input.scopeRef, expectedRevision: input.expectedRevision, request: { scenario: 'evidence_support', claim: assertion, sourceExcerpt } }, ctx);
+        record.decisionRefs = [judgment.record.decisionRef];
+        if (judgment.record.status === 'unavailable') throw new BusinessError({ code: 'DECISION_UNAVAILABLE', message: '资料检查暂时无法完成。这次采用尚未保存，可以先保存为待定，或修复判断服务后重试。', retryable: judgment.record.provider.status === 'unavailable' && judgment.record.provider.retryable, decisionRef: judgment.record.decisionRef });
+        if (judgment.record.status !== 'decided' || judgment.record.provider.status !== 'answered' || judgment.record.provider.answer.choice !== 'supported') throw new BusinessError({ code: 'SEMANTIC_REVIEW_REQUIRED', message: '现有来源还不能支持这条完整断言。请核对表述、人物认知与发生范围，或补充资料后再采用。', retryable: false, decisionRef: judgment.record.decisionRef });
+      }
+      return persistence.transaction(tx => {
+        const repeated = replay(tx); if (repeated) return repeated;
+        const latest = tx.projects.openScope(input.scopeRef) ?? missing();
+        revision(latest.scope.revision, input.expectedRevision);
+        // Pin the initial ontology too, including projects created before content support.
+        if (!tx.content.read(input.scopeRef, initial.revision)) tx.content.initialize(initial);
+        tx.content.save({ snapshot: next, expectedRevision: input.expectedRevision, projectRef: project.project.projectRef, branchRef: project.scope.branchRef, clientId: ctx.clientId, createdAt: system.now(), summary: input.summary });
+        const result: ChangesCommitOutput = { scopeRef: input.scopeRef, revision: next.revision, created: [...refs].map(([localRef, ref]) => ({ localRef, ref })), changedRefs: [...changed], reviewRefs: reviewRefs(next), replayed: false };
+        tx.operations.save({ ...operation, fingerprint, result });
+        return result;
+      });
+    },
+    contentRead(input: ContentReadInput, ctx: ExecutionContext): ContentReadOutput {
+      check(ContentReadInputSchema, input);
+      const project = open(input.scopeRef, ctx, 'read');
+      const state = snapshot(input.scopeRef, input.revision ?? project.scope.revision);
+      const sorted = [...state.entities].sort((a, b) => a.entityRef.localeCompare(b.entityRef));
+      if (input.after && !sorted.some(e => e.entityRef === input.after)) return missing();
+      const start = input.after ? sorted.findIndex(e => e.entityRef === input.after) + 1 : 0;
+      const rows = sorted.slice(start, start + (input.limit ?? 20));
+      const claims = relatedClaims(state.claims, new Set(rows.map(e => e.entityRef)));
+      return { scopeRef: state.scopeRef, revision: state.revision, ontology: state.ontology, entities: rows,
+        nextCursor: start + rows.length < sorted.length ? rows.at(-1)!.entityRef : null, total: sorted.length,
+        claims: claims.slice(0, 200), claimsTruncated: claims.length > 200, reviewRefs: reviewRefs(state) };
+    },
+    graphRead(input: GraphReadInput, ctx: ExecutionContext): GraphReadOutput {
+      check(GraphReadInputSchema, input);
+      const project = open(input.scopeRef, ctx, 'read');
+      const state = snapshot(input.scopeRef, input.revision ?? project.scope.revision);
+      if (input.entityRef && !state.entities.some(e => e.entityRef === input.entityRef)) return missing();
+      const claims = (input.entityRef ? relatedClaims(state.claims, new Set([input.entityRef])) : [...state.claims]).sort((a, b) => a.claimRef.localeCompare(b.claimRef));
+      if (input.after && !claims.some(c => c.claimRef === input.after)) return missing();
+      const start = input.after ? claims.findIndex(c => c.claimRef === input.after) + 1 : 0;
+      const page = claims.slice(start, start + (input.limit ?? 50));
+      const stale = new Set(reviewRefs(state));
+      return { scopeRef: state.scopeRef, revision: state.revision, claims: page, total: claims.length, nextCursor: start + page.length < claims.length ? page.at(-1)!.claimRef : null, reviewRefs: page.filter(c => stale.has(c.claimRef)).map(c => c.claimRef) };
+    },
+    impactAssess(input: ImpactInput, ctx: ExecutionContext): ImpactOutput {
+      check(ImpactInputSchema, input);
+      const project = open(input.scopeRef, ctx, 'read');
+      const state = snapshot(input.scopeRef, project.scope.revision);
+      if (!state.entities.some(e => e.entityRef === input.entityRef)) return missing();
+      const propagates = new Set(state.ontology.predicates.filter(p => p.propagatesImpact).map(p => p.name));
+      const visited = new Set([input.entityRef]);
+      const queue = [{ ref: input.entityRef, depth: 0 }];
+      const affected: ImpactOutput['affected'] = []; let truncated = false;
+      for (let index = 0; index < queue.length; index++) {
+        const node = queue[index]!;
+        for (const record of persistence.read.content.adjacent(input.scopeRef, node.ref)) {
+          const claim = record.claim;
+          if (!propagates.has(claim.predicate) || claim.status === 'rejected' || claim.object.kind !== 'reference' || claim.object.entityRef !== node.ref || visited.has(claim.subjectRef)) continue;
+          // Draft dependencies also matter; this reports potential impact, never changes canon.
+          if (node.depth >= (input.maxDepth ?? 3) || affected.length >= 200) { truncated = true; continue; }
+          visited.add(claim.subjectRef);
+          affected.push({ entityRef: claim.subjectRef, viaClaimRef: record.claimRef, depth: node.depth + 1 });
+          queue.push({ ref: claim.subjectRef, depth: node.depth + 1 });
+        }
+      }
+      return { revision: state.revision, affected, truncated };
+    },
+  };
+}

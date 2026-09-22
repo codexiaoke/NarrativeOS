@@ -9,18 +9,24 @@ import type { System } from '../ports/system.js';
 import { normalizeProjectName } from '../domain/projects/project-rules.js';
 import { authorize } from './access/authorize.js';
 import type { ExecutionContext } from './execution-context.js';
+import type { Ontology } from '@narrativeos/contracts/ontology';
+import { createContent } from './changes/create-content.js';
+import { validateOntology } from '../domain/ontology/validate-content.js';
 export type { ExecutionContext } from './execution-context.js';
 
-export function createApplication(ports: { persistence: Persistence; system: System; decisionProvider?: DecisionProvider; getDecisionProvider?: () => Promise<DecisionProvider>; configuration?: ConfigurationStore }) {
+export function createApplication(ports: { persistence: Persistence; system: System; ontology?: Ontology; decisionProvider?: DecisionProvider; getDecisionProvider?: () => Promise<DecisionProvider>; configuration?: ConfigurationStore }) {
   const { persistence, system } = ports;
   const decisionProvider: DecisionProvider = ports.decisionProvider ?? {
     identity: 'not-configured',
     async evaluate() { return { status: 'unavailable', reason: 'not_configured', retryable: false, elapsedMs: 0, attempts: 0 }; },
   };
   const getDecisionProvider = ports.getDecisionProvider ?? (async () => decisionProvider);
+  const decisions = createDecisions({ persistence, system, getDecisionProvider });
+  const ontology = ports.ontology ? structuredClone(validateOntology(ports.ontology)) : undefined;
   return {
     configuration: ports.configuration ? createConfiguration({ configuration: ports.configuration, getDecisionProvider }) : undefined,
-    ...createDecisions({ persistence, system, getDecisionProvider }),
+    ...decisions,
+    ...createContent({ persistence, system, ...(ontology ? { ontology } : {}), decisionEvaluate: decisions.decisionEvaluate }),
     projectCreate(input: ProjectCreateInput, ctx: ExecutionContext): ProjectCreateOutput {
       authorize(ctx, 'write');
       // A project-limited token cannot expand its own access by creating a project.
@@ -32,6 +38,7 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
         const prior = tx.operations.find(operation);
         if (prior) {
           if (prior.fingerprint !== fingerprint) throw new BusinessError({ code: 'IDEMPOTENCY_CONFLICT', message: '这个操作标识已用于另一份内容，请读取原结果后再提交新操作。', retryable: false });
+          if (!('project' in prior.result)) throw new Error('Unexpected stored operation result.');
           return { ...prior.result, replayed: true };
         }
         const projectRef = system.newRef('project');
@@ -42,6 +49,7 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
         };
         tx.projects.create(result);
         tx.appendProjectCreated(result, ctx.clientId);
+        if (ontology) tx.content.initialize({ scopeRef: result.scope.scopeRef, revision: result.scope.revision, ontology, entities: [], claims: [] });
         tx.operations.save({ ...operation, fingerprint, result });
         return result;
       });

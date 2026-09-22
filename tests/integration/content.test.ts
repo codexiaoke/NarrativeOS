@@ -1,0 +1,198 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
+import { loadOntology } from '@narrativeos/adapters/files';
+import { system } from '@narrativeos/adapters/system';
+import { createApplication, type ExecutionContext } from '@narrativeos/core/application';
+import type { DecisionProvider } from '@narrativeos/core/ports';
+import type { ChangesCommitInput, ClaimInput, ContentReadOutput } from '@narrativeos/contracts/changes';
+import { BusinessError } from '@narrativeos/contracts/common';
+const ontology = loadOntology(resolve('ontologies/filmmaking/versions/0.1.0/manifest.json'));
+const ctx: ExecutionContext = { clientId: 'codex-protocol-test', permissions: ['read', 'write'], allowedProjectRefs: null };
+const other = { ...ctx, clientId: 'workbuddy-protocol-test' };
+const errorCode = (code: string) => (e: unknown) => e instanceof BusinessError && e.detail.code === code;
+const supported: DecisionProvider = { identity: 'test-supported', async evaluate() { return { status: 'answered', model: 'deterministic-test-double', answer: { choice: 'supported', probabilities: { supported: 0.98, insufficient: 0.02 }, confidence: 0.98 }, usage: { inputTokens: 1, outputTokens: 1 }, elapsedMs: 1, attempts: 1 }; } };
+function fixture(t: { after(fn: () => void): void }, provider?: DecisionProvider) {
+  const dir = mkdtempSync(join(tmpdir(), 'narrativeos-content-'));
+  const options = { databasePath: join(dir, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations') };
+  const db = createSqlitePersistence(options);
+  t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
+  const app = createApplication({ persistence: db, system, ontology, ...(provider ? { decisionProvider: provider } : {}) });
+  const project = app.projectCreate({ name: '关店之后', idempotencyKey: 'create' }, ctx);
+  const input = (operations: ChangesCommitInput['operations'], idempotencyKey = system.newRef('op')): ChangesCommitInput => ({ scopeRef: project.scope.scopeRef, expectedRevision: app.projectOpen({ projectRef: project.project.projectRef }, ctx).scope.revision, idempotencyKey, summary: '保存本轮已确定方向与未知项', operations });
+  const read = () => app.contentRead({ scopeRef: project.scope.scopeRef }, ctx);
+  return { app, db, options, project, input, read };
+}
+const find = (state: ContentReadOutput, type: string) => state.entities.find(e => e.payload.entityType === type)!;
+const basic: ChangesCommitInput['operations'] = [
+  { action: 'entity_create', localRef: 'new:story', payload: { entityType: 'StoryPlan', data: { title: '关店之后', premise: '父女在最后一晚收拾旧店。' } } },
+  { action: 'entity_create', localRef: 'new:father', payload: { entityType: 'Character', data: { name: '陈禾' } } },
+  { action: 'entity_create', localRef: 'new:scene', payload: { entityType: 'Scene', data: { title: '收起招牌' } } },
+  { action: 'entity_create', localRef: 'new:question', payload: { entityType: 'OpenQuestion', data: { question: '父亲最后要不要交出钥匙？', status: 'open' } } },
+];
+function assertion(subjectRef: string, evidenceRefs: string[], status: ClaimInput['status'] = 'adopted'): ClaimInput {
+  return { subjectRef, predicate: 'state', object: { kind: 'text', value: '店铺营业至晚上九点。' }, text: '店铺营业至晚上九点。', perspective: { kind: 'world' }, narrativeScope: {}, status, evidenceRefs };
+}
+function evidenceOperations(): ChangesCommitInput['operations'] {
+  return [
+    { action: 'entity_create', localRef: 'new:shop', payload: { entityType: 'Location', data: { name: '巷口店铺' } } },
+    { action: 'entity_create', localRef: 'new:source', payload: { entityType: 'Source', data: { title: '店铺营业说明（测试资料）', kind: 'web', excerpt: '巷口店铺营业至晚上九点。', url: 'https://example.org/shop', locator: '营业说明第一段', accessedAt: '2026-09-22T00:00:00Z' } } },
+    { action: 'claim_create', localRef: 'new:fact', claim: assertion('new:shop', ['new:source']) },
+  ];
+}
+test('不完整共创草稿原子保存；另一身份与重新打开的数据库接续；历史版本保持不变', async t => {
+  const f = fixture(t);
+  const request = f.input(basic, 'one-round');
+  const saved = await f.app.changesCommit(request, ctx);
+  assert.equal(saved.created.length, 4);
+  const first = f.read(); assert.equal(first.total, 4);
+  assert.equal(find(first, 'Scene').coverage, 'unlinked');
+  const scene = find(first, 'Scene');
+  const secondDb = createSqlitePersistence(f.options);
+  try {
+    const resumed = createApplication({ persistence: secondDb, system, ontology });
+    assert.deepEqual(resumed.contentRead({ scopeRef: saved.scopeRef }, other), first);
+    await resumed.changesCommit({ ...f.input([{ action: 'entity_update', entityRef: scene.entityRef, changes: { entityType: 'Scene', data: { body: '女儿关掉门口的灯。父亲把钥匙留在柜台。' } } }]) }, other);
+    assert.deepEqual(f.app.contentRead({ scopeRef: saved.scopeRef, revision: saved.revision }, ctx), first);
+    const oldInitial = f.app.contentRead({ scopeRef: saved.scopeRef, revision: f.project.scope.revision }, ctx);
+    assert.equal(oldInitial.total, 0);
+    assert.deepEqual(await f.app.changesCommit(request, ctx), { ...saved, replayed: true });
+    await assert.rejects(f.app.changesCommit({ ...request, summary: '不同内容' }, ctx), errorCode('IDEMPOTENCY_CONFLICT'));
+    assert.throws(() => f.app.contentRead({ scopeRef: saved.scopeRef, revision: 'rev-missing' }, ctx), errorCode('NOT_FOUND'));
+  } finally { secondDb.close(); }
+});
+test('无效图谱端点、跨项目引用、同名临时引用和过期修改全部拒绝且不部分写入', async t => {
+  const f = fixture(t); const baseline = f.project.scope.revision;
+  const foreign = f.app.projectCreate({ name: '另一个作品', idempotencyKey: 'foreign' }, ctx);
+  const created = await f.app.changesCommit({ ...f.input([basic[1]!]), scopeRef: foreign.scope.scopeRef, expectedRevision: foreign.scope.revision }, ctx);
+  for (const operations of [
+    [...basic, { action: 'claim_create', localRef: 'new:bad', claim: assertion(created.created[0]!.ref, [], 'draft') }],
+    [basic[0]!, basic[0]!],
+    [...basic, { action: 'claim_create', localRef: 'new:bad', claim: { ...assertion('new:story', [], 'draft'), predicate: 'appears_in', object: { kind: 'reference', entityRef: 'new:scene' } } }],
+  ] as ChangesCommitInput['operations'][]) {
+    await assert.rejects(f.app.changesCommit(f.input(operations), ctx), errorCode('INVALID_INPUT'));
+    assert.equal(f.read().revision, baseline); assert.equal(f.read().total, 0);
+  }
+  await f.app.changesCommit(f.input(basic), ctx);
+  await assert.rejects(f.app.changesCommit({ ...f.input([basic[0]!]), expectedRevision: baseline }, other), errorCode('REVISION_CONFLICT'));
+  assert.equal(f.read().total, 4);
+  assert.throws(() => f.app.contentRead({ scopeRef: f.project.scope.scopeRef }, { ...other, allowedProjectRefs: [] }), errorCode('FORBIDDEN'));
+});
+test('正文、快照、索引、版本及幂等记录在存储失败时一起回滚', async t => {
+  const f = fixture(t);
+  const broken = createApplication({ system, ontology, persistence: { ...f.db, transaction(work) { return f.db.transaction(tx => work({ ...tx, operations: { ...tx.operations, save() { throw new Error('injected-after-save'); } } })); } } });
+  const request = f.input(basic, 'retry-failure');
+  await assert.rejects(broken.changesCommit(request, ctx), /injected-after-save/);
+  assert.equal(f.read().total, 0); assert.equal(f.read().revision, f.project.scope.revision);
+  assert.equal((await f.app.changesCommit(request, ctx)).replayed, false);
+});
+test('Jev 故障只阻塞采用，草稿可存；通过记录由后端生成，结构断言与原文一起送检', async t => {
+  const f = fixture(t);
+  await assert.rejects(f.app.changesCommit(f.input(evidenceOperations()), ctx), errorCode('DECISION_UNAVAILABLE'));
+  assert.equal(f.read().total, 0);
+  const operations = evidenceOperations(); const claimOp = operations[2]!;
+  assert.ok(claimOp.action === 'claim_create'); claimOp.claim.status = 'proposed';
+  await f.app.changesCommit(f.input(operations), ctx);
+  const seen: string[] = [];
+  const app = createApplication({ persistence: f.db, system, ontology, decisionProvider: { ...supported, async evaluate(input) { seen.push(input.state); return supported.evaluate(input); } } });
+  const state = f.read(); const record = state.claims[0]!;
+  await app.changesCommit(f.input([{ action: 'claim_replace', claimRef: record.claimRef, claim: { ...record.claim, status: 'adopted' } }]), ctx);
+  assert.equal(seen.length, 1);
+  const sent = JSON.parse(seen[0]!) as { claim: string; sourceExcerpt: string };
+  assert.match(sent.claim, /巷口店铺/); assert.match(sent.claim, /predicateMeaning/); assert.match(sent.sourceExcerpt, /营业至晚上九点/);
+  const adopted = f.read().claims[0]!;
+  assert.equal(adopted.decisionRefs.length, 1);
+  assert.equal(app.decisionRead({ scopeRef: f.project.scope.scopeRef, decisionRef: adopted.decisionRefs[0]! }, ctx).record.provider.status, 'answered');
+  const source = find(f.read(), 'Source');
+  const changed = await app.changesCommit(f.input([{ action: 'entity_update', entityRef: source.entityRef, changes: { entityType: 'Source', data: { excerpt: '营业至晚上八点。' } } }]), ctx);
+  assert.deepEqual(changed.reviewRefs, [record.claimRef]);
+  assert.equal(f.read().claims[0]!.evidenceVersions.find(e => e.entityRef === source.entityRef)!.recordRevision, source.recordRevision);
+});
+test('证据矛盾时不采用；客户端不能注入通过标志', async t => {
+  const f = fixture(t, { ...supported, async evaluate(input) { const result = await supported.evaluate(input); assert.ok(result.status === 'answered'); return { ...result, answer: { choice: 'contradicted', confidence: 0.99, probabilities: { contradicted: 0.99, supported: 0.01 } } }; } });
+  await assert.rejects(f.app.changesCommit(f.input(evidenceOperations()), ctx), errorCode('SEMANTIC_REVIEW_REQUIRED'));
+  assert.equal(f.read().total, 0);
+  await assert.rejects(f.app.changesCommit({ ...f.input(evidenceOperations()), semanticApproved: true } as ChangesCommitInput, ctx), errorCode('INVALID_INPUT'));
+});
+test('Jev 请求期间另一个客户端提交后，旧判断不能覆盖新稿', async t => {
+  let entered!: () => void; const started = new Promise<void>(resolve => { entered = resolve; });
+  let finish!: () => void; const wait = new Promise<void>(resolve => { finish = resolve; });
+  const f = fixture(t, { ...supported, async evaluate(input) { entered(); await wait; return supported.evaluate(input); } });
+  const pending = f.app.changesCommit(f.input(evidenceOperations()), ctx);
+  await started;
+  await f.app.changesCommit(f.input(basic), other);
+  finish();
+  await assert.rejects(pending, errorCode('REVISION_CONFLICT'));
+  assert.equal(f.read().total, 4); assert.equal(f.read().claims.length, 0);
+});
+test('潜在影响只沿显式依赖反向传播，保留循环边界与深度截断', async t => {
+  const f = fixture(t);
+  const dependency = (subjectRef: string, objectRef: string, predicate = 'depends_on'): ClaimInput => ({ ...assertion(subjectRef, [], 'draft'), predicate, object: { kind: 'reference', entityRef: objectRef } });
+  const saved = await f.app.changesCommit(f.input([...basic,
+    { action: 'entity_create', localRef: 'new:daughter', payload: { entityType: 'Character', data: { name: '陈穗' } } },
+    { action: 'claim_create', localRef: 'new:dep1', claim: dependency('new:scene', 'new:father') },
+    { action: 'claim_create', localRef: 'new:dep2', claim: dependency('new:story', 'new:scene') },
+    { action: 'claim_create', localRef: 'new:cycle', claim: dependency('new:father', 'new:story') },
+    { action: 'claim_create', localRef: 'new:family', claim: dependency('new:daughter', 'new:father', 'related_to') },
+  ]), ctx);
+  const ref = (localRef: string) => saved.created.find(e => e.localRef === localRef)!.ref;
+  const one = f.app.impactAssess({ scopeRef: saved.scopeRef, entityRef: ref('new:father'), maxDepth: 1 }, ctx);
+  assert.deepEqual(one.affected.map(e => e.entityRef), [ref('new:scene')]); assert.equal(one.truncated, true);
+  const all = f.app.impactAssess({ scopeRef: saved.scopeRef, entityRef: ref('new:father') }, ctx);
+  assert.deepEqual(all.affected.map(e => e.entityRef), [ref('new:scene'), ref('new:story')]); assert.equal(all.truncated, false);
+  const page1 = f.app.contentRead({ scopeRef: saved.scopeRef, limit: 2 }, ctx);
+  assert.ok(page1.nextCursor);
+  const page2 = f.app.contentRead({ scopeRef: saved.scopeRef, revision: page1.revision, after: page1.nextCursor, limit: 2 }, other);
+  assert.equal(new Set([...page1.entities, ...page2.entities].map(e => e.entityRef)).size, 4);
+});
+test('用户原话、决定、待定问题的引用有类型校验；人物认知可以与世界事实并存', async t => {
+  const f = fixture(t);
+  const saved = await f.app.changesCommit(f.input([...basic,
+    { action: 'entity_create', localRef: 'new:words', payload: { entityType: 'Source', data: { title: '本轮用户原话', kind: 'user', excerpt: '钥匙先留下，但父亲以为女儿不会再回来。' } } },
+    { action: 'entity_create', localRef: 'new:choice', payload: { entityType: 'UserDecision', data: { title: '钥匙结尾', text: '把钥匙留在店里。', sourceRef: 'new:words' } } },
+    { action: 'claim_create', localRef: 'new:belief', claim: { ...assertion('new:father', ['new:words'], 'draft'), text: '父亲以为女儿不会再回来。', object: { kind: 'text', value: '以为女儿不会再回来' }, perspective: { kind: 'belief', characterRef: 'new:father' } } },
+    { action: 'claim_create', localRef: 'new:world', claim: { ...assertion('new:father', ['new:words'], 'draft'), text: '父亲把钥匙留在店里。', object: { kind: 'text', value: '把钥匙留在店里' } } },
+  ]), ctx);
+  const graph1 = f.app.graphRead({ scopeRef: saved.scopeRef, limit: 1 }, ctx);
+  assert.ok(graph1.nextCursor);
+  const graph2 = f.app.graphRead({ scopeRef: saved.scopeRef, revision: graph1.revision, after: graph1.nextCursor, limit: 1 }, ctx);
+  assert.equal(graph2.nextCursor, null);
+  assert.deepEqual(new Set([...graph1.claims, ...graph2.claims].map(c => c.claim.perspective.kind)), new Set(['world', 'belief']));
+  const question = find(f.read(), 'OpenQuestion');
+  const decision = saved.created.find(e => e.localRef === 'new:choice')!.ref;
+  await f.app.changesCommit(f.input([{ action: 'entity_update', entityRef: question.entityRef, changes: { entityType: 'OpenQuestion', data: { status: 'resolved', resolution: '钥匙留在店里。', decisionRef: decision } } }]), ctx);
+  assert.equal(find(f.read(), 'OpenQuestion').payload.entityType, 'OpenQuestion');
+  await assert.rejects(f.app.changesCommit(f.input([{ action: 'entity_create', localRef: 'new:bad', payload: { entityType: 'UserDecision', data: { title: '伪造来源', text: '确定了', sourceRef: decision } } }]), ctx), errorCode('INVALID_INPUT'));
+});
+test('正文关系摘要截断后仍能分页读完图谱，项目固定自己的本体声明', async t => {
+  const f = fixture(t);
+  await f.app.changesCommit(f.input([basic[1]!]), ctx);
+  const person = find(f.read(), 'Character');
+  for (let offset = 0; offset < 205; offset += 50) {
+    const count = Math.min(50, 205 - offset);
+    await f.app.changesCommit(f.input(Array.from({ length: count }, (_, index) => ({ action: 'claim_create' as const, localRef: `new:fact_${index}`, claim: { ...assertion(person.entityRef, [], 'draft'), text: `待核对断言 ${offset + index}` } }))), ctx);
+  }
+  const content = f.read(); assert.equal(content.claimsTruncated, true); assert.equal(content.claims.length, 200);
+  const found: string[] = []; let after: string | undefined;
+  do {
+    const page = f.app.graphRead({ scopeRef: f.project.scope.scopeRef, revision: content.revision, limit: 100, ...(after ? { after } : {}) }, other);
+    found.push(...page.claims.map(c => c.claimRef)); after = page.nextCursor ?? undefined;
+  } while (after);
+  assert.equal(new Set(found).size, 205);
+  const changedOntology = structuredClone(ontology);
+  changedOntology.predicates.find(p => p.name === 'state')!.description = '新声明尚未迁移';
+  const newApp = createApplication({ persistence: f.db, system, ontology: changedOntology });
+  assert.deepEqual(newApp.contentRead({ scopeRef: f.project.scope.scopeRef }, other).ontology, ontology);
+});
+test('证据不足即使首选 supported 也不采用，不能借推断来源绕过判断', async t => {
+  const f = fixture(t, { ...supported, async evaluate(input) { const result = await supported.evaluate(input); assert.ok(result.status === 'answered'); return { ...result, answer: { choice: 'supported', confidence: 0.49, probabilities: { supported: 0.62, insufficient: 0.38 } } }; } });
+  await assert.rejects(f.app.changesCommit(f.input(evidenceOperations()), ctx), errorCode('SEMANTIC_REVIEW_REQUIRED'));
+  const operations = evidenceOperations(); const source = operations[1]!;
+  assert.ok(source.action === 'entity_create' && source.payload.entityType === 'Source');
+  source.payload.data.kind = 'inference';
+  await assert.rejects(f.app.changesCommit(f.input(operations), ctx), errorCode('INVALID_INPUT'));
+  assert.equal(f.read().total, 0);
+});

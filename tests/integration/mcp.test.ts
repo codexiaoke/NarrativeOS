@@ -9,10 +9,11 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { bootstrap } from '@narrativeos/server/bootstrap';
 import { Value } from '@narrativeos/contracts/common';
 import { ProjectCreateOutputSchema, ProjectOpenSchema } from '@narrativeos/contracts/projects';
+import { ChangesCommitOutputSchema, ContentReadOutputSchema } from '@narrativeos/contracts/changes';
 
 test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权限防护', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'narrativeos-mcp-'));
-  const options = { databasePath: join(directory, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations'), instanceId: 'probe', credentials: [
+  const options = { databasePath: join(directory, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations'), ontologyPath: resolve('ontologies/filmmaking/versions/0.1.0/manifest.json'), instanceId: 'probe', credentials: [
     { token: 'writer-token', context: { clientId: 'writer', permissions: ['read', 'write'] as const, allowedProjectRefs: null } },
     { token: 'reader-token', context: { clientId: 'reader', permissions: ['read'] as const, allowedProjectRefs: null } },
   ] };
@@ -25,7 +26,7 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   }
   const writer = await connect('writer-token');
   const initial = await writer.listTools();
-  assert.deepEqual(initial.tools.map(t => t.name), ['decision_evaluate', 'decision_read', 'project_create', 'project_list', 'project_open']);
+  assert.deepEqual(initial.tools.map(t => t.name), ['changes_commit', 'context_read', 'decision_evaluate', 'decision_read', 'graph_query', 'impact_assess', 'project_create', 'project_list', 'project_open']);
   for (const tool of initial.tools) { assert.equal(tool.inputSchema.type, 'object'); assert.equal(tool.inputSchema.additionalProperties, false); assert.equal(tool.outputSchema?.type, 'object'); }
   const created = await writer.callTool({ name: 'project_create', arguments: { name: 'MCP 共创', idempotencyKey: 'one' } });
   assert.ok(Value.Check(ProjectCreateOutputSchema, created.structuredContent));
@@ -39,12 +40,24 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   assert.equal(replay.structuredContent.replayed, true);
   assert.deepEqual((await reconnected.listTools()).tools, initial.tools);
   const reader = await connect('reader-token');
-  assert.deepEqual((await reader.listTools()).tools.map(t => t.name), ['decision_read', 'project_list', 'project_open']);
+  assert.deepEqual((await reader.listTools()).tools.map(t => t.name), ['context_read', 'decision_read', 'graph_query', 'impact_assess', 'project_list', 'project_open']);
   await assert.rejects(reader.callTool({ name: 'project_create', arguments: { name: '越权', idempotencyKey: 'three' } }));
   const opened = await reader.callTool({ name: 'project_open', arguments: { projectRef: record.project.projectRef } });
   assert.ok(Value.Check(ProjectOpenSchema, opened.structuredContent)); assert.equal(opened.structuredContent.scope.revision, record.scope.revision);
   const http = await fetch(address + '/api/projects/open', { method: 'POST', headers: { authorization: 'Bearer reader-token', 'content-type': 'application/json' }, body: JSON.stringify({ projectRef: record.project.projectRef }) });
   assert.deepEqual(await http.json(), opened.structuredContent);
+  const committed = await reconnected.callTool({ name: 'changes_commit', arguments: { scopeRef: record.scope.scopeRef, expectedRevision: record.scope.revision, idempotencyKey: 'draft-round', summary: '本轮只保存场次种子', operations: [
+    { action: 'entity_create', localRef: 'new:scene', payload: { entityType: 'Scene', data: { title: '关掉最后一盏灯' } } },
+    { action: 'entity_create', localRef: 'new:question', payload: { entityType: 'OpenQuestion', data: { question: '钥匙交给谁？', status: 'open' } } },
+  ] } });
+  assert.ok(Value.Check(ChangesCommitOutputSchema, committed.structuredContent));
+  const context = await reader.callTool({ name: 'context_read', arguments: { scopeRef: record.scope.scopeRef } });
+  assert.ok(Value.Check(ContentReadOutputSchema, context.structuredContent));
+  assert.equal(context.structuredContent.total, 2);
+  assert.equal(context.structuredContent.revision, committed.structuredContent.revision);
+  const sameContent = await fetch(address + '/api/context/read', { method: 'POST', headers: { authorization: 'Bearer reader-token', 'content-type': 'application/json' }, body: JSON.stringify({ scopeRef: record.scope.scopeRef }) });
+  assert.deepEqual(await sameContent.json(), context.structuredContent);
+  assert.deepEqual((await reconnected.listTools()).tools, initial.tools);
   const unauthenticated = await fetch(address + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
   assert.equal(unauthenticated.status, 401);
 });

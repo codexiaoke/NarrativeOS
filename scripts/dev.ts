@@ -15,6 +15,7 @@ try {
 const credential = JSON.parse(await readFile(credentialFile, 'utf8')) as { instanceId: string; token: string };
 const app = bootstrap({
   config, configPath,
+  ontologyPath: fileURLToPath(new URL('../ontologies/filmmaking/versions/0.1.0/manifest.json', import.meta.url)),
   webDirectory: fileURLToPath(new URL('../apps/web/dist/', import.meta.url)),
   databasePath: fileURLToPath(new URL('narrativeos.sqlite', data)),
   migrationsDirectory: fileURLToPath(new URL('../packages/adapters/src/sqlite/migrations/', import.meta.url)),

@@ -4,7 +4,7 @@
 
 用户在 Codex、WorkBuddy 等客户端与 AI 讨论、调研和创作。NarrativeOS 提供本体、知识图谱、项目版本、媒体资产和后台制作任务，网页承载配置、作品阅读、素材比较与视频预览。
 
-**当前进入首轮实施。** 已有项目创建、读取、SQLite 持久化、统一 MCP/HTTP 及真实 Jev 判断记录；已有网页配置入口；共创业务和客户端实际验收尚未完成。旧桌面工程已备份并从当前版本中移出，详见[旧版归档与恢复](LEGACY.md)。
+**当前进入首轮实施。** 已有项目创建、读取、SQLite 持久化、统一 MCP/HTTP 及真实 Jev 判断记录；已有网页配置入口，以及正文、图谱、来源和待定项的版本化保存；完整共创业务和客户端实际验收尚未完成。旧桌面工程已备份并从当前版本中移出，详见[旧版归档与恢复](LEGACY.md)。
 
 实施范围和验证证据见[首轮实施记录](docs/13-first-delivery-implementation.md)。具体 UI 方案留待后续讨论。
 
@@ -65,7 +65,7 @@ pnpm dev
 
 应用配置统一使用 macOS 的 `~/Library/Application Support/NarrativeOSService/config/config.json`，首次启动创建模板。可参照 [config.example.json](config.example.json) 填写 `jev.apiKey`，监听设置在 `server` 中；Jev 修改对后续判断生效；修改监听端口仍需重启服务。无需给各客户端分别设置 Jev 环境变量。
 
-开发服务的 MCP 地址为 `http://127.0.0.1:43123/mcp`（端口以配置为准），使用同一连接凭证认证。当前已提供 5 个有类型工具，列表由授权决定。真实 Jev 探针可运行 `pnpm exec tsx scripts/verify-jev.ts`；包含持久化和服务重启的协议探针为 `pnpm exec tsx scripts/verify-mcp-jev.ts`。这两个显式命令会调用已配置的 Jev 并产生用量。
+开发服务的 MCP 地址为 `http://127.0.0.1:43123/mcp`（端口以配置为准），使用同一连接凭证认证。当前已提供 9 个有类型工具，列表由授权决定。真实 Jev 探针可运行 `pnpm exec tsx scripts/verify-jev.ts`；包含持久化和服务重启的协议探针为 `pnpm exec tsx scripts/verify-mcp-jev.ts`。采用断言的业务探针为 `pnpm exec tsx scripts/verify-content-jev.ts`。这些显式命令会调用已配置的 Jev 并产生用量。
 
 ## 本地发行验收
 

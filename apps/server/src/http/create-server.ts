@@ -38,7 +38,7 @@ export function createServer(options: { application: Application; credentials: r
   });
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof BusinessError) {
-      const codes = { INVALID_INPUT: 400, NOT_FOUND: 404, FORBIDDEN: 403, UNAUTHENTICATED: 401, IDEMPOTENCY_CONFLICT: 409, REVISION_CONFLICT: 409, INTERNAL_ERROR: 500 };
+      const codes = { INVALID_INPUT: 400, NOT_FOUND: 404, FORBIDDEN: 403, UNAUTHENTICATED: 401, IDEMPOTENCY_CONFLICT: 409, REVISION_CONFLICT: 409, INTERNAL_ERROR: 500, SEMANTIC_REVIEW_REQUIRED: 422, DECISION_UNAVAILABLE: 503 };
       void reply.code(codes[error.detail.code]).send({ error: error.detail }); return;
     }
     const invalid = (error as { validation?: unknown }).validation;

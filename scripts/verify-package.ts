@@ -9,6 +9,9 @@ import assert from 'node:assert/strict';
 import { defaultApplicationConfig } from '@narrativeos/contracts/configuration';
 import { IdentitySchema, ActiveReleaseSchema } from '@narrativeos/contracts/runtime';
 import { readPrivateJson } from '@narrativeos/adapters/files';
+import { Value } from '@narrativeos/contracts/common';
+import { ProjectCreateOutputSchema } from '@narrativeos/contracts/projects';
+import { ChangesCommitOutputSchema, ContentReadOutputSchema } from '@narrativeos/contracts/changes';
 const manifest = JSON.parse(await readFile('dist/package/package.json', 'utf8')) as { version: string };
 const archive = resolve(`dist/narrativeos-cli-${manifest.version}.tgz`);
 const scratch = await mkdtemp(join(tmpdir(), 'narrativeos-install-'));
@@ -36,7 +39,8 @@ try {
   const config = defaultApplicationConfig(); config.server.port = await availablePort();
   await writeFile(configPath, JSON.stringify(config), { mode: 0o600 }); const originalConfig = await readFile(configPath, 'utf8');
   const members = (await command('tar', ['-tzf', archive])).trim().split('\n');
-  assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/migrations\/[^/]+\.sql|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name)));
+  assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/migrations\/[^/]+\.sql|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.1\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name)));
+  assert.ok(members.includes('package/resources/ontologies/filmmaking/versions/0.1.0/manifest.json'));
   checks.push('archive contains only explicit release whitelist');
   console.log('正在仓库外用隔离 npm 缓存安装；已禁用安装脚本及 C/C++ 编译器。');
   await command('npm', ['exec', '--yes', '--package', archive, '--', 'narrativeos', 'setup', '--package', archive, '--root', root]); checks.push('outside-repository npx install with scripts disabled and compilers unavailable');
@@ -50,6 +54,12 @@ try {
   };
   assert.equal((await fetch(origin)).status, 200); checks.push('built webpage served from installed package');
   const created = await request('/api/projects/create', { name: '发行包持久化验收', idempotencyKey: 'acceptance-one' });
+  assert.ok(Value.Check(ProjectCreateOutputSchema, created));
+  const draft = await request('/api/changes/commit', { scopeRef: created.scope.scopeRef, expectedRevision: created.scope.revision, idempotencyKey: 'draft-one', summary: '保存场次草稿与待定项', operations: [
+    { action: 'entity_create', localRef: 'new:scene', payload: { entityType: 'Scene', data: { title: '收起招牌', body: '女儿关掉门口的灯。父亲没有交出钥匙。' } } },
+    { action: 'entity_create', localRef: 'new:question', payload: { entityType: 'OpenQuestion', data: { question: '钥匙最后由谁保管？', status: 'open' } } },
+  ] });
+  assert.ok(Value.Check(ChangesCommitOutputSchema, draft));
   const status = JSON.parse(await command(process.execPath, [launcher, 'status'])); assert.ok(status.running.pid); checks.push('service remains running after installer exits');
   await command(process.execPath, [launcher, 'stop']);
   await rm(cache, { recursive: true, force: true });
@@ -57,6 +67,10 @@ try {
   assert.equal(JSON.parse(starts[0]!).pid, JSON.parse(starts[1]!).pid); checks.push('concurrent start resolves to one instance after npx cache removal');
   const replay = await request('/api/projects/create', { name: '发行包持久化验收', idempotencyKey: 'acceptance-one' });
   assert.deepEqual(replay, { ...created, replayed: true }); checks.push('project and idempotency survive service restart');
+  const content = await request('/api/context/read', { scopeRef: created.scope.scopeRef });
+  assert.ok(Value.Check(ContentReadOutputSchema, content));
+  assert.equal(content.revision, draft.revision); assert.equal(content.total, 2); assert.equal(content.ontology.version, '0.1.0');
+  checks.push('packaged ontology validates scene and open question; immutable content survives restart');
   await command(process.execPath, [launcher, 'setup']);
   assert.equal(await readFile(configPath, 'utf8'), originalConfig); assert.deepEqual(await readPrivateJson(join(root, 'config', 'instance.json'), IdentitySchema), identity); checks.push('repeated setup preserves configuration and credentials');
   const clients: Client[] = [];
@@ -65,9 +79,11 @@ try {
       const client = new Client({ name: `installed-${name}-probe`, version: '1' });
       await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name], cwd: scratch }));
       clients.push(client);
-      assert.equal((await client.listTools()).tools.length, 5);
+      assert.equal((await client.listTools()).tools.length, 9);
       const listed = await client.callTool({ name: 'project_list', arguments: {} });
       assert.ok(JSON.stringify(listed.structuredContent).includes('发行包持久化验收'));
+      const resumed = await client.callTool({ name: 'context_read', arguments: { scopeRef: created.scope.scopeRef } });
+      assert.deepEqual(resumed.structuredContent, content);
     }
   } finally { await Promise.all(clients.map(client => client.close())); }
   assert.ok(JSON.parse(await command(process.execPath, [launcher, 'status'])).running);
