@@ -32,6 +32,10 @@ export function CharacterMediaActions({
   const [editing, setEditing] = useState(false);
   const [instruction, setInstruction] = useState('');
   const active = job !== undefined && !['completed', 'failed', 'canceled'].includes(job.status);
+  const visibleNotice =
+    notice === '已提交后台生成，图片会自动出现在这里。' && job?.status === 'completed'
+      ? '图片已生成，请查看候选。'
+      : notice;
   const run = async (label: string, action: () => Promise<unknown>, success: string) => {
     if (lock.current) return;
     lock.current = true;
@@ -146,7 +150,7 @@ export function CharacterMediaActions({
           </button>
         </form>
       )}
-      {(busy !== null || notice !== null) && <small role="status">{busy ?? notice}</small>}
+      {(busy !== null || notice !== null) && <small role="status">{busy ?? visibleNotice}</small>}
     </div>
   );
 }

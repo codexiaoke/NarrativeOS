@@ -2737,7 +2737,8 @@ function FormalCharacterVisualDetails({
               (candidate) => candidate.status === 'pending' && candidate.mediaKind === 'image',
             ),
           );
-          const latestJob = jobs[0];
+          const latestJob = jobs.find((job) => sourceStatus(job) !== 'outdated');
+          const lastSubmission = jobs[0];
           const pending = allPending.filter(
             (candidate) =>
               !jobs.some((job) => job.id === candidate.jobId && sourceStatus(job) === 'outdated'),
@@ -2824,9 +2825,11 @@ function FormalCharacterVisualDetails({
                     ? `${pending.length} 张候选 · 待选择`
                     : latestJob !== undefined
                       ? mediaGenerationJobStatusLabel(latestJob.status)
-                      : prompt.status === 'review_required'
-                        ? '提示词待复核'
-                        : '提示词已就绪'
+                      : lastSubmission !== undefined
+                        ? '要求已更新，待重新生成'
+                        : prompt.status === 'review_required'
+                          ? '提示词待复核'
+                          : '提示词已就绪'
                   : `正式素材 · 第 ${String(asset.current.version)} 版`}
               </strong>
               <small>
@@ -2852,12 +2855,16 @@ function FormalCharacterVisualDetails({
                   onRequestAgent={onRequestAgent}
                 />
               )}
-              {latestJob !== undefined && (
+              {lastSubmission !== undefined && (
                 <details className={css.characterPrompt}>
-                  <summary>查看本次实际提交的提示词</summary>
-                  <p>{latestJob.effectivePositivePrompt}</p>
-                  {latestJob.effectiveNegativePrompt && (
-                    <p>排除内容：{latestJob.effectiveNegativePrompt}</p>
+                  <summary>
+                    {sourceStatus(lastSubmission) === 'outdated'
+                      ? '查看旧版实际提交的提示词'
+                      : '查看本次实际提交的提示词'}
+                  </summary>
+                  <p>{lastSubmission.effectivePositivePrompt}</p>
+                  {lastSubmission.effectiveNegativePrompt && (
+                    <p>排除内容：{lastSubmission.effectiveNegativePrompt}</p>
                   )}
                 </details>
               )}

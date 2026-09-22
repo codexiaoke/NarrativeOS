@@ -302,5 +302,15 @@ export function ConversationMediaTask({ item }: { readonly item: ConversationMed
   const jobs =
     context?.workspace === undefined ? [] : conversationMediaJobs([item], context.workspace);
   if (jobs.length > 0) return <ConversationMediaResults items={[item]} />;
-  return <ConversationMediaPending item={{ ...item, status: 'running' }} />;
+  if (item.status === 'running' || context?.workspace === undefined)
+    return <ConversationMediaPending item={{ ...item, status: 'running' }} />;
+  return (
+    <div className={css.status} role="status">
+      <strong>暂未读取到生成任务</strong>
+      <span>可以刷新任务记录，或在对话中继续检查。</span>
+      <button type="button" onClick={() => void context.refresh().catch(() => undefined)}>
+        刷新任务
+      </button>
+    </div>
+  );
 }
