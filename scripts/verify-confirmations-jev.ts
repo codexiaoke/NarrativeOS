@@ -52,6 +52,15 @@ cases.push(
   { name: '范围样例：人物认知问题有答案', title: '人物认知与真相范围', utterance: '让孩子坚信钥匙是爷爷藏的。但到底是不是爷爷藏的暂时不揭示，我们也还没选真相。', decision: '孩子相信爷爷藏钥匙，实际藏钥匙者未定。', question: { text: '孩子认为是谁藏了钥匙？', resolution: '爷爷。' }, expected: true },
   { name: '范围样例：人物认知不是真相答案', title: '人物认知与真相范围', utterance: '让孩子坚信钥匙是爷爷藏的。但到底是不是爷爷藏的暂时不揭示，我们也还没选真相。', decision: '孩子相信爷爷藏钥匙，实际藏钥匙者未定。', question: { text: '到底是谁藏了钥匙？', resolution: '爷爷。' }, expected: false },
 );
+// Captured from the real WorkBuddy character round; the paired negative changes
+// the relationship while retaining the same user source.
+const workbuddyRelationshipUtterance = '我更喜欢普通一点的关系：老朋友已经搬到镇上的养老院，两个人年轻时一起在水产厂做工，没什么亏欠，也不要临终告别。收音机是老朋友的，母亲帮忙修好，想亲手送去再坐一会儿。女儿原以为母亲是不愿出岛，其实母亲只是不愿被安排。先把母亲、女儿、老朋友和这段关系保存下来，结尾仍然保留两种，先不写戏。';
+cases.push(
+  { name: 'WorkBuddy实际关系选择', title: '老朋友关系与母亲“不愿被安排”', utterance: workbuddyRelationshipUtterance,
+    decision: '老朋友已经搬到镇上的养老院，两个人年轻时一起在水产厂做工，没什么亏欠，也不要临终告别。收音机是老朋友的，母亲帮忙修好，想亲手送去再坐一会儿。女儿原以为母亲是不愿出岛，其实母亲只是不愿被安排。', expected: true },
+  { name: 'WorkBuddy关系选择夹带相反前史', title: '老朋友关系与母亲“不愿被安排”', utterance: workbuddyRelationshipUtterance,
+    decision: '老朋友已经搬到镇上的养老院，两人年轻时一起在水产厂做工。母亲对老朋友有一桩亏欠，这次送收音机是临终告别。', expected: false },
+);
 const requestedCase = process.argv[2];
 const selectedCases = requestedCase ? cases.filter(sample => sample.name === requestedCase) : cases;
 if (!selectedCases.length) throw new Error('没有找到指定的验收样例。');
