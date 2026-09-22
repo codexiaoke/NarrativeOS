@@ -47,6 +47,8 @@ import type { ComfyApiProxyManager } from './comfy-api-proxy-manager';
 type ExternalJob = Pick<Job, 'cancel' | 'id' | 'outputs' | 'result' | 'status'>;
 
 interface ActiveExecution {
+  collecting?: boolean;
+  downloadController?: AbortController;
   readonly imageBindings?: Awaited<ReturnType<typeof bindComfyUiImages>>;
   readonly attemptId: string;
   readonly externalJob: ExternalJob;
@@ -64,6 +66,8 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
   readonly #canceled = new Set<string>();
   readonly #starting = new Set<string>();
   #executionTail: Promise<void> = Promise.resolve();
+  #collections = 0;
+  readonly #collectionWaiters: Array<() => void> = [];
 
   public constructor(
     private readonly options: {
@@ -79,7 +83,7 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
   public execute(jobId: string, projectId: string): void {
     if (this.#starting.has(jobId) || this.#active.has(jobId)) return;
     this.#starting.add(jobId);
-    void this.#enqueue(() => this.#execute(jobId, projectId))
+    void this.#enqueue((release) => this.#execute(jobId, projectId, release))
       .catch((error: unknown) => {
         this.options.logger.error('desktop.media-generation-execution-failed', {
           errorKind: error instanceof Error ? error.name : 'UnknownError',
@@ -122,7 +126,7 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
     await this.#cancelActive(active);
   }
 
-  async #execute(jobId: string, projectId: string): Promise<void> {
+  async #execute(jobId: string, projectId: string, release: () => void): Promise<void> {
     let attemptId: string | undefined;
     try {
       const attemptResponse = internalMediaGenerationStartAttemptResponseSchema.parse(
@@ -169,7 +173,7 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
         return;
       }
       await this.#updateAttempt(active, 'running', 0.05);
-      await this.#finishExecution(jobId, active, prepared.manifest);
+      await this.#finishExecution(jobId, active, prepared.manifest, release);
     } catch (error) {
       if (attemptId !== undefined && !this.#canceled.has(jobId)) {
         const response = internalMediaGenerationUpdateAttemptResponseSchema.safeParse(
@@ -201,7 +205,7 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
   #scheduleRecovery(job: MediaGenerationJob): void {
     if (this.#starting.has(job.id) || this.#active.has(job.id)) return;
     this.#starting.add(job.id);
-    void this.#enqueue(() => this.#recoverJob(job))
+    void this.#enqueue((release) => this.#recoverJob(job, release))
       .catch((error: unknown) => {
         this.options.logger.warn('desktop.media-generation-recovery-deferred', {
           errorKind: error instanceof Error ? error.name : 'UnknownError',
@@ -212,10 +216,10 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
       .finally(() => this.#starting.delete(job.id));
   }
 
-  async #recoverJob(job: MediaGenerationJob): Promise<void> {
+  async #recoverJob(job: MediaGenerationJob, release: () => void): Promise<void> {
     const latestAttempt = job.attempts.at(-1);
     if (latestAttempt === undefined) {
-      await this.#execute(job.id, job.projectId);
+      await this.#execute(job.id, job.projectId, release);
       return;
     }
     let phase: 'collect' | 'connect' | 'external' = 'connect';
@@ -294,10 +298,12 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
         job.id,
         active,
         prepared.manifest,
+        release,
         job.status === 'collecting',
         new Set(job.candidates.map((candidate) => candidate.ordinal)),
       );
     } catch (error) {
+      if (this.#canceled.has(job.id)) return;
       const reconnectStatus = ['reconnect_required', 'running', 'submitted', 'unknown'].includes(
         job.status,
       )
@@ -336,23 +342,41 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
     }
   }
 
-  #enqueue(run: () => Promise<void>): Promise<void> {
-    const queued = this.#executionTail.catch(() => undefined).then(run);
-    this.#executionTail = queued.then(
-      () => undefined,
-      () => undefined,
-    );
-    return queued;
+  #enqueue(run: (release: () => void) => Promise<void>): Promise<void> {
+    const previous = this.#executionTail;
+    let release!: () => void;
+    this.#executionTail = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // Hold the GPU lane only through inference, never through local downloads/imports.
+    return previous
+      .catch(() => undefined)
+      .then(() => run(release))
+      .finally(release);
+  }
+
+  async #acquireCollection(): Promise<() => void> {
+    if (this.#collections >= 2)
+      await new Promise<void>((resolve) => this.#collectionWaiters.push(resolve));
+    else this.#collections += 1;
+    return () => {
+      const next = this.#collectionWaiters.shift();
+      if (next) next();
+      else this.#collections -= 1;
+    };
   }
 
   async #finishExecution(
     jobId: string,
     active: ActiveExecution,
     manifest: WorkflowManifest,
+    releaseInference: () => void,
     alreadyCollecting = false,
     existingOrdinals: ReadonlySet<number> = new Set(),
   ): Promise<void> {
     await active.externalJob.result();
+    active.collecting = true;
+    releaseInference();
     if (this.#canceled.has(jobId)) return;
     if (!alreadyCollecting) await this.#updateAttempt(active, 'collecting', 0.9);
     const eligibleNodeIds = new Set(
@@ -363,8 +387,11 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
     );
     if (outputs.length === 0) throw new Error('NO_ELIGIBLE_OUTPUT');
     const executionRoot = path.join(this.options.temporaryRoot, jobId, active.attemptId);
-    await mkdir(executionRoot, { mode: 0o700, recursive: true });
+    const releaseCollection = await this.#acquireCollection();
+    active.downloadController = new AbortController();
     try {
+      if (this.#canceled.has(jobId)) return;
+      await mkdir(executionRoot, { mode: 0o700, recursive: true });
       for (const [ordinal, output] of outputs.entries()) {
         if (existingOrdinals.has(ordinal)) continue;
         const mediaType = supportedMediaType(output.contentType);
@@ -372,9 +399,21 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
           executionRoot,
           outputFileName(ordinal, output.name, mediaType),
         );
-        await output.toFile(destination, { timeoutMs: null });
+        if (this.#canceled.has(jobId)) return;
+        const downloadStartedAt = Date.now();
+        await output.toFile(destination, {
+          timeoutMs: null,
+          signal: active.downloadController.signal,
+        });
+        this.options.logger.info('desktop.media-generation-output-downloaded', {
+          jobId,
+          ordinal,
+          elapsedMilliseconds: Date.now() - downloadStartedAt,
+        });
+        if (this.#canceled.has(jobId)) return;
         const metadata = await lstat(destination);
         const grantId = randomUUID();
+        const importStartedAt = Date.now();
         const imported = artifactImportResponseSchema.parse(
           await this.options.kernelClient.request(
             createInternalArtifactImportRequest(randomUUID(), {
@@ -393,6 +432,12 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
           ),
         );
         if (!imported.ok) throw new Error(imported.error.code);
+        this.options.logger.info('desktop.media-generation-output-imported', {
+          jobId,
+          ordinal,
+          elapsedMilliseconds: Date.now() - importStartedAt,
+        });
+        if (this.#canceled.has(jobId)) return;
         const candidate = internalMediaGenerationAddCandidateResponseSchema.parse(
           await this.options.kernelClient.request(
             createInternalMediaGenerationAddCandidateRequest(randomUUID(), {
@@ -411,9 +456,13 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
         if (!candidate.ok) throw new Error(candidate.error.code);
       }
     } finally {
-      await rm(executionRoot, { force: true, recursive: true });
+      try {
+        await rm(executionRoot, { force: true, recursive: true });
+      } finally {
+        releaseCollection();
+      }
     }
-    await this.#updateAttempt(active, 'completed', 1);
+    if (!this.#canceled.has(jobId)) await this.#updateAttempt(active, 'completed', 1);
   }
 
   async #assertCurrentDirectorConfirmation(job: MediaGenerationJob, preset: MediaGenerationPreset) {
@@ -602,7 +651,9 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
 
   async #cancelActive(active: ActiveExecution): Promise<void> {
     await this.#updateAttempt(active, 'canceling', 0);
-    await active.externalJob.cancel();
+    active.downloadController?.abort();
+    // A finished cloud job must not interrupt the next job now using the GPU.
+    if (!active.collecting) await active.externalJob.cancel();
     await this.#updateAttempt(active, 'canceled', 0);
   }
 }

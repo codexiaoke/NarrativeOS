@@ -416,59 +416,104 @@ describe('ComfyUiMediaGenerationExecutor', () => {
     await expect(readFile(path.join(temporaryRoot, jobId, attemptId))).rejects.toThrow();
   });
 
-  it('serializes ComfyUI submissions so one job finishes collecting before the next starts', async () => {
-    const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), 'nos-media-executor-'));
-    temporaryRoots.push(temporaryRoot);
-    const requests: Array<{ operation: string; payload: Record<string, unknown> }> = [];
-    const secondJobId = id(15);
-    const persisted = workspace();
-    persisted.jobs.push({ ...job(), id: secondJobId, targetId: 'chen-he' });
-    const kernelClient = createKernelClient(requests, true, persisted);
-    let finishFirst!: () => void;
-    const firstResult = new Promise<void>((resolve) => {
-      finishFirst = resolve;
-    });
-    const submit = vi.fn(
-      async (workflow: unknown, options: { readonly idempotencyKey: string }) => {
-        void workflow;
-        void options;
-        const submissionNumber = submit.mock.calls.length;
-        return {
-          cancel: vi.fn(async () => undefined),
-          id: `comfy-job-${submissionNumber}`,
-          outputs: [],
-          result: vi.fn(async () => {
-            if (submissionNumber === 1) await firstResult;
-            return { status: 'success' };
-          }),
-          status: 'running',
-        };
-      },
-    );
-    const executor = createExecutor({
-      connector: {
-        createClient: vi.fn(() => ({
-          submit,
-          workflows: { fromJson: (graph: Record<string, unknown>) => graph },
-        })),
-      },
-      kernelClient,
-      temporaryRoot,
-    });
+  it.each([false, true])(
+    'releases inference during collection and respects cancellation=%s',
+    async (cancelDuringDownload) => {
+      const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), 'nos-media-executor-'));
+      temporaryRoots.push(temporaryRoot);
+      const requests: Array<{ operation: string; payload: Record<string, unknown> }> = [];
+      const secondJobId = id(15);
+      const persisted = workspace();
+      persisted.jobs.push({ ...job(), id: secondJobId, targetId: 'chen-he' });
+      const kernelClient = createKernelClient(requests, true, persisted);
+      let finishFirst!: () => void;
+      const firstResult = new Promise<void>((resolve) => {
+        finishFirst = resolve;
+      });
+      let finishDownload!: () => void;
+      const firstDownload = new Promise<void>((resolve) => {
+        finishDownload = resolve;
+      });
+      const cancelCloud = vi.fn(async () => undefined);
+      const submit = vi.fn(
+        async (workflow: unknown, options: { readonly idempotencyKey: string }) => {
+          void workflow;
+          void options;
+          const submissionNumber = submit.mock.calls.length;
+          return {
+            cancel: cancelCloud,
+            id: `comfy-job-${submissionNumber}`,
+            outputs: [
+              {
+                contentType: 'image/png',
+                name: 'output.png',
+                nodeId: '4',
+                toFile: async (destination: string) => {
+                  if (submissionNumber === 1) await firstDownload;
+                  await writeFile(destination, Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]));
+                  return destination;
+                },
+              },
+            ],
+            result: vi.fn(async () => {
+              if (submissionNumber === 1) await firstResult;
+              return { status: 'success' };
+            }),
+            status: 'running',
+          };
+        },
+      );
+      const executor = createExecutor({
+        connector: {
+          createClient: vi.fn(() => ({
+            submit,
+            workflows: { fromJson: (graph: Record<string, unknown>) => graph },
+          })),
+        },
+        kernelClient,
+        temporaryRoot,
+      });
 
-    executor.execute(jobId, projectId);
-    executor.execute(secondJobId, projectId);
+      executor.execute(jobId, projectId);
+      executor.execute(secondJobId, projectId);
 
-    await vi.waitFor(() => expect(submit).toHaveBeenCalledOnce());
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(submit).toHaveBeenCalledOnce();
-    finishFirst();
-    await vi.waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
-    expect(submit.mock.calls.map((call) => call[1])).toEqual([
-      { idempotencyKey: `${jobId}:${attemptId}` },
-      { idempotencyKey: `${secondJobId}:${attemptId}` },
-    ]);
-  });
+      await vi.waitFor(() => expect(submit).toHaveBeenCalledOnce());
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(submit).toHaveBeenCalledOnce();
+      finishFirst();
+      await vi.waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+      expect(
+        requests.some(
+          (r) =>
+            r.operation === 'internal.mediaGeneration.addCandidate' && r.payload.jobId === jobId,
+        ),
+      ).toBe(false);
+      if (cancelDuringDownload) {
+        await executor.cancel(jobId);
+        expect(cancelCloud).not.toHaveBeenCalled();
+      }
+      finishDownload();
+      await vi.waitFor(() =>
+        expect(
+          requests.filter(
+            (r) =>
+              r.operation === 'internal.mediaGeneration.updateAttempt' &&
+              r.payload.status === 'completed',
+          ),
+        ).toHaveLength(cancelDuringDownload ? 1 : 2),
+      );
+      expect(
+        requests.some(
+          (r) =>
+            r.operation === 'internal.mediaGeneration.addCandidate' && r.payload.jobId === jobId,
+        ),
+      ).toBe(!cancelDuringDownload);
+      expect(submit.mock.calls.map((call) => call[1])).toEqual([
+        { idempotencyKey: `${jobId}:${attemptId}` },
+        { idempotencyKey: `${secondJobId}:${attemptId}` },
+      ]);
+    },
+  );
 
   it('records a Chinese actionable failure when the workflow is not published', async () => {
     const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), 'nos-media-executor-'));
