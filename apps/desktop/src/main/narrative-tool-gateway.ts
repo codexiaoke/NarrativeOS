@@ -1502,6 +1502,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             input,
             projectId: capability.projectId,
             parentTaskId: capability.task.runId,
+            userRequest: capability.task.userMessage,
             selection: capability.modelSelection,
             signal: AbortSignal.any([capability.abort.signal, requestSignal]),
           });

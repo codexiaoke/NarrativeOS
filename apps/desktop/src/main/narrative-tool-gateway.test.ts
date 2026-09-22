@@ -1454,6 +1454,7 @@ describe('NarrativeToolGateway', () => {
       expect.objectContaining({
         projectId: PROJECT_ID,
         parentTaskId: runId,
+        userRequest: '整理小林脸部近景提示词',
         signal: expect.any(AbortSignal),
         input: {
           character: '小林',
@@ -1491,8 +1492,7 @@ describe('NarrativeToolGateway', () => {
       projectId: PROJECT_ID,
       userMessage:
         '先把周扬还没做的表情图做出来，画克制平静、轻微不舍、欲言又止和释然，沿用现在三视图里的人和衣服。',
-      authorizationSource:
-        '先把周扬还没做的表情图做出来，画克制平静、轻微不舍、欲言又止和释然。',
+      authorizationSource: '先把周扬还没做的表情图做出来，画克制平静、轻微不舍、欲言又止和释然。',
       intent: {
         objective: '补齐人物表情图',
         mode: 'edit',

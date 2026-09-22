@@ -228,6 +228,18 @@ test('one internal call saves only the selected prompt and returns a compact rec
   expect(f.generate).toHaveBeenCalledTimes(2);
 });
 
+test('passes original user wording separately and does not reuse a different request', async () => {
+  const f = await fixture();
+  await f.service.prepare({ ...f.task, userRequest: '双手抱箱走到门口，轻轻回头。' });
+  const request = (f.generate.mock.calls[0] as unknown as [{ userPrompt: string }])[0];
+  expect(JSON.parse(request.userPrompt)).toMatchObject({
+    instruction: f.task.input.instruction,
+    userRequest: '双手抱箱走到门口，轻轻回头。',
+  });
+  await f.service.prepare({ ...f.task, userRequest: '双手抱箱，正面站立。' });
+  expect(f.generate).toHaveBeenCalledTimes(2);
+});
+
 test('unresolved targets and stale sources fail before spending model tokens', async () => {
   const f = await fixture();
   await expect(
