@@ -1415,7 +1415,12 @@ export class ProjectMediaGenerationToolService {
       referenceSelection?.job.role === '人物三视图合图' &&
       (target.prompt.view === 'face_closeup' ||
         target.prompt.view === 'expression_sheet' ||
-        target.prompt.view === 'pose_sheet') &&
+        (target.prompt.view === 'pose_sheet' &&
+          characterReferenceInputSlot(
+            catalog.profiles.find(
+              (profile) => profile.profileVersionId === preset.current.workflowProfileVersionId,
+            )!.manifest,
+          )?.slotId === 'source_image')) &&
       this.cropTurnaroundFaceReference
         ? await this.cropTurnaroundFaceReference({
             projectId: this.requireProject(),
@@ -1965,7 +1970,12 @@ export function characterExecutionPrompt(value: string, view: string): string {
     costume_reference:
       'Edit the provided reference into a costume continuity sheet following the composition specified below. Keep the clothing fully worn on an intact figure; show requested garment details in separate insets. Preserve the actual layers, length, fabric, closures and footwear. No redesign, cutaway anatomy, measurement diagrams, detached body parts or floating clothing.',
   }[view];
-  return instruction === undefined ? value : `${instruction}\n\n${value}`;
+  // A generated positive prompt may accidentally append its own negative section.
+  // Do not feed those exclusions back as desired visual content.
+  const positive = value
+    .replace(/(?:\r?\n|\\n)+\s*(?:Reverse|Negative(?: prompt)?)\s*:[\s\S]*$/iu, '')
+    .trim();
+  return instruction === undefined ? positive : `${instruction}\n\n${positive}`;
 }
 
 export function characterExecutionNegativePrompt(
@@ -2018,6 +2028,7 @@ function characterReferencePromptStillMatches(
   },
 ): boolean {
   return (
+    typeof currentTarget.prompt.effectivePositivePrompt === 'string' &&
     sourceJob.contextSnapshot.promptId === currentTarget.context.promptId &&
     sourceJob.contextSnapshot.lookId === currentTarget.context.lookId &&
     sourceJob.effectivePositivePrompt ===

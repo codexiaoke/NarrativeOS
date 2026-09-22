@@ -23,6 +23,7 @@ import type { MediaGenerationJobExecutor } from './media-generation-executor';
 import {
   CHARACTER_TEXT_PRESET_NAME,
   CHARACTER_EXPRESSION_PRESET_NAME,
+  CHARACTER_POSE_SHEET_PRESET_NAME,
   REMOTE_CHARACTER_REFERENCE_PROFILE_NAME,
   REMOTE_CHARACTER_TEXT_PROFILE_NAME,
 } from './project-image-tools';
@@ -51,6 +52,16 @@ const CURRENT_VISUAL_VERSION_ID = '10000000-0000-4000-8000-000000000018';
 const NOW = '2026-09-04T03:00:00.000Z';
 
 describe('ProjectMediaGenerationToolService', () => {
+  it('does not send an accidentally appended negative section as positive image content', () => {
+    const positive = characterExecutionPrompt(
+      'Four poses, including wiping a counter.\n\nReverse: no contact with any counter',
+      'pose_sheet',
+    );
+    expect(positive).toContain('wiping a counter');
+    expect(positive).not.toContain('Reverse:');
+    expect(positive).not.toContain('no contact');
+  });
+
   it('prefers an adopted face for expressions and skips stale or rejected references', () => {
     const visual = characterVisualFixture().current.content.characters[0]!;
     const basePrompt = visual.prompts[0]!;
@@ -1227,6 +1238,19 @@ describe('ProjectMediaGenerationToolService', () => {
       }),
     );
     expect(create.mock.calls[0]![0].positivePrompt).toContain('Panels read left to right');
+    prompt.assetKind = 'pose_sheet';
+    prompt.view = 'pose_sheet';
+    state.presets.find((entry) => entry.name === CHARACTER_EXPRESSION_PRESET_NAME)!.name =
+      CHARACTER_POSE_SHEET_PRESET_NAME;
+    await service.generateCharacterImage(
+      { character: 'lin-wanqiu', regenerate: true, role: '动作姿态表' },
+      'pose-original-reference',
+    );
+    expect(create.mock.calls.at(-1)![0]).toMatchObject({
+      characterReferenceCandidateId: source.candidates[0]!.id,
+    });
+    expect(create.mock.calls.at(-1)![0]).not.toHaveProperty('characterReferenceCrop');
+
     expect(executor.execute).not.toHaveBeenCalled();
   });
 

@@ -44,11 +44,11 @@ const promptOutput = z
       .string()
       .trim()
       .min(10)
-      .max(8000)
+      .max(3000)
       .regex(/^[^\p{Script=Han}]+$/u, '输出可执行英文提示词，不含中文说明。'),
   })
   .strict();
-const policyVersion = 4;
+const policyVersion = 5;
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export type PrepareCharacterPromptInput = z.infer<typeof prepareCharacterPromptSchema>;
 export interface CharacterPromptModelRequest {
