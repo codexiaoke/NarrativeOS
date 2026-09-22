@@ -31,7 +31,7 @@ export const ClaimInputSchema = Type.Object({
   perspective: Type.Object({ kind: Type.Union([Type.Literal('world'), Type.Literal('belief'), Type.Literal('hypothesis'), Type.Literal('rumor'), Type.Literal('dream')]), characterRef: Type.Optional(ReferenceSchema) }, { additionalProperties: false }),
   narrativeScope: Type.Object({ sceneRef: Type.Optional(ReferenceSchema), eventRef: Type.Optional(ReferenceSchema), timeLabel: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })) }, { additionalProperties: false }),
   status: Type.Union([Type.Literal('draft'), Type.Literal('proposed'), Type.Literal('adopted'), Type.Literal('rejected')]),
-  evidenceRefs: Type.Array(ReferenceSchema, { maxItems: 12, uniqueItems: true }),
+  evidenceRefs: Type.Array(ReferenceSchema, { maxItems: 12, uniqueItems: true, description: '仅引用 Source 或 UserDecision 作为文字依据，不能引用 OpenQuestion、人物或其他业务对象。业务对象之间的依赖写在断言主客体；来源原文另存为 Source。采用时 Source(kind=inference) 不能充当已确认依据。' }),
 }, { additionalProperties: false });
 export const ClaimRecordSchema = Type.Object({ claimRef: ReferenceSchema, recordRevision: ReferenceSchema, claim: ClaimInputSchema,
   origin: Type.Optional(Type.Object({ kind: Type.Literal('scene_structure'), sceneRef: ReferenceSchema }, { additionalProperties: false })),

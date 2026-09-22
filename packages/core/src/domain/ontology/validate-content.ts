@@ -16,9 +16,9 @@ export function validateContent(snapshot: ContentSnapshot): void {
   const entities = new Map(snapshot.entities.map(e => [e.entityRef, e]));
   const blockRefs = new Set<string>();
   if (entities.size !== snapshot.entities.length || new Set(snapshot.claims.map(c => c.claimRef)).size !== snapshot.claims.length) invalid('对象引用重复。');
-  function entity(ref: string, types?: readonly string[]): EntityRecord {
-    const found = entities.get(ref); if (!found) return invalid(`关联对象不存在于当前分支：${ref}`);
-    if (types && !types.includes(found.payload.entityType)) return invalid(`关联对象类型不符：${ref}`);
+  function entity(ref: string, types?: readonly string[], field = '关联对象'): EntityRecord {
+    const found = entities.get(ref); if (!found) return invalid(`${field} 不存在于当前分支：${ref}`);
+    if (types && !types.includes(found.payload.entityType)) return invalid(`${field} 类型不符：需要 ${types.join(' 或 ')}，实际为 ${found.payload.entityType}（${ref}）。`);
     return found;
   }
   for (const e of snapshot.entities) {
@@ -42,9 +42,9 @@ export function validateContent(snapshot: ContentSnapshot): void {
       if (!Number.isFinite(Date.parse(e.payload.data.accessedAt!))) invalid('来源读取时间无效。');
     }
     if (e.payload.entityType === 'UserDecision') {
-      const source = entity(e.payload.data.sourceRef, ['Source']);
+      const source = entity(e.payload.data.sourceRef, ['Source'], 'UserDecision.sourceRef');
       if (source.payload.entityType !== 'Source' || source.payload.data.kind !== 'user') invalid('用户决定必须引用用户原话来源，不能以 AI 推断代替。');
-      for (const ref of e.payload.data.contextRefs ?? []) entity(ref, ['Source']);
+      for (const ref of e.payload.data.contextRefs ?? []) entity(ref, ['Source'], 'UserDecision.contextRefs');
     }
     if (e.payload.entityType === 'OpenQuestion' && e.payload.data.status === 'resolved') {
       if (!e.payload.data.resolution || !e.payload.data.decisionRef) invalid('解决待定问题需要记录结论及用户决定。');
@@ -63,7 +63,7 @@ export function validateContent(snapshot: ContentSnapshot): void {
     if (claim.perspective.characterRef) entity(claim.perspective.characterRef, ['Character']);
     if (claim.narrativeScope.sceneRef) entity(claim.narrativeScope.sceneRef, ['Scene']);
     if (claim.narrativeScope.eventRef) entity(claim.narrativeScope.eventRef, ['Event']);
-    for (const ref of claim.evidenceRefs) entity(ref, ['Source', 'UserDecision']);
+    for (const ref of claim.evidenceRefs) entity(ref, ['Source', 'UserDecision'], 'Claim.evidenceRefs');
     if (claim.status === 'adopted' && !claim.evidenceRefs.length) invalid('采用断言需要来源，不能把无依据推断标记为已确定。');
   }
 }
