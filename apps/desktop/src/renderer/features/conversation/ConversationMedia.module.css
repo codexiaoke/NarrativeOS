@@ -163,3 +163,28 @@
     animation: none;
   }
 }
+
+.task {
+  min-width: 0;
+  border: 1px solid var(--nos-sys-color-border-default);
+  border-radius: 12px;
+  padding: 10px;
+}
+.task .status {
+  border: 0;
+  padding: 6px;
+  margin: 0 0 10px;
+}
+.taskSkeleton {
+  height: 240px;
+  display: grid;
+  margin-bottom: 10px;
+}
+.prompt {
+  padding: 10px 4px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.prompt summary {
+  cursor: pointer;
+}

@@ -275,7 +275,7 @@ describe('ProjectMediaGenerationToolService', () => {
         : success(EXECUTION_GET_WORKFLOW_CATALOG_OPERATION, workflowCatalog()),
     );
     const service = createService(request, generationExecutor());
-    const summary = await service.getAgentWorkspace({ jobId: JOB_ID, waitSeconds: 0 });
+    const summary = await service.getAgentWorkspace({ jobId: JOB_ID });
     expect(summary.jobs[0]).toMatchObject({
       id: JOB_ID,
       status: 'completed',
@@ -288,15 +288,12 @@ describe('ProjectMediaGenerationToolService', () => {
     expect(summary.jobs[0]).not.toHaveProperty('effectivePositivePrompt');
     const detail = await service.getAgentWorkspace({
       jobId: JOB_ID,
-      waitSeconds: 0,
       includeDetails: true,
     });
     expect(detail.jobs[0]).toEqual(original);
     expect(job).toEqual(original);
     expect(JSON.stringify(summary).length).toBeLessThan(JSON.stringify(detail).length / 10);
-    await expect(
-      service.getAgentWorkspace({ waitSeconds: 0, includeDetails: true }),
-    ).rejects.toThrow('jobId');
+    await expect(service.getAgentWorkspace({ includeDetails: true })).rejects.toThrow('jobId');
   });
 
   it('validates and preserves the Agent-selected candidate presentation order', async () => {
@@ -584,7 +581,7 @@ describe('ProjectMediaGenerationToolService', () => {
     expect(job.candidates[0]!.status).toBe('pending');
   });
 
-  it('waits once for a requested active job to reach a durable terminal state', async () => {
+  it('returns an active job immediately without waiting or polling', async () => {
     vi.useFakeTimers();
     try {
       let workspaceReadCount = 0;
@@ -603,13 +600,11 @@ describe('ProjectMediaGenerationToolService', () => {
       });
       const service = createService(request, generationExecutor());
 
-      const resultPromise = service.getWorkspace({ jobId: JOB_ID, waitSeconds: 1 });
-      await vi.advanceTimersByTimeAsync(1_000);
-      const result = await resultPromise;
+      const result = await service.getWorkspace({ jobId: JOB_ID });
 
-      expect(workspaceReadCount).toBe(2);
+      expect(workspaceReadCount).toBe(1);
       expect(result.jobs).toHaveLength(1);
-      expect(result.jobs[0]?.status).toBe('completed');
+      expect(result.jobs[0]?.status).toBe('running');
       expect(result.jobs[0]?.candidates).toHaveLength(1);
     } finally {
       vi.useRealTimers();
@@ -640,7 +635,7 @@ describe('ProjectMediaGenerationToolService', () => {
       async () => visual,
     );
 
-    expect((await service.getWorkspace({ waitSeconds: 0 })).characterReferenceCandidates).toEqual([
+    expect((await service.getWorkspace({})).characterReferenceCandidates).toEqual([
       expect.objectContaining({
         candidateId: CANDIDATE_ID,
         artifactId: ARTIFACT_ID,

@@ -253,7 +253,7 @@ export function registerDirectorWorkbenchTools(
       run(async () => {
         const [current, mediaWorkspace, catalogResponse] = await Promise.all([
           workspace(),
-          media.getWorkspace({ waitSeconds: 0 }),
+          media.getWorkspace({}),
           kernel.request(
             createExecutionGetWorkflowCatalogRequest(randomUUID(), {
               projectId: requireProject(),

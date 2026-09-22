@@ -22,7 +22,7 @@ export async function evaluateImageFollowup(options: {
     options.projectId,
     options.executor,
   );
-  const before = await service.getWorkspace({ waitSeconds: 0 });
+  const before = await service.getWorkspace({});
   const sessionId = options.runtime.startSession(
     `image-followup-${randomUUID()}`,
     options.projectId,
@@ -76,10 +76,10 @@ export async function evaluateImageFollowup(options: {
         'Image follow-up Agent turn did not complete; subsequent dependent phases were not run.',
       );
     }
-    phase.workspace = await service.getWorkspace({ waitSeconds: 0 });
+    phase.workspace = await service.getWorkspace({});
     await save();
   }
-  const after = await service.getWorkspace({ waitSeconds: 0 });
+  const after = await service.getWorkspace({});
   const newJobs = after.jobs.filter((j) => !before.jobs.some((b) => b.id === j.id));
   const checks = {
     imageTransport:

@@ -51,6 +51,16 @@ function operation(name: string | undefined): string | null {
   return null;
 }
 
+export function isConversationMediaTask(item: ConversationMediaItem) {
+  return (
+    item.kind === 'tool' &&
+    item.status !== 'error' &&
+    ['create_job', 'retry_job', 'generate_character_image', 'generate_shot_frames'].includes(
+      operation(item.name) ?? '',
+    )
+  );
+}
+
 export function hasConversationMedia(items: readonly ConversationMediaItem[]) {
   return items.some((item) => item.kind === 'tool' && operation(item.name) !== null);
 }
@@ -111,13 +121,19 @@ export function conversationMediaPending(
 ): ConversationMediaPendingState | null {
   if (item.kind !== 'tool' || item.status !== 'running') return null;
   const op = operation(item.name);
-  const detail = '任务仍在运行，完成后 Agent 会继续展示候选。';
+  const detail = '正在准备后台任务，提交后可继续聊天，进度和图片会自动更新。';
+  if (op === 'create_job' || op === 'retry_job')
+    return {
+      detail,
+      status: '正在提交后台任务',
+      title: inputText(item, 'role') ?? '图片与视频任务',
+    };
   if (op === 'generate_character_image') {
     const character = inputText(item, 'character');
     const role = inputText(item, 'role') ?? '人物三视图合图';
     return {
       detail,
-      status: 'ComfyUI 正在生成',
+      status: '正在准备生成任务',
       title: character === null ? `正在生成${role}` : `正在生成${character}的${role}`,
     };
   }
@@ -137,7 +153,7 @@ export function conversationMediaPending(
         : '镜头';
     return {
       detail,
-      status: 'ComfyUI 正在生成',
+      status: '正在准备生成任务',
       title: `正在生成${location} 的${frameLabel}`,
     };
   }

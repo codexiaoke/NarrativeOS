@@ -27,7 +27,7 @@ export async function evaluateCharacterImages(
     options.projectId,
     options.executor,
   );
-  const before = await service.getWorkspace({ waitSeconds: 0 });
+  const before = await service.getWorkspace({});
   const characterJobs = before.jobs.filter(
     (job) =>
       job.targetType === 'character' &&
@@ -58,7 +58,7 @@ export async function evaluateCharacterImages(
     }
     await delay(200);
   }
-  const after = await service.getWorkspace({ waitSeconds: 0 });
+  const after = await service.getWorkspace({});
   const runEvents = options.events.filter((event) => 'runId' in event && event.runId === runId);
   const checks = {
     completed: runEvents.some((event) => event.type === 'run.completed'),

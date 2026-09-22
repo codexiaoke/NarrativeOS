@@ -54,7 +54,7 @@ export async function evaluateImageWorkflows(options: {
     projectId,
     options.dependencies.jobExecutor,
   );
-  const workspace = async () => service.getWorkspace({ waitSeconds: 0 });
+  const workspace = async () => service.getWorkspace({});
   const connection = c.mediaGenerationConnectionSchema.parse(
     await invoke(
       c.createMediaGenerationSaveConnectionRequest(randomUUID(), {
@@ -260,7 +260,7 @@ export async function evaluateImageWorkflows(options: {
         options.assertAvailable();
         if (Date.now() > deadline) throw new Error('Generation timeout');
         await delay(1000);
-        job = (await service.getWorkspace({ jobId: job.id, waitSeconds: 0 })).jobs[0]!;
+        job = (await service.getWorkspace({ jobId: job.id })).jobs[0]!;
       }
       report.job = job;
       if (job.status !== 'completed' || job.candidates.length === 0)

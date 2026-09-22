@@ -59,11 +59,14 @@ import {
 import { ProjectSpacePanel } from './features/project-space/ProjectSpacePanel';
 import {
   ConversationMediaProvider,
+  ConversationMediaTask,
   ConversationMediaPending,
   ConversationMediaPresentation,
 } from './features/conversation/ConversationMedia';
 import {
   conversationMediaPending,
+  isConversationMediaTask,
+  hasConversationMedia,
   hasConversationMediaPresentation,
 } from './features/conversation/conversation-media';
 import {
@@ -1096,7 +1099,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
                 projectId={selectedSession?.projectId ?? null}
                 enabled={
                   selectedSession?.messages.some((message) =>
-                    hasConversationMediaPresentation(message.items ?? []),
+                    hasConversationMedia(message.items ?? []),
                   ) ?? false
                 }
               >
@@ -1217,6 +1220,7 @@ function AssistantMessage({ message }: { readonly message: ConversationMessage }
       );
     }
     if (item.kind === 'tool') {
+      if (isConversationMediaTask(item)) return <ConversationMediaTask item={item} key={item.id} />;
       if (hasConversationMediaPresentation([item])) {
         return <ConversationMediaPresentation item={item} key={item.id} />;
       }

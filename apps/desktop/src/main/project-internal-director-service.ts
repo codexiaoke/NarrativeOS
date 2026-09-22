@@ -243,9 +243,7 @@ export function createProjectInternalDirectorService(
       return response.result;
     },
     media: (projectId) =>
-      new ProjectMediaGenerationToolService(kernel, projectId, undefined).getWorkspace({
-        waitSeconds: 0,
-      }),
+      new ProjectMediaGenerationToolService(kernel, projectId, undefined).getWorkspace({}),
     save: async (payload) => {
       const response = directorSaveVideoPromptResponseSchema.parse(
         await kernel.request(

@@ -17,7 +17,7 @@ export async function evaluateCharacterImg2img(
     options.projectId,
     options.executor,
   );
-  const before = await service.getWorkspace({ waitSeconds: 0 });
+  const before = await service.getWorkspace({});
   const sessionId = options.runtime.startSession(
     `character-img2img-${randomUUID()}`,
     options.projectId,
@@ -45,7 +45,7 @@ export async function evaluateCharacterImg2img(
     }
     await delay(200);
   }
-  const after = await service.getWorkspace({ waitSeconds: 0 });
+  const after = await service.getWorkspace({});
   const events = options.events.filter((event) => 'runId' in event && event.runId === runId);
   const newJobs = after.jobs.filter((job) => !before.jobs.some((old) => old.id === job.id));
   let cropPixelsVerified = false;

@@ -103,12 +103,14 @@ describe('conversation media', () => {
       status: 'running',
     };
     expect(conversationMediaPending(character)).toMatchObject({
-      status: 'ComfyUI 正在生成',
+      status: '正在准备生成任务',
       title: '正在生成陈晓的人物三视图合图',
     });
     const view = render(<ConversationMediaPending item={character} />);
     expect(screen.getByRole('status', { name: '正在生成陈晓的人物三视图合图' })).toBeTruthy();
-    expect(screen.getByText('任务仍在运行，完成后 Agent 会继续展示候选。')).toBeTruthy();
+    expect(
+      screen.getByText('正在准备后台任务，提交后可继续聊天，进度和图片会自动更新。'),
+    ).toBeTruthy();
 
     view.rerender(
       <ConversationMediaPending
@@ -210,8 +212,14 @@ describe('conversation media', () => {
     expect(video.hasAttribute('autoplay')).toBe(false);
     expect(readMediaPreview).toHaveBeenCalledWith('project', '镜头视频-artifact');
     const showModal = vi.fn();
-    const dialog = view.container.querySelector('dialog')!;
-    dialog.showModal = showModal;
+    HTMLDialogElement.prototype.showModal = showModal;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
     fireEvent.click(screen.getByRole('button', { name: '放大查看人物图 · 候选 1' }));
     expect(showModal).toHaveBeenCalledOnce();
     fireEvent.error(video);
@@ -278,7 +286,7 @@ describe('conversation media', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(screen.getByText('正在生成，完成后会显示在这里…')).toBeTruthy();
+    expect(screen.getByText('正在生成')).toBeTruthy();
     current = workspace([job('后台图片')]);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1500);

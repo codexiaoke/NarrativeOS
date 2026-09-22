@@ -428,9 +428,7 @@ export function createProjectImagePromptService(
 ) {
   return new ProjectImagePromptService(runner, root, {
     media: (projectId) =>
-      new ProjectMediaGenerationToolService(kernel, projectId, undefined).getWorkspace({
-        waitSeconds: 0,
-      }),
+      new ProjectMediaGenerationToolService(kernel, projectId, undefined).getWorkspace({}),
     production: (task) =>
       new ProjectProductionDesignToolService(kernel, task.projectId, task.selection).getContext(),
     series: (task) =>

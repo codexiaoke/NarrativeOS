@@ -2456,7 +2456,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'media_generation.get_workspace',
       {
         description:
-          '读取当前项目的 ComfyUI 连接、预设、提示词模板和任务状态摘要。人物图片直接先调用 media_generation.generate_character_image，无需预读工作区；拿到 jobId 后追踪任务传 jobId 和 waitSeconds（最多 45 秒），避免反复查询。只有核对某次生成的完整提示词、来源和参考绑定证据时，同时传 jobId 与 includeDetails=true；摘要不等于已核对绑定或图像质量。',
+          '读取当前项目的 ComfyUI 连接、预设、提示词模板和任务状态摘要。人物图片直接先调用 media_generation.generate_character_image，无需预读工作区；生成提交成功后立即结束本轮，后台任务卡自动更新；不要为了等待图片重复查询。只有用户主动询问进度或处理失败时传 jobId，立即返回当前快照。只有核对某次生成的完整提示词、来源和参考绑定证据时，同时传 jobId 与 includeDetails=true；摘要不等于已核对绑定或图像质量。',
         inputSchema: mediaGenerationGetWorkspaceArgumentsSchema.shape,
       },
       async (input) => runTool(() => mediaGeneration.getAgentWorkspace(input)),

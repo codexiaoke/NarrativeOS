@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import type { MediaGenerationWorkspace } from '@narrativeos/contracts';
 import type { ProjectSpaceBridge } from '../project-space/project-space-model';
 import { useLiveMediaWorkspace } from '../project-space/use-live-media-workspace';
+import { CharacterMediaActions } from '../project-space/CharacterMediaActions';
 import { GeneratedMediaPreview } from '../project-space/ProjectSpacePanel';
 import {
   conversationMediaJobs,
@@ -18,6 +19,7 @@ const MediaContext = createContext<{
   bridge: ProjectSpaceBridge;
   projectId: string;
   workspace: MediaGenerationWorkspace | undefined;
+  refresh: () => Promise<void>;
 } | null>(null);
 
 export function ConversationMediaProvider({
@@ -31,14 +33,14 @@ export function ConversationMediaProvider({
   enabled: boolean;
   children: ReactNode;
 }) {
-  const { current } = useLiveMediaWorkspace(
+  const { current, refresh } = useLiveMediaWorkspace(
     enabled ? bridge : undefined,
     projectId ?? undefined,
     undefined,
   );
   return (
     <MediaContext.Provider
-      value={projectId === null ? null : { bridge, projectId, workspace: current }}
+      value={projectId === null ? null : { bridge, projectId, workspace: current, refresh }}
     >
       {children}
     </MediaContext.Provider>
@@ -117,9 +119,24 @@ function ConversationCandidateCards({
             {candidate.status === 'adopted'
               ? '已采用'
               : candidate.status === 'pending'
-                ? '待选择 · 可直接告诉 Agent 采用或修改'
+                ? '候选待选择'
                 : '未采用'}
           </span>
+          {job.targetType === 'character' && (
+            <CharacterMediaActions
+              bridge={context.bridge}
+              projectId={context.projectId}
+              character={
+                typeof job.contextSnapshot.characterName === 'string'
+                  ? job.contextSnapshot.characterName
+                  : job.targetId
+              }
+              role={job.role}
+              job={job}
+              candidate={candidate}
+              onRefresh={context.refresh}
+            />
+          )}
         </figcaption>
       </figure>
     );
@@ -175,8 +192,6 @@ export function ConversationMediaResults({ items }: { items: readonly Conversati
   if (context?.workspace === undefined || context.workspace.projectId !== context.projectId)
     return null;
   const jobs = conversationMediaJobs(items, context.workspace);
-  const results = jobs.flatMap((job) => job.candidates.map((candidate) => ({ candidate, job })));
-  const pendingJobs = jobs.filter((job) => job.candidates.length === 0);
   const comparedReferences = new Set(
     jobs
       .filter((job) => job.candidates.length > 0)
@@ -188,20 +203,6 @@ export function ConversationMediaResults({ items }: { items: readonly Conversati
   if (jobs.length === 0 && crops.length === 0) return null;
   return (
     <section aria-label="本轮图片与视频" className={css.results}>
-      {pendingJobs.map((job) => (
-        <div className={css.status} role="status" key={job.id}>
-          <strong>{job.role}</strong>
-          <span>
-            {job.status === 'failed'
-              ? '生成失败，可在对话中让 Agent 重试'
-              : job.status === 'canceled'
-                ? '已取消'
-                : job.status === 'completed'
-                  ? '任务已结束，未返回媒体'
-                  : '正在生成，完成后会显示在这里…'}
-          </span>
-        </div>
-      ))}
       <div className={css.grid}>
         {crops.map((crop) => (
           <figure className={css.card} key={crop.artifactId}>
@@ -221,13 +222,85 @@ export function ConversationMediaResults({ items }: { items: readonly Conversati
             </figcaption>
           </figure>
         ))}
-        <ConversationCandidateCards entries={results.slice(0, limit)} />
+        {jobs.slice(0, limit).map((job) => (
+          <section
+            className={css.task}
+            data-job-id={job.id}
+            key={job.id}
+            aria-label={`${job.role}生成任务`}
+          >
+            <div className={css.status} role="status">
+              <strong>
+                {typeof job.contextSnapshot.characterName === 'string'
+                  ? `${job.contextSnapshot.characterName} · `
+                  : ''}
+                {job.role}
+              </strong>
+              <span>
+                {(
+                  {
+                    created: '已创建',
+                    queued: '排队中',
+                    submitted: '已提交',
+                    running: '正在生成',
+                    collecting: '正在保存图片',
+                    completed: '生成完成，请检查后选择采用',
+                    failed: '本次生成未完成，可以重试',
+                    canceled: '已取消',
+                    canceling: '正在取消',
+                    reconnect_required: '正在等待恢复连接',
+                    unknown: '正在核对任务状态',
+                  } as Record<string, string>
+                )[job.status] ?? '后台处理中'}
+              </span>
+              {!['completed', 'failed', 'canceled'].includes(job.status) && (
+                <small>后台自动更新，可继续聊天</small>
+              )}
+            </div>
+            {job.candidates.length === 0 &&
+              !['completed', 'failed', 'canceled'].includes(job.status) && (
+                <div className={css.taskSkeleton} aria-hidden="true">
+                  <span className={css.pendingPicture} />
+                </div>
+              )}
+            <ConversationCandidateCards
+              entries={job.candidates.map((candidate) => ({ candidate, job }))}
+            />
+            <details className={css.prompt}>
+              <summary>查看本次生成要求</summary>
+              <p>{job.effectivePositivePrompt}</p>
+              {job.effectiveNegativePrompt && <p>排除内容：{job.effectiveNegativePrompt}</p>}
+            </details>
+            {job.targetType === 'character' && job.status !== 'completed' && (
+              <CharacterMediaActions
+                bridge={context.bridge}
+                projectId={context.projectId}
+                character={
+                  typeof job.contextSnapshot.characterName === 'string'
+                    ? job.contextSnapshot.characterName
+                    : job.targetId
+                }
+                role={job.role}
+                job={job}
+                onRefresh={context.refresh}
+              />
+            )}
+          </section>
+        ))}
       </div>
-      {results.length > limit && (
+      {jobs.length > limit && (
         <button type="button" onClick={() => setLimit((value) => value + 6)}>
-          显示更多（还有 {results.length - limit} 项）
+          显示更多（还有 {jobs.length - limit} 项）
         </button>
       )}
     </section>
   );
+}
+
+export function ConversationMediaTask({ item }: { readonly item: ConversationMediaItem }) {
+  const context = useContext(MediaContext);
+  const jobs =
+    context?.workspace === undefined ? [] : conversationMediaJobs([item], context.workspace);
+  if (jobs.length > 0) return <ConversationMediaResults items={[item]} />;
+  return <ConversationMediaPending item={{ ...item, status: 'running' }} />;
 }

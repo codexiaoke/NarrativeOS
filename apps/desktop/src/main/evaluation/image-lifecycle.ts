@@ -52,7 +52,7 @@ export async function evaluateImageLifecycle(options: {
     options.projectId,
     executor,
   );
-  const ws = await service.getWorkspace({ waitSeconds: 0 });
+  const ws = await service.getWorkspace({});
   const preset = ws.presets.find((p) => p.name === '图片 · text');
   if (!preset) throw new Error('Text image preset required.');
   const base = {
@@ -69,7 +69,7 @@ export async function evaluateImageLifecycle(options: {
     const deadline = Date.now() + 300_000;
     while (true) {
       options.assertAvailable();
-      const job = (await service.getWorkspace({ jobId: id, waitSeconds: 0 })).jobs[0]!;
+      const job = (await service.getWorkspace({ jobId: id })).jobs[0]!;
       if (until(job)) return job;
       if (Date.now() > deadline) throw new Error(`Timed out: ${job.status}`);
       await delay(200);

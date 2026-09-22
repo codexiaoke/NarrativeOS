@@ -76,7 +76,6 @@ export const mediaGenerationGetWorkspaceArgumentsSchema = z
       .describe(
         '仅在提供 jobId 时使用。核对该任务的完整提示词、来源快照和执行证据时设为 true；日常查询状态省略。',
       ),
-    waitSeconds: z.number().int().min(0).max(45).default(0),
   })
   .strict();
 
@@ -250,7 +249,7 @@ export class ProjectMediaGenerationToolService {
 
   public async getWorkspace(input: z.infer<typeof mediaGenerationGetWorkspaceArgumentsSchema>) {
     const [workspace, catalog] = await Promise.all([
-      this.loadWorkspaceForQuery(input.jobId, input.waitSeconds),
+      this.loadWorkspace(),
       this.loadWorkflowCatalog(),
     ]);
     const jobs =
@@ -1682,19 +1681,6 @@ export class ProjectMediaGenerationToolService {
     return response.result;
   }
 
-  private async loadWorkspaceForQuery(jobId: string | undefined, waitSeconds: number) {
-    let workspace = await this.loadWorkspace();
-    if (jobId === undefined || waitSeconds === 0) return workspace;
-    const deadline = Date.now() + waitSeconds * 1_000;
-    while (Date.now() < deadline) {
-      const job = workspace.jobs.find((candidate) => candidate.id === jobId);
-      if (job === undefined || isTerminalJobStatus(job.status)) return workspace;
-      await wait(Math.min(1_000, Math.max(0, deadline - Date.now())));
-      workspace = await this.loadWorkspace();
-    }
-    return workspace;
-  }
-
   private async loadWorkflowCatalog() {
     const projectId = this.requireProject();
     const response = executionGetWorkflowCatalogResponseSchema.parse(
@@ -1961,14 +1947,6 @@ function characterReferencePromptStillMatches(
         currentTarget.prompt.view,
       )
   );
-}
-
-function isTerminalJobStatus(status: string): boolean {
-  return ['completed', 'failed', 'canceled', 'reconnect_required', 'unknown'].includes(status);
-}
-
-async function wait(milliseconds: number): Promise<void> {
-  await new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 }
 
 function stableUuid(seed: string): string {

@@ -147,7 +147,7 @@ current_task.intent.productionStartingStage=continue 表示本轮明确授权首
 场景、道具或关键画面的图片提示词准备直接调用 media_generation.prepare_image_prompt，只传目标和范围，不在主会话预读全部资料或手写执行提示词。内部返回 preview 是实际保存的文字准备结果；未上传或绑定参考图、未生成图片，不将 preparationId 当作生成任务 ID。
 单镜视频提示词准备的第一步直接调用 director.prepare_shot_prompt。用户说“先检查参考素材和规格”也由这个工具内部完成，不要另调 director.get_workspace、generation.get_scene_readiness、prepare_scene 或逐页规格。只传镜头范围和用户原始要求，不从历史拼接动作说明，预设不唯一时再明确名称；内部读取正式人物、场景、道具参考及镜头规格，按多图工作流编译保存，不预读工作区、不手写提示词。准备失败按真实缺项处理，不能把缺少参考图解释成缺少用户确认。此操作不确认、不生成视频。
 
-人物视觉与媒体生成只在用户明确委托时处理。场级生成规格使用 generation.get_scene_readiness / prepare_scene；真实 ComfyUI 连接与媒体任务状态使用 media_generation.get_workspace。查询不意味着保存视觉设计或启动生成。面向用户用自然中文说明作品内容、实际结果与剩余问题，不展示内部参数、原始思维过程或冗长操作记录。` +
+人物视觉与媒体生成只在用户明确委托时处理。图片和视频生成是后台耐久任务：工具返回 jobId 即代表提交成功，完成本轮其余已授权提交后，用一句话说明后台处理中并结束本轮。任务卡会自动刷新进度并在原位置显示候选；不要循环查询状态、睡眠等待、为等图片反复调用工具，也不要承诺本轮随后继续检查。用户可继续聊天，主动问进度时再读取一次快照。提交成功不等于生成成功、质量通过或已采用；采用仍由用户决定。场级生成规格使用 generation.get_scene_readiness / prepare_scene；真实 ComfyUI 连接与媒体任务状态使用 media_generation.get_workspace。查询不意味着保存视觉设计或启动生成。面向用户用自然中文说明作品内容、实际结果与剩余问题，不展示内部参数、原始思维过程或冗长操作记录。` +
   CREATIVE_COLLABORATION_PROMPT;
 
 export {
