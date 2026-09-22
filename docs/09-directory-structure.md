@@ -19,9 +19,14 @@ NarrativeOS/
 │   └── filmmaking/             # 人物、装造、场次、镜头等影视定义
 ├── skills/
 │   ├── co-creation/            # 共创、调研和保存决定
+│   ├── storycraft/             # 故事、剧情、人物与剧本方法
+│   ├── visual-design/          # 美术、人物造型、地点与道具设计
 │   ├── character-assets/       # 人物与参考素材方法
+│   ├── image-prompts/          # 按图片任务与能力编写提示词
 │   ├── directing/              # 场次到镜头的方法
-│   └── production/             # 工作流执行、审查与局部返修
+│   ├── video-prompts/          # 动作、表演、运镜与参考组织
+│   ├── production/             # 工作流执行与任务接续
+│   └── review/                 # 审查、比较和局部返修
 ├── integrations/
 │   ├── codex/                  # 客户端清单与配置模板
 │   ├── workbuddy/
@@ -64,22 +69,51 @@ NarrativeOS/
 
 ## 核心目录
 
+以下按 [11 业务版图](11-business-capabilities.md) 显式组织领域。人物、故事和导演有独立职责；人物资产、场景资产和道具资产作为 assets 内的业务子模块，共用媒体底座。目录不代表新增部署单元或内置 Agent。
+
 ```text
 packages/core/src/
 ├── domain/
 │   ├── ontology/               # 类型注册、约束与本体版本
 │   ├── knowledge/              # 断言、来源、范围、关系和依赖
 │   ├── projects/               # 项目、分支、修订和共创决定
-│   ├── narrative/              # 正文、场次、镜头与有序序列规则
-│   ├── assets/                 # 候选、用途、采用与来源
-│   └── production/             # 工作流、执行方案、委托与任务状态
+│   ├── story/                  # 故事方向、核心冲突与梗概
+│   ├── plot/                   # 故事线、事件、因果、揭示与弧线
+│   ├── characters/             # 人物身份、动机、经历与关系
+│   ├── world/                  # 世界规则、地点与道具身份
+│   ├── script/                 # 分集、场次、行动与对白
+│   ├── art/                    # 美术方向、Look、地点和道具视觉设计
+│   ├── assets/                 # 通用媒体、需求、资产集与采用规则
+│   │   ├── characters/         # 人物 / 造型的素材用途与完整性
+│   │   ├── locations/          # 场景空间和状态的参考需求
+│   │   └── props/              # 道具细节和状态的参考需求
+│   ├── directing/              # 导演意图、表演、调度与 Shot 设计
+│   ├── storyboards/            # 分镜画面与正式镜头的版本关联
+│   ├── prompts/
+│   │   ├── image/              # 图片任务提示词与来源依赖
+│   │   └── video/              # 视频任务提示词与来源依赖
+│   ├── production/             # 工作流、执行方案、参考集、委托与任务
+│   ├── review/                 # 问题、反馈、证据与返修关联
+│   └── sequences/              # 正式镜头顺序、片段采用与声音意图关联
 ├── application/
 │   ├── projects/               # 打开项目、读取决定和待定项
+│   ├── story/                  # 故事方案读取与保存
+│   ├── plot/                   # 剧情编排与相关修改
+│   ├── characters/             # 人物读写和关系变更
+│   ├── world/                  # 世界、地点和道具读写
+│   ├── script/                 # 剧本与场次读写
+│   ├── art/                    # 视觉方案与造型读写
+│   ├── directing/              # 导演和镜头方案读写
+│   ├── storyboards/            # 分镜画面关联与读取
+│   ├── prompts/                # 图片 / 视频提示词保存、读取与差异
 │   ├── changes/                # 跨对象变更集的校验与提交
 │   ├── context/                # 上下文、图谱查询和修改影响
-│   ├── assets/                 # 导入、关联、采用
+│   ├── assets/                 # 素材需求、导入、关联、采用与缺项
 │   ├── workflows/              # 检查与登记实际工作流映射
+│   ├── generation-plans/       # 组合提示词、参考、工作流与执行参数
 │   ├── jobs/                   # 提交、领取、恢复、对账、取消与收集
+│   ├── review/                 # 记录反馈、解决问题与局部返修
+│   ├── sequences/              # 镜头序列、片段采用和预览数据
 │   ├── decisions/              # 可选判断及规则 / 客户端回退
 │   └── configuration/          # 配置生效范围、版本和权限
 └── ports/
@@ -92,6 +126,8 @@ packages/core/src/
 
 跨模块用例由 application 编排，domain 的同级模块不能相互调用对方的应用服务。共享对象引用与值类型放到明确的公共契约中；不要以一个不断增长的 `utils/` 隐藏依赖。
 
+这些目录按实现顺序逐步建立，不一次创建空模块充数。业务应用入口复用 changes 中的提交协调，不各自维护版本、事务或复制对象。Shot 的权威设计属于 directing，分镜引用 Shot；Look 属于 art 并引用 Character；assets 中的人物子模块保存素材用途规则，不再定义一个 Character。
+
 `packages/adapters/src/` 下设置 `sqlite/`、`files/`、`comfyui/`、`jev/` 和 `system/`。SQL 表、查询、索引及迁移脚本统一放在 `sqlite/`；供应商节点解析、上传和结果协议放在对应适配器中。Jev 未配置时不会初始化网络调用。
 
 `contracts` 维护命令、查询、事件和错误的唯一业务 Schema，并派生 TypeScript 类型及协议所需定义。具体业务不变量只在 core 中实现；MCP 与 HTTP 的外层结果包装各自在 transport 处理。
@@ -101,6 +137,8 @@ packages/core/src/
 `ontologies/` 保存版本化声明：manifest、实体类型、属性、关系端点和受限约束。解析和执行这些声明的代码在 core。正式项目固定本体版本；用户扩展存入实例数据目录，不能直接覆盖发行包中的定义。
 
 `skills/` 保存 `SKILL.md` 及必要方法资料，由外部客户端读取并执行。`integrations/` 保存各客户端自己的安装描述和能力差异。两者共用一份方法源；不把创作提示、模型凭证或 Agent 循环塞进 server。
+
+技能目录按方法分组，实际安装包可以组合这些内容；不要求每个业务模块单独安装一个技能。方法指引、项目中保存的图片 / 视频提示词及实际执行快照是三类不同内容。
 
 本体包、技能包、客户端包装和应用版本分别标识。技能更新可以独立发布，但已安装版本必须可追溯，安装器只更新自己管理的文件。
 

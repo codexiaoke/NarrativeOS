@@ -20,12 +20,20 @@
 | --- | --- | --- |
 | 项目 | Project、Branch | 项目身份与备选创作分支 |
 | 共创 | CreativeIntent、Decision、OpenQuestion | 创作意图、已作出的决定、未知项 |
-| 故事世界 | Character、Look、Location、Prop、Event | 人物身份、装造、地点、道具、发生的事件 |
-| 表达 | Document、Scene、Shot、Sequence | 正文、戏剧场次、镜头、有序呈现 |
+| 故事与剧情 | StoryPlan、Plotline、CharacterArc、Event | 故事方向、故事线、人物弧线与实际事件 |
+| 人物与世界 | Character、Location、Prop | 人物身份、故事地点与道具身份 |
+| 视觉设计 | ArtDirection、Look、LocationDesign、PropDesign | 美术方向、装造、场景和道具的视觉方案及适用范围 |
+| 剧本与导演 | Document、Scene、DirectingPlan、Shot、StoryboardFrame、Sequence | 正文、戏剧场次、导演意图、镜头、分镜画面关联与有序呈现 |
 | 依据 | Claim、Source、ReviewFinding | 有范围的断言、证据来源、待判断问题 |
-| 制作 | Asset、WorkflowRevision、Job、ExecutionGrant | 媒体、工作流版本、任务、执行委托 |
+| 资产 | Asset、AssetRequirement、AssetSet、ReferenceSet | 实际媒体、用途需求、候选与采用集合、执行所选参考 |
+| 提示词 | ImagePrompt、VideoPrompt、PromptTemplate | 图片与视频提示词实例、可复用模板；分别版本化 |
+| 制作 | WorkflowRevision、ExecutionPlan、Job、ExecutionGrant | 工作流版本、固定执行方案、持久任务与执行委托 |
 
 Scene 表示一场戏，Location 表示空间，二者不能混用。人物年龄等随叙事时间变化的属性用有范围的断言表达；Look 和人物身份分离；图片的用途与质量评价不写进人物身份对象。
+
+这些是设计中的对象类别，字段契约尚未实现。业务归属及新增视觉、资产与提示词对象的用途见 [11 业务版图](11-business-capabilities.md)。对象有明确类型和稳定引用，不意味着每个类型独占数据库表或部署模块。
+
+剧情的事件发生顺序与观众获知顺序分别记录，剧本和镜头引用同一事件身份。StoryboardFrame 关联画面 Asset，不重复保存文件；人物 / 场景 / 道具资产集共用 AssetSet 机制，按其目标类型和用途校验。提示词依赖正式事实和参考版本，ExecutionPlan 固定实际输入，Job 不在执行时重新读取「最新提示词」。
 
 ## 身份、修订与分支
 

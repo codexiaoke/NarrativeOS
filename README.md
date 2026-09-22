@@ -34,6 +34,7 @@
 8. [实施与验收](docs/08-delivery-and-acceptance.md)
 9. [工程目录与模块归属](docs/09-directory-structure.md)
 10. [一条命令安装与持久运行](docs/10-installation-and-runtime.md)
+11. [创作与影像制作业务版图](docs/11-business-capabilities.md)
 
 已确定的方向见[设计决策](docs/decisions.md)，客户端官方资料与待测边界见[调研依据](docs/research/mcp-client-evidence.md)。
 
