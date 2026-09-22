@@ -1,4 +1,4 @@
-import { Type, type Static } from '../common/index.js';
+import { Type, ReferenceSchema, type Static } from '../common/index.js';
 const Text = Type.String({ minLength: 1, maxLength: 12000 });
 export const DecisionRequestSchema = Type.Union([
   Type.Object({ scenario: Type.Literal('intent'), message: Text, context: Type.Optional(Text) }, { additionalProperties: false }),
@@ -7,3 +7,41 @@ export const DecisionRequestSchema = Type.Union([
   Type.Object({ scenario: Type.Literal('feedback_routing'), feedback: Text, targetText: Text }, { additionalProperties: false }),
 ]);
 export type DecisionRequest = Static<typeof DecisionRequestSchema>;
+
+const ProbabilitySchema = Type.Number({ minimum: 0, maximum: 1 });
+export const ChoiceAnswerSchema = Type.Object({
+  choice: Type.String(), probabilities: Type.Record(Type.String(), ProbabilitySchema), confidence: ProbabilitySchema,
+}, { additionalProperties: false });
+export const ProviderEvaluationSchema = Type.Union([
+  Type.Object({
+    status: Type.Literal('answered'), model: Type.String(), answer: ChoiceAnswerSchema,
+    usage: Type.Object({ inputTokens: Type.Integer({ minimum: 0 }), outputTokens: Type.Integer({ minimum: 0 }) }, { additionalProperties: false }),
+    elapsedMs: Type.Integer({ minimum: 0 }), attempts: Type.Integer({ minimum: 0 }),
+  }, { additionalProperties: false }),
+  Type.Object({
+    status: Type.Literal('unavailable'),
+    reason: Type.Union((['not_configured', 'invalid_credentials', 'invalid_request', 'rate_limited', 'timeout', 'network_error', 'invalid_response', 'provider_error'] as const).map(value => Type.Literal(value))),
+    retryable: Type.Boolean(), elapsedMs: Type.Integer({ minimum: 0 }), attempts: Type.Integer({ minimum: 0 }),
+  }, { additionalProperties: false }),
+]);
+export type ChoiceAnswer = Static<typeof ChoiceAnswerSchema>;
+export type ProviderEvaluation = Static<typeof ProviderEvaluationSchema>;
+export type DecisionFailure = Extract<ProviderEvaluation, { status: 'unavailable' }>['reason'];
+
+export const DecisionEvaluateInputSchema = Type.Object({
+  scopeRef: ReferenceSchema, expectedRevision: ReferenceSchema, request: DecisionRequestSchema,
+}, { additionalProperties: false });
+export const DecisionReadInputSchema = Type.Object({ scopeRef: ReferenceSchema, decisionRef: ReferenceSchema }, { additionalProperties: false });
+export const DecisionRecordSchema = Type.Object({
+  decisionRef: ReferenceSchema, scopeRef: ReferenceSchema, sourceRevision: ReferenceSchema,
+  request: DecisionRequestSchema, profileVersion: Type.String(), createdAt: Type.String(),
+  status: Type.Union([Type.Literal('decided'), Type.Literal('uncertain'), Type.Literal('unavailable')]),
+  provider: ProviderEvaluationSchema,
+}, { additionalProperties: false });
+export const DecisionOutputSchema = Type.Object({
+  record: DecisionRecordSchema, currentRevision: ReferenceSchema, isCurrent: Type.Boolean(), reused: Type.Boolean(),
+}, { additionalProperties: false });
+export type DecisionEvaluateInput = Static<typeof DecisionEvaluateInputSchema>;
+export type DecisionReadInput = Static<typeof DecisionReadInputSchema>;
+export type DecisionRecord = Static<typeof DecisionRecordSchema>;
+export type DecisionOutput = Static<typeof DecisionOutputSchema>;

@@ -1,3 +1,5 @@
+import { createDecisions } from './decisions/create-decisions.js';
+import type { DecisionProvider } from '../ports/decision-provider.js';
 import { BusinessError } from '@narrativeos/contracts/common';
 import type { ProjectCreateInput, ProjectCreateOutput, ProjectListInput, ProjectListOutput, ProjectOpenInput } from '@narrativeos/contracts/projects';
 import type { Persistence } from '../ports/persistence.js';
@@ -7,9 +9,14 @@ import { authorize } from './access/authorize.js';
 import type { ExecutionContext } from './execution-context.js';
 export type { ExecutionContext } from './execution-context.js';
 
-export function createApplication(ports: { persistence: Persistence; system: System }) {
+export function createApplication(ports: { persistence: Persistence; system: System; decisionProvider?: DecisionProvider }) {
   const { persistence, system } = ports;
+  const decisionProvider: DecisionProvider = ports.decisionProvider ?? {
+    identity: 'not-configured',
+    async evaluate() { return { status: 'unavailable', reason: 'not_configured', retryable: false, elapsedMs: 0, attempts: 0 }; },
+  };
   return {
+    ...createDecisions({ persistence, system, decisionProvider }),
     projectCreate(input: ProjectCreateInput, ctx: ExecutionContext): ProjectCreateOutput {
       authorize(ctx, 'write');
       // A project-limited token cannot expand its own access by creating a project.

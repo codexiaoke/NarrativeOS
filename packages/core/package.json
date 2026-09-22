@@ -6,7 +6,8 @@
   "exports": {
     "./application": "./src/application/create-application.ts",
     "./ports": "./src/ports/index.ts",
-    "./decisions": "./src/domain/decisions/index.ts"
+    "./decisions": "./src/domain/decisions/index.ts",
+    "./capabilities": "./src/application/capabilities/index.ts"
   },
   "dependencies": {
     "@narrativeos/contracts": "workspace:*"

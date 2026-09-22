@@ -14,6 +14,7 @@ try {
 } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
 const credential = JSON.parse(await readFile(credentialFile, 'utf8')) as { instanceId: string; token: string };
 const app = bootstrap({
+  config,
   databasePath: fileURLToPath(new URL('narrativeos.sqlite', data)),
   migrationsDirectory: fileURLToPath(new URL('../packages/adapters/src/sqlite/migrations/', import.meta.url)),
   instanceId: credential.instanceId,

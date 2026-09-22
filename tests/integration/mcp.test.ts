@@ -1,0 +1,50 @@
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { bootstrap } from '@narrativeos/server/bootstrap';
+import { Value } from '@narrativeos/contracts/common';
+import { ProjectCreateOutputSchema, ProjectOpenSchema } from '@narrativeos/contracts/projects';
+
+test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权限防护', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'narrativeos-mcp-'));
+  const options = { databasePath: join(directory, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations'), instanceId: 'probe', credentials: [
+    { token: 'writer-token', context: { clientId: 'writer', permissions: ['read', 'write'] as const, allowedProjectRefs: null } },
+    { token: 'reader-token', context: { clientId: 'reader', permissions: ['read'] as const, allowedProjectRefs: null } },
+  ] };
+  const server = bootstrap(options); const address = await server.listen({ host: '127.0.0.1', port: 0 });
+  t.after(async () => { await server.close(); await rm(directory, { recursive: true, force: true }); });
+  async function connect(token: string) {
+    const client = new Client({ name: 'acceptance-probe', version: '1' });
+    const transport = new StreamableHTTPClientTransport(new URL(address + '/mcp'), { requestInit: { headers: { authorization: `Bearer ${token}` } } });
+    await client.connect(transport as unknown as Transport); t.after(async () => { await client.close(); }); return client;
+  }
+  const writer = await connect('writer-token');
+  const initial = await writer.listTools();
+  assert.deepEqual(initial.tools.map(t => t.name), ['decision_evaluate', 'decision_read', 'project_create', 'project_list', 'project_open']);
+  for (const tool of initial.tools) { assert.equal(tool.inputSchema.type, 'object'); assert.equal(tool.inputSchema.additionalProperties, false); assert.equal(tool.outputSchema?.type, 'object'); }
+  const created = await writer.callTool({ name: 'project_create', arguments: { name: 'MCP 共创', idempotencyKey: 'one' } });
+  assert.ok(Value.Check(ProjectCreateOutputSchema, created.structuredContent));
+  const record = created.structuredContent;
+  const invalid = await writer.callTool({ name: 'project_create', arguments: { name: '拒绝任意参数', idempotencyKey: 'two', autoWriteEverything: true } });
+  assert.equal(invalid.isError, true);
+  await writer.close();
+  const reconnected = await connect('writer-token');
+  const replay = await reconnected.callTool({ name: 'project_create', arguments: { name: 'MCP 共创', idempotencyKey: 'one' } });
+  assert.ok(Value.Check(ProjectCreateOutputSchema, replay.structuredContent));
+  assert.equal(replay.structuredContent.replayed, true);
+  assert.deepEqual((await reconnected.listTools()).tools, initial.tools);
+  const reader = await connect('reader-token');
+  assert.deepEqual((await reader.listTools()).tools.map(t => t.name), ['decision_read', 'project_list', 'project_open']);
+  await assert.rejects(reader.callTool({ name: 'project_create', arguments: { name: '越权', idempotencyKey: 'three' } }));
+  const opened = await reader.callTool({ name: 'project_open', arguments: { projectRef: record.project.projectRef } });
+  assert.ok(Value.Check(ProjectOpenSchema, opened.structuredContent)); assert.equal(opened.structuredContent.scope.revision, record.scope.revision);
+  const http = await fetch(address + '/api/projects/open', { method: 'POST', headers: { authorization: 'Bearer reader-token', 'content-type': 'application/json' }, body: JSON.stringify({ projectRef: record.project.projectRef }) });
+  assert.deepEqual(await http.json(), opened.structuredContent);
+  const unauthenticated = await fetch(address + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
+  assert.equal(unauthenticated.status, 401);
+});

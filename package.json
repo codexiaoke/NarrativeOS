@@ -14,12 +14,13 @@
     "check": "pnpm typecheck && pnpm check:boundaries && pnpm test"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.30.0",
+    "@narrativeos/adapters": "workspace:*",
+    "@narrativeos/contracts": "workspace:*",
+    "@narrativeos/core": "workspace:*",
+    "@narrativeos/server": "workspace:*",
     "@types/node": "24.13.6",
     "tsx": "4.23.15",
-    "typescript": "6.0.3",
-    "@narrativeos/server": "workspace:*",
-    "@narrativeos/core": "workspace:*",
-    "@narrativeos/contracts": "workspace:*",
-    "@narrativeos/adapters": "workspace:*"
+    "typescript": "6.0.3"
   }
 }

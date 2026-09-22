@@ -1,5 +1,5 @@
 import { Type, type Static } from '@sinclair/typebox';
-export { Type, type Static, type TSchema } from '@sinclair/typebox';
+export { Type, type Static, type TSchema, type TObject } from '@sinclair/typebox';
 export { Value } from '@sinclair/typebox/value';
 
 export const ReferenceSchema = Type.String({ minLength: 1, maxLength: 256 });

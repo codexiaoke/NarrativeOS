@@ -1,4 +1,4 @@
-export type { Persistence, UnitOfWork, OperationRecord, ProjectRepository } from './persistence.js';
+export type { Persistence, UnitOfWork, OperationRecord, ProjectRepository, StoredDecision, DecisionRepository } from './persistence.js';
 export type { System } from './system.js';
 export type { ExecutionContext } from '../application/execution-context.js';
 export type { ChoiceQuestion, ChoiceAnswer, DecisionFailure, ProviderEvaluation, DecisionProvider } from './decision-provider.js';

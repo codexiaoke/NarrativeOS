@@ -1,7 +1,8 @@
 import Fastify, { type FastifyRequest } from 'fastify';
 import { timingSafeEqual } from 'node:crypto';
 import { BusinessError, ErrorResponseSchema } from '@narrativeos/contracts/common';
-import { ProjectCreateInputSchema, ProjectCreateOutputSchema, ProjectListInputSchema, ProjectListOutputSchema, ProjectOpenInputSchema, ProjectOpenSchema, type ProjectCreateInput, type ProjectListInput, type ProjectOpenInput } from '@narrativeos/contracts/projects';
+import { createCapabilities } from '@narrativeos/core/capabilities';
+import { registerMcpHttp } from '../mcp/register-http.js';
 import type { Application, ExecutionContext } from '@narrativeos/core/application';
 
 export interface ClientCredential { token: string; context: ExecutionContext }
@@ -34,15 +35,11 @@ export function createServer(options: { application: Application; credentials: r
   });
   const errors = { 400: ErrorResponseSchema, 401: ErrorResponseSchema, 403: ErrorResponseSchema, 404: ErrorResponseSchema, 409: ErrorResponseSchema, 500: ErrorResponseSchema };
   app.get('/health', async () => ({ status: 'ok', instanceId: options.instanceId }));
-  app.post<{ Body: ProjectCreateInput }>('/api/projects/create', {
-    schema: { body: ProjectCreateInputSchema, response: { 200: ProjectCreateOutputSchema, ...errors } },
-  }, async request => options.application.projectCreate(request.body, contexts.get(request)!));
-  app.post<{ Body: ProjectListInput }>('/api/projects/list', {
-    schema: { body: ProjectListInputSchema, response: { 200: ProjectListOutputSchema, ...errors } },
-  }, async request => options.application.projectList(request.body, contexts.get(request)!));
-  app.post<{ Body: ProjectOpenInput }>('/api/projects/open', {
-    schema: { body: ProjectOpenInputSchema, response: { 200: ProjectOpenSchema, ...errors } },
-  }, async request => options.application.projectOpen(request.body, contexts.get(request)!));
+  const capabilities = createCapabilities(options.application);
+  for (const capability of capabilities) app.post(capability.path, {
+    schema: { body: capability.inputSchema, response: { 200: capability.outputSchema, ...errors } },
+  }, async request => capability.invoke(request.body, contexts.get(request)!));
+  registerMcpHttp(app, capabilities, request => contexts.get(request)!);
   return app;
 }
 function equalToken(expected: string, actual: string): boolean {

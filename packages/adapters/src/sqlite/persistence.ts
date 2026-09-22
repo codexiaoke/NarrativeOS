@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
-import type { Persistence, UnitOfWork, OperationRecord, ProjectRepository } from '@narrativeos/core/ports';
+import type { Persistence, UnitOfWork, OperationRecord, ProjectRepository, StoredDecision } from '@narrativeos/core/ports';
 import type { Project, ProjectOpen } from '@narrativeos/contracts/projects';
 
 export function createSqlitePersistence(options: { databasePath: string; migrationsDirectory: string }): Persistence {
@@ -35,6 +35,10 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
         .get(...(branchRef ? [projectRef, branchRef] : [projectRef])) as ProjectOpen['scope'] | undefined;
       return scope ? { project, scope } : undefined;
     },
+    openScope(scopeRef) {
+      const row = db.prepare('SELECT project_ref, branch_ref FROM branches WHERE scope_ref=?').get(scopeRef) as { project_ref: string; branch_ref: string } | undefined;
+      return row ? projects.open(row.project_ref, row.branch_ref) : undefined;
+    },
     create({ project, scope }) {
       db.prepare('INSERT INTO projects(project_ref,name,created_at) VALUES (?,?,?)').run(project.projectRef, project.name, project.createdAt);
       db.prepare('INSERT INTO branches(branch_ref,project_ref,scope_ref,revision) VALUES (?,?,?,?)')
@@ -43,6 +47,19 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
   };
   const tx: UnitOfWork = {
     projects,
+    decisions: {
+      find(scopeRef, fingerprint, providerIdentity) {
+        const row = db.prepare('SELECT data_json FROM decision_records WHERE scope_ref=? AND fingerprint=? AND provider_identity=? ORDER BY rowid DESC LIMIT 1').get(scopeRef, fingerprint, providerIdentity) as { data_json: string } | undefined;
+        return row ? JSON.parse(row.data_json) as StoredDecision : undefined;
+      },
+      read(scopeRef, decisionRef) {
+        const row = db.prepare('SELECT data_json FROM decision_records WHERE scope_ref=? AND decision_ref=?').get(scopeRef, decisionRef) as { data_json: string } | undefined;
+        return row ? JSON.parse(row.data_json) as StoredDecision : undefined;
+      },
+      save(value) {
+        db.prepare('INSERT INTO decision_records(decision_ref,scope_ref,source_revision,fingerprint,provider_identity,data_json) VALUES(?,?,?,?,?,?)').run(value.record.decisionRef, value.record.scopeRef, value.record.sourceRevision, value.fingerprint, value.providerIdentity, JSON.stringify(value));
+      },
+    },
     operations: {
       find(input) {
         const row = db.prepare('SELECT fingerprint, result_json FROM operations WHERE client_id=? AND action=? AND scope_ref=? AND operation_key=?')
@@ -63,7 +80,7 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
     },
   };
   return {
-    read: { projects },
+    read: { projects, decisions: tx.decisions },
     transaction(work) {
       return db.transaction(() => {
         const result = work(tx);
