@@ -2164,42 +2164,6 @@
 .imageHistoryItem .mediaResultPreview {
   min-height: 100px;
 }
-.imageLightbox {
-  position: fixed;
-  margin: auto;
-  max-width: 92vw;
-  max-height: 92vh;
-  padding: 16px;
-  border: 1px solid var(--nos-sys-color-border-default);
-  border-radius: 16px;
-  background: var(--nos-sys-color-surface-raised);
-  color: var(--nos-sys-color-text-primary);
-}
-.imageLightbox::backdrop {
-  background: rgb(0 0 0 / 78%);
-}
-.imageLightbox header {
-  display: flex;
-  justify-content: space-between;
-  gap: 24px;
-  margin-bottom: 12px;
-}
-.imageLightbox header button {
-  cursor: pointer;
-  color: inherit;
-  background: transparent;
-  border: 0;
-  padding: 4px 12px;
-}
-.mediaResultPreview .imageLightbox img {
-  display: block;
-  width: auto;
-  height: auto;
-  max-width: 86vw;
-  max-height: 78vh;
-  object-fit: contain;
-}
-
 .characterCandidate > small {
   display: block;
   padding: 0 9px;

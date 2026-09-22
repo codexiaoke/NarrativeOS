@@ -1,4 +1,5 @@
 import { DirectorWorkbench } from './DirectorWorkbench';
+import { ImageLightbox } from './ImageLightbox';
 import { ProjectSettingsCard } from '../projects/ProjectSettingsCard';
 import { ProjectCreativeBriefCard } from '../projects/ProjectCreativeBriefCard';
 import { ScreenplayTextEditor } from './ScreenplayTextEditor';
@@ -8840,7 +8841,7 @@ function ManagedMediaPreview({
   readonly label: string;
   readonly projectId: string;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [viewing, setViewing] = useState(false);
   const preview = useVerifiedArtifactPreview({
     artifactId,
     bridge,
@@ -8859,19 +8860,13 @@ function ManagedMediaPreview({
             className={css.imagePreviewButton}
             type="button"
             aria-label={`放大查看${label}`}
-            onClick={() => dialogRef.current?.showModal()}
+            onClick={() => setViewing(true)}
           >
             <img alt={label} loading="lazy" src={preview.url} />
           </button>
-          <dialog ref={dialogRef} className={css.imageLightbox}>
-            <header>
-              <span>{label}</span>
-              <button type="button" onClick={() => dialogRef.current?.close()}>
-                关闭
-              </button>
-            </header>
-            <img alt={`${label}大图`} src={preview.url} />
-          </dialog>
+          {viewing && (
+            <ImageLightbox src={preview.url} label={label} onClose={() => setViewing(false)} />
+          )}
         </>
       )}
     </div>
