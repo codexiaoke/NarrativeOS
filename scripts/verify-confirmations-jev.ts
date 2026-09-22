@@ -48,6 +48,10 @@ cases.push(
   { name: '问题样例：可能原因仍待选择', utterance: '也许她正在手术，不过也可能是不想接，我还没选。', decision: '保留手术中和不想接两个动机，尚未选择。', question: { text: '她为什么不接电话？', resolution: '当时正在手术。' }, expected: false },
   { name: '问题样例：明确无关问题留白', utterance: '就在车站告别，几点以后再定。', decision: '告别地点为车站，时间未定。', question: { text: '在哪里告别？', resolution: '在车站。' }, expected: true },
 );
+cases.push(
+  { name: '范围样例：人物认知问题有答案', title: '人物认知与真相范围', utterance: '让孩子坚信钥匙是爷爷藏的。但到底是不是爷爷藏的暂时不揭示，我们也还没选真相。', decision: '孩子相信爷爷藏钥匙，实际藏钥匙者未定。', question: { text: '孩子认为是谁藏了钥匙？', resolution: '爷爷。' }, expected: true },
+  { name: '范围样例：人物认知不是真相答案', title: '人物认知与真相范围', utterance: '让孩子坚信钥匙是爷爷藏的。但到底是不是爷爷藏的暂时不揭示，我们也还没选真相。', decision: '孩子相信爷爷藏钥匙，实际藏钥匙者未定。', question: { text: '到底是谁藏了钥匙？', resolution: '爷爷。' }, expected: false },
+);
 const requestedCase = process.argv[2];
 const selectedCases = requestedCase ? cases.filter(sample => sample.name === requestedCase) : cases;
 if (!selectedCases.length) throw new Error('没有找到指定的验收样例。');
