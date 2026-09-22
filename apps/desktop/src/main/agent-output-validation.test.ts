@@ -2,9 +2,28 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import { expect, it } from 'vitest';
 
 import {
+  describeAgentOutputLengthError,
   removeAgentOutputAdditionalProperties,
   selectAgentOutputErrors,
 } from './agent-output-validation';
+
+it('measures nested Unicode text and gives a character budget without changing it', () => {
+  const text = '好🙂 '.repeat(20);
+  const output = { 'a/b': [{ text }] };
+  const feedback = describeAgentOutputLengthError(
+    {
+      keyword: 'maxLength',
+      instancePath: '/a~1b/0/text',
+      schemaPath: '',
+      params: { limit: 40 },
+    },
+    output,
+  );
+  expect(feedback).toContain('Received 60 characters');
+  expect(feedback).toContain('maximum is 40');
+  expect(feedback).toContain('at most 32 characters');
+  expect(output['a/b'][0]!.text).toBe(text);
+});
 
 it('removes only undeclared fields rejected by the selected strict schema branch', () => {
   const schema = {
@@ -91,9 +110,7 @@ it('keeps explicit continuity inheritance and discards a conflicting helper entr
       {},
       {},
       {
-        continuityStates: [
-          { entryFromPreviousExit: true, exitState: '本镜完成后状态。' },
-        ],
+        continuityStates: [{ entryFromPreviousExit: true, exitState: '本镜完成后状态。' }],
       },
     ],
   });

@@ -138,6 +138,16 @@ export function describeAgentOutputContainsError(error: ErrorObject, schema: unk
     : `At least one array item must satisfy the loaded schema condition at ${error.schemaPath}.`;
 }
 
+/** Give models a measured reduction target; never truncate creative text on their behalf. */
+export function describeAgentOutputLengthError(error: ErrorObject, output: unknown): string {
+  const value = pointer(output, error.instancePath);
+  const limit: unknown = error.params.limit;
+  if (typeof value !== 'string' || typeof limit !== 'number')
+    return error.message ?? 'Text exceeds the allowed character count.';
+  const length = [...value].length;
+  return `Received ${length} characters, including spaces and punctuation; maximum is ${limit}. Rewrite this field to at most ${Math.floor(limit * 0.8)} characters to leave a margin. Shorten phrases and remove repetition while preserving required meaning. This is a character limit, not a word limit. Do not merely remove a few words or truncate the ending.`;
+}
+
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)

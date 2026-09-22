@@ -46,6 +46,7 @@ import { normalizeAgentOutputNumericEnums } from './agent-output-numeric-enums';
 import {
   describeAgentOutputContainsError,
   describeAgentOutputEnumError,
+  describeAgentOutputLengthError,
   removeAgentOutputAdditionalProperties,
   selectAgentOutputErrors,
 } from './agent-output-validation';
@@ -2895,19 +2896,21 @@ function ajvOutputIssues(
         ? `/${property.replaceAll('~', '~0').replaceAll('/', '~1')}`
         : '';
     const message =
-      error.keyword === 'additionalProperties'
-        ? `Remove undeclared field ${JSON.stringify(property)} at this path. Use only the loaded tool schema.`
-        : error.keyword === 'const'
-          ? `Must equal ${JSON.stringify(error.params.allowedValue)} in this schema alternative.`
-          : error.keyword === 'enum'
-            ? describeAgentOutputEnumError(error, output)
-            : error.keyword === 'contains'
-              ? describeAgentOutputContainsError(error, schema)
-              : error.keyword === 'type' && error.params.type === 'array'
-                ? 'Must be a native JSON array, using [] or [...], without enclosing quotes. Do not wrap the array in an object such as {"entries":[...]}. A string containing JSON (such as "[]") is not an array.'
-                : error.keyword === 'type' && error.params.type === 'object'
-                  ? 'Must be a native JSON object, using {...}, without enclosing quotes. A string containing JSON is not an object; use only the explicitly declared fields.'
-                  : (error.message ?? 'does not match the required schema');
+      error.keyword === 'maxLength'
+        ? describeAgentOutputLengthError(error, output)
+        : error.keyword === 'additionalProperties'
+          ? `Remove undeclared field ${JSON.stringify(property)} at this path. Use only the loaded tool schema.`
+          : error.keyword === 'const'
+            ? `Must equal ${JSON.stringify(error.params.allowedValue)} in this schema alternative.`
+            : error.keyword === 'enum'
+              ? describeAgentOutputEnumError(error, output)
+              : error.keyword === 'contains'
+                ? describeAgentOutputContainsError(error, schema)
+                : error.keyword === 'type' && error.params.type === 'array'
+                  ? 'Must be a native JSON array, using [] or [...], without enclosing quotes. Do not wrap the array in an object such as {"entries":[...]}. A string containing JSON (such as "[]") is not an array.'
+                  : error.keyword === 'type' && error.params.type === 'object'
+                    ? 'Must be a native JSON object, using {...}, without enclosing quotes. A string containing JSON is not an object; use only the explicitly declared fields.'
+                    : (error.message ?? 'does not match the required schema');
     return {
       keyword: error.keyword,
       message: message.slice(0, 800),
