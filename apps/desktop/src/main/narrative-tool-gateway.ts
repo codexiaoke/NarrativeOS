@@ -4076,11 +4076,14 @@ function originalSeriesNextRequiredStatus(action: OriginalSeriesNextRequiredActi
 function scopedProjectToolNames(capability: ProjectCapability): Set<string> | undefined {
   if (capability.task) {
     if (isCharacterImageGenerationOnly(capability.task)) {
-      return new Set([
+      const tools = new Set([
         'media_generation.generate_character_image',
         'media_generation.get_workspace',
         'media_generation.present_candidates',
       ]);
+      if (capability.task.intent.adoptMediaCandidates === true)
+        tools.add('media_generation.adopt_candidate');
+      return tools;
     }
     if (
       capability.task.intent.mode === 'answer' &&

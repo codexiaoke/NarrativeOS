@@ -1510,6 +1510,7 @@ describe('NarrativeToolGateway', () => {
     const client = await connect(binding);
     const toolNames = (await client.listTools()).tools.map((tool) => tool.name);
     expect(toolNames).toContain('media_generation.generate_character_image');
+    expect(toolNames).not.toContain('media_generation.adopt_candidate');
     expect(toolNames).not.toContain('character_visual.prepare_prompt');
     const result = await client.callTool({
       name: 'media_generation.generate_character_image',
@@ -1524,6 +1525,38 @@ describe('NarrativeToolGateway', () => {
       { character: '周扬', role: '六宫格表情表' },
       runId,
     );
+  });
+  it('keeps candidate adoption available when a consumer explicitly authorizes it', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'character-adoption-scope');
+    binding.beginTurn?.({ allowWrites: true });
+    const userMessage = '把周扬缺少的表情图生成好并采用为正式人物素材。';
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'character-adoption-scope',
+      projectId: PROJECT_ID,
+      userMessage,
+      authorizationSource: userMessage,
+      intent: {
+        objective: '生成并采用人物表情图',
+        mode: 'edit',
+        deliverable: 'media_generation',
+        writeDomains: ['character_visual', 'media_generation'],
+        authorizationQuote: userMessage,
+        continuesPrevious: false,
+        constraints: [],
+        adoptMediaCandidates: true,
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const client = await connect(binding);
+    const toolNames = (await client.listTools()).tools.map((tool) => tool.name);
+    expect(toolNames).toContain('media_generation.generate_character_image');
+    expect(toolNames).toContain('media_generation.adopt_candidate');
+    expect(toolNames).toContain('media_generation.present_candidates');
   });
   it('exposes only the high-level media path for a consumer character image request', async () => {
     const generate = vi
