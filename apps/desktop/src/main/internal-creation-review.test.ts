@@ -332,8 +332,8 @@ test('does not repair an issue that the same semantic review explicitly withdraw
 });
 
 test('screenplay review policy allows routine action compression but retains factual checks', () => {
-  expect(SCREENPLAY_CONTINUITY_REVIEW.policy).toBe('screenplay-semantic-narrative-state-v7');
-  expect(SCREENPLAY_CONTINUITY_REVIEW.crossFieldScope).toBe(true);
+  expect(SCREENPLAY_CONTINUITY_REVIEW.policy).toBe('screenplay-semantic-narrative-state-v8');
+  expect(SCREENPLAY_CONTINUITY_REVIEW.crossFieldScope).toBe(false);
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('场景切换可以压缩');
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('状态互斥');
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('productionNotes 是专用制作备注字段');
@@ -354,6 +354,8 @@ test('screenplay review policy allows routine action compression but retains fac
   );
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('跨场必须追踪同一门');
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('从门底缝穿过');
+  expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('明确“再”调一次音量');
+  expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('合上但未封纸箱后直接托底抱走');
 });
 
 test('story review does not invent possession or reject an established offscreen destination', () => {
@@ -480,7 +482,6 @@ test('screenplay fact review retains a user rule that explicitly targets product
   f.generate
     .mockReset()
     .mockResolvedValueOnce({ issues: [issue], uncertainties: [] })
-    .mockResolvedValueOnce({ reviewedFieldIds: ['f1'], matches: [] })
     .mockResolvedValueOnce({ replacements: [{ field: 'text_1', text: '保持动作节奏自然。' }] })
     .mockResolvedValueOnce({ issues: [], uncertainties: [] });
 

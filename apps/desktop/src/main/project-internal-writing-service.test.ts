@@ -114,8 +114,9 @@ test('single-scene generation receives local original text, neighboring scenes a
   );
   const recipe = f.recipeCalls[0]!;
   expect(recipe.review).toMatchObject({
-    policy: 'screenplay-semantic-narrative-state-v6',
+    policy: 'screenplay-semantic-narrative-state-v8',
     semanticStates: true,
+    crossFieldScope: false,
   });
   expect(recipe.context).toMatchObject({
     currentScene: { sceneKey: 's2' },
@@ -759,13 +760,17 @@ test('whole-episode creation keeps the original script once without duplicate pa
     },
   });
   expect(f.recipeCalls[0]!.review).toMatchObject({
-    policy: 'screenplay-semantic-narrative-state-v6',
+    policy: 'screenplay-semantic-narrative-state-v8',
     semanticStates: true,
+    crossFieldScope: false,
   });
   expect(f.recipeCalls[0]!.generationTimeoutMs).toBe(480_000);
   expect(f.recipeCalls[0]!.systemPrompt).toContain(
-    '不能把动作节拍、案板与灶台等同一空间内的机位区域拆成新场',
+    '不能把动作节拍、柜台不同位置、案板与灶台等同一空间内的区域拆成新场',
   );
+  expect(f.recipeCalls[0]!.systemPrompt).toContain('默认只提交一个 scene');
+  expect(f.recipeCalls[0]!.systemPrompt).toContain('每个 scene 都必须填写至少一个正式 storylineEventKeys');
+  expect(f.recipeCalls[0]!.systemPrompt).toContain('配件箱、布袋、杯子、收据');
   expect(f.recipeCalls[0]!.systemPrompt).toContain(
     '正式人物身份固定为 [{"characterKey":"lin","name":"小林"},{"characterKey":"mei","name":"梅姨"}]',
   );

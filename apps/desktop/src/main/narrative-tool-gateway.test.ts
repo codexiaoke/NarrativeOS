@@ -5747,6 +5747,62 @@ describe('NarrativeToolGateway', () => {
     expect(internalWriting.screenplay).toHaveBeenCalledTimes(1);
   });
 
+  it('does not restart a terminal internal screenplay failure in the same user task', async () => {
+    const internalWriting = {
+      screenplay: vi
+        .fn()
+        .mockRejectedValue(
+          new ProjectAgentToolError(
+            'SCOPE_TOO_LARGE',
+            '同一问题涉及的返修字段超过单次范围，候选保留但未修改。',
+          ),
+        ),
+    } as unknown as ProjectInternalWritingService;
+    const { client, binding } = await prepareQualityTransport(undefined, { internalWriting });
+    binding.beginTurn?.({ allowWrites: true });
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'quality-transport',
+      projectId: PROJECT_ID,
+      userMessage: '优化第一集剧本',
+      authorizationSource: '优化第一集剧本',
+      intent: {
+        objective: '优化第一集剧本',
+        mode: 'edit',
+        deliverable: 'screenplay',
+        writeDomains: ['screenplay'],
+        authorizationQuote: '优化第一集剧本',
+        continuesPrevious: false,
+        constraints: [],
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+
+    const failed = await client.callTool({
+      name: 'screenplay.develop',
+      arguments: { episodeNumber: 1, sceneNumber: 1, instruction: '让对白更克制' },
+    });
+    expect(failed.isError).toBe(true);
+    expect(JSON.parse(toolText(failed))).toMatchObject({
+      code: 'SCOPE_TOO_LARGE',
+      retryable: false,
+    });
+
+    const repeated = await client.callTool({
+      name: 'screenplay.develop',
+      arguments: { episodeNumber: 1, sceneNumber: 1, instruction: '再试一次' },
+    });
+    expect(repeated.isError).toBe(true);
+    expect(JSON.parse(toolText(repeated))).toMatchObject({
+      code: 'REPAIR_LIMIT_REACHED',
+      retryable: false,
+    });
+    expect(internalWriting.screenplay).toHaveBeenCalledTimes(1);
+  });
+
   it('blocks repeated internal writing after an upstream review exceeds the authorized scope', async () => {
     const internalWriting = {
       screenplay: vi.fn().mockResolvedValue({ status: 'saved', changed: true, version: 2 }),

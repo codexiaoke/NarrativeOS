@@ -2125,42 +2125,48 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                   ?.sceneKey;
           if (input.sceneNumber !== undefined && !sceneKey)
             throw new ProjectAgentToolError('NOT_FOUND', '指定场次不存在，未调用模型。');
-          const result = await runInternalScreenplayWorkflow({
-            ...(sceneKey ? { sceneKey } : {}),
-            create: async () => {
-              const saved = await this.#internalWriting!.screenplay(task, input, writingContext);
-              capability.screenplayQualityCheckRequired = saved.changed !== false;
-              return saved;
-            },
-            review: async () => {
-              try {
-                await refreshScreenplayCapability(
+          try {
+            const result = await runInternalScreenplayWorkflow({
+              ...(sceneKey ? { sceneKey } : {}),
+              create: async () => {
+                const saved = await this.#internalWriting!.screenplay(task, input, writingContext);
+                capability.screenplayQualityCheckRequired = saved.changed !== false;
+                return saved;
+              },
+              review: async () => {
+                try {
+                  await refreshScreenplayCapability(
+                    capability,
+                    creativeDocuments,
+                    input.episodeNumber,
+                  );
+                  return compactInternalScreenplayQuality(await checkScreenplayQuality());
+                } catch (error) {
+                  capability.screenplayQualityCheckRequired = true;
+                  throw error;
+                }
+              },
+              repair: async (feedback) => {
+                const fresh = await loadScreenplayContext(
                   capability,
                   creativeDocuments,
+                  storyKnowledge,
                   input.episodeNumber,
                 );
-                return compactInternalScreenplayQuality(await checkScreenplayQuality());
-              } catch (error) {
-                capability.screenplayQualityCheckRequired = true;
-                throw error;
-              }
-            },
-            repair: async (feedback) => {
-              const fresh = await loadScreenplayContext(
-                capability,
-                creativeDocuments,
-                storyKnowledge,
-                input.episodeNumber,
-              );
-              const saved = await this.#internalWriting!.screenplay(task, input, fresh, feedback);
-              capability.screenplayQualityCheckRequired = saved.changed !== false;
-              return saved;
-            },
-          });
-          if (result.automaticRepairStopped === true)
-            capability.screenplayRepairStopped.add(input.episodeNumber);
-          if (result.qualityPending === true) stoppedReviews.add(input.episodeNumber);
-          return result;
+                const saved = await this.#internalWriting!.screenplay(task, input, fresh, feedback);
+                capability.screenplayQualityCheckRequired = saved.changed !== false;
+                return saved;
+              },
+            });
+            if (result.automaticRepairStopped === true)
+              capability.screenplayRepairStopped.add(input.episodeNumber);
+            if (result.qualityPending === true) stoppedReviews.add(input.episodeNumber);
+            return result;
+          } catch (error) {
+            if (isTerminalInternalScreenplayFailure(error))
+              capability.screenplayRepairStopped.add(input.episodeNumber);
+            throw error;
+          }
         }),
     );
     server.registerTool(
@@ -4576,6 +4582,24 @@ function isInternalCharacterVisualPreparationFailure(error: unknown): boolean {
     (error.code.startsWith('QUALITY_') ||
       error.code.startsWith('REPAIR_') ||
       error.code.startsWith('INTERNAL_FORMAT_'))
+  );
+}
+
+function isTerminalInternalScreenplayFailure(error: unknown): boolean {
+  return (
+    error instanceof z.ZodError ||
+    (error instanceof ProjectAgentToolError &&
+      (error.code.startsWith('QUALITY_') ||
+        error.code.startsWith('INTERNAL_FORMAT_') ||
+        [
+          'AGENT_OUTPUT_LIMIT',
+          'AGENT_OUTPUT_REJECTED',
+          'AGENT_RUNTIME_FAILED',
+          'CHECKPOINT_UNAVAILABLE',
+          'SAVE_REJECTED',
+          'SCOPE_TOO_LARGE',
+          'TIMEOUT',
+        ].includes(error.code)))
   );
 }
 
