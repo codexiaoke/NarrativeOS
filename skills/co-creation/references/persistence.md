@@ -38,7 +38,8 @@ Claim 的 perspective 区分 world（作品内事实）、belief（需 character
 
 - REVISION_CONFLICT：读最新 project/context，比较本轮目标与新内容；能无歧义合并时只提交必要增量，涉及冲突决定时问用户。不要把旧稿全文盖回去。
 - IDEMPOTENCY_CONFLICT：同一 key 曾对应不同内容。读取结果或现状确认后，为真正的新修改使用新 key；不要随机换 key 重试不明状态的写入。
-- SEMANTIC_REVIEW_REQUIRED：查看返回的 decisionRef 判断记录，核对来源与断言。不改写用户目标来凑通过；可保存为 proposed，说明具体需要的依据。
+- SEMANTIC_REVIEW_REQUIRED：查看返回的 decisionRef 判断记录，核对来源与断言。用户已经说清的因果或指代优先从真实对话 Source/contextRefs 补齐，不重复追问。不改写用户目标来凑通过，也不原样再提一次已被拒的结论；可先保存已通过的决定或未采用草稿。
+- OpenQuestion 只记录创作中真实未定的问题。工具错误、检查状态、接口字段不写进问题正文、人物设定或故事；未关闭的问题保持原题，不能改成“核验未通过”这样的工程事项。对用户用创作语言说明已保存范围和具体仍欠缺的内容，不让用户处理接口诊断。
 - DECISION_UNAVAILABLE：说明检查暂未完成，保留草稿或继续无依赖工作。不要把不可用记录当作通过，不反复消耗请求。
 - NOT_FOUND：重新读取所选项目与对象，确认范围。不要向用户索要 UUID，也不要编造或截短工具返回的引用。
 
