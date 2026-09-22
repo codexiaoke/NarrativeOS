@@ -73,28 +73,37 @@ export async function executeStructuredTextTask(
   signal?.throwIfAborted();
   signal?.addEventListener('abort', cancel, { once: true });
   try {
-    const response = agentRuntimeExecuteResponseSchema.parse(
-      await runtime.handleAgentRuntimeRequest(
-        agentRuntimeExecuteRequestSchema.parse({
-          operation: 'agent-runtime.execute',
-          requestId: randomUUID(),
-          payload: {
-            ...request,
-            runId,
-            model: {
-              baseUrl: profile.baseUrl,
-              id: settings.selection.modelId,
-              providerId: profile.id,
-              reasoningEffort,
-              authentication:
-                profile.authentication.kind === 'api-key'
-                  ? { kind: 'credential_ref', credentialRef: profile.authentication.credentialRef }
-                  : { kind: 'none' },
+    let response: ReturnType<typeof agentRuntimeExecuteResponseSchema.parse> | undefined;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      signal?.throwIfAborted();
+      response = agentRuntimeExecuteResponseSchema.parse(
+        await runtime.handleAgentRuntimeRequest(
+          agentRuntimeExecuteRequestSchema.parse({
+            operation: 'agent-runtime.execute',
+            requestId: randomUUID(),
+            payload: {
+              ...request,
+              runId,
+              model: {
+                baseUrl: profile.baseUrl,
+                id: settings.selection.modelId,
+                providerId: profile.id,
+                reasoningEffort,
+                authentication:
+                  profile.authentication.kind === 'api-key'
+                    ? {
+                        kind: 'credential_ref',
+                        credentialRef: profile.authentication.credentialRef,
+                      }
+                    : { kind: 'none' },
+              },
             },
-          },
-        }),
-      ),
-    );
+          }),
+        ),
+      );
+      if (response.ok || response.error.code !== 'AGENT_RUNTIME_FAILED' || attempt === 1) break;
+    }
+    if (response === undefined) throw new Error('Structured text task did not start.');
     if (!response.ok)
       throw new ProjectAgentToolError(
         response.error.code,
@@ -102,7 +111,9 @@ export async function executeStructuredTextTask(
           ? '内部输出被模型额度截断，已停止重复思考；候选保留，未自动重新生成。'
           : response.error.code === 'AGENT_OUTPUT_REJECTED'
             ? '内部创作或审读输出未通过结构校验，已达到本次修正上限；不是网络故障，请勿重复生成。'
-            : `内部文字任务失败：${response.error.code}。请核对任务记录，不自动重跑。`,
+            : response.error.code === 'AGENT_RUNTIME_FAILED'
+              ? '内部模型连续两次没有返回可用内容，本次未保存；请稍后直接重试当前创作步骤。'
+              : `内部文字任务失败：${response.error.code}。请核对任务记录，不自动重跑。`,
       );
     if (response.result.stopReason !== 'completed')
       throw new ProjectAgentToolError(

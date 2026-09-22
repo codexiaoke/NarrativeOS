@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, vi } from 'vitest';
 import type { TextModelSettings } from '@narrativeos/contracts';
+import { agentRuntimeExecuteRequestSchema } from '@narrativeos/contracts/internal';
 import { executeStructuredTextTask } from './screenplay-review-runtime';
 import { ProjectAgentToolError } from './project-agent-query-service';
 
@@ -33,6 +34,84 @@ test('preserves exhausted output validation as a typed domain error without retr
     message: expect.stringContaining('不是网络故障'),
   });
   expect(handleAgentRuntimeRequest).toHaveBeenCalledOnce();
+});
+
+test('retries one transient runtime failure inside the structured task', async () => {
+  const handleAgentRuntimeRequest = vi
+    .fn()
+    .mockResolvedValueOnce({
+      ok: false as const,
+      operation: 'agent-runtime.execute' as const,
+      requestId: randomUUID(),
+      error: { code: 'AGENT_RUNTIME_FAILED', message: 'completed response had no content' },
+    })
+    .mockResolvedValueOnce({
+      ok: true as const,
+      operation: 'agent-runtime.execute' as const,
+      requestId: randomUUID(),
+      result: { stopReason: 'completed' as const, output: { title: '故事线' } },
+    });
+  const settings = {
+    profiles: [
+      {
+        id: 'minimaxi',
+        protocol: 'openai-completions',
+        baseUrl: 'https://api.minimaxi.com/v1',
+        authentication: { kind: 'none' },
+        models: [{ id: 'MiniMax-M3', reasoningEfforts: ['off', 'high'] }],
+      },
+    ],
+    selection: { providerId: 'minimaxi', modelId: 'MiniMax-M3', reasoningEffort: 'high' },
+  } as TextModelSettings;
+  const output = await executeStructuredTextTask({ handleAgentRuntimeRequest }, settings, {
+    runId: randomUUID(),
+    systemPrompt: 'Create',
+    userPrompt: 'Create the episode storyline',
+    outputTool: {
+      name: 'submit_storyline_candidate',
+      label: '提交',
+      description: '提交',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+    },
+  });
+  expect(output).toEqual({ title: '故事线' });
+  expect(handleAgentRuntimeRequest).toHaveBeenCalledTimes(2);
+  const requests = handleAgentRuntimeRequest.mock.calls.map(([value]) =>
+    agentRuntimeExecuteRequestSchema.parse(value),
+  );
+  expect(requests[1]!.payload.runId).toBe(requests[0]!.payload.runId);
+  expect(requests[1]!.requestId).not.toBe(requests[0]!.requestId);
+});
+
+test('stops after the bounded retry when the runtime remains empty', async () => {
+  const handleAgentRuntimeRequest = vi.fn(async () => ({
+    ok: false as const,
+    operation: 'agent-runtime.execute' as const,
+    requestId: randomUUID(),
+    error: { code: 'AGENT_RUNTIME_FAILED', message: 'completed response had no content' },
+  }));
+  const settings = {
+    profiles: [
+      { id: 'test', baseUrl: 'https://example.test/v1', authentication: { kind: 'none' } },
+    ],
+    selection: { providerId: 'test', modelId: 'test', reasoningEffort: 'medium' },
+  } as TextModelSettings;
+  await expect(
+    executeStructuredTextTask({ handleAgentRuntimeRequest }, settings, {
+      systemPrompt: 'Create',
+      userPrompt: 'Task',
+      outputTool: {
+        name: 'submit_creation',
+        label: '提交',
+        description: '提交',
+        parameters: { type: 'object', properties: {}, additionalProperties: false },
+      },
+    }),
+  ).rejects.toMatchObject({
+    code: 'AGENT_RUNTIME_FAILED',
+    message: expect.stringContaining('连续两次'),
+  });
+  expect(handleAgentRuntimeRequest).toHaveBeenCalledTimes(2);
 });
 
 test.each([
