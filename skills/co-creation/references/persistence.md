@@ -51,3 +51,5 @@ Claim 的 perspective 区分 world（作品内事实）、belief（需 character
 用户要找回旧稿时，用 `versions_list` 读保存摘要与 revision；翻页固定列表返回的 revision，并把 nextCursor 作为 before。用 `versions_compare` 的 fromRevision/toRevision 看同一分支前后内容，差异多时按 nextCursor 继续读取。不要仅凭摘要猜是哪一稿，也不要悄悄撤销另一客户端的新修改。
 
 用户已明确选择恢复整份旧稿时，通过 changes_commit 单独提交 `operations: [{action: "restore_revision", revision: "已选历史版本"}]`，expectedRevision 仍为当前版本。恢复会新增修订、保留旧历史，并重新检查决定和采用断言；不自动沿用历史通过标志。只改一句话时仍用局部编辑，不恢复整份作品。如果用户的“用上一版”对象不明确，先用实际差异缩小范围。
+
+版本比较展示两个已保存快照，并不模拟恢复后的检查结果。向用户说明正文和创作选择会怎么变、哪些后续记录会退出当前版本，以及历史仍可找回；只有来源版本或检查元数据不同，不应说成故事关系发生变化。恢复会生成新修订并重新检查，不能承诺旧待复核标记不变、旧通过记录保留或引用退回旧修订。最终状态依据 changes_commit 返回结果和后续读取。
