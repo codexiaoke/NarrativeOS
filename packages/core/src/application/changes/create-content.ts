@@ -12,6 +12,7 @@ import type { ExecutionContext } from '../execution-context.js';
 import { authorize } from '../access/authorize.js';
 import { validateContent, validateOntology, relatedClaims, reviewRefs } from '../../domain/ontology/validate-content.js';
 import { checkConfirmations } from './check-confirmations.js';
+import { checkContinuity } from './check-continuity.js';
 import { normalizeScene, editScene } from '../../domain/script/scene.js';
 import { referenceSummaries } from '../../domain/ontology/references.js';
 import { reconcileSceneClaims } from '../../domain/script/scene-claims.js';
@@ -193,6 +194,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
         if (judgment.record.status === 'unavailable') throw new BusinessError({ code: 'DECISION_UNAVAILABLE', message: '资料检查暂时无法完成。这次采用尚未保存，可以先保存为待定，或修复判断服务后重试。', retryable: judgment.record.provider.status === 'unavailable' && judgment.record.provider.retryable, decisionRef: judgment.record.decisionRef });
         if (judgment.record.status !== 'decided' || judgment.record.provider.status !== 'answered' || judgment.record.provider.answer.choice !== 'supported') throw new BusinessError({ code: 'SEMANTIC_REVIEW_REQUIRED', message: '现有来源还不能支持这条完整断言。请核对表述、人物认知与发生范围，或补充资料后再采用。', retryable: false, decisionRef: judgment.record.decisionRef });
       }
+      await checkContinuity(next, changedClaims, request => ports.decisionEvaluate({ scopeRef: input.scopeRef, expectedRevision: input.expectedRevision, request }, ctx));
       return persistence.transaction(tx => {
         const repeated = replay(tx); if (repeated) return repeated;
         const latest = tx.projects.openScope(input.scopeRef) ?? missing();

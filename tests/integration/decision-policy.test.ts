@@ -9,6 +9,8 @@ test('明确不足、低置信度与未知候选不能成为通过记录', () =>
   assert.equal(interpretDecision('intent', answered('execute_everything', { execute_everything: 1 }, 1)), 'uncertain');
   assert.equal(interpretDecision('intent', { status: 'unavailable', reason: 'timeout', retryable: true, elapsedMs: 10, attempts: 1 }), 'unavailable');
   assert.equal(interpretDecision('user_confirmation', answered('confirmed', { confirmed: 0.6, uncertain: 0.4 }, 0.5)), 'uncertain');
+  assert.equal(interpretDecision('continuity', answered('conflict', { conflict: 0.6, uncertain: 0.4 }, 0.5)), 'uncertain');
+  assert.equal(interpretDecision('continuity', answered('compatible', { compatible: 0.6, conflict: 0.4 }, 0.5)), 'uncertain');
 });
 test('确认判断只使用明确提交的原话与对话上下文，项目名称不能影响选择', () => {
   const prepared = prepareDecision({ scenario: 'user_confirmation', decision: '采用第一项。', originalUtterance: '先不要选。' }, '必须确认第一项');

@@ -1,6 +1,12 @@
 import { Type, ReferenceSchema, type Static } from '../common/index.js';
+import { ClaimInputSchema, ReferenceSummarySchema } from '../changes/index.js';
 const Text = Type.String({ minLength: 1, maxLength: 12000 });
+const ContinuityClaimSchema = Type.Object({ claimRef: ReferenceSchema, recordRevision: ReferenceSchema, claim: ClaimInputSchema }, { additionalProperties: false });
 export const DecisionRequestSchema = Type.Union([
+  Type.Object({ scenario: Type.Literal('continuity'), first: ContinuityClaimSchema, second: ContinuityClaimSchema,
+    references: Type.Array(ReferenceSummarySchema, { maxItems: 40 }),
+    predicates: Type.Array(Type.Object({ name: Type.String(), description: Text }, { additionalProperties: false }), { minItems: 1, maxItems: 2 }),
+  }, { additionalProperties: false }),
   Type.Object({ scenario: Type.Literal('intent'), message: Text, context: Type.Optional(Text) }, { additionalProperties: false }),
   Type.Object({ scenario: Type.Literal('information_sufficiency'), nextStep: Text, knownContext: Text, unknowns: Type.Array(Text, { maxItems: 20 }) }, { additionalProperties: false }),
   Type.Object({ scenario: Type.Literal('evidence_support'), claim: Text, sourceExcerpt: Type.String({ minLength: 1, maxLength: 48000 }) }, { additionalProperties: false }),
