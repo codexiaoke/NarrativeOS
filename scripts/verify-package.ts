@@ -2,6 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { mkdtemp, mkdir, readFile, writeFile, rm, realpath } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -11,7 +12,7 @@ import { IdentitySchema, ActiveReleaseSchema } from '@narrativeos/contracts/runt
 import { readPrivateJson, applicationConfigPath, readApplicationConfig } from '@narrativeos/adapters/files';
 import { Value } from '@narrativeos/contracts/common';
 import { ProjectCreateOutputSchema } from '@narrativeos/contracts/projects';
-import { ChangesCommitOutputSchema, ContentReadOutputSchema } from '@narrativeos/contracts/changes';
+import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadOutputSchema, EntityPayloadSchema } from '@narrativeos/contracts/changes';
 import { VersionsListOutputSchema, VersionsCompareOutputSchema } from '@narrativeos/contracts/versions';
 import { DecisionOutputSchema } from '@narrativeos/contracts/decisions';
 const withJev = process.argv.includes('--with-jev');
@@ -90,8 +91,18 @@ try {
     assert.deepEqual(mcp.mcpServers.narrativeos.args, [await realpath(launcher), 'mcp', '--stdio', '--client', client]);
     assert.ok((await readFile(join(destination, 'skills/co-creation/SKILL.md'), 'utf8')).includes('NarrativeOS'));
     assert.ok((await readFile(join(destination, 'narrativeos-resources.json'), 'utf8')).includes(manifest.version));
+    const resources = JSON.parse(await readFile(join(destination, 'narrativeos-resources.json'), 'utf8'));
+    for (const [file, digest] of Object.entries(resources.files)) assert.equal(createHash('sha256').update(await readFile(join(destination, file))).digest('hex'), digest);
+    for (const schema of EntityPayloadSchema.anyOf) {
+      const file = join(destination, 'skills/co-creation/references/contracts', `${schema.properties.entityType.const}.json`);
+      assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), JSON.parse(JSON.stringify(schema)));
+    }
+    for (const schema of ChangesCommitInputSchema.properties.operations.items.anyOf) {
+      const file = join(destination, 'skills/co-creation/references/contracts/operations', `${schema.properties.action.const}.json`);
+      assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), JSON.parse(JSON.stringify(schema)));
+    }
   }
-  checks.push('installed release exports both client bundles and shared skills without repository access');
+  checks.push('installed release exports both client bundles, shared skills and complete typed operation references without repository access');
   const clients: Client[] = [];
   try {
     for (const name of ['codex', 'workbuddy']) {
