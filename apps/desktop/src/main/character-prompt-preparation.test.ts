@@ -265,9 +265,19 @@ test('negative revisions remain separate and do not acquire positive composition
   expect(f.request.mock.calls[0]![0].payload).not.toHaveProperty('positivePrompt');
 });
 
+test('accepts complete visual details beyond the style target without a needless repair', async () => {
+  const f = await fixture();
+  f.generate.mockResolvedValueOnce({
+    ...positive(),
+    appearance: 'Identity and wardrobe detail. '.repeat(20),
+  });
+  await expect(f.service.prepare(f.task)).resolves.toMatchObject({ status: 'saved' });
+  expect(f.generate).toHaveBeenCalledTimes(1);
+});
+
 test('overlong output is rejected without truncating a requested action or saving it', async () => {
   const f = await fixture();
-  f.generate.mockResolvedValueOnce(positive('Look back over the shoulder. '.repeat(70)));
+  f.generate.mockResolvedValueOnce(positive('Look back over the shoulder. '.repeat(150)));
   await expect(f.service.prepare(f.task)).rejects.toThrow();
   expect(f.request).not.toHaveBeenCalled();
 });
