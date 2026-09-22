@@ -39,7 +39,7 @@ try {
   const config = defaultApplicationConfig(); config.server.port = await availablePort();
   await writeFile(configPath, JSON.stringify(config), { mode: 0o600 }); const originalConfig = await readFile(configPath, 'utf8');
   const members = (await command('tar', ['-tzf', archive])).trim().split('\n');
-  assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/migrations\/[^/]+\.sql|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.1\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name)));
+  assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/migrations\/[^/]+\.sql|resources\/(skills\/(co-creation\/(SKILL\.md|references\/persistence\.md)|storycraft\/SKILL\.md)|integrations\/(codex\/(integration\.json|README\.md|templates\/plugin\.json)|workbuddy\/(integration\.json|README\.md|templates\/(connector-meta\.json|icon\.svg))))|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.1\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name)));
   assert.ok(members.includes('package/resources/ontologies/filmmaking/versions/0.1.0/manifest.json'));
   checks.push('archive contains only explicit release whitelist');
   console.log('正在仓库外用隔离 npm 缓存安装；已禁用安装脚本及 C/C++ 编译器。');
@@ -73,6 +73,17 @@ try {
   checks.push('packaged ontology validates scene and open question; immutable content survives restart');
   await command(process.execPath, [launcher, 'setup']);
   assert.equal(await readFile(configPath, 'utf8'), originalConfig); assert.deepEqual(await readPrivateJson(join(root, 'config', 'instance.json'), IdentitySchema), identity); checks.push('repeated setup preserves configuration and credentials');
+  for (const client of ['codex', 'workbuddy']) {
+    const destination = join(scratch, client, 'narrativeos');
+    const exported = JSON.parse(await command(process.execPath, [launcher, 'connect', '--client', client, '--output', destination]));
+    assert.equal(exported.installed, false);
+    const mcp = JSON.parse(await readFile(exported.mcpConfig, 'utf8'));
+    assert.equal(mcp.mcpServers.narrativeos.command, active.nodePath);
+    assert.deepEqual(mcp.mcpServers.narrativeos.args, [await realpath(launcher), 'mcp', '--stdio', '--client', client]);
+    assert.ok((await readFile(join(destination, 'skills/co-creation/SKILL.md'), 'utf8')).includes('NarrativeOS'));
+    assert.ok((await readFile(join(destination, 'narrativeos-resources.json'), 'utf8')).includes(manifest.version));
+  }
+  checks.push('installed release exports both client bundles and shared skills without repository access');
   const clients: Client[] = [];
   try {
     for (const name of ['codex', 'workbuddy']) {

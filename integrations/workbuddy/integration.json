@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "client": "workbuddy",
+  "resourceVersion": "0.1.0",
+  "contractVersion": "0.1.0",
+  "skills": ["co-creation", "storycraft"],
+  "transport": "stdio",
+  "skillMetadata": {
+    "co-creation": { "display_name": "NarrativeOS 渐进共创", "description_en": "Co-create NarrativeOS stories, research facts, and preserve choices and open questions across clients." },
+    "storycraft": { "display_name": "NarrativeOS 故事与场次", "description_en": "Develop characters, plots and scenes within the user's chosen scope in NarrativeOS." }
+  }
+}

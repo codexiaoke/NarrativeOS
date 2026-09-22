@@ -1,0 +1,17 @@
+{
+  "name": "narrativeos",
+  "version": "0.1.0",
+  "description": "与用户逐步共创故事，用 NarrativeOS 保存作品、决定、来源与关联。",
+  "author": { "name": "NarrativeOS" },
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "NarrativeOS",
+    "shortDescription": "故事共创、正式数据与跨客户端接续",
+    "longDescription": "使用当前客户端的模型逐步创作故事、人物、剧情与场次；本地服务保存版本、本体关联、资料来源和待定问题。",
+    "developerName": "NarrativeOS",
+    "category": "Productivity",
+    "capabilities": ["Interactive", "Write"],
+    "defaultPrompt": ["我们继续 NarrativeOS 里的故事，先看看上次还有什么没决定。"]
+  }
+}

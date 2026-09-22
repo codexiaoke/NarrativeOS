@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "client": "codex",
+  "resourceVersion": "0.1.0",
+  "contractVersion": "0.1.0",
+  "skills": ["co-creation", "storycraft"],
+  "transport": "stdio"
+}
