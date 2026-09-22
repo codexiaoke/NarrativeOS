@@ -22,6 +22,8 @@ npx @narrativeos/cli@latest setup
 
 源码按 workspace 开发，首版只发布一个面向用户的包，包含编译后的 CLI、后台服务、网页静态资源、数据库迁移、本体、技能资源和客户端配置模板。
 
+发行输入统一来自 [09](09-directory-structure.md) 的 `packaging/npm/` 模板和资源白名单；构建脚本从各唯一源装配 `dist/package/`。`packaging/` 不维护可编辑的本体、迁移或技能副本，用户运行时也不依赖仓库 `scripts/`。
+
 发行 manifest 的关键片段如下；版本、依赖、支持系统和许可等由发布流程补齐，不直接把这个片段作为完整发行配置：
 
 ```json

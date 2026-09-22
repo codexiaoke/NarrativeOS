@@ -1,6 +1,8 @@
 # 09 工程目录与模块归属
 
-本文件是拟采用的目录方案，尚未创建运行工程。采用 pnpm workspace 开发，所有工作区包先设为私有；发行脚本组合出一个公开 npm 包。模块化用于控制依赖，不意味着每个模块都单独部署或发布。
+本文件定义源码子目录、文件命名、公开入口、依赖和测试归属，作为后续建工程的规范。当前尚未创建运行工程。采用 pnpm workspace 开发，所有工作区包先设为私有；发行脚本组合出一个公开 npm 包。目录按实际用例逐步建立，树中的规划项不要求一次建成空目录。
+
+采用「包之间按职责分层，包内按业务组织」：apps 负责入口与运行，contracts 负责可交换的数据，core 负责业务规则和用例，adapters 负责外部系统。故事、剧情、人物、资产、导演、图片与视频提示词保持明确业务名称。
 
 ## 顶层目录
 
@@ -49,33 +51,181 @@ NarrativeOS/
 
 `dist/`、依赖和开发实例的数据不入 Git。已存在的旧归档不是 workspace，不参与索引、构建、测试扫描或 npm 发布。
 
-## 应用目录
+## apps/server：组装、协议和后台驱动
 
-| 目录 | 内容 | 约束 |
-| --- | --- | --- |
-| `apps/server/src/main.ts` | 进程入口与启动 / 关闭 | 不在导入模块时隐式启动服务 |
-| `apps/server/src/bootstrap.ts` | 组装核心、适配器、权限与配置 | 具体实现的集中装配点 |
-| `apps/server/src/http/` | API、媒体访问、认证、静态产物与事件流 | 只做协议转换并调用应用服务 |
-| `apps/server/src/mcp/` | 工具、可选资源与协议能力适配 | 从共享契约绑定工具，不另写业务规则 |
-| `apps/server/src/mcp/registry.ts` | 工具注册、说明、Schema 与应用服务绑定 | 定义来源唯一，不复制一份业务 Schema |
-| `apps/server/src/mcp/profiles.ts` | 固定接入集合、授权过滤与稳定排序 | 搜索及阶段变化不修改连接的工具列表 |
-| `apps/server/src/worker/` | 定时唤起、领取调度和优雅停止 | 调用核心任务用例；不靠聊天轮询 |
-| `apps/server/src/maintenance.ts` | 离线迁移、备份与恢复入口 | 独占锁，与正常服务互斥 |
-| `apps/cli/src/commands/` | setup、status 等命令编排 | 生命周期命令与业务命令分开 |
-| `apps/cli/src/runtime/` | 安装位置、版本切换、实例发现与平台进程管理 | 不直接读写创作数据库 |
-| `apps/cli/src/clients/` | 生成、合并、备份和撤销客户端配置 | 不覆盖其他 MCP 连接和用户自定义技能 |
-| `apps/cli/src/mcp/` | 本机 stdio 到本地服务的协议桥 | stdout 只输出协议，诊断输出到 stderr |
-| `apps/web/src/` | API 客户端、事件同步与后续界面 | 当前不规定页面或组件布局 |
+```text
+apps/server/
+├── src/
+│   ├── main.ts                 # 正常服务进程入口
+│   ├── bootstrap.ts            # 唯一组装点：注入核心、存储及供应商适配
+│   ├── maintenance.ts          # 独占维护入口：迁移、备份、恢复
+│   ├── config/
+│   │   ├── load-config.ts      # 读取实例配置和环境覆盖
+│   │   └── runtime-config.ts   # 监听、目录、连接等运行配置；不存凭证值
+│   ├── lifecycle/
+│   │   ├── start.ts            # 实例锁、资源就绪与启动
+│   │   └── shutdown.ts         # 停止领取、释放租约和资源
+│   ├── auth/                  # 协议凭证解析、会话、Host / Origin 校验
+│   ├── http/
+│   │   ├── register-routes.ts  # 汇总路由
+│   │   ├── routes/             # projects.routes.ts、assets.routes.ts 等
+│   │   ├── media/              # 上传、流式读取与范围访问
+│   │   ├── events/             # SSE 连接与持久游标补读
+│   │   ├── static/             # 发布网页产物托管
+│   │   └── errors.ts           # 业务结果到 HTTP 状态的映射
+│   ├── mcp/
+│   │   ├── transport.ts        # MCP 协议与版本适配
+│   │   ├── registry.ts         # 稳定注册与应用用例绑定
+│   │   ├── profiles.ts         # 固定接入集合、授权过滤、稳定排序
+│   │   ├── tools/              # 按业务分文件，例 characters.tools.ts
+│   │   ├── resources/          # 按需资源适配，能力增强项
+│   │   ├── prompts/            # MCP Prompts 协议模板，能力增强项
+│   │   └── results.ts          # 业务输出到 MCP 结果 / 错误的映射
+│   ├── worker/
+│   │   ├── runner.ts           # 定时唤起、并发槽、调用核心任务用例
+│   │   └── outbox-pump.ts      # 驱动已提交事件的分发
+│   └── observability/          # 日志、追踪 ID、健康与就绪状态
+├── package.json
+└── tsconfig.json
+```
 
-网页在开发阶段可使用 Vite 服务；发布时由后台服务托管构建产物。CLI 不随每次 MCP 连接建立新的数据库或执行器。
+路由与工具只做认证信息转换、契约校验、调用应用服务和结果适配。`bootstrap.ts` 是接触具体 SQLite、ComfyUI、Jev 实现的集中位置；路由和工具不直接导入这些适配器。
 
-## 核心目录
+`worker/` 负责让后台工作持续运行。任务领取条件、状态转换、重试 / 对账规则和结果关联属于 `core/application/jobs/` 与 `core/domain/production/`；SQL 租约实现属于 adapters。网页、MCP 连接和 worker 不各自维护一套任务真相。MCP `prompts/` 是协议功能，项目图片 / 视频提示词仍属于核心业务对象。
+
+服务启动和可用性分开：数据库与服务可正常启动时，Jev 未配置只使相应能力未就绪，配置网页仍可修复。`maintenance.ts` 在取得实例维护锁后复用同一适配器，不能与正常实例并发迁移。
+
+## apps/web：按功能组织，不预设布局
+
+```text
+apps/web/
+├── src/
+│   ├── main.tsx
+│   ├── app/                    # 应用装配、路由、Provider 和错误边界
+│   ├── features/
+│   │   ├── projects/           # 项目、分支、版本及待定项
+│   │   ├── story/              # 故事方向和备选方案
+│   │   ├── plot/               # 故事线、事件与因果
+│   │   ├── characters/         # 人物设定和关联读取
+│   │   ├── world/              # 世界、地点与道具
+│   │   ├── script/             # 剧本和场次
+│   │   ├── art/                # 美术、造型、地点与道具设计
+│   │   ├── assets/             # 素材需求、候选比较和采用
+│   │   ├── directing/          # 导演与镜头方案
+│   │   ├── storyboards/        # 分镜关联
+│   │   ├── prompts/           # image/、video/ 提示词读取与修改
+│   │   ├── production/        # 工作流、执行方案与任务进度
+│   │   ├── review/            # 反馈与复核
+│   │   ├── sequences/         # 有序片段与预览
+│   │   └── settings/          # 客户端、Jev、生成连接器与存储配置
+│   ├── components/
+│   │   ├── ui/                # shadcn/ui 基础组件
+│   │   └── media/             # 可复用图片 / 视频查看器
+│   ├── lib/
+│   │   ├── api-client.ts      # 认证、请求和统一错误转换
+│   │   └── event-client.ts    # 事件接收、游标、断线与补读
+│   └── styles/                # 基础样式；视觉规范后续设计
+├── public/                    # 小型静态资源，不放用户媒体
+├── index.html
+├── package.json
+├── tsconfig.json
+└── vite.config.ts
+```
+
+一个实际需要拆分的 feature 采用 `api.ts`、`queries.ts`、`components/` 和 `index.ts`：api 定义该业务请求，queries 协调查询缓存与失效，components 使用它们。仅有一个小组件时不强制建立四层目录，不据此提前指定状态库。
+
+同级 feature 不深层导入彼此实现；跨功能页面由 `app/` 组合，通用媒体交互进入 `components/media/`。UI 只缓存服务端数据和本地选择 / 未提交输入，正式事实、采用状态和任务状态以服务为准。缓存按项目、分支及必要修订隔离；断线补读不能把另一项目的数据合并进来。
+
+这里的 feature 是代码归属，不代表必须有对应页面、菜单或固定创作顺序。页面布局、视觉和动效仍按 [06](06-web-and-skills.md) 暂缓。开发可用 Vite，发行时由 server 托管静态产物。
+
+## apps/cli：生命周期与客户端接入
+
+```text
+apps/cli/
+├── src/
+│   ├── main.ts                # 命令解析、退出码和交互入口
+│   ├── launcher.ts            # 构建为持久 launcher，定位 active 版本
+│   ├── commands/
+│   │   ├── setup.ts
+│   │   ├── start.ts
+│   │   ├── stop.ts
+│   │   ├── status.ts
+│   │   ├── open.ts
+│   │   ├── doctor.ts
+│   │   ├── upgrade.ts
+│   │   ├── backup.ts
+│   │   ├── restore.ts
+│   │   ├── uninstall.ts
+│   │   └── mcp.ts
+│   ├── runtime/
+│   │   ├── paths.ts           # 程序 / 数据位置及稳定入口
+│   │   ├── releases.ts        # 精确版本安装与 active 切换
+│   │   ├── instance.ts        # 实例发现、锁协调和带身份探测
+│   │   └── platforms/         # macos.ts、windows.ts、linux.ts 生命周期
+│   ├── clients/
+│   │   ├── registry.ts        # 客户端适配登记
+│   │   ├── codex.ts           # 读取 / 合并 / 撤销本产品接入项
+│   │   ├── workbuddy.ts
+│   │   └── config-files.ts    # 备份、原子写入、来源和变更记录
+│   ├── mcp/stdio-bridge.ts    # 协议转发，不创建另一数据库或 worker
+│   ├── api/admin-client.ts    # 带身份调用服务管理接口
+│   └── output/                # 人类说明、机器结果、诊断输出
+├── package.json
+└── tsconfig.json
+```
+
+CLI 不导入 core 或存储适配器来执行创作业务。停机维护通过受控子进程调用已安装服务的 `maintenance` 入口，由它执行数据库操作；不复制迁移器或恢复逻辑。正常停止与远端任务取消分开。
+
+`clients/` 放实际执行配置合并的代码；根目录 `integrations/` 放安装描述、模板与能力声明。二者不复制完整技能内容。stdio 桥 stdout 只输出协议，诊断进入 stderr；安装询问不能混入协议通道。命令的实际行为以 [10](10-installation-and-runtime.md) 为准。
+
+## packages/contracts：唯一可交换数据契约
+
+```text
+packages/contracts/
+├── src/
+│   ├── common/                # scope、引用、修订、分页、错误与操作结果
+│   ├── ontology/              # 本体包格式及受限声明的元 Schema
+│   ├── projects/              # 项目、分支、决定与版本接口
+│   ├── knowledge/             # 断言、来源与有界图查询
+│   ├── context/               # 上下文与影响查询
+│   ├── story/                 # 下列均按业务维护数据与输入 / 输出
+│   ├── plot/
+│   ├── characters/
+│   ├── world/
+│   ├── script/
+│   ├── art/
+│   ├── assets/
+│   ├── directing/
+│   ├── storyboards/
+│   ├── prompts/               # image/、video/
+│   ├── production/            # workflows/、plans/、jobs/、grants/
+│   ├── review/
+│   ├── sequences/
+│   ├── decisions/             # 有限判断与结果；不含 Jev HTTP 格式
+│   ├── capabilities/          # 应用能力目录与检索结果
+│   ├── configuration/         # 管理接口、脱敏配置与就绪状态
+│   └── events/                # 可订阅事件封装、游标和已注册事件载荷
+├── package.json               # 按业务声明公开子路径
+└── tsconfig.json
+```
+
+以人物契约为例：`character.schema.ts` 定义对外数据；`create-character.command.ts`、`update-character.command.ts` 各定义该动作的输入 / 输出；`read-character.query.ts` 定义查询；`index.ts` 显式导出公开内容。TypeScript 类型由 Schema 派生，不能再手工维护字段相似的第二份 DTO。大型业务的 commands / queries 文件变多后才分子目录。
+
+此包能用于浏览器，不导入 Node 内置模块、HTTP / MCP SDK、数据库驱动或环境变量。不存数据库行模型、供应商报文或业务校验实现；Schema 负责形状与局部字段限制，跨对象不变量由 core 执行。事件引用同一对象 Schema，不能在每个事件里重复抄字段。
+
+本体的元 Schema 定义「允许怎样声明类型和约束」；根目录 ontologies 定义「本产品有哪些类型和关系」。两者不是重复定义，外部本体也不能动态生成任意 MCP / HTTP 接口。工具粒度和入参以 [12](12-mcp-tools-and-parameters.md) 为准。
+
+## packages/core：领域、用例与外部接口
 
 以下按 [11 业务版图](11-business-capabilities.md) 显式组织领域。人物、故事和导演有独立职责；人物资产、场景资产和道具资产作为 assets 内的业务子模块，共用媒体底座。目录不代表新增部署单元或内置 Agent。
 
 ```text
 packages/core/src/
 ├── domain/
+│   ├── shared/                 # 少量通用值语义；不容纳业务杂项
+│   ├── access/                 # 范围、权限与授权规则
+│   ├── decisions/              # 判断记录、场景规则及有效性
+│   ├── configuration/          # 配置继承、生效和版本规则
 │   ├── ontology/               # 类型注册、约束与本体版本
 │   ├── knowledge/              # 断言、来源、范围、关系和依赖
 │   ├── projects/               # 项目、分支、修订和共创决定
@@ -98,6 +248,11 @@ packages/core/src/
 │   ├── review/                 # 问题、反馈、证据与返修关联
 │   └── sequences/              # 正式镜头顺序、片段采用与声音意图关联
 ├── application/
+│   ├── create-application.ts   # 装配用例，对入口暴露业务 API
+│   ├── execution-context.ts    # 可信调用者、范围、追踪和截止时间
+│   ├── access/                 # 加载并校验当前权限
+│   ├── ontology/               # 本体安装、升级预览与版本采用
+│   ├── knowledge/              # 断言、来源及关系操作
 │   ├── projects/               # 打开项目、读取决定和待定项
 │   ├── story/                  # 故事方案读取与保存
 │   ├── plot/                   # 剧情编排与相关修改
@@ -115,58 +270,296 @@ packages/core/src/
 │   ├── workflows/              # 检查与登记实际工作流映射
 │   ├── generation-plans/       # 组合提示词、参考、工作流与执行参数
 │   ├── jobs/                   # 提交、领取、恢复、对账、取消与收集
+│   ├── events/                 # outbox 领取 / 确认、事件游标与补读
 │   ├── review/                 # 记录反馈、解决问题与局部返修
 │   ├── sequences/              # 镜头序列、片段采用和预览数据
 │   ├── decisions/              # Jev 语义判断、规则与未决处理
 │   └── configuration/          # 配置生效范围、版本和权限
 └── ports/
-    ├── persistence.ts          # 事务与仓储接口
+    ├── persistence.ts          # 工作单元及同一事务的仓储集合
+    ├── repositories/           # 按业务定义读写接口，不提供任意 SQL
     ├── media-store.ts          # 暂存、内容寻址与媒体读取接口
     ├── production-provider.ts  # 工作流能力、提交、查询、取消与结果
     ├── decision-provider.ts    # 有限问题的判断 / 分流接口
+    ├── configuration-store.ts  # 配置及受控凭证引用
+    ├── media-processor.ts      # 检测、缩略图、裁切等确定性处理
     └── system.ts               # 时钟、ID 和诊断接口
 ```
 
-跨模块用例由 application 编排，domain 的同级模块不能相互调用对方的应用服务。共享对象引用与值类型放到明确的公共契约中；不要以一个不断增长的 `utils/` 隐藏依赖。
+同级领域可以通过明确的公开类型和纯函数协作，禁止循环依赖或调用应用服务。跨领域写入、权限和事务由 application 编排；domain 不访问网络、文件、环境变量或数据库，也不依赖 application / adapters。
 
-这些目录按实现顺序逐步建立，不一次创建空模块充数。业务应用入口复用 changes 中的提交协调，不各自维护版本、事务或复制对象。Shot 的权威设计属于 directing，分镜引用 Shot；Look 属于 art 并引用 Character；assets 中的人物子模块保存素材用途规则，不再定义一个 Character。
-
-`packages/adapters/src/` 下设置 `sqlite/`、`files/`、`comfyui/`、`jev/` 和 `system/`。SQL 表、查询、索引及迁移脚本统一放在 `sqlite/`；供应商节点解析、上传和结果协议放在对应适配器中。Jev 是一期判断接口的实际实现；未配置时返回配置缺项，不启用 LLM 替代，具体行为见 [07](07-configuration-and-jev.md)。
-
-`contracts` 维护命令、查询、事件和错误的唯一业务 Schema，并派生 TypeScript 类型及协议所需定义。具体业务不变量只在 core 中实现；MCP 与 HTTP 的外层结果包装各自在 transport 处理。
-
-能力检索读取应用级能力目录，不反向依赖 MCP SDK 或连接状态；MCP 注册映射能力到具体工具名。工具描述、参数来源、固定集合与版本规则见 [12](12-mcp-tools-and-parameters.md)，契约与实现均以该目录方案逐步建立。
-
-## 本体与技能不是内置 Agent
-
-`ontologies/` 保存版本化声明：manifest、实体类型、属性、关系端点和受限约束。解析和执行这些声明的代码在 core。正式项目固定本体版本；用户扩展存入实例数据目录，不能直接覆盖发行包中的定义。
-
-`skills/` 保存 `SKILL.md` 及必要方法资料，由外部客户端读取并执行。`integrations/` 保存各客户端自己的安装描述和能力差异。两者共用一份方法源；不把创作提示、模型凭证或 Agent 循环塞进 server。
-
-技能目录按方法分组，实际安装包可以组合这些内容；不要求每个业务模块单独安装一个技能。方法指引、项目中保存的图片 / 视频提示词及实际执行快照是三类不同内容。
-
-本体包、技能包、客户端包装和应用版本分别标识。技能更新可以独立发布，但已安装版本必须可追溯，安装器只更新自己管理的文件。
-
-## 依赖检查与发行归属
-
-允许的主要源码依赖为：
+一个人物模块实际需要的文件可以是：
 
 ```text
-core       → contracts
-adapters   → core/ports + contracts
-server     → core + adapters + contracts
-web        → contracts
-cli        → contracts
+packages/core/src/domain/characters/
+├── character.ts               # 内部实体与值语义
+├── character-rules.ts         # 人物与关系的不变量
+└── index.ts                   # 明确公开的纯类型 / 函数
+packages/core/src/application/characters/
+├── create-character.ts
+├── update-character.ts
+├── read-character.ts
+└── index.ts                   # 对应用装配公开用例
+packages/core/src/ports/repositories/
+└── characters.repository.ts
 ```
 
-`server` 同时依赖 core 和 adapters，在启动时注入实现。core 的 domain 不依赖 application；application 通过 ports 调用外部实现。web 和 CLI 的创作操作走服务接口，不能越层导入 SQLite 或 ComfyUI 适配器。
+单文件足够时不强行拆 model / service / factory / manager。函数和类型优先，只有确实需要封装状态时才引入类；不为每个实体建立一层同名空 Service。
 
-发布源是 `packaging/npm/` 的 manifest 模板；`scripts/` 构建 CLI、server、网页和资源，输出到忽略的 `dist/package/`，再从那里打包。全部 workspace 包默认私有，发布包内不留下未解析的 `workspace:*` 依赖。
+业务用例接收共享契约和 `ExecutionContext`，其中身份由受信任入口解析，不能由模型参数覆盖。用例通过 ports 读取当前状态，调用领域规则，在短事务内保存并返回结果。外部 I/O 和 Jev 判断在写事务之外，采用结果前重新检查版本。
 
-数据库迁移源只存在于 `packages/adapters/src/sqlite/migrations/`，构建时复制进发行资源，不手工维护另一份。详细发行内容与安装后的真实目录见 [10 安装与运行](10-installation-and-runtime.md)。
+`application/changes/` 承担共享提交协调：权限、修订、幂等、同一事务的仓储、outbox。专门业务用例和跨对象变更复用此机制及领域操作；协调器不反向调用公开业务用例，也不以嵌套调用多个写工具模拟原子事务。
+
+`ports/persistence.ts` 暴露工作单元，事务内仓储绑定同一连接；适配器不能让每个 repository 隐式另开事务。端口只表达核心所需能力，不暴露 Fastify Request、SQL connection、ComfyUI 节点类或 Jev SDK 类型。端口返回必要的核心数据类型，不能让供应商报文直接进入正式领域。
+
+对象唯一归属：Character 在 characters，Look 在 art，Asset 在 assets，Shot 在 directing，StoryboardFrame 在 storyboards，图片 / 视频提示词在 prompts，执行方案及任务规则在 production。版本 / 分支属于 projects，断言与来源属于 knowledge。其他模块引用这些对象，不各自重建一份。
+
+### Jev 场景定义的位置
+
+`domain/decisions/profiles/` 保存版本化、与供应商无关的有限问题定义，例如 `intent.ts`、`information-sufficiency.ts`、`evidence-support.ts`、`workflow-fit.ts`、`prompt-fidelity.ts`、`feedback-routing.ts`。定义包含候选含义、所需证据、允许的结果和不确定出口；经评测的参数由版本化配置引用。
+
+`application/decisions/` 负责组装有范围的证据、缓存有效判断、调用端口和记录采用；Jev 的 HTTP 报文、认证和返回值翻译在 adapters。用户作出的 Decision 与服务产生的判断记录分开。详情按 [07](07-configuration-and-jev.md)，一期不提供关闭或 LLM 代判实现。
+
+### 能力目录与工具注册的位置
+
+`application/capabilities/` 管理应用级能力目录、过滤和有限推荐，不反向导入 MCP SDK。`apps/server/src/mcp/` 把能力绑定为工具，增加工具说明及协议注解；HTTP 绑定相同应用能力。输入 / 输出始终来自 contracts，不能在目录、路由和工具定义里维护三份 Schema。
+
+## packages/adapters：具体存储和供应商实现
+
+```text
+packages/adapters/
+├── src/
+│   ├── sqlite/
+│   │   ├── connection.ts       # 驱动、连接和本地数据库配置
+│   │   ├── unit-of-work.ts     # 短事务及同连接仓储
+│   │   ├── migrations/        # 唯一 SQL 迁移源
+│   │   ├── repositories/     # 按业务实现 ports 中的仓储接口
+│   │   ├── queries/           # 复杂上下文、图查询、任务领取等 SQL
+│   │   ├── mapping/           # 行数据与核心数据的确定性转换
+│   │   └── index.ts
+│   ├── files/
+│   │   ├── media-store.ts      # 暂存、哈希存储和原子移入
+│   │   ├── path-policy.ts      # 路径与符号链接处理
+│   │   ├── configuration.ts    # 配置存取、原子更新及凭证保护
+│   │   └── index.ts
+│   ├── media/
+│   │   ├── inspect.ts          # 文件类型、尺寸与时长检测
+│   │   ├── derivatives.ts      # 缩略图、裁切、抽帧等确定性派生
+│   │   └── process-runner.ts   # 受控子进程和资源上限
+│   ├── comfyui/
+│   │   ├── client.ts           # HTTP / 事件协议与连接认证
+│   │   ├── workflow-parser.ts  # 原始图、节点能力与映射解析
+│   │   ├── input-bindings.ts   # 提示词、参数及参考的实际绑定
+│   │   ├── uploads.ts
+│   │   ├── jobs.ts             # 供应商提交、查询、对账和取消
+│   │   ├── outputs.ts          # 供应商结果与下载
+│   │   ├── protocol.ts         # 供应商专属报文类型
+│   │   └── index.ts
+│   ├── jev/
+│   │   ├── client.ts           # HTTP、认证、有限重试和超时
+│   │   ├── question-mapper.ts  # 核心有限问题到 Jev 问题类型
+│   │   ├── answer-mapper.ts    # 类型化答案、概率、用量与实际版本
+│   │   ├── protocol.ts         # Jev 专属报文类型
+│   │   └── index.ts
+│   └── system/                # 时钟、ID、受控系统能力
+├── package.json
+└── tsconfig.json
+```
+
+适配器分别实现核心端口，不相互导入来编排流程。例如 ComfyUI 下载经核心用例关联媒体存储，不能由 ComfyUI 适配器直接写 SQLite 或决定正式采用。Jev 适配器不内置业务判分政策；更换供应商不会改变人物、剧情或授权含义。
+
+SQL 迁移使用 UTC 时间前缀 `YYYYMMDDHHmmss-short-description.sql`，登记顺序和内容哈希；已应用迁移不修改，修正追加新文件。数据库表结构以迁移源为准，不同时手工维护第二份建表 SQL。复杂查询归相应业务，禁止开放任意 SQL 的公共接口。
+
+`media/` 只处理确定性媒体操作。实际需要的外部程序、支持平台和发行方式须另行实测，目录存在不表示已选择或支持某个转码工具；生成式修复继续走制作端口及持久任务。
+
+## ontologies：不可变版本的声明包
+
+```text
+ontologies/
+├── core/
+│   ├── README.md
+│   └── versions/<version>/
+│       ├── manifest.json       # 命名空间、版本、文件及依赖清单
+│       ├── entities/           # 核心对象声明
+│       ├── relations/          # 来源、依赖、替代等关系声明
+│       ├── constraints/        # 受限的基数、类型及范围约束
+│       └── migrations/         # 可选，受限的声明式版本映射
+└── filmmaking/
+    ├── README.md
+    └── versions/<version>/
+        ├── manifest.json       # 明确依赖兼容的 core 本体版本
+        ├── entities/           # 人物、造型、场、镜头等领域对象
+        ├── relations/          # 出场、穿着、描绘、使用等语义
+        ├── constraints/
+        └── migrations/
+```
+
+版本是包级语义版本；具体首版号在首次发布时确定。发布后的同版本声明不可修改，清单记录内容哈希；项目固定精确版本。发行与实例安装保留仍被项目、修订或任务引用的版本，不因升级删除旧语义。
+
+这里不保存项目实例数据、不运行 JavaScript，也不放人物生成提示词。解析器和规则执行器在 `core/domain/ontology/`，加载文件通过适配器。声明式迁移由核心预览和受控执行，不接收任意脚本；它与 SQLite 表结构迁移是两条版本线。
+
+用户安装的扩展进入 [10](10-installation-and-runtime.md) 的实例数据目录，不写回源码树或覆盖发行包。目录版本化只定义布局，具体声明格式继续由 contracts 和本体设计共同约束。
+
+## skills：外部 AI 的方法源
+
+技能组保留顶层目录树中的共创、故事、美术、资产、提示词、导演、制作与审查分工；每个技能按需要采用以下结构：
+
+```text
+skills/<skill-name>/
+├── SKILL.md                    # 触发条件、工作方法、工具契约及完成标准
+├── references/                # 按需方法资料、评估尺度和契约说明
+├── examples/                  # 精简自然对话与正确 / 错误用法
+└── scripts/                   # 确实需要时才提供确定性辅助脚本
+```
+
+方法内容在这里维护一次，`integrations/` 选择并包装，发行脚本复制精确版本及内容清单。技能版本和最低业务契约要求记录在分发清单中，不强迫所有客户端接受一种非标准 SKILL 元数据格式。
+
+辅助脚本不另存数据库、不持有供应商长期凭证，也不绕过 MCP / API 执行业务；技能没有独立后台执行权。不建立内置故事或导演 Agent。技能指导撰写图片 / 视频提示词，但项目提示词实例保存在正式数据里，实际执行文本保存在任务快照里。
+
+## integrations：客户端的声明和配置模板
+
+```text
+integrations/
+├── codex/
+│   ├── integration.json       # 本产品的客户端包装清单，不冒充客户端协议
+│   ├── templates/             # MCP / 插件配置模板，不含本机绝对路径或凭证
+│   └── README.md              # 安装条件、版本与已知能力
+├── workbuddy/
+│   ├── integration.json
+│   ├── templates/
+│   └── README.md
+└── compatibility/
+    ├── codex.json             # 使用面、版本、验证能力与证据引用
+    └── workbuddy.json
+```
+
+`integration.json` 是我们的打包输入，记录选择哪些技能、连接方式和资源版本；具体客户端所需格式在 templates 中按其规范维护。不要因为两个客户端都有 MCP 就共用同一客户端清单。
+
+运行时探测、配置合并、备份、恢复和撤销由 `apps/cli/src/clients/` 实现；兼容性文件只声明有证据的能力，不保存执行代码。测试通过后更新事实记录，`unknown` 与 `unsupported` 分开。副本由构建生成，不能手工维护第二份完整技能。
+
+## packaging 与 scripts：发行输入和构建过程
+
+```text
+packaging/
+└── npm/
+    ├── package.template.json  # 唯一公开 npm 包的 manifest 源
+    ├── README.template.md     # 随发行包提供的安装说明
+    └── resources.json         # 发行资源白名单及装配规则
+scripts/
+├── build-package.ts           # 构建并装配 dist/package
+├── verify-package.ts          # 发布内容、依赖、资源与入口检查
+├── check-boundaries.ts        # 导入、公开子路径和依赖方向检查
+├── check-contracts.ts         # Schema、派生类型与工具注册一致性
+└── check-resources.ts         # 本体、技能、客户端清单与引用检查
+```
+
+根目录 `scripts/` 只放开发和构建自动化；必须随安装运行的逻辑放 CLI / server，不能让已安装软件依赖源码仓库里的脚本。上述是待实现入口，不表示已有可执行检查命令。
+
+发行产物只进入忽略的 `dist/package/`，其布局以 [10](10-installation-and-runtime.md) 为准。迁移源来自 adapters，网页来自 web 构建，资源来自 ontologies / skills / integrations；`packaging/` 不再保留这些内容的可编辑副本。程序目录、实例数据和 npx 缓存各有独立生命周期。
+
+## tests：就近单测、集中跨边界验收
+
+纯规则、参数转换和局部组件需要测试时，在源文件旁放 `*.test.ts` / `*.test.tsx`；只为值得验证的行为编写测试，不为了文件覆盖率测试空包装函数。跨包和真实环境验收集中放在根目录：
+
+```text
+tests/
+├── contract/
+│   ├── mcp/                   # 注册定义、入参、结果与错误
+│   ├── http/                  # API 输入输出和权限映射
+│   └── parity/                # 同一用例经 MCP / HTTP 结果一致
+├── integration/
+│   ├── persistence/           # 事务、修订、图谱一致性与迁移
+│   ├── changes/               # 跨对象修改、冲突与幂等
+│   ├── jobs/                  # 提交不确定、租约、取消、恢复、旧结果
+│   ├── decisions/             # 判断有效性、缓存、故障与版本变化
+│   └── media/                 # 导入、损坏、派生与关联
+├── acceptance/
+│   ├── clients/               # Codex / WorkBuddy 的普通用户对话
+│   ├── web/                   # 配置、候选采用、预览与跨入口接续
+│   ├── installation/          # 本地包安装、重启、升级与卸载
+│   ├── jev/                   # 真实中文场景、误判和时延记录
+│   └── comfyui/               # 真实工作流、上传绑定、取回及返修
+├── fixtures/
+│   ├── projects/              # 小型虚构项目与不同版本状态
+│   ├── decisions/             # 脱敏中文判断案例、预期类别与依据
+│   ├── workflows/             # 小型或脱敏的工作流样本
+│   └── media/                 # 自有 / 可分发的小型测试媒体
+└── support/                   # 临时实例、客户端驱动和测试辅助
+```
+
+测试夹具、mock 与测试驱动不进入生产源码导入链，不随 npm 正式包发布。普通测试使用隔离临时目录，不操作真实作品；外部服务验收单独运行，不能在普通测试中隐式触发付费生成。
+
+真实测试记录指向准确客户端、模型、规则、工作流和项目版本。生成成功、结果采用和画面质量分别记录；不能把模拟用例通过算成 Jev 判断质量或视频质量验收。完整场景以 [08](08-delivery-and-acceptance.md) 为准。
+
+## docs：设计与证据分开
+
+保留当前 `01`–`12` 主题文档及 `decisions.md`，不为了新目录方案移动已有入口。详细技术子题确有必要时再拆分，由索引指向唯一权威文档。
+
+```text
+docs/
+├── README.md                  # 设计与实施入口
+├── decisions.md               # 用户决定与技术建议，分开记录
+├── 01-product.md ...          # 现有主题设计，包括本文件
+├── research/                  # 外部资料、日期和证据边界
+├── evaluations/<date>/<case>/ # 脱敏的真实验收说明和结果摘要
+└── runbooks/                  # 工程建立后的安装、备份与故障操作
+```
+
+可提交证据不含凭证或私有大媒体；原始运行日志和用户素材留在受控实例 / 测试输出目录，文档只放必要脱敏摘要与可追溯引用。设计计划、已实现能力、测试通过和待测范围明确区分。
+
+## 文件与公开入口规范
+
+| 项目 | 规则 |
+| --- | --- |
+| 目录、源码文件 | 使用 kebab-case，例如 `update-character.ts`、`image-viewer.tsx` |
+| 类型 / React 组件 | PascalCase；函数和变量 camelCase；工具名按 12 使用 snake_case |
+| 契约文件 | `*.schema.ts` 表达数据；`*.command.ts` / `*.query.ts` 表达明确动作的输入输出 |
+| 用例文件 | 动词开头，如 `adopt-asset.ts`、`reconcile-job.ts`；不使用 `manager2` / `new-service` |
+| 公开入口 | 模块 `index.ts` 只显式导出受支持类型和函数，不做注册或启动副作用 |
+| 包公开面 | package exports 按业务 / 适配器子路径暴露；不使用跨包 `../../src/` 导入 |
+| 共享代码 | 留在具体业务；确有多个使用方才抽到边界清楚的位置，禁止巨型 utils / common 杂物目录 |
+| 生成文件 | 从唯一源生成到 dist 或临时构建目录；不手改，不在源码维护另一份 |
+| 配置 | `.env.example` 只有变量名与非敏感示例；生产配置与用户媒体不进仓库 |
+
+同一实体跨层有不同表示时允许显式映射：对外 Schema、内部领域状态、数据库行分别服务不同边界。只有确有差异时新增类型和 mapper，不能机械地为每个字段复制三份类型。
+
+业务目录的例外有明确理由：核心 `production` 对应 application 中 `workflows`、`generation-plans`、`jobs` 三类用例；web `settings` 对应核心 configuration。新模块先确定对象归属和用例，再补所需层，不复制一套全栈空模板。
+
+## 依赖方向与检查
+
+```text
+contracts  → 无内部包依赖
+core/domain       → contracts + 无环的领域公开类型 / 纯函数
+core/ports        → contracts + 必要的领域类型
+core/application  → contracts + domain + ports
+adapters          → core/ports + contracts
+server            → core/application + adapters + contracts
+web               → contracts
+cli               → contracts
+```
+
+包名以上只是逻辑名称。运行时框架等外部依赖各归使用它的包；contracts 保持浏览器可用，core 不引入框架或供应商 SDK。`server/bootstrap.ts` 组装具体实现，普通入口只依赖应用接口；CLI 通过服务 API 或受控维护进程完成操作，不导入后台实现。
+
+同级业务依赖必须无环；跨 feature UI 由 app 组合；adapters 不彼此编排。允许跨包的公开子路径由 package exports 定义，文件名或 TypeScript 路径别名不能绕过边界。
+
+工程建立时实现 `check-boundaries`，同时检查包依赖、静态导入、再导出及可解析的动态导入；业务源码禁止以动态计算路径规避规则。`check-contracts` 检查注册名唯一、Schema 来源一致、输入输出与用例对应；`check-resources` 检查资源版本、哈希和引用。检查属于实现交付，当前仅定义验收要求。
+
+## 一个改动如何落到目录
+
+以「修改人物图片提示词，暂不生成」为例：
+
+1. `contracts/prompts/image/` 定义修改输入与输出，包含范围、提示词引用、预期修订、幂等键及增量正文。
+2. `core/application/prompts/` 执行用例，`domain/prompts/image/` 维护规则，调用 changes 提交协调；需要语义检查时使用 decisions，保留可保存的不完整草稿。
+3. SQLite 仓储保存提示词修订、依赖和 outbox；Jev 适配仅在必要时执行有限判断。
+4. MCP 的 `tools/prompts.tools.ts` 和 HTTP 的 `routes/prompts.routes.ts` 绑定同一用例；网页 `features/prompts/` 读取同一结果。
+5. 就近验证修改语义，跨入口契约检查结果一致；不创建 Job，不让保存动作顺便调用 ComfyUI。
+
+这条路径没有内置创作 Agent，文字来自外部 AI / 用户。新增能力沿同一方向扩展，不通过另起服务绕过正式数据和判断规则。
 
 ## 工程建立顺序
 
-先建立最小 contracts、core、SQLite 适配、server 和 CLI，使「安装 → 启动 → 两个客户端读取同一项目 → 重启仍存在」可验证。同时建立一期 Jev 配置、自检与真实判断适配，再补本体与图谱事务、媒体导入、持久任务和真实工作流。
+先建立最小 contracts、core、SQLite 适配、server 和 CLI，使「安装 → 启动 → 两个客户端读取同一项目 → 重启仍存在」可验证。同步建立一期 Jev 配置、自检和真实有限判断。
 
-网页第一步只接通相同业务接口与服务状态；界面方案后续单独设计。`pnpm dev`、构建与验收脚本随工程建立后实现，目前这些目录和命令不表示已有可运行软件。
+随后按一个可验收业务用例贯通契约、核心、存储与两个入口，再扩展本体 / 图谱事务、媒体导入、持久任务与用户工作流。目录树是完整归属规划，首批不创建所有空业务模块。
+
+网页先接相同接口和服务状态，UI 另行设计。`pnpm dev`、构建与上述检查脚本随工程建立后实现；当前文件与目录规划不表示已有可运行软件。

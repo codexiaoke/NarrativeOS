@@ -6,7 +6,7 @@
 
 **当前处于全新设计阶段。** 本分支尚无运行代码、安装包或可执行的开发命令。旧桌面工程已备份并从当前版本中移出，详见[旧版归档与恢复](LEGACY.md)。
 
-当前优先设计架构、目录和安装运行方式；具体 UI 方案留待后续讨论。
+当前已细化架构、子目录规范、一期 Jev 和 MCP 入参设计；下一步按具体用例建立工程。具体 UI 方案留待后续讨论。
 
 ## 产品分工
 
@@ -32,7 +32,7 @@
 6. [客户端、网页与技能](docs/06-web-and-skills.md)
 7. [配置与一期 Jev](docs/07-configuration-and-jev.md)
 8. [实施与验收](docs/08-delivery-and-acceptance.md)
-9. [工程目录与模块归属](docs/09-directory-structure.md)
+9. [工程子目录、命名与依赖规范](docs/09-directory-structure.md)
 10. [一条命令安装与持久运行](docs/10-installation-and-runtime.md)
 11. [创作与影像制作业务版图](docs/11-business-capabilities.md)
 12. [MCP 工具规模与入参规范](docs/12-mcp-tools-and-parameters.md)
