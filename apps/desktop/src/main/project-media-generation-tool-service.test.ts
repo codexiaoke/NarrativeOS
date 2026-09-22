@@ -63,8 +63,14 @@ describe('ProjectMediaGenerationToolService', () => {
     const positive =
       'Narrow elongated face, black straight hair in a tight low ponytail, black turtleneck, and dark brown flat ankle boots.';
     const negative =
-      'anime face, malformed hands, narrow elongated face, black straight hair in a tight low ponytail, identity: Chen He, light khaki cardigan, white tee';
-    expect(characterExecutionNegativePrompt(positive, negative)).toBe(
+      'anime face, malformed hands, narrow elongated face, black straight hair in a tight low ponytail, about 165 cm tall with dark brown flat ankle boots, identity: Chen He, light khaki cardigan, white tee';
+    expect(
+      characterExecutionNegativePrompt(
+        positive,
+        negative,
+        'about 165 cm tall with dark brown flat ankle boots',
+      ),
+    ).toBe(
       'anime face, malformed hands',
     );
   });

@@ -1062,6 +1062,8 @@ export class ProjectMediaGenerationToolService {
       );
     }
     return {
+      identity: character.identity,
+      look: character.look,
       prompts: character.prompts,
       prompt,
       name: character.name,
@@ -1391,6 +1393,7 @@ export class ProjectMediaGenerationToolService {
           ? characterExecutionNegativePrompt(
               target.prompt.effectivePositivePrompt,
               target.prompt.effectiveNegativePrompt,
+              JSON.stringify({ identity: target.identity, look: target.look }),
             )
           : '',
         context: { ...target.context, characterPromptView: target.prompt.view },
@@ -1905,12 +1908,16 @@ export function characterExecutionPrompt(value: string, view: string): string {
   return instruction === undefined ? value : `${instruction}\n\n${value}`;
 }
 
-export function characterExecutionNegativePrompt(positive: string, negative: string): string {
+export function characterExecutionNegativePrompt(
+  positive: string,
+  negative: string,
+  protectedIdentity = '',
+): string {
   const withoutIdentityDump = negative.replace(
     /(?:^|[,;]\s*)identity\s*:[\s\S]*$/iu,
     '',
   );
-  const positiveTokens = new Set(promptTokens(positive));
+  const positiveTokens = new Set(promptTokens(`${positive} ${protectedIdentity}`));
   return withoutIdentityDump
     .split(/[,;\n]+/u)
     .map((item) => item.trim())
