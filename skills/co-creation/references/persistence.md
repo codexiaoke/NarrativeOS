@@ -6,7 +6,7 @@
 
 - StoryPlan 保存标题、核心想法及可选故事概要。
 - Character 保存人物身份、设定和动机；会随叙事时间变化的状态放进有范围的断言。
-- Plotline 保存故事线；Event 表示实际发生的事件；Scene 表示一场戏，Location 表示地点，不能混用。Scene.body 目前是保留换行的正文。
+- Plotline 保存故事线；Event 表示实际发生的事件；Scene 表示一场戏，Location 表示地点，不能混用。
 - CreativeIntent 保存创作方向；UserDecision 保存有用户原话依据的决定；OpenQuestion 保存尚未作出的选择与备选，不要用假答案填满。
 - UserDecision 写入和 OpenQuestion 改为 resolved 时，后端会通过 Jev 对照用户原话核对。遇到“选第二个”等指代，把对应提议原文保存为 Source(kind=inference)，用 UserDecision.contextRefs 引用；不能把 AI 提议改写成用户原话。context_read 的 reviewRefs 也可能包含决定和问题：先核对最新来源，不把这些记录当成当前有效确认。判断失败时收窄决定、补充已有对话或保持待定，不反复要求用户确认已经说清的内容。
 - Scene 可先存 title/body 自由文本草稿；正式分段用 blocks（action/dialogue），两者不能共存。新 blockRef 使用 `new:名称`，保存后复用返回引用。人物、地点、事件分别填 characterRefs、locationRef、eventRefs；对白的 speakerRef 引用人物，说话人未定就留空。已有自由文本转为分段需要 entity_replace，保留已确定内容。
@@ -24,13 +24,17 @@ Claim 的 perspective 区分 world（作品内事实）、belief（需 character
 
 - 新对象：`{action: "entity_create", localRef: "new:father", payload: {entityType: "Character", data: {name: "陈禾"}}}`。
 - 本批其他对象或断言可引用 `new:father`；成功结果 created 给出稳定 ref。后续必须使用这个 ref，不沿用临时引用，不自己拼造完整 ID。
-- 修改：`entity_update` 携带读取到的 entityRef 和 `{entityType, data: {仅修改字段}}`；类型不能改变。数据中未提交的字段保留。
+- 修改：`{action: "entity_update", entityRef: "读取返回的引用", changes: {entityType: "Character", data: {motivation: "本轮已确认的动机"}}}`。增量字段装在 `changes` 中，不能写成 `patch` 或 `payload`；类型不能改变，未提交的字段保留。
+- 完整替换：`{action: "entity_replace", entityRef: "读取返回的引用", payload: {entityType: "Character", data: {name: "保留的人名", motivation: "完整的新动机"}}}`。需要保留的字段都必须提供。
+- 解决问题：`{action: "entity_update", entityRef: "问题引用", changes: {entityType: "OpenQuestion", data: {status: "resolved", resolution: "对应问题的结论", decisionRef: "本轮或已保存的用户决定引用"}}}`；decisionRef 可引用同批创建的 `new:decision`。不能只填 resolved 和结论而漏掉依据。
 - 新断言：claim_create；修改断言：claim_replace。断言完整字段以工具 Schema 为准；claim_replace 是全断言替换，先读取旧记录再局部调整。
 - draft/proposed 可以不完整但必须满足引用类型。adopted 要有实际依据，服务端将实际断言和来源送 Jev；客户端传来的“已通过”标志无效。
 
 有限批量提交不代表可以绕过用户的创作范围。每次保存用户已明确的内容和需要保留的草稿，不把一次自然语言回复扩展成整条生产流水线。
 
 ## 失败与恢复
+
+- INVALID_INPUT：根据返回字段路径及工具 Schema 修正本次输入；`context_read.limit` 省略即使用默认值，范围为 1–20。不要猜字段名或改用宿主未提供的接口，也不要原样重复无效请求。
 
 - REVISION_CONFLICT：读最新 project/context，比较本轮目标与新内容；能无歧义合并时只提交必要增量，涉及冲突决定时问用户。不要把旧稿全文盖回去。
 - IDEMPOTENCY_CONFLICT：同一 key 曾对应不同内容。读取结果或现状确认后，为真正的新修改使用新 key；不要随机换 key 重试不明状态的写入。
