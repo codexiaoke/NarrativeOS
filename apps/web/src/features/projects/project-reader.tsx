@@ -60,11 +60,11 @@ export function ProjectReader({ project }: { project: ProjectOpen }) {
     {busy && <p role="status">正在读取作品…</p>}
     {content && graph && <>
       <p className="text-sm text-muted-foreground">读取于 {updatedAt}。本页内容来自同一份保存记录；其他客户端修改后，可读取最新内容。</p>
-      {!!content.reviewRefs.length && <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">有 {content.reviewRefs.length} 条断言的来源或关联内容已变动，需要重新核对。旧的采用结果不能直接视为新版检查通过。</p>}
+      {!!content.reviewRefs.length && <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">有 {content.reviewRefs.length} 项记录缺少有效检查，或来源与关联内容已变动，需要重新核对。</p>}
       {!content.total ? <Card><CardContent className="pt-6"><p>还没有保存创作内容。</p><p className="mt-2 text-sm text-muted-foreground">可以先和 AI 聊一个想法，把已确定方向和待定问题保存下来，不必一次完成整个故事。</p></CardContent></Card> : <>
         <label className="flex flex-wrap items-center gap-3 text-sm">查看内容<select className="rounded-md border bg-background p-2" value={filter} onChange={e => setFilter(e.target.value)}><option value="all">全部内容</option>{Object.entries(entityLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select><span className="text-muted-foreground">已读取 {content.entities.length} / {content.total} 项</span></label>
         {!filtered.length && <p className="text-sm text-muted-foreground">已读取内容中没有这一类记录。{content.nextCursor ? '可继续加载后查看。' : ''}</p>}
-        <div className="space-y-4">{filtered.map(entity => <EntityCard key={entity.entityRef} entity={entity} reference={reference} />)}</div>
+        <div className="space-y-4">{filtered.map(entity => <EntityCard key={entity.entityRef} entity={entity} stale={content.reviewRefs.includes(entity.entityRef)} reference={reference} />)}</div>
         {content.nextCursor && <Button variant="outline" disabled={busy} onClick={() => void more('entities')}>继续加载内容</Button>}
       </>}
       <details className="rounded-lg border p-4"><summary className="cursor-pointer font-medium">事实与关联 · {graph.total} 条</summary><p className="my-3 text-sm text-muted-foreground">人物认知、传闻和假设单独标明，不自动等同于作品事实。</p>
@@ -78,15 +78,17 @@ export function ProjectReader({ project }: { project: ProjectOpen }) {
   </section>;
 }
 type ReferenceRenderer = (ref: string, label?: string, revision?: string) => ReactNode;
-function EntityCard({ entity, reference }: { entity: EntityRecord; reference: ReferenceRenderer }) {
+function EntityCard({ entity, stale, reference }: { entity: EntityRecord; stale: boolean; reference: ReferenceRenderer }) {
   const payload = entity.payload;
+  const checkedSource = (ref: string) => entity.confirmation?.evidenceVersions.find(e => e.entityRef === ref)?.recordRevision;
   return <Card><CardHeader><CardDescription>{entityLabels[payload.entityType]}</CardDescription><CardTitle>{entityTitle(entity)}</CardTitle></CardHeader><CardContent className="space-y-3 break-words">
+    {stale && <p role="status" className="text-sm font-medium text-amber-800">需要重新核对 · 请对照最新用户原话，暂不作为已确认方向继续推进。</p>}
     {payload.entityType === 'StoryPlan' && <><Text label="一句话故事" value={payload.data.premise} /><Text label="故事概要" value={payload.data.synopsis} /></>}
     {payload.entityType === 'Character' && <><Text label="人物设定" value={payload.data.description} /><Text label="想要什么" value={payload.data.motivation} /></>}
     {(payload.entityType === 'Location' || payload.entityType === 'Plotline' || payload.entityType === 'Event') && <Text value={payload.data.description} />}
     {payload.entityType === 'Scene' && <Text value={payload.data.body} empty="这场戏还在构思中，尚未保存正文。" />}
     {payload.entityType === 'CreativeIntent' && <Text value={payload.data.text} />}
-    {payload.entityType === 'UserDecision' && <><Text value={payload.data.text} /><p className="text-sm">原话依据：{reference(payload.data.sourceRef)}</p><p className="text-xs text-muted-foreground">这是客户端保存的决定摘要，可对照用户原话核对。</p></>}
+    {payload.entityType === 'UserDecision' && <><Text value={payload.data.text} /><p className="text-sm">原话依据：{reference(payload.data.sourceRef)}{checkedSource(payload.data.sourceRef) && <> · {reference(payload.data.sourceRef, '查看确认时原话', checkedSource(payload.data.sourceRef))}</>}</p>{payload.data.contextRefs?.map(ref => <p key={ref} className="text-sm">对话上下文：{reference(ref)}{checkedSource(ref) && <> · {reference(ref, '查看确认时上下文', checkedSource(ref))}</>}</p>)}<p className="text-xs text-muted-foreground">{stale ? '这条决定尚无有效的原话核对结果。' : '已核对这条决定与所记录的用户原话是否一致。'}</p></>}
     {payload.entityType === 'OpenQuestion' && <><p className="text-sm">{payload.data.status === 'open' ? '还未决定' : '已记录结论'}</p>{payload.data.options?.length ? <ul className="list-disc space-y-1 pl-5">{payload.data.options.map((option, index) => <li key={index}>{option}</li>)}</ul> : null}<Text label="结论" value={payload.data.resolution} />{payload.data.decisionRef && <p className="text-sm">依据：{reference(payload.data.decisionRef)}</p>}</>}
     {payload.entityType === 'Source' && <><p className="text-sm text-muted-foreground">{({ web: '外部资料', user: '用户原话', inference: '推断 · 未经证实' })[payload.data.kind]}</p><blockquote className="whitespace-pre-wrap border-l-2 pl-4 leading-7">{payload.data.excerpt}</blockquote><Text label="原文位置" value={payload.data.locator} />{sourceLink(payload.data.url) && <a className="block break-all text-sm underline" href={sourceLink(payload.data.url)} target="_blank" rel="noopener noreferrer">打开原始资料</a>}{payload.data.accessedAt && <p className="text-xs text-muted-foreground">读取于 {payload.data.accessedAt}</p>}</>}
     {!['Source', 'UserDecision', 'OpenQuestion', 'CreativeIntent'].includes(payload.entityType) && <p className="border-t pt-3 text-xs text-muted-foreground">{entity.coverage === 'unlinked' ? '相关事实尚未补充' : '已关联部分事实'} · 全文连续性仍需核对</p>}
@@ -112,11 +114,11 @@ function ClaimCard({ record, stale, reference }: { record: ClaimRecord; stale: b
   </article>;
 }
 function ReferenceReader({ scopeRef, selection, currentRevision, onClose, onSelect }: { scopeRef: string; selection: Selection; currentRevision: string; onClose(): void; onSelect(ref: string, revision?: string): void }) {
-  const [entity, setEntity] = useState<EntityRecord>(); const [error, setError] = useState('');
+  const [entity, setEntity] = useState<EntityRecord>(); const [stale, setStale] = useState(false); const [error, setError] = useState('');
   useEffect(() => {
     const request = new AbortController(); setEntity(undefined); setError('');
     void api('/api/context/read', { scopeRef, revision: selection.revision, entityRef: selection.ref }, ContentReadOutputSchema, request.signal)
-      .then(data => { if (!request.signal.aborted) setEntity(data.entities[0]); }).catch(e => { if (!request.signal.aborted) setError(errorMessage(e)); });
+      .then(data => { if (!request.signal.aborted) { setEntity(data.entities[0]); setStale(data.reviewRefs.includes(selection.ref)); } }).catch(e => { if (!request.signal.aborted) setError(errorMessage(e)); });
     return () => { request.abort(); };
   }, [scopeRef, selection.ref, selection.revision]);
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}><Dialog.Portal>
@@ -125,7 +127,7 @@ function ReferenceReader({ scopeRef, selection, currentRevision, onClose, onSele
       <div className="mb-4 flex items-center justify-between gap-3"><Dialog.Title className="font-medium">关联记录</Dialog.Title><Dialog.Close asChild><Button variant="outline">关闭</Button></Dialog.Close></div>
       <Dialog.Description className="mb-4 text-sm text-muted-foreground">{selection.revision === currentRevision ? '本次读取的关联记录' : '当时保存的来源版本 · 可能与当前内容不同'}</Dialog.Description>
       {error && <p role="alert">{error}</p>}{!entity && !error && <p role="status">正在读取关联记录…</p>}
-      {entity && <EntityCard entity={entity} reference={(ref, label) => <button className="underline" onClick={() => onSelect(ref, selection.revision)}>{label ?? '查看关联记录'}</button>} />}
+      {entity && <EntityCard entity={entity} stale={stale} reference={(ref, label, revision) => <button className="underline" onClick={() => onSelect(ref, revision ?? selection.revision)}>{label ?? '查看关联记录'}</button>} />}
     </Dialog.Content>
   </Dialog.Portal></Dialog.Root>;
 }

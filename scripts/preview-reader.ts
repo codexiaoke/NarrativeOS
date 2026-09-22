@@ -17,7 +17,9 @@ const configPath = join(directory, 'config.json'); await ensureApplicationConfig
 const token = randomBytes(32).toString('hex');
 const ctx: ExecutionContext = { clientId: 'reader-ui-fixture', permissions: ['read', 'write', 'admin'], allowedProjectRefs: null };
 const db = createSqlitePersistence({ databasePath, migrationsDirectory });
-const app = createApplication({ persistence: db, system, ontology: loadOntology(ontologyPath) });
+const app = createApplication({ persistence: db, system, ontology: loadOntology(ontologyPath), decisionProvider: { identity: 'reader-fixture-only', async evaluate() {
+  return { status: 'answered', model: 'ui-fixture-not-real-jev', answer: { choice: 'confirmed', probabilities: { confirmed: 1 }, confidence: 1 }, usage: { inputTokens: 0, outputTokens: 0 }, elapsedMs: 0, attempts: 0 };
+} } });
 const project = app.projectCreate({ name: '关店之后 · 阅读验收', idempotencyKey: 'reader' }, ctx);
 const empty = app.projectCreate({ name: '尚未开始 · 空白验收', idempotencyKey: 'empty' }, ctx);
 const operations: ChangesCommitInput['operations'] = [
@@ -27,7 +29,7 @@ const operations: ChangesCommitInput['operations'] = [
   { action: 'entity_create', localRef: 'new:scene', payload: { entityType: 'Scene', data: { title: '收起招牌', body: '内景 · 旧书店 · 夜\n\n陈穗把最后一箱书推到门边。陈禾还坐在柜台后，用旧报纸包一只缺口杯。\n\n陈穗：这个还留？\n陈禾：还能用。\n\n她伸手去够墙上的钥匙。挂钩空着。\n\n陈穗：钥匙呢？\n陈禾没有抬头，把报纸的边角慢慢折平。\n\n（此处停住，钥匙是否交出仍待用户决定。）' } } },
   { action: 'entity_create', localRef: 'new:question', payload: { entityType: 'OpenQuestion', data: { question: '钥匙最后怎么处理？', status: 'open', options: ['父亲把钥匙交给女儿，允许她自己决定是否回来。', '女儿把钥匙留在柜台，两人先一起离开。'] } } },
   { action: 'entity_create', localRef: 'new:source', payload: { entityType: 'Source', data: { title: '本轮用户原话', kind: 'user', excerpt: '先保留两种结尾，不要替我决定。父亲不是要控制女儿。' } } },
-  { action: 'entity_create', localRef: 'new:decision', payload: { entityType: 'UserDecision', data: { title: '父亲的动机', text: '父亲想留住一个家，不把他写成控制女儿的人。', sourceRef: 'new:source' } } },
+  { action: 'entity_create', localRef: 'new:decision', payload: { entityType: 'UserDecision', data: { title: '父亲的动机', text: '不把父亲写成控制女儿的人。', sourceRef: 'new:source' } } },
   { action: 'entity_create', localRef: 'new:plot', payload: { entityType: 'Plotline', data: { title: '从收拾东西到说出不舍', description: '收拾物品 → 发现钥匙不见 → 聊起离家 → 结尾待定。' } } },
   ...Array.from({ length: 15 }, (_, index) => ({ action: 'entity_create' as const, localRef: `new:note_${index}`, payload: { entityType: 'CreativeIntent' as const, data: { title: `阅读分页夹具 ${index + 1}`, text: '仅用于分页验收，不属于实际创作建议。' } } })),
   { action: 'claim_create', localRef: 'new:belief', claim: { subjectRef: 'new:father', predicate: 'state', object: { kind: 'text', value: '以为女儿不会再回来' }, text: '陈禾以为陈穗离开后不会再回来。', perspective: { kind: 'belief', characterRef: 'new:father' }, narrativeScope: { sceneRef: 'new:scene' }, evidenceRefs: ['new:source'], status: 'proposed' } },

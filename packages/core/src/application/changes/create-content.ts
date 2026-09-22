@@ -10,6 +10,7 @@ import type { System } from '../../ports/system.js';
 import type { ExecutionContext } from '../execution-context.js';
 import { authorize } from '../access/authorize.js';
 import { validateContent, validateOntology, relatedClaims, reviewRefs } from '../../domain/ontology/validate-content.js';
+import { checkConfirmations } from './check-confirmations.js';
 function invalid(message: string): never { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); }
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '未找到当前项目中的对象或版本，请重新读取项目。', retryable: false }); };
 function check(schema: TSchema, input: unknown) { if (!Value.Check(schema, input)) invalid('参数不符合业务契约。'); }
@@ -60,7 +61,10 @@ export function createContent(ports: { persistence: Persistence; system: System;
       const resolveRef = (ref: string): string => ref.startsWith('new:') ? refs.get(ref) ?? invalid('临时引用未在本次保存中声明。') : ref;
       function payloadRefs(value: EntityPayload): EntityPayload {
         const payload = structuredClone(value);
-        if (payload.entityType === 'UserDecision') payload.data.sourceRef = resolveRef(payload.data.sourceRef);
+        if (payload.entityType === 'UserDecision') {
+          payload.data.sourceRef = resolveRef(payload.data.sourceRef);
+          if (payload.data.contextRefs) payload.data.contextRefs = payload.data.contextRefs.map(resolveRef);
+        }
         if (payload.entityType === 'OpenQuestion' && payload.data.decisionRef) payload.data.decisionRef = resolveRef(payload.data.decisionRef);
         return payload;
       }
@@ -88,6 +92,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
           const replacement: unknown = op.action === 'entity_replace' ? op.payload : { entityType: op.changes.entityType, data: { ...entity.payload.data, ...op.changes.data } };
           if (!Value.Check(EntityPayloadSchema, replacement)) invalid('修改后的对象不符合业务契约。');
           entity.payload = payloadRefs(replacement); entity.recordRevision = next.revision; entity.clientId = ctx.clientId;
+          delete entity.confirmation;
         } else {
           const record: ClaimRecord = { claimRef: ref, recordRevision: next.revision, claim: claimRefs(op.claim), evidenceVersions: [], decisionRefs: [], clientId: ctx.clientId };
           if (op.action === 'claim_create') next.claims.push(record);
@@ -100,7 +105,9 @@ export function createContent(ports: { persistence: Persistence; system: System;
         }
       }
       validateContent(next);
+      await checkConfirmations(next, changed, request => ports.decisionEvaluate({ scopeRef: input.scopeRef, expectedRevision: input.expectedRevision, request }, ctx));
       const entities = new Map(next.entities.map(e => [e.entityRef, e]));
+      const stale = new Set(reviewRefs(next));
       for (const entity of next.entities) entity.coverage = relatedClaims(next.claims, new Set([entity.entityRef])).some(c => c.claim.status !== 'rejected') ? 'partial' : 'unlinked';
       for (const record of changedClaims) {
         const claim = record.claim;
@@ -113,9 +120,15 @@ export function createContent(ports: { persistence: Persistence; system: System;
           const evidence = entities.get(ref)!;
           const payload = evidence.payload;
           if (payload.entityType === 'UserDecision') {
+            if (claim.status === 'adopted' && stale.has(ref)) throw new BusinessError({ code: 'SEMANTIC_REVIEW_REQUIRED', message: '采用依据中的用户决定需要重新核对，请按最新原话更新决定后再采用。', retryable: false });
             dependencies.add(payload.data.sourceRef);
+            for (const contextRef of payload.data.contextRefs ?? []) dependencies.add(contextRef);
             const source = entities.get(payload.data.sourceRef)!;
-            if (source.payload.entityType === 'Source') excerpts.push(JSON.stringify({ kind: 'user', original: source.payload.data.excerpt, recordedDecision: payload.data.text }));
+            const context = (payload.data.contextRefs ?? []).map(contextRef => {
+              const payload = entities.get(contextRef)!.payload;
+              return payload.entityType === 'Source' ? payload.data.excerpt : '';
+            });
+            if (source.payload.entityType === 'Source') excerpts.push(JSON.stringify({ kind: 'user', original: source.payload.data.excerpt, recordedDecision: payload.data.text, context }));
           } else if (payload.entityType === 'Source') {
             if (claim.status === 'adopted' && payload.data.kind === 'inference') invalid('推断不能作为采用断言的依据；请保留为待定，或补充用户原话与资料来源。');
             excerpts.push(JSON.stringify({ kind: payload.data.kind, excerpt: payload.data.excerpt, url: payload.data.url, locator: payload.data.locator }));

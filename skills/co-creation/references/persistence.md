@@ -8,6 +8,7 @@
 - Character 保存人物身份、设定和动机；会随叙事时间变化的状态放进有范围的断言。
 - Plotline 保存故事线；Event 表示实际发生的事件；Scene 表示一场戏，Location 表示地点，不能混用。Scene.body 目前是保留换行的正文。
 - CreativeIntent 保存创作方向；UserDecision 保存有用户原话依据的决定；OpenQuestion 保存尚未作出的选择与备选，不要用假答案填满。
+- UserDecision 写入和 OpenQuestion 改为 resolved 时，后端会通过 Jev 对照用户原话核对。遇到“选第二个”等指代，把对应提议原文保存为 Source(kind=inference)，用 UserDecision.contextRefs 引用；不能把 AI 提议改写成用户原话。context_read 的 reviewRefs 也可能包含决定和问题：先核对最新来源，不把这些记录当成当前有效确认。判断失败时收窄决定、补充已有对话或保持待定，不反复要求用户确认已经说清的内容。
 - Source 的 kind 分为 web、user、inference。网页来源需 excerpt、url、locator、accessedAt；inference 不能作为采用依据。
 
 `context_read` 返回本项目固定的 ontology。只使用其中注册的类型和谓词；未知关系先保留自然语言草稿，不猜一个谓词写入。事件发生顺序用 precedes，观众获知顺序用 revealed_before，两者不能混写。

@@ -15,6 +15,10 @@ const ctx: ExecutionContext = { clientId: 'codex-protocol-test', permissions: ['
 const other = { ...ctx, clientId: 'workbuddy-protocol-test' };
 const errorCode = (code: string) => (e: unknown) => e instanceof BusinessError && e.detail.code === code;
 const supported: DecisionProvider = { identity: 'test-supported', async evaluate() { return { status: 'answered', model: 'deterministic-test-double', answer: { choice: 'supported', probabilities: { supported: 0.98, insufficient: 0.02 }, confidence: 0.98 }, usage: { inputTokens: 1, outputTokens: 1 }, elapsedMs: 1, attempts: 1 }; } };
+const confirmed: DecisionProvider = { ...supported, identity: 'test-confirmed', async evaluate(input) {
+  const result = await supported.evaluate(input); assert.ok(result.status === 'answered');
+  return { ...result, answer: { choice: 'confirmed', probabilities: { confirmed: 0.99, uncertain: 0.01 }, confidence: 0.99 } };
+} };
 function fixture(t: { after(fn: () => void): void }, provider?: DecisionProvider) {
   const dir = mkdtempSync(join(tmpdir(), 'narrativeos-content-'));
   const options = { databasePath: join(dir, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations') };
@@ -149,7 +153,7 @@ test('潜在影响只沿显式依赖反向传播，保留循环边界与深度�
   assert.equal(new Set([...page1.entities, ...page2.entities].map(e => e.entityRef)).size, 4);
 });
 test('用户原话、决定、待定问题的引用有类型校验；人物认知可以与世界事实并存', async t => {
-  const f = fixture(t);
+  const f = fixture(t, confirmed);
   const saved = await f.app.changesCommit(f.input([...basic,
     { action: 'entity_create', localRef: 'new:words', payload: { entityType: 'Source', data: { title: '本轮用户原话', kind: 'user', excerpt: '钥匙先留下，但父亲以为女儿不会再回来。' } } },
     { action: 'entity_create', localRef: 'new:choice', payload: { entityType: 'UserDecision', data: { title: '钥匙结尾', text: '把钥匙留在店里。', sourceRef: 'new:words' } } },
@@ -215,4 +219,87 @@ test('按稳定引用读取当前对象和当时来源，拒绝跨项目及不�
   assert.throws(() => f.app.contentRead({ scopeRef: created.scopeRef, entityRef, after: entityRef }, ctx), errorCode('INVALID_INPUT'));
   const foreign = f.app.projectCreate({ name: '其他项目', idempotencyKey: 'foreign' }, ctx);
   assert.throws(() => f.app.contentRead({ scopeRef: foreign.scope.scopeRef, entityRef }, ctx), errorCode('NOT_FOUND'));
+});
+
+function confirmationOperations(): ChangesCommitInput['operations'] {
+  return [
+    { action: 'entity_create', localRef: 'new:context', payload: { entityType: 'Source', data: { title: 'AI 提议原文', kind: 'inference', excerpt: '第一种结尾：钥匙交给女儿。第二种结尾：钥匙留在柜台。你选哪种？' } } },
+    { action: 'entity_create', localRef: 'new:words', payload: { entityType: 'Source', data: { title: '用户原话', kind: 'user', excerpt: '选第二种，钥匙留在柜台。' } } },
+    // Deliberately put the resolution before the decision to check ordering independence.
+    { action: 'entity_create', localRef: 'new:question', payload: { entityType: 'OpenQuestion', data: { question: '钥匙最后怎么处理？', status: 'resolved', resolution: '钥匙留在柜台。', decisionRef: 'new:choice' } } },
+    { action: 'entity_create', localRef: 'new:choice', payload: { entityType: 'UserDecision', data: { title: '钥匙结尾', text: '钥匙留在柜台。', sourceRef: 'new:words', contextRefs: ['new:context'] } } },
+  ];
+}
+test('决定与问题结论经后端检查并保存来源版本；幂等重放不重复判断', async t => {
+  const seen: string[] = [];
+  const f = fixture(t, { ...confirmed, async evaluate(input) { seen.push(input.state); return confirmed.evaluate(input); } });
+  const request = f.input(confirmationOperations());
+  const saved = await f.app.changesCommit(request, ctx);
+  assert.equal(seen.length, 2);
+  assert.match(seen[0]!, /选第二种/); assert.match(seen[0]!, /第一种结尾/);
+  assert.match(seen[1]!, /钥匙最后怎么处理/);
+  for (const type of ['UserDecision', 'OpenQuestion']) {
+    const entity = find(f.read(), type); assert.ok(entity.confirmation);
+    assert.equal(f.app.decisionRead({ scopeRef: saved.scopeRef, decisionRef: entity.confirmation.decisionRef }, ctx).record.request.scenario, 'user_confirmation');
+  }
+  assert.deepEqual(saved.reviewRefs, []);
+  assert.deepEqual(await f.app.changesCommit(request, ctx), { ...saved, replayed: true });
+  assert.equal(seen.length, 2);
+});
+
+test('确认故障或拒绝不部分保存，普通草稿仍可保存且不能注入通过记录', async t => {
+  const f = fixture(t);
+  await assert.rejects(f.app.changesCommit(f.input(confirmationOperations()), ctx), errorCode('DECISION_UNAVAILABLE'));
+  assert.equal(f.read().total, 0);
+  await f.app.changesCommit(f.input(basic), ctx);
+  assert.equal(f.read().total, 4);
+  const rejected = fixture(t, { ...confirmed, async evaluate(input) { const result = await confirmed.evaluate(input); assert.ok(result.status === 'answered'); return { ...result, answer: { choice: 'not_confirmed', confidence: 1, probabilities: { not_confirmed: 1 } } }; } });
+  await assert.rejects(rejected.app.changesCommit(rejected.input(confirmationOperations()), ctx), errorCode('SEMANTIC_REVIEW_REQUIRED'));
+  assert.equal(rejected.read().total, 0);
+  const spoofed = confirmationOperations();
+  Object.assign(spoofed[3]!, { confirmation: { decisionRef: 'client-made-up', evidenceVersions: [] } });
+  await assert.rejects(rejected.app.changesCommit(rejected.input(spoofed), ctx), errorCode('INVALID_INPUT'));
+});
+
+test('问题结论独立送检，不能借正确的用户决定关闭不相关问题', async t => {
+  const f = fixture(t, { ...confirmed, async evaluate(input) {
+    const result = await confirmed.evaluate(input); assert.ok(result.status === 'answered');
+    return JSON.parse(input.state).question ? { ...result, answer: { choice: 'not_confirmed', confidence: 1, probabilities: { not_confirmed: 1 } } } : result;
+  } });
+  await assert.rejects(f.app.changesCommit(f.input(confirmationOperations()), ctx), errorCode('SEMANTIC_REVIEW_REQUIRED'));
+  assert.equal(f.read().total, 0);
+});
+
+test('原话上下文更新后决定、已解决问题和采用断言失效；历史仍能读原检查', async t => {
+  const f = fixture(t, { ...confirmed, async evaluate(input) { return JSON.parse(input.state).scenario === 'user_confirmation' ? confirmed.evaluate(input) : supported.evaluate(input); } });
+  const saved = await f.app.changesCommit(f.input([...confirmationOperations(), basic[1]!, { action: 'claim_create', localRef: 'new:fact', claim: assertion('new:father', ['new:choice']) }]), ctx);
+  const choice = find(f.read(), 'UserDecision'); const question = find(f.read(), 'OpenQuestion'); const fact = f.read().claims[0]!;
+  const contextRef = saved.created.find(e => e.localRef === 'new:context')!.ref;
+  const edited = await f.app.changesCommit(f.input([{ action: 'entity_update', entityRef: contextRef, changes: { entityType: 'Source', data: { excerpt: '第二个方案实际是钥匙交给房东。' } } }]), other);
+  assert.deepEqual(new Set(edited.reviewRefs), new Set([choice.entityRef, question.entityRef, fact.claimRef]));
+  assert.deepEqual(f.app.contentRead({ scopeRef: saved.scopeRef, revision: saved.revision }, ctx).reviewRefs, []);
+  await assert.rejects(f.app.changesCommit(f.input([{ action: 'entity_update', entityRef: question.entityRef, changes: { entityType: 'OpenQuestion', data: { resolution: '钥匙留在柜台。' } } }]), ctx), errorCode('SEMANTIC_REVIEW_REQUIRED'));
+  await assert.rejects(f.app.changesCommit(f.input([{ action: 'claim_replace', claimRef: fact.claimRef, claim: fact.claim }]), ctx), errorCode('SEMANTIC_REVIEW_REQUIRED'));
+});
+
+test('用户确认等待期间另一客户端修改后，旧检查不能覆盖新版本', async t => {
+  let entered!: () => void; const started = new Promise<void>(resolve => { entered = resolve; });
+  let release!: () => void; const waiting = new Promise<void>(resolve => { release = resolve; });
+  const f = fixture(t, { ...confirmed, async evaluate(input) { entered(); await waiting; return confirmed.evaluate(input); } });
+  const pending = f.app.changesCommit(f.input(confirmationOperations()), ctx);
+  await started; await f.app.changesCommit(f.input(basic), other); release();
+  await assert.rejects(pending, errorCode('REVISION_CONFLICT'));
+  assert.equal(f.read().total, 4);
+});
+
+test('过长确认上下文在网络调用前拒绝并说明需要精确摘录', async t => {
+  let calls = 0;
+  const f = fixture(t, { ...confirmed, async evaluate(input) { calls++; return confirmed.evaluate(input); } });
+  const operations = confirmationOperations();
+  const choice = operations[3]!;
+  assert.ok(choice.action === 'entity_create' && choice.payload.entityType === 'UserDecision');
+  choice.payload.data.contextRefs = ['new:long1', 'new:long2'];
+  for (const ref of choice.payload.data.contextRefs) operations.push({ action: 'entity_create', localRef: ref, payload: { entityType: 'Source', data: { title: '过长对话', kind: 'inference', excerpt: '甲'.repeat(15000) } } });
+  await assert.rejects(f.app.changesCommit(f.input(operations), ctx), errorCode('INVALID_INPUT'));
+  assert.equal(calls, 0); assert.equal(f.read().total, 0);
 });

@@ -28,6 +28,7 @@ export function validateContent(snapshot: ContentSnapshot): void {
     if (e.payload.entityType === 'UserDecision') {
       const source = entity(e.payload.data.sourceRef, ['Source']);
       if (source.payload.entityType !== 'Source' || source.payload.data.kind !== 'user') invalid('用户决定必须引用用户原话来源，不能以 AI 推断代替。');
+      for (const ref of e.payload.data.contextRefs ?? []) entity(ref, ['Source']);
     }
     if (e.payload.entityType === 'OpenQuestion' && e.payload.data.status === 'resolved') {
       if (!e.payload.data.resolution || !e.payload.data.decisionRef) invalid('解决待定问题需要记录结论及用户决定。');
@@ -51,7 +52,16 @@ export function validateContent(snapshot: ContentSnapshot): void {
 }
 export function reviewRefs(snapshot: ContentSnapshot): string[] {
   const entities = new Map(snapshot.entities.map(e => [e.entityRef, e.recordRevision]));
-  return snapshot.claims.filter(c => c.evidenceVersions.some(e => entities.get(e.entityRef) !== e.recordRevision)).map(c => c.claimRef);
+  const stale = new Set<string>();
+  for (const entity of snapshot.entities) {
+    const payload = entity.payload;
+    if (payload.entityType !== 'UserDecision' && !(payload.entityType === 'OpenQuestion' && payload.data.status === 'resolved')) continue;
+    if (!entity.confirmation || entity.confirmation.evidenceVersions.some(e => entities.get(e.entityRef) !== e.recordRevision)) stale.add(entity.entityRef);
+  }
+  // A changed source also invalidates resolutions and claims relying on its decision.
+  for (const entity of snapshot.entities) if (entity.payload.entityType === 'OpenQuestion' && entity.payload.data.status === 'resolved' && stale.has(entity.payload.data.decisionRef!)) stale.add(entity.entityRef);
+  for (const claim of snapshot.claims) if (claim.evidenceVersions.some(e => entities.get(e.entityRef) !== e.recordRevision || stale.has(e.entityRef))) stale.add(claim.claimRef);
+  return [...stale];
 }
 export function relatedClaims(claims: readonly ClaimRecord[], refs: Set<string>): ClaimRecord[] {
   return claims.filter(c => refs.has(c.claim.subjectRef) || (c.claim.object.kind === 'reference' && refs.has(c.claim.object.entityRef)) || c.claim.evidenceRefs.some(ref => refs.has(ref))
