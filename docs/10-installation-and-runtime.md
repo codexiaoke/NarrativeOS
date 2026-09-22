@@ -1,6 +1,6 @@
 # 10 一条命令安装与持久运行
 
-本文件定义完整目标行为。已实现本地私有验收包的 setup/start/stop/status/基础 doctor/open 和 stdio 桥；公开 npm 包名尚未确认归属或发布，不能用公开包名示例安装。实际完成范围见 [13 实施记录](13-first-delivery-implementation.md)。开发者目录见 [09](09-directory-structure.md)。
+本文件定义完整目标行为。已实现本地私有验收包的 setup/start/stop/status/基础 doctor/open、显式 upgrade 与更新中断恢复、stdio 桥；通用 backup/restore 尚未实现。公开 npm 包名尚未确认归属或发布，不能用公开包名示例安装。实际完成范围见 [13 实施记录](13-first-delivery-implementation.md)。开发者目录见 [09](09-directory-structure.md)。
 
 ## 用户入口
 
@@ -125,7 +125,7 @@ stdio 桥只做协议转发、发现和必要的启动请求。多个客户端�
 
 ## 管理命令草案
 
-下列均为待实现的命令。`narrativeos` 表示已安装的稳定入口；尚未配置 PATH 时，由安装结果提供入口绝对路径，不假装已经有全局命令。
+下列为完整目标命令，其中已实现范围见本页开头及实施记录。`narrativeos` 表示已安装的稳定入口；尚未配置 PATH 时，由安装结果提供入口绝对路径，不假装已经有全局命令。
 
 | 命令 | 目标行为 |
 | --- | --- |

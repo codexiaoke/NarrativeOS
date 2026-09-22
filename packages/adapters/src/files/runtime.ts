@@ -14,7 +14,8 @@ export function defaultProductRoot(): string {
 export function runtimePaths(root: string) {
   return { root, config: join(root, 'config', 'config.json'), identity: join(root, 'config', 'instance.json'),
     data: join(root, 'data'), database: join(root, 'data', 'narrativeos.sqlite'), run: join(root, 'run'), state: join(root, 'run', 'service.json'),
-    logs: join(root, 'logs'), releases: join(root, 'program', 'releases'), active: join(root, 'program', 'active.json'), launcher: join(root, 'program', 'bin', 'launcher.mjs') };
+    logs: join(root, 'logs'), releases: join(root, 'program', 'releases'), active: join(root, 'program', 'active.json'), launcher: join(root, 'program', 'bin', 'launcher.mjs'),
+    upgrade: join(root, 'run', 'upgrade.json'), backups: join(root, 'data', 'backups') };
 }
 export async function initializeRuntime(rootInput: string) {
   await mkdir(rootInput, { recursive: true, mode: 0o700 });
@@ -43,11 +44,14 @@ export async function readPrivateJson<T extends TSchema>(path: string, schema: T
   } finally { await handle.close(); }
 }
 export async function atomicJson(path: string, value: unknown) {
+  return atomicFile(path, JSON.stringify(value, null, 2) + '\n');
+}
+export async function atomicFile(path: string, value: string | Uint8Array) {
   const temporary = `${path}.${randomUUID()}.tmp`;
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   try {
     const handle = await open(temporary, 'wx', 0o600);
-    try { await handle.writeFile(JSON.stringify(value, null, 2) + '\n'); await handle.sync(); } finally { await handle.close(); }
+    try { await handle.writeFile(value); await handle.sync(); } finally { await handle.close(); }
     await rename(temporary, path);
     const directory = await open(dirname(path), constants.O_RDONLY); try { await directory.sync(); } finally { await directory.close(); }
   } finally { await rm(temporary, { force: true }); }
@@ -55,4 +59,9 @@ export async function atomicJson(path: string, value: unknown) {
 export async function acquireRuntimeLock(path: string) {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   return lockfile.lock(path, { realpath: false, stale: 30000, update: 5000, retries: { retries: 70, minTimeout: 100, maxTimeout: 500 } });
+}
+export async function removePrivateFile(path: string) {
+  await rm(path, { force: true });
+  const directory = await open(dirname(path), constants.O_RDONLY);
+  try { await directory.sync(); } finally { await directory.close(); }
 }

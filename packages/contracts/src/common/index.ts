@@ -10,6 +10,7 @@ export const ErrorSchema = Type.Object({
     Type.Literal('UNAUTHENTICATED'), Type.Literal('IDEMPOTENCY_CONFLICT'),
     Type.Literal('REVISION_CONFLICT'), Type.Literal('INTERNAL_ERROR'),
     Type.Literal('SEMANTIC_REVIEW_REQUIRED'), Type.Literal('DECISION_UNAVAILABLE'),
+    Type.Literal('MAINTENANCE'),
   ]),
   message: Type.String(), retryable: Type.Boolean(),
   currentRevision: Type.Optional(ReferenceSchema),

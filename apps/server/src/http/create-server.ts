@@ -10,7 +10,7 @@ import { registerMcpHttp } from '../mcp/register-http.js';
 import type { Application, ExecutionContext } from '@narrativeos/core/application';
 
 export interface ClientCredential { token: string; context: ExecutionContext }
-export function createServer(options: { application: Application; credentials: readonly ClientCredential[]; instanceId: string; webDirectory?: string; version?: string }) {
+export function createServer(options: { application: Application; credentials: readonly ClientCredential[]; instanceId: string; webDirectory?: string; version?: string; isMaintaining?: () => Promise<boolean> }) {
   const app = Fastify({ logger: false, bodyLimit: 1024 * 1024, ajv: { customOptions: { removeAdditional: false, coerceTypes: false, useDefaults: false } } });
   const sessions = createSessions();
   const contexts = new WeakMap<FastifyRequest, ExecutionContext>();
@@ -21,6 +21,7 @@ export function createServer(options: { application: Application; credentials: r
     if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.username || url.password || url.pathname !== '/') throw denied('FORBIDDEN', '仅允许本机访问。');
     if (request.headers.origin && request.headers.origin !== url.origin) throw denied('FORBIDDEN', '请求来源不匹配。');
     const path = request.url.split('?')[0]!;
+    if (path !== '/health' && path !== '/api/admin/stop' && await options.isMaintaining?.()) throw new BusinessError({ code: 'MAINTENANCE', message: '应用正在更新，作品已保留。请稍后重试；如更新中断，请运行 upgrade --recover。', retryable: true });
     if (options.webDirectory && request.method === 'GET' && (path === '/' || path.startsWith('/assets/'))) return;
     if (path === '/api/session/exchange' && request.method === 'POST') return;
     const authorization = request.headers.authorization;
@@ -38,7 +39,7 @@ export function createServer(options: { application: Application; credentials: r
   });
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof BusinessError) {
-      const codes = { INVALID_INPUT: 400, NOT_FOUND: 404, FORBIDDEN: 403, UNAUTHENTICATED: 401, IDEMPOTENCY_CONFLICT: 409, REVISION_CONFLICT: 409, INTERNAL_ERROR: 500, SEMANTIC_REVIEW_REQUIRED: 422, DECISION_UNAVAILABLE: 503 };
+      const codes = { INVALID_INPUT: 400, NOT_FOUND: 404, FORBIDDEN: 403, UNAUTHENTICATED: 401, IDEMPOTENCY_CONFLICT: 409, REVISION_CONFLICT: 409, INTERNAL_ERROR: 500, SEMANTIC_REVIEW_REQUIRED: 422, DECISION_UNAVAILABLE: 503, MAINTENANCE: 503 };
       void reply.code(codes[error.detail.code]).send({ error: error.detail }); return;
     }
     const invalid = (error as { validation?: unknown }).validation;
@@ -48,7 +49,7 @@ export function createServer(options: { application: Application; credentials: r
     }
     void reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: '服务暂时无法完成操作，请稍后重试。', retryable: true } });
   });
-  const errors = { 400: ErrorResponseSchema, 401: ErrorResponseSchema, 403: ErrorResponseSchema, 404: ErrorResponseSchema, 409: ErrorResponseSchema, 500: ErrorResponseSchema };
+  const errors = { 400: ErrorResponseSchema, 401: ErrorResponseSchema, 403: ErrorResponseSchema, 404: ErrorResponseSchema, 409: ErrorResponseSchema, 422: ErrorResponseSchema, 500: ErrorResponseSchema, 503: ErrorResponseSchema };
   app.addHook('onSend', async (_request, reply, payload) => {
     reply.header('cache-control', 'no-store');
     reply.header('referrer-policy', 'no-referrer');
@@ -82,7 +83,7 @@ export function createServer(options: { application: Application; credentials: r
     void app.register(fastifyStatic, { root: options.webDirectory, prefix: '/', index: false, wildcard: true, dotfiles: 'deny' });
     app.get('/', async (_request, reply) => reply.sendFile('index.html'));
   }
-  app.get('/health', async () => ({ status: 'ok', instanceId: options.instanceId, pid: process.pid, version: options.version ?? 'development' }));
+  app.get('/health', async () => ({ status: 'ok', instanceId: options.instanceId, pid: process.pid, version: options.version ?? 'development', maintenance: await options.isMaintaining?.() ?? false }));
   const capabilities = createCapabilities(options.application);
   for (const capability of capabilities) app.post(capability.path, {
     schema: { body: capability.inputSchema, response: { 200: capability.outputSchema, ...errors } },

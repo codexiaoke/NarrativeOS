@@ -1,9 +1,9 @@
 import { BusinessError } from '@narrativeos/contracts/common';
 import { initializeRuntime, acquireRuntimeLock, readPrivateJson, atomicJson } from '@narrativeos/adapters/files';
 import { readApplicationConfig, loadOntology } from '@narrativeos/adapters/files';
-import { IdentitySchema } from '@narrativeos/contracts/runtime';
+import { IdentitySchema, ActiveReleaseSchema, UpgradeJournalSchema } from '@narrativeos/contracts/runtime';
 import { join } from 'node:path';
-import { readFile, rm } from 'node:fs/promises';
+import { readFile, rm, access } from 'node:fs/promises';
 import { createConfigurationStore } from '@narrativeos/adapters/files';
 import { createJevProvider } from '@narrativeos/adapters/jev';
 import type { ApplicationConfig } from '@narrativeos/contracts/configuration';
@@ -11,7 +11,7 @@ import { createApplication } from '@narrativeos/core/application';
 import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
 import { system } from '@narrativeos/adapters/system';
 import { createServer, type ClientCredential } from './http/create-server.js';
-export function bootstrap(options: { databasePath: string; migrationsDirectory: string; ontologyPath?: string; credentials: readonly ClientCredential[]; instanceId: string; config?: ApplicationConfig; configPath?: string; webDirectory?: string; version?: string }) {
+export function bootstrap(options: { databasePath: string; migrationsDirectory: string; ontologyPath?: string; credentials: readonly ClientCredential[]; instanceId: string; config?: ApplicationConfig; configPath?: string; webDirectory?: string; version?: string; isMaintaining?: () => Promise<boolean> }) {
   const ontology = options.ontologyPath ? loadOntology(options.ontologyPath) : undefined;
   const persistence = createSqlitePersistence(options);
   const configuration = options.configPath ? createConfigurationStore(options.configPath) : undefined;
@@ -29,8 +29,19 @@ export async function serveInstalled(root: string, packageDirectory: string) {
     const identity = await readPrivateJson(paths.identity, IdentitySchema);
     const config = await readApplicationConfig(paths.config);
     const manifest = JSON.parse(await readFile(join(packageDirectory, 'package.json'), 'utf8')) as { version: string };
+    // A delayed child from an interrupted upgrade must not migrate a restored database.
+    let pending;
+    try { pending = await readPrivateJson(paths.upgrade, UpgradeJournalSchema); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    if (pending) {
+      if (pending.phase !== 'backed_up' || pending.candidate.version !== manifest.version) throw new Error('此进程不属于当前更新阶段。');
+    } else {
+      let active;
+      try { active = await readPrivateJson(paths.active, ActiveReleaseSchema); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+      if (active && active.version !== manifest.version) throw new Error('此进程不是当前激活版本。');
+    }
     server = bootstrap({ databasePath: paths.database, migrationsDirectory: join(packageDirectory, 'resources', 'migrations'), webDirectory: join(packageDirectory, 'dist', 'web'),
       ontologyPath: join(packageDirectory, 'resources', 'ontologies', 'filmmaking', 'versions', '0.1.0', 'manifest.json'),
+      isMaintaining: async () => { try { await access(paths.upgrade); return true; } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; } },
       configPath: paths.config, config, instanceId: identity.instanceId, version: manifest.version, credentials: [
         { token: identity.adminToken, context: { clientId: 'local-admin', permissions: ['read', 'write', 'admin'], allowedProjectRefs: null } },
         { token: identity.clientTokens.codex, context: { clientId: 'codex', permissions: ['read', 'write'], allowedProjectRefs: null } },

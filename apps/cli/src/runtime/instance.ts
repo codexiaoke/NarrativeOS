@@ -24,26 +24,33 @@ export async function startInstance(root: string, release?: ActiveRelease): Prom
   const paths = runtimePaths(root);
   const unlock = await acquireRuntimeLock(join(paths.run, 'start'));
   try {
-    const running = await runningState(root);
-    if (running) return running;
-    const active = release ?? await readActive(root);
-    await access(active.nodePath); await access(join(active.packageDirectory, 'dist', 'server.mjs'));
-    const log = await open(join(paths.logs, 'server.log'), 'a', 0o600);
-    try {
-      const child = spawn(active.nodePath, [join(active.packageDirectory, 'dist', 'server.mjs'), '--root', root], { detached: true, stdio: ['ignore', log.fd, log.fd], cwd: root, env: { ...process.env, NARRATIVEOS_CONFIG: paths.config } });
-      let launchError = false; child.once('error', () => { launchError = true; }); child.unref();
-      for (let i = 0; i < 225; i++) {
-        if (launchError || child.exitCode !== null) throw new Error('服务启动失败，请查看本机 logs/server.log。');
-        await sleep(200);
-        const state = await runningState(root);
-        if (state) {
-          if (state.version !== active.version) throw new Error('已有另一程序版本占用实例，请先停止再操作。');
-          return state;
-        }
-      }
-      throw new Error('服务未能及时启动。请查看本机日志；不要重复创建实例。');
-    } finally { await log.close(); }
+    try { await access(paths.upgrade); throw new Error('上次更新尚未完成，请使用发行包运行 upgrade --recover。'); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    return await startInstanceLocked(root, release);
   } finally { await unlock(); }
+}
+// Internal lifecycle entry: caller already owns the start lock (upgrade/recovery).
+export async function startInstanceLocked(root: string, release?: ActiveRelease): Promise<ServiceState> {
+  const paths = runtimePaths(root);
+  const running = await runningState(root);
+  if (running) return running;
+  const active = release ?? await readActive(root);
+  await access(active.nodePath); await access(join(active.packageDirectory, 'dist', 'server.mjs'));
+  const log = await open(join(paths.logs, 'server.log'), 'a', 0o600);
+  try {
+    const child = spawn(active.nodePath, [join(active.packageDirectory, 'dist', 'server.mjs'), '--root', root], { detached: true, stdio: ['ignore', log.fd, log.fd], cwd: root, env: { ...process.env, NARRATIVEOS_CONFIG: paths.config } });
+    let launchError = false; child.once('error', () => { launchError = true; }); child.unref();
+    for (let i = 0; i < 225; i++) {
+      if (launchError || child.exitCode !== null) throw new Error('服务启动失败，请查看本机 logs/server.log。');
+      await sleep(200);
+      const state = await runningState(root);
+      if (state) {
+        if (state.version !== active.version) throw new Error('已有另一程序版本占用实例，请先停止再操作。');
+        return state;
+      }
+    }
+    throw new Error('服务未能及时启动。请查看本机日志；不要重复创建实例。');
+  } finally { await log.close(); }
 }
 export async function adminRequest(root: string, path: string, body: unknown): Promise<unknown> {
   const state = await runningState(root);

@@ -65,6 +65,8 @@ pnpm dev
 
 应用配置统一使用 macOS 的 `~/Library/Application Support/NarrativeOSService/config/config.json`，首次启动创建模板。可参照 [config.example.json](config.example.json) 填写 `jev.apiKey`，监听设置在 `server` 中；Jev 修改对后续判断生效；修改监听端口仍需重启服务。无需给各客户端分别设置 Jev 环境变量。
 
+重复 `setup` 保留已有版本。更新使用新 tgz 的 `npx --yes --package <新包绝对路径> narrativeos upgrade --package <新包绝对路径>`；中断恢复使用 `upgrade --recover`。更新期间阻止业务写入，一致数据库备份位于产品目录 `data/backups/`。这不是通用作品导出/恢复命令，也不自动更新外部客户端技能。详见 [安装与更新说明](packaging/npm/README.template.md)。
+
 开发服务的 MCP 地址为 `http://127.0.0.1:43123/mcp`（端口以配置为准），使用同一连接凭证认证。当前已提供 9 个有类型工具，列表由授权决定。真实 Jev 探针可运行 `pnpm exec tsx scripts/verify-jev.ts`；包含持久化和服务重启的协议探针为 `pnpm exec tsx scripts/verify-mcp-jev.ts`。采用断言的业务探针为 `pnpm exec tsx scripts/verify-content-jev.ts`。这些显式命令会调用已配置的 Jev 并产生用量。
 
 ## 本地发行验收

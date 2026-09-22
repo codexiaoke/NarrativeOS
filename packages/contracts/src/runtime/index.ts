@@ -5,3 +5,10 @@ export const ServiceStateSchema = Type.Object({ instanceId: Type.String(), pid: 
 export type Identity = Static<typeof IdentitySchema>;
 export type ActiveRelease = Static<typeof ActiveReleaseSchema>;
 export type ServiceState = Static<typeof ServiceStateSchema>;
+export const UpgradeJournalSchema = Type.Object({ schemaVersion: Type.Literal(1),
+  phase: Type.Union([Type.Literal('prepared'), Type.Literal('backed_up'), Type.Literal('restored')]),
+  previous: ActiveReleaseSchema, candidate: ActiveReleaseSchema,
+  backupId: Type.String({ pattern: '^[0-9a-f-]{36}$' }), createdAt: Type.String(),
+  databaseHash: Type.Optional(Type.String({ pattern: '^[a-f0-9]{64}$' })),
+}, { additionalProperties: false });
+export type UpgradeJournal = Static<typeof UpgradeJournalSchema>;
