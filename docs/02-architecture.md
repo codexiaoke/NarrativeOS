@@ -40,7 +40,7 @@ flowchart TB
 | web | 配置、作品、素材、任务与预览 | 不维护独立正式数据 |
 | cli / client-packs | 安装、诊断、生命周期、客户端包装 | 不复制创作流程 |
 
-实际目录和第三方库版本在能力探针后确定。建议 TypeScript / Node.js，网页采用 React＋Vite 方案，并按用户决定使用 shadcn/ui 作为组件基底。复杂交互动效建议使用 GSAP；主题与动效规则见 [06 网页与技能](06-web-and-skills.md)。这些技术选择不改变模块职责。
+建议 TypeScript / Node.js，网页采用 React＋Vite，并保留 shadcn/ui 作为组件技术选择。具体布局、视觉和动效设计暂缓；网页与外部客户端的功能分工见 [06 客户端、网页与技能](06-web-and-skills.md)。
 
 ## 一个服务承接多个客户端
 

@@ -12,7 +12,7 @@
 | [03 本体与图谱](03-ontology-and-graph.md) | 如何关联事实、文本、素材、时间、分支和版本 |
 | [04 MCP 与客户端](04-mcp-and-clients.md) | 外部 AI 能调用哪些业务能力，如何保证兼容 |
 | [05 媒体与任务](05-media-and-jobs.md) | 如何导入图片、执行用户工作流、恢复后台任务 |
-| [06 网页与技能](06-web-and-skills.md) | 如何展示结果、比较采用、传达共创方法 |
+| [06 客户端、网页与技能](06-web-and-skills.md) | 各入口的功能职责、共享数据和共创方法；UI 设计暂缓 |
 | [07 配置与 Jev](07-configuration-and-jev.md) | 如何设置系统以及可选的判断分流服务 |
 | [08 实施与验收](08-delivery-and-acceptance.md) | 如何分阶段建立证据，何时算完成 |
 | [客户端调研依据](research/mcp-client-evidence.md) | 官方能力与实际待测项的边界 |

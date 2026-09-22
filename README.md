@@ -27,7 +27,7 @@
 3. [本体、知识图谱与版本](docs/03-ontology-and-graph.md)
 4. [MCP 与客户端契约](docs/04-mcp-and-clients.md)
 5. [媒体、工作流与持久任务](docs/05-media-and-jobs.md)
-6. [网页、技能与协作](docs/06-web-and-skills.md)
+6. [客户端、网页与技能](docs/06-web-and-skills.md)
 7. [配置与可选 Jev](docs/07-configuration-and-jev.md)
 8. [实施与验收](docs/08-delivery-and-acceptance.md)
 
