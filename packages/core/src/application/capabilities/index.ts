@@ -36,7 +36,7 @@ export function createCapabilities(application: Application): readonly Capabilit
       inputSchema: ChangesCommitInputSchema, outputSchema: ChangesCommitOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: application.changesCommit }),
     define({ name: 'context_read', path: '/api/context/read', description: '读取同一分支的正文、已确定方向、未知项、来源及相关图谱断言，返回本体、版本及本页关联对象的同版本名称摘要。不把无关联正文当成完整图谱；coverage 显示覆盖范围。reviewRefs 中的决定、问题和断言缺少有效检查或依据已变化，暂不能当作当前确认。limit 可省略使用默认分页；填写时必须为 1 至 20。翻页时同时沿用 revision 和 nextCursor，避免混合版本。',
       inputSchema: ContentReadInputSchema, outputSchema: ContentReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.contentRead }),
-    define({ name: 'impact_assess', path: '/api/impact/assess', description: '沿本体明确声明的依赖关系查询修改可能影响的对象。包含草稿依赖；返回具体关联断言供核对，不自动改变任何事实。truncated=true 时存在超出深度或数量上限的依赖。',
+    define({ name: 'impact_assess', path: '/api/impact/assess', description: '查询修改影响：affected 仅沿本体明确声明的依赖关系传播，包含草稿依赖；evidenceAffected 另列直接引用该对象为依据、需要复核的非拒绝断言。证据引用不自动让主语或后续对象失效，两类结果都不改变事实。truncated 表示依赖遍历有截断；evidenceTruncated 表示直接引用超过200条，可用 graph_query 按相同 entityRef 和返回 revision 分页读取，再按 evidenceRefs 核对。不能因 affected 为空就忽略证据引用。',
       inputSchema: ImpactInputSchema, outputSchema: ImpactOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.impactAssess }),
     define({ name: 'project_create', path: '/api/projects/create', description: '创建一个暂定名也可以的项目。一次逻辑创建使用同一 idempotencyKey 重试。不会自动写故事或推进创作阶段。',
       inputSchema: ProjectCreateInputSchema, outputSchema: ProjectCreateOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: application.projectCreate }),

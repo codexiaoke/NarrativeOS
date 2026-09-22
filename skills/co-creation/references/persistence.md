@@ -24,6 +24,8 @@ Claim 的 perspective 区分 world（作品内事实）、belief（需 character
 
 依赖的对象与证明依赖的来源分别填写：例如剧情线依赖一个尚未解决的选择，depends_on 的 object 指向该 OpenQuestion，用户提出这个要求的 Source 放在 evidenceRefs。evidenceRefs 只接受 Source 或 UserDecision；修正依据类型时，不把合法的业务依赖端点改成来源，否则修改待定选择时将无法沿这条关系找到剧情线。保存后可从被依赖对象调用 impact_assess 核对预期关联。
 
+修改资料时区分“引用它的断言需要复核”和“下游作品需要修改”。impact_assess 的 affected 只列显式依赖传播；evidenceAffected 列直接证据引用，不能据此宣布整个人物或场次失效。两类截断分别看 truncated 和 evidenceTruncated。需要逐条查看时，graph_query 用该资料的 entityRef 与查询返回的 revision 分页读取，再核对 evidenceRefs；服务未返回证据引用字段时也可这样查，不能将缺少字段或 affected 为空解释为无人引用。如果资料说明确实依赖某个 Source 的内容，可显式建立说明到该 Source 的 depends_on；一条断言附多份依据，不等于每份依据都已有传播关系。
+
 ## 最小提交方式
 
 `changes_commit` 必需字段：scopeRef、expectedRevision、idempotencyKey、summary、operations。一次逻辑保存的重试复用相同 key；内容发生变化时使用新 key。

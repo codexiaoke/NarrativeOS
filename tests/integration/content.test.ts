@@ -152,6 +152,41 @@ test('潜在影响只沿显式依赖反向传播，保留循环边界与深度�
   const page2 = f.app.contentRead({ scopeRef: saved.scopeRef, revision: page1.revision, after: page1.nextCursor, limit: 2 }, other);
   assert.equal(new Set([...page1.entities, ...page2.entities].map(e => e.entityRef)).size, 4);
 });
+test('资料影响区分直接证据复核与显式传播，排除拒绝断言并明确截断', async t => {
+  const f = fixture(t);
+  const saved = await f.app.changesCommit(f.input([...basic,
+    { action: 'entity_create', localRef: 'new:source', payload: { entityType: 'Source', data: { kind: 'user', title: '试验资料', excerpt: '店铺晚上九点关门。' } } },
+    { action: 'claim_create', localRef: 'new:citation', claim: assertion('new:father', ['new:source'], 'proposed') },
+    { action: 'claim_create', localRef: 'new:rejected', claim: assertion('new:father', ['new:source'], 'rejected') },
+    { action: 'claim_create', localRef: 'new:unrelated', claim: assertion('new:father', [], 'draft') },
+    { action: 'claim_create', localRef: 'new:downstream', claim: { ...assertion('new:scene', [], 'draft'), predicate: 'depends_on', object: { kind: 'reference', entityRef: 'new:father' } } },
+  ]), ctx);
+  const ref = (localRef: string) => saved.created.find(e => e.localRef === localRef)!.ref;
+  const query = { scopeRef: saved.scopeRef, entityRef: ref('new:source') };
+  const before = f.read();
+  const impact = f.app.impactAssess(query, other);
+  assert.deepEqual(impact.evidenceAffected, [{ claimRef: ref('new:citation'), subjectRef: ref('new:father') }]);
+  assert.deepEqual(impact.affected, []); // Evidence does not create a path through father to scene.
+  assert.equal(impact.evidenceTruncated, false); assert.equal(impact.truncated, false);
+  assert.deepEqual(f.read(), before); // This is a preview, not a mutation or semantic judgment.
+  const changed = await f.app.changesCommit(f.input([{ action: 'entity_update', entityRef: query.entityRef, changes: { entityType: 'Source', data: { excerpt: '店铺晚上八点关门。' } } }]), ctx);
+  assert.ok(changed.reviewRefs.includes(ref('new:citation')));
+  assert.equal(f.app.impactAssess(query, ctx).revision, changed.revision);
+  assert.deepEqual(f.app.impactAssess(query, ctx).evidenceAffected, impact.evidenceAffected);
+  for (let batch = 0; batch < 4; batch++) {
+    await f.app.changesCommit(f.input(Array.from({ length: 50 }, (_, i) => ({ action: 'claim_create' as const, localRef: `new:citation-${batch}-${i}`, claim: assertion(ref('new:father'), [query.entityRef], 'proposed') }))), ctx);
+  }
+  const capped = f.app.impactAssess(query, ctx);
+  assert.equal(capped.evidenceAffected.length, 200); assert.equal(capped.evidenceTruncated, true);
+  assert.equal(capped.truncated, false); assert.deepEqual(capped.affected, []);
+  let after: string | undefined; let citations = 0;
+  do {
+    const page = f.app.graphRead({ scopeRef: saved.scopeRef, entityRef: query.entityRef, revision: capped.revision, ...(after ? { after } : {}) }, ctx);
+    citations += page.claims.filter(c => c.claim.status !== 'rejected' && c.claim.evidenceRefs.includes(query.entityRef)).length;
+    after = page.nextCursor ?? undefined;
+  } while (after);
+  assert.equal(citations, 201);
+});
 test('用户原话、决定、待定问题的引用有类型校验；人物认知可以与世界事实并存', async t => {
   const f = fixture(t, confirmed);
   const saved = await f.app.changesCommit(f.input([...basic,

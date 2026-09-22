@@ -255,7 +255,10 @@ export function createContent(ports: { persistence: Persistence; system: System;
           queue.push({ ref: claim.subjectRef, depth: node.depth + 1 });
         }
       }
-      return { revision: state.revision, affected, truncated };
+      // Evidence creates a review obligation, not a new ontology propagation rule.
+      const citing = state.claims.filter(record => record.claim.status !== 'rejected' && record.claim.evidenceRefs.includes(input.entityRef));
+      const evidenceAffected = citing.slice(0, 200).map(record => ({ claimRef: record.claimRef, subjectRef: record.claim.subjectRef }));
+      return { revision: state.revision, affected, truncated, evidenceAffected, evidenceTruncated: citing.length > 200 };
     },
   };
 }

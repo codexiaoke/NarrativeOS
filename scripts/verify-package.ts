@@ -12,7 +12,7 @@ import { IdentitySchema, ActiveReleaseSchema } from '@narrativeos/contracts/runt
 import { readPrivateJson, applicationConfigPath, readApplicationConfig } from '@narrativeos/adapters/files';
 import { Value } from '@narrativeos/contracts/common';
 import { ProjectCreateOutputSchema } from '@narrativeos/contracts/projects';
-import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadOutputSchema, EntityPayloadSchema } from '@narrativeos/contracts/changes';
+import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadOutputSchema, EntityPayloadSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
 import { VersionsListOutputSchema, VersionsCompareOutputSchema } from '@narrativeos/contracts/versions';
 import { DecisionOutputSchema } from '@narrativeos/contracts/decisions';
 const withJev = process.argv.includes('--with-jev');
@@ -151,6 +151,24 @@ try {
     assert.equal(restoredHistory.versions[0]!.restoredFrom, content.revision);
     assert.equal(restoredHistory.versions[0]!.parentRevision, edited.structuredContent.revision);
     checks.push('packaged version comparison and restore retain replaced history, metadata and idempotency after restart');
+    const evidenceSaved = await clients[0]!.callTool({ name: 'changes_commit', arguments: {
+      scopeRef: created.scope.scopeRef, expectedRevision: restored.structuredContent.revision, idempotencyKey: 'installed-evidence-impact', summary: '保存合成资料引用以核对影响查询', operations: [
+        { action: 'entity_create', localRef: 'new:source', payload: { entityType: 'Source', data: { title: '合成核对资料', kind: 'user', excerpt: '场次的营业时间仍需核实。' } } },
+        { action: 'claim_create', localRef: 'new:citation', claim: { subjectRef: scene.entityRef, predicate: 'state', object: { kind: 'text', value: '营业时间仍需核实。' }, text: '营业时间仍需核实。', perspective: { kind: 'hypothesis' }, narrativeScope: {}, status: 'proposed', evidenceRefs: ['new:source'] } },
+      ],
+    } });
+    assert.ok(Value.Check(ChangesCommitOutputSchema, evidenceSaved.structuredContent));
+    const sourceRef = evidenceSaved.structuredContent.created.find(r => r.localRef === 'new:source')!.ref;
+    const citationRef = evidenceSaved.structuredContent.created.find(r => r.localRef === 'new:citation')!.ref;
+    const impactInput = { scopeRef: created.scope.scopeRef, entityRef: sourceRef };
+    const impact = await clients[1]!.callTool({ name: 'impact_assess', arguments: impactInput });
+    assert.ok(Value.Check(ImpactOutputSchema, impact.structuredContent));
+    assert.deepEqual(impact.structuredContent.affected, []);
+    assert.deepEqual(impact.structuredContent.evidenceAffected, [{ claimRef: citationRef, subjectRef: scene.entityRef }]);
+    assert.equal(impact.structuredContent.evidenceTruncated, false);
+    await command(process.execPath, [launcher, 'stop']); await command(process.execPath, [launcher, 'start']);
+    assert.deepEqual(await request('/api/impact/assess', impactInput), impact.structuredContent);
+    checks.push('installed MCP and HTTP distinguish direct evidence review from dependency propagation and preserve results after restart');
     if (withJev) {
       const project = await request('/api/projects/create', { name: '发行包真实连续性合成测试', idempotencyKey: 'live-continuity' });
       assert.ok(Value.Check(ProjectCreateOutputSchema, project));

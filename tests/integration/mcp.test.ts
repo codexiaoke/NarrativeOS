@@ -10,7 +10,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { bootstrap } from '@narrativeos/server/bootstrap';
 import { Value } from '@narrativeos/contracts/common';
 import { ProjectCreateOutputSchema, ProjectOpenSchema } from '@narrativeos/contracts/projects';
-import { ChangesCommitOutputSchema, ContentReadOutputSchema } from '@narrativeos/contracts/changes';
+import { ChangesCommitOutputSchema, ContentReadOutputSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
 
 test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权限防护', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'narrativeos-mcp-'));
@@ -60,6 +60,13 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   assert.deepEqual(await sameContent.json(), context.structuredContent);
   const scene = context.structuredContent.entities.find(e => e.payload.entityType === 'Scene')!;
   assert.ok(scene.payload.entityType === 'Scene');
+  const impactInput = { scopeRef: record.scope.scopeRef, entityRef: scene.entityRef };
+  const impact = await reader.callTool({ name: 'impact_assess', arguments: impactInput });
+  assert.ok(Value.Check(ImpactOutputSchema, impact.structuredContent));
+  const sameImpact = await fetch(address + '/api/impact/assess', { method: 'POST', headers: { authorization: 'Bearer reader-token', 'content-type': 'application/json' }, body: JSON.stringify(impactInput) });
+  assert.deepEqual(await sameImpact.json(), impact.structuredContent);
+  assert.deepEqual(impact.structuredContent.evidenceAffected, []);
+  assert.equal(impact.structuredContent.evidenceTruncated, false);
   const blockRef = scene.payload.data.blocks![0]!.blockRef;
   const localEdit = await reconnected.callTool({ name: 'changes_commit', arguments: { scopeRef: record.scope.scopeRef, expectedRevision: context.structuredContent.revision, idempotencyKey: 'local-edit', summary: '仅改一个动作', operations: [{ action: 'scene_edit', sceneRef: scene.entityRef, edits: [{ action: 'update', blockRef, changes: { kind: 'action', text: '她收回手，灯还亮着。' } }] }] } });
   assert.ok(Value.Check(ChangesCommitOutputSchema, localEdit.structuredContent));

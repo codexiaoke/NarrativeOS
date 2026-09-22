@@ -58,7 +58,13 @@ export const ReferenceSummarySchema = Type.Object({ entityRef: ReferenceSchema, 
 export type ReferenceSummary = Static<typeof ReferenceSummarySchema>;
 export const ContentReadOutputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema, ontology: OntologySchema, entities: Type.Array(EntityRecordSchema), references: Type.Array(ReferenceSummarySchema), nextCursor: Type.Union([ReferenceSchema, Type.Null()]), total: Type.Integer(), claims: Type.Array(ClaimRecordSchema), claimsTruncated: Type.Boolean(), reviewRefs: Type.Array(ReferenceSchema) }, { additionalProperties: false });
 export const ImpactInputSchema = Type.Object({ scopeRef: ReferenceSchema, entityRef: ReferenceSchema, maxDepth: Type.Optional(Type.Integer({ minimum: 1, maximum: 5 })) }, { additionalProperties: false });
-export const ImpactOutputSchema = Type.Object({ revision: ReferenceSchema, affected: Type.Array(Type.Object({ entityRef: ReferenceSchema, viaClaimRef: ReferenceSchema, depth: Type.Integer() }, { additionalProperties: false })), truncated: Type.Boolean() }, { additionalProperties: false });
+export const ImpactOutputSchema = Type.Object({
+  revision: ReferenceSchema,
+  affected: Type.Array(Type.Object({ entityRef: ReferenceSchema, viaClaimRef: ReferenceSchema, depth: Type.Integer() }, { additionalProperties: false }), { description: '仅沿本体声明的显式依赖传播的对象。' }),
+  truncated: Type.Boolean({ description: '显式依赖超出深度或数量上限。' }),
+  evidenceAffected: Type.Array(Type.Object({ claimRef: ReferenceSchema, subjectRef: ReferenceSchema }, { additionalProperties: false }), { maxItems: 200, description: '直接在 evidenceRefs 中引用查询对象的非拒绝断言，来源修改时需要复核。不是自动认定断言错误，也不代表其主语和后续对象均须修改。' }),
+  evidenceTruncated: Type.Boolean({ description: '直接证据引用超过 200 条，可用 graph_query 按查询对象的 entityRef 和本次 revision 分页读取相关断言，再按 evidenceRefs 核对。' }),
+}, { additionalProperties: false });
 export type EntityRecord = Static<typeof EntityRecordSchema>;
 export type ClaimInput = Static<typeof ClaimInputSchema>;
 export type ClaimRecord = Static<typeof ClaimRecordSchema>;
