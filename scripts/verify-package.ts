@@ -56,7 +56,7 @@ try {
   const created = await request('/api/projects/create', { name: '发行包持久化验收', idempotencyKey: 'acceptance-one' });
   assert.ok(Value.Check(ProjectCreateOutputSchema, created));
   const draft = await request('/api/changes/commit', { scopeRef: created.scope.scopeRef, expectedRevision: created.scope.revision, idempotencyKey: 'draft-one', summary: '保存场次草稿与待定项', operations: [
-    { action: 'entity_create', localRef: 'new:scene', payload: { entityType: 'Scene', data: { title: '收起招牌', body: '女儿关掉门口的灯。父亲没有交出钥匙。' } } },
+    { action: 'entity_create', localRef: 'new:scene', payload: { entityType: 'Scene', data: { title: '收起招牌', blocks: [{ blockRef: 'new:action', kind: 'action', text: '女儿关掉门口的灯。父亲没有交出钥匙。' }, { blockRef: 'new:line', kind: 'dialogue', text: '明天还来吗？' }] } } },
     { action: 'entity_create', localRef: 'new:question', payload: { entityType: 'OpenQuestion', data: { question: '钥匙最后由谁保管？', status: 'open' } } },
   ] });
   assert.ok(Value.Check(ChangesCommitOutputSchema, draft));
@@ -96,6 +96,18 @@ try {
       const resumed = await client.callTool({ name: 'context_read', arguments: { scopeRef: created.scope.scopeRef } });
       assert.deepEqual(resumed.structuredContent, content);
     }
+    const scene = content.entities.find(e => e.payload.entityType === 'Scene')!;
+    assert.ok(scene.payload.entityType === 'Scene');
+    const beforeBlocks = scene.payload.data.blocks!;
+    const edited = await clients[0]!.callTool({ name: 'changes_commit', arguments: { scopeRef: created.scope.scopeRef, expectedRevision: content.revision, idempotencyKey: 'installed-scene-edit', summary: '另一客户端接续前只改一句对白', operations: [{ action: 'scene_edit', sceneRef: scene.entityRef, edits: [{ action: 'update', blockRef: beforeBlocks[1]!.blockRef, changes: { kind: 'dialogue', text: '明天我陪你来。' } }] }] } });
+    assert.ok(Value.Check(ChangesCommitOutputSchema, edited.structuredContent));
+    const resumedScene = await clients[1]!.callTool({ name: 'context_read', arguments: { scopeRef: created.scope.scopeRef, entityRef: scene.entityRef } });
+    assert.ok(Value.Check(ContentReadOutputSchema, resumedScene.structuredContent));
+    const payload = resumedScene.structuredContent.entities[0]!.payload; assert.ok(payload.entityType === 'Scene');
+    assert.deepEqual(payload.data.blocks, [beforeBlocks[0], { ...beforeBlocks[1], text: '明天我陪你来。' }]);
+    const historical = await clients[1]!.callTool({ name: 'context_read', arguments: { scopeRef: created.scope.scopeRef, revision: content.revision } });
+    assert.deepEqual(historical.structuredContent, content);
+    checks.push('packaged structured scene edits retain block references and history across stdio identities');
   } finally { await Promise.all(clients.map(client => client.close())); }
   assert.ok(JSON.parse(await command(process.execPath, [launcher, 'status'])).running);
   checks.push('two stdio client identities read shared data; bridge closure leaves service running');
