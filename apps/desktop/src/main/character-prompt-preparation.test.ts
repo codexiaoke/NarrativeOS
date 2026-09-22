@@ -11,6 +11,11 @@ import {
   type CharacterPromptTask,
 } from './character-prompt-preparation';
 
+const positive = (directions = 'Face close-up in soft light.') => ({
+  appearance: 'A young man with an oval face, short black hair and a navy jacket.',
+  composition: 'A photographic head-and-shoulders portrait.',
+  directions,
+});
 const directories: string[] = [];
 afterEach(async () => {
   await Promise.all(
@@ -165,10 +170,7 @@ async function fixture(modelTimeoutMs?: number) {
       },
     };
   });
-  const generate = vi.fn(async () => ({
-    prompt:
-      'A young man with an oval face and short black hair, navy jacket, face close-up in soft light.',
-  }));
+  const generate = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => positive());
   const service = new CharacterPromptPreparationService({
     ...(modelTimeoutMs === undefined ? {} : { modelTimeoutMs }),
     root,
@@ -240,6 +242,36 @@ test('passes original user wording separately and does not reuse a different req
   expect(f.generate).toHaveBeenCalledTimes(2);
 });
 
+test('compiles compact sections once and excludes inherited negative prose from positive context', async () => {
+  const f = await fixture();
+  const prompt = f.context().characterVisual!.current.content.characters[0]!.prompts[0]!;
+  prompt.effectivePositivePrompt = 'Standing beside a counter.\nReverse: bad anatomy, cropped legs';
+  const parts = positive('Stand beside the counter with both shoes visible.');
+  f.generate.mockResolvedValueOnce(parts);
+  await f.service.prepare(f.task);
+  const supplied = f.generate.mock.calls[0]![0] as { userPrompt: string };
+  expect(JSON.parse(supplied.userPrompt).currentPrompt).toBe('Standing beside a counter.');
+  expect(f.request.mock.calls[0]![0].payload.positivePrompt).toBe(
+    [parts.appearance, parts.composition, parts.directions].join('\n\n'),
+  );
+  expect(f.request.mock.calls[0]![0].payload).not.toHaveProperty('negativePrompt');
+});
+
+test('negative revisions remain separate and do not acquire positive composition fields', async () => {
+  const f = await fixture();
+  f.generate.mockResolvedValueOnce({ prompt: 'cropped feet, duplicate limbs' });
+  await f.service.prepare({ ...f.task, input: { ...f.task.input, side: 'negative' } });
+  expect(f.request.mock.calls[0]![0].payload.negativePrompt).toBe('cropped feet, duplicate limbs');
+  expect(f.request.mock.calls[0]![0].payload).not.toHaveProperty('positivePrompt');
+});
+
+test('overlong output is rejected without truncating a requested action or saving it', async () => {
+  const f = await fixture();
+  f.generate.mockResolvedValueOnce(positive('Look back over the shoulder. '.repeat(70)));
+  await expect(f.service.prepare(f.task)).rejects.toThrow();
+  expect(f.request).not.toHaveBeenCalled();
+});
+
 test('unresolved targets and stale sources fail before spending model tokens', async () => {
   const f = await fixture();
   await expect(
@@ -255,14 +287,14 @@ test('a source change during generation or cancellation cannot overwrite formal 
   const f = await fixture();
   f.generate.mockImplementationOnce(async () => {
     f.context().characterVisual!.current.versionId = randomUUID();
-    return { prompt: 'A portrait with soft light.' };
+    return positive();
   });
   await expect(f.service.prepare(f.task)).rejects.toThrow('已变化');
   expect(f.request).not.toHaveBeenCalled();
   const abort = new AbortController();
   f.generate.mockImplementationOnce(async () => {
     abort.abort();
-    return { prompt: 'A portrait with soft light.' };
+    return positive();
   });
   await expect(f.service.prepare({ ...f.task, signal: abort.signal })).rejects.toThrow();
   expect(f.request).not.toHaveBeenCalled();
@@ -270,7 +302,7 @@ test('a source change during generation or cancellation cannot overwrite formal 
 
 test('invalid output fails once without a blind creative retry', async () => {
   const f = await fixture();
-  f.generate.mockResolvedValueOnce({ prompt: '这是一段中文说明，不是英文图片提示词。' });
+  f.generate.mockResolvedValueOnce(positive('这是一段中文说明，不是英文图片提示词。'));
   await expect(f.service.prepare(f.task)).rejects.toThrow();
   expect(f.generate).toHaveBeenCalledTimes(1);
   expect(f.request).not.toHaveBeenCalled();
@@ -278,8 +310,8 @@ test('invalid output fails once without a blind creative retry', async () => {
 
 test('a hung model times out, receives cancellation, releases the lock, and cannot save a late result', async () => {
   const f = await fixture(50);
-  let late!: (value: { prompt: string }) => void;
-  const pending = new Promise<{ prompt: string }>((resolve) => {
+  let late!: (value: unknown) => void;
+  const pending = new Promise<unknown>((resolve) => {
     late = resolve;
   });
   f.generate.mockImplementationOnce(() => pending);
@@ -289,7 +321,7 @@ test('a hung model times out, receives cancellation, releases the lock, and cann
   expect(f.request).not.toHaveBeenCalled();
   const saved = await f.service.prepare(f.task);
   expect(saved).toMatchObject({ status: 'saved', versionNumber: 2 });
-  late({ prompt: 'A late portrait that must never replace the newer result.' });
+  late(positive('A late portrait that must never replace the newer result.'));
   await new Promise((resolve) => setImmediate(resolve));
   expect(f.request).toHaveBeenCalledTimes(1);
   const records = await readdir(join(f.root, f.task.projectId));
@@ -360,7 +392,7 @@ test('a cache write failure after saving reports the saved version and removes t
   f.generate.mockImplementationOnce(async () => {
     await rm(path);
     await mkdir(path);
-    return { prompt: 'A revised portrait in warm, soft light.' };
+    return positive('A revised portrait in warm, soft light.');
   });
   expect(
     await f.service.prepare({ ...f.task, input: { ...f.task.input, regenerate: true } }),
