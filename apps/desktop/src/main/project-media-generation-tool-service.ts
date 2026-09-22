@@ -66,6 +66,28 @@ import { ProjectAgentToolError } from './project-agent-query-service';
 
 const jsonObjectSchema = z.record(z.string(), z.json());
 const stableIdSchema = z.uuid();
+const characterSubmissionLocks = new WeakMap<KernelClient, Map<string, Promise<unknown>>>();
+
+async function deduplicateCharacterSubmission<T>(
+  kernel: KernelClient,
+  key: string,
+  submit: () => Promise<T>,
+): Promise<T> {
+  let locks = characterSubmissionLocks.get(kernel);
+  if (!locks) {
+    locks = new Map();
+    characterSubmissionLocks.set(kernel, locks);
+  }
+  const running = locks.get(key);
+  if (running) return running as Promise<T>;
+  const task = submit();
+  locks.set(key, task);
+  try {
+    return await task;
+  } finally {
+    if (locks.get(key) === task) locks.delete(key);
+  }
+}
 
 export const mediaGenerationGetWorkspaceArgumentsSchema = z
   .object({
@@ -1118,6 +1140,18 @@ export class ProjectMediaGenerationToolService {
     taskId: string,
   ) {
     const target = await this.resolveCharacterTarget(input.character, input.role);
+    return deduplicateCharacterSubmission(
+      this.kernel,
+      `${this.requireProject()}:${target.targetId}:${target.prompt.promptId}:${target.prompt.revision}:${input.presetName ?? ''}`,
+      () => this.submitCharacterImage(input, taskId, target),
+    );
+  }
+
+  private async submitCharacterImage(
+    input: z.infer<typeof generateCharacterImageArgumentsSchema>,
+    taskId: string,
+    target: Awaited<ReturnType<ProjectMediaGenerationToolService['resolveCharacterTarget']>>,
+  ) {
     const workflow = characterWorkflowForView(target.prompt.view);
     const preferredPresetName = workflow.presetName;
     let [workspace, catalog] = await Promise.all([
@@ -1144,6 +1178,29 @@ export class ProjectMediaGenerationToolService {
     const namedPreset = requestedPresetName
       ? workspace.presets.find((preset) => preset.name === requestedPresetName)
       : undefined;
+    const active = workspace.jobs.find(
+      (job) =>
+        job.targetType === 'character' &&
+        target.targetIds.includes(job.targetId) &&
+        characterImageRoleMatches(job.role, target.prompt, target.name) &&
+        characterImageSourceStatus(job.contextSnapshot, target.context) === 'current' &&
+        !['completed', 'failed', 'canceled'].includes(job.status) &&
+        (requestedPresetName === undefined ||
+          job.presetVersionId === namedPreset?.current.versionId),
+    );
+    if (active)
+      return {
+        contractVersion: 1,
+        reused: true,
+        message: '这项图片已有后台任务，继续显示原任务进度，没有重复提交。',
+        job: {
+          id: active.id,
+          status: active.status,
+          targetId: active.targetId,
+          role: active.role,
+          candidates: active.candidates,
+        },
+      };
     if (
       !input.regenerate &&
       reusable &&

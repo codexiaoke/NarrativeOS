@@ -987,6 +987,40 @@ describe('ProjectMediaGenerationToolService', () => {
     ).toBe(false);
   });
 
+  it('shares concurrent UI and Agent submissions and reuses a running job even for regenerate', async () => {
+    const job = generationJob('running');
+    const request = vi.fn(async (message: { operation: string }) =>
+      message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION
+        ? success(message.operation, workspace(job))
+        : success(message.operation, workflowCatalog()),
+    );
+    const kernel = { request } as unknown as KernelClient;
+    const executor = generationExecutor();
+    const first = new ProjectMediaGenerationToolService(kernel, PROJECT_ID, executor, async () =>
+      characterVisualFixture(),
+    );
+    const second = new ProjectMediaGenerationToolService(kernel, PROJECT_ID, executor, async () =>
+      characterVisualFixture(),
+    );
+    const results = await Promise.all([
+      first.generateCharacterImage(
+        { character: 'lin-wanqiu', role: '正面全身标准图', regenerate: true },
+        'ui-click',
+      ),
+      second.generateCharacterImage(
+        { character: '林晚秋', role: 'front_full_body', regenerate: true },
+        'agent-request',
+      ),
+    ]);
+    expect(results.every((result) => result.reused && result.job.id === JOB_ID)).toBe(true);
+    expect(
+      request.mock.calls.filter(
+        ([message]) => message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION,
+      ),
+    ).toHaveLength(1);
+    expect(executor.execute).not.toHaveBeenCalled();
+  });
+
   it('shows existing current candidates without submitting duplicate generation', async () => {
     const job = generationJob('completed', true);
     const request = vi.fn(async (message: { operation: string }) =>
