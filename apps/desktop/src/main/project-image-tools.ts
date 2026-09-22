@@ -30,22 +30,28 @@ import {
   executionValidateComfyUiWorkflowIpcPayloadSchema,
   artifactReadImagePreviewRequestSchema,
   artifactReadImagePreviewResponseSchema,
+  type MediaGenerationConnection,
 } from '@narrativeos/contracts';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import { ProjectAgentToolError } from './project-agent-query-service';
 import type { ComfyUiWorkflowValidator } from './workflow-validation';
+import {
+  importRemoteCharacterReferenceWorkflow,
+  REMOTE_CHARACTER_REFERENCE_PROFILE_NAME,
+} from './remote-comfyui-workflows';
 
 const characterReferencePresetSetups = new Map<string, Promise<void>>();
 const characterTextPresetSetups = new Map<string, Promise<void>>();
 
 export const CHARACTER_TEXT_PRESET_NAME = '人物标准三视图 · 自动匹配';
-export const CHARACTER_REFERENCE_PRESET_NAME = '人物参考图 · 现有 Z-Image';
-export const CHARACTER_FACE_CLOSEUP_PRESET_NAME = '人物脸部近景 · Z-Image';
-export const CHARACTER_EXPRESSION_PRESET_NAME = '人物表情表 · Z-Image 六分支';
-export const CHARACTER_POSE_SHEET_PRESET_NAME = '人物动作姿态表 · Z-Image 四分支';
-export const CHARACTER_COSTUME_SHEET_PRESET_NAME = '人物服装拆解 · Z-Image 四分支';
+export const CHARACTER_REFERENCE_PRESET_NAME = '人物参考图 · 云端参考编辑';
+export const CHARACTER_FACE_CLOSEUP_PRESET_NAME = '人物脸部近景 · 云端参考编辑';
+export const CHARACTER_EXPRESSION_PRESET_NAME = '人物表情表 · 云端参考编辑';
+export const CHARACTER_POSE_SHEET_PRESET_NAME = '人物动作姿态表 · 云端参考编辑';
+export const CHARACTER_COSTUME_SHEET_PRESET_NAME = '人物服装拆解 · 云端参考编辑';
 export const STORYBOARD_CHARACTER_FRAME_PRESET_NAME = '分镜首尾帧 · 人物参考';
+export { REMOTE_CHARACTER_REFERENCE_PROFILE_NAME };
 export type BundledCharacterReferenceWorkflow =
   | 'character-img2img'
   | 'character-face-closeup'
@@ -169,6 +175,119 @@ export function ensureBundledCharacterReferencePreset(
               steps: 12,
               width: 1024,
             } as const),
+          expectedCurrentVersionId: input.expectedCurrentPresetVersionId ?? null,
+          ...(input.existingPresetId ? { id: input.existingPresetId } : {}),
+          mediaKind: 'image',
+          name: input.presetName ?? CHARACTER_REFERENCE_PRESET_NAME,
+          promptTemplateVersionId: input.promptTemplateVersionId,
+          supportedTargetTypes: [...(input.supportedTargetTypes ?? ['character'])],
+          workflowProfileVersionId: profileVersionId,
+        }),
+      ),
+    );
+    if (!preset.ok) throw new ProjectAgentToolError(preset.error.code, preset.error.message);
+  })().finally(() => characterReferencePresetSetups.delete(setupKey));
+  characterReferencePresetSetups.set(setupKey, setup);
+  return setup;
+}
+
+/**
+ * Uses the workflow library owned by the connected ComfyUI server. The server's UI graph is
+ * preserved as provenance and converted to an executable API graph before validation.
+ */
+export function ensureRemoteCharacterReferencePreset(
+  kernel: KernelClient,
+  validateWorkflow: ComfyUiWorkflowValidator | undefined,
+  input: {
+    readonly connection: MediaGenerationConnection;
+    readonly connectionId: string;
+    readonly expectedCurrentPresetVersionId?: string;
+    readonly existingPresetId?: string;
+    readonly existingProfileVersionId?: string;
+    readonly presetName?: string;
+    readonly defaultParameters?: Record<string, string | number | boolean | null>;
+    readonly projectId: string;
+    readonly promptTemplateVersionId: string;
+    readonly reference: { readonly artifactId: string; readonly expectedSha256: string };
+    readonly supportedTargetTypes?: readonly ('character' | 'storyboard_panel')[];
+  },
+) {
+  const setupKey = `${input.projectId}:remote-character-reference`;
+  const running = characterReferencePresetSetups.get(setupKey);
+  if (running) return running;
+  const setup = (async () => {
+    if (!validateWorkflow)
+      throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '人物参考工作流试跑服务尚未就绪。');
+    let profileVersionId = input.existingProfileVersionId;
+    if (!profileVersionId) {
+      const imported = await importRemoteCharacterReferenceWorkflow(
+        kernel,
+        input.projectId,
+        input.connection,
+      );
+      for (const dependency of imported.candidate.manifest.dependencies) {
+        const reviewed = executionReviewWorkflowDependencyResponseSchema.parse(
+          await kernel.request(
+            createExecutionReviewWorkflowDependencyRequest(randomUUID(), {
+              projectId: input.projectId,
+              candidateId: imported.candidate.candidateId,
+              dependencyId: dependency.dependencyId,
+              decision: 'approved',
+              idempotencyKey: randomUUID(),
+              reason:
+                '依赖来自用户当前已连接的 ComfyUI 工作流库；不下载或替换节点与模型，真实试跑后才发布。',
+            }),
+          ),
+        );
+        if (!reviewed.ok)
+          throw new ProjectAgentToolError(reviewed.error.code, reviewed.error.message);
+      }
+      const slot = characterReferenceInputSlot(imported.candidate.manifest);
+      if (!slot)
+        throw new ProjectAgentToolError('VALIDATION_ERROR', '云端人物工作流缺少真实图片输入端口。');
+      const validation = await validateWorkflow({
+        projectId: input.projectId,
+        candidateId: imported.candidate.candidateId,
+        connectionId: input.connectionId,
+        referenceImages: [
+          {
+            nodeId: slot.nodeId,
+            inputName: slot.inputName,
+            artifactId: input.reference.artifactId,
+            expectedSha256: input.reference.expectedSha256,
+          },
+        ],
+      });
+      if (!validation.ok)
+        throw new ProjectAgentToolError(validation.error.code, validation.error.message);
+      if (validation.result.status !== 'passed')
+        throw new ProjectAgentToolError(
+          'WORKFLOW_REQUIRED',
+          '当前云端人物工作流暂时无法完成真实试跑，未提交正式图片。',
+        );
+      const published = executionPublishWorkflowProfileResponseSchema.parse(
+        await kernel.request(
+          createExecutionPublishWorkflowProfileRequest(randomUUID(), {
+            projectId: input.projectId,
+            candidateId: imported.candidate.candidateId,
+            idempotencyKey: randomUUID(),
+            profileId: null,
+          }),
+        ),
+      );
+      if (!published.ok)
+        throw new ProjectAgentToolError(published.error.code, published.error.message);
+      profileVersionId = published.result.profileVersionId;
+    }
+    const preset = mediaGenerationSavePresetResponseSchema.parse(
+      await kernel.request(
+        createMediaGenerationSavePresetRequest(randomUUID(), {
+          projectId: input.projectId,
+          changeSummary: `主动使用当前 ComfyUI 的“${REMOTE_CHARACTER_REFERENCE_PROFILE_NAME}”工作流`,
+          connectionId: input.connectionId,
+          defaultParameters:
+            input.defaultParameters ??
+            ({ candidateCount: 1, cfg: 1, denoise: 1, steps: 4 } as const),
           expectedCurrentVersionId: input.expectedCurrentPresetVersionId ?? null,
           ...(input.existingPresetId ? { id: input.existingPresetId } : {}),
           mediaKind: 'image',

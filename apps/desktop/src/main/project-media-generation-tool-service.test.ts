@@ -22,8 +22,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MediaGenerationJobExecutor } from './media-generation-executor';
 import {
   CHARACTER_TEXT_PRESET_NAME,
+  CHARACTER_EXPRESSION_PRESET_NAME,
+  REMOTE_CHARACTER_REFERENCE_PROFILE_NAME,
   bundledCharacterTextWorkflowHash,
-  bundledCharacterWorkflowHash,
 } from './project-image-tools';
 import {
   bundledMultiReferenceVideoWorkflowHash,
@@ -48,15 +49,12 @@ const CURRENT_VISUAL_VERSION_ID = '10000000-0000-4000-8000-000000000018';
 const NOW = '2026-09-04T03:00:00.000Z';
 
 describe('ProjectMediaGenerationToolService', () => {
-  it('removes whole-sheet pose directions before independent branch generation', () => {
+  it('preserves the complete sheet directions for one-pass cloud reference editing', () => {
     const prompt =
       'Live-action realism. Four-panel full-body pose sheet, identical person repeated across all four panels. Subject identity and grey jacket stay fixed. Accessories present in every panel. Panel 1, neutral standing with hands down. Panel 2, natural walking stride. Panel 3, alert stance. Panel 4, contained emotional outburst. Lighting across the sheet consistent and restrained. Identical casting across all four frames.';
     const result = characterExecutionPrompt(prompt, 'pose_sheet');
-    expect(result).toContain('Subject identity and grey jacket stay fixed.');
-    expect(result).toContain('Generate exactly one complete full-body person and one view');
-    expect(result).not.toMatch(
-      /Four-panel|Panel [1-4],|across all four panels|every panel|all four frames/u,
-    );
+    expect(result).toBe(prompt);
+    expect(result).toMatch(/Four-panel|Panel 1,|across all four panels/u);
   });
 
   it('turns a character sheet prompt into a five-reference H3 video prompt', () => {
@@ -1053,30 +1051,20 @@ describe('ProjectMediaGenerationToolService', () => {
     const ensure = vi.fn(async () => {
       const profile = structuredClone(catalog.profiles[0]!);
       profile.profileVersionId = '10000000-0000-4000-8000-000000000098';
-      profile.manifest.displayName = '人物表情表 · Z-Image 六分支';
-      profile.manifest.apiWorkflowArtifact.expectedSha256 = bundledCharacterWorkflowHash(
-        'character-expression-sheet',
-      );
+      profile.manifest.displayName = REMOTE_CHARACTER_REFERENCE_PROFILE_NAME;
+      profile.manifest.capability.controlCapabilities = ['character_reference'];
       profile.manifest.inputSlots.push({
         inputName: 'image',
         nodeId: '41',
         required: true,
         runtimeSource: { kind: 'artifact' },
-        slotId: 'source_image',
+        slotId: 'character_reference',
         valueType: 'artifact',
-      });
-      profile.manifest.inputSlots.push({
-        inputName: 'denoise',
-        nodeId: '22',
-        required: false,
-        runtimeSource: { kind: 'parameter', parameterKey: 'denoise' },
-        slotId: 'denoise',
-        valueType: 'number',
       });
       catalog.profiles.push(profile);
       state.presets.push({
         ...structuredClone(state.presets[0]!),
-        name: '人物表情表 · Z-Image 六分支',
+        name: CHARACTER_EXPRESSION_PRESET_NAME,
         current: {
           ...state.presets[0]!.current,
           versionId: '10000000-0000-4000-8000-000000000097',
@@ -1122,6 +1110,7 @@ describe('ProjectMediaGenerationToolService', () => {
       service.generateCharacterImage(
         {
           character: 'lin-wanqiu',
+          regenerate: true,
           role: '六宫格表情表',
           presetName: '模型臆测的不存在预设',
         },
@@ -1130,17 +1119,13 @@ describe('ProjectMediaGenerationToolService', () => {
     ).resolves.toMatchObject({ job: { status: 'preparing' } });
     expect(ensure).toHaveBeenCalledWith(
       expect.objectContaining({
-        existingPresetId: obsoletePreset.id,
-        expectedCurrentPresetVersionId: obsoletePreset.current.versionId,
-        workflow: 'character-expression-sheet',
-        presetName: '人物表情表 · Z-Image 六分支',
+        connection: expect.objectContaining({ id: '10000000-0000-4000-8000-000000000099' }),
+        presetName: CHARACTER_EXPRESSION_PRESET_NAME,
         defaultParameters: {
           candidateCount: 1,
           cfg: 1,
-          denoise: 0.48,
-          height: 512,
-          steps: 12,
-          width: 512,
+          denoise: 1,
+          steps: 4,
         },
         reference: {
           artifactId: ARTIFACT_ID,
@@ -1152,14 +1137,10 @@ describe('ProjectMediaGenerationToolService', () => {
       expect.objectContaining({
         characterReferenceCrop: crop,
         context: expect.objectContaining({ characterPromptView: 'expression_sheet' }),
-        positivePrompt: expect.stringMatching(
-          /Subject: a tired young courier[\s\S]*Generate exactly one person/u,
-        ),
+        positivePrompt: expect.stringMatching(/six-panel grid[\s\S]*Panel one:/u),
       }),
     );
-    expect(create.mock.calls[0]![0].positivePrompt).not.toMatch(
-      /six-panel grid|Panels read left to right|Panel one:/u,
-    );
+    expect(create.mock.calls[0]![0].positivePrompt).toContain('Panels read left to right');
     expect(executor.execute).not.toHaveBeenCalled();
   });
 
@@ -1533,11 +1514,53 @@ describe('ProjectMediaGenerationToolService', () => {
       }
       throw new Error(`unexpected operation ${message.operation}`);
     });
-    const service = createService(request, generationExecutor());
+    const visual = characterVisualFixture();
+    const basePrompt = visual.current.content.characters[0]!.prompts[0]!;
+    visual.current.content.characters[0]!.prompts.push(
+      {
+        ...basePrompt,
+        assetKind: 'face_closeup',
+        promptId: 'face-prompt',
+        view: 'face_closeup',
+      },
+      {
+        ...basePrompt,
+        assetKind: 'expression_sheet',
+        promptId: 'expression-prompt',
+        view: 'expression_sheet',
+      },
+      {
+        ...basePrompt,
+        assetKind: 'pose_sheet',
+        promptId: 'pose-prompt',
+        view: 'pose_sheet',
+      },
+      {
+        ...basePrompt,
+        assetKind: 'costume_reference',
+        promptId: 'costume-prompt',
+        view: 'costume_reference',
+      },
+    );
+    const service = new ProjectMediaGenerationToolService(
+      { request } as unknown as KernelClient,
+      PROJECT_ID,
+      generationExecutor(),
+      async () => visual,
+    );
 
-    await service.adoptCandidate({
+    const result = await service.adoptCandidate({
       candidateId: CANDIDATE_ID,
       isPrimary: true,
+    });
+
+    expect(result).toMatchObject({
+      characterAssetReadiness: {
+        characterName: '林晚秋',
+        complete: false,
+        remainingRoles: ['正面脸部近景', '六宫格表情表', '动作姿态表', '服装拆解参考图'],
+      },
+      message: expect.stringContaining('人物资产尚未完成'),
     });
 
     expect(request).toHaveBeenLastCalledWith(

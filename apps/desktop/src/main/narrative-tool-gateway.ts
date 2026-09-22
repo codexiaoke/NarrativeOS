@@ -74,6 +74,7 @@ import {
 import {
   ensureBundledCharacterReferencePreset,
   ensureBundledCharacterTextPreset,
+  ensureRemoteCharacterReferencePreset,
   registerProjectImageTools,
 } from './project-image-tools';
 import {
@@ -1230,7 +1231,19 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       capability.projectId,
       this.#mediaGenerationExecutor,
       undefined,
-      (input) => ensureBundledCharacterReferencePreset(this.#kernel, this.#validateWorkflow, input),
+      (input) => {
+        if (input.workflow === 'storyboard-character-frame')
+          return ensureBundledCharacterReferencePreset(this.#kernel, this.#validateWorkflow, input);
+        if (!input.connection)
+          throw new ProjectAgentToolError(
+            'DEPENDENCY_ERROR',
+            '当前没有可读取工作流库的 ComfyUI 连接。',
+          );
+        return ensureRemoteCharacterReferencePreset(this.#kernel, this.#validateWorkflow, {
+          ...input,
+          connection: input.connection,
+        });
+      },
       async (input) =>
         (
           await (
