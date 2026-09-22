@@ -270,6 +270,32 @@ test('问题结论独立送检，不能借正确的用户决定关闭不相关�
   assert.equal(f.read().total, 0);
 });
 
+test('保留未知的决定可保存，但关闭问题使用独立规则并原子拒绝', async t => {
+  const rules: string[] = [];
+  const f = fixture(t, { ...confirmed, async evaluate(input) {
+    rules.push(input.question.instructions);
+    const result = await confirmed.evaluate(input); assert.ok(result.status === 'answered');
+    return JSON.parse(input.state).question ? { ...result, answer: { choice: 'not_confirmed', confidence: 1, probabilities: { not_confirmed: 1 } } } : result;
+  } });
+  const operations: ChangesCommitInput['operations'] = [
+    { action: 'entity_create', localRef: 'new:words', payload: { entityType: 'Source', data: { title: '原话', kind: 'user', excerpt: '名字以后再定。' } } },
+    { action: 'entity_create', localRef: 'new:choice', payload: { entityType: 'UserDecision', data: { title: '姓名待定', text: '保留姓名未定。', sourceRef: 'new:words' } } },
+    { action: 'entity_create', localRef: 'new:question', payload: { entityType: 'OpenQuestion', data: { question: '主人公叫什么名字？', status: 'resolved', resolution: '暂未确定。', decisionRef: 'new:choice' } } },
+  ];
+  await assert.rejects(f.app.changesCommit(f.input(operations), ctx), errorCode('SEMANTIC_REVIEW_REQUIRED'));
+  assert.equal(f.read().total, 0);
+  assert.equal(rules.length, 2); assert.notEqual(rules[0], rules[1]);
+  const saved = await f.app.changesCommit(f.input(operations.slice(0, 2)), ctx);
+  assert.equal(f.read().total, 2); assert.deepEqual(saved.reviewRefs, []);
+  const choice = find(f.read(), 'UserDecision');
+  const record = f.app.decisionRead({ scopeRef: saved.scopeRef, decisionRef: choice.confirmation!.decisionRef }, ctx).record;
+  assert.equal(record.request.scenario, 'user_confirmation');
+  if (record.request.scenario === 'user_confirmation') {
+    assert.equal(record.request.decision, '姓名待定\n保留姓名未定。');
+    assert.equal(record.request.question, undefined);
+  }
+});
+
 test('原话上下文更新后决定、已解决问题和采用断言失效；历史仍能读原检查', async t => {
   const f = fixture(t, { ...confirmed, async evaluate(input) { return JSON.parse(input.state).scenario === 'user_confirmation' ? confirmed.evaluate(input) : supported.evaluate(input); } });
   const saved = await f.app.changesCommit(f.input([...confirmationOperations(), basic[1]!, { action: 'claim_create', localRef: 'new:fact', claim: assertion('new:father', ['new:choice']) }]), ctx);
