@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ConfigurationOutputSchema, ConfigurationCheckOutputSchema, type ConfigurationOutput, type ConfigurationCheckOutput } from '@narrativeos/contracts/configuration';
 import { ProjectListOutputSchema, ProjectOpenSchema, type Project, type ProjectOpen } from '@narrativeos/contracts/projects';
-import { api, initializeSession } from '../lib/api-client';
+import { api, initializeSession, onSessionExpired, SESSION_EXPIRED_MESSAGE } from '../lib/api-client';
 import { ProjectReader } from '../features/projects';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,6 +22,11 @@ export function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [project, setProject] = useState<ProjectOpen>();
+  useEffect(() => onSessionExpired(() => {
+    setReady(false); setConfiguration(undefined); setApiKey(''); setCheck(undefined);
+    setProject(undefined); setProjects([]); setNextCursor(null); setNotice('');
+    setError(SESSION_EXPIRED_MESSAGE);
+  }), []);
   function applySettings(data: ConfigurationOutput) { setConfiguration(data); setApiUrl(data.configuration.jev.apiUrl); setModel(data.configuration.jev.model); setApiKey(''); }
   async function refresh() {
     const [settings, list] = await Promise.all([api('/api/configuration/read', {}, ConfigurationOutputSchema), api('/api/projects/list', {}, ProjectListOutputSchema)]);
