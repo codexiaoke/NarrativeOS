@@ -62,3 +62,5 @@ pnpm dev
 ```
 
 开发服务只监听本机，当前数据和连接凭证保存在忽略的 `.narrativeos/dev/`。HTTP 请求需要 Bearer 凭证；进程只输出凭证文件位置。当前没有网页，不能将此开发入口视为已完成的一键安装。
+
+应用配置统一使用 macOS 的 `~/Library/Application Support/NarrativeOSService/config/config.json`，首次启动创建模板。可参照 [config.example.json](config.example.json) 填写 `jev.apiKey`，监听设置在 `server` 中；修改后重启开发服务。无需给各客户端分别设置 Jev 环境变量。

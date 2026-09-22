@@ -15,3 +15,6 @@ coverage/
 .env
 .env.*
 !.env.example
+
+# App configuration may contain provider credentials
+/config.json

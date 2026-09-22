@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "server": {
+    "host": "127.0.0.1",
+    "port": 43123
+  },
+  "jev": {
+    "apiKey": "",
+    "apiUrl": "https://api.typesafe.ai/v1/systemone",
+    "model": "jev-latest"
+  }
+}

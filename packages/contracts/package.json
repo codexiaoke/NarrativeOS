@@ -5,7 +5,8 @@
   "version": "0.1.0",
   "exports": {
     "./common": "./src/common/index.ts",
-    "./projects": "./src/projects/index.ts"
+    "./projects": "./src/projects/index.ts",
+    "./settings": "./src/settings/index.ts"
   },
   "dependencies": {
     "@sinclair/typebox": "0.34.52"

@@ -5,7 +5,8 @@
   "version": "0.1.0",
   "exports": {
     "./sqlite": "./src/sqlite/index.ts",
-    "./system": "./src/system/index.ts"
+    "./system": "./src/system/index.ts",
+    "./files": "./src/files/index.ts"
   },
   "dependencies": {
     "@narrativeos/contracts": "workspace:*",
