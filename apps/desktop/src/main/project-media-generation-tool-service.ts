@@ -725,11 +725,15 @@ export class ProjectMediaGenerationToolService {
       ),
     );
     if (!response.ok) throw new ProjectAgentToolError(response.error.code, response.error.message);
-    this.executor.execute(response.result.id, projectId);
+    if (!['completed', 'failed', 'canceled'].includes(response.result.status))
+      this.executor.execute(response.result.id, projectId);
     return {
       contractVersion: 1,
       job: response.result,
-      message: '生成任务已提交到 ComfyUI，可按任务编号查询真实进度和候选结果。',
+      message:
+        response.result.status === 'completed'
+          ? '这次请求已有生成结果，已返回原任务候选，没有重复生成。'
+          : '生成任务已保存，界面会自动更新进度和候选结果。',
     };
   }
 
@@ -1456,7 +1460,16 @@ export class ProjectMediaGenerationToolService {
         targetId: target.targetId,
         role: target.role,
         presetVersionId: preset.current.versionId,
-        requestKey: `character.${stableUuid(`${taskId}:${target.targetId}:${target.prompt.promptId}`)}`,
+        requestKey: `character.${stableUuid(
+          JSON.stringify({
+            taskId,
+            targetId: target.targetId,
+            promptId: target.prompt.promptId,
+            promptRevision: target.prompt.revision,
+            visualVersionId: target.context.visualVersionId,
+            presetVersionId: preset.current.versionId,
+          }),
+        )}`,
         positivePrompt: characterExecutionPrompt(
           target.prompt.effectivePositivePrompt,
           target.prompt.view,

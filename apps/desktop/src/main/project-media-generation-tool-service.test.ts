@@ -81,7 +81,8 @@ describe('ProjectMediaGenerationToolService', () => {
         throw new Error('Unexpected operation');
       },
     );
-    const service = createService(request, generationExecutor());
+    const executor = generationExecutor();
+    const service = createService(request, executor);
     for (const [requestKey, parameters] of [
       ['first', {}],
       ['second', {}],
@@ -106,6 +107,8 @@ describe('ProjectMediaGenerationToolService', () => {
     expect(submissions[0]!.noiseSeed).not.toBe(submissions[1]!.noiseSeed);
     expect(submissions[0]!.noiseSeed).toBe(submissions[2]!.noiseSeed);
     expect(submissions[3]!.noiseSeed).toBe(0);
+    // These receipts replay already completed jobs; never launch them again.
+    expect(executor.execute).not.toHaveBeenCalled();
     expect(catalog.profiles[0]!.manifest.inputSlots.at(-1)!.runtimeSource).toMatchObject({
       defaultValue: 123,
     });
@@ -558,7 +561,7 @@ describe('ProjectMediaGenerationToolService', () => {
         return success(message.operation, preset);
       }
       if (message.operation === MEDIA_GENERATION_CREATE_JOB_OPERATION)
-        return success(message.operation, job);
+        return success(message.operation, { ...job, status: 'preparing', candidates: [] });
       throw new Error(`Unexpected ${message.operation}`);
     });
     const executor = generationExecutor();
@@ -724,7 +727,11 @@ describe('ProjectMediaGenerationToolService', () => {
         return success(EXECUTION_GET_WORKFLOW_CATALOG_OPERATION, workflowCatalog());
       }
       if (message.operation === MEDIA_GENERATION_CREATE_JOB_OPERATION) {
-        return success(MEDIA_GENERATION_CREATE_JOB_OPERATION, job);
+        return success(MEDIA_GENERATION_CREATE_JOB_OPERATION, {
+          ...job,
+          status: 'preparing',
+          candidates: [],
+        });
       }
       throw new Error(`unexpected operation ${message.operation}`);
     });
@@ -814,7 +821,11 @@ describe('ProjectMediaGenerationToolService', () => {
         return success(EXECUTION_GET_WORKFLOW_CATALOG_OPERATION, workflowCatalog());
       }
       if (message.operation === MEDIA_GENERATION_CREATE_JOB_OPERATION) {
-        return success(MEDIA_GENERATION_CREATE_JOB_OPERATION, job);
+        return success(MEDIA_GENERATION_CREATE_JOB_OPERATION, {
+          ...job,
+          status: 'preparing',
+          candidates: [],
+        });
       }
       throw new Error(`unexpected operation ${message.operation}`);
     });
@@ -885,7 +896,7 @@ describe('ProjectMediaGenerationToolService', () => {
         if (message.operation === EXECUTION_GET_WORKFLOW_CATALOG_OPERATION)
           return success(message.operation, catalog);
         if (message.operation === MEDIA_GENERATION_CREATE_JOB_OPERATION)
-          return success(message.operation, job);
+          return success(message.operation, { ...job, status: 'preparing', candidates: [] });
         throw new Error('Unexpected operation');
       });
       const executor = generationExecutor();
@@ -1309,6 +1320,15 @@ describe('ProjectMediaGenerationToolService', () => {
     });
     expect(create.mock.calls.at(-1)![0]).not.toHaveProperty('characterReferenceCrop');
 
+    const originalKey = create.mock.calls.at(-1)![0].requestKey;
+    const poseRequest = { character: 'lin-wanqiu', regenerate: true, role: '动作姿态表' };
+    await service.generateCharacterImage(poseRequest, 'pose-original-reference');
+    expect(create.mock.calls.at(-1)![0].requestKey).toBe(originalKey);
+    prompt.revision += 1;
+    prompt.effectivePositivePrompt = 'Full-body walking pose, looking back over the shoulder.';
+    await service.generateCharacterImage(poseRequest, 'pose-original-reference');
+    expect(create.mock.calls.at(-1)![0].requestKey).not.toBe(originalKey);
+
     expect(executor.execute).not.toHaveBeenCalled();
   });
 
@@ -1324,7 +1344,7 @@ describe('ProjectMediaGenerationToolService', () => {
       if (message.operation === EXECUTION_GET_WORKFLOW_CATALOG_OPERATION)
         return success(message.operation, catalog);
       if (message.operation === MEDIA_GENERATION_CREATE_JOB_OPERATION)
-        return success(message.operation, job);
+        return success(message.operation, { ...job, status: 'preparing', candidates: [] });
       throw new Error('Unexpected operation');
     });
     const visual = characterVisualFixture();
@@ -1495,7 +1515,7 @@ describe('ProjectMediaGenerationToolService', () => {
         return success(message.operation, catalog);
       }
       if (message.operation === MEDIA_GENERATION_CREATE_JOB_OPERATION)
-        return success(message.operation, job);
+        return success(message.operation, { ...job, status: 'preparing', candidates: [] });
       throw new Error('Unexpected operation');
     });
     const visual = characterVisualFixture();
