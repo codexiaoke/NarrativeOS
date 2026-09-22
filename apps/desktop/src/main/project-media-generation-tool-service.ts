@@ -453,6 +453,23 @@ export class ProjectMediaGenerationToolService {
     assertEnglishExecutionPrompt(input.positivePrompt, '正向提示词');
     assertEnglishExecutionPrompt(input.negativePrompt, '负面提示词');
     const parameters = { ...preset.current.defaultParameters, ...input.parameters };
+    const executionProfile = catalog.profiles.find(
+      (entry) => entry.profileVersionId === preset.current.workflowProfileVersionId,
+    );
+    for (const slot of executionProfile?.manifest.inputSlots ?? []) {
+      if (slot.slotId !== 'seed' || slot.runtimeSource.kind !== 'parameter') continue;
+      const key = slot.runtimeSource.parameterKey;
+      if (parameters[key] !== undefined) continue;
+      // A new request gets fresh noise; replaying that request keeps the same
+      // recorded seed. Do not inherit the imported graph's fixed example seed.
+      parameters[key] = Number.parseInt(
+        createHash('sha256')
+          .update(`${projectId}:${input.requestKey}:${key}`)
+          .digest('hex')
+          .slice(0, 12),
+        16,
+      );
+    }
     const characterTarget =
       input.targetType === 'character'
         ? await this.resolveCharacterTarget(

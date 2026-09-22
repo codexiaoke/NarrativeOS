@@ -52,6 +52,64 @@ const CURRENT_VISUAL_VERSION_ID = '10000000-0000-4000-8000-000000000018';
 const NOW = '2026-09-04T03:00:00.000Z';
 
 describe('ProjectMediaGenerationToolService', () => {
+  it('records new seeds per request, preserves replay and explicit seeds, and follows mapped parameter names', async () => {
+    const job = generationJob('completed', true);
+    const state = workspace(job);
+    const catalog = workflowCatalog();
+    catalog.profiles[0]!.manifest.inputSlots.push({
+      slotId: 'seed',
+      nodeId: '10',
+      inputName: 'noise_seed',
+      required: false,
+      runtimeSource: { kind: 'parameter', parameterKey: 'noiseSeed', defaultValue: 123 },
+      valueType: 'integer',
+    });
+    const submissions: Record<string, unknown>[] = [];
+    const request = vi.fn(
+      async (message: {
+        operation: string;
+        payload: { parametersSnapshot: Record<string, unknown> };
+      }) => {
+        if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION)
+          return success(message.operation, state);
+        if (message.operation === EXECUTION_GET_WORKFLOW_CATALOG_OPERATION)
+          return success(message.operation, catalog);
+        if (message.operation === MEDIA_GENERATION_CREATE_JOB_OPERATION) {
+          submissions.push(message.payload.parametersSnapshot);
+          return success(message.operation, job);
+        }
+        throw new Error('Unexpected operation');
+      },
+    );
+    const service = createService(request, generationExecutor());
+    for (const [requestKey, parameters] of [
+      ['first', {}],
+      ['second', {}],
+      ['first', {}],
+      ['explicit', { noiseSeed: 0 }],
+    ] as const) {
+      await service.createJob({
+        characterReferenceCandidateId: CANDIDATE_ID,
+        context: {},
+        negativePrompt: '',
+        parameters,
+        positivePrompt: 'Preserve the portrait, add a slight smile.',
+        presetVersionId: PRESET_VERSION_ID,
+        requestKey,
+        role: '正面全身标准图',
+        targetId: 'lin-wanqiu',
+        targetType: 'character',
+      });
+    }
+    expect(Number.isSafeInteger(submissions[0]!.noiseSeed)).toBe(true);
+    expect(submissions[0]!.noiseSeed).not.toBe(123);
+    expect(submissions[0]!.noiseSeed).not.toBe(submissions[1]!.noiseSeed);
+    expect(submissions[0]!.noiseSeed).toBe(submissions[2]!.noiseSeed);
+    expect(submissions[3]!.noiseSeed).toBe(0);
+    expect(catalog.profiles[0]!.manifest.inputSlots.at(-1)!.runtimeSource).toMatchObject({
+      defaultValue: 123,
+    });
+  });
   it('does not send an accidentally appended negative section as positive image content', () => {
     const positive = characterExecutionPrompt(
       'Four poses, including wiping a counter.\n\nReverse: no contact with any counter',
