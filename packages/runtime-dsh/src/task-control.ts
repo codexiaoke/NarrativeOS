@@ -308,7 +308,7 @@ export function isCurrentCharacterImageGenerationRequest(text: string) {
   );
   const asksForCharacterImage = (actionableText.match(/[^，。；;！？!\n]+/gu) ?? []).some(
     (clause) =>
-      /(?:人物|角色|三视图|表情(?:图|表)|六宫格|脸部|面部|近景|特写|姿态|姿势|服装(?:图|参考图)?)/u.test(
+      /(?:人物|角色|三视图|表情(?:参考)?(?:图|表)|六宫格|脸部|面部|近景|特写|姿态|姿势|服装(?:图|参考图)?)/u.test(
         clause,
       ) &&
       /(?:生成(?!的|结果|完成|成功|好了|好|过)|出图|画(?:一|出|好|成)?|做(?:一|出|好|成)?|补(?:一|做|齐)?|缺一?张|来一?张|要一?张|重新(?:生成|画|做)|重做)/u.test(
@@ -321,6 +321,27 @@ export function isCurrentCharacterImageGenerationRequest(text: string) {
       text.replaceAll(/(?:不要|不用|无需|别|不能|不可|禁止)(?:再|重新)?设计/gu, ''),
     );
   return !asksToChangeIdentity;
+}
+
+export function fallbackTaskIntentForPlanningFailure(
+  input: TaskPlanningInput,
+): RuntimeTaskIntent | undefined {
+  if (!isCurrentCharacterImageGenerationRequest(input.text)) return undefined;
+  const actionableAdoptionText = input.text.replaceAll(
+    /(?:不要|不用|无需|别|不能|不可|禁止|暂不|先不)[^，。；;！？!\n]{0,16}(?:采用|采纳|选定|设为|保存为)[^，。；;！？!\n]{0,16}/gu,
+    '',
+  );
+  return runtimeTaskIntentSchema.parse({
+    objective: '按当前消息生成或重新生成人物图片候选，并保留用户指定的画面要求。',
+    mode: 'edit',
+    deliverable: 'media_generation',
+    writeDomains: ['character_visual', 'media_generation'],
+    authorizationQuote: input.text.slice(0, 4_000),
+    continuesPrevious: false,
+    constraints: [],
+    adoptMediaCandidates:
+      /(?:采用|采纳|选定|设为正式|保存为正式|就用这)/u.test(actionableAdoptionText),
+  });
 }
 
 function isExplicitStoryOnlyWriteRequest(text: string) {

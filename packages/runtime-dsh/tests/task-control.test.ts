@@ -6,6 +6,7 @@ import { expect, test } from 'vitest';
 import { runtimeTaskIntentSchema, type RuntimeTaskIntent } from '@narrativeos/runtime-contracts';
 import {
   createTaskRecord,
+  fallbackTaskIntentForPlanningFailure,
   isTaskContinuation,
   resumeIncompleteTask,
   RuntimeTaskStore,
@@ -779,6 +780,28 @@ test('a current consumer character image request cannot inherit an older visual-
   expect(createTaskRecord(input, intent, 'task-test', randomUUID()).authorizationSource).toBe(
     input.text,
   );
+});
+
+test('falls back to a bounded media task when planning a clear character image request fails', () => {
+  const text =
+    '请重做陈穗和陈禾的表情参考表，四格都保持同一张脸和衣服，生成后给我看，先不要采用。';
+  expect(fallbackTaskIntentForPlanningFailure({ text, projectId })).toMatchObject({
+    authorizationQuote: text,
+    continuesPrevious: false,
+    deliverable: 'media_generation',
+    mode: 'edit',
+    writeDomains: ['character_visual', 'media_generation'],
+    adoptMediaCandidates: false,
+  });
+  expect(
+    fallbackTaskIntentForPlanningFailure({
+      text: '把这两张表情图生成后直接采用为正式素材。',
+      projectId,
+    }),
+  ).toMatchObject({ adoptMediaCandidates: true });
+  expect(
+    fallbackTaskIntentForPlanningFailure({ text: '你觉得表情应该克制一点吗？', projectId }),
+  ).toBeUndefined();
 });
 
 test('does not promote exploratory wording to a formal story write by lexical override', () => {

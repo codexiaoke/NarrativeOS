@@ -46,6 +46,7 @@ import type {
 import { runtimeQuestionAnswerSchema, runtimeToolDomain } from '@narrativeos/runtime-contracts';
 import {
   createTaskRecord,
+  fallbackTaskIntentForPlanningFailure,
   isCurrentCharacterImageGenerationRequest,
   isTaskContinuation,
   resumeIncompleteTask,
@@ -834,9 +835,17 @@ export class DshRuntimeAdapter {
         ['AI_CREDIT_EXHAUSTED', 'AI_MODEL_NOT_ACTIVATED'].includes(response.error.code)
       )
         throw new Error(presentRuntimeError(response.error.code));
-      if (!response.ok || response.result.stopReason !== 'completed')
+      const fallback = fallbackTaskIntentForPlanningFailure(input);
+      if (!response.ok || response.result.stopReason !== 'completed') {
+        if (fallback !== undefined) return fallback;
         throw new Error('无法确定当前任务，请重新发送本次要求。');
-      return resolveTaskIntent(input, response.result.output);
+      }
+      try {
+        return resolveTaskIntent(input, response.result.output);
+      } catch (error) {
+        if (fallback !== undefined) return fallback;
+        throw error;
+      }
     } finally {
       active.planningRunId = undefined;
     }
