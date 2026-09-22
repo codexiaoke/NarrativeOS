@@ -63,6 +63,7 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
   readonly #active = new Map<string, ActiveExecution>();
   readonly #canceled = new Set<string>();
   readonly #starting = new Set<string>();
+  #executionTail: Promise<void> = Promise.resolve();
 
   public constructor(
     private readonly options: {
@@ -78,7 +79,7 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
   public execute(jobId: string, projectId: string): void {
     if (this.#starting.has(jobId) || this.#active.has(jobId)) return;
     this.#starting.add(jobId);
-    void this.#execute(jobId, projectId)
+    void this.#enqueue(() => this.#execute(jobId, projectId))
       .catch((error: unknown) => {
         this.options.logger.error('desktop.media-generation-execution-failed', {
           errorKind: error instanceof Error ? error.name : 'UnknownError',
@@ -159,7 +160,7 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
       }
       await this.#assertCurrentDirectorConfirmation(prepared.job, prepared.preset);
       const externalJob = await client.submit(client.workflows.fromJson(graph), {
-        idempotencyKey: prepared.job.id,
+        idempotencyKey: `${prepared.job.id}:${attemptId}`,
       });
       const active = { attemptId, externalJob, projectId, imageBindings };
       this.#active.set(jobId, active);
@@ -200,7 +201,7 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
   #scheduleRecovery(job: MediaGenerationJob): void {
     if (this.#starting.has(job.id) || this.#active.has(job.id)) return;
     this.#starting.add(job.id);
-    void this.#recoverJob(job)
+    void this.#enqueue(() => this.#recoverJob(job))
       .catch((error: unknown) => {
         this.options.logger.warn('desktop.media-generation-recovery-deferred', {
           errorKind: error instanceof Error ? error.name : 'UnknownError',
@@ -243,7 +244,9 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
         await this.#assertCurrentDirectorConfirmation(job, prepared.preset);
       const externalJob =
         latestAttempt.externalJobId === null
-          ? await client.submit(client.workflows.fromJson(graph!), { idempotencyKey: job.id })
+          ? await client.submit(client.workflows.fromJson(graph!), {
+              idempotencyKey: `${job.id}:${latestAttempt.id}`,
+            })
           : await client.jobs.get(latestAttempt.externalJobId);
       const active = {
         attemptId: latestAttempt.id,
@@ -331,6 +334,15 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
       this.#active.delete(job.id);
       this.#canceled.delete(job.id);
     }
+  }
+
+  #enqueue(run: () => Promise<void>): Promise<void> {
+    const queued = this.#executionTail.catch(() => undefined).then(run);
+    this.#executionTail = queued.then(
+      () => undefined,
+      () => undefined,
+    );
+    return queued;
   }
 
   async #finishExecution(

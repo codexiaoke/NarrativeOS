@@ -211,7 +211,7 @@ describe('ComfyUiMediaGenerationExecutor', () => {
               inputs: { image: { class_type: 'core/ASSET', inputs: { id: 'uploaded-end' } } },
             },
           }),
-          { idempotencyKey: jobId },
+          { idempotencyKey: `${jobId}:${attemptId}` },
         );
         // This connector intentionally returns no video: assert submission, never media quality.
         const metadata = requests.find((r) => r.payload.status === 'running')?.payload
@@ -414,6 +414,60 @@ describe('ComfyUiMediaGenerationExecutor', () => {
     );
     expect(connector.createClient).toHaveBeenCalledWith('http://127.0.0.1:8189', undefined);
     await expect(readFile(path.join(temporaryRoot, jobId, attemptId))).rejects.toThrow();
+  });
+
+  it('serializes ComfyUI submissions so one job finishes collecting before the next starts', async () => {
+    const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), 'nos-media-executor-'));
+    temporaryRoots.push(temporaryRoot);
+    const requests: Array<{ operation: string; payload: Record<string, unknown> }> = [];
+    const secondJobId = id(15);
+    const persisted = workspace();
+    persisted.jobs.push({ ...job(), id: secondJobId, targetId: 'chen-he' });
+    const kernelClient = createKernelClient(requests, true, persisted);
+    let finishFirst!: () => void;
+    const firstResult = new Promise<void>((resolve) => {
+      finishFirst = resolve;
+    });
+    const submit = vi.fn(
+      async (workflow: unknown, options: { readonly idempotencyKey: string }) => {
+        void workflow;
+        void options;
+        const submissionNumber = submit.mock.calls.length;
+        return {
+          cancel: vi.fn(async () => undefined),
+          id: `comfy-job-${submissionNumber}`,
+          outputs: [],
+          result: vi.fn(async () => {
+            if (submissionNumber === 1) await firstResult;
+            return { status: 'success' };
+          }),
+          status: 'running',
+        };
+      },
+    );
+    const executor = createExecutor({
+      connector: {
+        createClient: vi.fn(() => ({
+          submit,
+          workflows: { fromJson: (graph: Record<string, unknown>) => graph },
+        })),
+      },
+      kernelClient,
+      temporaryRoot,
+    });
+
+    executor.execute(jobId, projectId);
+    executor.execute(secondJobId, projectId);
+
+    await vi.waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(submit).toHaveBeenCalledOnce();
+    finishFirst();
+    await vi.waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    expect(submit.mock.calls.map((call) => call[1])).toEqual([
+      { idempotencyKey: `${jobId}:${attemptId}` },
+      { idempotencyKey: `${secondJobId}:${attemptId}` },
+    ]);
   });
 
   it('records a Chinese actionable failure when the workflow is not published', async () => {
