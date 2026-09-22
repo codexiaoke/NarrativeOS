@@ -1490,9 +1490,9 @@ describe('NarrativeToolGateway', () => {
       sessionId: 'prompt-reroute-test',
       projectId: PROJECT_ID,
       userMessage:
-        '先把周扬还没做的表情图做出来，沿用现在三视图里的人和衣服，别重新设计。做完给我看。',
+        '先把周扬还没做的表情图做出来，画克制平静、轻微不舍、欲言又止和释然，沿用现在三视图里的人和衣服。',
       authorizationSource:
-        '先把周扬还没做的表情图做出来，沿用现在三视图里的人和衣服，别重新设计。做完给我看。',
+        '先把周扬还没做的表情图做出来，画克制平静、轻微不舍、欲言又止和释然。',
       intent: {
         objective: '补齐人物表情图',
         mode: 'edit',
@@ -1511,7 +1511,16 @@ describe('NarrativeToolGateway', () => {
     const toolNames = (await client.listTools()).tools.map((tool) => tool.name);
     expect(toolNames).toContain('media_generation.generate_character_image');
     expect(toolNames).not.toContain('media_generation.adopt_candidate');
-    expect(toolNames).not.toContain('character_visual.prepare_prompt');
+    expect(toolNames).toContain('character_visual.prepare_prompt');
+    const prepared = await client.callTool({
+      name: 'character_visual.prepare_prompt',
+      arguments: {
+        character: '周扬',
+        view: 'expression_sheet',
+        instruction: '画克制平静、轻微不舍、欲言又止和释然四种细微表情。',
+      },
+    });
+    expect(prepared.isError).not.toBe(true);
     const result = await client.callTool({
       name: 'media_generation.generate_character_image',
       arguments: {
@@ -1520,7 +1529,14 @@ describe('NarrativeToolGateway', () => {
       },
     });
     expect(result.isError).not.toBe(true);
-    expect(prepareCharacterPrompt).not.toHaveBeenCalled();
+    expect(prepareCharacterPrompt).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        input: expect.objectContaining({
+          character: '周扬',
+          view: 'expression_sheet',
+        }),
+      }),
+    );
     expect(generate).toHaveBeenCalledExactlyOnceWith(
       { character: '周扬', role: '六宫格表情表' },
       runId,
@@ -1595,6 +1611,7 @@ describe('NarrativeToolGateway', () => {
     const initialTools = (await client.listTools()).tools.map((tool) => tool.name);
     expect(initialTools).toEqual(
       expect.arrayContaining([
+        'character_visual.prepare_prompt',
         'media_generation.generate_character_image',
         'media_generation.get_workspace',
       ]),
@@ -1604,7 +1621,6 @@ describe('NarrativeToolGateway', () => {
       'media_generation.crop_reference_image',
       'media_generation.inspect_image',
       'media_generation.create_job',
-      'character_visual.prepare_prompt',
       'character_visual.develop',
     ])
       expect(initialTools).not.toContain(toolName);

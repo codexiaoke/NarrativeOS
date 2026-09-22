@@ -1551,15 +1551,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         runTool(async () => {
           if (!this.#prepareCharacterPrompt || !capability.projectId || !capability.task)
             throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '人物提示词准备服务尚未就绪。');
-          if (isCharacterImageGenerationOnly(capability.task))
-            return generateCharacterImage(
-              {
-                character: input.character,
-                role: characterImagePromptGenerationRole(input.view),
-                regenerate: characterImageRegenerationRequested(capability.task.userMessage),
-              },
-              capability.task.runId,
-            );
           return this.#prepareCharacterPrompt({
             input,
             projectId: capability.projectId,
@@ -2527,7 +2518,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'media_generation.generate_character_image',
       {
         description:
-          '生成人物图片的首选入口，也是实际生成请求的第一步。只传 character（人物姓名）和 role（图片用途，默认人物三视图合图）；表情图的 role 必须传“六宫格表情表”，不要传 view。可选已有预设名称。宿主会为尚无视觉目标的人物建立完整视觉与提示词，并自动准备已授权的内置文生图或人物图生图工作流、真实试跑、发布预设、选择当前人物参考图；脸部近景需要时自动制作可追溯裁切。不必先读取图片工作区或整套提示词，不传模型参数或内部编号，不调用 develop 或 prepare_prompt 做生成准备，也不要手工配置工作流。每个人物和用途调用一次，结果供用户选择，不能自行采用。',
+          '生成人物图片的首选入口。只传 character（人物姓名）和 role（图片用途，默认人物三视图合图）；表情图的 role 必须传“六宫格表情表”，不要传 view。用户只要求常规用途时直接调用；用户同时指定了该张图必须出现的具体表情、动作、构图或光线时，先调用 character_visual.prepare_prompt 保存这些要求，再调用本工具并设 regenerate=true。宿主会为尚无视觉目标的人物建立完整视觉与提示词，并自动导入已连接 ComfyUI 的匹配工作流、真实试跑、发布预设、选择当前人物参考图；脸部近景需要时自动制作可追溯裁切。不必读取图片工作区或整套提示词，不传模型参数或内部编号，不手工配置工作流。每个人物和用途调用一次，结果供用户选择，不能自行采用。',
         inputSchema: generateCharacterImageArgumentsSchema,
       },
       (input) =>
@@ -4090,6 +4081,7 @@ function scopedProjectToolNames(capability: ProjectCapability): Set<string> | un
   if (capability.task) {
     if (isCharacterImageGenerationOnly(capability.task)) {
       const tools = new Set([
+        'character_visual.prepare_prompt',
         'media_generation.generate_character_image',
         'media_generation.get_workspace',
         'media_generation.present_candidates',
@@ -4278,6 +4270,8 @@ function assertCapabilityActive(capability: ProjectCapability): void {
 function taskAllowsTool(task: RuntimeTaskRecord, name: string): boolean {
   if (name === 'media_generation.adopt_candidate' && task.intent.adoptMediaCandidates !== true)
     return false;
+  if (name === 'character_visual.prepare_prompt' && isCharacterImageGenerationOnly(task))
+    return true;
   if (
     name === 'storyboard.cancel_scene_task' &&
     !taskExplicitlyRequestsCancellation(task.userMessage)

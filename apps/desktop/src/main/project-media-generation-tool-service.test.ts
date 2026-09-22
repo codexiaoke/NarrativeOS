@@ -33,6 +33,7 @@ import {
 } from './bundled-video-workflows';
 import {
   ProjectMediaGenerationToolService,
+  characterExecutionNegativePrompt,
   characterExecutionPrompt,
   characterVideoPrompt,
 } from './project-media-generation-tool-service';
@@ -53,8 +54,19 @@ describe('ProjectMediaGenerationToolService', () => {
     const prompt =
       'Live-action realism. Four-panel full-body pose sheet, identical person repeated across all four panels. Subject identity and grey jacket stay fixed. Accessories present in every panel. Panel 1, neutral standing with hands down. Panel 2, natural walking stride. Panel 3, alert stance. Panel 4, contained emotional outburst. Lighting across the sheet consistent and restrained. Identical casting across all four frames.';
     const result = characterExecutionPrompt(prompt, 'pose_sheet');
-    expect(result).toBe(prompt);
+    expect(result).toContain(prompt);
+    expect(result).toContain('one exact 2-by-2 grid');
     expect(result).toMatch(/Four-panel|Panel 1,|across all four panels/u);
+  });
+
+  it('removes preserved identity facts from a contradictory negative prompt', () => {
+    const positive =
+      'Narrow elongated face, black straight hair in a tight low ponytail, black turtleneck, and dark brown flat ankle boots.';
+    const negative =
+      'anime face, malformed hands, narrow elongated face, black straight hair in a tight low ponytail, identity: Chen He, light khaki cardigan, white tee';
+    expect(characterExecutionNegativePrompt(positive, negative)).toBe(
+      'anime face, malformed hands',
+    );
   });
 
   it('turns a character sheet prompt into a five-reference H3 video prompt', () => {

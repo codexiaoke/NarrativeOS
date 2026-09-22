@@ -1388,7 +1388,10 @@ export class ProjectMediaGenerationToolService {
           target.prompt.view,
         ),
         negativePrompt: capabilities.availableInputSlots.includes('negative_prompt')
-          ? target.prompt.effectiveNegativePrompt
+          ? characterExecutionNegativePrompt(
+              target.prompt.effectivePositivePrompt,
+              target.prompt.effectiveNegativePrompt,
+            )
           : '',
         context: { ...target.context, characterPromptView: target.prompt.view },
         characterGenerationMode: initial ? 'initial_design' : 'reference',
@@ -1889,10 +1892,44 @@ function characterWorkflowForView(view: string): CharacterWorkflowSelection {
 }
 
 export function characterExecutionPrompt(value: string, view: string): string {
-  void view;
-  // The connected Qwen edit workflow creates the complete requested sheet in one pass. Preserve
-  // the formal prompt's panel layout instead of stripping it for the retired per-panel bundles.
-  return value;
+  const instruction = {
+    face_closeup:
+      'Edit the provided reference into one single front-facing head-and-shoulders portrait. The face and hair must fill most of the square frame. Do not output a full-body person, turnaround, collage, contact sheet, or multiple panels.',
+    expression_sheet:
+      'Edit the provided reference into one exact 2-by-3 grid of six equal head-and-shoulders portraits. Keep the same face, hair, clothing neckline, framing, camera angle, and lighting in all six panels. Do not include a full-body figure or mix portrait and body panels.',
+    pose_sheet:
+      'Edit the provided reference into one exact 2-by-2 grid of four equal full-body action panels. Show the complete head, hands, legs, and footwear in every panel, with one person per panel and the same face and costume throughout.',
+    costume_reference:
+      'Edit the provided reference into one costume continuity sheet. Include a complete front view, side view, back view, and separate close details of the actual garment layers, fabric, cuffs, closures, accessories, and footwear. Do not redesign, crop, detach, or shorten the clothing.',
+  }[view];
+  return instruction === undefined ? value : `${instruction}\n\n${value}`;
+}
+
+export function characterExecutionNegativePrompt(positive: string, negative: string): string {
+  const withoutIdentityDump = negative.replace(
+    /(?:^|[,;]\s*)identity\s*:[\s\S]*$/iu,
+    '',
+  );
+  const positiveTokens = new Set(promptTokens(positive));
+  return withoutIdentityDump
+    .split(/[,;\n]+/u)
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0)
+    .filter((item) => {
+      if (NEGATIVE_VISUAL_ERROR.test(item)) return true;
+      const tokens = promptTokens(item);
+      if (tokens.length < 2) return true;
+      const overlap = tokens.filter((token) => positiveTokens.has(token)).length / tokens.length;
+      return overlap < 0.75;
+    })
+    .join(', ');
+}
+
+const NEGATIVE_VISUAL_ERROR =
+  /\b(?:altered|anime|blur|cgi|complex|cropped|different|distorted|excessive|extra|incorrect|inconsistent|illustration|logo|low[- ]?quality|malformed|missing|misplaced|moved|plastic|removed|replaced|swapped|text|watermark|waxy|wrong)\b/iu;
+
+function promptTokens(value: string): string[] {
+  return value.toLowerCase().match(/[a-z0-9]+/gu) ?? [];
 }
 
 export function characterVideoPrompt(identityPrompt: string, action: string): string {

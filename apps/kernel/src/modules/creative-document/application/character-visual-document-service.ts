@@ -732,7 +732,7 @@ function promptVariables(
       assetInstruction: assetInstruction(view),
       motionStyle: profile.motionStyle,
       negativeConstraints: [
-        ...identity.immutableConstraints,
+        ...identity.immutableConstraints.filter(isNegativeVisualConstraint),
         'visual medium, culture, or period inconsistent with the approved project design',
       ],
       paletteMood: profile.paletteMood,
@@ -762,6 +762,12 @@ function promptVariables(
       ].join('; '),
     },
   };
+}
+
+function isNegativeVisualConstraint(value: string): boolean {
+  return /\b(?:altered|changed|different|incorrect|inconsistent|missing|misplaced|moved|removed|replaced|swapped|wrong)\b/iu.test(
+    value,
+  );
 }
 
 function assetInstruction(view: AssetView): string {
