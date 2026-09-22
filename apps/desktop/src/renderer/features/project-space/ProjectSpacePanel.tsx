@@ -1,4 +1,5 @@
 import { DirectorWorkbench } from './DirectorWorkbench';
+import { CharacterMediaActions } from './CharacterMediaActions';
 import { ImageLightbox } from './ImageLightbox';
 import { ProjectSettingsCard } from '../projects/ProjectSettingsCard';
 import { ProjectCreativeBriefCard } from '../projects/ProjectCreativeBriefCard';
@@ -881,6 +882,7 @@ export function ProjectSpacePanel({
               />
             ) : (
               <ProjectSpaceContent
+                onRequestAgent={onRequestAgent}
                 bridge={bridge}
                 onSaved={refresh}
                 data={viewState.data}
@@ -1134,6 +1136,7 @@ function AutonomousSceneProductionControl({
 
 function ProjectSpaceContent({
   bridge,
+  onRequestAgent,
   onSaved,
   data,
   focusTargetKey,
@@ -1149,6 +1152,7 @@ function ProjectSpaceContent({
   sceneImageGenerationError,
   tabId,
 }: {
+  readonly onRequestAgent?: ((text: string) => void) | undefined;
   readonly bridge: ProjectSpaceBridge;
   readonly onSaved: () => void;
   readonly data: ProjectSpaceViewData;
@@ -1252,6 +1256,7 @@ function ProjectSpaceContent({
     return (
       <div className={css.stack}>
         <FormalCharacterDesignContent
+          onRequestAgent={onRequestAgent}
           bridge={bridge}
           design={data.design}
           focusTargetKey={focusTargetKey}
@@ -2413,6 +2418,7 @@ function StoryKnowledgeContent({
 
 function FormalCharacterDesignContent({
   bridge,
+  onRequestAgent,
   design,
   focusTargetKey,
   mediaWorkspace,
@@ -2420,6 +2426,7 @@ function FormalCharacterDesignContent({
   relationshipVersion,
   visualDocument,
 }: {
+  readonly onRequestAgent?: ((text: string) => void) | undefined;
   readonly bridge?: ProjectSpaceBridge | undefined;
   readonly design: MainAgentCharacterDesignSnapshot;
   readonly focusTargetKey?: string | undefined;
@@ -2428,7 +2435,7 @@ function FormalCharacterDesignContent({
   readonly relationshipVersion?: number | null;
   readonly visualDocument?: CharacterVisualCreativeDocument | null;
 }) {
-  const { current: currentMediaWorkspace } = useLiveMediaWorkspace(
+  const { current: currentMediaWorkspace, refresh: refreshMedia } = useLiveMediaWorkspace(
     bridge,
     projectId,
     mediaWorkspace,
@@ -2506,6 +2513,8 @@ function FormalCharacterDesignContent({
               >
                 <p>{character.description}</p>
                 <FormalCharacterVisualDetails
+                  onRequestAgent={onRequestAgent}
+                  onRefresh={refreshMedia}
                   bridge={bridge}
                   characterKey={character.characterKey}
                   characterName={character.name}
@@ -2655,12 +2664,16 @@ function FormalCharacterVisualOverview({
 
 function FormalCharacterVisualDetails({
   bridge,
+  onRefresh,
+  onRequestAgent,
   characterKey,
   characterName,
   mediaWorkspace,
   projectId,
   visualDocument,
 }: {
+  readonly onRequestAgent?: ((text: string) => void) | undefined;
+  readonly onRefresh: () => Promise<void>;
   readonly bridge?: ProjectSpaceBridge | undefined;
   readonly characterKey: string;
   readonly characterName: string;
@@ -2756,7 +2769,19 @@ function FormalCharacterVisualDetails({
                         mediaKind="image"
                         projectId={projectId}
                       />
-                      <small>待选择 · 在对话中告诉 Agent 采用或修改</small>
+                      <small>候选 {candidateIndex + 1} · 尚未采用</small>
+                      <CharacterMediaActions
+                        bridge={bridge}
+                        projectId={projectId}
+                        character={characterName}
+                        role={promptLabel}
+                        job={jobs.find((job) => job.id === candidate.jobId)}
+                        candidate={candidate}
+                        outdated={jobs.some(
+                          (job) => job.id === candidate.jobId && sourceStatus(job) === 'outdated',
+                        )}
+                        onRefresh={onRefresh}
+                      />
                       {jobs.some(
                         (job) => job.id === candidate.jobId && sourceStatus(job) === 'outdated',
                       ) && <small>来源已更新 · 需按当前设定重新生成</small>}
@@ -2780,12 +2805,28 @@ function FormalCharacterVisualDetails({
                   ? pending.length > 0
                     ? '尚未采用为正式人物素材'
                     : latestJob === undefined
-                      ? '尚未生成图片，可让 Agent 生成'
+                      ? '点击生成图片，完成后在这里选择采用'
                       : latestJob.status === 'failed'
-                        ? '可让 Agent 查看原因并重试'
+                        ? '本次未完成，可以重新生成'
                         : '进度与图片会自动更新'
                   : `${asset.name} · 已绑定当前人物`}
               </small>
+              {bridge !== undefined && projectId !== undefined && (
+                <CharacterMediaActions
+                  key={`${characterKey}:${prompt.promptId}`}
+                  bridge={bridge}
+                  projectId={projectId}
+                  character={characterName}
+                  role={prompt.view}
+                  job={latestJob}
+                  onRefresh={onRefresh}
+                  onRequestAgent={
+                    onRequestAgent === undefined
+                      ? undefined
+                      : (text) => onRequestAgent(text.replaceAll(prompt.view, promptLabel))
+                  }
+                />
+              )}
               {asset !== undefined &&
                 latestJob !== undefined &&
                 !['completed', 'failed', 'canceled'].includes(latestJob.status) && (

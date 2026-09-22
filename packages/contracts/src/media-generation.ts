@@ -710,3 +710,28 @@ export type MediaGenerationTargetType = z.infer<typeof mediaGenerationTargetType
 export type MediaGenerationWorkspace = z.infer<typeof mediaGenerationWorkspaceSchema>;
 export type MediaPromptTemplate = z.infer<typeof mediaPromptTemplateSchema>;
 export type MediaPromptTemplateVersion = z.infer<typeof mediaPromptTemplateVersionSchema>;
+
+// Desktop intent endpoint: runtime resolves workflow, reference and prompt versions.
+export const MEDIA_GENERATION_GENERATE_CHARACTER_CHANNEL =
+  'narrativeos:media-generation:generate-character' as const;
+export const MEDIA_GENERATION_GENERATE_CHARACTER_OPERATION =
+  'mediaGeneration.generateCharacter' as const;
+export const mediaGenerationGenerateCharacterRequestSchema = requestSchema(
+  MEDIA_GENERATION_GENERATE_CHARACTER_OPERATION,
+  z
+    .object({
+      projectId: projectIdSchema,
+      character: boundedText(120),
+      role: boundedText(120),
+      regenerate: z.boolean().default(false),
+      requestKey: idempotencyKeySchema,
+    })
+    .strict(),
+);
+export const mediaGenerationGenerateCharacterResponseSchema = responseSchema(
+  MEDIA_GENERATION_GENERATE_CHARACTER_OPERATION,
+  z.object({ jobId: z.uuid() }).strict(),
+);
+export type MediaGenerationGenerateCharacterRequest = z.infer<
+  typeof mediaGenerationGenerateCharacterRequestSchema
+>;

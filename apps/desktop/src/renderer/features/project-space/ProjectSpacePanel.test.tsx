@@ -2104,7 +2104,7 @@ describe('ProjectSpacePanel', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0);
       });
-      expect(screen.getByText('尚未生成图片，可让 Agent 生成')).toBeTruthy();
+      expect(screen.getByText('点击生成图片，完成后在这里选择采用')).toBeTruthy();
       workspace = { ...workspace, jobs: [job] };
       await act(async () => {
         await vi.advanceTimersByTimeAsync(3_000);

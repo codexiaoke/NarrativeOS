@@ -71,19 +71,9 @@ import {
   prepareImagePromptSchema,
   type ProjectImagePromptService,
 } from './project-image-prompt-service';
-import {
-  ensureBundledCharacterReferencePreset,
-  ensureRemoteCharacterTextPreset,
-  ensureRemoteCharacterReferencePreset,
-  registerProjectImageTools,
-} from './project-image-tools';
-import {
-  persistTurnaroundExpressionCrop,
-  persistTurnaroundFaceCrop,
-  persistTurnaroundFullBodyCrop,
-  persistTurnaroundVideoReferences,
-} from './reference-image-crop';
-import { ensureBundledMultiReferenceVideoPreset } from './project-video-tools';
+import { registerProjectImageTools } from './project-image-tools';
+import { createProjectMediaService } from './project-media-service';
+
 import {
   developCharacterVisualSchema,
   type ProjectInternalCharacterVisualService,
@@ -189,7 +179,6 @@ import {
   mediaGenerationGetWorkspaceArgumentsSchema,
   mediaGenerationJobActionArgumentsSchema,
   mediaGenerationPresentCandidatesArgumentsSchema,
-  ProjectMediaGenerationToolService,
 } from './project-media-generation-tool-service';
 import { ProjectProductionPreparationService } from './project-production-preparation-service';
 import { ProjectStoryKnowledgeToolService } from './project-story-knowledge-tool-service';
@@ -1226,53 +1215,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       for (const refresh of capability.toolScopeRefreshers) refresh();
     };
 
-    const mediaGeneration = new ProjectMediaGenerationToolService(
+    const mediaGeneration = createProjectMediaService(
       this.#kernel,
       capability.projectId,
       this.#mediaGenerationExecutor,
-      undefined,
-      (input) => {
-        if (input.workflow === 'storyboard-character-frame')
-          return ensureBundledCharacterReferencePreset(this.#kernel, this.#validateWorkflow, input);
-        if (!input.connection)
-          throw new ProjectAgentToolError(
-            'DEPENDENCY_ERROR',
-            '当前没有可读取工作流库的 ComfyUI 连接。',
-          );
-        return ensureRemoteCharacterReferencePreset(this.#kernel, this.#validateWorkflow, {
-          ...input,
-          connection: input.connection,
-        });
-      },
-      async (input) =>
-        (
-          await (
-            input.view === 'expression_sheet'
-              ? persistTurnaroundExpressionCrop
-              : input.view === 'face_closeup'
-                ? persistTurnaroundFaceCrop
-                : persistTurnaroundFullBodyCrop
-          )(this.#kernel, input.projectId, input.artifactId, input.expectedSha256)
-        ).crop,
-      async (input) =>
-        (
-          await persistTurnaroundFullBodyCrop(
-            this.#kernel,
-            input.projectId,
-            input.artifactId,
-            input.expectedSha256,
-          )
-        ).crop,
-      (input) => ensureRemoteCharacterTextPreset(this.#kernel, this.#validateWorkflow, input),
-      (input) =>
-        ensureBundledMultiReferenceVideoPreset(this.#kernel, this.#validateWorkflow, input),
-      (input) =>
-        persistTurnaroundVideoReferences(
-          this.#kernel,
-          input.projectId,
-          input.artifactId,
-          input.expectedSha256,
-        ),
+      this.#validateWorkflow,
     );
     registerDirectorWorkbenchTools(
       server,

@@ -1,4 +1,10 @@
 import {
+  MEDIA_GENERATION_GENERATE_CHARACTER_CHANNEL,
+  mediaGenerationGenerateCharacterRequestSchema,
+  mediaGenerationGenerateCharacterResponseSchema,
+  type MediaGenerationGenerateCharacterRequest,
+} from '@narrativeos/contracts';
+import {
   type DirectorBridge,
   DIRECTOR_GET_WORKSPACE_CHANNEL,
   DIRECTOR_CONFIRM_SHOT_CHANNEL,
@@ -857,6 +863,9 @@ export interface NarrativeOSBridge {
     ): Promise<WorkflowValidationReport>;
   };
   readonly mediaGeneration: {
+    generateCharacter(
+      input: MediaGenerationGenerateCharacterRequest['payload'],
+    ): Promise<{ jobId: string }>;
     adoptCandidate(
       input: MediaGenerationAdoptCandidateRequest['payload'],
     ): Promise<MediaGenerationWorkspace['assets'][number]>;
@@ -1647,6 +1656,14 @@ const bridge: NarrativeOSBridge = Object.freeze({
       );
       const response = mediaGenerationRetryJobResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    generateCharacter: async (input: MediaGenerationGenerateCharacterRequest['payload']) => {
+      const payload = mediaGenerationGenerateCharacterRequestSchema.shape.payload.parse(input);
+      const response = mediaGenerationGenerateCharacterResponseSchema.parse(
+        await ipcRenderer.invoke(MEDIA_GENERATION_GENERATE_CHARACTER_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(response.error.message);
       return response.result;
     },
     createJob: async (input: MediaGenerationCreateJobRequest['payload']) => {

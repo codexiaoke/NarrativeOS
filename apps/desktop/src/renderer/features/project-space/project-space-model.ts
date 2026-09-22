@@ -1,3 +1,4 @@
+import type { MediaGenerationGenerateCharacterRequest } from '@narrativeos/contracts';
 import type { DirectorBridge, DirectorWorkspace } from '@narrativeos/contracts';
 import {
   characterImagePromptLabel,
@@ -278,6 +279,9 @@ export interface ProjectSpaceBridge {
     onChanged?(listener: (event: CreativeDocumentNotification) => void): () => void;
   };
   readonly mediaGeneration: {
+    generateCharacter?(
+      input: MediaGenerationGenerateCharacterRequest['payload'],
+    ): Promise<{ jobId: string }>;
     adoptCandidate(
       input: MediaGenerationAdoptCandidateRequest['payload'],
     ): Promise<MediaGenerationWorkspace['assets'][number]>;

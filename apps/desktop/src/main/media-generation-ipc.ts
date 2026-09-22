@@ -1,6 +1,15 @@
 import { randomUUID } from 'node:crypto';
 
 import { ipcMain } from 'electron';
+import { ProjectAgentToolError } from './project-agent-query-service';
+import { createProjectMediaService } from './project-media-service';
+import { validateComfyUiWorkflow } from './workflow-validation';
+import {
+  MEDIA_GENERATION_GENERATE_CHARACTER_CHANNEL,
+  MEDIA_GENERATION_GENERATE_CHARACTER_OPERATION,
+  mediaGenerationGenerateCharacterRequestSchema,
+  mediaGenerationGenerateCharacterResponseSchema,
+} from '@narrativeos/contracts';
 
 import {
   MEDIA_GENERATION_ADOPT_CANDIDATE_CHANNEL,
@@ -72,6 +81,41 @@ export function registerMediaGenerationIpc(
   logger: Logger,
   dependencies?: MediaGenerationIpcDependencies,
 ): () => void {
+  ipcMain.handle(MEDIA_GENERATION_GENERATE_CHARACTER_CHANNEL, async (_event, payload: unknown) => {
+    const requestId = randomUUID();
+    const parsed = mediaGenerationGenerateCharacterRequestSchema.shape.payload.safeParse(payload);
+    const respond = (error: ProtocolError) =>
+      mediaGenerationGenerateCharacterResponseSchema.parse(
+        failure(MEDIA_GENERATION_GENERATE_CHARACTER_OPERATION, requestId, error),
+      );
+    if (!parsed.success) return respond(validationError(requestId));
+    if (!dependencies?.jobExecutor) return respond(unavailableError(requestId));
+    try {
+      const service = createProjectMediaService(
+        kernelClient,
+        parsed.data.projectId,
+        dependencies.jobExecutor,
+        (input) => validateComfyUiWorkflow(kernelClient, input, dependencies),
+      );
+      const result = await service.generateCharacterImage(
+        {
+          character: parsed.data.character,
+          role: parsed.data.role,
+          regenerate: parsed.data.regenerate,
+        },
+        parsed.data.requestKey,
+      );
+      return mediaGenerationGenerateCharacterResponseSchema.parse({
+        protocolVersion: PROTOCOL_VERSION,
+        operation: MEDIA_GENERATION_GENERATE_CHARACTER_OPERATION,
+        requestId,
+        ok: true,
+        result: { jobId: result.job.id },
+      });
+    } catch (error) {
+      return respond(mapMediaGenerationError(error, requestId));
+    }
+  });
   ipcMain.handle(MEDIA_GENERATION_GET_WORKSPACE_CHANNEL, async (_event, payload: unknown) => {
     const requestId = randomUUID();
     const parsed = mediaGenerationGetWorkspaceRequestSchema.shape.payload.safeParse(payload);
@@ -346,13 +390,32 @@ export function registerMediaGenerationIpc(
       );
     }
     try {
+      if (parsed.data.targetType === 'character') {
+        const result = await createProjectMediaService(
+          kernelClient,
+          parsed.data.projectId,
+          dependencies?.jobExecutor,
+          undefined,
+        ).adoptCandidate({
+          candidateId: parsed.data.candidateId,
+          assetName: parsed.data.assetName,
+          isPrimary: parsed.data.isPrimary,
+        });
+        return mediaGenerationAdoptCandidateResponseSchema.parse({
+          protocolVersion: PROTOCOL_VERSION,
+          operation: MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION,
+          requestId,
+          ok: true,
+          result: { asset: result.asset, bindingId: result.bindingId },
+        });
+      }
       return mediaGenerationAdoptCandidateResponseSchema.parse(
         await kernelClient.request(
           createMediaGenerationAdoptCandidateRequest(requestId, parsed.data),
         ),
       );
     } catch (error) {
-      const protocolError = mapProtocolError(error, requestId);
+      const protocolError = mapMediaGenerationError(error, requestId);
       logFailure(logger, MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION, protocolError, requestId);
       return mediaGenerationAdoptCandidateResponseSchema.parse(
         failure(MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION, requestId, protocolError),
@@ -361,6 +424,7 @@ export function registerMediaGenerationIpc(
   });
 
   return () => {
+    ipcMain.removeHandler(MEDIA_GENERATION_GENERATE_CHARACTER_CHANNEL);
     ipcMain.removeHandler(MEDIA_GENERATION_GET_WORKSPACE_CHANNEL);
     ipcMain.removeHandler(MEDIA_GENERATION_SAVE_CONNECTION_CHANNEL);
     ipcMain.removeHandler(MEDIA_GENERATION_TEST_CONNECTION_CHANNEL);
@@ -421,6 +485,16 @@ function unavailableError(traceId: string): ProtocolError {
 }
 
 function mapMediaGenerationError(error: unknown, traceId: string): ProtocolError {
+  if (error instanceof ProjectAgentToolError)
+    return {
+      code: error.code === 'CONFLICT' ? 'CONFLICT' : 'DEPENDENCY_ERROR',
+      message:
+        error.code === 'CONFLICT'
+          ? '人物设定已经更新，请先复核这项图片要求，再按新设定生成。'
+          : '当前图片生成条件还未准备好，请在对话中让 AI 检查图片连接和参考素材。',
+      retryable: false,
+      traceId,
+    };
   if (error instanceof ComfyUiConnectorError) {
     if (error.code === 'AUTHENTICATION_REJECTED') {
       return {
