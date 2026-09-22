@@ -57,6 +57,8 @@ NarrativeOS/
 | `apps/server/src/bootstrap.ts` | 组装核心、适配器、权限与配置 | 具体实现的集中装配点 |
 | `apps/server/src/http/` | API、媒体访问、认证、静态产物与事件流 | 只做协议转换并调用应用服务 |
 | `apps/server/src/mcp/` | 工具、可选资源与协议能力适配 | 从共享契约绑定工具，不另写业务规则 |
+| `apps/server/src/mcp/registry.ts` | 工具注册、说明、Schema 与应用服务绑定 | 定义来源唯一，不复制一份业务 Schema |
+| `apps/server/src/mcp/profiles.ts` | 固定接入集合、授权过滤与稳定排序 | 搜索及阶段变化不修改连接的工具列表 |
 | `apps/server/src/worker/` | 定时唤起、领取调度和优雅停止 | 调用核心任务用例；不靠聊天轮询 |
 | `apps/server/src/maintenance.ts` | 离线迁移、备份与恢复入口 | 独占锁，与正常服务互斥 |
 | `apps/cli/src/commands/` | setup、status 等命令编排 | 生命周期命令与业务命令分开 |
@@ -108,6 +110,7 @@ packages/core/src/
 │   ├── prompts/                # 图片 / 视频提示词保存、读取与差异
 │   ├── changes/                # 跨对象变更集的校验与提交
 │   ├── context/                # 上下文、图谱查询和修改影响
+│   ├── capabilities/           # 注册能力检索及 Jev 有限推荐
 │   ├── assets/                 # 素材需求、导入、关联、采用与缺项
 │   ├── workflows/              # 检查与登记实际工作流映射
 │   ├── generation-plans/       # 组合提示词、参考、工作流与执行参数
@@ -131,6 +134,8 @@ packages/core/src/
 `packages/adapters/src/` 下设置 `sqlite/`、`files/`、`comfyui/`、`jev/` 和 `system/`。SQL 表、查询、索引及迁移脚本统一放在 `sqlite/`；供应商节点解析、上传和结果协议放在对应适配器中。Jev 是一期判断接口的实际实现；未配置时返回配置缺项，不启用 LLM 替代，具体行为见 [07](07-configuration-and-jev.md)。
 
 `contracts` 维护命令、查询、事件和错误的唯一业务 Schema，并派生 TypeScript 类型及协议所需定义。具体业务不变量只在 core 中实现；MCP 与 HTTP 的外层结果包装各自在 transport 处理。
+
+能力检索读取应用级能力目录，不反向依赖 MCP SDK 或连接状态；MCP 注册映射能力到具体工具名。工具描述、参数来源、固定集合与版本规则见 [12](12-mcp-tools-and-parameters.md)，契约与实现均以该目录方案逐步建立。
 
 ## 本体与技能不是内置 Agent
 
