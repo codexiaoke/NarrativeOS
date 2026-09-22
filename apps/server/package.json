@@ -8,6 +8,7 @@
     "./http": "./src/http/create-server.ts"
   },
   "dependencies": {
+    "@fastify/static": "10.1.4",
     "@modelcontextprotocol/sdk": "1.30.0",
     "@narrativeos/adapters": "workspace:*",
     "@narrativeos/contracts": "workspace:*",

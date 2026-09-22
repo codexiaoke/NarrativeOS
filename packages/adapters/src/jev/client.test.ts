@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createJevProvider } from './client.js';
-import { defaultApplicationConfig } from '@narrativeos/contracts/settings';
+import { defaultApplicationConfig } from '@narrativeos/contracts/configuration';
 const config = { ...defaultApplicationConfig().jev, apiKey: 'test-only-secret' };
 const input = { state: '先讨论人物，不要写完整故事。', question: { instructions: '用户希望讨论还是成稿？', options: { discuss: '讨论', draft: '成稿' } } };
 const response = { model: 'jev-test', answers: { assessment: { type: 'choice', choice: 'discuss', probabilities: { discuss: 0.98, draft: 0.02 }, confidence: 0.95 } }, usage: { input_tokens: 12, output_tokens: 8 } };

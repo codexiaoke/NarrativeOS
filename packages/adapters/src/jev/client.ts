@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
 import type { DecisionFailure, DecisionProvider, ProviderEvaluation } from '@narrativeos/core/ports';
-import type { ApplicationConfig } from '@narrativeos/contracts/settings';
+import type { ApplicationConfig } from '@narrativeos/contracts/configuration';
 import { parseResponse, requestBody } from './protocol.js';
 
 export function createJevProvider(config: ApplicationConfig['jev'], options: { fetch?: typeof fetch; timeoutMs?: number; maxRetries?: number } = {}): DecisionProvider {

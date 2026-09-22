@@ -1,3 +1,7 @@
+import fastifyStatic from '@fastify/static';
+import { SessionExchangeInputSchema } from '@narrativeos/contracts/configuration';
+import { createSessions } from './auth/sessions.js';
+import { registerConfigurationRoutes } from './routes/configuration.js';
 import Fastify, { type FastifyRequest } from 'fastify';
 import { timingSafeEqual } from 'node:crypto';
 import { BusinessError, ErrorResponseSchema } from '@narrativeos/contracts/common';
@@ -6,8 +10,9 @@ import { registerMcpHttp } from '../mcp/register-http.js';
 import type { Application, ExecutionContext } from '@narrativeos/core/application';
 
 export interface ClientCredential { token: string; context: ExecutionContext }
-export function createServer(options: { application: Application; credentials: readonly ClientCredential[]; instanceId: string }) {
+export function createServer(options: { application: Application; credentials: readonly ClientCredential[]; instanceId: string; webDirectory?: string }) {
   const app = Fastify({ logger: false, bodyLimit: 1024 * 1024, ajv: { customOptions: { removeAdditional: false, coerceTypes: false, useDefaults: false } } });
+  const sessions = createSessions();
   const contexts = new WeakMap<FastifyRequest, ExecutionContext>();
   app.addHook('onRequest', async request => {
     const host = request.headers.host;
@@ -15,11 +20,21 @@ export function createServer(options: { application: Application; credentials: r
     try { url = new URL(`http://${host}`); } catch { throw denied('FORBIDDEN', '请求地址无效。'); }
     if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.username || url.password || url.pathname !== '/') throw denied('FORBIDDEN', '仅允许本机访问。');
     if (request.headers.origin && request.headers.origin !== url.origin) throw denied('FORBIDDEN', '请求来源不匹配。');
+    const path = request.url.split('?')[0]!;
+    if (options.webDirectory && request.method === 'GET' && (path === '/' || path.startsWith('/assets/'))) return;
+    if (path === '/api/session/exchange' && request.method === 'POST') return;
     const authorization = request.headers.authorization;
     const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : '';
     const credential = options.credentials.find(candidate => equalToken(candidate.token, token));
-    if (!credential) throw denied('UNAUTHENTICATED', '请使用已配置的客户端连接。');
-    contexts.set(request, credential.context);
+    if (credential) { contexts.set(request, credential.context); return; }
+    if (!authorization && path !== '/mcp') {
+      const session = sessions.read(request.headers.cookie);
+      if (session) {
+        if (request.method !== 'GET' && request.headers['x-narrativeos-csrf'] !== session.csrf) throw denied('FORBIDDEN', '网页会话已变化，请刷新后再试。');
+        contexts.set(request, session.context); return;
+      }
+    }
+    throw denied('UNAUTHENTICATED', '请通过应用命令重新打开网页，或使用已配置的客户端连接。');
   });
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof BusinessError) {
@@ -34,6 +49,39 @@ export function createServer(options: { application: Application; credentials: r
     void reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: '服务暂时无法完成操作，请稍后重试。', retryable: true } });
   });
   const errors = { 400: ErrorResponseSchema, 401: ErrorResponseSchema, 403: ErrorResponseSchema, 404: ErrorResponseSchema, 409: ErrorResponseSchema, 500: ErrorResponseSchema };
+  app.addHook('onSend', async (_request, reply, payload) => {
+    reply.header('cache-control', 'no-store');
+    reply.header('referrer-policy', 'no-referrer');
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('content-security-policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    return payload;
+  });
+  app.post('/api/session/bootstrap', async request => {
+    const context = contexts.get(request)!;
+    if (!request.headers.authorization || !context.permissions.includes('admin')) throw denied('FORBIDDEN', '此操作需要本机管理权限。');
+    return sessions.issue(context);
+  });
+  app.post<{ Body: { code: string } }>('/api/session/exchange', { schema: { body: SessionExchangeInputSchema } }, async (request, reply) => {
+    const session = sessions.exchange(request.body.code);
+    if (!session) throw denied('UNAUTHENTICATED', '登录链接已过期或已使用，请重新打开网页。');
+    reply.header('set-cookie', `narrativeos_session=${session.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`);
+    return { csrf: session.csrf };
+  });
+  app.get('/api/session', async request => {
+    const session = sessions.read(request.headers.cookie);
+    if (!session) throw denied('UNAUTHENTICATED', '请重新打开网页。');
+    return { csrf: session.csrf };
+  });
+  app.post('/api/session/logout', async (request, reply) => {
+    sessions.revoke(request.headers.cookie);
+    reply.header('set-cookie', 'narrativeos_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+    return { loggedOut: true };
+  });
+  registerConfigurationRoutes(app, options.application, request => contexts.get(request)!);
+  if (options.webDirectory) {
+    void app.register(fastifyStatic, { root: options.webDirectory, prefix: '/', index: false, wildcard: true, dotfiles: 'deny' });
+    app.get('/', async (_request, reply) => reply.sendFile('index.html'));
+  }
   app.get('/health', async () => ({ status: 'ok', instanceId: options.instanceId }));
   const capabilities = createCapabilities(options.application);
   for (const capability of capabilities) app.post(capability.path, {

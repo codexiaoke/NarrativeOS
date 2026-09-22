@@ -13,7 +13,7 @@ for (const parent of ['apps', 'packages']) {
 }
 async function files(directory: string): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true });
-  return (await Promise.all(entries.filter(e => !['node_modules', 'dist'].includes(e.name)).map(e => e.isDirectory() ? files(resolve(directory, e.name)) : e.name.endsWith('.ts') ? [resolve(directory, e.name)] : []))).flat();
+  return (await Promise.all(entries.filter(e => !['node_modules', 'dist'].includes(e.name)).map(e => e.isDirectory() ? files(resolve(directory, e.name)) : /\.tsx?$/.test(e.name) ? [resolve(directory, e.name)] : []))).flat();
 }
 const failures: string[] = [];
 for (const [name, manifest] of manifests) {

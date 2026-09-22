@@ -1,9 +1,13 @@
+import lockfile from 'proper-lockfile';
+import { createHash, randomUUID } from 'node:crypto';
+import { BusinessError } from '@narrativeos/contracts/common';
+import type { ConfigurationStore } from '@narrativeos/core/ports';
 import { constants } from 'node:fs';
-import { mkdir, open } from 'node:fs/promises';
+import { mkdir, open, rename, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { Value } from '@narrativeos/contracts/common';
-import { ApplicationConfigSchema, defaultApplicationConfig, type ApplicationConfig } from '@narrativeos/contracts/settings';
+import { ApplicationConfigSchema, defaultApplicationConfig, type ApplicationConfig } from '@narrativeos/contracts/configuration';
 
 export function applicationConfigPath(): string {
   if (process.env.NARRATIVEOS_CONFIG) return resolve(process.env.NARRATIVEOS_CONFIG);
@@ -13,8 +17,8 @@ export function applicationConfigPath(): string {
   return join(base, 'NarrativeOSService', 'config', 'config.json');
 }
 
-export class ConfigurationError extends Error {
-  constructor(message: string) { super(message); this.name = 'ConfigurationError'; }
+export class ConfigurationError extends BusinessError {
+  constructor(message: string) { super({ code: 'INVALID_INPUT', message, retryable: false }); this.name = 'ConfigurationError'; }
 }
 
 export async function ensureApplicationConfig(path: string): Promise<void> {
@@ -48,3 +52,31 @@ export async function readApplicationConfig(path: string): Promise<ApplicationCo
   } catch { throw new ConfigurationError('jev.apiUrl 必须是有效 HTTPS 接口地址，凭证请填写在 jev.apiKey。'); }
   return parsed;
 }
+
+export function createConfigurationStore(path: string): ConfigurationStore {
+  const snapshot = async () => {
+    const config = await readApplicationConfig(path);
+    return { config, revision: fingerprint(config) };
+  };
+  return {
+    read: snapshot,
+    async replace(expectedRevision, config) {
+      if (!Value.Check(ApplicationConfigSchema, config)) throw new ConfigurationError('应用配置字段不正确。');
+      const release = await lockfile.lock(path, { stale: 30000, update: 5000, retries: { retries: 20, minTimeout: 50, maxTimeout: 250 } });
+      const temporary = join(dirname(path), `.config-${randomUUID()}.tmp`);
+      try {
+        const current = await snapshot();
+        if (current.revision !== expectedRevision) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '配置已被其他窗口修改，请刷新后再保存。', currentRevision: current.revision, retryable: false });
+        const file = await open(temporary, 'wx', 0o600);
+        try { await file.writeFile(JSON.stringify(config, null, 2) + '\n'); await file.sync(); } finally { await file.close(); }
+        // Apply exactly the same URL and file validation as startup before replacing the valid file.
+        await readApplicationConfig(temporary);
+        await rename(temporary, path);
+        const directory = await open(dirname(path), constants.O_RDONLY);
+        try { await directory.sync(); } finally { await directory.close(); }
+        return snapshot();
+      } finally { await unlink(temporary).catch(() => {}); await release(); }
+    },
+  };
+}
+function fingerprint(config: ApplicationConfig): string { return createHash('sha256').update(JSON.stringify(config)).digest('hex'); }

@@ -1,0 +1,16 @@
+@import "tailwindcss";
+@theme inline {
+  --color-background: var(--background); --color-foreground: var(--foreground);
+  --color-card: var(--background); --color-card-foreground: var(--foreground);
+  --color-primary: var(--foreground); --color-primary-foreground: var(--background);
+  --color-secondary: #eeeeee; --color-secondary-foreground: #262626;
+  --color-muted: #f2f2f2; --color-muted-foreground: #646464;
+  --color-accent: #f2f2f2; --color-accent-foreground: #262626;
+  --color-destructive: #b91c1c; --color-border: #dedede; --color-input: #dedede; --color-ring: #737373;
+  --radius-sm: 4px; --radius-md: 6px; --radius-lg: 8px; --radius-xl: 12px;
+}
+:root { --background: #fafafa; --foreground: #171717; color: var(--foreground); background: var(--background); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+* { border-color: #dedede; }
+body { margin: 0; min-width: 320px; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }

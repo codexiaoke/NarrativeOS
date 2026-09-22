@@ -7,11 +7,12 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "dev": "tsx scripts/dev.ts",
-    "typecheck": "tsc --noEmit",
+    "dev": "pnpm build:web && tsx scripts/dev.ts",
+    "typecheck": "tsc --noEmit && pnpm --filter @narrativeos/web typecheck",
     "check:boundaries": "tsx scripts/check-boundaries.ts",
     "test": "tsx scripts/test.ts",
-    "check": "pnpm typecheck && pnpm check:boundaries && pnpm test"
+    "check": "pnpm typecheck && pnpm check:boundaries && pnpm test",
+    "build:web": "pnpm --filter @narrativeos/web build"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.30.0",

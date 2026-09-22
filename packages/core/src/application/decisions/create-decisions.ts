@@ -7,8 +7,8 @@ import type { ExecutionContext } from '../execution-context.js';
 import { authorize } from '../access/authorize.js';
 import { prepareDecision, interpretDecision } from '../../domain/decisions/evaluate.js';
 
-export function createDecisions(ports: { persistence: Persistence; system: System; decisionProvider: DecisionProvider }) {
-  const { persistence, system, decisionProvider } = ports;
+export function createDecisions(ports: { persistence: Persistence; system: System; getDecisionProvider: () => Promise<DecisionProvider> }) {
+  const { persistence, system, getDecisionProvider } = ports;
   const inFlight = new Map<string, Promise<DecisionRecord>>();
   function scope(scopeRef: string, ctx: ExecutionContext, permission: 'read' | 'write') {
     authorize(ctx, permission);
@@ -25,6 +25,7 @@ export function createDecisions(ports: { persistence: Persistence; system: Syste
       if (!Value.Check(DecisionEvaluateInputSchema, input)) throw new BusinessError({ code: 'INVALID_INPUT', message: '判断参数不符合契约。', retryable: false });
       const project = scope(input.scopeRef, ctx, 'write');
       requireRevision(project.scope.revision, input.expectedRevision);
+      const decisionProvider = await getDecisionProvider();
       const prepared = prepareDecision(input.request, JSON.stringify(project));
       const fingerprint = system.fingerprint({ scopeRef: input.scopeRef, revision: input.expectedRevision, ...prepared });
       const prior = persistence.read.decisions.find(input.scopeRef, fingerprint, decisionProvider.identity);

@@ -1,1 +1,1 @@
-export { applicationConfigPath, ensureApplicationConfig, readApplicationConfig, ConfigurationError } from './configuration.js';
+export { applicationConfigPath, ensureApplicationConfig, readApplicationConfig, ConfigurationError, createConfigurationStore } from './configuration.js';

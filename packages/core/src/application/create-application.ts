@@ -1,3 +1,5 @@
+import { createConfiguration } from './configuration/create-configuration.js';
+import type { ConfigurationStore } from '../ports/configuration.js';
 import { createDecisions } from './decisions/create-decisions.js';
 import type { DecisionProvider } from '../ports/decision-provider.js';
 import { BusinessError } from '@narrativeos/contracts/common';
@@ -9,14 +11,16 @@ import { authorize } from './access/authorize.js';
 import type { ExecutionContext } from './execution-context.js';
 export type { ExecutionContext } from './execution-context.js';
 
-export function createApplication(ports: { persistence: Persistence; system: System; decisionProvider?: DecisionProvider }) {
+export function createApplication(ports: { persistence: Persistence; system: System; decisionProvider?: DecisionProvider; getDecisionProvider?: () => Promise<DecisionProvider>; configuration?: ConfigurationStore }) {
   const { persistence, system } = ports;
   const decisionProvider: DecisionProvider = ports.decisionProvider ?? {
     identity: 'not-configured',
     async evaluate() { return { status: 'unavailable', reason: 'not_configured', retryable: false, elapsedMs: 0, attempts: 0 }; },
   };
+  const getDecisionProvider = ports.getDecisionProvider ?? (async () => decisionProvider);
   return {
-    ...createDecisions({ persistence, system, decisionProvider }),
+    configuration: ports.configuration ? createConfiguration({ configuration: ports.configuration, getDecisionProvider }) : undefined,
+    ...createDecisions({ persistence, system, getDecisionProvider }),
     projectCreate(input: ProjectCreateInput, ctx: ExecutionContext): ProjectCreateOutput {
       authorize(ctx, 'write');
       // A project-limited token cannot expand its own access by creating a project.

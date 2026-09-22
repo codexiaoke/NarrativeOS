@@ -2,3 +2,4 @@ export type { Persistence, UnitOfWork, OperationRecord, ProjectRepository, Store
 export type { System } from './system.js';
 export type { ExecutionContext } from '../application/execution-context.js';
 export type { ChoiceQuestion, ChoiceAnswer, DecisionFailure, ProviderEvaluation, DecisionProvider } from './decision-provider.js';
+export type { ConfigurationStore, ConfigurationSnapshot } from './configuration.js';

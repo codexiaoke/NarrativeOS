@@ -1,0 +1,51 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { bootstrap } from '@narrativeos/server/bootstrap';
+import { ensureApplicationConfig, readApplicationConfig } from '@narrativeos/adapters/files';
+
+test('浏览器一次性登录、CSRF、配置并发和脱敏；保存后立即读取新配置', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'narrativeos-settings-'));
+  const configPath = join(directory, 'config.json'); await ensureApplicationConfig(configPath);
+  const app = bootstrap({ databasePath: join(directory, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations'), configPath, instanceId: 'settings', credentials: [
+    { token: 'admin-token', context: { clientId: 'admin', permissions: ['read', 'write', 'admin'], allowedProjectRefs: null } },
+    { token: 'writer-token', context: { clientId: 'writer', permissions: ['read', 'write'], allowedProjectRefs: null } },
+  ] });
+  t.after(async () => { await app.close(); await rm(directory, { recursive: true, force: true }); });
+  const admin = { host: '127.0.0.1', authorization: 'Bearer admin-token' };
+  const issue = await app.inject({ method: 'POST', url: '/api/session/bootstrap', headers: admin, payload: {} });
+  assert.equal(issue.statusCode, 200);
+  const exchange = await app.inject({ method: 'POST', url: '/api/session/exchange', headers: { host: '127.0.0.1', origin: 'http://127.0.0.1' }, payload: { code: issue.json().code } });
+  assert.equal(exchange.statusCode, 200);
+  const cookie = String(exchange.headers['set-cookie']).split(';')[0]!;
+  assert.ok(String(exchange.headers['set-cookie']).includes('HttpOnly'));
+  const browser = { host: '127.0.0.1', origin: 'http://127.0.0.1', cookie, 'x-narrativeos-csrf': String(exchange.json().csrf) };
+  const reused = await app.inject({ method: 'POST', url: '/api/session/exchange', headers: { host: '127.0.0.1' }, payload: { code: issue.json().code } });
+  assert.equal(reused.statusCode, 401);
+  const denied = await app.inject({ method: 'POST', url: '/api/configuration/read', headers: { ...browser, 'x-narrativeos-csrf': '' }, payload: {} });
+  assert.equal(denied.statusCode, 403);
+  const crossOrigin = await app.inject({ method: 'POST', url: '/api/configuration/read', headers: { ...browser, origin: 'https://evil.example' }, payload: {} });
+  assert.equal(crossOrigin.statusCode, 403);
+  const read = await app.inject({ method: 'POST', url: '/api/configuration/read', headers: browser, payload: {} });
+  assert.equal(read.statusCode, 200);
+  const payload = { expectedRevision: read.json().revision, changes: { jev: { apiKey: 'test-private-key' } } };
+  const saved = await app.inject({ method: 'POST', url: '/api/configuration/update', headers: browser, payload });
+  assert.equal(saved.statusCode, 200); assert.equal(saved.json().configuration.jev.apiKeyConfigured, true); assert.ok(!saved.body.includes('test-private-key'));
+  assert.equal((await readApplicationConfig(configPath)).jev.apiKey, 'test-private-key');
+  const stale = await app.inject({ method: 'POST', url: '/api/configuration/update', headers: browser, payload: { ...payload, changes: { jev: { apiKey: 'must-not-overwrite' } } } });
+  assert.equal(stale.statusCode, 409); assert.equal((await readApplicationConfig(configPath)).jev.apiKey, 'test-private-key');
+  const keep = await app.inject({ method: 'POST', url: '/api/configuration/update', headers: browser, payload: { expectedRevision: saved.json().revision, changes: { jev: { model: 'jev-1.13.0' } } } });
+  assert.equal(keep.statusCode, 200); assert.equal((await readApplicationConfig(configPath)).jev.apiKey, 'test-private-key');
+  const badUrl = await app.inject({ method: 'POST', url: '/api/configuration/update', headers: browser, payload: { expectedRevision: keep.json().revision, changes: { jev: { apiUrl: 'https://private-password@example.com/api' } } } });
+  assert.equal(badUrl.statusCode, 400); assert.ok(!badUrl.body.includes('private-password'));
+  const nonAdmin = await app.inject({ method: 'POST', url: '/api/configuration/read', headers: { ...admin, authorization: 'Bearer writer-token' }, payload: {} });
+  assert.equal(nonAdmin.statusCode, 403);
+  const clear = await app.inject({ method: 'POST', url: '/api/configuration/update', headers: browser, payload: { expectedRevision: keep.json().revision, changes: { jev: { apiKey: null } } } });
+  assert.equal(clear.statusCode, 200);
+  const check = await app.inject({ method: 'POST', url: '/api/configuration/check', headers: browser, payload: {} });
+  assert.equal(check.json().result.reason, 'not_configured');
+  await app.inject({ method: 'POST', url: '/api/session/logout', headers: browser, payload: {} });
+  assert.equal((await app.inject({ method: 'GET', url: '/api/session', headers: browser })).statusCode, 401);
+});

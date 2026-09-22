@@ -39,6 +39,7 @@ test('判断网络期间可写入；并发相同请求合并，完成后版本�
   const project = app.projectCreate({ name: '版本', idempotencyKey: 'one' }, ctx);
   const input = { scopeRef: project.scope.scopeRef, expectedRevision: project.scope.revision, request: { scenario: 'intent' as const, message: '先聊聊。' } };
   const pending1 = app.decisionEvaluate(input, ctx); const pending2 = app.decisionEvaluate(input, ctx);
+  await Promise.resolve();
   app.projectCreate({ name: '网络期间正常创建', idempotencyKey: 'two' }, ctx);
   revision = 'new-revision-fixture'; finish(answer);
   const results = await Promise.allSettled([pending1, pending2]);
