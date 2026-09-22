@@ -37,8 +37,10 @@ import type { KernelClient } from '@narrativeos/kernel-client';
 import { ProjectAgentToolError } from './project-agent-query-service';
 import type { ComfyUiWorkflowValidator } from './workflow-validation';
 import {
+  importRemoteCharacterTextWorkflow,
   importRemoteCharacterReferenceWorkflow,
   REMOTE_CHARACTER_REFERENCE_PROFILE_NAME,
+  REMOTE_CHARACTER_TEXT_PROFILE_NAME,
 } from './remote-comfyui-workflows';
 
 const characterReferencePresetSetups = new Map<string, Promise<void>>();
@@ -51,7 +53,7 @@ export const CHARACTER_EXPRESSION_PRESET_NAME = '人物表情表 · 云端参考
 export const CHARACTER_POSE_SHEET_PRESET_NAME = '人物动作姿态表 · 云端参考编辑';
 export const CHARACTER_COSTUME_SHEET_PRESET_NAME = '人物服装拆解 · 云端参考编辑';
 export const STORYBOARD_CHARACTER_FRAME_PRESET_NAME = '分镜首尾帧 · 人物参考';
-export { REMOTE_CHARACTER_REFERENCE_PROFILE_NAME };
+export { REMOTE_CHARACTER_REFERENCE_PROFILE_NAME, REMOTE_CHARACTER_TEXT_PROFILE_NAME };
 export type BundledCharacterReferenceWorkflow =
   | 'character-img2img'
   | 'character-face-closeup'
@@ -59,20 +61,8 @@ export type BundledCharacterReferenceWorkflow =
   | 'character-pose-sheet'
   | 'character-costume-sheet'
   | 'storyboard-character-frame';
-export type BundledCharacterTextWorkflow = 'character-text-quality-bf16' | 'text';
-
-export const BUNDLED_CHARACTER_TEXT_WORKFLOWS = [
-  'character-text-quality-bf16',
-  'text',
-] as const satisfies readonly BundledCharacterTextWorkflow[];
 
 export function bundledCharacterWorkflowHash(workflow: BundledCharacterReferenceWorkflow) {
-  return createHash('sha256')
-    .update(JSON.stringify(bundledImageWorkflows[workflow].graph))
-    .digest('hex');
-}
-
-export function bundledCharacterTextWorkflowHash(workflow: BundledCharacterTextWorkflow) {
   return createHash('sha256')
     .update(JSON.stringify(bundledImageWorkflows[workflow].graph))
     .digest('hex');
@@ -304,13 +294,13 @@ export function ensureRemoteCharacterReferencePreset(
   return setup;
 }
 
-export function ensureBundledCharacterTextPreset(
+export function ensureRemoteCharacterTextPreset(
   kernel: KernelClient,
   validateWorkflow: ComfyUiWorkflowValidator | undefined,
   input: {
+    readonly connection: MediaGenerationConnection;
     readonly connectionId: string;
     readonly existingProfileVersionId?: string;
-    readonly existingWorkflow?: BundledCharacterTextWorkflow;
     readonly expectedCurrentPresetVersionId?: string;
     readonly existingPresetId?: string;
     readonly projectId: string;
@@ -328,60 +318,53 @@ export function ensureBundledCharacterTextPreset(
       );
     let profileVersionId = input.existingProfileVersionId;
     if (!profileVersionId) {
-      const workflows = input.existingWorkflow
-        ? [input.existingWorkflow]
-        : [...BUNDLED_CHARACTER_TEXT_WORKFLOWS];
-      for (const workflow of workflows) {
-        try {
-          const imported = await importBundledImageWorkflow(kernel, input.projectId, workflow);
-          const hasPositivePrompt = imported.candidate.manifest.inputSlots.some(
-            (slot) => slot.slotId === 'positive_prompt' && slot.valueType === 'text',
-          );
-          const needsImage = imported.candidate.manifest.inputSlots.some(
-            (slot) => slot.valueType === 'artifact' && slot.required,
-          );
-          if (!hasPositivePrompt || needsImage) continue;
-          for (const dependency of imported.candidate.manifest.dependencies) {
-            const reviewed = executionReviewWorkflowDependencyResponseSchema.parse(
-              await kernel.request(
-                createExecutionReviewWorkflowDependencyRequest(randomUUID(), {
-                  projectId: input.projectId,
-                  candidateId: imported.candidate.candidateId,
-                  dependencyId: dependency.dependencyId,
-                  decision: 'approved',
-                  idempotencyKey: randomUUID(),
-                  reason:
-                    '用户请求生成人物图片；依赖来自应用内置候选，并由当前连接的真实试跑核对，不下载或替换模型。',
-                }),
-              ),
-            );
-            if (!reviewed.ok)
-              throw new ProjectAgentToolError(reviewed.error.code, reviewed.error.message);
-          }
-          const validation = await validateWorkflow({
+      const imported = await importRemoteCharacterTextWorkflow(
+        kernel,
+        input.projectId,
+        input.connection,
+      );
+      for (const dependency of imported.candidate.manifest.dependencies) {
+        const reviewed = executionReviewWorkflowDependencyResponseSchema.parse(
+          await kernel.request(
+            createExecutionReviewWorkflowDependencyRequest(randomUUID(), {
+              projectId: input.projectId,
+              candidateId: imported.candidate.candidateId,
+              dependencyId: dependency.dependencyId,
+              decision: 'approved',
+              idempotencyKey: randomUUID(),
+              reason:
+                '依赖来自用户当前已连接的 ComfyUI 工作流库；不下载或替换节点与模型，真实试跑后才发布。',
+            }),
+          ),
+        );
+        if (!reviewed.ok)
+          throw new ProjectAgentToolError(reviewed.error.code, reviewed.error.message);
+      }
+      const validation = await validateWorkflow({
+        projectId: input.projectId,
+        candidateId: imported.candidate.candidateId,
+        connectionId: input.connectionId,
+      });
+      if (!validation.ok)
+        throw new ProjectAgentToolError(validation.error.code, validation.error.message);
+      if (validation.result.status !== 'passed')
+        throw new ProjectAgentToolError(
+          'WORKFLOW_REQUIRED',
+          '当前云端人物文生图工作流暂时无法完成真实试跑，未提交正式图片。',
+        );
+      const published = executionPublishWorkflowProfileResponseSchema.parse(
+        await kernel.request(
+          createExecutionPublishWorkflowProfileRequest(randomUUID(), {
             projectId: input.projectId,
             candidateId: imported.candidate.candidateId,
-            connectionId: input.connectionId,
-          });
-          if (!validation.ok || validation.result.status !== 'passed') continue;
-          const published = executionPublishWorkflowProfileResponseSchema.parse(
-            await kernel.request(
-              createExecutionPublishWorkflowProfileRequest(randomUUID(), {
-                projectId: input.projectId,
-                candidateId: imported.candidate.candidateId,
-                idempotencyKey: randomUUID(),
-                profileId: null,
-              }),
-            ),
-          );
-          if (!published.ok)
-            throw new ProjectAgentToolError(published.error.code, published.error.message);
-          profileVersionId = published.result.profileVersionId;
-          break;
-        } catch {
-          // A bundled candidate can be incompatible with this user's ComfyUI. Try the next one.
-        }
-      }
+            idempotencyKey: randomUUID(),
+            profileId: null,
+          }),
+        ),
+      );
+      if (!published.ok)
+        throw new ProjectAgentToolError(published.error.code, published.error.message);
+      profileVersionId = published.result.profileVersionId;
     }
     if (!profileVersionId)
       throw new ProjectAgentToolError(
@@ -392,7 +375,7 @@ export function ensureBundledCharacterTextPreset(
       await kernel.request(
         createMediaGenerationSavePresetRequest(randomUUID(), {
           projectId: input.projectId,
-          changeSummary: '按当前图片连接自动选择并试跑人物文生图工作流',
+          changeSummary: `主动使用当前 ComfyUI 的“${REMOTE_CHARACTER_TEXT_PROFILE_NAME}”工作流`,
           connectionId: input.connectionId,
           defaultParameters: {
             candidateCount: 1,

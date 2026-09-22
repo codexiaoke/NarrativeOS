@@ -45,7 +45,6 @@ import { z } from 'zod';
 
 import type { MediaGenerationJobExecutor } from './media-generation-executor';
 import {
-  BUNDLED_CHARACTER_TEXT_WORKFLOWS,
   CHARACTER_COSTUME_SHEET_PRESET_NAME,
   CHARACTER_EXPRESSION_PRESET_NAME,
   CHARACTER_FACE_CLOSEUP_PRESET_NAME,
@@ -53,11 +52,10 @@ import {
   CHARACTER_REFERENCE_PRESET_NAME,
   CHARACTER_TEXT_PRESET_NAME,
   REMOTE_CHARACTER_REFERENCE_PROFILE_NAME,
+  REMOTE_CHARACTER_TEXT_PROFILE_NAME,
   STORYBOARD_CHARACTER_FRAME_PRESET_NAME,
-  bundledCharacterTextWorkflowHash,
   bundledCharacterWorkflowHash,
   type BundledCharacterReferenceWorkflow,
-  type BundledCharacterTextWorkflow,
 } from './project-image-tools';
 import {
   bundledMultiReferenceVideoWorkflowHash,
@@ -226,9 +224,9 @@ export class ProjectMediaGenerationToolService {
       readonly projectId: string;
     }) => Promise<ImageCropReceipt>,
     private readonly ensureCharacterTextPreset?: (input: {
+      readonly connection: MediaGenerationConnection;
       readonly connectionId: string;
       readonly existingProfileVersionId?: string;
-      readonly existingWorkflow?: BundledCharacterTextWorkflow;
       readonly expectedCurrentPresetVersionId?: string;
       readonly existingPresetId?: string;
       readonly projectId: string;
@@ -1217,22 +1215,20 @@ export class ProjectMediaGenerationToolService {
           'WORKFLOW_REQUIRED',
           '当前图片连接还没有准备好，暂时不能生成人物图。请检查图片连接后再试。',
         );
-      const existingProfile = catalog.profiles
-        .filter((profile) => profile.status === 'published')
-        .map((profile) => ({
-          profile,
-          workflow: BUNDLED_CHARACTER_TEXT_WORKFLOWS.find(
-            (candidate) =>
-              bundledCharacterTextWorkflowHash(candidate) ===
-              profile.manifest.apiWorkflowArtifact.expectedSha256,
+      const existingProfile = catalog.profiles.find(
+        (profile) =>
+          profile.status === 'published' &&
+          profile.manifest.displayName === REMOTE_CHARACTER_TEXT_PROFILE_NAME &&
+          !profile.manifest.inputSlots.some(
+            (slot) => slot.valueType === 'artifact' && slot.required,
           ),
-        }))
-        .find((item) => item.workflow !== undefined);
+      );
       const existingPreset = workspace.presets.find(
         (preset) => preset.name === CHARACTER_TEXT_PRESET_NAME,
       );
       await this.ensureCharacterTextPreset({
         projectId: this.requireProject(),
+        connection,
         connectionId: connection.id,
         ...(existingPreset
           ? {
@@ -1240,18 +1236,14 @@ export class ProjectMediaGenerationToolService {
               expectedCurrentPresetVersionId: existingPreset.current.versionId,
             }
           : {}),
-        ...(existingProfile?.workflow
+        ...(existingProfile
           ? {
-              existingProfileVersionId: existingProfile.profile.profileVersionId,
-              existingWorkflow: existingProfile.workflow,
+              existingProfileVersionId: existingProfile.profileVersionId,
             }
           : {}),
         promptTemplateVersionId: promptTemplate.current.versionId,
       });
       [workspace, catalog] = await Promise.all([this.loadWorkspace(), this.loadWorkflowCatalog()]);
-      const acceptedHashes = new Set(
-        BUNDLED_CHARACTER_TEXT_WORKFLOWS.map(bundledCharacterTextWorkflowHash),
-      );
       presets = workspace.presets.filter((preset) => {
         if (
           preset.mediaKind !== 'image' ||
@@ -1266,8 +1258,10 @@ export class ProjectMediaGenerationToolService {
         );
         return (
           profile !== undefined &&
-          acceptedHashes.has(profile.manifest.apiWorkflowArtifact.expectedSha256) &&
-          characterReferenceInputSlot(profile.manifest) === undefined
+          profile.manifest.displayName === REMOTE_CHARACTER_TEXT_PROFILE_NAME &&
+          !profile.manifest.inputSlots.some(
+            (slot) => slot.valueType === 'artifact' && slot.required,
+          )
         );
       });
     }
@@ -1735,7 +1729,9 @@ function characterAssetReadinessAfterAdoption(
   },
   newlyAdoptedRole: string | null,
 ) {
-  const requiredRoles = target.prompts.map((prompt) => characterImagePromptGenerationRole(prompt.view));
+  const requiredRoles = target.prompts.map((prompt) =>
+    characterImagePromptGenerationRole(prompt.view),
+  );
   const adoptedRoles = requiredRoles.filter((role) => {
     if (role === newlyAdoptedRole) return true;
     const prompt = target.prompts.find((candidate) =>
@@ -1875,8 +1871,7 @@ function characterWorkflowForView(view: string): CharacterWorkflowSelection {
           steps: 4,
         },
         presetName: CHARACTER_POSE_SHEET_PRESET_NAME,
-        setupMessage:
-          '人物三视图已经存在，系统将用当前云端单图编辑工作流一次生成完整动作姿态表。',
+        setupMessage: '人物三视图已经存在，系统将用当前云端单图编辑工作流一次生成完整动作姿态表。',
       };
     case 'costume_reference':
       return {
@@ -1913,10 +1908,7 @@ export function characterExecutionNegativePrompt(
   negative: string,
   protectedIdentity = '',
 ): string {
-  const withoutIdentityDump = negative.replace(
-    /(?:^|[,;]\s*)identity\s*:[\s\S]*$/iu,
-    '',
-  );
+  const withoutIdentityDump = negative.replace(/(?:^|[,;]\s*)identity\s*:[\s\S]*$/iu, '');
   const positiveTokens = new Set(promptTokens(`${positive} ${protectedIdentity}`));
   return withoutIdentityDump
     .split(/[,;\n]+/u)

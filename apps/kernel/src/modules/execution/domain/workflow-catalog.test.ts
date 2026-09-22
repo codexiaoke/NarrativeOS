@@ -84,6 +84,40 @@ describe('Workflow Catalog domain', () => {
     ).toEqual({ defaultValue: 12, kind: 'parameter', parameterKey: 'seed' });
   });
 
+  it('follows a custom conditioning node to its upstream string prompt', () => {
+    const analysis = analyzeComfyUiWorkflow({
+      artifactId: randomUUID(),
+      artifactSha256: 'a'.repeat(64),
+      displayName: '人物定妆',
+      generateId: randomUUID,
+      mediaKind: 'image',
+      text: JSON.stringify({
+        1: { class_type: 'PrimitiveStringMultiline', inputs: { value: 'Character design' } },
+        2: {
+          class_type: 'WujiEditor',
+          inputs: { CLIP: ['9', 0], 正向提示词: ['1', 0], 负向预设: '关闭' },
+        },
+        3: {
+          class_type: 'ClownsharKSampler_Beta',
+          inputs: { model: ['8', 0], positive: ['2', 0], negative: ['2', 1] },
+        },
+        4: { class_type: 'SaveImage', inputs: { images: ['3', 0] } },
+      }),
+    });
+    expect(analysis.suggestedManifest?.inputSlots).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          inputName: 'value',
+          nodeId: '1',
+          slotId: 'positive_prompt',
+        }),
+      ]),
+    );
+    expect(analysis.discoveredInputs).toEqual(
+      expect.arrayContaining([expect.objectContaining({ inputName: '负向预设', nodeId: '2' })]),
+    );
+  });
+
   it('redacts secret-looking workflow inputs from Agent-visible analysis', () => {
     const analysis = analyzeComfyUiWorkflow({
       artifactId: randomUUID(),

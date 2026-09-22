@@ -545,16 +545,11 @@ function inferInputSlots(graph: Readonly<Record<string, unknown>>): WorkflowMani
       ['negative', 'negative_prompt'],
     ] as const) {
       const sourceId = linkedNodeId(sampler.node.inputs[inputName]);
-      const source = sourceId === null ? null : graph[sourceId];
-      if (
-        sourceId !== null &&
-        isRecord(source) &&
-        isRecord(source.inputs) &&
-        ('text' in source.inputs || 'prompt' in source.inputs)
-      ) {
+      const source = sourceId === null ? null : findLinkedTextInput(graph, sourceId);
+      if (source !== null) {
         add({
-          inputName: 'text' in source.inputs ? 'text' : 'prompt',
-          nodeId: sourceId,
+          inputName: source.inputName,
+          nodeId: source.nodeId,
           required: true,
           runtimeSource:
             slotId === 'positive_prompt'
@@ -923,6 +918,29 @@ function linkedNodeId(value: unknown): string | null {
   return Array.isArray(value) && typeof value[0] === 'string' && Number.isInteger(value[1])
     ? value[0]
     : null;
+}
+
+function findLinkedTextInput(
+  graph: Readonly<Record<string, unknown>>,
+  startNodeId: string,
+): { readonly inputName: string; readonly nodeId: string } | null {
+  const queue = [startNodeId];
+  const visited = new Set<string>();
+  while (queue.length > 0) {
+    const nodeId = queue.shift();
+    if (nodeId === undefined || visited.has(nodeId)) continue;
+    visited.add(nodeId);
+    const node = graph[nodeId];
+    if (!isRecord(node) || !isRecord(node.inputs)) continue;
+    for (const inputName of ['prompt', 'text', 'value']) {
+      if (typeof node.inputs[inputName] === 'string') return { inputName, nodeId };
+    }
+    for (const input of Object.values(node.inputs)) {
+      const linked = linkedNodeId(input);
+      if (linked !== null) queue.push(linked);
+    }
+  }
+  return null;
 }
 
 function parseObject(text: string, label: string): Readonly<Record<string, unknown>> {

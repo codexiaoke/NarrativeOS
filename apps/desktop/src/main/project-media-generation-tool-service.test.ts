@@ -24,7 +24,7 @@ import {
   CHARACTER_TEXT_PRESET_NAME,
   CHARACTER_EXPRESSION_PRESET_NAME,
   REMOTE_CHARACTER_REFERENCE_PROFILE_NAME,
-  bundledCharacterTextWorkflowHash,
+  REMOTE_CHARACTER_TEXT_PROFILE_NAME,
 } from './project-image-tools';
 import {
   bundledMultiReferenceVideoWorkflowHash,
@@ -70,9 +70,7 @@ describe('ProjectMediaGenerationToolService', () => {
         negative,
         'about 165 cm tall with dark brown flat ankle boots',
       ),
-    ).toBe(
-      'anime face, malformed hands',
-    );
+    ).toBe('anime face, malformed hands');
   });
 
   it('turns a character sheet prompt into a five-reference H3 video prompt', () => {
@@ -1267,10 +1265,7 @@ describe('ProjectMediaGenerationToolService', () => {
     const ensureText = vi.fn(async () => {
       const profile = structuredClone(catalog.profiles[0]!);
       profile.profileVersionId = '10000000-0000-4000-8000-000000000093';
-      profile.manifest.displayName = '人物标准三视图 · Z-Image BF16';
-      profile.manifest.apiWorkflowArtifact.expectedSha256 = bundledCharacterTextWorkflowHash(
-        'character-text-quality-bf16',
-      );
+      profile.manifest.displayName = REMOTE_CHARACTER_TEXT_PROFILE_NAME;
       profile.manifest.inputSlots = [profile.manifest.inputSlots[0]!];
       catalog.profiles.push(profile);
       state.presets.push({
@@ -1324,6 +1319,7 @@ describe('ProjectMediaGenerationToolService', () => {
       ),
     ).resolves.toMatchObject({ job: { status: 'preparing' } });
     expect(ensureText).toHaveBeenCalledWith({
+      connection: state.connections[0],
       connectionId: state.connections[0]!.id,
       projectId: PROJECT_ID,
       promptTemplateVersionId: state.promptTemplates[0]!.current.versionId,

@@ -73,7 +73,7 @@ import {
 } from './project-image-prompt-service';
 import {
   ensureBundledCharacterReferencePreset,
-  ensureBundledCharacterTextPreset,
+  ensureRemoteCharacterTextPreset,
   ensureRemoteCharacterReferencePreset,
   registerProjectImageTools,
 } from './project-image-tools';
@@ -1263,7 +1263,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             input.expectedSha256,
           )
         ).crop,
-      (input) => ensureBundledCharacterTextPreset(this.#kernel, this.#validateWorkflow, input),
+      (input) => ensureRemoteCharacterTextPreset(this.#kernel, this.#validateWorkflow, input),
       (input) =>
         ensureBundledMultiReferenceVideoPreset(this.#kernel, this.#validateWorkflow, input),
       (input) =>

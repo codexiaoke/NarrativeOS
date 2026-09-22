@@ -133,6 +133,22 @@ describe('workflow catalog contracts', () => {
       }).success,
     ).toBe(false);
   });
+
+  it('preserves Unicode input names used by connected ComfyUI custom nodes', () => {
+    const value = manifest();
+    expect(
+      workflowManifestSchema.parse({
+        ...value,
+        inputSlots: [{ ...value.inputSlots[0], inputName: '正向提示词' }],
+      }).inputSlots[0]?.inputName,
+    ).toBe('正向提示词');
+    expect(
+      workflowManifestSchema.safeParse({
+        ...value,
+        inputSlots: [{ ...value.inputSlots[0], inputName: '正向\n提示词' }],
+      }).success,
+    ).toBe(false);
+  });
 });
 
 function manifest(): WorkflowManifest {
