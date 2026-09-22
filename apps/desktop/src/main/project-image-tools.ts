@@ -275,9 +275,7 @@ export function ensureRemoteCharacterReferencePreset(
           projectId: input.projectId,
           changeSummary: `主动使用当前 ComfyUI 的“${REMOTE_CHARACTER_REFERENCE_PROFILE_NAME}”工作流`,
           connectionId: input.connectionId,
-          defaultParameters:
-            input.defaultParameters ??
-            ({ candidateCount: 1, cfg: 1, denoise: 1, steps: 4 } as const),
+          defaultParameters: input.defaultParameters ?? ({ candidateCount: 1 } as const),
           expectedCurrentVersionId: input.expectedCurrentPresetVersionId ?? null,
           ...(input.existingPresetId ? { id: input.existingPresetId } : {}),
           mediaKind: 'image',

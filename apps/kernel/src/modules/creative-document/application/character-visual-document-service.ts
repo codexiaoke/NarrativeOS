@@ -52,11 +52,11 @@ const VARIABLE_SCHEMA = {
 
 const POSITIVE_TEMPLATE_BODIES = {
   two_d_animation:
-    'Production-ready 2D animation character design reference. Fixed visual identity: {{profile.identity}}. Wardrobe: {% for item in look.wardrobe %}{{item}}; {% endfor %}Hair: {{look.hair}}. Makeup: {{look.makeup}}.{% if look.accessories %} Accessories: {% for item in look.accessories %}{{item}}; {% endfor %}{% endif %} Current condition: {{look.condition}}. Art direction: {{generation.styleFamily}}; {{generation.renderTechnique}}; {{generation.realismLevel}}; {{generation.motionStyle}}; {{generation.paletteMood}}. Cultural and period context: {{generation.worldContext}}. Composition: {{generation.assetInstruction}}. Clean controlled line art, grounded anatomy, precise garment construction, stable facial proportions, restrained detail, and a plain neutral studio background.',
+    'Production-ready 2D animation character design reference. Fixed visual identity: {{profile.identity}}. Wardrobe: {% for item in look.wardrobe %}{{item}}; {% endfor %}Hair: {{look.hair}}. Makeup: {{look.makeup}}.{% if look.accessories %} Accessories: {% for item in look.accessories %}{{item}}; {% endfor %}{% endif %} Current condition: {{look.condition}}. Art direction: {{generation.styleFamily}}; {{generation.renderTechnique}}; {{generation.realismLevel}}; {{generation.paletteMood}}. Period and region: {{generation.worldContext}}. Composition: {{generation.assetInstruction}}. Clean controlled line art, grounded anatomy, precise garment construction, stable facial proportions, restrained detail, and a plain neutral studio background.',
   three_d_animation:
-    'Production-ready 3D animation character design render. Fixed visual identity: {{profile.identity}}. Wardrobe: {% for item in look.wardrobe %}{{item}}; {% endfor %}Hair and grooming: {{look.hair}}. Makeup: {{look.makeup}}.{% if look.accessories %} Accessories: {% for item in look.accessories %}{{item}}; {% endfor %}{% endif %} Current condition: {{look.condition}}. Art direction: {{generation.styleFamily}}; {{generation.renderTechnique}}; {{generation.realismLevel}}; {{generation.motionStyle}}; {{generation.paletteMood}}. Cultural and period context: {{generation.worldContext}}. Composition: {{generation.assetInstruction}}. Production-feasible geometry, clearly separated garment layers, physically coherent materials, clean topology-friendly forms, stable facial proportions, and a plain neutral studio background.',
+    'Production-ready 3D animation character design render. Fixed visual identity: {{profile.identity}}. Wardrobe: {% for item in look.wardrobe %}{{item}}; {% endfor %}Hair and grooming: {{look.hair}}. Makeup: {{look.makeup}}.{% if look.accessories %} Accessories: {% for item in look.accessories %}{{item}}; {% endfor %}{% endif %} Current condition: {{look.condition}}. Art direction: {{generation.styleFamily}}; {{generation.renderTechnique}}; {{generation.realismLevel}}; {{generation.paletteMood}}. Period and region: {{generation.worldContext}}. Composition: {{generation.assetInstruction}}. Production-feasible geometry, clearly separated garment layers, physically coherent materials, clean topology-friendly forms, stable facial proportions, and a plain neutral studio background.',
   live_action:
-    'Live-action casting and costume reference photograph. Fixed visual identity: {{profile.identity}}. Wardrobe: {% for item in look.wardrobe %}{{item}}; {% endfor %}Hair and grooming: {{look.hair}}. Makeup: {{look.makeup}}.{% if look.accessories %} Accessories: {% for item in look.accessories %}{{item}}; {% endfor %}{% endif %} Current condition: {{look.condition}}. Visual direction: {{generation.styleFamily}}; {{generation.renderTechnique}}; {{generation.realismLevel}}; {{generation.motionStyle}}; {{generation.paletteMood}}. Cultural and period context: {{generation.worldContext}}. Composition: {{generation.assetInstruction}}. Believable casting, natural skin texture, anatomically natural proportions, precise repeatable costume construction, neutral color management, and a plain studio background.',
+    'Live-action casting and costume reference photograph. Fixed visual identity: {{profile.identity}}. Wardrobe: {% for item in look.wardrobe %}{{item}}; {% endfor %}Hair and grooming: {{look.hair}}. Makeup: {{look.makeup}}.{% if look.accessories %} Accessories: {% for item in look.accessories %}{{item}}; {% endfor %}{% endif %} Current condition: {{look.condition}}. Visual direction: {{generation.styleFamily}}; {{generation.renderTechnique}}; {{generation.realismLevel}}; {{generation.paletteMood}}. Period and region: {{generation.worldContext}}. Composition: {{generation.assetInstruction}}. Believable casting, natural skin texture, anatomically natural proportions, precise repeatable costume construction, neutral color management, and a plain studio background.',
 } as const;
 
 const NEGATIVE_TEMPLATE_BODIES = {
@@ -777,15 +777,15 @@ function assetInstruction(view: AssetView): string {
     back_full_body:
       'strict back orthographic full-body view, neutral standing pose, complete hairstyle, rear garment construction, and footwear visible',
     costume_reference:
-      'costume breakdown sheet showing garment layers, construction, materials, accessories, closures, and footwear details',
+      'costume continuity reference: one complete clothed figure with intact head, body and footwear; separate inset close-ups of the existing fabric, garment layers, closures and accessories; preserve garment lengths and construction; no measurement lines, cutaway anatomy, detached limbs, floating trousers or shoes',
     expression_sheet:
-      'six-panel front-facing expression sheet: neutral, joy, anger, sadness, fear, and suspicion; identical head angle and facial identity in every panel',
+      'front-facing head-and-shoulders expression reference sheet with clearly differentiated, restrained facial expressions; identical framing, head angle, hair, neckline and facial identity in every panel; keep emotion intensity natural',
     face_closeup:
       'strict front facial close-up with a neutral expression, clearly showing bone structure, feature spacing, hairline, skin treatment, and identity markers',
     front_full_body:
       'strict front orthographic full-body view, centered neutral standing pose, arms relaxed at the sides, head and both feet fully visible, no perspective distortion',
     pose_sheet:
-      'four-panel full-body pose sheet: neutral standing, walking, alert stance, and emotional outburst; identical facial identity and costume in every panel',
+      'full-body action reference sheet with clearly different natural body poses; each panel shows one complete person with head, hands and footwear visible; identical facial identity and costume in every panel; neutral facial expression so body movement is the focus',
     side_full_body:
       'strict left-side orthographic full-body view, neutral standing pose, complete silhouette, garment construction, and footwear visible',
     three_quarter:
@@ -806,21 +806,8 @@ function visualMediumLabel(
 function worldContext(
   world: CreativeDocumentWriteCharacterVisualsRequest['payload']['projectProfile']['storyWorld'],
 ) {
-  return [
-    world.mode === 'real'
-      ? 'real-world setting'
-      : world.mode === 'hybrid'
-        ? 'hybrid real and fictional setting'
-        : 'fictional setting',
-    world.country,
-    world.region,
-    world.city,
-    world.locality,
-    world.era,
-    world.climate,
-    ...world.seasons,
-    ...world.culturalNotes,
-  ]
+  // Reference sheets need period/region for costume, not the entire story location or climate.
+  return [world.country, world.region, world.era]
     .filter((item): item is string => item !== null && item !== '')
     .join('; ');
 }

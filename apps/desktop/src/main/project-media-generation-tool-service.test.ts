@@ -36,6 +36,7 @@ import {
   characterExecutionNegativePrompt,
   characterExecutionPrompt,
   characterVideoPrompt,
+  selectCharacterReference,
 } from './project-media-generation-tool-service';
 
 const PROJECT_ID = '10000000-0000-4000-8000-000000000001';
@@ -50,12 +51,45 @@ const CURRENT_VISUAL_VERSION_ID = '10000000-0000-4000-8000-000000000018';
 const NOW = '2026-09-04T03:00:00.000Z';
 
 describe('ProjectMediaGenerationToolService', () => {
+  it('prefers an adopted face for expressions and skips stale or rejected references', () => {
+    const visual = characterVisualFixture().current.content.characters[0]!;
+    const basePrompt = visual.prompts[0]!;
+    const facePrompt = {
+      ...basePrompt,
+      assetKind: 'face_closeup' as const,
+      view: 'face_closeup' as const,
+      promptId: 'face-prompt',
+      revision: 2,
+    };
+    const target = {
+      name: visual.name,
+      prompt: { view: 'expression_sheet' },
+      prompts: [basePrompt, facePrompt],
+      context: { lookId: 'base-look', visualVersionId: WORKFLOW_VERSION_ID },
+    };
+    const body = generationJob('completed', true);
+    body.candidates[0]!.status = 'adopted';
+    const face = structuredClone(body);
+    face.id = 'face-job';
+    face.role = '正面脸部近景';
+    face.contextSnapshot = { ...face.contextSnapshot, promptId: 'face-prompt', promptRevision: 2 };
+    expect(selectCharacterReference([body, face], ['lin-wanqiu'], target)?.job.id).toBe('face-job');
+    face.contextSnapshot.promptRevision = 1;
+    expect(selectCharacterReference([body, face], ['lin-wanqiu'], target)?.job.id).toBe(body.id);
+    face.contextSnapshot.promptRevision = 2;
+    face.candidates[0]!.status = 'pending';
+    expect(selectCharacterReference([body, face], ['lin-wanqiu'], target)?.job.id).toBe(body.id);
+    face.candidates[0]!.status = 'rejected';
+    expect(selectCharacterReference([face], ['lin-wanqiu'], target)).toBeUndefined();
+  });
+
   it('preserves the complete sheet directions for one-pass cloud reference editing', () => {
     const prompt =
       'Live-action realism. Four-panel full-body pose sheet, identical person repeated across all four panels. Subject identity and grey jacket stay fixed. Accessories present in every panel. Panel 1, neutral standing with hands down. Panel 2, natural walking stride. Panel 3, alert stance. Panel 4, contained emotional outburst. Lighting across the sheet consistent and restrained. Identical casting across all four frames.';
     const result = characterExecutionPrompt(prompt, 'pose_sheet');
     expect(result).toContain(prompt);
-    expect(result).toContain('one exact 2-by-2 grid');
+    expect(result).toContain('Follow the exact panel count, layout, and actions');
+    expect(result).not.toContain('one exact 2-by-2 grid');
     expect(result).toMatch(/Four-panel|Panel 1,|across all four panels/u);
   });
 
@@ -1144,9 +1178,6 @@ describe('ProjectMediaGenerationToolService', () => {
         presetName: CHARACTER_EXPRESSION_PRESET_NAME,
         defaultParameters: {
           candidateCount: 1,
-          cfg: 1,
-          denoise: 1,
-          steps: 4,
         },
         reference: {
           artifactId: ARTIFACT_ID,

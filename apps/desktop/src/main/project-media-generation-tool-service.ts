@@ -1277,7 +1277,7 @@ export class ProjectMediaGenerationToolService {
         workspace.presets.find((preset) =>
           characterImageRoleMatches(preset.name, target.prompt, target.name),
         ) ?? workspace.presets.find((preset) => preset.mediaKind === 'image');
-      const sourceReference = selectCharacterReference(workspace.jobs, target.targetIds);
+      const sourceReference = selectCharacterReference(workspace.jobs, target.targetIds, target);
       const sourceCandidate = sourceReference?.candidate;
       const existingProfile = catalog.profiles.find(
         (profile) =>
@@ -1348,7 +1348,7 @@ export class ProjectMediaGenerationToolService {
     const preset = presets[0]!;
     const referenceSelection = initial
       ? undefined
-      : selectCharacterReference(workspace.jobs, target.targetIds);
+      : selectCharacterReference(workspace.jobs, target.targetIds, target);
     if (!initial && !referenceSelection)
       throw new ProjectAgentToolError(
         'DEPENDENCY_ERROR',
@@ -1421,7 +1421,7 @@ export class ProjectMediaGenerationToolService {
       this.loadWorkspace(),
       this.loadWorkflowCatalog(),
     ]);
-    const source = selectCharacterReference(workspace.jobs, target.targetIds);
+    const source = selectCharacterReference(workspace.jobs, target.targetIds, target);
     if (!source)
       throw new ProjectAgentToolError(
         'DEPENDENCY_ERROR',
@@ -1802,24 +1802,55 @@ interface CharacterWorkflowSelection {
   readonly setupMessage: string;
 }
 
-function selectCharacterReference(
+export function selectCharacterReference(
   jobs: readonly MediaGenerationJob[],
   targetIds: readonly string[],
+  target?: {
+    readonly name: string;
+    readonly prompt: { readonly view: string };
+    readonly prompts: CharacterVisualCreativeDocument['current']['content']['characters'][number]['prompts'];
+    readonly context: { readonly visualVersionId: string; readonly lookId: string };
+  },
 ) {
+  const viewOf = (job: MediaGenerationJob) =>
+    target?.prompts.find((prompt) => characterImageRoleMatches(job.role, prompt, target.name));
+  const rank = (job: MediaGenerationJob) => {
+    const view = viewOf(job)?.view;
+    const head =
+      target?.prompt.view === 'face_closeup' || target?.prompt.view === 'expression_sheet';
+    if (head && (view === 'face_closeup' || job.role === '正面脸部近景')) return 0;
+    if (view === 'front_full_body' || job.role === '正面全身标准图') return 1;
+    if (view === 'turnaround_sheet' || job.role === '人物三视图合图') return 2;
+    return 3;
+  };
   return jobs
-    .filter(
-      (job) =>
-        job.targetType === 'character' &&
-        targetIds.includes(job.targetId) &&
-        job.status === 'completed',
-    )
-    .sort((a, b) => {
-      const rolePriority =
-        Number(b.role === '人物三视图合图') - Number(a.role === '人物三视图合图');
-      return rolePriority || b.createdAt.localeCompare(a.createdAt);
+    .filter((job) => {
+      if (
+        job.targetType !== 'character' ||
+        !targetIds.includes(job.targetId) ||
+        job.status !== 'completed'
+      )
+        return false;
+      if (!target) return true;
+      const prompt = viewOf(job);
+      return (
+        prompt !== undefined &&
+        prompt.status !== 'review_required' &&
+        characterImageSourceStatus(job.contextSnapshot, {
+          ...target.context,
+          promptId: prompt.promptId,
+          promptRevision: prompt.revision,
+        }) !== 'outdated'
+      );
     })
     .flatMap((job) => job.candidates.map((candidate) => ({ candidate, job })))
-    .find(({ candidate }) => candidate.mediaKind === 'image' && candidate.status !== 'rejected');
+    .filter(({ candidate }) => candidate.mediaKind === 'image' && candidate.status !== 'rejected')
+    .sort(
+      (a, b) =>
+        Number(b.candidate.status === 'adopted') - Number(a.candidate.status === 'adopted') ||
+        rank(a.job) - rank(b.job) ||
+        b.job.createdAt.localeCompare(a.job.createdAt),
+    )[0];
 }
 
 function characterWorkflowForView(view: string): CharacterWorkflowSelection {
@@ -1828,9 +1859,6 @@ function characterWorkflowForView(view: string): CharacterWorkflowSelection {
       return {
         defaultParameters: {
           candidateCount: 1,
-          cfg: 1,
-          denoise: 1,
-          steps: 4,
         },
         presetName: CHARACTER_FACE_CLOSEUP_PRESET_NAME,
         setupMessage:
@@ -1840,9 +1868,6 @@ function characterWorkflowForView(view: string): CharacterWorkflowSelection {
       return {
         defaultParameters: {
           candidateCount: 1,
-          cfg: 1,
-          denoise: 1,
-          steps: 4,
         },
         presetName: CHARACTER_EXPRESSION_PRESET_NAME,
         setupMessage:
@@ -1852,16 +1877,13 @@ function characterWorkflowForView(view: string): CharacterWorkflowSelection {
       return {
         defaultParameters: {
           candidateCount: 1,
-          cfg: 1,
-          denoise: 1,
-          steps: 4,
         },
         presetName: CHARACTER_POSE_SHEET_PRESET_NAME,
         setupMessage: '人物三视图已经存在，系统将用当前云端单图编辑工作流一次生成完整动作姿态表。',
       };
     case 'costume_reference':
       return {
-        defaultParameters: { candidateCount: 1, cfg: 1, denoise: 1, steps: 4 },
+        defaultParameters: { candidateCount: 1 },
         presetName: CHARACTER_COSTUME_SHEET_PRESET_NAME,
         setupMessage:
           '人物三视图已经存在，系统将用当前云端单图编辑工作流一次生成完整服装拆解参考图。',
@@ -1882,9 +1904,9 @@ export function characterExecutionPrompt(value: string, view: string): string {
     expression_sheet:
       'Edit the provided reference into one clean multi-panel grid of equal head-and-shoulders portraits. Follow the exact panel count, layout, and expression order specified below. Keep the same face, hair, clothing neckline, framing, camera angle, and lighting in every panel. Do not include a full-body figure or mix portrait and body panels.',
     pose_sheet:
-      'Edit the provided reference into one exact 2-by-2 grid of four equal full-body action panels. Show the complete head, hands, legs, and footwear in every panel, with one person per panel and the same face and costume throughout.',
+      'Edit the provided reference into a full-body action sheet. Follow the exact panel count, layout, and actions specified below. Each panel must show a distinct body pose and the complete head, hands, legs, and footwear, with one person per panel and the same face and costume throughout. Do not substitute facial-expression changes for body actions.',
     costume_reference:
-      'Edit the provided reference into one costume continuity sheet. Include a complete front view, side view, back view, and separate close details of the actual garment layers, fabric, cuffs, closures, accessories, and footwear. Do not redesign, crop, detach, or shorten the clothing.',
+      'Edit the provided reference into a costume continuity sheet following the composition specified below. Keep the clothing fully worn on an intact figure; show requested garment details in separate insets. Preserve the actual layers, length, fabric, closures and footwear. No redesign, cutaway anatomy, measurement diagrams, detached body parts or floating clothing.',
   }[view];
   return instruction === undefined ? value : `${instruction}\n\n${value}`;
 }

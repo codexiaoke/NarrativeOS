@@ -23,7 +23,13 @@ async function fixture(modelTimeoutMs?: number) {
   directories.push(root);
   const projectId = randomUUID();
   const now = new Date().toISOString();
-  const story = { documentId: randomUUID(), current: { versionId: randomUUID() } };
+  const story = {
+    documentId: randomUUID(),
+    current: {
+      versionId: randomUUID(),
+      content: { completeStory: { synopsis: 'Two sisters quietly close their shop.' } },
+    },
+  };
   const characters = { documentId: randomUUID(), current: { versionId: randomUUID() } };
   const documentId = randomUUID();
   const prompt = {
@@ -196,6 +202,7 @@ test('one internal call saves only the selected prompt and returns a compact rec
   const supplied = (f.generate.mock.calls[0] as unknown as [{ userPrompt: string }])[0].userPrompt;
   expect(supplied).not.toContain('Unrelated');
   expect(supplied).toContain('navy jacket');
+  expect(supplied).toContain('Two sisters quietly close their shop.');
   expect(f.request.mock.calls[0]![0].payload).not.toHaveProperty('negativePrompt');
   expect(f.context().characterVisual!.current.content.characters[1]).toEqual(
     before.characterVisual!.current.content.characters[1],
