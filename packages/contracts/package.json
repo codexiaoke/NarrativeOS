@@ -6,7 +6,8 @@
   "exports": {
     "./common": "./src/common/index.ts",
     "./projects": "./src/projects/index.ts",
-    "./settings": "./src/settings/index.ts"
+    "./settings": "./src/settings/index.ts",
+    "./decisions": "./src/decisions/index.ts"
   },
   "dependencies": {
     "@sinclair/typebox": "0.34.52"

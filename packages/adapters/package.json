@@ -6,7 +6,8 @@
   "exports": {
     "./sqlite": "./src/sqlite/index.ts",
     "./system": "./src/system/index.ts",
-    "./files": "./src/files/index.ts"
+    "./files": "./src/files/index.ts",
+    "./jev": "./src/jev/index.ts"
   },
   "dependencies": {
     "@narrativeos/contracts": "workspace:*",

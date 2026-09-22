@@ -11,6 +11,8 @@ export const ApplicationConfigSchema = Type.Object({
     apiKey: Type.String({ maxLength: 4096, pattern: '^[^\\s]*$' }),
     apiUrl: Type.String({ maxLength: 2048, pattern: '^https://' }),
     model: Type.String({ minLength: 1, maxLength: 128, pattern: '^\\S+$' }),
+    timeoutMs: Type.Optional(Type.Integer({ minimum: 1000, maximum: 60000 })),
+    maxRetries: Type.Optional(Type.Integer({ minimum: 0, maximum: 2 })),
   }, { additionalProperties: false }),
 }, { additionalProperties: false });
 export type ApplicationConfig = Static<typeof ApplicationConfigSchema>;
