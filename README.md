@@ -18,7 +18,7 @@
 | 本体与知识图谱 | 定义对象和关系，保存有来源、有范围、有版本的事实与依赖 |
 | 后台服务 | 素材导入、校验、持久任务、生成后端适配与恢复 |
 | 网页 | 配置、阅读、比较、采用、进度、预览和版本追溯 |
-| Jev，可选 | 判断与分流；关闭时核心功能仍然可用 |
+| Jev，一期集成 | 有限语义判断与分流；关闭及 LLM 替代模式后续再设计 |
 
 ## 设计入口
 
@@ -30,7 +30,7 @@
 4. [MCP 与客户端契约](docs/04-mcp-and-clients.md)
 5. [媒体、工作流与持久任务](docs/05-media-and-jobs.md)
 6. [客户端、网页与技能](docs/06-web-and-skills.md)
-7. [配置与可选 Jev](docs/07-configuration-and-jev.md)
+7. [配置与一期 Jev](docs/07-configuration-and-jev.md)
 8. [实施与验收](docs/08-delivery-and-acceptance.md)
 9. [工程目录与模块归属](docs/09-directory-structure.md)
 10. [一条命令安装与持久运行](docs/10-installation-and-runtime.md)
@@ -44,7 +44,7 @@
 
 安装器负责把完整发行包放进持久程序目录、初始化独立数据目录、启动后台服务，并配置用户选择的客户端。npx 缓存仅用于运行安装入口，后台和作品不依赖缓存或聊天存活。重复 setup 不清空数据，升级通过显式 upgrade 执行，详细行为见[安装与运行设计](docs/10-installation-and-runtime.md)。
 
-安装后的目标体验是打开本地网页，选择客户端和生成连接器，开始在熟悉的 AI 客户端中创作。无需为 NarrativeOS 额外配置一个故事模型。
+安装后的目标体验是打开本地网页，配置 Jev、选择客户端和生成连接器，开始在熟悉的 AI 客户端中创作。无需为 NarrativeOS 额外配置一个故事模型。
 
 ## 开发约定
 

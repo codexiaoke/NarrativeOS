@@ -21,7 +21,7 @@ flowchart TB
   DOMAIN --> ASSET[媒体目录：内容哈希与派生文件]
   DOMAIN --> JOB[持久任务与执行器]
   JOB --> PROVIDER[ComfyUI / 制作适配器]
-  DOMAIN -.按配置请求判断.-> JEV[Jev，可选]
+  DOMAIN -->|需要语义判断时| JEV[Jev，一期集成]
 ```
 
 上图表示运行时协作，不表示源码导入方向。领域层不依赖浏览器、MCP SDK、SQLite 驱动或具体供应商节点。供应商适配器不能直接改写正式人物、镜头或采用结果。外部 AI 通过契约提交内容，服务不藏入创作模型调用。
@@ -45,7 +45,7 @@ flowchart TB
 | 数据 | SQLite，启用外键与 WAL；媒体独立存储 | 覆盖单用户项目、版本、图谱和耐久任务 |
 | 图谱 | 类型化实体、断言及关系索引 | 关系与约束由本体定义，采用有界 SQL 遍历 |
 | 调度 | 数据库任务记录＋租约＋服务内执行器 | 持久化先于执行，重启恢复与供应商对账 |
-| 外部能力 | ComfyUI 适配器；可选 Jev 适配器 | 使用显式接口和版本化配置，不侵入领域模型 |
+| 外部能力 | ComfyUI 适配器；一期 Jev 判断适配器 | 使用显式接口和版本化配置，不侵入领域模型 |
 
 截至 2026-09-22，Node.js 24 处于 LTS，26 仍为 Current，首版以 24 为验证基线。[Node.js 发布状态](https://nodejs.org/en/about/previous-releases)。Vite 构建产物可作静态文件提供，因此发布环境不另起 Vite 开发服务器。[Vite 部署说明](https://vite.dev/guide/static-deploy.html)。
 

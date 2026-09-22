@@ -13,7 +13,7 @@
 | [04 MCP 与客户端](04-mcp-and-clients.md) | 外部 AI 能调用哪些业务能力，如何保证兼容 |
 | [05 媒体与任务](05-media-and-jobs.md) | 如何导入图片、执行用户工作流、恢复后台任务 |
 | [06 客户端、网页与技能](06-web-and-skills.md) | 各入口的功能职责、共享数据和共创方法；UI 设计暂缓 |
-| [07 配置与 Jev](07-configuration-and-jev.md) | 如何设置系统以及可选的判断分流服务 |
+| [07 配置与 Jev](07-configuration-and-jev.md) | 一期如何集成 Jev，处理不确定、故障与后续替代边界 |
 | [08 实施与验收](08-delivery-and-acceptance.md) | 如何分阶段建立证据，何时算完成 |
 | [09 工程目录](09-directory-structure.md) | 源码、业务模块、本体、技能与发行资源分别放在哪里 |
 | [10 安装与运行](10-installation-and-runtime.md) | npx 如何完成持久安装、启动、接入、升级与恢复 |

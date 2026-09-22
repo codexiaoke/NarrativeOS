@@ -114,7 +114,7 @@ packages/core/src/
 │   ├── jobs/                   # 提交、领取、恢复、对账、取消与收集
 │   ├── review/                 # 记录反馈、解决问题与局部返修
 │   ├── sequences/              # 镜头序列、片段采用和预览数据
-│   ├── decisions/              # 可选判断及规则 / 客户端回退
+│   ├── decisions/              # Jev 语义判断、规则与未决处理
 │   └── configuration/          # 配置生效范围、版本和权限
 └── ports/
     ├── persistence.ts          # 事务与仓储接口
@@ -128,7 +128,7 @@ packages/core/src/
 
 这些目录按实现顺序逐步建立，不一次创建空模块充数。业务应用入口复用 changes 中的提交协调，不各自维护版本、事务或复制对象。Shot 的权威设计属于 directing，分镜引用 Shot；Look 属于 art 并引用 Character；assets 中的人物子模块保存素材用途规则，不再定义一个 Character。
 
-`packages/adapters/src/` 下设置 `sqlite/`、`files/`、`comfyui/`、`jev/` 和 `system/`。SQL 表、查询、索引及迁移脚本统一放在 `sqlite/`；供应商节点解析、上传和结果协议放在对应适配器中。Jev 未配置时不会初始化网络调用。
+`packages/adapters/src/` 下设置 `sqlite/`、`files/`、`comfyui/`、`jev/` 和 `system/`。SQL 表、查询、索引及迁移脚本统一放在 `sqlite/`；供应商节点解析、上传和结果协议放在对应适配器中。Jev 是一期判断接口的实际实现；未配置时返回配置缺项，不启用 LLM 替代，具体行为见 [07](07-configuration-and-jev.md)。
 
 `contracts` 维护命令、查询、事件和错误的唯一业务 Schema，并派生 TypeScript 类型及协议所需定义。具体业务不变量只在 core 中实现；MCP 与 HTTP 的外层结果包装各自在 transport 处理。
 
@@ -162,6 +162,6 @@ cli        → contracts
 
 ## 工程建立顺序
 
-先建立最小 contracts、core、SQLite 适配、server 和 CLI，使「安装 → 启动 → 两个客户端读取同一项目 → 重启仍存在」可验证。再补本体与图谱事务、媒体导入、持久任务和真实工作流。
+先建立最小 contracts、core、SQLite 适配、server 和 CLI，使「安装 → 启动 → 两个客户端读取同一项目 → 重启仍存在」可验证。同时建立一期 Jev 配置、自检与真实判断适配，再补本体与图谱事务、媒体导入、持久任务和真实工作流。
 
 网页第一步只接通相同业务接口与服务状态；界面方案后续单独设计。`pnpm dev`、构建与验收脚本随工程建立后实现，目前这些目录和命令不表示已有可运行软件。
