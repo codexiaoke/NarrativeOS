@@ -4,7 +4,7 @@
 
 用户在 Codex、WorkBuddy 等客户端与 AI 讨论、调研和创作。NarrativeOS 提供本体、知识图谱、项目版本、媒体资产和后台制作任务，网页承载配置、作品阅读、素材比较与视频预览。
 
-**当前进入首轮实施。** 已有项目创建、读取、SQLite 持久化、统一 MCP/HTTP 及真实 Jev 判断记录；已有网页配置与正文阅读入口，以及正文、图谱、来源和待定项的版本化保存；完整共创业务和客户端实际验收尚未完成。旧桌面工程已备份并从当前版本中移出，详见[旧版归档与恢复](LEGACY.md)。
+**当前进行首轮文字共创验收。** 已有可安装的本地服务、SQLite、统一 MCP/HTTP、配置与阅读网页，以及正文、图谱、来源、待定项和版本。Codex 与 WorkBuddy 均已实际保存一场戏、局部修改并接续共享作品；真实 Jev 已接入，但明确用户决定仍有误拒绝，完整恢复体验和调研质量尚未通过。旧桌面工程已备份并从当前版本中移出，详见[旧版归档与恢复](LEGACY.md)。
 
 实施范围和验证证据见[首轮实施记录](docs/13-first-delivery-implementation.md)。具体 UI 方案留待后续讨论。
 
@@ -67,7 +67,7 @@ pnpm dev
 
 重复 `setup` 保留已有版本。更新使用新 tgz 的 `npx --yes --package <新包绝对路径> narrativeos upgrade --package <新包绝对路径>`；中断恢复使用 `upgrade --recover`。更新期间阻止业务写入，一致数据库备份位于产品目录 `data/backups/`。这不是通用作品导出/恢复命令，也不自动更新外部客户端技能。详见 [安装与更新说明](packaging/npm/README.template.md)。
 
-开发服务的 MCP 地址为 `http://127.0.0.1:43123/mcp`（端口以配置为准），使用同一连接凭证认证。当前已提供 9 个有类型工具，列表由授权决定。真实 Jev 探针可运行 `pnpm exec tsx scripts/verify-jev.ts`；包含持久化和服务重启的协议探针为 `pnpm exec tsx scripts/verify-mcp-jev.ts`。采用断言的业务探针为 `pnpm exec tsx scripts/verify-content-jev.ts`。这些显式命令会调用已配置的 Jev 并产生用量。
+开发服务的 MCP 地址为 `http://127.0.0.1:43123/mcp`（端口以配置为准），使用同一连接凭证认证。当前已提供 11 个有类型工具，列表由授权决定。真实 Jev 探针可运行 `pnpm exec tsx scripts/verify-jev.ts`；包含持久化和服务重启的协议探针为 `pnpm exec tsx scripts/verify-mcp-jev.ts`。采用断言的业务探针为 `pnpm exec tsx scripts/verify-content-jev.ts`。这些显式命令会调用已配置的 Jev 并产生用量。
 
 ## 本地发行验收
 
@@ -82,4 +82,4 @@ pnpm exec tsx scripts/verify-package.ts
 npx --yes --package /absolute/path/package.tgz narrativeos setup --package /absolute/path/package.tgz
 ```
 
-安装结果给出稳定 launcher 路径；使用 `node <launcher路径> open` 打开网页，`status` 查询，`stop` 停止，`start` 重新启动。当前仅验证 macOS arm64 / Node 24。公开 npm 发布、实际客户端配置和完整共创业务尚未完成。
+安装结果给出稳定 launcher 路径；使用 `node <launcher路径> open` 打开网页，`status` 查询，`stop` 停止，`start` 重新启动。当前仅验证 macOS arm64 / Node 24；Codex 插件和 WorkBuddy 连接器已有实际接入记录。公开 npm 发布不在首轮范围，完整文字共创验收仍在进行，逐项证据与限制见[实施记录](docs/13-first-delivery-implementation.md)。
