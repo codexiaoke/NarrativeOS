@@ -183,6 +183,23 @@ describe('conversation media', () => {
     ).toEqual([]);
   });
 
+  it('resolves the durable job returned by character generation without a presentation call', () => {
+    const jobs = workspace([job('portrait'), job('other')]);
+    expect(
+      conversationMediaJobs(
+        [
+          {
+            kind: 'tool',
+            name: 'media_generation.generate_character_image',
+            status: 'complete',
+            output: JSON.stringify({ job: { id: 'portrait', status: 'created', candidates: [] } }),
+          },
+        ],
+        jobs,
+      ).map((entry) => entry.id),
+    ).toEqual(['portrait']);
+  });
+
   it('shows images and playable video from persisted receipts with verified artifact reads', async () => {
     const readImagePreview = vi.fn(async () => ({
       bytes: new Uint8Array([1]),

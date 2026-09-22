@@ -211,7 +211,7 @@ export function conversationMediaJobs(
     const op = operation(item.name);
     if (op === null) continue;
     const result = output(item);
-    if (op === 'create_job' || op === 'retry_job') {
+    if (op === 'create_job' || op === 'retry_job' || op === 'generate_character_image') {
       add(explicitIds, record(result.job).id);
       add(explicitIds, result.id);
       add(explicitIds, item.input?.jobId);
