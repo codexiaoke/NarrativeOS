@@ -8,11 +8,13 @@ import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { defaultApplicationConfig } from '@narrativeos/contracts/configuration';
 import { IdentitySchema, ActiveReleaseSchema } from '@narrativeos/contracts/runtime';
-import { readPrivateJson } from '@narrativeos/adapters/files';
+import { readPrivateJson, applicationConfigPath, readApplicationConfig } from '@narrativeos/adapters/files';
 import { Value } from '@narrativeos/contracts/common';
 import { ProjectCreateOutputSchema } from '@narrativeos/contracts/projects';
 import { ChangesCommitOutputSchema, ContentReadOutputSchema } from '@narrativeos/contracts/changes';
 import { VersionsListOutputSchema, VersionsCompareOutputSchema } from '@narrativeos/contracts/versions';
+import { DecisionOutputSchema } from '@narrativeos/contracts/decisions';
+const withJev = process.argv.includes('--with-jev');
 const manifest = JSON.parse(await readFile('dist/package/package.json', 'utf8')) as { version: string };
 const archive = resolve(`dist/narrativeos-cli-${manifest.version}.tgz`);
 const scratch = await mkdtemp(join(tmpdir(), 'narrativeos-install-'));
@@ -21,6 +23,7 @@ const env = { ...process.env, npm_config_cache: cache, npm_config_ignore_scripts
 const launcher = join(root, 'program', 'bin', 'launcher.mjs');
 const configPath = join(root, 'config', 'config.json');
 const checks: string[] = [];
+let liveContinuity: { model: string; decisionRef: string; conflictRejected: boolean; originalContentPreserved: boolean } | undefined;
 const started = Date.now();
 async function command(executable: string, args: string[]) {
   return new Promise<string>((done, reject) => {
@@ -38,6 +41,10 @@ async function availablePort() {
 try {
   await mkdir(join(root, 'config'), { recursive: true, mode: 0o700 });
   const config = defaultApplicationConfig(); config.server.port = await availablePort();
+  if (withJev) {
+    config.jev = (await readApplicationConfig(applicationConfigPath())).jev;
+    if (!config.jev.apiKey) throw new Error('--with-jev 需要应用统一配置中已有有效凭证。');
+  }
   await writeFile(configPath, JSON.stringify(config), { mode: 0o600 }); const originalConfig = await readFile(configPath, 'utf8');
   const members = (await command('tar', ['-tzf', archive])).trim().split('\n');
   assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/migrations\/[^/]+\.sql|resources\/(skills\/(co-creation\/(SKILL\.md|references\/persistence\.md)|storycraft\/SKILL\.md)|integrations\/(codex\/(integration\.json|README\.md|templates\/plugin\.json)|workbuddy\/(integration\.json|README\.md|templates\/(connector-meta\.json|icon\.svg))))|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.1\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name)));
@@ -133,13 +140,42 @@ try {
     assert.equal(restoredHistory.versions[0]!.restoredFrom, content.revision);
     assert.equal(restoredHistory.versions[0]!.parentRevision, edited.structuredContent.revision);
     checks.push('packaged version comparison and restore retain replaced history, metadata and idempotency after restart');
+    if (withJev) {
+      const project = await request('/api/projects/create', { name: '发行包真实连续性合成测试', idempotencyKey: 'live-continuity' });
+      assert.ok(Value.Check(ProjectCreateOutputSchema, project));
+      const scopeRef = project.scope.scopeRef;
+      const claim = (subjectRef: string, evidenceRef: string, text: string) => ({ subjectRef, predicate: 'state', object: { kind: 'text', value: text }, text, perspective: { kind: 'world' }, narrativeScope: { timeLabel: '当天晚上九点' }, evidenceRefs: [evidenceRef], status: 'adopted' });
+      const original = await clients[0]!.callTool({ name: 'changes_commit', arguments: { scopeRef, expectedRevision: project.scope.revision, idempotencyKey: 'original-fact', summary: '保存合成设定', operations: [
+        { action: 'entity_create', localRef: 'new:father', payload: { entityType: 'Character', data: { name: '父亲' } } },
+        { action: 'entity_create', localRef: 'new:source', payload: { entityType: 'Source', data: { title: '合成用户原话', kind: 'user', excerpt: '在这个虚构故事里，当天晚上九点，父亲在店里。' } } },
+        { action: 'claim_create', localRef: 'new:fact', claim: claim('new:father', 'new:source', '当天晚上九点，父亲在店里。') },
+      ] } });
+      assert.ok(Value.Check(ChangesCommitOutputSchema, original.structuredContent));
+      const before = await request('/api/context/read', { scopeRef });
+      const father = original.structuredContent.created.find(r => r.localRef === 'new:father')!.ref;
+      const rejected = await clients[1]!.callTool({ name: 'changes_commit', arguments: { scopeRef, expectedRevision: original.structuredContent.revision, idempotencyKey: 'conflicting-fact', summary: '应被拒绝的合成矛盾', operations: [
+        { action: 'entity_create', localRef: 'new:source', payload: { entityType: 'Source', data: { title: '另一条合成用户原话', kind: 'user', excerpt: '在这个虚构故事里，当天晚上九点，父亲在家里。' } } },
+        { action: 'claim_create', localRef: 'new:fact', claim: claim(father, 'new:source', '当天晚上九点，父亲在家里。') },
+      ] } });
+      assert.equal(rejected.isError, true);
+      const block = rejected.content as { type: string; text?: string }[];
+      const error = JSON.parse(block.find(item => item.type === 'text')!.text!).error as { code: string; decisionRef: string };
+      assert.equal(error.code, 'SEMANTIC_REVIEW_REQUIRED');
+      const decision = await clients[1]!.callTool({ name: 'decision_read', arguments: { scopeRef, decisionRef: error.decisionRef } });
+      assert.ok(Value.Check(DecisionOutputSchema, decision.structuredContent)); const record = decision.structuredContent.record;
+      assert.equal(record.request.scenario, 'continuity'); assert.equal(record.status, 'decided');
+      assert.ok(record.provider.status === 'answered'); assert.equal(record.provider.answer.choice, 'conflict');
+      assert.deepEqual(await request('/api/context/read', { scopeRef }), before);
+      liveContinuity = { model: record.provider.model, decisionRef: record.decisionRef, conflictRejected: true, originalContentPreserved: true };
+      checks.push('installed stdio write enforces real Jev continuity across client identities without changing the original');
+    }
   } finally { await Promise.all(clients.map(client => client.close())); }
   assert.ok(JSON.parse(await command(process.execPath, [launcher, 'status'])).running);
   checks.push('two stdio client identities read shared data; bridge closure leaves service running');
   const url = (await command(process.execPath, [launcher, 'open', '--print-url'])).trim();
   const code = new URLSearchParams(new URL(url).hash.slice(1)).get('bootstrap'); assert.ok(code);
   const exchange = await fetch(origin + '/api/session/exchange', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }) }); assert.equal(exchange.status, 200); checks.push('installed open provides usable one-time browser login');
-  const evidence = { checkedAt: new Date().toISOString(), version: manifest.version, platform: process.platform, architecture: process.arch, node: process.version, elapsedMs: Date.now() - started, checks, actualClientAppsTested: false, publicRegistryTested: false };
+  const evidence = { checkedAt: new Date().toISOString(), version: manifest.version, platform: process.platform, architecture: process.arch, node: process.version, elapsedMs: Date.now() - started, checks, ...(liveContinuity ? { liveContinuity } : {}), actualClientAppsTested: false, publicRegistryTested: false };
   await mkdir('.narrativeos/evidence', { recursive: true }); await writeFile('.narrativeos/evidence/install.json', JSON.stringify(evidence, null, 2) + '\n');
   console.log(JSON.stringify(evidence, null, 2));
 } finally {
