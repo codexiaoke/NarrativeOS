@@ -114,7 +114,7 @@ test('single-scene generation receives local original text, neighboring scenes a
   );
   const recipe = f.recipeCalls[0]!;
   expect(recipe.review).toMatchObject({
-    policy: 'screenplay-semantic-narrative-state-v8',
+    policy: 'screenplay-semantic-narrative-state-v9',
     semanticStates: true,
     crossFieldScope: false,
   });
@@ -125,6 +125,8 @@ test('single-scene generation receives local original text, neighboring scenes a
   });
   expect(JSON.stringify(recipe.context)).not.toContain('largeDuplicate');
   expect(recipe.systemPrompt).toContain('提交的是修改后的完整场次，不是差异片段');
+  expect(recipe.systemPrompt).toContain('用户明确删除、禁止或用“只保留”排除的旧内容');
+  expect(recipe.systemPrompt).toContain('这些删除要求优先于 currentScene');
   expect(recipe.systemPrompt).toContain('将带引号的可听原话写进 action.text');
   const captured = vi
     .spyOn(ProjectMainAgentScreenplayToolService.prototype, 'saveEpisode')
@@ -760,7 +762,7 @@ test('whole-episode creation keeps the original script once without duplicate pa
     },
   });
   expect(f.recipeCalls[0]!.review).toMatchObject({
-    policy: 'screenplay-semantic-narrative-state-v8',
+    policy: 'screenplay-semantic-narrative-state-v9',
     semanticStates: true,
     crossFieldScope: false,
   });

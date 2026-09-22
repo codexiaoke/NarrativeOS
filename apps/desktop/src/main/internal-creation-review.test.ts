@@ -332,7 +332,7 @@ test('does not repair an issue that the same semantic review explicitly withdraw
 });
 
 test('screenplay review policy allows routine action compression but retains factual checks', () => {
-  expect(SCREENPLAY_CONTINUITY_REVIEW.policy).toBe('screenplay-semantic-narrative-state-v8');
+  expect(SCREENPLAY_CONTINUITY_REVIEW.policy).toBe('screenplay-semantic-narrative-state-v9');
   expect(SCREENPLAY_CONTINUITY_REVIEW.crossFieldScope).toBe(false);
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('场景切换可以压缩');
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('状态互斥');
@@ -356,6 +356,9 @@ test('screenplay review policy allows routine action compression but retains fac
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('从门底缝穿过');
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('明确“再”调一次音量');
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('合上但未封纸箱后直接托底抱走');
+  expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain(
+    '候选仍在任一场次字段写出被排除内容',
+  );
 });
 
 test('story review does not invent possession or reject an established offscreen destination', () => {
@@ -406,6 +409,21 @@ test('an explicitly asserted constraint violation cannot pass as an uncertainty'
 
   await expect(
     reviewCreationCandidate({ ...f, policy: STORYLINE_CONTINUITY_REVIEW }),
+  ).rejects.toThrow('必须放入 issues');
+});
+
+test('a retained item from an explicit only-keep request cannot pass as an uncertainty', async () => {
+  const f = fixture();
+  f.generate.mockReset().mockResolvedValue({
+    issues: [],
+    uncertainties: [
+      '按用户最新要求只保留收音机和纸箱，但剧本仍保留旧报纸，是否需要清零由宿主判断。',
+    ],
+    stateChecks: [],
+  });
+
+  await expect(
+    reviewCreationCandidate({ ...f, policy: SCREENPLAY_CONTINUITY_REVIEW }),
   ).rejects.toThrow('必须放入 issues');
 });
 

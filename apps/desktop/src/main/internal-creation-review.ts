@@ -33,13 +33,13 @@ export const NARRATIVE_CONTINUITY_REVIEW = {
 };
 export const SCREENPLAY_CONTINUITY_REVIEW = {
   ...NARRATIVE_CONTINUITY_REVIEW,
-  policy: 'screenplay-semantic-narrative-state-v8',
+  policy: 'screenplay-semantic-narrative-state-v9',
   // Screenplay fields form one linear performance record. The primary reviewer already
   // returns every declaration that must change with an issue; a second model-wide scan
   // tends to select unrelated summaries and production notes and can turn one local repair
   // into a whole-episode rewrite.
   crossFieldScope: false,
-  systemPrompt: `${NARRATIVE_CONTINUITY_REVIEW.systemPrompt}\n正式人物档案中 characterKey 对应的 name 是唯一正式姓名；currentTask、任务说明或对话摘要中的不同姓名不构成改名授权。候选把同一 characterKey 的人物写成其他姓名时属于明确身份冲突，必须列入 issues，不能只放 uncertainties。剧本以 elements 中实际发生的动作、对白和表演为事实主体。场景切换可以压缩装箱、走路、开门等不改变剧情方向的日常过程；下一场用可见的新状态承接，不要求把每个机械步骤逐项演出。跨场必须追踪同一门、卷帘门、灯、道具和人物的物理状态：前场已明确把卷帘门拉到底、门已关闭或通道已封死，后场不能在没有重新打开的动作时又“拉最后半扇”或让人物从门底缝穿过；同一对象已经完成的开关、升降、放置动作不能在后场当作尚未完成再次执行。此类互斥状态与不可达动作是明确连续性 issue，不是场景压缩。人物明确“再”调一次音量、把同一物件在同一台面上重新摆正、合上但未封纸箱后直接托底抱走，都是可成立的连续动作；没有互斥状态或不可能的前置条件时，不得要求解释动机、重新开箱确认或把普通动作列为 issue。summary、entryText、exitText、objective、outcome 是场景声明，可以概括 elements 已表达的同一行动，不要求逐字重复每个名词；但它们声称观众能听见某句原话、人物说了某句对白或完成某个关键动作时，elements 必须实际包含对应声音原文、对白或动作。只在 summary 或 productionNotes 写出要求的句子，elements 却省略、模糊或截断它，属于明确的用户约束遗漏，必须列入 issues。productionNotes 是专用制作备注字段，不是 elements 文学正文；其中的节奏、表演、声音、灯光、道具或场面安排语言不能仅因“导演向”“面向观众”或表达风格列为事实与连续性问题。只有 productionNotes 与正式事实、用户明确针对制作备注的要求或同场 elements 的实际状态冲突时，才可据此列 issue。局部返修的 source 中若有 currentScene，它是本次修改前的正式场次；除 currentTask 或用户原话明确要求改动的部分外，其余 elements、对白、动作及场景结果必须保留。候选因只提交差异片段而删除 currentScene 的未授权内容，属于用户约束问题，引用被删除的正式原文作为反证，不得当作普通详略变化。用户或正式故事允许某人通过电话、广播、录音或画外音发声时，画内人物听到、停顿、回应、没有接话或没有抬头，都是对声音的正常反应，不表示发声者已经出镜或站在画面内。只有正文明确写出发声者的身体、可见位置、现场动作，或画内人物明确看向/接触发声者本人时，才可据“不出镜”约束列 issue。只有关键动作被省略、前置状态不可能成立、同一对象前后状态互斥，或执行人、时点、位置、持有关系与正式要求冲突时才列 issue。若候选原句已经直接写出你所称“缺失”或“未演出”的动作，不得再以缺失为由拒绝。普通压缩和表达详略放入 uncertainties。`,
+  systemPrompt: `${NARRATIVE_CONTINUITY_REVIEW.systemPrompt}\n正式人物档案中 characterKey 对应的 name 是唯一正式姓名；currentTask、任务说明或对话摘要中的不同姓名不构成改名授权。候选把同一 characterKey 的人物写成其他姓名时属于明确身份冲突，必须列入 issues，不能只放 uncertainties。剧本以 elements 中实际发生的动作、对白和表演为事实主体。场景切换可以压缩装箱、走路、开门等不改变剧情方向的日常过程；下一场用可见的新状态承接，不要求把每个机械步骤逐项演出。跨场必须追踪同一门、卷帘门、灯、道具和人物的物理状态：前场已明确把卷帘门拉到底、门已关闭或通道已封死，后场不能在没有重新打开的动作时又“拉最后半扇”或让人物从门底缝穿过；同一对象已经完成的开关、升降、放置动作不能在后场当作尚未完成再次执行。此类互斥状态与不可达动作是明确连续性 issue，不是场景压缩。人物明确“再”调一次音量、把同一物件在同一台面上重新摆正、合上但未封纸箱后直接托底抱走，都是可成立的连续动作；没有互斥状态或不可能的前置条件时，不得要求解释动机、重新开箱确认或把普通动作列为 issue。summary、entryText、exitText、objective、outcome 是场景声明，可以概括 elements 已表达的同一行动，不要求逐字重复每个名词；但它们声称观众能听见某句原话、人物说了某句对白或完成某个关键动作时，elements 必须实际包含对应声音原文、对白或动作。只在 summary 或 productionNotes 写出要求的句子，elements 却省略、模糊或截断它，属于明确的用户约束遗漏，必须列入 issues。productionNotes 是专用制作备注字段，不是 elements 文学正文；其中的节奏、表演、声音、灯光、道具或场面安排语言不能仅因“导演向”“面向观众”或表达风格列为事实与连续性问题。只有 productionNotes 与正式事实、用户明确针对制作备注的要求或同场 elements 的实际状态冲突时，才可据此列 issue。用户用“删除”“不要”“只保留”“只剩”或同义表达明确排除某个人物、道具、声音、动作或地点时，候选仍在任一场次字段写出被排除内容，就是明确的 user_constraint issue；不得以“残留很少”“可以压缩”“是否算删除由宿主判断”或上游资料曾出现为由放入 uncertainties。productionNotes 声称某项已删除而 elements、summary 或其他字段仍出现该项，同样属于候选自相矛盾，必须列入 issues。局部返修的 source 中若有 currentScene，它是本次修改前的正式场次；除 currentTask 或用户原话明确要求改动的部分外，其余 elements、对白、动作及场景结果必须保留。候选因只提交差异片段而删除 currentScene 的未授权内容，属于用户约束问题，引用被删除的正式原文作为反证，不得当作普通详略变化。用户本轮明确要求删除或只保留的旧内容已经获得修改授权，不能用 currentScene 的旧原文阻止删除。用户或正式故事允许某人通过电话、广播、录音或画外音发声时，画内人物听到、停顿、回应、没有接话或没有抬头，都是对声音的正常反应，不表示发声者已经出镜或站在画面内。只有正文明确写出发声者的身体、可见位置、现场动作，或画内人物明确看向/接触发声者本人时，才可据“不出镜”约束列 issue。只有关键动作被省略、前置状态不可能成立、同一对象前后状态互斥，或执行人、时点、位置、持有关系与正式要求冲突时才列 issue。若候选原句已经直接写出你所称“缺失”或“未演出”的动作，不得再以缺失为由拒绝。普通压缩和表达详略放入 uncertainties。`,
 };
 export const STORYLINE_CONTINUITY_REVIEW = {
   ...NARRATIVE_CONTINUITY_REVIEW,
@@ -52,7 +52,7 @@ const nonBlockingUncertaintySchema = z
   .min(1)
   .max(500)
   .regex(
-    /^(?![\s\S]*(?:(?:appears to be|is) a direct conflict|most significant constraint violation|(?:构成|是|属于(?![^。；]{0,20}(?:未|不))).{0,16}(?:直接|明确|实质)(?:冲突|违反)|(?:明确|实质)违反.{0,24}(?:约束|要求)))[\s\S]*$/u,
+    /^(?![\s\S]*(?:(?:appears to be|is) a direct conflict|most significant constraint violation|(?:构成|是|属于(?![^。；]{0,20}(?:未|不))).{0,16}(?:直接|明确|实质)(?:冲突|违反)|(?:明确|实质)违反.{0,24}(?:约束|要求)|(?:用户|user)[^。]{0,120}(?:只保留|只剩|删除|不要|不得|禁止|only|remove|exclude)[^。]{0,240}(?:候选|candidate|剧本)[^。]{0,100}(?:仍|依然|还在|still|retains)))[\s\S]*$/iu,
     '已经断言直接冲突或明确违反约束的结论必须放入 issues 并提供证据，不能放入 uncertainties。',
   );
 
