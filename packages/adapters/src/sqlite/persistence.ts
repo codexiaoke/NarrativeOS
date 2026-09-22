@@ -1,0 +1,96 @@
+import Database from 'better-sqlite3';
+import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { createHash } from 'node:crypto';
+import type { Persistence, UnitOfWork, OperationRecord, ProjectRepository } from '@narrativeos/core/ports';
+import type { Project, ProjectOpen } from '@narrativeos/contracts/projects';
+
+export function createSqlitePersistence(options: { databasePath: string; migrationsDirectory: string }): Persistence {
+  if (options.databasePath !== ':memory:') mkdirSync(dirname(options.databasePath), { recursive: true, mode: 0o700 });
+  const db = new Database(options.databasePath);
+  try {
+    db.pragma('foreign_keys = ON');
+    db.pragma('journal_mode = WAL');
+    db.pragma('busy_timeout = 5000');
+    migrate(db, options.migrationsDirectory);
+  } catch (error) { db.close(); throw error; }
+  const projects: ProjectRepository = {
+    list({ after, limit, allowedProjectRefs }) {
+      if (allowedProjectRefs?.length === 0) return [];
+      const clauses: string[] = []; const parameters: (string | number)[] = [];
+      if (after !== undefined) { clauses.push('project_ref > ?'); parameters.push(after); }
+      if (allowedProjectRefs !== null) {
+        clauses.push(`project_ref IN (${allowedProjectRefs.map(() => '?').join(',')})`);
+        parameters.push(...allowedProjectRefs);
+      }
+      parameters.push(limit);
+      return db.prepare(`SELECT project_ref AS projectRef, name, created_at AS createdAt FROM projects
+        ${clauses.length ? 'WHERE ' + clauses.join(' AND ') : ''} ORDER BY project_ref LIMIT ?`).all(...parameters) as Project[];
+    },
+    open(projectRef, branchRef) {
+      const project = db.prepare('SELECT project_ref AS projectRef, name, created_at AS createdAt FROM projects WHERE project_ref = ?').get(projectRef) as Project | undefined;
+      if (!project) return undefined;
+      const scope = db.prepare(`SELECT scope_ref AS scopeRef, project_ref AS projectRef, branch_ref AS branchRef, revision
+        FROM branches WHERE project_ref = ? AND ${branchRef ? 'branch_ref = ?' : 'is_default = 1'}`)
+        .get(...(branchRef ? [projectRef, branchRef] : [projectRef])) as ProjectOpen['scope'] | undefined;
+      return scope ? { project, scope } : undefined;
+    },
+    create({ project, scope }) {
+      db.prepare('INSERT INTO projects(project_ref,name,created_at) VALUES (?,?,?)').run(project.projectRef, project.name, project.createdAt);
+      db.prepare('INSERT INTO branches(branch_ref,project_ref,scope_ref,revision) VALUES (?,?,?,?)')
+        .run(scope.branchRef, scope.projectRef, scope.scopeRef, scope.revision);
+    },
+  };
+  const tx: UnitOfWork = {
+    projects,
+    operations: {
+      find(input) {
+        const row = db.prepare('SELECT fingerprint, result_json FROM operations WHERE client_id=? AND action=? AND scope_ref=? AND operation_key=?')
+          .get(input.clientId, input.action, input.scopeRef, input.key) as { fingerprint: string; result_json: string } | undefined;
+        return row ? { ...input, fingerprint: row.fingerprint, result: JSON.parse(row.result_json) as OperationRecord['result'] } : undefined;
+      },
+      save(input) {
+        db.prepare('INSERT INTO operations(client_id,action,scope_ref,operation_key,fingerprint,result_json) VALUES (?,?,?,?,?,?)')
+          .run(input.clientId, input.action, input.scopeRef, input.key, input.fingerprint, JSON.stringify(input.result));
+      },
+    },
+    appendProjectCreated(value, clientId) {
+      const json = JSON.stringify(value);
+      db.prepare('INSERT INTO revisions(revision,branch_ref,client_id,created_at,snapshot_json) VALUES (?,?,?,?,?)')
+        .run(value.scope.revision, value.scope.branchRef, clientId, value.project.createdAt, json);
+      db.prepare('INSERT INTO outbox(project_ref,scope_ref,revision,event_type,payload_json,created_at) VALUES (?,?,?,?,?,?)')
+        .run(value.project.projectRef, value.scope.scopeRef, value.scope.revision, 'project.created', json, value.project.createdAt);
+    },
+  };
+  return {
+    read: { projects },
+    transaction(work) {
+      return db.transaction(() => {
+        const result = work(tx);
+        if (result && typeof result === 'object' && 'then' in result) throw new Error('Database transactions must not contain asynchronous work.');
+        return result;
+      }).immediate();
+    },
+    close() { db.close(); },
+  };
+}
+
+function migrate(db: Database.Database, directory: string): void {
+  const files = readdirSync(directory).filter(name => /^\d{14}-[a-z0-9-]+\.sql$/.test(name)).sort();
+  if (files.length === 0) throw new Error('No database migrations found.');
+  db.transaction(() => {
+    db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, hash TEXT NOT NULL) STRICT');
+    const applied = db.prepare('SELECT name, hash FROM schema_migrations ORDER BY name').all() as { name: string; hash: string }[];
+    for (let index = 0; index < applied.length; index++) {
+      if (applied[index]!.name !== files[index]) throw new Error('Database migration history is incompatible with this release.');
+    }
+    for (const name of files) {
+      const sql = readFileSync(join(directory, name), 'utf8');
+      const hash = createHash('sha256').update(sql).digest('hex');
+      const prior = applied.find(row => row.name === name);
+      if (prior) { if (prior.hash !== hash) throw new Error(`Applied migration was modified: ${name}`); continue; }
+      db.exec(sql);
+      db.prepare('INSERT INTO schema_migrations(name,hash) VALUES (?,?)').run(name, hash);
+    }
+  }).immediate();
+}

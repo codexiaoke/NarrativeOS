@@ -1,0 +1,16 @@
+{
+  "name": "@narrativeos/server",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "exports": {
+    "./bootstrap": "./src/bootstrap.ts",
+    "./http": "./src/http/create-server.ts"
+  },
+  "dependencies": {
+    "@narrativeos/contracts": "workspace:*",
+    "@narrativeos/core": "workspace:*",
+    "@narrativeos/adapters": "workspace:*",
+    "fastify": "5.12.5"
+  }
+}

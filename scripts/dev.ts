@@ -1,0 +1,20 @@
+import { bootstrap } from '@narrativeos/server/bootstrap';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+const data = new URL('../.narrativeos/dev/', import.meta.url);
+await mkdir(data, { recursive: true, mode: 0o700 });
+const credentialFile = new URL('connection.json', data);
+try {
+  await writeFile(credentialFile, JSON.stringify({ instanceId: randomUUID(), token: randomBytes(32).toString('hex') }), { flag: 'wx', mode: 0o600 });
+} catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+const credential = JSON.parse(await readFile(credentialFile, 'utf8')) as { instanceId: string; token: string };
+const app = bootstrap({
+  databasePath: fileURLToPath(new URL('narrativeos.sqlite', data)),
+  migrationsDirectory: fileURLToPath(new URL('../packages/adapters/src/sqlite/migrations/', import.meta.url)),
+  instanceId: credential.instanceId,
+  credentials: [{ token: credential.token, context: { clientId: 'local-dev', permissions: ['read', 'write', 'admin'], allowedProjectRefs: null } }],
+});
+const address = await app.listen({ host: '127.0.0.1', port: Number(process.env.NARRATIVEOS_PORT ?? 43123) });
+console.log(`NarrativeOS 开发服务：${address}；凭证仅保存在 ${fileURLToPath(credentialFile)}`);
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void app.close(); });

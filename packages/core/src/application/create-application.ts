@@ -1,0 +1,52 @@
+import { BusinessError } from '@narrativeos/contracts/common';
+import type { ProjectCreateInput, ProjectCreateOutput, ProjectListInput, ProjectListOutput, ProjectOpenInput } from '@narrativeos/contracts/projects';
+import type { Persistence } from '../ports/persistence.js';
+import type { System } from '../ports/system.js';
+import { normalizeProjectName } from '../domain/projects/project-rules.js';
+import { authorize } from './access/authorize.js';
+import type { ExecutionContext } from './execution-context.js';
+export type { ExecutionContext } from './execution-context.js';
+
+export function createApplication(ports: { persistence: Persistence; system: System }) {
+  const { persistence, system } = ports;
+  return {
+    projectCreate(input: ProjectCreateInput, ctx: ExecutionContext): ProjectCreateOutput {
+      authorize(ctx, 'write');
+      // A project-limited token cannot expand its own access by creating a project.
+      if (ctx.allowedProjectRefs !== null) throw new BusinessError({ code: 'FORBIDDEN', message: '请使用有创建项目权限的连接。', retryable: false });
+      const name = normalizeProjectName(input.name);
+      const operation = { clientId: ctx.clientId, action: 'project_create', scopeRef: 'instance', key: input.idempotencyKey };
+      const fingerprint = system.fingerprint({ name: input.name });
+      return persistence.transaction(tx => {
+        const prior = tx.operations.find(operation);
+        if (prior) {
+          if (prior.fingerprint !== fingerprint) throw new BusinessError({ code: 'IDEMPOTENCY_CONFLICT', message: '这个操作标识已用于另一份内容，请读取原结果后再提交新操作。', retryable: false });
+          return { ...prior.result, replayed: true };
+        }
+        const projectRef = system.newRef('project');
+        const result: ProjectCreateOutput = {
+          project: { projectRef, name, createdAt: system.now() },
+          scope: { projectRef, branchRef: system.newRef('branch'), scopeRef: system.newRef('scope'), revision: system.newRef('rev') },
+          replayed: false,
+        };
+        tx.projects.create(result);
+        tx.appendProjectCreated(result, ctx.clientId);
+        tx.operations.save({ ...operation, fingerprint, result });
+        return result;
+      });
+    },
+    projectOpen(input: ProjectOpenInput, ctx: ExecutionContext) {
+      authorize(ctx, 'read', input.projectRef);
+      const project = persistence.read.projects.open(input.projectRef, input.branchRef);
+      if (!project) throw new BusinessError({ code: 'NOT_FOUND', message: '未找到这个项目或分支，请重新读取项目列表。', retryable: false });
+      return project;
+    },
+    projectList(input: ProjectListInput, ctx: ExecutionContext): ProjectListOutput {
+      authorize(ctx, 'read');
+      const limit = input.limit ?? 20;
+      const rows = persistence.read.projects.list({ ...input, limit: limit + 1, allowedProjectRefs: ctx.allowedProjectRefs });
+      return { projects: rows.slice(0, limit), nextCursor: rows.length > limit ? rows[limit - 1]!.projectRef : null };
+    },
+  };
+}
+export type Application = ReturnType<typeof createApplication>;
