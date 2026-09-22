@@ -48,6 +48,7 @@ type ExternalJob = Pick<Job, 'cancel' | 'id' | 'outputs' | 'result' | 'status'>;
 
 interface ActiveExecution {
   collecting?: boolean;
+  phase?: 'queued' | 'running';
   downloadController?: AbortController;
   readonly imageBindings?: Awaited<ReturnType<typeof bindComfyUiImages>>;
   readonly attemptId: string;
@@ -172,7 +173,7 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
         await this.#cancelActive(active);
         return;
       }
-      await this.#updateAttempt(active, 'running', 0.05);
+      await this.#syncInferenceStatus(active);
       await this.#finishExecution(jobId, active, prepared.manifest, release);
     } catch (error) {
       if (attemptId !== undefined && !this.#canceled.has(jobId)) {
@@ -291,7 +292,7 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
             active.imageBindings,
           );
         }
-        await this.#updateAttempt(active, 'running', Math.max(0.05, latestAttempt.progress));
+        await this.#syncInferenceStatus(active);
       }
       phase = 'collect';
       await this.#finishExecution(
@@ -366,6 +367,13 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
     };
   }
 
+  async #syncInferenceStatus(active: ActiveExecution, finished = false): Promise<void> {
+    const phase = !finished && active.externalJob.status === 'queued' ? 'queued' : 'running';
+    if (active.phase === phase || active.phase === 'running') return;
+    await this.#updateAttempt(active, phase, 0);
+    active.phase = phase;
+  }
+
   async #finishExecution(
     jobId: string,
     active: ActiveExecution,
@@ -374,7 +382,25 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
     alreadyCollecting = false,
     existingOrdinals: ReadonlySet<number> = new Set(),
   ): Promise<void> {
-    await active.externalJob.result();
+    let statusWrite: Promise<void> | undefined;
+    const timer = setInterval(() => {
+      if (alreadyCollecting || statusWrite || this.#canceled.has(jobId)) return;
+      // result() refreshes the SDK handle itself; this timer reads that state without extra network polling.
+      statusWrite = this.#syncInferenceStatus(active)
+        .catch(() => undefined)
+        .finally(() => {
+          statusWrite = undefined;
+        });
+    }, 1_000);
+    timer.unref();
+    try {
+      await active.externalJob.result();
+    } finally {
+      clearInterval(timer);
+      await statusWrite;
+    }
+    if (!this.#canceled.has(jobId) && !alreadyCollecting)
+      await this.#syncInferenceStatus(active, true);
     active.collecting = true;
     releaseInference();
     if (this.#canceled.has(jobId)) return;
@@ -550,7 +576,7 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
 
   async #updateAttempt(
     active: ActiveExecution,
-    status: 'canceled' | 'canceling' | 'collecting' | 'completed' | 'running',
+    status: 'canceled' | 'canceling' | 'collecting' | 'completed' | 'queued' | 'running',
     progress: number,
   ): Promise<void> {
     await this.#updateAttemptById(

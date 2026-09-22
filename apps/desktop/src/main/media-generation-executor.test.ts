@@ -459,7 +459,7 @@ describe('ComfyUiMediaGenerationExecutor', () => {
               if (submissionNumber === 1) await firstResult;
               return { status: 'success' };
             }),
-            status: 'running',
+            status: 'queued',
           };
         },
       );
@@ -480,6 +480,11 @@ describe('ComfyUiMediaGenerationExecutor', () => {
       await vi.waitFor(() => expect(submit).toHaveBeenCalledOnce());
       await new Promise((resolve) => setTimeout(resolve, 10));
       expect(submit).toHaveBeenCalledOnce();
+      expect(
+        requests
+          .filter((r) => r.operation === 'internal.mediaGeneration.updateAttempt')
+          .map((r) => r.payload.status),
+      ).toEqual(['queued']);
       finishFirst();
       await vi.waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
       expect(

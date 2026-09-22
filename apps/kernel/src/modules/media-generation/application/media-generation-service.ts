@@ -1788,13 +1788,13 @@ function assertAttemptTransition(
   const allowed: Readonly<Record<MediaGenerationJobStatus, readonly MediaGenerationJobStatus[]>> = {
     canceled: [],
     canceling: ['canceled', 'failed', 'unknown'],
-    collecting: ['completed', 'failed', 'unknown'],
+    collecting: ['completed', 'canceling', 'failed', 'unknown'],
     completed: [],
     failed: [],
     preparing: ['queued', 'submitted', 'failed'],
     queued: ['running', 'canceling', 'failed', 'unknown'],
     reconnect_required: ['submitted', 'running', 'failed', 'unknown'],
-    running: ['collecting', 'canceling', 'failed', 'reconnect_required', 'unknown'],
+    running: ['queued', 'collecting', 'canceling', 'failed', 'reconnect_required', 'unknown'],
     submitted: ['queued', 'running', 'canceling', 'failed', 'reconnect_required', 'unknown'],
     unknown: ['submitted', 'running', 'failed', 'reconnect_required'],
   };

@@ -548,6 +548,41 @@ describe('media generation platform', () => {
       await expect(
         fixture.media.startAttempt({ jobId: notSubmitted.id, projectId: fixture.projectId }),
       ).rejects.toMatchObject({ code: 'CONFLICT' });
+      const collectingJob = await fixture.media.createJob({
+        ...createInput,
+        contextSnapshot: referenceContext,
+        idempotencyKey: randomUUID(),
+        role: 'pose_sheet',
+      });
+      const collectingAttempt = await fixture.media.startAttempt({
+        jobId: collectingJob.id,
+        projectId: fixture.projectId,
+      });
+      for (const status of ['running', 'queued', 'running', 'collecting'] as const) {
+        await fixture.media.updateAttempt({
+          attemptId: collectingAttempt.id,
+          projectId: fixture.projectId,
+          status,
+          progress: 0,
+        });
+      }
+      await fixture.media.requestCancel(fixture.projectId, collectingJob.id);
+      for (const status of ['canceling', 'canceled'] as const) {
+        await fixture.media.updateAttempt({
+          attemptId: collectingAttempt.id,
+          projectId: fixture.projectId,
+          status,
+          progress: 0,
+        });
+      }
+      await expect(
+        fixture.media.updateAttempt({
+          attemptId: collectingAttempt.id,
+          projectId: fixture.projectId,
+          status: 'completed',
+          progress: 1,
+        }),
+      ).rejects.toMatchObject({ code: 'CONFLICT' });
       const failedJob = await fixture.media.createJob({
         ...createInput,
         contextSnapshot: referenceContext,
