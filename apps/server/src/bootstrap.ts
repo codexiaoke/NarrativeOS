@@ -1,3 +1,9 @@
+import { BusinessError } from '@narrativeos/contracts/common';
+import { initializeRuntime, acquireRuntimeLock, readPrivateJson, atomicJson } from '@narrativeos/adapters/files';
+import { readApplicationConfig } from '@narrativeos/adapters/files';
+import { IdentitySchema } from '@narrativeos/contracts/runtime';
+import { join } from 'node:path';
+import { readFile, rm } from 'node:fs/promises';
 import { createConfigurationStore } from '@narrativeos/adapters/files';
 import { createJevProvider } from '@narrativeos/adapters/jev';
 import type { ApplicationConfig } from '@narrativeos/contracts/configuration';
@@ -5,11 +11,40 @@ import { createApplication } from '@narrativeos/core/application';
 import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
 import { system } from '@narrativeos/adapters/system';
 import { createServer, type ClientCredential } from './http/create-server.js';
-export function bootstrap(options: { databasePath: string; migrationsDirectory: string; credentials: readonly ClientCredential[]; instanceId: string; config?: ApplicationConfig; configPath?: string; webDirectory?: string }) {
+export function bootstrap(options: { databasePath: string; migrationsDirectory: string; credentials: readonly ClientCredential[]; instanceId: string; config?: ApplicationConfig; configPath?: string; webDirectory?: string; version?: string }) {
   const persistence = createSqlitePersistence(options);
   const configuration = options.configPath ? createConfigurationStore(options.configPath) : undefined;
   const application = createApplication({ persistence, system, ...(configuration ? { configuration, getDecisionProvider: async () => createJevProvider((await configuration.read()).config.jev) } : {}), ...(options.config ? { decisionProvider: createJevProvider(options.config.jev) } : {}) });
   const server = createServer({ ...options, application });
   server.addHook('onClose', async () => { persistence.close(); });
   return server;
+}
+
+export async function serveInstalled(root: string, packageDirectory: string) {
+  const paths = await initializeRuntime(root);
+  const release = await acquireRuntimeLock(join(paths.run, 'service'));
+  let server: ReturnType<typeof bootstrap> | undefined;
+  try {
+    const identity = await readPrivateJson(paths.identity, IdentitySchema);
+    const config = await readApplicationConfig(paths.config);
+    const manifest = JSON.parse(await readFile(join(packageDirectory, 'package.json'), 'utf8')) as { version: string };
+    server = bootstrap({ databasePath: paths.database, migrationsDirectory: join(packageDirectory, 'resources', 'migrations'), webDirectory: join(packageDirectory, 'dist', 'web'),
+      configPath: paths.config, config, instanceId: identity.instanceId, version: manifest.version, credentials: [
+        { token: identity.adminToken, context: { clientId: 'local-admin', permissions: ['read', 'write', 'admin'], allowedProjectRefs: null } },
+        { token: identity.clientTokens.codex, context: { clientId: 'codex', permissions: ['read', 'write'], allowedProjectRefs: null } },
+        { token: identity.clientTokens.workbuddy, context: { clientId: 'workbuddy', permissions: ['read', 'write'], allowedProjectRefs: null } },
+      ] });
+    const app = server;
+    app.post('/api/admin/stop', async request => {
+      if (request.headers.authorization !== `Bearer ${identity.adminToken}`) throw new BusinessError({ code: 'FORBIDDEN', message: '仅允许本机管理入口停止服务。', retryable: false });
+      setTimeout(() => { void app.close(); }, 100).unref();
+      return { stopping: true };
+    });
+    app.addHook('onClose', async () => { await rm(paths.state, { force: true }); await release(); });
+    const address = await app.listen({ host: config.server.host, port: config.server.port });
+    await atomicJson(paths.state, { instanceId: identity.instanceId, pid: process.pid, address, version: manifest.version, startedAt: new Date().toISOString() });
+    console.log(`NarrativeOS ${manifest.version} running at ${address}`);
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void app.close(); });
+    return app;
+  } catch (error) { if (server) await server.close(); else await release(); throw error; }
 }

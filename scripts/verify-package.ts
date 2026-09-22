@@ -1,0 +1,84 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { mkdtemp, mkdir, readFile, writeFile, rm, realpath } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import assert from 'node:assert/strict';
+import { defaultApplicationConfig } from '@narrativeos/contracts/configuration';
+import { IdentitySchema, ActiveReleaseSchema } from '@narrativeos/contracts/runtime';
+import { readPrivateJson } from '@narrativeos/adapters/files';
+const manifest = JSON.parse(await readFile('dist/package/package.json', 'utf8')) as { version: string };
+const archive = resolve(`dist/narrativeos-cli-${manifest.version}.tgz`);
+const scratch = await mkdtemp(join(tmpdir(), 'narrativeos-install-'));
+const root = join(scratch, 'instance'); const cache = join(scratch, 'npm-cache');
+const env = { ...process.env, npm_config_cache: cache, npm_config_ignore_scripts: 'true', CC: '/usr/bin/false', CXX: '/usr/bin/false' };
+const launcher = join(root, 'program', 'bin', 'launcher.mjs');
+const configPath = join(root, 'config', 'config.json');
+const checks: string[] = [];
+const started = Date.now();
+async function command(executable: string, args: string[]) {
+  return new Promise<string>((done, reject) => {
+    const child = spawn(executable, args, { cwd: scratch, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = ''; let error = '';
+    child.stdout.on('data', part => { output += String(part); }); child.stderr.on('data', part => { error += String(part); });
+    child.once('error', reject); child.once('exit', code => code === 0 ? done(output) : reject(new Error(`验收命令失败 ${args[0]} (${code})\n${error}\n${output}`)));
+  });
+}
+async function availablePort() {
+  const server = createServer(); await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  const address = server.address(); assert.ok(address && typeof address !== 'string'); const port = address.port;
+  await new Promise<void>((done, reject) => server.close(error => error ? reject(error) : done())); return port;
+}
+try {
+  await mkdir(join(root, 'config'), { recursive: true, mode: 0o700 });
+  const config = defaultApplicationConfig(); config.server.port = await availablePort();
+  await writeFile(configPath, JSON.stringify(config), { mode: 0o600 }); const originalConfig = await readFile(configPath, 'utf8');
+  const members = (await command('tar', ['-tzf', archive])).trim().split('\n');
+  assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/migrations\/[^/]+\.sql|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name)));
+  checks.push('archive contains only explicit release whitelist');
+  console.log('正在仓库外用隔离 npm 缓存安装；已禁用安装脚本及 C/C++ 编译器。');
+  await command('npm', ['exec', '--yes', '--package', archive, '--', 'narrativeos', 'setup', '--package', archive, '--root', root]); checks.push('outside-repository npx install with scripts disabled and compilers unavailable');
+  const active = await readPrivateJson(join(root, 'program', 'active.json'), ActiveReleaseSchema);
+  assert.ok(active.packageDirectory.startsWith(join(await realpath(root), 'program', 'releases')));
+  const identity = await readPrivateJson(join(root, 'config', 'instance.json'), IdentitySchema);
+  const origin = `http://127.0.0.1:${config.server.port}`;
+  const request = async (path: string, body: unknown) => {
+    const response = await fetch(origin + path, { method: 'POST', headers: { authorization: `Bearer ${identity.clientTokens.codex}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal(response.status, 200); return response.json() as Promise<Record<string, unknown>>;
+  };
+  assert.equal((await fetch(origin)).status, 200); checks.push('built webpage served from installed package');
+  const created = await request('/api/projects/create', { name: '发行包持久化验收', idempotencyKey: 'acceptance-one' });
+  const status = JSON.parse(await command(process.execPath, [launcher, 'status'])); assert.ok(status.running.pid); checks.push('service remains running after installer exits');
+  await command(process.execPath, [launcher, 'stop']);
+  await rm(cache, { recursive: true, force: true });
+  const starts = await Promise.all([command(process.execPath, [launcher, 'start']), command(process.execPath, [launcher, 'start'])]);
+  assert.equal(JSON.parse(starts[0]!).pid, JSON.parse(starts[1]!).pid); checks.push('concurrent start resolves to one instance after npx cache removal');
+  const replay = await request('/api/projects/create', { name: '发行包持久化验收', idempotencyKey: 'acceptance-one' });
+  assert.deepEqual(replay, { ...created, replayed: true }); checks.push('project and idempotency survive service restart');
+  await command(process.execPath, [launcher, 'setup']);
+  assert.equal(await readFile(configPath, 'utf8'), originalConfig); assert.deepEqual(await readPrivateJson(join(root, 'config', 'instance.json'), IdentitySchema), identity); checks.push('repeated setup preserves configuration and credentials');
+  const clients: Client[] = [];
+  try {
+    for (const name of ['codex', 'workbuddy']) {
+      const client = new Client({ name: `installed-${name}-probe`, version: '1' });
+      await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name], cwd: scratch }));
+      clients.push(client);
+      assert.equal((await client.listTools()).tools.length, 5);
+      const listed = await client.callTool({ name: 'project_list', arguments: {} });
+      assert.ok(JSON.stringify(listed.structuredContent).includes('发行包持久化验收'));
+    }
+  } finally { await Promise.all(clients.map(client => client.close())); }
+  assert.ok(JSON.parse(await command(process.execPath, [launcher, 'status'])).running);
+  checks.push('two stdio client identities read shared data; bridge closure leaves service running');
+  const url = (await command(process.execPath, [launcher, 'open', '--print-url'])).trim();
+  const code = new URLSearchParams(new URL(url).hash.slice(1)).get('bootstrap'); assert.ok(code);
+  const exchange = await fetch(origin + '/api/session/exchange', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }) }); assert.equal(exchange.status, 200); checks.push('installed open provides usable one-time browser login');
+  const evidence = { checkedAt: new Date().toISOString(), version: manifest.version, platform: process.platform, architecture: process.arch, node: process.version, elapsedMs: Date.now() - started, checks, actualClientAppsTested: false, publicRegistryTested: false };
+  await mkdir('.narrativeos/evidence', { recursive: true }); await writeFile('.narrativeos/evidence/install.json', JSON.stringify(evidence, null, 2) + '\n');
+  console.log(JSON.stringify(evidence, null, 2));
+} finally {
+  try { await command(process.execPath, [launcher, 'stop']); await rm(scratch, { recursive: true, force: true }); }
+  catch { console.error(`未确认停止，保留隔离验收目录用于诊断：${scratch}`); }
+}

@@ -10,7 +10,7 @@ import { registerMcpHttp } from '../mcp/register-http.js';
 import type { Application, ExecutionContext } from '@narrativeos/core/application';
 
 export interface ClientCredential { token: string; context: ExecutionContext }
-export function createServer(options: { application: Application; credentials: readonly ClientCredential[]; instanceId: string; webDirectory?: string }) {
+export function createServer(options: { application: Application; credentials: readonly ClientCredential[]; instanceId: string; webDirectory?: string; version?: string }) {
   const app = Fastify({ logger: false, bodyLimit: 1024 * 1024, ajv: { customOptions: { removeAdditional: false, coerceTypes: false, useDefaults: false } } });
   const sessions = createSessions();
   const contexts = new WeakMap<FastifyRequest, ExecutionContext>();
@@ -82,7 +82,7 @@ export function createServer(options: { application: Application; credentials: r
     void app.register(fastifyStatic, { root: options.webDirectory, prefix: '/', index: false, wildcard: true, dotfiles: 'deny' });
     app.get('/', async (_request, reply) => reply.sendFile('index.html'));
   }
-  app.get('/health', async () => ({ status: 'ok', instanceId: options.instanceId }));
+  app.get('/health', async () => ({ status: 'ok', instanceId: options.instanceId, pid: process.pid, version: options.version ?? 'development' }));
   const capabilities = createCapabilities(options.application);
   for (const capability of capabilities) app.post(capability.path, {
     schema: { body: capability.inputSchema, response: { 200: capability.outputSchema, ...errors } },
