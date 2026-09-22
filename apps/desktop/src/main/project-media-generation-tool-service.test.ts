@@ -59,6 +59,16 @@ describe('ProjectMediaGenerationToolService', () => {
     expect(result).toMatch(/Four-panel|Panel 1,|across all four panels/u);
   });
 
+  it('lets a saved expression prompt choose its own panel count and layout', () => {
+    const prompt =
+      'Use an exact 2-by-2 grid of four restrained expressions in this order: calm, reluctant, hesitant, relieved.';
+    const result = characterExecutionPrompt(prompt, 'expression_sheet');
+    expect(result).toContain(prompt);
+    expect(result).toContain('Follow the exact panel count, layout, and expression order');
+    expect(result).not.toContain('2-by-3');
+    expect(result).not.toContain('six equal');
+  });
+
   it('removes preserved identity facts from a contradictory negative prompt', () => {
     const positive =
       'Narrow elongated face, black straight hair in a tight low ponytail, black turtleneck, and dark brown flat ankle boots.';

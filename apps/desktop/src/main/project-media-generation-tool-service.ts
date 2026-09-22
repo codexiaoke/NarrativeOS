@@ -1894,7 +1894,7 @@ export function characterExecutionPrompt(value: string, view: string): string {
     face_closeup:
       'Edit the provided reference into one single front-facing head-and-shoulders portrait. The face and hair must fill most of the square frame. Do not output a full-body person, turnaround, collage, contact sheet, or multiple panels.',
     expression_sheet:
-      'Edit the provided reference into one exact 2-by-3 grid of six equal head-and-shoulders portraits. Keep the same face, hair, clothing neckline, framing, camera angle, and lighting in all six panels. Do not include a full-body figure or mix portrait and body panels.',
+      'Edit the provided reference into one clean multi-panel grid of equal head-and-shoulders portraits. Follow the exact panel count, layout, and expression order specified below. Keep the same face, hair, clothing neckline, framing, camera angle, and lighting in every panel. Do not include a full-body figure or mix portrait and body panels.',
     pose_sheet:
       'Edit the provided reference into one exact 2-by-2 grid of four equal full-body action panels. Show the complete head, hands, legs, and footwear in every panel, with one person per panel and the same face and costume throughout.',
     costume_reference:
