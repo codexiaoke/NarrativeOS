@@ -27,7 +27,10 @@ export function App() {
     setProject(undefined); setProjects([]); setNextCursor(null); setNotice('');
     setError(SESSION_EXPIRED_MESSAGE);
   }), []);
-  function applySettings(data: ConfigurationOutput) { setConfiguration(data); setApiUrl(data.configuration.jev.apiUrl); setModel(data.configuration.jev.model); setApiKey(''); }
+  function applySettings(data: ConfigurationOutput) {
+    setConfiguration(data); setApiUrl(data.configuration.jev.apiUrl); setModel(data.configuration.jev.model); setApiKey('');
+    setCheck(previous => previous?.checkedRevision === data.revision ? previous : undefined);
+  }
   async function refresh() {
     const [settings, list] = await Promise.all([api('/api/configuration/read', {}, ConfigurationOutputSchema), api('/api/projects/list', {}, ProjectListOutputSchema)]);
     applySettings(settings); setProjects(list.projects); setNextCursor(list.nextCursor);

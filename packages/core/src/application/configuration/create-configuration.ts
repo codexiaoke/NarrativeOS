@@ -4,7 +4,7 @@ import type { ConfigurationStore } from '../../ports/configuration.js';
 import type { DecisionProvider } from '../../ports/decision-provider.js';
 import type { ExecutionContext } from '../execution-context.js';
 import { authorize } from '../access/authorize.js';
-export function createConfiguration(ports: { configuration: ConfigurationStore; getDecisionProvider: () => Promise<DecisionProvider> }) {
+export function createConfiguration(ports: { configuration: ConfigurationStore; getDecisionProvider: (configuration: ApplicationConfig['jev']) => Promise<DecisionProvider> }) {
   function publicSnapshot(config: ApplicationConfig, revision: string): ConfigurationOutput {
     return { revision, effectiveSource: 'application_config_file', configuration: { schemaVersion: 1, server: config.server, jev: {
       apiKeyConfigured: !!config.jev.apiKey, apiUrl: config.jev.apiUrl, model: config.jev.model, timeoutMs: config.jev.timeoutMs ?? 15000, maxRetries: config.jev.maxRetries ?? 1,
@@ -28,7 +28,7 @@ export function createConfiguration(ports: { configuration: ConfigurationStore; 
     async configurationCheck(ctx: ExecutionContext) {
       authorize(ctx, 'admin');
       const snapshot = await ports.configuration.read();
-      const provider = await ports.getDecisionProvider();
+      const provider = await ports.getDecisionProvider(snapshot.config.jev);
       const result = await provider.evaluate({ state: 'NarrativeOS connection check: the literal number is 2.', question: { instructions: 'Select the literal number explicitly shown in the state.', options: { two: 'The number is 2.', other: 'Any other number or no number.' } } });
       const current = await ports.configuration.read();
       return { checkedRevision: snapshot.revision, isCurrent: snapshot.revision === current.revision, result };

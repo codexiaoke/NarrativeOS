@@ -15,7 +15,11 @@ export function bootstrap(options: { databasePath: string; migrationsDirectory: 
   const ontology = options.ontologyPath ? loadOntology(options.ontologyPath) : undefined;
   const persistence = createSqlitePersistence(options);
   const configuration = options.configPath ? createConfigurationStore(options.configPath) : undefined;
-  const application = createApplication({ persistence, system, ...(ontology ? { ontology } : {}), ...(configuration ? { configuration, getDecisionProvider: async () => createJevProvider((await configuration.read()).config.jev) } : {}), ...(options.config ? { decisionProvider: createJevProvider(options.config.jev) } : {}) });
+  const application = createApplication({ persistence, system, ...(ontology ? { ontology } : {}), ...(configuration ? {
+    configuration,
+    // A connection check pins the exact snapshot it reports; business decisions use current settings.
+    getDecisionProvider: async (snapshot?: ApplicationConfig['jev']) => createJevProvider(snapshot ?? (await configuration.read()).config.jev),
+  } : {}), ...(options.config ? { decisionProvider: createJevProvider(options.config.jev) } : {}) });
   const server = createServer({ ...options, application });
   server.addHook('onClose', async () => { persistence.close(); });
   return server;

@@ -1,5 +1,6 @@
 import { createConfiguration } from './configuration/create-configuration.js';
 import type { ConfigurationStore } from '../ports/configuration.js';
+import type { ApplicationConfig } from '@narrativeos/contracts/configuration';
 import { createDecisions } from './decisions/create-decisions.js';
 import type { DecisionProvider } from '../ports/decision-provider.js';
 import { BusinessError } from '@narrativeos/contracts/common';
@@ -14,7 +15,7 @@ import { createContent } from './changes/create-content.js';
 import { validateOntology } from '../domain/ontology/validate-content.js';
 export type { ExecutionContext } from './execution-context.js';
 
-export function createApplication(ports: { persistence: Persistence; system: System; ontology?: Ontology; decisionProvider?: DecisionProvider; getDecisionProvider?: () => Promise<DecisionProvider>; configuration?: ConfigurationStore }) {
+export function createApplication(ports: { persistence: Persistence; system: System; ontology?: Ontology; decisionProvider?: DecisionProvider; getDecisionProvider?: (configuration?: ApplicationConfig['jev']) => Promise<DecisionProvider>; configuration?: ConfigurationStore }) {
   const { persistence, system } = ports;
   const decisionProvider: DecisionProvider = ports.decisionProvider ?? {
     identity: 'not-configured',
