@@ -9,6 +9,9 @@
 - Plotline 保存故事线；Event 表示实际发生的事件；Scene 表示一场戏，Location 表示地点，不能混用。Scene.body 目前是保留换行的正文。
 - CreativeIntent 保存创作方向；UserDecision 保存有用户原话依据的决定；OpenQuestion 保存尚未作出的选择与备选，不要用假答案填满。
 - UserDecision 写入和 OpenQuestion 改为 resolved 时，后端会通过 Jev 对照用户原话核对。遇到“选第二个”等指代，把对应提议原文保存为 Source(kind=inference)，用 UserDecision.contextRefs 引用；不能把 AI 提议改写成用户原话。context_read 的 reviewRefs 也可能包含决定和问题：先核对最新来源，不把这些记录当成当前有效确认。判断失败时收窄决定、补充已有对话或保持待定，不反复要求用户确认已经说清的内容。
+- Scene 可先存 title/body 自由文本草稿；正式分段用 blocks（action/dialogue），两者不能共存。新 blockRef 使用 `new:名称`，保存后复用返回引用。人物、地点、事件分别填 characterRefs、locationRef、eventRefs；对白的 speakerRef 引用人物，说话人未定就留空。已有自由文本转为分段需要 entity_replace，保留已确定内容。
+- 只改一句对白用 changes_commit 中的 scene_edit：sceneRef 加 edits；update 只改目标 blockRef 的字段，replace 明确换整段，insert 用 localRef 和 block，remove 删除指定段落，move 调整顺序。afterBlockRef 为 null 表示开头、省略表示末尾。一次提交对同一场次只放一个 scene_edit，多个段落修改合并进 edits。段落引用不能跨场次复用。
+- 场次的显式人物/地点/事件引用会生成 origin.kind=scene_structure 的草稿图谱关联，并参与影响查询；它们不是用户已采用的事实。修改这些关联必须改对应场次字段，不直接 claim_replace。正文中的其他语义仍需显式断言和审读，不能声称已自动抽取全文。
 - Source 的 kind 分为 web、user、inference。网页来源需 excerpt、url、locator、accessedAt；inference 不能作为采用依据。
 
 `context_read` 返回本项目固定的 ontology。只使用其中注册的类型和谓词；未知关系先保留自然语言草稿，不猜一个谓词写入。事件发生顺序用 precedes，观众获知顺序用 revealed_before，两者不能混写。

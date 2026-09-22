@@ -1,4 +1,4 @@
-import { BusinessError, Value, type TSchema } from '@narrativeos/contracts/common';
+import { BusinessError, Value, LocalRefSchema, type TSchema } from '@narrativeos/contracts/common';
 import { GraphReadInputSchema, type GraphReadInput, type GraphReadOutput } from '@narrativeos/contracts/changes';
 import { ChangesCommitInputSchema, ContentReadInputSchema, ImpactInputSchema, EntityPayloadSchema,
   type ChangesCommitInput, type ChangesCommitOutput, type ContentSnapshot, type ContentReadInput, type ContentReadOutput,
@@ -11,6 +11,9 @@ import type { ExecutionContext } from '../execution-context.js';
 import { authorize } from '../access/authorize.js';
 import { validateContent, validateOntology, relatedClaims, reviewRefs } from '../../domain/ontology/validate-content.js';
 import { checkConfirmations } from './check-confirmations.js';
+import { normalizeScene, editScene } from '../../domain/script/scene.js';
+import { referenceSummaries } from '../../domain/ontology/references.js';
+import { reconcileSceneClaims } from '../../domain/script/scene-claims.js';
 function invalid(message: string): never { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); }
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '未找到当前项目中的对象或版本，请重新读取项目。', retryable: false }); };
 function check(schema: TSchema, input: unknown) { if (!Value.Check(schema, input)) invalid('参数不符合业务契约。'); }
@@ -54,18 +57,28 @@ export function createContent(ports: { persistence: Persistence; system: System;
       const next = structuredClone(initial);
       next.revision = system.newRef('rev');
       const refs = new Map<string, string>();
-      for (const op of input.operations) if ('localRef' in op) {
-        if (refs.has(op.localRef)) invalid('一次保存中的临时引用不能重复。');
-        refs.set(op.localRef, system.newRef(op.action === 'entity_create' ? 'entity' : 'claim'));
+      const newBlocks = new Set<string>();
+      function register(localRef: string, kind: 'entity' | 'claim' | 'block') {
+        if (!Value.Check(LocalRefSchema, localRef)) invalid('新对象的临时引用必须使用 new:名称。');
+        if (refs.has(localRef)) invalid('一次保存中的临时引用不能重复。');
+        const ref = system.newRef(kind); refs.set(localRef, ref);
+        if (kind === 'block') newBlocks.add(ref);
+      }
+      for (const op of input.operations) {
+        if ('localRef' in op) register(op.localRef, op.action === 'entity_create' ? 'entity' : 'claim');
+        const payload = 'payload' in op ? op.payload : 'changes' in op ? op.changes : undefined;
+        if (payload?.entityType === 'Scene') for (const block of payload.data.blocks ?? []) if (block.blockRef.startsWith('new:')) register(block.blockRef, 'block');
+        if (op.action === 'scene_edit') for (const edit of op.edits) if (edit.action === 'insert') register(edit.localRef, 'block');
       }
       const resolveRef = (ref: string): string => ref.startsWith('new:') ? refs.get(ref) ?? invalid('临时引用未在本次保存中声明。') : ref;
-      function payloadRefs(value: EntityPayload): EntityPayload {
+      function payloadRefs(value: EntityPayload, previous?: EntityPayload): EntityPayload {
         const payload = structuredClone(value);
         if (payload.entityType === 'UserDecision') {
           payload.data.sourceRef = resolveRef(payload.data.sourceRef);
           if (payload.data.contextRefs) payload.data.contextRefs = payload.data.contextRefs.map(resolveRef);
         }
         if (payload.entityType === 'OpenQuestion' && payload.data.decisionRef) payload.data.decisionRef = resolveRef(payload.data.decisionRef);
+        if (payload.entityType === 'Scene') payload.data = normalizeScene(payload.data, previous?.entityType === 'Scene' ? previous.data : undefined, resolveRef, newBlocks);
         return payload;
       }
       function claimRefs(value: ClaimInput): ClaimInput {
@@ -81,7 +94,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
       const changed = new Set<string>();
       const changedClaims: ClaimRecord[] = [];
       for (const op of input.operations) {
-        const ref = 'localRef' in op ? resolveRef(op.localRef) : 'entityRef' in op ? op.entityRef : op.claimRef;
+        const ref = 'localRef' in op ? resolveRef(op.localRef) : 'entityRef' in op ? op.entityRef : op.action === 'scene_edit' ? resolveRef(op.sceneRef) : op.claimRef;
         if (changed.has(ref)) invalid('一次保存只能修改同一对象一次，请合并该对象的修改。');
         changed.add(ref);
         if (op.action === 'entity_create') {
@@ -91,19 +104,27 @@ export function createContent(ports: { persistence: Persistence; system: System;
           if ((op.action === 'entity_replace' ? op.payload.entityType : op.changes.entityType) !== entity.payload.entityType) invalid('不能通过修改把对象变为另一种类型。');
           const replacement: unknown = op.action === 'entity_replace' ? op.payload : { entityType: op.changes.entityType, data: { ...entity.payload.data, ...op.changes.data } };
           if (!Value.Check(EntityPayloadSchema, replacement)) invalid('修改后的对象不符合业务契约。');
-          entity.payload = payloadRefs(replacement); entity.recordRevision = next.revision; entity.clientId = ctx.clientId;
+          entity.payload = payloadRefs(replacement, entity.payload); entity.recordRevision = next.revision; entity.clientId = ctx.clientId;
           delete entity.confirmation;
+        } else if (op.action === 'scene_edit') {
+          const entity = next.entities.find(e => e.entityRef === ref) ?? missing();
+          if (entity.payload.entityType !== 'Scene') invalid('局部场次编辑只能用于场次。');
+          entity.payload = payloadRefs({ entityType: 'Scene', data: editScene(entity.payload.data, op.edits, resolveRef) }, entity.payload);
+          entity.recordRevision = next.revision; entity.clientId = ctx.clientId;
         } else {
           const record: ClaimRecord = { claimRef: ref, recordRevision: next.revision, claim: claimRefs(op.claim), evidenceVersions: [], decisionRefs: [], clientId: ctx.clientId };
           if (op.action === 'claim_create') next.claims.push(record);
           else {
             const index = next.claims.findIndex(c => c.claimRef === ref);
             if (index < 0) return missing();
+            if (next.claims[index]!.origin?.kind === 'scene_structure') invalid('这条关联来自场次结构，请修改场次中的人物、地点或段落引用。');
             next.claims[index] = record;
           }
           changedClaims.push(record);
         }
       }
+      validateContent(next);
+      reconcileSceneClaims(next, changed, () => system.newRef('claim'), ctx.clientId);
       validateContent(next);
       await checkConfirmations(next, changed, request => ports.decisionEvaluate({ scopeRef: input.scopeRef, expectedRevision: input.expectedRevision, request }, ctx));
       const entities = new Map(next.entities.map(e => [e.entityRef, e]));
@@ -179,7 +200,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
       const claims = relatedClaims(state.claims, new Set(rows.map(e => e.entityRef)));
       return { scopeRef: state.scopeRef, revision: state.revision, ontology: state.ontology, entities: rows,
         nextCursor: start + rows.length < sorted.length ? rows.at(-1)!.entityRef : null, total: sorted.length,
-        claims: claims.slice(0, 200), claimsTruncated: claims.length > 200, reviewRefs: reviewRefs(state) };
+        references: referenceSummaries(state.entities, rows, claims.slice(0, 200)), claims: claims.slice(0, 200), claimsTruncated: claims.length > 200, reviewRefs: reviewRefs(state) };
     },
     graphRead(input: GraphReadInput, ctx: ExecutionContext): GraphReadOutput {
       check(GraphReadInputSchema, input);
@@ -191,7 +212,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
       const start = input.after ? claims.findIndex(c => c.claimRef === input.after) + 1 : 0;
       const page = claims.slice(start, start + (input.limit ?? 50));
       const stale = new Set(reviewRefs(state));
-      return { scopeRef: state.scopeRef, revision: state.revision, claims: page, total: claims.length, nextCursor: start + page.length < claims.length ? page.at(-1)!.claimRef : null, reviewRefs: page.filter(c => stale.has(c.claimRef)).map(c => c.claimRef) };
+      return { scopeRef: state.scopeRef, revision: state.revision, claims: page, references: referenceSummaries(state.entities, [], page), total: claims.length, nextCursor: start + page.length < claims.length ? page.at(-1)!.claimRef : null, reviewRefs: page.filter(c => stale.has(c.claimRef)).map(c => c.claimRef) };
     },
     impactAssess(input: ImpactInput, ctx: ExecutionContext): ImpactOutput {
       check(ImpactInputSchema, input);

@@ -1,10 +1,10 @@
-import { Type, ReferenceSchema, IdempotencyKeySchema, type Static, type TObject } from '../common/index.js';
+import { Type, ReferenceSchema, LocalRefSchema, IdempotencyKeySchema, type Static, type TObject } from '../common/index.js';
 import { OntologySchema } from '../ontology/index.js';
 import { StoryDataSchema } from '../story/index.js';
 import { CharacterDataSchema } from '../characters/index.js';
 import { LocationDataSchema } from '../world/index.js';
 import { EventDataSchema, PlotlineDataSchema } from '../plot/index.js';
-import { SceneDataSchema } from '../script/index.js';
+import { SceneDataSchema, SceneEditOperationSchema } from '../script/index.js';
 import { SourceDataSchema, IntentDataSchema, UserDecisionDataSchema, OpenQuestionDataSchema } from '../knowledge/index.js';
 export const entitySchemas = { StoryPlan: StoryDataSchema, Character: CharacterDataSchema, Location: LocationDataSchema, Event: EventDataSchema, Plotline: PlotlineDataSchema, Scene: SceneDataSchema, Source: SourceDataSchema, CreativeIntent: IntentDataSchema, UserDecision: UserDecisionDataSchema, OpenQuestion: OpenQuestionDataSchema };
 const variant = <K extends string, S extends TObject>(entityType: K, data: S) => Type.Object({ entityType: Type.Literal(entityType), data }, { additionalProperties: false });
@@ -34,14 +34,16 @@ export const ClaimInputSchema = Type.Object({
   evidenceRefs: Type.Array(ReferenceSchema, { maxItems: 12, uniqueItems: true }),
 }, { additionalProperties: false });
 export const ClaimRecordSchema = Type.Object({ claimRef: ReferenceSchema, recordRevision: ReferenceSchema, claim: ClaimInputSchema,
+  origin: Type.Optional(Type.Object({ kind: Type.Literal('scene_structure'), sceneRef: ReferenceSchema }, { additionalProperties: false })),
   evidenceVersions: Type.Array(Type.Object({ entityRef: ReferenceSchema, recordRevision: ReferenceSchema }, { additionalProperties: false })),
   decisionRefs: Type.Array(ReferenceSchema), clientId: ReferenceSchema,
 }, { additionalProperties: false });
 export const ContentSnapshotSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema, ontology: OntologySchema, entities: Type.Array(EntityRecordSchema), claims: Type.Array(ClaimRecordSchema) }, { additionalProperties: false });
-const LocalRef = Type.String({ pattern: '^new:[a-z][a-z0-9_-]{0,63}$' });
+const LocalRef = LocalRefSchema;
 export const ChangesCommitInputSchema = Type.Object({ scopeRef: ReferenceSchema, expectedRevision: ReferenceSchema, idempotencyKey: IdempotencyKeySchema,
   summary: Type.String({ minLength: 1, maxLength: 1000 }),
   operations: Type.Array(Type.Union([
+    SceneEditOperationSchema,
     Type.Object({ action: Type.Literal('entity_create'), localRef: LocalRef, payload: EntityPayloadSchema }, { additionalProperties: false }),
     Type.Object({ action: Type.Literal('entity_replace'), entityRef: ReferenceSchema, payload: EntityPayloadSchema, description: Type.Optional(Type.String({ maxLength: 500 })) }, { additionalProperties: false }),
     Type.Object({ action: Type.Literal('entity_update'), entityRef: ReferenceSchema, changes: EntityUpdateSchema }, { additionalProperties: false }),
@@ -51,7 +53,9 @@ export const ChangesCommitInputSchema = Type.Object({ scopeRef: ReferenceSchema,
 }, { additionalProperties: false });
 export const ChangesCommitOutputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema, created: Type.Array(Type.Object({ localRef: LocalRef, ref: ReferenceSchema }, { additionalProperties: false })), changedRefs: Type.Array(ReferenceSchema), reviewRefs: Type.Array(ReferenceSchema), replayed: Type.Boolean() }, { additionalProperties: false });
 export const ContentReadInputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: Type.Optional(ReferenceSchema), entityRef: Type.Optional(ReferenceSchema), after: Type.Optional(ReferenceSchema), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 20 })) }, { additionalProperties: false });
-export const ContentReadOutputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema, ontology: OntologySchema, entities: Type.Array(EntityRecordSchema), nextCursor: Type.Union([ReferenceSchema, Type.Null()]), total: Type.Integer(), claims: Type.Array(ClaimRecordSchema), claimsTruncated: Type.Boolean(), reviewRefs: Type.Array(ReferenceSchema) }, { additionalProperties: false });
+export const ReferenceSummarySchema = Type.Object({ entityRef: ReferenceSchema, entityType: Type.String(), title: Type.String() }, { additionalProperties: false });
+export type ReferenceSummary = Static<typeof ReferenceSummarySchema>;
+export const ContentReadOutputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema, ontology: OntologySchema, entities: Type.Array(EntityRecordSchema), references: Type.Array(ReferenceSummarySchema), nextCursor: Type.Union([ReferenceSchema, Type.Null()]), total: Type.Integer(), claims: Type.Array(ClaimRecordSchema), claimsTruncated: Type.Boolean(), reviewRefs: Type.Array(ReferenceSchema) }, { additionalProperties: false });
 export const ImpactInputSchema = Type.Object({ scopeRef: ReferenceSchema, entityRef: ReferenceSchema, maxDepth: Type.Optional(Type.Integer({ minimum: 1, maximum: 5 })) }, { additionalProperties: false });
 export const ImpactOutputSchema = Type.Object({ revision: ReferenceSchema, affected: Type.Array(Type.Object({ entityRef: ReferenceSchema, viaClaimRef: ReferenceSchema, depth: Type.Integer() }, { additionalProperties: false })), truncated: Type.Boolean() }, { additionalProperties: false });
 export type EntityRecord = Static<typeof EntityRecordSchema>;
@@ -65,6 +69,6 @@ export type ContentReadOutput = Static<typeof ContentReadOutputSchema>;
 export type ImpactInput = Static<typeof ImpactInputSchema>;
 export type ImpactOutput = Static<typeof ImpactOutputSchema>;
 export const GraphReadInputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: Type.Optional(ReferenceSchema), entityRef: Type.Optional(ReferenceSchema), after: Type.Optional(ReferenceSchema), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })) }, { additionalProperties: false });
-export const GraphReadOutputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema, claims: Type.Array(ClaimRecordSchema), nextCursor: Type.Union([ReferenceSchema, Type.Null()]), total: Type.Integer(), reviewRefs: Type.Array(ReferenceSchema) }, { additionalProperties: false });
+export const GraphReadOutputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema, claims: Type.Array(ClaimRecordSchema), references: Type.Array(ReferenceSummarySchema), nextCursor: Type.Union([ReferenceSchema, Type.Null()]), total: Type.Integer(), reviewRefs: Type.Array(ReferenceSchema) }, { additionalProperties: false });
 export type GraphReadInput = Static<typeof GraphReadInputSchema>;
 export type GraphReadOutput = Static<typeof GraphReadOutputSchema>;

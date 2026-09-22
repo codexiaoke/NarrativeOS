@@ -1,6 +1,8 @@
 import { BusinessError, Value } from '@narrativeos/contracts/common';
 import { OntologySchema, type Ontology } from '@narrativeos/contracts/ontology';
 import type { ContentSnapshot, EntityRecord, ClaimRecord } from '@narrativeos/contracts/changes';
+import { SceneDataSchema } from '@narrativeos/contracts/script';
+import { sceneCharacters } from '../script/scene.js';
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 export function validateOntology(value: unknown): Ontology {
   if (!Value.Check(OntologySchema, value)) return invalid('本体声明格式不受支持。');
@@ -12,6 +14,7 @@ export function validateContent(snapshot: ContentSnapshot): void {
   const ontology = validateOntology(snapshot.ontology);
   if (snapshot.entities.length > 1000 || snapshot.claims.length > 4000) invalid('当前实例超过首轮单分支容量，请拆分项目。');
   const entities = new Map(snapshot.entities.map(e => [e.entityRef, e]));
+  const blockRefs = new Set<string>();
   if (entities.size !== snapshot.entities.length || new Set(snapshot.claims.map(c => c.claimRef)).size !== snapshot.claims.length) invalid('对象引用重复。');
   function entity(ref: string, types?: readonly string[]): EntityRecord {
     const found = entities.get(ref); if (!found) return invalid(`关联对象不存在于当前分支：${ref}`);
@@ -20,6 +23,19 @@ export function validateContent(snapshot: ContentSnapshot): void {
   }
   for (const e of snapshot.entities) {
     if (!ontology.entities.includes(e.payload.entityType)) invalid('实体类型未被当前本体注册。');
+    if (e.payload.entityType === 'Scene') {
+      const data = e.payload.data;
+      if (!Value.Check(SceneDataSchema, data)) invalid('场次段落不符合格式或长度要求。');
+      if (data.body !== undefined && data.blocks !== undefined) invalid('场次正文不能同时保存为自由文本和结构化段落，请明确选择一种。');
+      if ((data.blocks ?? []).reduce((total, b) => total + b.text.length, 0) > 30000) invalid('单场正文超过 30000 字符，请拆分场次。');
+      for (const block of data.blocks ?? []) {
+        if (blockRefs.has(block.blockRef)) invalid('场次段落引用不能重复或跨场次复用。');
+        blockRefs.add(block.blockRef);
+      }
+      for (const ref of sceneCharacters(data)) entity(ref, ['Character']);
+      if (data.locationRef) entity(data.locationRef, ['Location']);
+      for (const ref of data.eventRefs ?? []) entity(ref, ['Event']);
+    }
     if (e.payload.entityType === 'Source' && e.payload.data.kind === 'web') {
       if (!e.payload.data.url || !e.payload.data.accessedAt || !e.payload.data.locator) invalid('外部资料需要 URL、读取时间与原文定位；可先保存为尚未取得的待定问题。');
       try { const url = new URL(e.payload.data.url!); if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) invalid('来源 URL 无效。'); } catch { invalid('来源 URL 无效。'); }
@@ -36,6 +52,7 @@ export function validateContent(snapshot: ContentSnapshot): void {
     }
   }
   for (const record of snapshot.claims) {
+    if (record.origin) entity(record.origin.sceneRef, ['Scene']);
     const claim = record.claim;
     const rule = ontology.predicates.find(p => p.name === claim.predicate);
     if (!rule) return invalid(`当前本体未注册谓词：${claim.predicate}`);

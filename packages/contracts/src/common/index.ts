@@ -3,6 +3,7 @@ export { Type, type Static, type TSchema, type TObject } from '@sinclair/typebox
 export { Value } from '@sinclair/typebox/value';
 
 export const ReferenceSchema = Type.String({ minLength: 1, maxLength: 256 });
+export const LocalRefSchema = Type.String({ pattern: '^new:[a-z][a-z0-9_-]{0,63}$' });
 export const IdempotencyKeySchema = Type.String({ minLength: 1, maxLength: 128 });
 export const ErrorSchema = Type.Object({
   code: Type.Union([

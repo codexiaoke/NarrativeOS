@@ -47,7 +47,7 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   const http = await fetch(address + '/api/projects/open', { method: 'POST', headers: { authorization: 'Bearer reader-token', 'content-type': 'application/json' }, body: JSON.stringify({ projectRef: record.project.projectRef }) });
   assert.deepEqual(await http.json(), opened.structuredContent);
   const committed = await reconnected.callTool({ name: 'changes_commit', arguments: { scopeRef: record.scope.scopeRef, expectedRevision: record.scope.revision, idempotencyKey: 'draft-round', summary: '本轮只保存场次种子', operations: [
-    { action: 'entity_create', localRef: 'new:scene', payload: { entityType: 'Scene', data: { title: '关掉最后一盏灯' } } },
+    { action: 'entity_create', localRef: 'new:scene', payload: { entityType: 'Scene', data: { title: '关掉最后一盏灯', blocks: [{ blockRef: 'new:action', kind: 'action', text: '她伸手去按开关。' }] } } },
     { action: 'entity_create', localRef: 'new:question', payload: { entityType: 'OpenQuestion', data: { question: '钥匙交给谁？', status: 'open' } } },
   ] } });
   assert.ok(Value.Check(ChangesCommitOutputSchema, committed.structuredContent));
@@ -57,6 +57,16 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   assert.equal(context.structuredContent.revision, committed.structuredContent.revision);
   const sameContent = await fetch(address + '/api/context/read', { method: 'POST', headers: { authorization: 'Bearer reader-token', 'content-type': 'application/json' }, body: JSON.stringify({ scopeRef: record.scope.scopeRef }) });
   assert.deepEqual(await sameContent.json(), context.structuredContent);
+  const scene = context.structuredContent.entities.find(e => e.payload.entityType === 'Scene')!;
+  assert.ok(scene.payload.entityType === 'Scene');
+  const blockRef = scene.payload.data.blocks![0]!.blockRef;
+  const localEdit = await reconnected.callTool({ name: 'changes_commit', arguments: { scopeRef: record.scope.scopeRef, expectedRevision: context.structuredContent.revision, idempotencyKey: 'local-edit', summary: '仅改一个动作', operations: [{ action: 'scene_edit', sceneRef: scene.entityRef, edits: [{ action: 'update', blockRef, changes: { kind: 'action', text: '她收回手，灯还亮着。' } }] }] } });
+  assert.ok(Value.Check(ChangesCommitOutputSchema, localEdit.structuredContent));
+  const sceneRead = await reader.callTool({ name: 'context_read', arguments: { scopeRef: record.scope.scopeRef, entityRef: scene.entityRef } });
+  assert.ok(Value.Check(ContentReadOutputSchema, sceneRead.structuredContent));
+  const payload = sceneRead.structuredContent.entities[0]!.payload;
+  assert.ok(payload.entityType === 'Scene');
+  assert.deepEqual(payload.data.blocks, [{ blockRef, kind: 'action', text: '她收回手，灯还亮着。' }]);
   assert.deepEqual((await reconnected.listTools()).tools, initial.tools);
   const unauthenticated = await fetch(address + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
   assert.equal(unauthenticated.status, 401);
