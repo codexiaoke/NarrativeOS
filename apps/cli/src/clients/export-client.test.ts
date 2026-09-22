@@ -5,8 +5,7 @@ import { mkdtemp, readFile, writeFile, rm, mkdir, cp, symlink } from 'node:fs/pr
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { buildClientBundle } from './export-client.js';
-import { EntityPayloadSchema, ClaimInputSchema } from '@narrativeos/contracts/changes';
-import { SceneEditOperationSchema } from '@narrativeos/contracts/script';
+import { EntityPayloadSchema, ClaimInputSchema, ChangesCommitInputSchema } from '@narrativeos/contracts/changes';
 
 test('client bundles preserve launch arguments, resource provenance and shared skills without overwriting existing files', async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'narrativeos-clients-'));
@@ -28,8 +27,13 @@ test('client bundles preserve launch arguments, resource provenance and shared s
         assert.deepEqual(JSON.parse(await readFile(join(destination, file), 'utf8')), JSON.parse(JSON.stringify(schema)));
         assert.ok(manifest.files[file]);
       }
-      for (const [name, schema] of [['claim', ClaimInputSchema], ['scene-edit', SceneEditOperationSchema]] as const) {
-        assert.deepEqual(JSON.parse(await readFile(join(destination, `skills/co-creation/references/contracts/${name}.json`), 'utf8')), JSON.parse(JSON.stringify(schema)));
+      assert.deepEqual(JSON.parse(await readFile(join(destination, 'skills/co-creation/references/contracts/claim.json'), 'utf8')), JSON.parse(JSON.stringify(ClaimInputSchema)));
+      for (const schema of ChangesCommitInputSchema.properties.operations.items.anyOf) {
+        const file = `skills/co-creation/references/contracts/operations/${schema.properties.action.const}.json`;
+        const content = await readFile(join(destination, file), 'utf8');
+        assert.deepEqual(JSON.parse(content), JSON.parse(JSON.stringify(schema)));
+        assert.ok(content.length < 30000, 'Each operation must fit the observed host truncation boundary');
+        assert.ok(manifest.files[file]);
       }
       const source = await readFile('skills/co-creation/references/persistence.md', 'utf8');
       assert.equal(await readFile(join(destination, 'skills/co-creation/references/persistence.md'), 'utf8'), source);

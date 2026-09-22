@@ -1,5 +1,4 @@
-import { EntityPayloadSchema, ClaimInputSchema } from '@narrativeos/contracts/changes';
-import { SceneEditOperationSchema } from '@narrativeos/contracts/script';
+import { EntityPayloadSchema, ClaimInputSchema, ChangesCommitInputSchema } from '@narrativeos/contracts/changes';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -13,8 +12,14 @@ export async function writeContractReferences(skillDirectory: string): Promise<v
     await writeFile(join(directory, `${name}.json`), JSON.stringify(schema, null, 2) + '\n');
     entries.push(`- ${name}：[完整 payload 字段](contracts/${name}.json)`);
   }
-  for (const [name, schema] of [['claim', ClaimInputSchema], ['scene-edit', SceneEditOperationSchema]] as const) {
-    await writeFile(join(directory, `${name}.json`), JSON.stringify(schema, null, 2) + '\n');
+  await writeFile(join(directory, 'claim.json'), JSON.stringify(ClaimInputSchema, null, 2) + '\n');
+  const operationsDirectory = join(directory, 'operations');
+  await mkdir(operationsDirectory);
+  const operations: string[] = [];
+  for (const schema of ChangesCommitInputSchema.properties.operations.items.anyOf) {
+    const action = schema.properties.action.const;
+    await writeFile(join(operationsDirectory, `${action}.json`), JSON.stringify(schema, null, 2) + '\n');
+    operations.push(`- ${action}：[完整操作参数](contracts/operations/${action}.json)`);
   }
   await writeFile(join(skillDirectory, 'references', 'contracts.md'), [
     '# 保存字段参考',
@@ -26,7 +31,10 @@ export async function writeContractReferences(skillDirectory: string): Promise<v
     ...entries,
     '',
     '- 图谱断言：[claim 字段](contracts/claim.json)，用于 claim_create / claim_replace。',
-    '- 场次分段修改：[scene_edit 操作](contracts/scene-edit.json)。',
+    '',
+    '以下每个文件对应 changes_commit.operations 中的一个完整操作，包含 action、引用和 payload / changes / claim 等外层结构。不要把对象字段直接平铺到操作上；只读取本轮使用的操作。',
+    '',
+    ...operations,
     '',
   ].join('\n'));
 }
