@@ -22,6 +22,8 @@
 
 Claim 的 perspective 区分 world（作品内事实）、belief（需 characterRef 的人物认知）、hypothesis、rumor、dream；narrativeScope 可以限定场次、事件、叙事时间。正文、结构对象、认知者和范围必须表达同一件事。并非关系相连就会互相失效，明确依赖才使用 depends_on。
 
+依赖的对象与证明依赖的来源分别填写：例如剧情线依赖一个尚未解决的选择，depends_on 的 object 指向该 OpenQuestion，用户提出这个要求的 Source 放在 evidenceRefs。evidenceRefs 只接受 Source 或 UserDecision；修正依据类型时，不把合法的业务依赖端点改成来源，否则修改待定选择时将无法沿这条关系找到剧情线。保存后可从被依赖对象调用 impact_assess 核对预期关联。
+
 ## 最小提交方式
 
 `changes_commit` 必需字段：scopeRef、expectedRevision、idempotencyKey、summary、operations。一次逻辑保存的重试复用相同 key；内容发生变化时使用新 key。
