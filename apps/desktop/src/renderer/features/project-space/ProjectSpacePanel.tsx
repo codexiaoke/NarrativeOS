@@ -2725,12 +2725,6 @@ function FormalCharacterVisualDetails({
             (entry) => entry.id === binding?.assetId && entry.mediaKind === 'image',
           );
           const jobs = characterJobs.filter((job) => matchesPrompt(job, prompt));
-          const pending = jobs.flatMap((job) =>
-            job.candidates.filter(
-              (candidate) => candidate.status === 'pending' && candidate.mediaKind === 'image',
-            ),
-          );
-          const latestJob = jobs[0];
           const sourceStatus = (job: MediaGenerationWorkspace['jobs'][number]) =>
             characterImageSourceStatus(job.contextSnapshot, {
               promptId: prompt.promptId,
@@ -2738,6 +2732,17 @@ function FormalCharacterVisualDetails({
               visualVersionId: visualDocument!.current.versionId,
               lookId: visual.look.lookId,
             });
+          const allPending = jobs.flatMap((job) =>
+            job.candidates.filter(
+              (candidate) => candidate.status === 'pending' && candidate.mediaKind === 'image',
+            ),
+          );
+          const latestJob = jobs[0];
+          const pending = allPending.filter(
+            (candidate) =>
+              !jobs.some((job) => job.id === candidate.jobId && sourceStatus(job) === 'outdated'),
+          );
+          const outdatedPending = allPending.filter((candidate) => !pending.includes(candidate));
           return (
             <div
               className={css.characterMediaSlot}
@@ -2788,6 +2793,30 @@ function FormalCharacterVisualDetails({
                     </div>
                   ),
               )}
+              {outdatedPending.length > 0 && bridge !== undefined && projectId !== undefined && (
+                <details className={css.characterPrompt}>
+                  <summary>旧版本候选（{outdatedPending.length} 张）</summary>
+                  <small>要求已更新，保留这些图片供对照；请按当前要求重新生成。</small>
+                  {outdatedPending.map((candidate) => (
+                    <GeneratedMediaPreview
+                      key={candidate.id}
+                      artifactId={candidate.artifactId}
+                      bridge={bridge}
+                      expectedSha256={candidate.sha256}
+                      label={`${characterName} · ${promptLabel} · 旧版候选`}
+                      mediaKind="image"
+                      projectId={projectId}
+                    />
+                  ))}
+                </details>
+              )}
+              {latestJob !== undefined &&
+                !['completed', 'failed', 'canceled'].includes(latestJob.status) && (
+                  <div className={css.characterTaskPlaceholder} role="status">
+                    <strong>后台任务进行中</strong>
+                    <small>图片会在这里自动更新，可继续聊天</small>
+                  </div>
+                )}
               <span>{promptLabel}</span>
               <strong>
                 {asset === undefined
@@ -2817,15 +2846,20 @@ function FormalCharacterVisualDetails({
                   bridge={bridge}
                   projectId={projectId}
                   character={characterName}
-                  role={prompt.view}
+                  role={promptLabel}
                   job={latestJob}
                   onRefresh={onRefresh}
-                  onRequestAgent={
-                    onRequestAgent === undefined
-                      ? undefined
-                      : (text) => onRequestAgent(text.replaceAll(prompt.view, promptLabel))
-                  }
+                  onRequestAgent={onRequestAgent}
                 />
+              )}
+              {latestJob !== undefined && (
+                <details className={css.characterPrompt}>
+                  <summary>查看本次实际提交的提示词</summary>
+                  <p>{latestJob.effectivePositivePrompt}</p>
+                  {latestJob.effectiveNegativePrompt && (
+                    <p>排除内容：{latestJob.effectiveNegativePrompt}</p>
+                  )}
+                </details>
               )}
               {asset !== undefined &&
                 latestJob !== undefined &&

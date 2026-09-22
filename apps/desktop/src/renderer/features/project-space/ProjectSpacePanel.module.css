@@ -2170,3 +2170,15 @@
   color: var(--nos-sys-color-text-muted);
   font: var(--nos-font-ui-micro);
 }
+
+.characterTaskPlaceholder {
+  display: grid;
+  align-content: center;
+  gap: 10px;
+  min-height: 220px;
+  width: 100%;
+  padding: 18px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-skeleton, #263247);
+}
