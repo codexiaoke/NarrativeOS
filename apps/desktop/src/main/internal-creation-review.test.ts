@@ -332,7 +332,8 @@ test('does not repair an issue that the same semantic review explicitly withdraw
 });
 
 test('screenplay review policy allows routine action compression but retains factual checks', () => {
-  expect(SCREENPLAY_CONTINUITY_REVIEW.policy).toBe('screenplay-semantic-narrative-state-v9');
+  expect(SCREENPLAY_CONTINUITY_REVIEW.policy).toBe('screenplay-facts-and-continuity-v10');
+  expect(SCREENPLAY_CONTINUITY_REVIEW.semanticStates).toBe(false);
   expect(SCREENPLAY_CONTINUITY_REVIEW.crossFieldScope).toBe(false);
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('场景切换可以压缩');
   expect(SCREENPLAY_CONTINUITY_REVIEW.systemPrompt).toContain('状态互斥');
@@ -448,21 +449,6 @@ test('screenplay fact review does not apply a literary-body style rule to produc
       },
     ],
     uncertainties: [],
-    stateChecks: [
-      {
-        subject: '制作备注表达',
-        dimension: 'presentation',
-        before: '文学剧本正文不写导演向表述',
-        after: '制作备注包含节奏意图',
-        reading: 'reported',
-        status: 'contradicted',
-        evidence: [
-          { origin: 'candidate', path: ['productionNotes'], quote: candidate.productionNotes },
-          { origin: 'source', path: ['userRequest'], quote: source.userRequest },
-        ],
-        explanation: reason,
-      },
-    ],
   });
 
   await expect(

@@ -114,8 +114,8 @@ test('single-scene generation receives local original text, neighboring scenes a
   );
   const recipe = f.recipeCalls[0]!;
   expect(recipe.review).toMatchObject({
-    policy: 'screenplay-semantic-narrative-state-v9',
-    semanticStates: true,
+    policy: 'screenplay-facts-and-continuity-v10',
+    semanticStates: false,
     crossFieldScope: false,
   });
   expect(recipe.context).toMatchObject({
@@ -762,8 +762,8 @@ test('whole-episode creation keeps the original script once without duplicate pa
     },
   });
   expect(f.recipeCalls[0]!.review).toMatchObject({
-    policy: 'screenplay-semantic-narrative-state-v9',
-    semanticStates: true,
+    policy: 'screenplay-facts-and-continuity-v10',
+    semanticStates: false,
     crossFieldScope: false,
   });
   expect(f.recipeCalls[0]!.generationTimeoutMs).toBe(480_000);
