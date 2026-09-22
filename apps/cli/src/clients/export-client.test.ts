@@ -5,6 +5,8 @@ import { mkdtemp, readFile, writeFile, rm, mkdir, cp, symlink } from 'node:fs/pr
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { buildClientBundle } from './export-client.js';
+import { EntityPayloadSchema, ClaimInputSchema } from '@narrativeos/contracts/changes';
+import { SceneEditOperationSchema } from '@narrativeos/contracts/script';
 
 test('client bundles preserve launch arguments, resource provenance and shared skills without overwriting existing files', async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'narrativeos-clients-'));
@@ -19,6 +21,16 @@ test('client bundles preserve launch arguments, resource provenance and shared s
       const manifest = JSON.parse(await readFile(join(destination, 'narrativeos-resources.json'), 'utf8'));
       for (const [file, digest] of Object.entries(manifest.files)) assert.equal(createHash('sha256').update(await readFile(join(destination, file))).digest('hex'), digest);
       assert.equal(manifest.releaseVersion, '0.1.0-dev.1');
+      // Consumer installs have no repository: each reference must be complete
+      // and identical to the server's contract, including required fields.
+      for (const schema of EntityPayloadSchema.anyOf) {
+        const file = `skills/co-creation/references/contracts/${schema.properties.entityType.const}.json`;
+        assert.deepEqual(JSON.parse(await readFile(join(destination, file), 'utf8')), JSON.parse(JSON.stringify(schema)));
+        assert.ok(manifest.files[file]);
+      }
+      for (const [name, schema] of [['claim', ClaimInputSchema], ['scene-edit', SceneEditOperationSchema]] as const) {
+        assert.deepEqual(JSON.parse(await readFile(join(destination, `skills/co-creation/references/contracts/${name}.json`), 'utf8')), JSON.parse(JSON.stringify(schema)));
+      }
       const source = await readFile('skills/co-creation/references/persistence.md', 'utf8');
       assert.equal(await readFile(join(destination, 'skills/co-creation/references/persistence.md'), 'utf8'), source);
       const skill = await readFile(join(destination, 'skills/co-creation/SKILL.md'), 'utf8');

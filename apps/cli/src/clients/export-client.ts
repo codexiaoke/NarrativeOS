@@ -3,6 +3,7 @@ import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { runtimePaths } from '@narrativeos/adapters/files';
 import { readActive } from '../runtime/instance.js';
+import { writeContractReferences } from './write-contract-references.js';
 
 export type ClientName = 'codex' | 'workbuddy';
 type Integration = {
@@ -40,6 +41,7 @@ export async function buildClientBundle(input: { resources: string; destination:
     for (const name of integration.skills) {
       const target = join(input.destination, 'skills', name);
       await copySkill(join(input.resources, 'skills', name), target);
+      if (name === 'co-creation') await writeContractReferences(target);
       if (input.client === 'workbuddy') {
         const path = join(target, 'SKILL.md'); const skill = await readFile(path, 'utf8');
         const description = /^description: (.+)$/m.exec(skill)?.[1]; const metadata = integration.skillMetadata?.[name];
