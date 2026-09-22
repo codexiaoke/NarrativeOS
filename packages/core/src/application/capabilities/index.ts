@@ -40,7 +40,7 @@ export function createCapabilities(application: Application): readonly Capabilit
       inputSchema: ImpactInputSchema, outputSchema: ImpactOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.impactAssess }),
     define({ name: 'project_create', path: '/api/projects/create', description: '创建一个暂定名也可以的项目。一次逻辑创建使用同一 idempotencyKey 重试。不会自动写故事或推进创作阶段。',
       inputSchema: ProjectCreateInputSchema, outputSchema: ProjectCreateOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: application.projectCreate }),
-    define({ name: 'project_list', path: '/api/projects/list', description: '列出当前连接可访问的项目。使用返回的 projectRef 打开项目；nextCursor 用作下一页 after。',
+    define({ name: 'project_list', path: '/api/projects/list', description: '列出当前连接可访问的项目。使用返回的 projectRef 打开项目；limit 可省略使用默认分页，填写时必须为 1 至 50。nextCursor 用作下一页 after。',
       inputSchema: ProjectListInputSchema, outputSchema: ProjectListOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.projectList }),
     define({ name: 'project_open', path: '/api/projects/open', description: '用 project_list 或创建结果中的 projectRef 打开项目，得到后续操作的 scopeRef 和 revision。不改变其他客户端的当前项目。',
       inputSchema: ProjectOpenInputSchema, outputSchema: ProjectOpenSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.projectOpen }),
