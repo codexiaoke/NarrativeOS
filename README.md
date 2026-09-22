@@ -6,6 +6,8 @@
 
 **当前处于全新设计阶段。** 本分支尚无运行代码、安装包或可执行的开发命令。旧桌面工程已备份并从当前版本中移出，详见[旧版归档与恢复](LEGACY.md)。
 
+当前优先设计架构、目录和安装运行方式；具体 UI 方案留待后续讨论。
+
 ## 产品分工
 
 | 组成 | 职责 |
@@ -30,12 +32,16 @@
 6. [客户端、网页与技能](docs/06-web-and-skills.md)
 7. [配置与可选 Jev](docs/07-configuration-and-jev.md)
 8. [实施与验收](docs/08-delivery-and-acceptance.md)
+9. [工程目录与模块归属](docs/09-directory-structure.md)
+10. [一条命令安装与持久运行](docs/10-installation-and-runtime.md)
 
 已确定的方向见[设计决策](docs/decisions.md)，客户端官方资料与待测边界见[调研依据](docs/research/mcp-client-evidence.md)。
 
 ## 安装目标
 
-拟议入口：`npx @narrativeos/cli@latest setup`。该名称尚未确认可用或发布，当前不能作为安装命令执行。通用 npx 入口需要 Node/npm；客户端托管运行时和其他安装入口按兼容性验证结果实现。
+拟议入口：`npx @narrativeos/cli@latest setup`。该名称尚未确认可用或发布，当前不能作为安装命令执行。通用 npx 入口需要受支持的 Node/npm；普通用户不需要 pnpm、源码构建或另装数据库。
+
+安装器负责把完整发行包放进持久程序目录、初始化独立数据目录、启动后台服务，并配置用户选择的客户端。npx 缓存仅用于运行安装入口，后台和作品不依赖缓存或聊天存活。重复 setup 不清空数据，升级通过显式 upgrade 执行，详细行为见[安装与运行设计](docs/10-installation-and-runtime.md)。
 
 安装后的目标体验是打开本地网页，选择客户端和生成连接器，开始在熟悉的 AI 客户端中创作。无需为 NarrativeOS 额外配置一个故事模型。
 
