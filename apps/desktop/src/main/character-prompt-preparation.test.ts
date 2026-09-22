@@ -235,9 +235,11 @@ test('passes original user wording separately and does not reuse a different req
   await f.service.prepare({ ...f.task, userRequest: '双手抱箱走到门口，轻轻回头。' });
   const request = (f.generate.mock.calls[0] as unknown as [{ userPrompt: string }])[0];
   expect(JSON.parse(request.userPrompt)).toMatchObject({
-    instruction: f.task.input.instruction,
     userRequest: '双手抱箱走到门口，轻轻回头。',
   });
+  expect(JSON.parse(request.userPrompt)).not.toHaveProperty('instruction');
+  expect(Object.keys(JSON.parse(request.userPrompt)).at(-1)).toBe('userRequest');
+  expect(request.userPrompt).not.toContain(f.task.input.instruction);
   await f.service.prepare({ ...f.task, userRequest: '双手抱箱，正面站立。' });
   expect(f.generate).toHaveBeenCalledTimes(2);
 });

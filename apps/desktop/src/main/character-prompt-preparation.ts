@@ -71,7 +71,7 @@ const positiveOutput = z
     ),
   })
   .strict();
-const policyVersion = 8;
+const policyVersion = 9;
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export type PrepareCharacterPromptInput = z.infer<typeof prepareCharacterPromptSchema>;
 export interface CharacterPromptModelRequest {
@@ -223,8 +223,6 @@ export class CharacterPromptPreparationService {
             .trim()
         : selected.prompt.effectiveNegativePrompt;
     const userPrompt = JSON.stringify({
-      instruction: input.instruction,
-      userRequest: task.userRequest,
       side: input.side,
       view: input.view,
       storyContext: context.story?.current.content?.completeStory?.synopsis,
@@ -235,6 +233,12 @@ export class CharacterPromptPreparationService {
       identity: selected.character.identity,
       look: selected.character.look,
       currentPrompt: oldPrompt,
+      // The main Agent's paraphrase can accidentally reintroduce old constraints.
+      // Target selection is already resolved above; only the user's original request
+      // should drive the edit when the host has it. Put it after reference material.
+      ...(task.userRequest?.trim()
+        ? { userRequest: task.userRequest }
+        : { instruction: input.instruction }),
     });
     const record = {
       policyVersion,
