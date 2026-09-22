@@ -26,7 +26,13 @@ export async function checkConfirmations(snapshot: ContentSnapshot, changed: Set
     const result = await evaluate(request);
     const record = result.record;
     if (record.status === 'unavailable') throw new BusinessError({ code: 'DECISION_UNAVAILABLE', message: '暂时无法核对用户确认。这次保存尚未完成，可以先保留原话、草稿和待定问题，稍后再确认方向。', retryable: record.provider.status === 'unavailable' && record.provider.retryable, decisionRef: record.decisionRef });
-    if (record.status !== 'decided' || record.provider.status !== 'answered' || record.provider.answer.choice !== 'confirmed') throw new BusinessError({ code: 'SEMANTIC_REVIEW_REQUIRED', message: question ? '这条结论还不能视为用户已解决的问题。请核对用户原话及对应问题，未确定的部分继续保留为待定。' : '用户原话还不能支持这条完整决定。请只记录已确认的内容；有指代时补充对应对话，其余保留为待定。', retryable: false, decisionRef: record.decisionRef });
+    if (record.status !== 'decided' || record.provider.status !== 'answered' || record.provider.answer.choice !== 'confirmed') {
+      const message = record.status === 'uncertain'
+        ? '自动核对尚未得出可靠结论，不表示用户没有作出选择。此次提交尚未保存；请核对已有原话与上下文，可以先保留原话和草稿，不要要求用户重复已明确的选择。'
+        : question ? '记录的答案与用户原话或所问问题可能不一致。请核对实际差异，未确定的部分继续保留为待定。'
+          : '记录的决定与用户原话可能不一致。请核对实际差异，有指代时补充对应对话，不替用户增加选择。';
+      throw new BusinessError({ code: 'SEMANTIC_REVIEW_REQUIRED', message, retryable: false, decisionRef: record.decisionRef });
+    }
     target.confirmation = { decisionRef: record.decisionRef, evidenceVersions: [...refs].map(entityRef => ({ entityRef, recordRevision: entities.get(entityRef)!.recordRevision })) };
   }
   // Operation order must not make a resolution bypass its decision's check.
