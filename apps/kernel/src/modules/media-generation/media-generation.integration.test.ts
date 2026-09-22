@@ -567,6 +567,14 @@ describe('media generation platform', () => {
         });
       }
       await fixture.media.requestCancel(fixture.projectId, collectingJob.id);
+      await expect(
+        fixture.media.updateAttempt({
+          attemptId: collectingAttempt.id,
+          projectId: fixture.projectId,
+          status: 'completed',
+          progress: 1,
+        }),
+      ).rejects.toMatchObject({ code: 'CONFLICT' });
       for (const status of ['canceling', 'canceled'] as const) {
         await fixture.media.updateAttempt({
           attemptId: collectingAttempt.id,

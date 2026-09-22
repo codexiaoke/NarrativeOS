@@ -765,7 +765,7 @@ export class MediaGenerationService {
         const current = project
           .prepare(
             `SELECT a.attempt_id AS id, a.job_id AS jobId, a.status, a.external_metadata_json AS externalMetadataJson,
-              j.project_id AS projectId
+              j.project_id AS projectId, j.status AS jobStatus
             FROM media_generation_attempts a
             JOIN media_generation_jobs j ON j.job_id = a.job_id
             WHERE a.attempt_id = ?`,
@@ -776,10 +776,16 @@ export class MediaGenerationService {
               readonly jobId: string;
               readonly projectId: string;
               readonly status: MediaGenerationJobStatus;
+              readonly jobStatus: MediaGenerationJobStatus;
               readonly externalMetadataJson: string;
             }
           | undefined;
         if (current?.projectId !== input.projectId) notFound('生成尝试不存在。');
+        if (
+          current.jobStatus === 'canceling' &&
+          !['canceling', 'canceled', 'failed'].includes(input.status)
+        )
+          conflict('任务已请求取消，不能恢复为执行或完成状态。');
         assertAttemptTransition(current.status, input.status);
         const now = this.#now();
         const finishedAt = isTerminal(input.status) ? now : null;
