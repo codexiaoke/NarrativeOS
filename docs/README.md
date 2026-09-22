@@ -19,6 +19,7 @@
 | [10 安装与运行](10-installation-and-runtime.md) | npx 如何完成持久安装、启动、接入、升级与恢复 |
 | [11 创作与影像制作业务版图](11-business-capabilities.md) | 故事、剧情、人物、资产、图片 / 视频提示词、导演等完整职责和关联 |
 | [12 MCP 工具规模与入参](12-mcp-tools-and-parameters.md) | 大量工具如何发现和暴露，参数从哪里来，如何校验与安全重试 |
+| [13 首轮实施记录](13-first-delivery-implementation.md) | 双客户端文字共创的已确认范围、实施批次、进度与真实证据 |
 | [客户端调研依据](research/mcp-client-evidence.md) | 官方能力与实际待测项的边界 |
 
 ## 文档之间的关系
