@@ -1,5 +1,0 @@
-{
-  "name": "continuity-audit",
-  "version": 1,
-  "tools": ["series.read_context", "continuity.check"]
-}

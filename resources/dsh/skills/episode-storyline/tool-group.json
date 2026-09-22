@@ -1,5 +1,0 @@
-{
-  "name": "episode-storyline",
-  "version": 2,
-  "tools": ["storyline.develop_episode", "storyline.get_context"]
-}

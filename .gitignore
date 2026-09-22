@@ -1,53 +1,17 @@
-# Operating systems and editors
-.DS_Store
-Thumbs.db
-.idea/
-.vscode/*
-!.vscode/extensions.json
-!.vscode/settings.json
+# Local legacy archive; committed history is retained on the backup branch.
+/.legacy/
 
-# Dependencies and package manager caches
+# Dependencies, generated output and local state
 node_modules/
-.pnpm-store/
-
-# Build, test and tooling output
 dist/
-out/
-build/
-.vite/
 coverage/
 .cache/
-.turbo/
-playwright-report/
-test-results/
-*.tsbuildinfo
-
-# Runtime and diagnostics
+.codegraph/
+.narrativeos/
 *.log
-logs/
-*.pid
-*.sqlite-shm
-*.sqlite-wal
+.DS_Store
 
-# Secrets and local configuration
+# Local credentials
 .env
 .env.*
 !.env.example
-*.pem
-*.key
-
-# Local NarrativeOS workspaces and generated artifacts
-/.narrativeos/
-/workspaces/
-/models/
-
-# Platform-specific DSH executables are built locally and copied into desktop packages.
-/resources/dsh/bin/*
-!/resources/dsh/bin/.gitkeep
-
-# Relocatable Python, SearXNG and pinned dependencies bundled by the packaging build.
-/resources/search/runtime/
-
-# Generated Python bytecode from search integration checks.
-/resources/search/__pycache__/
-/scripts/search/__pycache__/
