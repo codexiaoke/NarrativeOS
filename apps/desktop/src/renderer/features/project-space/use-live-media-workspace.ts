@@ -35,9 +35,12 @@ export function useLiveMediaWorkspace(
     };
     // Agent generation can start and finish while the visible page is idle.
     if (initial === undefined) void poll();
+    const onFocus = () => void poll();
+    window.addEventListener('focus', onFocus);
     const timer = window.setInterval(() => void poll(), active ? 1_500 : 3_000);
     return () => {
       disposed = true;
+      window.removeEventListener('focus', onFocus);
       window.clearInterval(timer);
     };
   }, [bridge, initial, projectId, active]);

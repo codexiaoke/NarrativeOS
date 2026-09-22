@@ -34,6 +34,7 @@ const MEDIA_GENERATION_OPERATIONS = [
   'adopt_candidate',
   'present_candidates',
   'generate_character_image',
+  'generate_character_video',
   'generate_shot_frames',
 ] as const;
 
@@ -55,9 +56,13 @@ export function isConversationMediaTask(item: ConversationMediaItem) {
   return (
     item.kind === 'tool' &&
     item.status !== 'error' &&
-    ['create_job', 'retry_job', 'generate_character_image', 'generate_shot_frames'].includes(
-      operation(item.name) ?? '',
-    )
+    [
+      'create_job',
+      'retry_job',
+      'generate_character_image',
+      'generate_character_video',
+      'generate_shot_frames',
+    ].includes(operation(item.name) ?? '')
   );
 }
 
@@ -128,9 +133,11 @@ export function conversationMediaPending(
       status: '正在提交后台任务',
       title: inputText(item, 'role') ?? '图片与视频任务',
     };
-  if (op === 'generate_character_image') {
+  if (op === 'generate_character_image' || op === 'generate_character_video') {
     const character = inputText(item, 'character');
-    const role = inputText(item, 'role') ?? '人物三视图合图';
+    const role =
+      inputText(item, 'role') ??
+      (op === 'generate_character_video' ? '人物视频' : '人物三视图合图');
     return {
       detail,
       status: '正在准备生成任务',
@@ -211,10 +218,18 @@ export function conversationMediaJobs(
     const op = operation(item.name);
     if (op === null) continue;
     const result = output(item);
-    if (op === 'create_job' || op === 'retry_job' || op === 'generate_character_image') {
+    if (
+      op === 'create_job' ||
+      op === 'retry_job' ||
+      op === 'generate_character_image' ||
+      op === 'generate_character_video'
+    ) {
       add(explicitIds, record(result.job).id);
       add(explicitIds, result.id);
       add(explicitIds, item.input?.jobId);
+    } else if (op === 'generate_shot_frames') {
+      if (Array.isArray(result.jobs))
+        for (const job of result.jobs) add(explicitIds, record(job).jobId);
     } else if (op === 'get_workspace') {
       if (typeof item.input?.jobId === 'string') add(explicitIds, item.input.jobId);
       else if (Array.isArray(result.jobs))

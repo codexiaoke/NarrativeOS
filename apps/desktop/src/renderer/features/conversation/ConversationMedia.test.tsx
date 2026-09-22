@@ -200,6 +200,27 @@ describe('conversation media', () => {
     ).toEqual(['portrait']);
   });
 
+  it('resolves video and frame submissions from their distinct durable receipts', () => {
+    const jobs = workspace([job('portrait'), job('video', 'video')]);
+    expect(
+      conversationMediaJobs(
+        [
+          {
+            kind: 'tool',
+            name: 'media_generation.generate_character_video',
+            output: JSON.stringify({ job: { id: 'video' } }),
+          },
+          {
+            kind: 'tool',
+            name: 'media_generation.generate_shot_frames',
+            output: JSON.stringify({ jobs: [{ frame: 'start', jobId: 'portrait' }] }),
+          },
+        ],
+        jobs,
+      ).map((entry) => entry.id),
+    ).toEqual(['portrait', 'video']);
+  });
+
   it('shows images and playable video from persisted receipts with verified artifact reads', async () => {
     const readImagePreview = vi.fn(async () => ({
       bytes: new Uint8Array([1]),
