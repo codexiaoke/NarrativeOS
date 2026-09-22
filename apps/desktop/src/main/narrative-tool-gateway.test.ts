@@ -1285,6 +1285,37 @@ describe('NarrativeToolGateway', () => {
     expect(tools).not.toContain('storyboard.get_scene');
     expect(tools).not.toContain('directing.get_scene');
   });
+  it('does not treat a media commission with negated production terms as a status query', async () => {
+    const gateway = await startGateway(directingRequest(), undefined, {
+      internalProductionDesign: {
+        develop: vi.fn(),
+      } as unknown as ProjectInternalProductionDesignService,
+    });
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'character-assets-first');
+    binding.beginTurn?.({ allowWrites: true });
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'character-assets-first',
+      projectId: PROJECT_ID,
+      userMessage: '先把人物资产做完整；人物资产没有完成前，不要进入故事线、导演或分镜。',
+      authorizationSource: '先把人物资产做完整；人物资产没有完成前，不要进入故事线、导演或分镜。',
+      intent: {
+        objective: '完成人物视觉资产，暂不进入导演或分镜',
+        mode: 'edit',
+        deliverable: 'media_generation',
+        writeDomains: ['character_visual', 'media_generation'],
+        authorizationQuote: '先把人物资产做完整；人物资产没有完成前，不要进入故事线、导演或分镜。',
+        continuesPrevious: false,
+        constraints: [],
+        adoptMediaCandidates: true,
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    await expect(binding.readTaskContext?.()).resolves.toBeUndefined();
+  });
   it('preloads the planner-selected read domain without granting write tools', async () => {
     const gateway = await startGateway(directingRequest(), undefined, {
       internalProductionDesign: {

@@ -4346,6 +4346,7 @@ function taskExplicitlyRequestsCancellation(message: string): boolean {
 }
 
 function sceneProductionStatusRequested(task: RuntimeTaskRecord): boolean {
+  if (task.intent.mode !== 'answer' || task.intent.deliverable !== 'answer') return false;
   const text = `${task.userMessage} ${task.intent.objective}`.replace(/\s+/gu, '');
   return (
     /(?:刚才|上次|上一|当前|这|那|第\d+)?场(?:次|戏|任务)?|导演|镜头|分镜|文字制作/u.test(text) &&
