@@ -44,6 +44,7 @@ export const ChangesCommitInputSchema = Type.Object({ scopeRef: ReferenceSchema,
   summary: Type.String({ minLength: 1, maxLength: 1000 }),
   operations: Type.Array(Type.Union([
     SceneEditOperationSchema,
+    Type.Object({ action: Type.Literal('restore_revision'), revision: ReferenceSchema }, { additionalProperties: false }),
     Type.Object({ action: Type.Literal('entity_create'), localRef: LocalRef, payload: EntityPayloadSchema }, { additionalProperties: false }),
     Type.Object({ action: Type.Literal('entity_replace'), entityRef: ReferenceSchema, payload: EntityPayloadSchema, description: Type.Optional(Type.String({ maxLength: 500 })) }, { additionalProperties: false }),
     Type.Object({ action: Type.Literal('entity_update'), entityRef: ReferenceSchema, changes: EntityUpdateSchema }, { additionalProperties: false }),

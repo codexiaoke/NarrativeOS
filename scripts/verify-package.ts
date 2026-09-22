@@ -90,7 +90,7 @@ try {
       const client = new Client({ name: `installed-${name}-probe`, version: '1' });
       await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name], cwd: scratch }));
       clients.push(client);
-      assert.equal((await client.listTools()).tools.length, 9);
+      assert.equal((await client.listTools()).tools.length, 11);
       const listed = await client.callTool({ name: 'project_list', arguments: {} });
       assert.ok(JSON.stringify(listed.structuredContent).includes('发行包持久化验收'));
       const resumed = await client.callTool({ name: 'context_read', arguments: { scopeRef: created.scope.scopeRef } });

@@ -1,3 +1,4 @@
+import { createVersionReaders } from '../versions/create-versions.js';
 import { BusinessError, Value, LocalRefSchema, type TSchema } from '@narrativeos/contracts/common';
 import { GraphReadInputSchema, type GraphReadInput, type GraphReadOutput } from '@narrativeos/contracts/changes';
 import { ChangesCommitInputSchema, ContentReadInputSchema, ImpactInputSchema, EntityPayloadSchema,
@@ -38,6 +39,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
     return { scopeRef, revision: version, ontology: structuredClone(ontology), entities: [], claims: [] };
   }
   return {
+    ...createVersionReaders({ persistence, system, readSnapshot(scopeRef, version, ctx) { const project = open(scopeRef, ctx, 'read'); return snapshot(scopeRef, version ?? project.scope.revision); } }),
     async changesCommit(input: ChangesCommitInput, ctx: ExecutionContext): Promise<ChangesCommitOutput> {
       check(ChangesCommitInputSchema, input);
       const project = open(input.scopeRef, ctx, 'write');
@@ -54,7 +56,12 @@ export function createContent(ports: { persistence: Persistence; system: System;
       if (prior) return prior;
       revision(project.scope.revision, input.expectedRevision);
       const initial = snapshot(input.scopeRef, input.expectedRevision);
-      const next = structuredClone(initial);
+      const restore = input.operations.find(op => op.action === 'restore_revision');
+      if (restore && input.operations.length !== 1) invalid('恢复版本须单独提交，不能混合其他修改。');
+      if (restore?.revision === initial.revision) invalid('指定版本已是当前版本，无需恢复。');
+      const restored = restore ? snapshot(input.scopeRef, restore.revision) : undefined;
+      if (restored && system.fingerprint(restored.ontology) !== system.fingerprint(initial.ontology)) invalid('目标版本的本体不同，请先完成显式迁移，不能直接恢复。');
+      const next = structuredClone(restored ?? initial);
       next.revision = system.newRef('rev');
       const refs = new Map<string, string>();
       const newBlocks = new Set<string>();
@@ -93,7 +100,18 @@ export function createContent(ports: { persistence: Persistence; system: System;
       }
       const changed = new Set<string>();
       const changedClaims: ClaimRecord[] = [];
+      if (restored) {
+        // A restore is a new atomic write, never a branch pointer rewind or reuse of old approvals.
+        for (const entity of [...initial.entities, ...next.entities]) changed.add(entity.entityRef);
+        for (const claim of [...initial.claims, ...next.claims]) changed.add(claim.claimRef);
+        for (const entity of next.entities) { entity.recordRevision = next.revision; entity.clientId = ctx.clientId; delete entity.confirmation; }
+        for (const claim of next.claims) {
+          claim.recordRevision = next.revision; claim.clientId = ctx.clientId; claim.decisionRefs = [];
+          if (!claim.origin) changedClaims.push(claim);
+        }
+      }
       for (const op of input.operations) {
+        if (op.action === 'restore_revision') continue;
         const ref = 'localRef' in op ? resolveRef(op.localRef) : 'entityRef' in op ? op.entityRef : op.action === 'scene_edit' ? resolveRef(op.sceneRef) : op.claimRef;
         if (changed.has(ref)) invalid('一次保存只能修改同一对象一次，请合并该对象的修改。');
         changed.add(ref);
@@ -181,7 +199,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
         revision(latest.scope.revision, input.expectedRevision);
         // Pin the initial ontology too, including projects created before content support.
         if (!tx.content.read(input.scopeRef, initial.revision)) tx.content.initialize(initial);
-        tx.content.save({ snapshot: next, expectedRevision: input.expectedRevision, projectRef: project.project.projectRef, branchRef: project.scope.branchRef, clientId: ctx.clientId, createdAt: system.now(), summary: input.summary });
+        tx.content.save({ snapshot: next, expectedRevision: input.expectedRevision, projectRef: project.project.projectRef, branchRef: project.scope.branchRef, clientId: ctx.clientId, createdAt: system.now(), summary: input.summary, ...(restore ? { restoredFrom: restore.revision } : {}) });
         const result: ChangesCommitOutput = { scopeRef: input.scopeRef, revision: next.revision, created: [...refs].map(([localRef, ref]) => ({ localRef, ref })), changedRefs: [...changed], reviewRefs: reviewRefs(next), replayed: false };
         tx.operations.save({ ...operation, fingerprint, result });
         return result;

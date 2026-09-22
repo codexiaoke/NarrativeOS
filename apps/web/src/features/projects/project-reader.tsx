@@ -1,3 +1,4 @@
+import { VersionReader } from './version-reader';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ContentReadOutputSchema, GraphReadOutputSchema, type ContentReadOutput, type GraphReadOutput, type EntityRecord, type ClaimRecord } from '@narrativeos/contracts/changes';
 import { ProjectOpenSchema, type ProjectOpen } from '@narrativeos/contracts/projects';
@@ -62,7 +63,7 @@ export function ProjectReader({ project }: { project: ProjectOpen }) {
     {content && graph && <>
       <p className="text-sm text-muted-foreground">读取于 {updatedAt}。本页内容来自同一份保存记录；其他客户端修改后，可读取最新内容。</p>
       {!!content.reviewRefs.length && <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">有 {content.reviewRefs.length} 项记录缺少有效检查，或来源与关联内容已变动，需要重新核对。</p>}
-      {!content.total ? <Card><CardContent className="pt-6"><p>还没有保存创作内容。</p><p className="mt-2 text-sm text-muted-foreground">可以先和 AI 聊一个想法，把已确定方向和待定问题保存下来，不必一次完成整个故事。</p></CardContent></Card> : <>
+      {!content.total ? <Card><CardContent className="pt-6"><p>这个版本没有创作内容。</p><p className="mt-2 text-sm text-muted-foreground">可以在保存历史中查看旧稿，也可以和 AI 聊一个想法，保存已确定方向和待定问题，不必一次完成整个故事。</p></CardContent></Card> : <>
         <label className="flex flex-wrap items-center gap-3 text-sm">查看内容<select className="rounded-md border bg-background p-2" value={filter} onChange={e => setFilter(e.target.value)}><option value="all">全部内容</option>{Object.entries(entityLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select><span className="text-muted-foreground">已读取 {content.entities.length} / {content.total} 项</span></label>
         {!filtered.length && <p className="text-sm text-muted-foreground">已读取内容中没有这一类记录。{content.nextCursor ? '可继续加载后查看。' : ''}</p>}
         <div className="space-y-4">{filtered.map(entity => <EntityCard key={entity.entityRef} entity={entity} stale={content.reviewRefs.includes(entity.entityRef)} reference={reference} />)}</div>
@@ -72,6 +73,11 @@ export function ProjectReader({ project }: { project: ProjectOpen }) {
         <div className="space-y-4">{graph.claims.map(record => <ClaimCard key={record.claimRef} record={record} stale={content.reviewRefs.includes(record.claimRef)} reference={reference} />)}</div>
         {!graph.total && <p className="text-sm text-muted-foreground">尚未保存关联断言。正文仍可作为草稿继续讨论。</p>}
         {graph.nextCursor && <Button variant="outline" className="mt-4" disabled={busy} onClick={() => void more('claims')}>继续加载关联</Button>}
+      </details>
+      <details className="rounded-lg border p-4"><summary className="cursor-pointer font-medium">保存历史与版本比较</summary>
+        <VersionReader key={`${scopeRef}:${content.revision}`} scopeRef={scopeRef} revision={content.revision}
+          renderEntity={(entity, revision, stale) => <EntityCard entity={entity} stale={stale} reference={(ref, label, sourceRevision) => reference(ref, label ?? (revision === content.revision ? undefined : '查看当时关联记录'), sourceRevision ?? revision)} />}
+          renderClaim={(record, revision, stale) => <ClaimCard record={record} stale={stale} reference={(ref, label, sourceRevision) => reference(ref, label ?? (revision === content.revision ? undefined : '查看当时关联记录'), sourceRevision ?? revision)} />} />
       </details>
       <details className="text-sm text-muted-foreground"><summary className="cursor-pointer">保存记录信息</summary><dl className="mt-2 space-y-1 break-all"><div>内容版本：{content.revision}</div><div>本体版本：{content.ontology.namespace} / {content.ontology.version}</div></dl></details>
       {selection && <ReferenceReader scopeRef={scopeRef} selection={selection} currentRevision={content.revision} onClose={() => setSelection(undefined)} onSelect={openRef} />}

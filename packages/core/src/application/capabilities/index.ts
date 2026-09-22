@@ -1,3 +1,4 @@
+import { VersionsListInputSchema, VersionsListOutputSchema, VersionsCompareInputSchema, VersionsCompareOutputSchema } from '@narrativeos/contracts/versions';
 import { inputError } from './input-error.js';
 import { BusinessError, Value, type Static, type TObject } from '@narrativeos/contracts/common';
 import { ProjectCreateInputSchema, ProjectCreateOutputSchema, ProjectListInputSchema, ProjectListOutputSchema, ProjectOpenInputSchema, ProjectOpenSchema } from '@narrativeos/contracts/projects';
@@ -25,9 +26,13 @@ function define<I extends TObject, O extends TObject>(definition: Omit<Capabilit
 }
 export function createCapabilities(application: Application): readonly Capability[] {
   return [
+    define({ name: 'versions_list', path: '/api/versions/list', description: '读取本分支保存历史及摘要，返回稳定 revision。翻页固定返回的 revision，并以 nextCursor 作为 before；不根据聊天记忆猜旧版本。',
+      inputSchema: VersionsListInputSchema, outputSchema: VersionsListOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.versionsList }),
+    define({ name: 'versions_compare', path: '/api/versions/compare', description: '比较同一分支两个保存版本的对象、断言和检查记录，分页返回前后内容及新增/移除/修改。版本引用来自 versions_list；比较不写入、不自动合并。',
+      inputSchema: VersionsCompareInputSchema, outputSchema: VersionsCompareOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.versionsCompare }),
     define({ name: 'graph_query', path: '/api/graph/query', description: '分页读取图谱断言，或按 entityRef 读取其关系与来源引用。context_read 的 claimsTruncated=true 时使用本工具继续读取。翻页沿用 revision 和 nextCursor；reviewRefs 中的断言来源已变化，需重新核对。',
       inputSchema: GraphReadInputSchema, outputSchema: GraphReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.graphRead }),
-    define({ name: 'changes_commit', path: '/api/changes/commit', description: '原子保存故事、人物、剧情、场次、资料、用户决定、未知项及其图谱断言。草稿可不完整；引用使用读取结果的稳定 ID，新对象使用 new:名称 临时引用。常规编辑用 entity_update 的 changes 只提交改变字段；entity_replace 使用 payload 替换整个对象。结构化场次以 blocks 保存行动与对白，局部改段落用 scene_edit；复用当前场次的 blockRef，新段落用 new:名称。场次显式引用同步图谱，结构关联不能直接改写。expectedRevision 来自 context_read；同一次重试复用 idempotencyKey。用户决定、解决待定问题和采用断言时，后端将实际内容及来源送 Jev 核对；指代需要通过 contextRefs 引用对话来源。失败不会保存本次正文变更。不自动创作、不推进阶段。',
+    define({ name: 'changes_commit', path: '/api/changes/commit', description: '原子保存故事、人物、剧情、场次、资料、用户决定、未知项及其图谱断言。草稿可不完整；引用使用读取结果的稳定 ID，新对象使用 new:名称 临时引用。常规编辑用 entity_update 的 changes 只提交改变字段；entity_replace 使用 payload 替换整个对象。结构化场次以 blocks 保存行动与对白，局部改段落用 scene_edit；复用当前场次的 blockRef，新段落用 new:名称。场次显式引用同步图谱，结构关联不能直接改写。expectedRevision 来自 context_read；同一次重试复用 idempotencyKey。用户决定、解决待定问题和采用断言时，后端将实际内容及来源送 Jev 核对；指代需要通过 contextRefs 引用对话来源。失败不会保存本次正文变更。恢复整份旧稿时仅提交一个 restore_revision 操作，revision 来自 versions_list；形成新版本并重新校验决定和采用断言，不删除历史。恢复须有用户明确选择。不自动创作、不推进阶段。',
       inputSchema: ChangesCommitInputSchema, outputSchema: ChangesCommitOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: application.changesCommit }),
     define({ name: 'context_read', path: '/api/context/read', description: '读取同一分支的正文、已确定方向、未知项、来源及相关图谱断言，返回本体、版本及本页关联对象的同版本名称摘要。不把无关联正文当成完整图谱；coverage 显示覆盖范围。reviewRefs 中的决定、问题和断言缺少有效检查或依据已变化，暂不能当作当前确认。翻页时同时沿用 revision 和 nextCursor，避免混合版本。',
       inputSchema: ContentReadInputSchema, outputSchema: ContentReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.contentRead }),
