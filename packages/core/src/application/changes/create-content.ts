@@ -101,7 +101,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
       }
       validateContent(next);
       const entities = new Map(next.entities.map(e => [e.entityRef, e]));
-      for (const entity of next.entities) entity.coverage = next.claims.some(c => c.claim.status !== 'rejected' && (c.claim.subjectRef === entity.entityRef || (c.claim.object.kind === 'reference' && c.claim.object.entityRef === entity.entityRef))) ? 'partial' : 'unlinked';
+      for (const entity of next.entities) entity.coverage = relatedClaims(next.claims, new Set([entity.entityRef])).some(c => c.claim.status !== 'rejected') ? 'partial' : 'unlinked';
       for (const record of changedClaims) {
         const claim = record.claim;
         // Record both evidence and assertion endpoints: editing either requires renewed review.
@@ -157,7 +157,9 @@ export function createContent(ports: { persistence: Persistence; system: System;
       check(ContentReadInputSchema, input);
       const project = open(input.scopeRef, ctx, 'read');
       const state = snapshot(input.scopeRef, input.revision ?? project.scope.revision);
-      const sorted = [...state.entities].sort((a, b) => a.entityRef.localeCompare(b.entityRef));
+      if (input.entityRef && input.after) invalid('读取单个对象时不使用分页游标。');
+      if (input.entityRef && !state.entities.some(e => e.entityRef === input.entityRef)) return missing();
+      const sorted = state.entities.filter(e => !input.entityRef || e.entityRef === input.entityRef).sort((a, b) => a.entityRef.localeCompare(b.entityRef));
       if (input.after && !sorted.some(e => e.entityRef === input.after)) return missing();
       const start = input.after ? sorted.findIndex(e => e.entityRef === input.after) + 1 : 0;
       const rows = sorted.slice(start, start + (input.limit ?? 20));

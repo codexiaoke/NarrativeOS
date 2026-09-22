@@ -4,7 +4,7 @@
 
 用户在 Codex、WorkBuddy 等客户端与 AI 讨论、调研和创作。NarrativeOS 提供本体、知识图谱、项目版本、媒体资产和后台制作任务，网页承载配置、作品阅读、素材比较与视频预览。
 
-**当前进入首轮实施。** 已有项目创建、读取、SQLite 持久化、统一 MCP/HTTP 及真实 Jev 判断记录；已有网页配置入口，以及正文、图谱、来源和待定项的版本化保存；完整共创业务和客户端实际验收尚未完成。旧桌面工程已备份并从当前版本中移出，详见[旧版归档与恢复](LEGACY.md)。
+**当前进入首轮实施。** 已有项目创建、读取、SQLite 持久化、统一 MCP/HTTP 及真实 Jev 判断记录；已有网页配置与正文阅读入口，以及正文、图谱、来源和待定项的版本化保存；完整共创业务和客户端实际验收尚未完成。旧桌面工程已备份并从当前版本中移出，详见[旧版归档与恢复](LEGACY.md)。
 
 实施范围和验证证据见[首轮实施记录](docs/13-first-delivery-implementation.md)。具体 UI 方案留待后续讨论。
 
@@ -61,7 +61,7 @@ pnpm check
 pnpm dev
 ```
 
-开发服务只监听本机，当前数据和连接凭证保存在忽略的 `.narrativeos/dev/`。HTTP 请求需要 Bearer 凭证；进程只输出凭证文件位置。当前网页提供配置与项目记录核对，不能将开发入口视为已完成的一键安装。
+开发服务只监听本机，当前数据和连接凭证保存在忽略的 `.narrativeos/dev/`。HTTP 请求需要 Bearer 凭证；进程只输出凭证文件位置。当前网页提供配置、作品正文、来源与待定项核对，不能将开发入口视为已完成的一键安装。
 
 应用配置统一使用 macOS 的 `~/Library/Application Support/NarrativeOSService/config/config.json`，首次启动创建模板。可参照 [config.example.json](config.example.json) 填写 `jev.apiKey`，监听设置在 `server` 中；Jev 修改对后续判断生效；修改监听端口仍需重启服务。无需给各客户端分别设置 Jev 环境变量。
 

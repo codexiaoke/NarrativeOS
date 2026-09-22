@@ -153,9 +153,13 @@ test('用户原话、决定、待定问题的引用有类型校验；人物认�
   const saved = await f.app.changesCommit(f.input([...basic,
     { action: 'entity_create', localRef: 'new:words', payload: { entityType: 'Source', data: { title: '本轮用户原话', kind: 'user', excerpt: '钥匙先留下，但父亲以为女儿不会再回来。' } } },
     { action: 'entity_create', localRef: 'new:choice', payload: { entityType: 'UserDecision', data: { title: '钥匙结尾', text: '把钥匙留在店里。', sourceRef: 'new:words' } } },
-    { action: 'claim_create', localRef: 'new:belief', claim: { ...assertion('new:father', ['new:words'], 'draft'), text: '父亲以为女儿不会再回来。', object: { kind: 'text', value: '以为女儿不会再回来' }, perspective: { kind: 'belief', characterRef: 'new:father' } } },
+    { action: 'claim_create', localRef: 'new:belief', claim: { ...assertion('new:father', ['new:words'], 'draft'), text: '父亲以为女儿不会再回来。', object: { kind: 'text', value: '以为女儿不会再回来' }, perspective: { kind: 'belief', characterRef: 'new:father' }, narrativeScope: { sceneRef: 'new:scene' } } },
     { action: 'claim_create', localRef: 'new:world', claim: { ...assertion('new:father', ['new:words'], 'draft'), text: '父亲把钥匙留在店里。', object: { kind: 'text', value: '把钥匙留在店里' } } },
   ]), ctx);
+  const scene = find(f.read(), 'Scene');
+  assert.equal(scene.coverage, 'partial');
+  assert.equal(find(f.read(), 'Source').coverage, 'partial');
+  assert.equal(f.app.contentRead({ scopeRef: saved.scopeRef, entityRef: scene.entityRef }, ctx).claims[0]!.claim.perspective.kind, 'belief');
   const graph1 = f.app.graphRead({ scopeRef: saved.scopeRef, limit: 1 }, ctx);
   assert.ok(graph1.nextCursor);
   const graph2 = f.app.graphRead({ scopeRef: saved.scopeRef, revision: graph1.revision, after: graph1.nextCursor, limit: 1 }, ctx);
@@ -195,4 +199,20 @@ test('证据不足即使首选 supported 也不采用，不能借推断来源绕
   source.payload.data.kind = 'inference';
   await assert.rejects(f.app.changesCommit(f.input(operations), ctx), errorCode('INVALID_INPUT'));
   assert.equal(f.read().total, 0);
+});
+test('按稳定引用读取当前对象和当时来源，拒绝跨项目及不存在的引用', async t => {
+  const f = fixture(t);
+  const created = await f.app.changesCommit(f.input([{ action: 'entity_create', localRef: 'new:source', payload: { entityType: 'Source', data: { title: '原话', kind: 'user', excerpt: '先保留两个结尾。' } } }]), ctx);
+  const entityRef = created.created[0]!.ref;
+  await f.app.changesCommit(f.input([{ action: 'entity_update', entityRef, changes: { entityType: 'Source', data: { excerpt: '最后采用钥匙留在柜台的结尾。' } } }]), ctx);
+  const current = f.app.contentRead({ scopeRef: created.scopeRef, entityRef }, other);
+  const historical = f.app.contentRead({ scopeRef: created.scopeRef, revision: created.revision, entityRef }, other);
+  assert.equal(current.total, 1); assert.equal(current.nextCursor, null);
+  assert.ok(current.entities[0]!.payload.entityType === 'Source' && historical.entities[0]!.payload.entityType === 'Source');
+  assert.match(current.entities[0]!.payload.data.excerpt, /最后采用/);
+  assert.equal(historical.entities[0]!.payload.data.excerpt, '先保留两个结尾。');
+  assert.throws(() => f.app.contentRead({ scopeRef: created.scopeRef, entityRef: 'missing' }, ctx), errorCode('NOT_FOUND'));
+  assert.throws(() => f.app.contentRead({ scopeRef: created.scopeRef, entityRef, after: entityRef }, ctx), errorCode('INVALID_INPUT'));
+  const foreign = f.app.projectCreate({ name: '其他项目', idempotencyKey: 'foreign' }, ctx);
+  assert.throws(() => f.app.contentRead({ scopeRef: foreign.scope.scopeRef, entityRef }, ctx), errorCode('NOT_FOUND'));
 });

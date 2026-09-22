@@ -54,5 +54,6 @@ export function reviewRefs(snapshot: ContentSnapshot): string[] {
   return snapshot.claims.filter(c => c.evidenceVersions.some(e => entities.get(e.entityRef) !== e.recordRevision)).map(c => c.claimRef);
 }
 export function relatedClaims(claims: readonly ClaimRecord[], refs: Set<string>): ClaimRecord[] {
-  return claims.filter(c => refs.has(c.claim.subjectRef) || (c.claim.object.kind === 'reference' && refs.has(c.claim.object.entityRef)) || c.claim.evidenceRefs.some(ref => refs.has(ref)));
+  return claims.filter(c => refs.has(c.claim.subjectRef) || (c.claim.object.kind === 'reference' && refs.has(c.claim.object.entityRef)) || c.claim.evidenceRefs.some(ref => refs.has(ref))
+    || [c.claim.perspective.characterRef, c.claim.narrativeScope.sceneRef, c.claim.narrativeScope.eventRef].some(ref => ref !== undefined && refs.has(ref)));
 }

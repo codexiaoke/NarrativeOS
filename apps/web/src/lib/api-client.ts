@@ -10,8 +10,8 @@ export async function initializeSession(): Promise<void> {
   if (!data || typeof data !== 'object' || !('csrf' in data) || typeof data.csrf !== 'string') throw new Error('网页会话未能建立，请重新打开。');
   csrf = data.csrf;
 }
-export async function api<T extends TSchema>(path: string, input: unknown, schema: T): Promise<Static<T>> {
-  const response = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-narrativeos-csrf': csrf }, body: JSON.stringify(input) });
+export async function api<T extends TSchema>(path: string, input: unknown, schema: T, signal?: AbortSignal): Promise<Static<T>> {
+  const response = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-narrativeos-csrf': csrf }, body: JSON.stringify(input), ...(signal ? { signal } : {}) });
   let data: unknown;
   try { data = await response.json(); } catch { throw new Error('服务返回异常，请稍后重试。'); }
   if (!response.ok) {

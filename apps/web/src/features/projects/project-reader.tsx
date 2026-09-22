@@ -1,0 +1,131 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ContentReadOutputSchema, GraphReadOutputSchema, type ContentReadOutput, type GraphReadOutput, type EntityRecord, type ClaimRecord } from '@narrativeos/contracts/changes';
+import { ProjectOpenSchema, type ProjectOpen } from '@narrativeos/contracts/projects';
+import { api } from '../../lib/api-client';
+import { entityLabels, entityTitle, sourceLink } from './reader-model';
+import { Button } from '@/components/ui/button';
+import { Dialog } from 'radix-ui';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+const errorMessage = (error: unknown) => error instanceof Error ? error.message : '暂时无法读取作品，请稍后重试。';
+const statusLabels = { draft: '草稿', proposed: '待确认', adopted: '已采用', rejected: '已否决' };
+const perspectiveLabels = { world: '作品事实', belief: '人物认知', hypothesis: '假设', rumor: '传闻', dream: '梦境' };
+type Selection = { ref: string; revision: string };
+export function ProjectReader({ project }: { project: ProjectOpen }) {
+  const [content, setContent] = useState<ContentReadOutput>();
+  const [graph, setGraph] = useState<GraphReadOutput>();
+  const [filter, setFilter] = useState('all');
+  const [selection, setSelection] = useState<Selection>();
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState('');
+  const [updatedAt, setUpdatedAt] = useState('');
+  const controller = useRef<AbortController | null>(null);
+  const scopeRef = project.scope.scopeRef;
+  useEffect(() => {
+    const current = new AbortController(); controller.current = current;
+    setBusy(true); setError(''); setContent(undefined); setGraph(undefined); setSelection(undefined);
+    void (async () => {
+      const opened = await api('/api/projects/open', { projectRef: project.project.projectRef, branchRef: project.scope.branchRef }, ProjectOpenSchema, current.signal);
+      const revision = opened.scope.revision;
+      const [data, claims] = await Promise.all([
+        api('/api/context/read', { scopeRef, revision }, ContentReadOutputSchema, current.signal),
+        api('/api/graph/query', { scopeRef, revision }, GraphReadOutputSchema, current.signal),
+      ]);
+      if (current.signal.aborted) return;
+      setContent(data); setGraph(claims); setUpdatedAt(new Date().toLocaleTimeString('zh-CN'));
+    })().catch(e => { if (!current.signal.aborted) setError(errorMessage(e)); }).finally(() => { if (!current.signal.aborted) setBusy(false); });
+    return () => { current.abort(); };
+  }, [project.project.projectRef, project.scope.branchRef, scopeRef, refreshKey]);
+  async function more(kind: 'entities' | 'claims') {
+    if (!content || !graph || !controller.current) return;
+    const current = controller.current; setBusy(true); setError('');
+    try {
+      if (kind === 'entities' && content.nextCursor) {
+        const data = await api('/api/context/read', { scopeRef, revision: content.revision, after: content.nextCursor }, ContentReadOutputSchema, current.signal);
+        if (!current.signal.aborted) setContent({ ...data, entities: [...content.entities, ...data.entities] });
+      } else if (kind === 'claims' && graph.nextCursor) {
+        const data = await api('/api/graph/query', { scopeRef, revision: graph.revision, after: graph.nextCursor }, GraphReadOutputSchema, current.signal);
+        if (!current.signal.aborted) setGraph({ ...data, claims: [...graph.claims, ...data.claims], reviewRefs: [...graph.reviewRefs, ...data.reviewRefs] });
+      }
+    } catch (e) { if (!current.signal.aborted) setError(errorMessage(e)); }
+    finally { if (!current.signal.aborted) setBusy(false); }
+  }
+  const openRef = (ref: string, revision = content?.revision) => { if (revision) setSelection({ ref, revision }); };
+  const known = new Map(content?.entities.map(e => [e.entityRef, e]));
+  const reference = (ref: string, label?: string, revision?: string) => <button type="button" className="break-all text-left underline underline-offset-4" onClick={() => openRef(ref, revision)}>{label ?? (known.has(ref) ? entityTitle(known.get(ref)!) : '查看关联记录')}</button>;
+  const filtered = content?.entities.filter(e => filter === 'all' || e.payload.entityType === filter) ?? [];
+  return <section aria-label={`${project.project.name} · 阅读与核对`} className="space-y-5 border-t pt-6">
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-semibold">{project.project.name}</h2><p className="mt-1 text-sm text-muted-foreground">阅读已保存内容；继续创作请回到 AI 客户端。</p></div><Button variant="outline" disabled={busy} onClick={() => setRefreshKey(k => k + 1)}>读取最新内容</Button></div>
+    {error && <div role="alert" className="rounded-lg border border-red-300 p-4 text-sm">{error}<Button variant="ghost" onClick={() => setRefreshKey(k => k + 1)}>重试</Button></div>}
+    {busy && <p role="status">正在读取作品…</p>}
+    {content && graph && <>
+      <p className="text-sm text-muted-foreground">读取于 {updatedAt}。本页内容来自同一份保存记录；其他客户端修改后，可读取最新内容。</p>
+      {!!content.reviewRefs.length && <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">有 {content.reviewRefs.length} 条断言的来源或关联内容已变动，需要重新核对。旧的采用结果不能直接视为新版检查通过。</p>}
+      {!content.total ? <Card><CardContent className="pt-6"><p>还没有保存创作内容。</p><p className="mt-2 text-sm text-muted-foreground">可以先和 AI 聊一个想法，把已确定方向和待定问题保存下来，不必一次完成整个故事。</p></CardContent></Card> : <>
+        <label className="flex flex-wrap items-center gap-3 text-sm">查看内容<select className="rounded-md border bg-background p-2" value={filter} onChange={e => setFilter(e.target.value)}><option value="all">全部内容</option>{Object.entries(entityLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select><span className="text-muted-foreground">已读取 {content.entities.length} / {content.total} 项</span></label>
+        {!filtered.length && <p className="text-sm text-muted-foreground">已读取内容中没有这一类记录。{content.nextCursor ? '可继续加载后查看。' : ''}</p>}
+        <div className="space-y-4">{filtered.map(entity => <EntityCard key={entity.entityRef} entity={entity} reference={reference} />)}</div>
+        {content.nextCursor && <Button variant="outline" disabled={busy} onClick={() => void more('entities')}>继续加载内容</Button>}
+      </>}
+      <details className="rounded-lg border p-4"><summary className="cursor-pointer font-medium">事实与关联 · {graph.total} 条</summary><p className="my-3 text-sm text-muted-foreground">人物认知、传闻和假设单独标明，不自动等同于作品事实。</p>
+        <div className="space-y-4">{graph.claims.map(record => <ClaimCard key={record.claimRef} record={record} stale={content.reviewRefs.includes(record.claimRef)} reference={reference} />)}</div>
+        {!graph.total && <p className="text-sm text-muted-foreground">尚未保存关联断言。正文仍可作为草稿继续讨论。</p>}
+        {graph.nextCursor && <Button variant="outline" className="mt-4" disabled={busy} onClick={() => void more('claims')}>继续加载关联</Button>}
+      </details>
+      <details className="text-sm text-muted-foreground"><summary className="cursor-pointer">保存记录信息</summary><dl className="mt-2 space-y-1 break-all"><div>内容版本：{content.revision}</div><div>本体版本：{content.ontology.namespace} / {content.ontology.version}</div></dl></details>
+      {selection && <ReferenceReader scopeRef={scopeRef} selection={selection} currentRevision={content.revision} onClose={() => setSelection(undefined)} onSelect={openRef} />}
+    </>}
+  </section>;
+}
+type ReferenceRenderer = (ref: string, label?: string, revision?: string) => ReactNode;
+function EntityCard({ entity, reference }: { entity: EntityRecord; reference: ReferenceRenderer }) {
+  const payload = entity.payload;
+  return <Card><CardHeader><CardDescription>{entityLabels[payload.entityType]}</CardDescription><CardTitle>{entityTitle(entity)}</CardTitle></CardHeader><CardContent className="space-y-3 break-words">
+    {payload.entityType === 'StoryPlan' && <><Text label="一句话故事" value={payload.data.premise} /><Text label="故事概要" value={payload.data.synopsis} /></>}
+    {payload.entityType === 'Character' && <><Text label="人物设定" value={payload.data.description} /><Text label="想要什么" value={payload.data.motivation} /></>}
+    {(payload.entityType === 'Location' || payload.entityType === 'Plotline' || payload.entityType === 'Event') && <Text value={payload.data.description} />}
+    {payload.entityType === 'Scene' && <Text value={payload.data.body} empty="这场戏还在构思中，尚未保存正文。" />}
+    {payload.entityType === 'CreativeIntent' && <Text value={payload.data.text} />}
+    {payload.entityType === 'UserDecision' && <><Text value={payload.data.text} /><p className="text-sm">原话依据：{reference(payload.data.sourceRef)}</p><p className="text-xs text-muted-foreground">这是客户端保存的决定摘要，可对照用户原话核对。</p></>}
+    {payload.entityType === 'OpenQuestion' && <><p className="text-sm">{payload.data.status === 'open' ? '还未决定' : '已记录结论'}</p>{payload.data.options?.length ? <ul className="list-disc space-y-1 pl-5">{payload.data.options.map((option, index) => <li key={index}>{option}</li>)}</ul> : null}<Text label="结论" value={payload.data.resolution} />{payload.data.decisionRef && <p className="text-sm">依据：{reference(payload.data.decisionRef)}</p>}</>}
+    {payload.entityType === 'Source' && <><p className="text-sm text-muted-foreground">{({ web: '外部资料', user: '用户原话', inference: '推断 · 未经证实' })[payload.data.kind]}</p><blockquote className="whitespace-pre-wrap border-l-2 pl-4 leading-7">{payload.data.excerpt}</blockquote><Text label="原文位置" value={payload.data.locator} />{sourceLink(payload.data.url) && <a className="block break-all text-sm underline" href={sourceLink(payload.data.url)} target="_blank" rel="noopener noreferrer">打开原始资料</a>}{payload.data.accessedAt && <p className="text-xs text-muted-foreground">读取于 {payload.data.accessedAt}</p>}</>}
+    {!['Source', 'UserDecision', 'OpenQuestion', 'CreativeIntent'].includes(payload.entityType) && <p className="border-t pt-3 text-xs text-muted-foreground">{entity.coverage === 'unlinked' ? '相关事实尚未补充' : '已关联部分事实'} · 全文连续性仍需核对</p>}
+  </CardContent></Card>;
+}
+function Text({ value, label, empty }: { value?: string | undefined; label?: string; empty?: string }) {
+  if (!value) return empty ? <p className="text-sm text-muted-foreground">{empty}</p> : null;
+  return <div>{label && <p className="mb-1 text-sm font-medium">{label}</p>}<p className="whitespace-pre-wrap leading-7">{value}</p></div>;
+}
+function ClaimCard({ record, stale, reference }: { record: ClaimRecord; stale: boolean; reference: ReferenceRenderer }) {
+  const claim = record.claim;
+  return <article className="space-y-2 rounded-lg border p-4 text-sm">
+    <p className={stale ? 'font-medium text-amber-800' : 'text-muted-foreground'}>{statusLabels[claim.status]}{stale && ' · 需要重新核对'} · {perspectiveLabels[claim.perspective.kind]}</p>
+    <p className="whitespace-pre-wrap leading-6">{claim.text}</p>
+    <p>主体：{reference(claim.subjectRef)}{claim.object.kind === 'reference' && <> · 关联：{reference(claim.object.entityRef)}</>}</p>
+    {claim.object.kind === 'text' && claim.object.value !== claim.text && <p className="text-muted-foreground">记录值：{claim.object.value}</p>}
+    {claim.perspective.characterRef && <p>认知者：{reference(claim.perspective.characterRef)}</p>}
+    {claim.narrativeScope.sceneRef && <p>所属场次：{reference(claim.narrativeScope.sceneRef)}</p>}
+    {claim.narrativeScope.eventRef && <p>所属事件：{reference(claim.narrativeScope.eventRef)}</p>}
+    {claim.narrativeScope.timeLabel && <p>叙事时间：{claim.narrativeScope.timeLabel}</p>}
+    {claim.evidenceRefs.length > 0 && <ul className="space-y-1">{claim.evidenceRefs.map((ref, index) => { const version = record.evidenceVersions.find(e => e.entityRef === ref)?.recordRevision; return <li key={ref}>依据 {index + 1}：{reference(ref)}{version && <> · {reference(ref, '查看当时来源', version)}</>}</li>; })}</ul>}
+    {!claim.evidenceRefs.length && <p className="text-muted-foreground">尚无来源依据。</p>}
+  </article>;
+}
+function ReferenceReader({ scopeRef, selection, currentRevision, onClose, onSelect }: { scopeRef: string; selection: Selection; currentRevision: string; onClose(): void; onSelect(ref: string, revision?: string): void }) {
+  const [entity, setEntity] = useState<EntityRecord>(); const [error, setError] = useState('');
+  useEffect(() => {
+    const request = new AbortController(); setEntity(undefined); setError('');
+    void api('/api/context/read', { scopeRef, revision: selection.revision, entityRef: selection.ref }, ContentReadOutputSchema, request.signal)
+      .then(data => { if (!request.signal.aborted) setEntity(data.entities[0]); }).catch(e => { if (!request.signal.aborted) setError(errorMessage(e)); });
+    return () => { request.abort(); };
+  }, [scopeRef, selection.ref, selection.revision]);
+  return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}><Dialog.Portal>
+    <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40" />
+    <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl bg-background p-5 shadow-lg">
+      <div className="mb-4 flex items-center justify-between gap-3"><Dialog.Title className="font-medium">关联记录</Dialog.Title><Dialog.Close asChild><Button variant="outline">关闭</Button></Dialog.Close></div>
+      <Dialog.Description className="mb-4 text-sm text-muted-foreground">{selection.revision === currentRevision ? '本次读取的关联记录' : '当时保存的来源版本 · 可能与当前内容不同'}</Dialog.Description>
+      {error && <p role="alert">{error}</p>}{!entity && !error && <p role="status">正在读取关联记录…</p>}
+      {entity && <EntityCard entity={entity} reference={(ref, label) => <button className="underline" onClick={() => onSelect(ref, selection.revision)}>{label ?? '查看关联记录'}</button>} />}
+    </Dialog.Content>
+  </Dialog.Portal></Dialog.Root>;
+}
