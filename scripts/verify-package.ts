@@ -169,6 +169,29 @@ try {
     await command(process.execPath, [launcher, 'stop']); await command(process.execPath, [launcher, 'start']);
     assert.deepEqual(await request('/api/impact/assess', impactInput), impact.structuredContent);
     checks.push('installed MCP and HTTP distinguish direct evidence review from dependency propagation and preserve results after restart');
+    if (!withJev) {
+      const project = await request('/api/projects/create', { name: '发行包待核对保存验收', idempotencyKey: 'pending-review-project' });
+      assert.ok(Value.Check(ProjectCreateOutputSchema, project));
+      const scopeRef = project.scope.scopeRef;
+      const pending = await clients[0]!.callTool({ name: 'changes_commit', arguments: { scopeRef, expectedRevision: project.scope.revision, idempotencyKey: 'save-without-jev', summary: '保存原话和暂未核对的决定', operations: [
+        { action: 'entity_create', localRef: 'new:words', payload: { entityType: 'Source', data: { title: '用户原话', kind: 'user', excerpt: '钥匙先留在柜台。' } } },
+        { action: 'entity_create', localRef: 'new:decision', payload: { entityType: 'UserDecision', data: { title: '钥匙去向', text: '钥匙留在柜台。', sourceRef: 'new:words' } } },
+        { action: 'entity_create', localRef: 'new:question', payload: { entityType: 'OpenQuestion', data: { question: '钥匙最后放哪？', status: 'resolved', resolution: '留在柜台。', decisionRef: 'new:decision' } } },
+      ] } });
+      assert.ok(Value.Check(ChangesCommitOutputSchema, pending.structuredContent));
+      const read = await clients[1]!.callTool({ name: 'context_read', arguments: { scopeRef } });
+      assert.ok(Value.Check(ContentReadOutputSchema, read.structuredContent));
+      const choice = read.structuredContent.entities.find(e => e.payload.entityType === 'UserDecision')!;
+      const question = read.structuredContent.entities.find(e => e.payload.entityType === 'OpenQuestion')!;
+      assert.equal(choice.pendingReview?.reason, 'unavailable');
+      assert.ok(question.payload.entityType === 'OpenQuestion'); assert.equal(question.payload.data.status, 'pending');
+      assert.deepEqual(new Set(read.structuredContent.reviewRefs), new Set([choice.entityRef, question.entityRef]));
+      const judgment = await clients[1]!.callTool({ name: 'decision_read', arguments: { scopeRef, decisionRef: choice.pendingReview!.decisionRef } });
+      assert.ok(Value.Check(DecisionOutputSchema, judgment.structuredContent)); assert.equal(judgment.structuredContent.record.status, 'unavailable');
+      await command(process.execPath, [launcher, 'stop']); await command(process.execPath, [launcher, 'start']);
+      assert.deepEqual(await request('/api/context/read', { scopeRef }), read.structuredContent);
+      checks.push('packaged pending decision and answer survive restart and both stdio identities see review reason');
+    }
     if (withJev) {
       const project = await request('/api/projects/create', { name: '发行包真实连续性合成测试', idempotencyKey: 'live-continuity' });
       assert.ok(Value.Check(ProjectCreateOutputSchema, project));
