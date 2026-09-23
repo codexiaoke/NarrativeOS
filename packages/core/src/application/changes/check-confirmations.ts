@@ -19,6 +19,16 @@ export async function checkConfirmations(snapshot: ContentSnapshot, changed: Set
       return payload.data.excerpt;
     }).join('\n\n');
     const question = target.payload.entityType === 'OpenQuestion' ? { text: target.payload.data.question, resolution: target.payload.data.resolution! } : undefined;
+    const evidenceVersions = [...refs].map(entityRef => ({ entityRef, recordRevision: entities.get(entityRef)!.recordRevision }));
+    function hold(reason: 'not_confirmed' | 'uncertain' | 'unavailable', decisionRef?: string) {
+      const previous = options.previous?.entities.find(entity => entity.entityRef === target.entityRef);
+      if (!options.restore && reason === 'not_confirmed' && previous?.confirmation && previous.payload.entityType === 'UserDecision') {
+        throw new BusinessError({ code: 'SEMANTIC_REVIEW_REQUIRED', message: '新描述与原话不一致，已确认的旧决定仍保留。请把新描述作为另一条待核对提案保存。', retryable: false, ...(decisionRef ? { decisionRef } : {}) });
+      }
+      target.pendingReview = { reason, ...(decisionRef ? { decisionRef } : {}), evidenceVersions };
+      delete target.confirmation;
+      if (target.payload.entityType === 'OpenQuestion') target.payload.data.status = 'pending';
+    }
     // A verbatim, self-contained commitment needs no text model to establish
     // that the user said it. This does not resolve a separate OpenQuestion or
     // prove any claim derived from the commitment.
@@ -26,12 +36,17 @@ export async function checkConfirmations(snapshot: ContentSnapshot, changed: Set
       && data.text === source.payload.data.excerpt
       && (data.title === '用户原话' || data.title === data.text)) {
       const scope = /^(?:这轮|本轮|这次)只讨论(?!.*(?:还是|是否|也许|可能|如果))[^，,；;？?。！!]{1,120}。$/u.test(data.text);
-      const explicit = /^我决定(?!.*(?:是否|还是|如果|也许|可能|暂时不确定|这个|那个|这些|那些|这张|那张|第[一二三四五六七八九十\d]+个|上一[个版]))[^，,；;？?。！!\n]{2,120}。$/u.test(data.text);
+      const barePointer = /^(?:我决定(?:用|选|要)|我(?:选|要)|就(?:用|选)|用|选)(?:这个|那个|这张|那张|第[一二三四五六七八九十\d]+个|上一[个版])[。！!]$/u.test(data.text);
+      const explicit = !barePointer && /^我决定(?!.*(?:是否|还是|如果|也许|可能|暂时不确定))[^，,；;？?。！!\n]{2,120}。$/u.test(data.text);
       if (scope || explicit) {
-        target.confirmation = { ruleId: scope ? 'literal_discussion_scope@1' : 'literal_explicit_decision@1', evidenceVersions: [...refs].map(entityRef => ({ entityRef, recordRevision: entities.get(entityRef)!.recordRevision })) };
+        target.confirmation = { ruleId: scope ? 'literal_discussion_scope@1' : 'literal_explicit_decision@1', evidenceVersions };
         delete target.pendingReview;
         return;
       }
+      // A bare question is not a decision, and a bare pointer has no option
+      // text for Jev to inspect. Save both as pending without making a call.
+      if (/[？?]$/u.test(data.text)) { hold('not_confirmed'); return; }
+      if (barePointer) { hold('uncertain'); return; }
     }
     const request: DecisionRequest = { scenario: 'user_confirmation', decision: `${data.title}\n${data.text}`, originalUtterance: source.payload.data.excerpt,
       ...(context ? { context } : {}), ...(question ? { question } : {}) };
@@ -42,17 +57,10 @@ export async function checkConfirmations(snapshot: ContentSnapshot, changed: Set
     const confirmed = record.status === 'decided' && record.provider.status === 'answered' && record.provider.answer.choice === 'confirmed';
     if (!confirmed) {
       const reason = record.status === 'unavailable' ? 'unavailable' : record.status === 'uncertain' ? 'uncertain' : 'not_confirmed';
-      const evidenceVersions = [...refs].map(entityRef => ({ entityRef, recordRevision: entities.get(entityRef)!.recordRevision }));
-      const previous = options.previous?.entities.find(entity => entity.entityRef === target.entityRef);
-      if (!options.restore && reason === 'not_confirmed' && previous?.confirmation && previous.payload.entityType === 'UserDecision') {
-        throw new BusinessError({ code: 'SEMANTIC_REVIEW_REQUIRED', message: '新描述与原话不一致，已确认的旧决定仍保留。请把新描述作为另一条待核对提案保存。', retryable: false, decisionRef: record.decisionRef });
-      }
-      target.pendingReview = { reason, decisionRef: record.decisionRef, evidenceVersions };
-      delete target.confirmation;
-      if (target.payload.entityType === 'OpenQuestion') target.payload.data.status = 'pending';
+      hold(reason, record.decisionRef);
       return;
     }
-    target.confirmation = { decisionRef: record.decisionRef, evidenceVersions: [...refs].map(entityRef => ({ entityRef, recordRevision: entities.get(entityRef)!.recordRevision })) };
+    target.confirmation = { decisionRef: record.decisionRef, evidenceVersions };
     delete target.pendingReview;
   }
   // Operation order must not make a resolution bypass its decision's check.

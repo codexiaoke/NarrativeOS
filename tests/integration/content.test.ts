@@ -299,15 +299,33 @@ test('逐字且不含指代的明确决定可在 Jev 未配置时确认；来源
   const changed = await f.app.changesCommit(f.input([{ action: 'entity_update', entityRef: saved.created[0]!.ref, changes: { entityType: 'Source', data: { excerpt: '我决定让女儿离开。' } } }]), ctx);
   assert.deepEqual(changed.reviewRefs, [choice.entityRef]);
 });
-test('照抄疑问或指代不算用户确认，不能绕过 Jev', async t => {
-  for (const words of ['这轮只讨论母亲等船？', '我选第二个。', '我决定用这个。', '我决定是否让女儿离开？']) {
+test('“这个故事”是完整决定的一部分，不被误判为缺少选项的裸指代', async t => {
+  const f = fixture(t);
+  const words = '我决定在这个故事里让女儿先离开。';
+  await f.app.changesCommit(f.input([
+    { action: 'entity_create', localRef: 'new:words', payload: { entityType: 'Source', data: { title: '用户原话', kind: 'user', excerpt: words } } },
+    { action: 'entity_create', localRef: 'new:choice', payload: { entityType: 'UserDecision', data: { title: '用户原话', text: words, sourceRef: 'new:words' } } },
+  ]), ctx);
+  const choice = find(f.read(), 'UserDecision');
+  assert.ok(choice.confirmation && 'ruleId' in choice.confirmation);
+  assert.equal(choice.confirmation.ruleId, 'literal_explicit_decision@1');
+});
+test('没有上下文的疑问和指代保留待核对，但不请求缺少证据的 Jev 判断', async t => {
+  for (const [words, reason] of [
+    ['这轮只讨论母亲等船？', 'not_confirmed'],
+    ['我选第二个。', 'uncertain'],
+    ['我决定用这个。', 'uncertain'],
+    ['我决定是否让女儿离开？', 'not_confirmed'],
+  ] as const) {
     const f = fixture(t);
     const saved = await f.app.changesCommit(f.input([
       { action: 'entity_create', localRef: 'new:words', payload: { entityType: 'Source', data: { title: '用户原话', kind: 'user', excerpt: words } } },
       { action: 'entity_create', localRef: 'new:choice', payload: { entityType: 'UserDecision', data: { title: '用户原话', text: words, sourceRef: 'new:words' } } },
     ]), ctx);
-    assert.equal(find(f.read(), 'UserDecision').confirmation, undefined);
-    assert.equal(find(f.read(), 'UserDecision').pendingReview?.reason, 'unavailable');
+    const choice = find(f.read(), 'UserDecision');
+    assert.equal(choice.confirmation, undefined);
+    assert.equal(choice.pendingReview?.reason, reason);
+    assert.equal(choice.pendingReview?.decisionRef, undefined);
     assert.equal(saved.reviewRefs.length, 1);
   }
 });
