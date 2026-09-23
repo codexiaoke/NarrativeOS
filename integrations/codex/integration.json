@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "client": "codex",
-  "resourceVersion": "0.3.7",
+  "resourceVersion": "0.3.8",
   "contractVersion": "0.1.0",
-  "skills": ["co-creation", "storycraft", "creative-research", "revision-review", "visual-assets"],
+  "skills": ["co-creation", "storycraft", "creative-research", "revision-review", "visual-assets", "shot-planning", "video-prompting"],
   "transport": "stdio"
 }

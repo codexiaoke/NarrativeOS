@@ -1,15 +1,17 @@
 {
   "schemaVersion": 1,
   "client": "workbuddy",
-  "resourceVersion": "0.3.7",
+  "resourceVersion": "0.3.8",
   "contractVersion": "0.1.0",
-  "skills": ["co-creation", "storycraft", "creative-research", "revision-review", "visual-assets"],
+  "skills": ["co-creation", "storycraft", "creative-research", "revision-review", "visual-assets", "shot-planning", "video-prompting"],
   "transport": "stdio",
   "skillMetadata": {
     "co-creation": { "display_name": "NarrativeOS 渐进共创", "description_en": "Explore story directions, discuss choices and resume saved NarrativeOS conversations without completing the whole story at once." },
     "storycraft": { "display_name": "NarrativeOS 故事与场次", "description_en": "Write, critique or revise NarrativeOS stories, characters, plotlines and scenes within the user's requested scope." },
     "creative-research": { "display_name": "NarrativeOS 创作调研", "description_en": "Check real-world details relevant to NarrativeOS fiction and explain evidence limits and story implications." },
     "revision-review": { "display_name": "NarrativeOS 版本与修改评估", "description_en": "Compare saved NarrativeOS drafts, assess change impact or restore a version selected by the user." },
-    "visual-assets": { "display_name": "NarrativeOS 人物视觉资产", "description_en": "Plan character looks and image needs, generate or import real images, compare candidates, and adopt the one the user chooses." }
+    "visual-assets": { "display_name": "NarrativeOS 人物视觉资产", "description_en": "Plan character looks and image needs, generate or import real images, compare candidates, and adopt the one the user chooses." },
+    "shot-planning": { "display_name": "NarrativeOS 镜头与节奏", "description_en": "Plan story beats, shot order and editorial pacing for NarrativeOS scenes before video generation." },
+    "video-prompting": { "display_name": "NarrativeOS 视频提示词", "description_en": "Write or revise single-shot prompts for the user's actual video workflow and references, with text and sound handoff to post-production." }
   }
 }
