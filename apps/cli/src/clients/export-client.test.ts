@@ -40,7 +40,7 @@ test('client bundles preserve launch arguments, resource provenance and shared s
       const manifest = JSON.parse(await readFile(join(destination, 'narrativeos-resources.json'), 'utf8'));
       for (const [file, digest] of Object.entries(manifest.files)) assert.equal(createHash('sha256').update(await readFile(join(destination, file))).digest('hex'), digest);
       assert.equal(manifest.releaseVersion, '0.1.0-dev.1');
-      assert.equal(manifest.resourceVersion, '0.3.2');
+      assert.equal(manifest.resourceVersion, '0.3.3');
       assert.deepEqual((await readdir(join(destination, 'skills'))).sort(), [...skillNames].sort());
       // Consumer installs have no repository: each reference must be complete
       // and identical to the server's contract, including required fields.
