@@ -25,6 +25,13 @@ export async function checkContinuity(snapshot: ContentSnapshot, changed: readon
         && a.perspective.kind === b.perspective.kind && a.perspective.characterRef === b.perspective.characterRef
         && a.narrativeScope.sceneRef === b.narrativeScope.sceneRef && a.narrativeScope.eventRef === b.narrativeScope.eventRef
         && a.narrativeScope.timeLabel === b.narrativeScope.timeLabel) continue;
+      // validateContent already rejects cycles in each adopted world-event order.
+      // The two order predicates are independent; another edge in either order
+      // cannot create a textual conflict once the graph is acyclic.
+      const order = (predicate: string) => predicate === 'precedes' || predicate === 'revealed_before';
+      if (order(a.predicate) && order(b.predicate) && a.perspective.kind === 'world' && b.perspective.kind === 'world'
+        && a.narrativeScope.sceneRef === b.narrativeScope.sceneRef && a.narrativeScope.eventRef === b.narrativeScope.eventRef
+        && a.narrativeScope.timeLabel === b.narrativeScope.timeLabel) continue;
       const key = JSON.stringify([first.claimRef, second.claimRef].sort());
       if (seen.has(key)) continue;
       seen.add(key); pairs.push([first, second]);

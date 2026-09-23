@@ -25,7 +25,7 @@ function fixture(t: { after(fn: () => void): void }) {
   const project = app.projectCreate({ name: '断言连续性', idempotencyKey: 'create' }, ctx); const scopeRef = project.scope.scopeRef;
   const read = () => app.contentRead({ scopeRef }, ctx);
   const input = (operations: ChangesCommitInput['operations']): ChangesCommitInput => ({ scopeRef, expectedRevision: read().revision, summary: '连续性测试', idempotencyKey: system.newRef('op'), operations });
-  return { app, scopeRef, read, input, seen, setJudge(fn: typeof judge) { judge = fn; } };
+  return { app, db, scopeRef, read, input, seen, setJudge(fn: typeof judge) { judge = fn; } };
 }
 const seed: ChangesCommitInput['operations'] = [
   { action: 'entity_create', localRef: 'new:father', payload: { entityType: 'Character', data: { name: '父亲' } } },
@@ -114,8 +114,11 @@ test('完全相同的断言由本地规则排除连续性冲突，各自来源�
   assert.equal(f.seen.slice(calls).filter(r => r.scenario === 'continuity').length, 0);
   assert.equal(f.read().claims.length, 2);
 });
-test('已采用的故事顺序环由图谱拦截；待定边和观众揭示顺序互不混淆', async t => {
+test('已采用的事件顺序由图谱独立核对；待定边和观众揭示顺序互不混淆', async t => {
   const f = fixture(t);
+  f.setJudge(async request => request.scenario === 'continuity'
+    ? { status: 'unavailable', reason: 'timeout', retryable: true, elapsedMs: 1, attempts: 1 }
+    : answered('supported'));
   const order = (subjectRef: string, objectRef: string, predicate: 'precedes' | 'revealed_before', status: ClaimInput['status']): ClaimInput => ({
     subjectRef, predicate, object: { kind: 'reference', entityRef: objectRef }, text: `${subjectRef} 在 ${objectRef} 之前。`,
     perspective: { kind: 'world' }, narrativeScope: {}, evidenceRefs: ['new:source'], status,
@@ -130,10 +133,13 @@ test('已采用的故事顺序环由图谱拦截；待定边和观众揭示顺�
     op('reveal', order('new:c', 'new:a', 'revealed_before', 'adopted')),
     op('pending', order('new:c', 'new:a', 'precedes', 'proposed')),
   ]), ctx);
+  assert.equal(f.seen.filter(r => r.scenario === 'evidence_support').length, 3);
+  assert.equal(f.seen.filter(r => r.scenario === 'continuity').length, 0);
   const pendingRef = created.created.find(r => r.localRef === 'new:pending')!.ref;
   const pending = f.read().claims.find(r => r.claimRef === pendingRef)!;
   const before = f.read(); const calls = f.seen.length;
-  await assert.rejects(f.app.changesCommit(f.input([{ action: 'claim_replace', claimRef: pendingRef, claim: { ...pending.claim, status: 'adopted' } }]), ctx), code('INVALID_INPUT'));
+  const offline = createApplication({ persistence: f.db, system, ontology: loadOntology(resolve('ontologies/filmmaking/versions/0.1.0/manifest.json')) });
+  await assert.rejects(offline.changesCommit(f.input([{ action: 'claim_replace', claimRef: pendingRef, claim: { ...pending.claim, status: 'adopted' } }]), ctx), code('INVALID_INPUT'));
   assert.equal(f.seen.length, calls);
   assert.deepEqual(f.read(), before);
 });
