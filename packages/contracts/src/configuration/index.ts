@@ -58,3 +58,5 @@ export const ConfigurationCheckOutputSchema = Type.Object({
 }, { additionalProperties: false });
 export type ConfigurationCheckOutput = Static<typeof ConfigurationCheckOutputSchema>;
 export const SessionExchangeInputSchema = Type.Object({ code: Type.String({ minLength: 32, maxLength: 128 }) }, { additionalProperties: false });
+export const SessionLoginInputSchema = Type.Object({ username: Type.Literal('admin'), password: Type.String({ minLength: 1, maxLength: 256 }) }, { additionalProperties: false });
+export const SessionSetupInputSchema = Type.Object({ code: Type.String({ minLength: 32, maxLength: 128 }), username: Type.Literal('admin'), password: Type.String({ minLength: 10, maxLength: 256 }) }, { additionalProperties: false });

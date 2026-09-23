@@ -1,5 +1,5 @@
 import { BusinessError } from '@narrativeos/contracts/common';
-import { initializeRuntime, acquireRuntimeLock, readPrivateJson, atomicJson } from '@narrativeos/adapters/files';
+import { initializeRuntime, acquireRuntimeLock, readPrivateJson, atomicJson, createAccountStore } from '@narrativeos/adapters/files';
 import { readApplicationConfig, loadOntology } from '@narrativeos/adapters/files';
 import { IdentitySchema, ActiveReleaseSchema, UpgradeJournalSchema } from '@narrativeos/contracts/runtime';
 import { join } from 'node:path';
@@ -11,7 +11,7 @@ import { createApplication } from '@narrativeos/core/application';
 import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
 import { system } from '@narrativeos/adapters/system';
 import { createServer, type ClientCredential } from './http/create-server.js';
-export function bootstrap(options: { databasePath: string; migrationsDirectory: string; ontologyPath?: string; credentials: readonly ClientCredential[]; instanceId: string; config?: ApplicationConfig; configPath?: string; webDirectory?: string; version?: string; isMaintaining?: () => Promise<boolean> }) {
+export function bootstrap(options: { databasePath: string; migrationsDirectory: string; ontologyPath?: string; credentials: readonly ClientCredential[]; instanceId: string; config?: ApplicationConfig; configPath?: string; accountPath?: string; webDirectory?: string; version?: string; isMaintaining?: () => Promise<boolean> }) {
   const ontology = options.ontologyPath ? loadOntology(options.ontologyPath) : undefined;
   const persistence = createSqlitePersistence(options);
   const configuration = options.configPath ? createConfigurationStore(options.configPath) : undefined;
@@ -20,7 +20,7 @@ export function bootstrap(options: { databasePath: string; migrationsDirectory: 
     // A connection check pins the exact snapshot it reports; business decisions use current settings.
     getDecisionProvider: async (snapshot?: ApplicationConfig['jev']) => createJevProvider(snapshot ?? (await configuration.read()).config.jev),
   } : {}), ...(options.config ? { decisionProvider: createJevProvider(options.config.jev) } : {}) });
-  const server = createServer({ ...options, application });
+  const server = createServer({ ...options, ...(options.accountPath ? { accounts: createAccountStore(options.accountPath) } : {}), application });
   server.addHook('onClose', async () => { persistence.close(); });
   return server;
 }
@@ -46,7 +46,7 @@ export async function serveInstalled(root: string, packageDirectory: string) {
     server = bootstrap({ databasePath: paths.database, migrationsDirectory: join(packageDirectory, 'resources', 'migrations'), webDirectory: join(packageDirectory, 'dist', 'web'),
       ontologyPath: join(packageDirectory, 'resources', 'ontologies', 'filmmaking', 'versions', '0.1.0', 'manifest.json'),
       isMaintaining: async () => { try { await access(paths.upgrade); return true; } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; } },
-      configPath: paths.config, config, instanceId: identity.instanceId, version: manifest.version, credentials: [
+      configPath: paths.config, accountPath: paths.account, config, instanceId: identity.instanceId, version: manifest.version, credentials: [
         { token: identity.adminToken, context: { clientId: 'local-admin', permissions: ['read', 'write', 'admin'], allowedProjectRefs: null } },
         { token: identity.clientTokens.codex, context: { clientId: 'codex', permissions: ['read', 'write'], allowedProjectRefs: null } },
         { token: identity.clientTokens.workbuddy, context: { clientId: 'workbuddy', permissions: ['read', 'write'], allowedProjectRefs: null } },

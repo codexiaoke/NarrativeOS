@@ -1,5 +1,6 @@
 import fastifyStatic from '@fastify/static';
-import { SessionExchangeInputSchema } from '@narrativeos/contracts/configuration';
+import { SessionExchangeInputSchema, SessionLoginInputSchema, SessionSetupInputSchema } from '@narrativeos/contracts/configuration';
+import type { AccountStore } from './auth/account-store.js';
 import { createSessions } from './auth/sessions.js';
 import { registerConfigurationRoutes } from './routes/configuration.js';
 import Fastify, { type FastifyRequest } from 'fastify';
@@ -10,9 +11,11 @@ import { registerMcpHttp } from '../mcp/register-http.js';
 import type { Application, ExecutionContext } from '@narrativeos/core/application';
 
 export interface ClientCredential { token: string; context: ExecutionContext }
-export function createServer(options: { application: Application; credentials: readonly ClientCredential[]; instanceId: string; webDirectory?: string; version?: string; isMaintaining?: () => Promise<boolean> }) {
+export function createServer(options: { application: Application; credentials: readonly ClientCredential[]; instanceId: string; accounts?: AccountStore; webDirectory?: string; version?: string; isMaintaining?: () => Promise<boolean> }) {
   const app = Fastify({ logger: false, bodyLimit: 1024 * 1024, ajv: { customOptions: { removeAdditional: false, coerceTypes: false, useDefaults: false } } });
   const sessions = createSessions();
+  let failedLogins = 0;
+  let loginBlockedUntil = 0;
   const contexts = new WeakMap<FastifyRequest, ExecutionContext>();
   app.addHook('onRequest', async request => {
     const host = request.headers.host;
@@ -23,7 +26,8 @@ export function createServer(options: { application: Application; credentials: r
     const path = request.url.split('?')[0]!;
     if (path !== '/health' && path !== '/api/admin/stop' && await options.isMaintaining?.()) throw new BusinessError({ code: 'MAINTENANCE', message: '应用正在更新，作品已保留。请稍后重试；如更新中断，请运行 upgrade --recover。', retryable: true });
     if (options.webDirectory && request.method === 'GET' && (path === '/' || path.startsWith('/assets/'))) return;
-    if (path === '/api/session/exchange' && request.method === 'POST') return;
+    if ((path === '/api/session/exchange' || path === '/api/session/login' || path === '/api/session/setup') && request.method === 'POST') return;
+    if (path === '/api/session/state' && request.method === 'GET') return;
     const authorization = request.headers.authorization;
     const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : '';
     const credential = options.credentials.find(candidate => equalToken(candidate.token, token));
@@ -35,7 +39,7 @@ export function createServer(options: { application: Application; credentials: r
         contexts.set(request, session.context); return;
       }
     }
-    throw denied('UNAUTHENTICATED', '请通过应用命令重新打开网页，或使用已配置的客户端连接。');
+    throw denied('UNAUTHENTICATED', '请登录网页，或使用已配置的客户端连接。');
   });
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof BusinessError) {
@@ -62,10 +66,36 @@ export function createServer(options: { application: Application; credentials: r
     if (!request.headers.authorization || !context.permissions.includes('admin')) throw denied('FORBIDDEN', '此操作需要本机管理权限。');
     return sessions.issue(context);
   });
+  app.get('/api/session/state', async () => ({ accountConfigured: await options.accounts?.configured() ?? false }));
+  app.post<{ Body: { username: 'admin'; password: string } }>('/api/session/login', { schema: { body: SessionLoginInputSchema } }, async (request, reply) => {
+    if (!options.accounts || !await options.accounts.configured()) throw denied('UNAUTHENTICATED', '请先完成管理员账号设置。');
+    if (Date.now() < loginBlockedUntil) throw denied('UNAUTHENTICATED', '尝试次数过多，请稍后再登录。');
+    if (!await options.accounts.verify(request.body.username, request.body.password)) {
+      failedLogins++;
+      if (failedLogins >= 5) { loginBlockedUntil = Date.now() + 60_000; failedLogins = 0; }
+      throw denied('UNAUTHENTICATED', '账号或密码不正确。');
+    }
+    failedLogins = 0; loginBlockedUntil = 0;
+    const context = options.credentials.find(item => item.context.permissions.includes('admin'))?.context;
+    if (!context) throw new Error('Missing local administrator identity.');
+    const session = sessions.create(context);
+    reply.header('set-cookie', sessionCookie(session.token));
+    return { csrf: session.csrf };
+  });
+  app.post<{ Body: { code: string; username: 'admin'; password: string } }>('/api/session/setup', { schema: { body: SessionSetupInputSchema } }, async (request, reply) => {
+    if (!options.accounts || await options.accounts.configured()) throw denied('FORBIDDEN', '管理员账号已经设置。');
+    const context = sessions.consumeBootstrap(request.body.code);
+    if (!context?.permissions.includes('admin')) throw denied('UNAUTHENTICATED', '设置链接已过期，请重新运行 open。');
+    if (!await options.accounts.create(request.body.password)) throw denied('FORBIDDEN', '管理员账号已经设置。');
+    const session = sessions.create(context);
+    reply.header('set-cookie', sessionCookie(session.token));
+    return { csrf: session.csrf };
+  });
   app.post<{ Body: { code: string } }>('/api/session/exchange', { schema: { body: SessionExchangeInputSchema } }, async (request, reply) => {
+    if (options.accounts && await options.accounts.configured()) throw denied('UNAUTHENTICATED', '请使用账号密码登录。');
     const session = sessions.exchange(request.body.code);
     if (!session) throw denied('UNAUTHENTICATED', '登录链接已过期或已使用，请重新打开网页。');
-    reply.header('set-cookie', `narrativeos_session=${session.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`);
+    reply.header('set-cookie', sessionCookie(session.token));
     return { csrf: session.csrf };
   });
   app.get('/api/session', async request => {
@@ -91,6 +121,7 @@ export function createServer(options: { application: Application; credentials: r
   registerMcpHttp(app, capabilities, request => contexts.get(request)!);
   return app;
 }
+function sessionCookie(token: string) { return `narrativeos_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`; }
 function equalToken(expected: string, actual: string): boolean {
   const a = Buffer.from(expected); const b = Buffer.from(actual);
   return a.length > 0 && a.length === b.length && timingSafeEqual(a, b);

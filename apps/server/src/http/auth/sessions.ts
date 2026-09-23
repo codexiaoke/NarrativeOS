@@ -19,12 +19,20 @@ export function createSessions() {
       return { code, expiresAt: new Date(expiresAt).toISOString() };
     },
     exchange(code: string) {
+      const context = this.consumeBootstrap(code);
+      return context ? this.create(context) : undefined;
+    },
+    consumeBootstrap(code: string) {
       cleanup(); const hash = key(code); const bootstrap = bootstraps.get(hash);
       if (!bootstrap) return undefined;
       bootstraps.delete(hash);
+      return bootstrap.context;
+    },
+    create(context: ExecutionContext) {
+      cleanup();
       if (sessions.size >= 128) throw new Error('Too many browser sessions.');
       const token = randomBytes(32).toString('base64url');
-      const session = { context: bootstrap.context, csrf: randomBytes(32).toString('base64url'), expiresAt: Date.now() + 8 * 60 * 60 * 1000 };
+      const session = { context, csrf: randomBytes(32).toString('base64url'), expiresAt: Date.now() + 8 * 60 * 60 * 1000 };
       sessions.set(key(token), session);
       return { token, ...session };
     },

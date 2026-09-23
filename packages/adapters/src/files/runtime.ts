@@ -12,7 +12,7 @@ export function defaultProductRoot(): string {
   return join(homedir(), 'Library', 'Application Support', 'NarrativeOSService');
 }
 export function runtimePaths(root: string) {
-  return { root, config: join(root, 'config', 'config.json'), identity: join(root, 'config', 'instance.json'),
+  return { root, config: join(root, 'config', 'config.json'), identity: join(root, 'config', 'instance.json'), account: join(root, 'config', 'account.json'),
     data: join(root, 'data'), database: join(root, 'data', 'narrativeos.sqlite'), run: join(root, 'run'), state: join(root, 'run', 'service.json'),
     logs: join(root, 'logs'), releases: join(root, 'program', 'releases'), active: join(root, 'program', 'active.json'), launcher: join(root, 'program', 'bin', 'launcher.mjs'),
     upgrade: join(root, 'run', 'upgrade.json'), backups: join(root, 'data', 'backups') };
