@@ -1,4 +1,5 @@
 import { VersionReader } from './version-reader';
+import { CharacterAssets } from './character-assets';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ContentReadOutputSchema, GraphReadOutputSchema, type ContentReadOutput, type GraphReadOutput, type EntityRecord, type ClaimRecord } from '@narrativeos/contracts/changes';
 import { ProjectOpenSchema, type ProjectOpen } from '@narrativeos/contracts/projects';
@@ -16,6 +17,7 @@ export function ProjectReader({ project }: { project: ProjectOpen }) {
   const [graph, setGraph] = useState<GraphReadOutput>();
   const [filter, setFilter] = useState('all');
   const [selection, setSelection] = useState<Selection>();
+  const [assetCharacterRef, setAssetCharacterRef] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -56,6 +58,8 @@ export function ProjectReader({ project }: { project: ProjectOpen }) {
   for (const entity of content?.entities ?? []) known.set(entity.entityRef, entityTitle(entity));
   const reference = (ref: string, label?: string, revision?: string) => <button type="button" className="break-all text-left underline underline-offset-4" onClick={() => openRef(ref, revision)}>{label ?? (known.get(ref) ?? '查看关联记录')}</button>;
   const filtered = content?.entities.filter(e => filter === 'all' || e.payload.entityType === filter) ?? [];
+  const characters = content?.entities.filter(e => e.payload.entityType === 'Character') ?? [];
+  const assetCharacter = characters.find(e => e.entityRef === assetCharacterRef) ?? characters[0];
   return <section aria-label={`${project.project.name} · 阅读与核对`} className="space-y-5 border-t pt-6">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-semibold">{project.project.name}</h2><p className="mt-1 text-sm text-muted-foreground">阅读已保存内容；继续创作请回到 AI 客户端。</p></div><Button variant="outline" disabled={busy} onClick={() => setRefreshKey(k => k + 1)}>读取最新内容</Button></div>
     {error && <div role="alert" className="rounded-lg border border-red-300 p-4 text-sm">{error}<Button variant="ghost" onClick={() => setRefreshKey(k => k + 1)}>重试</Button></div>}
@@ -69,6 +73,7 @@ export function ProjectReader({ project }: { project: ProjectOpen }) {
         <div className="space-y-4">{filtered.map(entity => <EntityCard key={entity.entityRef} entity={entity} stale={content.reviewRefs.includes(entity.entityRef)} reference={reference} />)}</div>
         {content.nextCursor && <Button variant="outline" disabled={busy} onClick={() => void more('entities')}>继续加载内容</Button>}
       </>}
+      {assetCharacter?.payload.entityType === 'Character' && <div className="space-y-3"><label className="flex flex-wrap items-center gap-2 text-sm">查看人物资产<select className="rounded-md border bg-background p-2" value={assetCharacter.entityRef} onChange={event => setAssetCharacterRef(event.target.value)}>{characters.map(row => <option key={row.entityRef} value={row.entityRef}>{row.payload.entityType === 'Character' ? row.payload.data.name : ''}</option>)}</select></label><CharacterAssets key={assetCharacter.entityRef} scopeRef={scopeRef} characterRef={assetCharacter.entityRef} characterName={assetCharacter.payload.data.name} /></div>}
       <details className="rounded-lg border p-4"><summary className="cursor-pointer font-medium">事实与关联 · {graph.total} 条</summary><p className="my-3 text-sm text-muted-foreground">人物认知、传闻和假设单独标明，不自动等同于作品事实。</p>
         <div className="space-y-4">{graph.claims.map(record => <ClaimCard key={record.claimRef} record={record} stale={content.reviewRefs.includes(record.claimRef)} reference={reference} />)}</div>
         {!graph.total && <p className="text-sm text-muted-foreground">尚未保存关联断言。正文仍可作为草稿继续讨论。</p>}
