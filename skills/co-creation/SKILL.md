@@ -39,7 +39,7 @@ description: 在 NarrativeOS 项目中与用户逐步构建故事、人物、剧
 
 用 `changes_commit` 提交本轮需要持久化的增量；正文、相关对象和断言一起提交。已有对象优先 `entity_update`，仅在明确要完全替换内容时用 `entity_replace`。不要用 Schema 缺项倒逼用户编造事实。
 
-保存用户决定时保留真实原话 Source(kind=user)，UserDecision 引用该来源；AI 建议仍是提议，不能写成用户决定。没有明确解决的 OpenQuestion 保持 open。关联不足的正文允许先保存，不声称已经完成连续性检查。
+保存用户决定时保留真实原话 Source(kind=user)，UserDecision 引用该来源；AI 建议仍是提议，不能写成用户决定。Jev 无法可靠核对时，UserDecision 会保存并出现在 reviewRefs，pendingReview 说明原因；这不否定用户确实作过选择。问题答案可能保存为 pending，此时问题仍未正式关闭。没有明确解决的 OpenQuestion 保持 open。关联不足的正文允许先保存，不声称已经完成连续性检查。
 
 自行补充的写法和备选情节即使存入 CreativeIntent 或其他草稿，也要在内容中标明为建议；不把它们接续成用户已确定的限制。回复保存结果时，以实际入库范围为准，不猜数量或把提出的选项说成已采用。
 
