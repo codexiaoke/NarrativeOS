@@ -8,5 +8,6 @@
     "apiKey": "",
     "apiUrl": "https://api.typesafe.ai/v1/systemone",
     "model": "jev-latest"
-  }
+  },
+  "comfyui": { "apiUrl": "" }
 }

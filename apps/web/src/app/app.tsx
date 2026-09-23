@@ -25,6 +25,7 @@ export function App() {
   const [apiKey, setApiKey] = useState('');
   const [apiUrl, setApiUrl] = useState('');
   const [model, setModel] = useState('');
+  const [comfyUrl, setComfyUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [check, setCheck] = useState<ConfigurationCheckOutput>();
   const [projects, setProjects] = useState<Project[]>([]);
@@ -36,7 +37,7 @@ export function App() {
     setAuthMode('login'); setError(SESSION_EXPIRED_MESSAGE);
   }), []);
   function applySettings(data: ConfigurationOutput) {
-    setConfiguration(data); setApiUrl(data.configuration.jev.apiUrl); setModel(data.configuration.jev.model); setApiKey('');
+    setConfiguration(data); setApiUrl(data.configuration.jev.apiUrl); setModel(data.configuration.jev.model); setApiKey(''); setComfyUrl(data.configuration.comfyui.apiUrl);
     setCheck(previous => previous?.checkedRevision === data.revision ? previous : undefined);
   }
   async function refresh() {
@@ -63,8 +64,8 @@ export function App() {
   async function run(action: () => Promise<void>) { setBusy(true); setError(''); setNotice(''); try { await action(); } catch (e) { setError(message(e)); } finally { setBusy(false); } }
   async function save() {
     if (!configuration) return;
-    const data = await api('/api/configuration/update', { expectedRevision: configuration.revision, changes: { jev: { apiUrl, model, ...(apiKey ? { apiKey } : {}) } } }, ConfigurationOutputSchema);
-    applySettings(data); setCheck(undefined); setNotice('配置已保存，后续判断会使用新配置。你可以再检测连接。');
+    const data = await api('/api/configuration/update', { expectedRevision: configuration.revision, changes: { jev: { apiUrl, model, ...(apiKey ? { apiKey } : {}) }, comfyui: { apiUrl: comfyUrl.trim() } } }, ConfigurationOutputSchema);
+    applySettings(data); setCheck(undefined); setNotice('配置已保存。新的视频任务会使用当前 ComfyUI 地址。');
   }
   return <main className="mx-auto max-w-5xl px-5 py-8 sm:px-10">
     <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
@@ -81,6 +82,7 @@ export function App() {
         <CardContent className="space-y-5">
           <div className="space-y-2"><Label htmlFor="api-key">API 密钥</Label><Input id="api-key" type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={configuration.configuration.jev.apiKeyConfigured ? '已配置 · 留空保留当前密钥' : '填写 Jev API 密钥'} /><p className="text-xs text-muted-foreground">仅保存在本机应用配置中，不会显示在聊天或项目内容里。</p></div>
           <details><summary className="cursor-pointer text-sm">接口与模型</summary><div className="mt-4 space-y-4"><div className="space-y-2"><Label htmlFor="api-url">接口地址</Label><Input id="api-url" type="url" required value={apiUrl} onChange={e => setApiUrl(e.target.value)} /></div><div className="space-y-2"><Label htmlFor="model">模型</Label><Input id="model" required value={model} onChange={e => setModel(e.target.value)} /></div></div></details>
+          <div className="space-y-2 border-t pt-4"><Label htmlFor="comfy-url">ComfyUI API 地址</Label><Input id="comfy-url" type="url" value={comfyUrl} onChange={e => setComfyUrl(e.target.value)} placeholder="http://192.0.2.10:8188" /><p className="text-xs text-muted-foreground">填写可直连的 API 地址；视频任务会在后台提交到你导入的工作流。</p></div>
           {check && <div role="status" className="rounded-lg bg-muted p-4 text-sm">{checkMessage(check)}</div>}
         </CardContent>
         <CardFooter className="mt-6 flex flex-wrap gap-2"><Button type="submit" disabled={busy}>{busy ? '正在处理…' : '保存配置'}</Button><Button type="button" variant="outline" disabled={busy || !configuration.configuration.jev.apiKeyConfigured} onClick={() => void run(async () => { setCheck(await api('/api/configuration/check', {}, ConfigurationCheckOutputSchema)); })}>检测已保存的连接</Button><Button type="button" variant="ghost" disabled={busy} onClick={() => void run(refresh)}>重新读取</Button></CardFooter>

@@ -15,6 +15,9 @@ export const ApplicationConfigSchema = Type.Object({
     timeoutMs: Type.Optional(Type.Integer({ minimum: 1000, maximum: 60000 })),
     maxRetries: Type.Optional(Type.Integer({ minimum: 0, maximum: 2 })),
   }, { additionalProperties: false }),
+  comfyui: Type.Optional(Type.Object({
+    apiUrl: Type.String({ maxLength: 2048 }),
+  }, { additionalProperties: false })),
 }, { additionalProperties: false });
 export type ApplicationConfig = Static<typeof ApplicationConfigSchema>;
 
@@ -23,11 +26,13 @@ export function defaultApplicationConfig(): ApplicationConfig {
     schemaVersion: 1,
     server: { host: '127.0.0.1', port: 43123 },
     jev: { apiKey: '', apiUrl: 'https://api.typesafe.ai/v1/systemone', model: 'jev-latest' },
+    comfyui: { apiUrl: '' },
   };
 }
 
 export const PublicConfigurationSchema = Type.Object({
   schemaVersion: Type.Literal(1), server: ApplicationConfigSchema.properties.server,
+  comfyui: Type.Object({ apiUrl: Type.String() }, { additionalProperties: false }),
   jev: Type.Object({
     apiKeyConfigured: Type.Boolean(), apiUrl: Type.String(), model: Type.String(),
     timeoutMs: Type.Integer(), maxRetries: Type.Integer(),
@@ -37,6 +42,7 @@ export const ConfigurationReadInputSchema = Type.Object({}, { additionalProperti
 export const ConfigurationUpdateInputSchema = Type.Object({
   expectedRevision: Type.String({ minLength: 1 }),
   changes: Type.Object({
+    comfyui: Type.Optional(Type.Object({ apiUrl: Type.String({ maxLength: 2048 }) }, { additionalProperties: false })),
     jev: Type.Optional(Type.Object({
       apiKey: Type.Optional(Type.Union([ApplicationConfigSchema.properties.jev.properties.apiKey, Type.Null()])),
       apiUrl: Type.Optional(ApplicationConfigSchema.properties.jev.properties.apiUrl),
