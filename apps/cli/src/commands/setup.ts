@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, copyFile, access, realpath, stat } from 'node:fs/promises';
+import { mkdir, readFile, copyFile, access, realpath, stat, chmod } from 'node:fs/promises';
 import { join, dirname, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { defaultProductRoot, initializeRuntime, runtimePaths, atomicJson, acquireRuntimeLock } from '@narrativeos/adapters/files';
 import { startInstance, readActive } from '../runtime/instance.js';
+import { installLoginAgent } from '../runtime/login-agent.js';
 export const packageRoot = fileURLToPath(new URL('..', import.meta.url));
 export async function setup(root = defaultProductRoot(), source?: string) {
   if (process.platform !== 'darwin') throw new Error('当前安装只验收 macOS，其他系统尚未发布支持。');
@@ -17,15 +18,19 @@ export async function setup(root = defaultProductRoot(), source?: string) {
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     try {
       const active = await readActive(paths.root);
-      return { reused: true, ...(await startInstance(paths.root, active)), launcher: paths.launcher, config: paths.config };
+      const state = await startInstance(paths.root, active);
+      await installLoginAgent(paths.root, active.nodePath, paths.launcher, join(paths.logs, 'launch-agent.log'));
+      return { reused: true, ...state, launcher: paths.launcher, config: paths.config };
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     const active = await installRelease(paths.root, source);
     const installedPackage = active.packageDirectory;
     const state = await startInstance(paths.root, active);
     await mkdir(dirname(paths.launcher), { recursive: true, mode: 0o700 });
     await copyFile(join(installedPackage, 'dist', 'launcher.mjs'), paths.launcher);
+    await chmod(paths.launcher, 0o700);
     await access(paths.launcher);
     await atomicJson(paths.active, active);
+    await installLoginAgent(paths.root, active.nodePath, paths.launcher, join(paths.logs, 'launch-agent.log'));
     return { reused: false, ...state, launcher: paths.launcher, config: paths.config };
   } finally { await unlock(); }
 }

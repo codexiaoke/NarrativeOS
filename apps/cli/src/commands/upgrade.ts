@@ -1,4 +1,4 @@
-import { mkdir, readFile, realpath, access } from 'node:fs/promises';
+import { mkdir, readFile, realpath, access, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { runtimePaths, readPrivateJson, atomicJson, acquireRuntimeLock, removePrivateFile, atomicFile } from '@narrativeos/adapters/files';
@@ -6,6 +6,7 @@ import { backupDatabase, restoreDatabase } from '@narrativeos/adapters/sqlite';
 import { UpgradeJournalSchema, type UpgradeJournal } from '@narrativeos/contracts/runtime';
 import { installRelease } from './setup.js';
 import { readActive, startInstanceLocked, stopInstance } from '../runtime/instance.js';
+import { installLoginAgent } from '../runtime/login-agent.js';
 
 export async function upgrade(rootInput: string, source?: string, recover = false) {
   if (process.platform !== 'darwin') throw new Error('当前更新仅在 macOS 验收。');
@@ -46,10 +47,14 @@ export async function upgrade(rootInput: string, source?: string, recover = fals
         const state = await startInstanceLocked(root, candidate);
         if (state.version !== candidate.version) throw new Error('启动的服务版本与目标不一致。');
         await atomicFile(paths.launcher, await readFile(join(candidate.packageDirectory, 'dist', 'launcher.mjs')));
+        await chmod(paths.launcher, 0o700);
         // Commit point. A crash after this point recovers forward, never discards new user writes.
         await atomicJson(paths.active, candidate);
         await removePrivateFile(paths.upgrade);
-        return { upgraded: true, previousVersion: previous.version, ...state, backup };
+        let autoStartWarning: string | undefined;
+        try { await installLoginAgent(root, candidate.nodePath, paths.launcher, join(paths.logs, 'launch-agent.log')); }
+        catch (error) { autoStartWarning = error instanceof Error ? error.message : '开机启动未能更新。'; }
+        return { upgraded: true, previousVersion: previous.version, ...state, backup, ...(autoStartWarning ? { autoStartWarning } : {}) };
       } catch (error) {
         const latest = await journal(root);
         if (!latest) throw error;
