@@ -12,7 +12,8 @@ import { MediaReadInputSchema, MediaReadOutputSchema, LookSaveInputSchema, Requi
 import { StudioReadInputSchema, StudioReadOutputSchema, VisualSubjectSaveInputSchema, VisualPromptSaveInputSchema,
   VisualImportInputSchema, VisualAdoptInputSchema, VisualReviewInputSchema, StudioWriteOutputSchema } from '@narrativeos/contracts/studio';
 import { ProductionReadInputSchema, ProductionReadOutputSchema, ShotSaveInputSchema, VideoPromptSaveInputSchema,
-  WorkflowRegisterInputSchema, VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, ProductionWriteOutputSchema } from '@narrativeos/contracts/production';
+  WorkflowRegisterInputSchema, VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, SequenceSaveInputSchema,
+  ProductionWriteOutputSchema } from '@narrativeos/contracts/production';
 export interface Capability {
   name: string; path: string; description: string; inputSchema: TObject; outputSchema: TObject;
   permission: 'read' | 'write'; readOnly: boolean; idempotent: boolean; external: boolean;
@@ -40,6 +41,8 @@ export function createCapabilities(application: Application): readonly Capabilit
         inputSchema: ProductionReadInputSchema, outputSchema: ProductionReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: production.productionRead }),
       define({ name: 'shot_save', path: '/api/production/shot/save', description: '基于已保存场次段落设计一个镜头，记录动作、运镜、时长、出场人物以及道具／场景／分镜图的视觉设计引用。修订复用 shotRef；不自动撰写剧本。',
         inputSchema: ShotSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.shotSave }),
+      define({ name: 'sequence_save', path: '/api/production/sequence/save', description: '保存有序剪辑方案：每段的成片时长、已完成视频的素材入点、待制作镜头、黑场、后期图文和声音线索。字幕、手机消息、规则和片尾字单独记录，不交给视频模型生成；保存方案不会提交云端任务或导出成片。',
+        inputSchema: SequenceSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.sequenceSave }),
       define({ name: 'video_prompt_save', path: '/api/production/prompt/save', description: '保存外部 AI 为具体镜头写的视频执行提示词，绑定镜头版本。改镜头后先复核提示词。',
         inputSchema: VideoPromptSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.videoPromptSave }),
       define({ name: 'workflow_register', path: '/api/production/workflow/register', description: '登记用户真实 ComfyUI API 工作流和分析后的明确端口映射。接受工作流的 API 图、提示词端口、两个以上多图参考槽位和真实视频输出节点；不固定模型、参考张数或首尾帧。大图建议走同名 HTTP API。',

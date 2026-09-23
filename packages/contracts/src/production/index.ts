@@ -55,9 +55,33 @@ export const VideoJobRecordSchema = Type.Object({ jobRef: ReferenceSchema, planR
   output: Type.Optional(VideoFileRecordSchema), errorCode: Type.Optional(Type.String()), stage: Type.String(),
   createdAt: Type.String(), updatedAt: Type.String(),
 }, { additionalProperties: false });
+const SequenceClipSchema = Type.Object({ entryRef: ReferenceSchema, kind: Type.Literal('shot'), shotRef: ReferenceSchema,
+  shotVersion: Type.Integer({ minimum: 1 }), jobRef: Type.Optional(ReferenceSchema),
+  sourceInSeconds: Type.Number({ minimum: 0, maximum: 600 }), durationSeconds: Type.Number({ exclusiveMinimum: 0, maximum: 60 }),
+}, { additionalProperties: false });
+const SequenceBlackSchema = Type.Object({ entryRef: ReferenceSchema, kind: Type.Literal('black'),
+  durationSeconds: Type.Number({ exclusiveMinimum: 0, maximum: 60 }),
+}, { additionalProperties: false });
+export const SequenceEntrySchema = Type.Union([SequenceClipSchema, SequenceBlackSchema]);
+export const SequenceTextCueSchema = Type.Object({ cueRef: ReferenceSchema,
+  kind: Type.Union([Type.Literal('subtitle'), Type.Literal('message'), Type.Literal('rule'), Type.Literal('title')]),
+  atSeconds: Type.Number({ minimum: 0, maximum: 1200 }), durationSeconds: Type.Number({ exclusiveMinimum: 0, maximum: 60 }),
+  text: Type.String({ minLength: 1, maxLength: 500 }),
+}, { additionalProperties: false });
+export const SequenceSoundCueSchema = Type.Object({ cueRef: ReferenceSchema,
+  kind: Type.Union([Type.Literal('dialogue'), Type.Literal('effect'), Type.Literal('ambience'), Type.Literal('music')]),
+  atSeconds: Type.Number({ minimum: 0, maximum: 1200 }), description: Type.String({ minLength: 1, maxLength: 500 }),
+  speakerRef: Type.Optional(ReferenceSchema), spokenText: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
+}, { additionalProperties: false });
+export const SequenceRecordSchema = Type.Object({ sequenceRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
+  title: Type.String({ minLength: 1, maxLength: 200 }), entries: Type.Array(SequenceEntrySchema, { minItems: 1, maxItems: 80 }),
+  textCues: Type.Array(SequenceTextCueSchema, { maxItems: 100 }), soundCues: Type.Array(SequenceSoundCueSchema, { maxItems: 100 }),
+  source: CreativeSourceSchema, createdAt: Type.String(),
+}, { additionalProperties: false });
+export type SequenceRecord = Static<typeof SequenceRecordSchema>;
 export const ProductionStateSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema,
   shots: Type.Array(ShotRecordSchema), prompts: Type.Array(VideoPromptRecordSchema), workflows: Type.Array(WorkflowRecordSchema),
-  plans: Type.Array(VideoPlanRecordSchema), jobs: Type.Array(VideoJobRecordSchema),
+  plans: Type.Array(VideoPlanRecordSchema), jobs: Type.Array(VideoJobRecordSchema), sequences: Type.Array(SequenceRecordSchema),
 }, { additionalProperties: false });
 export type ProductionState = Static<typeof ProductionStateSchema>;
 export type VideoJobRecord = Static<typeof VideoJobRecordSchema>;
@@ -68,6 +92,7 @@ export const WorkflowSummarySchema = Type.Omit(WorkflowRecordSchema, ['graph', '
 export const ProductionReadOutputSchema = Type.Object({ ...ProductionStateSchema.properties,
   workflows: Type.Array(WorkflowSummarySchema), narrativeRevision: ReferenceSchema,
   planReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(Type.String()) }, { additionalProperties: false })),
+  sequenceReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(Type.String()) }, { additionalProperties: false })),
 }, { additionalProperties: false });
 export type ProductionReadOutput = Static<typeof ProductionReadOutputSchema>;
 const WriteBase = { scopeRef: ReferenceSchema, expectedProductionRevision: ReferenceSchema, idempotencyKey: IdempotencyKeySchema };
@@ -91,6 +116,22 @@ export const VideoPlanSaveInputSchema = Type.Object({ ...WriteBase, planRef: Typ
   promptRef: ReferenceSchema, workflowRef: ReferenceSchema, references: Type.Array(ReferenceSelectionSchema, { minItems: 2, maxItems: 32 }),
 }, { additionalProperties: false });
 export const VideoJobSubmitInputSchema = Type.Object({ ...WriteBase, planRef: ReferenceSchema }, { additionalProperties: false });
+const SequenceClipInputSchema = Type.Object({ entryRef: Type.Optional(ReferenceSchema), kind: Type.Literal('shot'), shotRef: ReferenceSchema,
+  jobRef: Type.Optional(ReferenceSchema), sourceInSeconds: Type.Number({ minimum: 0, maximum: 600 }),
+  durationSeconds: SequenceClipSchema.properties.durationSeconds,
+}, { additionalProperties: false });
+const SequenceBlackInputSchema = Type.Object({ entryRef: Type.Optional(ReferenceSchema), kind: Type.Literal('black'),
+  durationSeconds: SequenceBlackSchema.properties.durationSeconds,
+}, { additionalProperties: false });
+export const SequenceSaveInputSchema = Type.Object({ ...WriteBase, sequenceRef: Type.Optional(ReferenceSchema),
+  title: SequenceRecordSchema.properties.title,
+  entries: Type.Array(Type.Union([SequenceClipInputSchema, SequenceBlackInputSchema]), { minItems: 1, maxItems: 80 }),
+  textCues: Type.Array(Type.Object({ ...Type.Omit(SequenceTextCueSchema, ['cueRef']).properties,
+    cueRef: Type.Optional(ReferenceSchema) }, { additionalProperties: false }), { maxItems: 100 }),
+  soundCues: Type.Array(Type.Object({ ...Type.Omit(SequenceSoundCueSchema, ['cueRef']).properties,
+    cueRef: Type.Optional(ReferenceSchema) }, { additionalProperties: false }), { maxItems: 100 }),
+  source: CreativeSourceSchema,
+}, { additionalProperties: false });
 export const ProductionWriteOutputSchema = Type.Object({ revision: ReferenceSchema, ref: ReferenceSchema,
   version: Type.Optional(Type.Integer({ minimum: 1 })), replayed: Type.Boolean(),
 }, { additionalProperties: false });
@@ -100,3 +141,4 @@ export type VideoPromptSaveInput = Static<typeof VideoPromptSaveInputSchema>;
 export type WorkflowRegisterInput = Static<typeof WorkflowRegisterInputSchema>;
 export type VideoPlanSaveInput = Static<typeof VideoPlanSaveInputSchema>;
 export type VideoJobSubmitInput = Static<typeof VideoJobSubmitInputSchema>;
+export type SequenceSaveInput = Static<typeof SequenceSaveInputSchema>;

@@ -2,9 +2,10 @@ import { BusinessError, Value } from '@narrativeos/contracts/common';
 import type { ContentSnapshot } from '@narrativeos/contracts/changes';
 import type { SceneData } from '@narrativeos/contracts/script';
 import { ProductionReadInputSchema, ShotSaveInputSchema, VideoPromptSaveInputSchema, WorkflowRegisterInputSchema,
-  VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, type ProductionReadOutput, type ProductionState,
+  VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, SequenceSaveInputSchema, type ProductionReadOutput, type ProductionState,
   type ProductionWriteOutput, type ShotSaveInput, type VideoPromptSaveInput, type WorkflowRegisterInput,
-  type VideoPlanSaveInput, type VideoJobSubmitInput, type VideoJobRecord, type WorkflowGraph,
+  type VideoPlanSaveInput, type VideoJobSubmitInput, type SequenceSaveInput, type SequenceRecord,
+  type VideoJobRecord, type WorkflowGraph,
 } from '@narrativeos/contracts/production';
 import type { MediaState } from '@narrativeos/contracts/media';
 import type { StudioState } from '@narrativeos/contracts/studio';
@@ -17,7 +18,7 @@ import { authorize } from '../access/authorize.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '没有找到这项制作记录，请重新读取作品。', retryable: false }); };
-const empty = (scopeRef: string): ProductionState => ({ scopeRef, revision: 'production:empty', shots: [], prompts: [], workflows: [], plans: [], jobs: [] });
+const empty = (scopeRef: string): ProductionState => ({ scopeRef, revision: 'production:empty', shots: [], prompts: [], workflows: [], plans: [], jobs: [], sequences: [] });
 const latest = <T extends { version: number }>(rows: T[]) => rows.reduce<T | undefined>((a, b) => !a || b.version > a.version ? b : a, undefined);
 type Port = { nodeId: string; inputName: string };
 
@@ -42,6 +43,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
   function prompt(state: ProductionState, ref: string) { return latest(state.prompts.filter(item => item.promptRef === ref)) ?? missing(); }
   function workflow(state: ProductionState, ref: string) { return latest(state.workflows.filter(item => item.workflowRef === ref)) ?? missing(); }
   function plan(state: ProductionState, ref: string) { return latest(state.plans.filter(item => item.planRef === ref)) ?? missing(); }
+  function sequence(state: ProductionState, ref: string) { return latest((state.sequences ?? []).filter(item => item.sequenceRef === ref)) ?? missing(); }
   function port(graph: WorkflowGraph, target: Port) {
     const node = graph[target.nodeId] ?? invalid('工作流映射的节点不存在。');
     if (!(target.inputName in node.inputs)) invalid('工作流映射的输入端口不存在。');
@@ -76,6 +78,22 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
     }
     return [...new Set(reasons)];
   }
+  function sequenceReasons(state: ProductionState, row: SequenceRecord, narrative: ContentSnapshot): string[] {
+    const reasons: string[] = [];
+    for (const entry of row.entries) {
+      if (entry.kind !== 'shot') continue;
+      const currentShot = latest(state.shots.filter(item => item.shotRef === entry.shotRef));
+      if (!currentShot) { reasons.push('shot_missing'); continue; }
+      if (currentShot.version !== entry.shotVersion) reasons.push('shot_changed');
+      try { if (sceneBlocks(narrative, currentShot.sceneRef, currentShot.blockRefs).fingerprint !== currentShot.narrativeFingerprint) reasons.push('script_changed'); }
+      catch (error) { if (error instanceof BusinessError) reasons.push('script_changed'); else throw error; }
+      if (entry.jobRef) {
+        const job = state.jobs.find(item => item.jobRef === entry.jobRef);
+        if (!job || job.status !== 'succeeded' || !job.output) reasons.push('video_missing');
+      }
+    }
+    return [...new Set(reasons)];
+  }
   function write<I extends { scopeRef: string; expectedProductionRevision: string; idempotencyKey: string }>(action: string, input: I, ctx: ExecutionContext,
     change: (state: ProductionState, narrative: ContentSnapshot, tx: UnitOfWork) => { ref: string; version?: number }): ProductionWriteOutput {
     scope(input.scopeRef, ctx, 'write');
@@ -90,6 +108,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       }
       const { narrative } = scope(input.scopeRef, ctx, 'write', tx);
       const state = structuredClone(tx.production.read(input.scopeRef) ?? empty(input.scopeRef));
+      state.sequences ??= [];
       if (state.revision !== input.expectedProductionRevision) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '制作记录已更新，请重新读取再操作。', retryable: false, currentRevision: state.revision });
       const changed = change(state, narrative, tx);
       state.revision = system.newRef('production_rev'); tx.production.save(state, input.expectedProductionRevision);
@@ -117,9 +136,11 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       if (!Value.Check(ProductionReadInputSchema, input)) invalid('制作记录读取参数无效。');
       const { narrative, project } = scope(input.scopeRef, ctx, 'read');
       const state = persistence.read.production.read(input.scopeRef) ?? empty(input.scopeRef);
-      return { ...state, workflows: state.workflows.map(({ graph: _graph, sourceDefinition: _sourceDefinition, ...summary }) => summary),
+      const sequences = state.sequences ?? [];
+      return { ...state, sequences, workflows: state.workflows.map(({ graph: _graph, sourceDefinition: _sourceDefinition, ...summary }) => summary),
         narrativeRevision: project.scope.revision,
-        planReviews: state.plans.map(row => ({ ref: row.planRef, reasons: planReasons(state, row, narrative) })).filter(row => row.reasons.length) };
+        planReviews: state.plans.map(row => ({ ref: row.planRef, reasons: planReasons(state, row, narrative) })).filter(row => row.reasons.length),
+        sequenceReviews: sequences.map(row => ({ ref: row.sequenceRef, reasons: sequenceReasons(state, row, narrative) })).filter(row => row.reasons.length) };
     },
     shotSave(input: ShotSaveInput, ctx: ExecutionContext): ProductionWriteOutput {
       if (!Value.Check(ShotSaveInputSchema, input)) invalid('镜头参数无效。');
@@ -158,6 +179,51 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           positive: input.positive, ...(input.global ? { global: input.global } : {}),
           ...(input.negative ? { negative: input.negative } : {}), source: input.source, createdAt: system.now() });
         return { ref: promptRef, version };
+      });
+    },
+    sequenceSave(input: SequenceSaveInput, ctx: ExecutionContext): ProductionWriteOutput {
+      if (!Value.Check(SequenceSaveInputSchema, input)) invalid('剪辑方案参数无效。');
+      return write('sequence_save', input, ctx, (state, narrative) => {
+        const previous = input.sequenceRef ? sequence(state, input.sequenceRef) : undefined;
+        const total = input.entries.reduce((sum, entry) => sum + entry.durationSeconds, 0);
+        if (total > 1200) invalid('剪辑方案最长为二十分钟。');
+        const refs = new Set<string>();
+        const entries: SequenceRecord['entries'] = input.entries.map(entry => {
+          const entryRef = entry.entryRef ?? system.newRef('sequence_entry');
+          if (refs.has(entryRef)) invalid('剪辑片段引用重复。'); refs.add(entryRef);
+          if (entry.kind === 'black') return { entryRef, kind: 'black', durationSeconds: entry.durationSeconds };
+          const selectedShot = shot(state, entry.shotRef);
+          if (!entry.jobRef && entry.sourceInSeconds !== 0) invalid('尚无视频素材的镜头不能设置素材入点。');
+          if (entry.jobRef) {
+            const job = state.jobs.find(item => item.jobRef === entry.jobRef) ?? missing();
+            if (job.status !== 'succeeded' || !job.output) invalid('只有已保存完成的视频可以放入剪辑方案。');
+            const selectedPlan = state.plans.find(item => item.planRef === job.planRef && item.version === job.planVersion) ?? missing();
+            if (selectedPlan.shotRef !== entry.shotRef) invalid('视频素材不属于所选镜头。');
+          }
+          return { entryRef, kind: 'shot', shotRef: entry.shotRef, shotVersion: selectedShot.version,
+            ...(entry.jobRef ? { jobRef: entry.jobRef } : {}), sourceInSeconds: entry.sourceInSeconds,
+            durationSeconds: entry.durationSeconds };
+        });
+        const cueRefs = new Set<string>();
+        const cueRef = (provided?: string) => {
+          const ref = provided ?? system.newRef('sequence_cue');
+          if (cueRefs.has(ref)) invalid('图文或声音线索引用重复。'); cueRefs.add(ref); return ref;
+        };
+        const textCues = input.textCues.map(cue => {
+          if (cue.atSeconds + cue.durationSeconds > total + 0.001) invalid('图文出现时间超出剪辑方案。');
+          return { ...cue, cueRef: cueRef(cue.cueRef) };
+        });
+        const soundCues = input.soundCues.map(cue => {
+          if (cue.atSeconds >= total) invalid('声音线索出现时间超出剪辑方案。');
+          if (cue.speakerRef) {
+            const person = narrative.entities.find(item => item.entityRef === cue.speakerRef);
+            if (!person || person.payload.entityType !== 'Character') invalid('声音线索的说话人须属于本作品。');
+          }
+          return { ...cue, cueRef: cueRef(cue.cueRef) };
+        });
+        const sequenceRef = previous?.sequenceRef ?? system.newRef('sequence'), version = (previous?.version ?? 0) + 1;
+        state.sequences.push({ sequenceRef, version, title: input.title, entries, textCues, soundCues, source: input.source, createdAt: system.now() });
+        return { ref: sequenceRef, version };
       });
     },
     workflowRegister(input: WorkflowRegisterInput, ctx: ExecutionContext): ProductionWriteOutput {

@@ -87,6 +87,19 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   await resumed.advanceJob(scopeRef, submitted.ref); assert.equal(read().jobs[0]?.status, 'collecting');
   await resumed.advanceJob(scopeRef, submitted.ref); assert.equal(read().jobs[0]?.status, 'succeeded');
   assert.deepEqual((await resumed.videoFileRead(scopeRef, submitted.ref, ctx)).bytes, mp4);
+  const sequence = production.sequenceSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'sequence',
+    title: '两秒预演', entries: [
+      { kind: 'shot', shotRef: shot.ref, jobRef: submitted.ref, sourceInSeconds: 0.4, durationSeconds: 1.5 },
+      { kind: 'black', durationSeconds: 0.5 },
+    ], textCues: [{ kind: 'subtitle', atSeconds: 0.2, durationSeconds: 1, text: '字幕在后期叠加' }],
+    soundCues: [{ kind: 'effect', atSeconds: 0, description: '工具包落地声' }], source: ai }, ctx);
+  assert.equal(read().sequences[0]?.sequenceRef, sequence.ref);
+  assert.equal(read().sequences[0]?.entries[0]?.kind, 'shot');
+  assert.equal(read().sequences[0]?.textCues[0]?.text, '字幕在后期叠加');
+  assert.equal(calls.submit, 1, '保存剪辑方案不能触发云端生成');
+  assert.throws(() => production.sequenceSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'invalid-sequence',
+    title: '越界字幕', entries: [{ kind: 'black', durationSeconds: 1 }],
+    textCues: [{ kind: 'rule', atSeconds: 0.8, durationSeconds: 1, text: '不要回应' }], soundCues: [], source: ai }, ctx), errorCode('INVALID_INPUT'));
   uncertain = true;
   const uncertainJob = await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision,
     idempotencyKey: 'job-with-lost-response', planRef: plan.ref }, ctx);
@@ -98,6 +111,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     { action: 'scene_edit', sceneRef, edits: [{ action: 'update', blockRef, changes: { kind: 'action', text: '小礼犹豫后才把工具包推到椅子底下。' } }] },
   ] }, ctx);
   assert.ok(read().planReviews.find(row => row.ref === plan.ref)?.reasons.includes('script_changed'));
+  assert.ok(read().sequenceReviews.find(row => row.ref === sequence.ref)?.reasons.includes('script_changed'));
   await assert.rejects(production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'stale', planRef: plan.ref }, ctx), errorCode('INVALID_INPUT'));
   assert.equal(read().jobs.length, 2);
 });
