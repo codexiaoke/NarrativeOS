@@ -31,7 +31,7 @@ MCP 业务面显式包含故事、剧情、人物、世界与剧本、美术与�
 | 工作流 | `workflow_inspect`、`workflow_register` | 用户实际工作流、节点能力、参数映射与修订 |
 | 任务 | `job_submit`、`job_get`、`job_list`、`job_cancel`、`job_retry` | 提交、状态和结果、取消与受控重试 |
 | 预览 | `preview_open` | 返回可达的对象 / 修订预览入口 |
-| 语义判断 | `decision_evaluate` | 一期经 Jev 对注册的有限问题返回判断或明确的未决 / 不可用状态 |
+| 语义判断 | `decision_evaluate` | 显式请求 Jev 对适合的有限文本问题作判断；普通业务先用本体、图谱及确定性规则，不要求每轮调用此工具 |
 
 工具数量按真实对话测试收敛。列表在相同权限下保持稳定，不随当前创作阶段改变 Schema；Jev 未配置或故障时保留工具定义并返回实际就绪状态，故障行为见 [07](07-configuration-and-jev.md)。
 

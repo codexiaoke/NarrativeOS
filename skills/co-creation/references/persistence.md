@@ -10,7 +10,7 @@
 - Character 保存人物身份、设定和动机；会随叙事时间变化的状态放进有范围的断言。
 - Plotline 保存故事线；Event 表示实际发生的事件；Scene 表示一场戏，Location 表示地点，不能混用。
 - CreativeIntent 保存创作方向；UserDecision 保存有用户原话依据、后续创作需要沿用的选择；OpenQuestion 保存尚未作出的选择与备选，不要用假答案填满。仅约束本轮操作的“先别写下一场”等原话可以留在 Source，不必做成长期有效的 UserDecision。
-- UserDecision 写入和 OpenQuestion 改为 resolved 时，后端会通过 Jev 对照用户原话核对。遇到“选第二个”等指代，把对应提议原文保存为 Source(kind=inference)，用 UserDecision.contextRefs 引用；不能把 AI 提议改写成用户原话。Jev 不确定、不可用或发现描述不符时，新的 UserDecision 可保存为待核对；context_read 的 reviewRefs 和实体 pendingReview 给出状态及判断引用。请求关闭问题未通过时答案会保存为 status=pending，不能称为已解决。继续核对已有原话和上下文，不反复要求用户确认已经说清的内容。
+- UserDecision 写入和 OpenQuestion 改为 resolved 时，当前后端仍通过 Jev 对照用户原话核对；这属于当前实现范围，不表示每轮讨论、所有语义问题都要调用 Jev。遇到“选第二个”等指代，把对应提议原文保存为 Source(kind=inference)，用 UserDecision.contextRefs 引用；不能把 AI 提议改写成用户原话。Jev 不确定、不可用或发现描述不符时，新的 UserDecision 可保存为待核对；context_read 的 reviewRefs 和实体 pendingReview 给出状态及判断引用。请求关闭问题未通过时答案会保存为 status=pending，不能称为已解决。继续核对已有原话和上下文，不反复要求用户确认已经说清的内容。
 - Scene 可先存 title/body 自由文本草稿；正式分段用 blocks（action/dialogue），两者不能共存。新 blockRef 使用 `new:名称`，保存后复用返回引用。人物、地点、事件分别填 characterRefs、locationRef、eventRefs；对白的 speakerRef 引用人物，说话人未定就留空。已有自由文本转为分段需要 entity_replace，保留已确定内容。
 - 只改一句对白用 changes_commit 中的 scene_edit：sceneRef 加 edits；update 只改目标 blockRef 的字段，replace 明确换整段，insert 用 localRef 和 block，remove 删除指定段落，move 调整顺序。afterBlockRef 为 null 表示开头、省略表示末尾。一次提交对同一场次只放一个 scene_edit，多个段落修改合并进 edits。段落引用不能跨场次复用。
 - 场次的显式人物/地点/事件引用会生成 origin.kind=scene_structure 的草稿图谱关联，并参与影响查询；它们不是用户已采用的事实。修改这些关联必须改对应场次字段，不直接 claim_replace。正文中的其他语义仍需显式断言和审读，不能声称已自动抽取全文。
@@ -36,7 +36,7 @@ Claim 的 perspective 区分 world（作品内事实）、belief（需 character
 - 完整替换：`{action: "entity_replace", entityRef: "读取返回的引用", payload: {entityType: "Character", data: {name: "保留的人名", motivation: "完整的新动机"}}}`。需要保留的字段都必须提供。
 - 解决问题：`{action: "entity_update", entityRef: "问题引用", changes: {entityType: "OpenQuestion", data: {status: "resolved", resolution: "对应问题的结论", decisionRef: "本轮或已保存的用户决定引用"}}}`；decisionRef 可引用同批创建的 `new:decision`。不能只填 resolved 和结论而漏掉依据。保存后读取实际 status；若返回 pending，答案已保留但问题尚未关闭。
 - 新断言：claim_create；修改断言：claim_replace。断言完整字段以工具 Schema 为准；claim_replace 是全断言替换，先读取旧记录再局部调整。
-- draft/proposed 可以不完整但必须满足引用类型。adopted 要有实际依据，服务端将实际断言和来源送 Jev；客户端传来的“已通过”标志无效。
+- draft/proposed 可以不完整但必须满足引用类型。adopted 要有实际依据；当前服务端仍将断言和来源送 Jev 判断证据支持，再对相关已采用断言做连续性核对。结构、表述和范围完全相同的断言无需再次核对彼此冲突；同一叙事范围内已采用的世界事实，其故事事件先后和观众获知顺序各自不能成环，图谱会在 Jev 前拦截。客户端传来的“已通过”标志无效。
 
 有限批量提交不代表可以绕过用户的创作范围。每次保存用户已明确的内容和需要保留的草稿，不把一次自然语言回复扩展成整条生产流水线。
 

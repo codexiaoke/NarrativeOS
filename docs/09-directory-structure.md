@@ -318,7 +318,7 @@ packages/core/src/ports/repositories/
 
 `domain/decisions/profiles/` 保存版本化、与供应商无关的有限问题定义，例如 `intent.ts`、`information-sufficiency.ts`、`evidence-support.ts`、`workflow-fit.ts`、`prompt-fidelity.ts`、`feedback-routing.ts`。定义包含候选含义、所需证据、允许的结果和不确定出口；经评测的参数由版本化配置引用。
 
-`application/decisions/` 负责组装有范围的证据、缓存有效判断、调用端口和记录采用；Jev 的 HTTP 报文、认证和返回值翻译在 adapters。用户作出的 Decision 与服务产生的判断记录分开。详情按 [07](07-configuration-and-jev.md)，一期不提供关闭或 LLM 代判实现。
+`application/decisions/` 先按本体和图谱规则判定是否需要外部语义检查，再组装适合 Jev 的有限文本证据、缓存有效判断并记录采用；Jev 的 HTTP 报文、认证和返回值翻译在 adapters。用户作出的 Decision、本地规则结果与 Jev 判断记录分开。详情按 [07](07-configuration-and-jev.md)；本地可判动作不依赖 Jev 配置，一期不自动用 LLM 代判。
 
 ### 能力目录与工具注册的位置
 
