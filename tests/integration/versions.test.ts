@@ -103,7 +103,10 @@ test('恢复不沿用旧通过记录；不可用时保留正文并标待核对�
   const pending = await unavailable.changesCommit(request, ctx);
   assert.equal(pending.reviewRefs.length, 3);
   assert.equal(f.read().entities.find(e => e.payload.entityType === 'UserDecision')?.pendingReview?.reason, 'unavailable');
-  assert.equal(f.read().entities.find(e => e.payload.entityType === 'OpenQuestion')?.pendingReview?.reason, 'decision_pending');
+  const pendingQuestion = f.read().entities.find(e => e.payload.entityType === 'OpenQuestion');
+  assert.equal(pendingQuestion?.pendingReview?.reason, 'decision_pending');
+  assert.equal(pendingQuestion?.payload.entityType === 'OpenQuestion' ? pendingQuestion.payload.data.status : undefined, 'pending');
+  assert.equal(pendingQuestion?.payload.entityType === 'OpenQuestion' ? pendingQuestion.payload.data.resolution : undefined, '父亲把鞋收下。');
   assert.deepEqual(f.app.contentRead({ scopeRef: f.scopeRef, revision: empty.revision }, ctx), empty);
   await f.app.changesCommit(f.input([{ action: 'restore_revision', revision: f.project.scope.revision }]), ctx);
   const beforeCalls = calls; const confirmedRequest = f.input([{ action: 'restore_revision', revision: saved.revision }]);

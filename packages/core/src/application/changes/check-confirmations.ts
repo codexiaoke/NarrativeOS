@@ -35,7 +35,7 @@ export async function checkConfirmations(snapshot: ContentSnapshot, changed: Set
       }
       target.pendingReview = { reason, decisionRef: record.decisionRef, evidenceVersions };
       delete target.confirmation;
-      if (!options.restore && target.payload.entityType === 'OpenQuestion') target.payload.data.status = 'pending';
+      if (target.payload.entityType === 'OpenQuestion') target.payload.data.status = 'pending';
       return;
     }
     target.confirmation = { decisionRef: record.decisionRef, evidenceVersions: [...refs].map(entityRef => ({ entityRef, recordRevision: entities.get(entityRef)!.recordRevision })) };
@@ -49,7 +49,7 @@ export async function checkConfirmations(snapshot: ContentSnapshot, changed: Set
     if (stale.has(choice.entityRef)) {
       entity.pendingReview = { reason: 'decision_pending', ...(choice.pendingReview?.decisionRef ? { decisionRef: choice.pendingReview.decisionRef } : {}), evidenceVersions: [{ entityRef: choice.entityRef, recordRevision: choice.recordRevision }] };
       delete entity.confirmation;
-      if (!options.restore) entity.payload.data.status = 'pending';
+      entity.payload.data.status = 'pending';
       continue;
     }
     await check(entity, choice);
