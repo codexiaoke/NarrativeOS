@@ -6,3 +6,4 @@ export type { ConfigurationStore, ConfigurationSnapshot } from './configuration.
 
 export type { ContentRepository } from './content.js';
 export type { MediaRepository, MediaFiles, StoredImage } from './media.js';
+export type { StudioRepository } from './studio.js';

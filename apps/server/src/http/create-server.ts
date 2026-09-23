@@ -121,6 +121,12 @@ export function createServer(options: { application: Application; credentials: r
     reply.type(asset.mimeType).header('content-length', bytes.length);
     return reply.send(bytes);
   });
+  app.get<{ Params: { assetRef: string }; Querystring: { scopeRef: string } }>('/api/studio/files/:assetRef', async (request, reply) => {
+    if (!options.application.studio || !request.query.scopeRef) throw denied('FORBIDDEN', '无法读取这张图片。');
+    const { asset, bytes } = await options.application.studio.studioFileRead(request.query.scopeRef, request.params.assetRef, contexts.get(request)!);
+    reply.type(asset.mimeType).header('content-length', bytes.length);
+    return reply.send(bytes);
+  });
   for (const capability of capabilities) app.post(capability.path, {
     schema: { body: capability.inputSchema, response: { 200: capability.outputSchema, ...errors } },
   }, async request => capability.invoke(request.body, contexts.get(request)!));

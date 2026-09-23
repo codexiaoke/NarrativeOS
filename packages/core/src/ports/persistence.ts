@@ -3,11 +3,13 @@ import type { ChangesCommitOutput } from '@narrativeos/contracts/changes';
 import type { DecisionRecord } from '@narrativeos/contracts/decisions';
 import type { Project, ProjectOpen, ProjectCreateOutput } from '@narrativeos/contracts/projects';
 import type { MediaWriteOutput } from '@narrativeos/contracts/media';
+import type { StudioWriteOutput } from '@narrativeos/contracts/studio';
 import type { MediaRepository } from './media.js';
+import type { StudioRepository } from './studio.js';
 
 export interface OperationRecord {
   clientId: string; action: string; scopeRef: string; key: string;
-  fingerprint: string; result: ProjectCreateOutput | ChangesCommitOutput | MediaWriteOutput;
+  fingerprint: string; result: ProjectCreateOutput | ChangesCommitOutput | MediaWriteOutput | StudioWriteOutput;
 }
 export interface ProjectRepository {
   list(input: { after?: string; limit: number; allowedProjectRefs: readonly string[] | null }): Project[];
@@ -25,6 +27,7 @@ export interface UnitOfWork {
   projects: ProjectRepository;
   content: ContentRepository;
   media: MediaRepository;
+  studio: StudioRepository;
   decisions: DecisionRepository;
   operations: {
     find(input: Pick<OperationRecord, 'clientId' | 'action' | 'scopeRef' | 'key'>): OperationRecord | undefined;
@@ -33,7 +36,7 @@ export interface UnitOfWork {
   appendProjectCreated(value: ProjectOpen, clientId: string): void;
 }
 export interface Persistence {
-  read: Pick<UnitOfWork, 'projects' | 'decisions' | 'content' | 'media'>;
+  read: Pick<UnitOfWork, 'projects' | 'decisions' | 'content' | 'media' | 'studio'>;
   transaction<T>(work: (tx: UnitOfWork) => T): T;
   close(): void;
 }

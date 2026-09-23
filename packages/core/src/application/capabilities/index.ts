@@ -9,6 +9,8 @@ import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadInputSc
 import { GraphReadInputSchema, GraphReadOutputSchema } from '@narrativeos/contracts/changes';
 import { MediaReadInputSchema, MediaReadOutputSchema, LookSaveInputSchema, RequirementSaveInputSchema,
   ImagePromptSaveInputSchema, AssetImportInputSchema, AssetAdoptInputSchema, MediaWriteOutputSchema } from '@narrativeos/contracts/media';
+import { StudioReadInputSchema, StudioReadOutputSchema, VisualSubjectSaveInputSchema, VisualPromptSaveInputSchema,
+  VisualImportInputSchema, VisualAdoptInputSchema, VisualReviewInputSchema, StudioWriteOutputSchema } from '@narrativeos/contracts/studio';
 export interface Capability {
   name: string; path: string; description: string; inputSchema: TObject; outputSchema: TObject;
   permission: 'read' | 'write'; readOnly: boolean; idempotent: boolean; external: boolean;
@@ -28,7 +30,22 @@ function define<I extends TObject, O extends TObject>(definition: Omit<Capabilit
 }
 export function createCapabilities(application: Application): readonly Capability[] {
   const media = application.media;
+  const studio = application.studio;
   return [
+    ...(studio ? [
+      define({ name: 'studio_read', path: '/api/studio/read', description: '读取道具、场景、分镜图的设计、提示词、真实候选、采用记录和版本复核状态。先读取现有项目与场次，避免重复建资产。',
+        inputSchema: StudioReadInputSchema, outputSchema: StudioReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: studio.studioRead }),
+      define({ name: 'visual_subject_save', path: '/api/studio/subject/save', description: '保存道具、场景或分镜图设计。道具关联场次及可选段落，场景关联地点，分镜图关联场次和具体段落；修订复用 subjectRef。AI 提案须标明来源，不视为用户采用。',
+        inputSchema: VisualSubjectSaveInputSchema, outputSchema: StudioWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: studio.visualSubjectSave }),
+      define({ name: 'visual_prompt_save', path: '/api/studio/prompt/save', description: '为一项具体视觉设计保存图片提示词和用途，绑定设计版本。由客户端模型撰写；服务不暗中创作。',
+        inputSchema: VisualPromptSaveInputSchema, outputSchema: StudioWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: studio.visualPromptSave }),
+      define({ name: 'visual_import', path: '/api/studio/import', description: '导入真实 PNG/JPEG/WebP 图片为道具、场景或分镜图候选；客户端生成时绑定所用 promptRef。可通过同名 HTTP API 上传本机文件的 Base64，避免图片进入聊天上下文。导入不等于采用。',
+        inputSchema: VisualImportInputSchema, outputSchema: StudioWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: studio.visualImport }),
+      define({ name: 'visual_adopt', path: '/api/studio/adopt', description: '用户明确认可某张道具、场景或分镜图时采用该候选。须先读取并定位候选；过期图需复核。',
+        inputSchema: VisualAdoptInputSchema, outputSchema: StudioWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: studio.visualAdopt }),
+      define({ name: 'visual_review', path: '/api/studio/review', description: '在剧本、设计或提示词变化后记录对旧候选的人工复核及理由。仅代表当前版本组合的核对，不自动采用。',
+        inputSchema: VisualReviewInputSchema, outputSchema: StudioWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: studio.visualReview }),
+    ] : []),
     ...(media ? [
       define({ name: 'asset_context_read', path: '/api/assets/context', description: '读取一位已保存人物的造型、不同用途的图片需求、提示词、真实图片候选、采用记录及需复核原因。revision 是媒体写入基线；人物正文版本另列。用户说“这张可以”时先用候选 ref 定位图片。',
         inputSchema: MediaReadInputSchema, outputSchema: MediaReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: media.mediaRead }),
