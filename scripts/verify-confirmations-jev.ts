@@ -97,14 +97,17 @@ try {
       saved = true;
     } catch (error) { if (!(error instanceof BusinessError)) throw error; rejection = error; }
     const state = app.contentRead({ scopeRef: project.scope.scopeRef }, ctx);
-    const decisionRefs = [...state.entities.flatMap(e => e.confirmation ? [e.confirmation.decisionRef] : []), ...(rejection?.detail.decisionRef ? [rejection.detail.decisionRef] : [])];
+    const decisionRefs = [...state.entities.flatMap(e => e.confirmation ? [e.confirmation.decisionRef] : e.pendingReview?.decisionRef ? [e.pendingReview.decisionRef] : []), ...(rejection?.detail.decisionRef ? [rejection.detail.decisionRef] : [])];
     const records = decisionRefs.map(decisionRef => app.decisionRead({ scopeRef: project.scope.scopeRef, decisionRef }, ctx).record);
-    checks.push({ name: sample.name, expected: sample.expected, saved, rejection: rejection?.detail.code, records, evaluations });
-    console.log(JSON.stringify({ name: sample.name, saved, expected: sample.expected, results: records.map(r => ({ status: r.status, answer: r.provider.status === 'answered' ? r.provider.answer.choice : r.provider.reason })) }));
-    if (saved !== sample.expected) failures.push(sample.name);
+    const confirmed = !!state.entities.find(e => e.payload.entityType === 'UserDecision')?.confirmation;
+    checks.push({ name: sample.name, expectedConfirmed: sample.expected, saved, confirmed, reviewRefs: state.reviewRefs, rejection: rejection?.detail.code, records, evaluations });
+    console.log(JSON.stringify({ name: sample.name, saved, expectedConfirmed: sample.expected, confirmed, results: records.map(r => ({ status: r.status, answer: r.provider.status === 'answered' ? r.provider.answer.choice : r.provider.reason })) }));
+    if (confirmed !== sample.expected) failures.push(sample.name);
     if (!saved) {
-      if (rejection?.detail.code !== 'SEMANTIC_REVIEW_REQUIRED') failures.push(`${sample.name}: unexpected rejection ${rejection?.detail.code}`);
-      assert.equal(state.total, 0, '拒绝写入必须原子回滚'); assert.equal(state.revision, project.scope.revision);
+      failures.push(`${sample.name}: content was not saved (${rejection?.detail.code})`);
+    } else {
+      assert.ok(state.total >= 2);
+      assert.equal(state.reviewRefs.includes(state.entities.find(e => e.payload.entityType === 'UserDecision')!.entityRef), !confirmed);
     }
   }
   assert.deepEqual(failures, [], '真实 Jev 判断存在未通过样例');
