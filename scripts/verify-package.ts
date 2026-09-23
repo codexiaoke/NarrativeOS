@@ -14,7 +14,7 @@ import { Value } from '@narrativeos/contracts/common';
 import { ProjectCreateOutputSchema } from '@narrativeos/contracts/projects';
 import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadOutputSchema, EntityPayloadSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
 import { VersionsListOutputSchema, VersionsCompareOutputSchema } from '@narrativeos/contracts/versions';
-import { DecisionOutputSchema } from '@narrativeos/contracts/decisions';
+import { DecisionOutputSchema, ResearchClaimCheckOutputSchema } from '@narrativeos/contracts/decisions';
 const withJev = process.argv.includes('--with-jev');
 const manifest = JSON.parse(await readFile('dist/package/package.json', 'utf8')) as { version: string };
 const archive = resolve(`dist/narrativeos-cli-${manifest.version}.tgz`);
@@ -109,12 +109,17 @@ try {
       const client = new Client({ name: `installed-${name}-probe`, version: '1' });
       await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name], cwd: scratch }));
       clients.push(client);
-      assert.equal((await client.listTools()).tools.length, 11);
+      assert.equal((await client.listTools()).tools.length, 12);
       const listed = await client.callTool({ name: 'project_list', arguments: {} });
       assert.ok(JSON.stringify(listed.structuredContent).includes('发行包持久化验收'));
       const resumed = await client.callTool({ name: 'context_read', arguments: { scopeRef: created.scope.scopeRef } });
       assert.deepEqual(resumed.structuredContent, content);
+      const checked = await client.callTool({ name: 'research_claim_check', arguments: { scopeRef: created.scope.scopeRef,
+        expectedRevision: content.revision, claim: '明天店铺会开门。', sourceExcerpt: '女儿问：“明天还来吗？”' } });
+      assert.ok(Value.Check(ResearchClaimCheckOutputSchema, checked.structuredContent));
+      if (!withJev) assert.deepEqual(checked.structuredContent, { revision: content.revision, verdict: 'unavailable', reason: 'provider_unavailable' });
     }
+    checks.push('packaged read-only research claim check is available to both client identities without changing project revision');
     const scene = content.entities.find(e => e.payload.entityType === 'Scene')!;
     assert.ok(scene.payload.entityType === 'Scene');
     const beforeBlocks = scene.payload.data.blocks!;
