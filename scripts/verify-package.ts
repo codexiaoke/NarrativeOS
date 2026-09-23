@@ -191,6 +191,25 @@ try {
       await command(process.execPath, [launcher, 'stop']); await command(process.execPath, [launcher, 'start']);
       assert.deepEqual(await request('/api/context/read', { scopeRef }), read.structuredContent);
       checks.push('packaged pending decision and answer survive restart and both stdio identities see review reason');
+
+      const directProject = await request('/api/projects/create', { name: '发行包本地决定验收', idempotencyKey: 'local-decision-project' });
+      assert.ok(Value.Check(ProjectCreateOutputSchema, directProject));
+      const directScope = directProject.scope.scopeRef;
+      const words = '我决定把结尾留白。';
+      const direct = await clients[0]!.callTool({ name: 'changes_commit', arguments: { scopeRef: directScope, expectedRevision: directProject.scope.revision, idempotencyKey: 'literal-decision', summary: '逐字保存用户决定', operations: [
+        { action: 'entity_create', localRef: 'new:words', payload: { entityType: 'Source', data: { title: '用户原话', kind: 'user', excerpt: words } } },
+        { action: 'entity_create', localRef: 'new:decision', payload: { entityType: 'UserDecision', data: { title: '用户原话', text: words, sourceRef: 'new:words' } } },
+      ] } });
+      assert.ok(Value.Check(ChangesCommitOutputSchema, direct.structuredContent));
+      const directRead = await clients[1]!.callTool({ name: 'context_read', arguments: { scopeRef: directScope } });
+      assert.ok(Value.Check(ContentReadOutputSchema, directRead.structuredContent));
+      const directChoice = directRead.structuredContent.entities.find(e => e.payload.entityType === 'UserDecision')!;
+      assert.ok(directChoice.confirmation && 'ruleId' in directChoice.confirmation);
+      assert.equal(directChoice.confirmation.ruleId, 'literal_explicit_decision@1');
+      assert.deepEqual(directRead.structuredContent.reviewRefs, []);
+      await command(process.execPath, [launcher, 'stop']); await command(process.execPath, [launcher, 'start']);
+      assert.deepEqual(await request('/api/context/read', { scopeRef: directScope }), directRead.structuredContent);
+      checks.push('installed service confirms verbatim explicit decision locally without Jev and preserves it across clients and restart');
     }
     if (withJev) {
       const project = await request('/api/projects/create', { name: '发行包真实连续性合成测试', idempotencyKey: 'live-continuity' });
