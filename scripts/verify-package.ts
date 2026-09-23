@@ -48,7 +48,7 @@ try {
   }
   await writeFile(configPath, JSON.stringify(config), { mode: 0o600 }); const originalConfig = await readFile(configPath, 'utf8');
   const members = (await command('tar', ['-tzf', archive])).trim().split('\n');
-  assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/migrations\/[^/]+\.sql|resources\/(skills\/((co-creation|storycraft|creative-research|revision-review)\/SKILL\.md|_shared\/(common|decisions|graph|research|persistence)\.md)|integrations\/(codex\/(integration\.json|README\.md|templates\/plugin\.json)|workbuddy\/(integration\.json|README\.md|templates\/(connector-meta\.json|icon\.svg))))|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.1\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name)));
+  assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/migrations\/[^/]+\.sql|resources\/(skills\/((co-creation|storycraft|creative-research|revision-review|visual-assets)\/SKILL\.md|_shared\/(common|decisions|graph|research|persistence)\.md)|integrations\/(codex\/(integration\.json|README\.md|templates\/plugin\.json)|workbuddy\/(integration\.json|README\.md|templates\/(connector-meta\.json|icon\.svg))))|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.1\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name)));
   assert.ok(members.includes('package/resources/ontologies/filmmaking/versions/0.1.0/manifest.json'));
   checks.push('archive contains only explicit release whitelist');
   console.log('正在仓库外用隔离 npm 缓存安装；已禁用安装脚本及 C/C++ 编译器。');
@@ -89,7 +89,7 @@ try {
     const mcp = JSON.parse(await readFile(exported.mcpConfig, 'utf8'));
     assert.equal(mcp.mcpServers.narrativeos.command, active.nodePath);
     assert.deepEqual(mcp.mcpServers.narrativeos.args, [await realpath(launcher), 'mcp', '--stdio', '--client', client]);
-    for (const skill of ['co-creation', 'storycraft', 'creative-research', 'revision-review']) {
+    for (const skill of ['co-creation', 'storycraft', 'creative-research', 'revision-review', 'visual-assets']) {
       const directory = join(destination, 'skills', skill);
       assert.ok((await readFile(join(directory, 'SKILL.md'), 'utf8')).includes('NarrativeOS'));
       assert.ok(await readFile(join(directory, 'references/common.md'), 'utf8'));
@@ -114,7 +114,11 @@ try {
       const client = new Client({ name: `installed-${name}-probe`, version: '1' });
       await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name], cwd: scratch }));
       clients.push(client);
-      assert.equal((await client.listTools()).tools.length, 12);
+      const tools = (await client.listTools()).tools;
+      assert.equal(tools.length, 18);
+      for (const mediaTool of ['asset_context_read', 'character_look_save', 'asset_requirement_save', 'image_prompt_save', 'asset_import', 'asset_adopt']) {
+        assert.ok(tools.some(tool => tool.name === mediaTool), `${name} missing ${mediaTool}`);
+      }
       const listed = await client.callTool({ name: 'project_list', arguments: {} });
       assert.ok(JSON.stringify(listed.structuredContent).includes('发行包持久化验收'));
       const resumed = await client.callTool({ name: 'context_read', arguments: { scopeRef: created.scope.scopeRef } });
