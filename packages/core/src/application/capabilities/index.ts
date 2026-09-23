@@ -46,7 +46,7 @@ export function createCapabilities(application: Application): readonly Capabilit
       inputSchema: ProjectOpenInputSchema, outputSchema: ProjectOpenSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.projectOpen }),
     define({ name: 'decision_evaluate', path: '/api/decisions/evaluate', description: '对当前原话或文本做有限 Jev 判断：意图、当前步骤的信息充分性/调研需求、证据支持、反馈分类、用户确认、显式断言对的连续性。连续性比较使用有类型的断言、引用名称和本体谓词含义，结果只覆盖这一对；正式采用由共享写入服务重新选取相关对检查。scopeRef/revision 来自 project_open。判断不构成授权，不写正文；uncertain 要核对已有上下文或补充信息，unavailable 要修复配置。会发送所填文本和项目基本信息到已配置 Jev，并保存判断记录。',
       inputSchema: DecisionEvaluateInputSchema, outputSchema: DecisionOutputSchema, permission: 'write', readOnly: false, idempotent: false, external: true, run: application.decisionEvaluate }),
-    define({ name: 'decision_read', path: '/api/decisions/read', description: '读取同一 scopeRef 内的判断记录。decisionRef 来自 decision_evaluate；isCurrent=false 表示项目已变更，不能直接沿用旧判断。',
+    define({ name: 'decision_read', path: '/api/decisions/read', description: '读取同一 scopeRef 内的判断记录。decisionRef 可来自单独判断或已保存记录的检查引用。isCurrent 表示判断仍针对当前版本或仍绑定未变化的当前依据；即使为 true，uncertain/unavailable 也没有通过。false 表示不能沿用旧判断。sourceRevision 是发起判断时的并发基线，正式保存产生新修订后不可只凭版本号断定检查已过期。',
       inputSchema: DecisionReadInputSchema, outputSchema: DecisionOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.decisionRead }),
   ].sort((a, b) => a.name.localeCompare(b.name));
 }

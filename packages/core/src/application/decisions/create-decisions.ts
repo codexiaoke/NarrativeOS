@@ -57,7 +57,18 @@ export function createDecisions(ports: { persistence: Persistence; system: Syste
       const project = scope(input.scopeRef, ctx, 'read');
       const saved = persistence.read.decisions.read(input.scopeRef, input.decisionRef);
       if (!saved) throw new BusinessError({ code: 'NOT_FOUND', message: '没有找到该范围内的判断记录。', retryable: false });
-      return { record: saved.record, currentRevision: project.scope.revision, isCurrent: saved.record.sourceRevision === project.scope.revision, reused: true };
+      const snapshot = persistence.read.content.read(input.scopeRef, project.scope.revision);
+      const versions = new Map(snapshot?.entities.map(entity => [entity.entityRef, entity.recordRevision]));
+      const matchesCurrentEvidence = (refs: readonly { entityRef: string; recordRevision: string }[]) =>
+        refs.length > 0 && refs.every(ref => versions.get(ref.entityRef) === ref.recordRevision);
+      // A formal commit evaluates against its pre-commit revision, then binds the
+      // judgment to records in the newly committed revision. An unchanged binding
+      // is current evidence even though sourceRevision names the old revision.
+      const attached = snapshot?.entities.some(entity => [entity.confirmation, entity.pendingReview].some(check =>
+        check?.decisionRef === input.decisionRef && matchesCurrentEvidence(check.evidenceVersions)))
+        || snapshot?.claims.some(claim => claim.decisionRefs.includes(input.decisionRef) && matchesCurrentEvidence(claim.evidenceVersions));
+      return { record: saved.record, currentRevision: project.scope.revision,
+        isCurrent: saved.record.sourceRevision === project.scope.revision || !!attached, reused: true };
     },
   };
 }

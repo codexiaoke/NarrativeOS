@@ -110,10 +110,13 @@ test('Jev 故障只阻塞采用，草稿可存；通过记录由后端生成，�
   assert.match(sent.claim, /巷口店铺/); assert.match(sent.claim, /predicateMeaning/); assert.match(sent.sourceExcerpt, /营业至晚上九点/);
   const adopted = f.read().claims[0]!;
   assert.equal(adopted.decisionRefs.length, 1);
-  assert.equal(app.decisionRead({ scopeRef: f.project.scope.scopeRef, decisionRef: adopted.decisionRefs[0]! }, ctx).record.provider.status, 'answered');
+  const attachedDecision = app.decisionRead({ scopeRef: f.project.scope.scopeRef, decisionRef: adopted.decisionRefs[0]! }, ctx);
+  assert.equal(attachedDecision.record.provider.status, 'answered');
+  assert.equal(attachedDecision.isCurrent, true);
   const source = find(f.read(), 'Source');
   const changed = await app.changesCommit(f.input([{ action: 'entity_update', entityRef: source.entityRef, changes: { entityType: 'Source', data: { excerpt: '营业至晚上八点。' } } }]), ctx);
   assert.deepEqual(changed.reviewRefs, [record.claimRef]);
+  assert.equal(app.decisionRead({ scopeRef: f.project.scope.scopeRef, decisionRef: adopted.decisionRefs[0]! }, ctx).isCurrent, false);
   assert.equal(f.read().claims[0]!.evidenceVersions.find(e => e.entityRef === source.entityRef)!.recordRevision, source.recordRevision);
 });
 test('证据矛盾时不采用；客户端不能注入通过标志', async t => {
@@ -332,6 +335,7 @@ test('Jev 不确定时原话和选择留存；重新核对通过后才能关闭�
   assert.deepEqual(new Set(initial.reviewRefs), new Set([choice.entityRef, question.entityRef]));
   const decision = f.app.decisionRead({ scopeRef: initial.scopeRef, decisionRef: choice.pendingReview!.decisionRef! }, ctx);
   assert.equal(decision.record.status, 'uncertain');
+  assert.equal(decision.isCurrent, true);
   const previous = f.read();
   await assert.rejects(f.app.changesCommit(f.input([basic[1]!, { action: 'claim_create', localRef: 'new:fact', claim: assertion('new:father', [choice.entityRef]) }]), ctx), errorCode('SEMANTIC_REVIEW_REQUIRED'));
   assert.deepEqual(f.read(), previous);
@@ -388,9 +392,11 @@ test('原话上下文更新后决定、已解决问题和采用断言失效；�
   const f = fixture(t, { ...confirmed, async evaluate(input) { return JSON.parse(input.state).scenario === 'user_confirmation' ? confirmed.evaluate(input) : supported.evaluate(input); } });
   const saved = await f.app.changesCommit(f.input([...confirmationOperations(), basic[1]!, { action: 'claim_create', localRef: 'new:fact', claim: assertion('new:father', ['new:choice']) }]), ctx);
   const choice = find(f.read(), 'UserDecision'); const question = find(f.read(), 'OpenQuestion'); const fact = f.read().claims[0]!;
+  assert.equal(f.app.decisionRead({ scopeRef: saved.scopeRef, decisionRef: choice.confirmation!.decisionRef }, ctx).isCurrent, true);
   const contextRef = saved.created.find(e => e.localRef === 'new:context')!.ref;
   const edited = await f.app.changesCommit(f.input([{ action: 'entity_update', entityRef: contextRef, changes: { entityType: 'Source', data: { excerpt: '第二个方案实际是钥匙交给房东。' } } }]), other);
   assert.deepEqual(new Set(edited.reviewRefs), new Set([choice.entityRef, question.entityRef, fact.claimRef]));
+  assert.equal(f.app.decisionRead({ scopeRef: saved.scopeRef, decisionRef: choice.confirmation!.decisionRef }, ctx).isCurrent, false);
   assert.deepEqual(f.app.contentRead({ scopeRef: saved.scopeRef, revision: saved.revision }, ctx).reviewRefs, []);
   const reopened = await f.app.changesCommit(f.input([{ action: 'entity_update', entityRef: question.entityRef, changes: { entityType: 'OpenQuestion', data: { resolution: '钥匙留在柜台。' } } }]), ctx);
   assert.equal(questionData(f.read()).status, 'pending');
