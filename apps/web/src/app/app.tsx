@@ -1,16 +1,24 @@
 import { useEffect, useState } from 'react';
 import { ConfigurationOutputSchema, ConfigurationCheckOutputSchema, type ConfigurationOutput, type ConfigurationCheckOutput } from '@narrativeos/contracts/configuration';
 import { ProjectListOutputSchema, ProjectOpenSchema, type Project, type ProjectOpen } from '@narrativeos/contracts/projects';
-import { api, initializeSession, onSessionExpired, SESSION_EXPIRED_MESSAGE } from '../lib/api-client';
+import { accountConfigured, api, initializeSession, logout, onSessionExpired, SESSION_EXPIRED_MESSAGE } from '../lib/api-client';
 import { ProjectReader } from '../features/projects';
+import { AuthGate } from '../features/auth/auth-gate';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
 
 export function App() {
-  const [page, setPage] = useState<'projects' | 'settings'>(() => new URLSearchParams(location.search).has('project') ? 'projects' : 'settings');
+  const [page, setPage] = useState<'projects' | 'settings'>('projects');
   const [ready, setReady] = useState(false);
+  const [authMode, setAuthMode] = useState<'loading' | 'login' | 'setup' | 'ready'>('loading');
+  const [setupCode] = useState(() => {
+    const params = new URLSearchParams(location.hash.slice(1));
+    const code = params.get('setup') ?? params.get('bootstrap') ?? '';
+    if (code) history.replaceState(null, '', location.pathname + location.search);
+    return code;
+  });
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [configuration, setConfiguration] = useState<ConfigurationOutput>();
@@ -25,7 +33,7 @@ export function App() {
   useEffect(() => onSessionExpired(() => {
     setReady(false); setConfiguration(undefined); setApiKey(''); setCheck(undefined);
     setProject(undefined); setProjects([]); setNextCursor(null); setNotice('');
-    setError(SESSION_EXPIRED_MESSAGE);
+    setAuthMode('login'); setError(SESSION_EXPIRED_MESSAGE);
   }), []);
   function applySettings(data: ConfigurationOutput) {
     setConfiguration(data); setApiUrl(data.configuration.jev.apiUrl); setModel(data.configuration.jev.model); setApiKey('');
@@ -35,11 +43,17 @@ export function App() {
     const [settings, list] = await Promise.all([api('/api/configuration/read', {}, ConfigurationOutputSchema), api('/api/projects/list', {}, ProjectListOutputSchema)]);
     applySettings(settings); setProjects(list.projects); setNextCursor(list.nextCursor);
   }
-  useEffect(() => { void initializeSession().then(refresh).then(async () => {
+  async function loadAfterLogin() {
+    setError('');
+    await refresh();
     const projectRef = new URLSearchParams(location.search).get('project');
     if (projectRef) try { setProject(await api('/api/projects/open', { projectRef }, ProjectOpenSchema)); } catch (e) { setError(message(e)); }
-    setReady(true);
-  }).catch(e => setError(message(e))); }, []);
+    setReady(true); setAuthMode('ready');
+  }
+  useEffect(() => { void (async () => {
+    if (await initializeSession()) await loadAfterLogin();
+    else setAuthMode(await accountConfigured() ? 'login' : 'setup');
+  })().catch(e => setError(message(e))); }, []);
   async function openProject(projectRef: string) {
     setProject(undefined);
     const value = await api('/api/projects/open', { projectRef }, ProjectOpenSchema);
@@ -55,11 +69,12 @@ export function App() {
   return <main className="mx-auto max-w-5xl px-5 py-8 sm:px-10">
     <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
       <div><h1 className="text-2xl font-semibold tracking-tight">NarrativeOS</h1><p className="mt-1 text-sm text-muted-foreground">在熟悉的 AI 客户端中创作，在这里管理和核对。</p></div>
-      {ready && <nav aria-label="主导航" className="flex gap-2"><Button variant={page === 'projects' ? 'default' : 'outline'} onClick={() => setPage('projects')}>作品</Button><Button variant={page === 'settings' ? 'default' : 'outline'} onClick={() => setPage('settings')}>设置</Button></nav>}
+      {ready && <nav aria-label="主导航" className="flex gap-2"><Button variant={page === 'projects' ? 'default' : 'outline'} onClick={() => setPage('projects')}>作品</Button><Button variant={page === 'settings' ? 'default' : 'outline'} onClick={() => setPage('settings')}>设置</Button><Button variant="ghost" onClick={() => void run(async () => { await logout(); setReady(false); setAuthMode('login'); setProject(undefined); setProjects([]); })}>退出</Button></nav>}
     </header>
     {error && <div role="alert" className="mb-5 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">{error}</div>}
     {notice && <p role="status" className="mb-5 rounded-lg border p-4 text-sm">{notice}</p>}
-    {!ready && !error && <p role="status">正在连接本机服务…</p>}
+    {authMode === 'loading' && !error && <p role="status">正在连接本机服务…</p>}
+    {(authMode === 'login' || authMode === 'setup') && <AuthGate mode={authMode} setupCode={setupCode} onAuthenticated={loadAfterLogin} />}
     {ready && page === 'settings' && configuration && <Card className="max-w-2xl">
       <CardHeader><CardTitle>Jev 判断服务</CardTitle><CardDescription>帮助识别创作意图、需要调研的问题与证据支持程度。创作模型仍由你的 AI 客户端提供。</CardDescription></CardHeader>
       <form onSubmit={event => { event.preventDefault(); void run(save); }}>

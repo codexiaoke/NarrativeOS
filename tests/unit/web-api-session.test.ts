@@ -1,7 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Type } from '@narrativeos/contracts/common';
-import { api, onSessionExpired, SESSION_EXPIRED_MESSAGE } from '../../apps/web/src/lib/api-client.js';
+import { api, initializeSession, login, onSessionExpired, SESSION_EXPIRED_MESSAGE } from '../../apps/web/src/lib/api-client.js';
+
+test('固定登录页允许会话失效后重新输入密码，并使用新 CSRF 读取作品', async t => {
+  const paths: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const path = String(input); paths.push(path);
+    if (path === '/api/session') return new Response('', { status: 401 });
+    if (path === '/api/session/login') {
+      assert.equal(JSON.parse(String(init?.body)).password, 'local-test-password');
+      return Response.json({ csrf: 'new-session-csrf' });
+    }
+    assert.equal(init?.headers && (init.headers as Record<string, string>)['x-narrativeos-csrf'], 'new-session-csrf');
+    return Response.json({});
+  });
+  assert.equal(await initializeSession(), false);
+  await login('local-test-password');
+  await api('/api/projects/list', {}, Type.Object({}));
+  assert.deepEqual(paths, ['/api/session', '/api/session/login', '/api/projects/list']);
+});
 
 test('页面读取失去认证时通知所有已挂载入口，撤销订阅后不再通知', async t => {
   // A proxy may return HTML for a 401; authentication state must still be cleared.

@@ -1,6 +1,7 @@
 import { Value, type Static, type TSchema } from '@narrativeos/contracts/common';
+import { SessionAuthOutputSchema, SessionStateOutputSchema } from '@narrativeos/contracts/configuration';
 let csrf = '';
-export const SESSION_EXPIRED_MESSAGE = '网页连接已失效，尚未重新读取作品。请通过 NarrativeOS 的 open 命令重新打开网页。';
+export const SESSION_EXPIRED_MESSAGE = '登录已失效，尚未重新读取作品。请重新登录。';
 const sessionExpiredListeners = new Set<() => void>();
 export function onSessionExpired(listener: () => void): () => void {
   sessionExpiredListeners.add(listener);
@@ -18,15 +19,40 @@ async function request(path: string, options?: RequestInit): Promise<Response> {
     throw new Error('暂时无法连接本机服务，请确认服务正在运行，稍后刷新重试。');
   }
 }
-export async function initializeSession(): Promise<void> {
-  const params = new URLSearchParams(location.hash.slice(1));
-  const code = params.get('bootstrap');
-  if (code) history.replaceState(null, '', location.pathname + location.search);
-  const response = code ? await request('/api/session/exchange', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }) }) : await request('/api/session');
-  if (!response.ok) throw new Error('请通过 NarrativeOS 的 open 命令重新打开网页。登录链接只能使用一次。');
+async function authenticated(response: Response): Promise<void> {
+  if (!response.ok) throw new Error(await responseMessage(response, '登录暂时无法完成。'));
   const data: unknown = await response.json();
-  if (!data || typeof data !== 'object' || !('csrf' in data) || typeof data.csrf !== 'string') throw new Error('网页会话未能建立，请重新打开。');
+  if (!Value.Check(SessionAuthOutputSchema, data)) throw new Error('网页会话未能建立，请重新登录。');
   csrf = data.csrf;
+}
+async function responseMessage(response: Response, fallback: string) {
+  try { const data: unknown = await response.json(); if (data && typeof data === 'object' && 'error' in data && data.error && typeof data.error === 'object' && 'message' in data.error && typeof data.error.message === 'string') return data.error.message; }
+  catch { /* Use a generic message for malformed responses. */ }
+  return fallback;
+}
+export async function initializeSession(): Promise<boolean> {
+  const response = await request('/api/session');
+  if (response.status === 401) return false;
+  await authenticated(response);
+  return true;
+}
+export async function accountConfigured(): Promise<boolean> {
+  const response = await request('/api/session/state');
+  if (!response.ok) throw new Error('暂时无法读取登录状态，请稍后刷新。');
+  const data: unknown = await response.json();
+  if (!Value.Check(SessionStateOutputSchema, data)) throw new Error('登录状态格式异常，请稍后刷新。');
+  return data.accountConfigured;
+}
+export async function login(password: string): Promise<void> {
+  await authenticated(await request('/api/session/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'admin', password }) }));
+}
+export async function setupAccount(code: string, password: string): Promise<void> {
+  await authenticated(await request('/api/session/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, username: 'admin', password }) }));
+}
+export async function logout(): Promise<void> {
+  const response = await request('/api/session/logout', { method: 'POST', headers: { 'content-type': 'application/json', 'x-narrativeos-csrf': csrf }, body: '{}' });
+  if (!response.ok && response.status !== 401) throw new Error(await responseMessage(response, '退出失败，请稍后重试。'));
+  csrf = '';
 }
 export async function api<T extends TSchema>(path: string, input: unknown, schema: T, signal?: AbortSignal): Promise<Static<T>> {
   const response = await request(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-narrativeos-csrf': csrf }, body: JSON.stringify(input), ...(signal ? { signal } : {}) });
