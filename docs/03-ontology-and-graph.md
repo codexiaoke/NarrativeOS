@@ -37,6 +37,8 @@ Scene 表示一场戏，Location 表示空间，二者不能混用。人物年�
 
 剧情的事件发生顺序与观众获知顺序分别记录，剧本和镜头引用同一事件身份。StoryboardFrame 关联画面 Asset，不重复保存文件；人物 / 场景 / 道具资产集共用 AssetSet 机制，按其目标类型和用途校验。提示词依赖正式事实和参考版本，ExecutionPlan 固定实际输入，Job 不在执行时重新读取「最新提示词」。
 
+首版已落地的本体只覆盖 StoryPlan、Character、Location、Plotline、Event、Scene、Source、CreativeIntent、UserDecision 和 OpenQuestion 等类型；不能把上表尚在设计中的对象当作已实现。当前图谱规则还会在正式采用前检查：同一叙事范围内，世界事实的 `precedes`（故事内事件顺序）与 `revealed_before`（观众获知顺序）分别不能成环。草稿和提案允许保留尚未解决的顺序疑点；本地规则不借 Jev 的判断记录冒充通过。其他语义疑点仍按 [07](07-configuration-and-jev.md) 的适用性边界处理。
+
 ## 身份、修订与分支
 
 - 每个对象有稳定 ID，重命名不改变身份；引用不靠自然语言名称匹配。
@@ -71,7 +73,7 @@ Scene 表示一场戏，Location 表示空间，二者不能混用。人物年�
 | appears_in / occurs_at | 人物 → 场；事件 → 地点 | 场上下文 |
 | wears / uses | 人物 → 装造 / 道具，附范围 | 连续性 |
 | depicts / realizes | 素材 → 人物装造；镜头 → 事件 | 视觉表达与故事对应 |
-| precedes / member_of | 事件间；镜头 → 序列，附顺序 | 叙事时序与呈现顺序 |
+| precedes / revealed_before / member_of | 事件 → 事件；事件 → 故事线 | 分别记录故事内先后、观众获知先后及故事线归属 |
 | supports / contradicts | 来源或审读 → 断言 | 证据与分歧 |
 | references / derived_from | 制作输入 → 精确素材版本；结果 → 输入或任务 | 溯源 |
 | depends_on | 制作方案 → 被依赖的对象 / 属性 / 修订 | 影响分析 |
