@@ -1,8 +1,8 @@
 import { BusinessError } from '@narrativeos/contracts/common';
-import { initializeRuntime, acquireRuntimeLock, readPrivateJson, atomicJson, createAccountStore } from '@narrativeos/adapters/files';
+import { initializeRuntime, acquireRuntimeLock, readPrivateJson, atomicJson, createAccountStore, createMediaFiles } from '@narrativeos/adapters/files';
 import { readApplicationConfig, loadOntology } from '@narrativeos/adapters/files';
 import { IdentitySchema, ActiveReleaseSchema, UpgradeJournalSchema } from '@narrativeos/contracts/runtime';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import { readFile, rm, access } from 'node:fs/promises';
 import { createConfigurationStore } from '@narrativeos/adapters/files';
 import { createJevProvider } from '@narrativeos/adapters/jev';
@@ -15,7 +15,7 @@ export function bootstrap(options: { databasePath: string; migrationsDirectory: 
   const ontology = options.ontologyPath ? loadOntology(options.ontologyPath) : undefined;
   const persistence = createSqlitePersistence(options);
   const configuration = options.configPath ? createConfigurationStore(options.configPath) : undefined;
-  const application = createApplication({ persistence, system, ...(ontology ? { ontology } : {}), ...(configuration ? {
+  const application = createApplication({ persistence, system, mediaFiles: createMediaFiles(join(dirname(options.databasePath), 'media')), ...(ontology ? { ontology } : {}), ...(configuration ? {
     configuration,
     // A connection check pins the exact snapshot it reports; business decisions use current settings.
     getDecisionProvider: async (snapshot?: ApplicationConfig['jev']) => createJevProvider(snapshot ?? (await configuration.read()).config.jev),

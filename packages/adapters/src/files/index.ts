@@ -2,3 +2,4 @@ export { applicationConfigPath, ensureApplicationConfig, readApplicationConfig, 
 export { defaultProductRoot, runtimePaths, initializeRuntime, readPrivateJson, atomicJson, atomicFile, acquireRuntimeLock, removePrivateFile } from './runtime.js';
 export { createAccountStore, type AccountStore } from './account.js';
 export { loadOntology } from './ontology.js';
+export { createMediaFiles } from './media.js';

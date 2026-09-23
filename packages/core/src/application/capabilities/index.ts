@@ -7,6 +7,8 @@ import type { Application, ExecutionContext } from '../create-application.js';
 import { authorize } from '../access/authorize.js';
 import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadInputSchema, ContentReadOutputSchema, ImpactInputSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
 import { GraphReadInputSchema, GraphReadOutputSchema } from '@narrativeos/contracts/changes';
+import { MediaReadInputSchema, MediaReadOutputSchema, LookSaveInputSchema, RequirementSaveInputSchema,
+  ImagePromptSaveInputSchema, AssetImportInputSchema, AssetAdoptInputSchema, MediaWriteOutputSchema } from '@narrativeos/contracts/media';
 export interface Capability {
   name: string; path: string; description: string; inputSchema: TObject; outputSchema: TObject;
   permission: 'read' | 'write'; readOnly: boolean; idempotent: boolean; external: boolean;
@@ -25,7 +27,22 @@ function define<I extends TObject, O extends TObject>(definition: Omit<Capabilit
   } };
 }
 export function createCapabilities(application: Application): readonly Capability[] {
+  const media = application.media;
   return [
+    ...(media ? [
+      define({ name: 'asset_context_read', path: '/api/assets/context', description: '读取一位已保存人物的造型、不同用途的图片需求、提示词、真实图片候选、采用记录及需复核原因。revision 是媒体写入基线；人物正文版本另列。用户说“这张可以”时先用候选 ref 定位图片。',
+        inputSchema: MediaReadInputSchema, outputSchema: MediaReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: media.mediaRead }),
+      define({ name: 'character_look_save', path: '/api/assets/look/save', description: '为当前人物保存或修订一套具体造型。首次不传 lookRef；修订复用 lookRef 并形成新版本。内容须来自用户或明确标为 AI 提案，不自动采用旧图。',
+        inputSchema: LookSaveInputSchema, outputSchema: MediaWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: media.lookSave }),
+      define({ name: 'asset_requirement_save', path: '/api/assets/requirement/save', description: '为某造型保存一项具体图片用途和要求；face_closeup 与 full_body 分别保存。修订复用 requirementRef，关联的旧提示词和候选会显示待复核。',
+        inputSchema: RequirementSaveInputSchema, outputSchema: MediaWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: media.requirementSave }),
+      define({ name: 'image_prompt_save', path: '/api/assets/prompt/save', description: '保存外部 AI 或用户撰写的图片提示词，绑定具体人物、造型和需求版本。脸部近景用 head_and_shoulders，全身参考用 head_to_toe；两种用途不能共用完全相同的正文。生成前读取当前版本。',
+        inputSchema: ImagePromptSaveInputSchema, outputSchema: MediaWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: media.imagePromptSave }),
+      define({ name: 'asset_import', path: '/api/assets/import', description: '导入真实 PNG/JPEG/WebP 图片字节并生成候选。客户端内置生成结果须关联实际使用的 promptRef；未知模型参数保持空。可通过同名 HTTP API 从本机文件编码上传，避免把整张图放进聊天上下文。导入不等于采用。',
+        inputSchema: AssetImportInputSchema, outputSchema: MediaWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: media.assetImport }),
+      define({ name: 'asset_adopt', path: '/api/assets/adopt', description: '用户明确选中某张候选图时，按 requirementRef 和 candidateRef 采用这一用途的具体文件版本。先 asset_context_read 核对候选；人物、造型、需求或提示词改变后的旧候选需要先复核，不能静默采用。',
+        inputSchema: AssetAdoptInputSchema, outputSchema: MediaWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: media.assetAdopt }),
+    ] : []),
     define({ name: 'versions_list', path: '/api/versions/list', description: '读取本分支保存历史及摘要，返回稳定 revision。翻页固定返回的 revision，并以 nextCursor 作为 before；不根据聊天记忆猜旧版本。',
       inputSchema: VersionsListInputSchema, outputSchema: VersionsListOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.versionsList }),
     define({ name: 'versions_compare', path: '/api/versions/compare', description: '比较同一分支两个保存版本的对象、断言和检查记录，分页返回前后内容及新增/移除/修改。版本引用来自 versions_list；比较不写入、不自动合并。这是已保存快照间的差异，不是恢复执行预览；历史 reviewRefs/检查结果不能预测恢复后的状态。实际恢复生成新修订、重建引用版本并重新检查，以提交结果为准。',

@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { Persistence, UnitOfWork, OperationRecord, ProjectRepository, StoredDecision } from '@narrativeos/core/ports';
 import type { Project, ProjectOpen } from '@narrativeos/contracts/projects';
+import type { MediaState } from '@narrativeos/contracts/media';
+import { BusinessError } from '@narrativeos/contracts/common';
 
 export function createSqlitePersistence(options: { databasePath: string; migrationsDirectory: string }): Persistence {
   if (options.databasePath !== ':memory:') mkdirSync(dirname(options.databasePath), { recursive: true, mode: 0o700 });
@@ -49,6 +51,23 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
   const tx: UnitOfWork = {
     projects,
     content: createContentRepository(db),
+    media: {
+      read(scopeRef) {
+        const row = db.prepare('SELECT state_json FROM media_states WHERE scope_ref=?').get(scopeRef) as { state_json: string } | undefined;
+        return row ? JSON.parse(row.state_json) as MediaState : undefined;
+      },
+      save(state, expectedRevision) {
+        if (expectedRevision === 'media:empty') {
+          const prior = db.prepare('SELECT revision FROM media_states WHERE scope_ref=?').get(state.scopeRef);
+          if (prior) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '人物资产已更新，请重新读取。', retryable: false });
+          db.prepare('INSERT INTO media_states(scope_ref,revision,state_json) VALUES(?,?,?)').run(state.scopeRef, state.revision, JSON.stringify(state));
+          return;
+        }
+        const changed = db.prepare('UPDATE media_states SET revision=?,state_json=? WHERE scope_ref=? AND revision=?')
+          .run(state.revision, JSON.stringify(state), state.scopeRef, expectedRevision);
+        if (changed.changes !== 1) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '人物资产已更新，请重新读取。', retryable: false });
+      },
+    },
     decisions: {
       find(scopeRef, fingerprint, providerIdentity) {
         const row = db.prepare('SELECT data_json FROM decision_records WHERE scope_ref=? AND fingerprint=? AND provider_identity=? ORDER BY rowid DESC LIMIT 1').get(scopeRef, fingerprint, providerIdentity) as { data_json: string } | undefined;
@@ -82,7 +101,7 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
     },
   };
   return {
-    read: { projects, decisions: tx.decisions, content: tx.content },
+    read: { projects, decisions: tx.decisions, content: tx.content, media: tx.media },
     transaction(work) {
       return db.transaction(() => {
         const result = work(tx);

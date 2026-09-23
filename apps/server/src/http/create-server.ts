@@ -12,7 +12,7 @@ import type { Application, ExecutionContext } from '@narrativeos/core/applicatio
 
 export interface ClientCredential { token: string; context: ExecutionContext }
 export function createServer(options: { application: Application; credentials: readonly ClientCredential[]; instanceId: string; accounts?: AccountStore; webDirectory?: string; version?: string; isMaintaining?: () => Promise<boolean> }) {
-  const app = Fastify({ logger: false, bodyLimit: 1024 * 1024, ajv: { customOptions: { removeAdditional: false, coerceTypes: false, useDefaults: false } } });
+  const app = Fastify({ logger: false, bodyLimit: 24 * 1024 * 1024, ajv: { customOptions: { removeAdditional: false, coerceTypes: false, useDefaults: false } } });
   const sessions = createSessions();
   let failedLogins = 0;
   let loginBlockedUntil = 0;
@@ -115,6 +115,12 @@ export function createServer(options: { application: Application; credentials: r
   }
   app.get('/health', async () => ({ status: 'ok', instanceId: options.instanceId, pid: process.pid, version: options.version ?? 'development', maintenance: await options.isMaintaining?.() ?? false }));
   const capabilities = createCapabilities(options.application);
+  app.get<{ Params: { assetRef: string }; Querystring: { scopeRef: string } }>('/api/media/files/:assetRef', async (request, reply) => {
+    if (!options.application.media || !request.query.scopeRef) throw denied('FORBIDDEN', '无法读取这张图片。');
+    const { asset, bytes } = await options.application.media.mediaFileRead(request.query.scopeRef, request.params.assetRef, contexts.get(request)!);
+    reply.type(asset.mimeType).header('content-length', bytes.length);
+    return reply.send(bytes);
+  });
   for (const capability of capabilities) app.post(capability.path, {
     schema: { body: capability.inputSchema, response: { 200: capability.outputSchema, ...errors } },
   }, async request => capability.invoke(request.body, contexts.get(request)!));

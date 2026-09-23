@@ -17,7 +17,8 @@
     "./script": "./src/script/index.ts",
     "./knowledge": "./src/knowledge/index.ts",
     "./changes": "./src/changes/index.ts",
-    "./versions": "./src/versions/index.ts"
+    "./versions": "./src/versions/index.ts",
+    "./media": "./src/media/index.ts"
   },
   "dependencies": {
     "@sinclair/typebox": "0.34.52"

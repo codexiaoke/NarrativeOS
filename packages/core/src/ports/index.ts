@@ -5,3 +5,4 @@ export type { ChoiceQuestion, ChoiceAnswer, DecisionFailure, ProviderEvaluation,
 export type { ConfigurationStore, ConfigurationSnapshot } from './configuration.js';
 
 export type { ContentRepository } from './content.js';
+export type { MediaRepository, MediaFiles, StoredImage } from './media.js';

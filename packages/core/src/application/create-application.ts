@@ -13,9 +13,11 @@ import type { ExecutionContext } from './execution-context.js';
 import type { Ontology } from '@narrativeos/contracts/ontology';
 import { createContent } from './changes/create-content.js';
 import { validateOntology } from '../domain/ontology/validate-content.js';
+import { createMedia } from './media/create-media.js';
+import type { MediaFiles } from '../ports/media.js';
 export type { ExecutionContext } from './execution-context.js';
 
-export function createApplication(ports: { persistence: Persistence; system: System; ontology?: Ontology; decisionProvider?: DecisionProvider; getDecisionProvider?: (configuration?: ApplicationConfig['jev']) => Promise<DecisionProvider>; configuration?: ConfigurationStore }) {
+export function createApplication(ports: { persistence: Persistence; system: System; ontology?: Ontology; mediaFiles?: MediaFiles; decisionProvider?: DecisionProvider; getDecisionProvider?: (configuration?: ApplicationConfig['jev']) => Promise<DecisionProvider>; configuration?: ConfigurationStore }) {
   const { persistence, system } = ports;
   const decisionProvider: DecisionProvider = ports.decisionProvider ?? {
     identity: 'not-configured',
@@ -28,6 +30,7 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
     configuration: ports.configuration ? createConfiguration({ configuration: ports.configuration, getDecisionProvider }) : undefined,
     ...decisions,
     ...createContent({ persistence, system, ...(ontology ? { ontology } : {}), decisionEvaluate: decisions.decisionEvaluate }),
+    media: ports.mediaFiles ? createMedia({ persistence, system, files: ports.mediaFiles }) : undefined,
     projectCreate(input: ProjectCreateInput, ctx: ExecutionContext): ProjectCreateOutput {
       authorize(ctx, 'write');
       // A project-limited token cannot expand its own access by creating a project.
