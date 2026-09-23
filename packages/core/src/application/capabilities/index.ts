@@ -2,7 +2,7 @@ import { VersionsListInputSchema, VersionsListOutputSchema, VersionsCompareInput
 import { inputError } from './input-error.js';
 import { BusinessError, Value, type Static, type TObject } from '@narrativeos/contracts/common';
 import { ProjectCreateInputSchema, ProjectCreateOutputSchema, ProjectListInputSchema, ProjectListOutputSchema, ProjectOpenInputSchema, ProjectOpenSchema } from '@narrativeos/contracts/projects';
-import { DecisionEvaluateInputSchema, DecisionReadInputSchema, DecisionOutputSchema } from '@narrativeos/contracts/decisions';
+import { DecisionEvaluateInputSchema, DecisionReadInputSchema, DecisionOutputSchema, ResearchClaimCheckInputSchema, ResearchClaimCheckOutputSchema } from '@narrativeos/contracts/decisions';
 import type { Application, ExecutionContext } from '../create-application.js';
 import { authorize } from '../access/authorize.js';
 import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadInputSchema, ContentReadOutputSchema, ImpactInputSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
@@ -44,6 +44,8 @@ export function createCapabilities(application: Application): readonly Capabilit
       inputSchema: ProjectListInputSchema, outputSchema: ProjectListOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.projectList }),
     define({ name: 'project_open', path: '/api/projects/open', description: '用 project_list 或创建结果中的 projectRef 打开项目，得到后续操作的 scopeRef 和 revision。不改变其他客户端的当前项目。',
       inputSchema: ProjectOpenInputSchema, outputSchema: ProjectOpenSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.projectOpen }),
+    define({ name: 'research_claim_check', path: '/api/research/claim-check', description: '仅当一个会影响本轮创作判断的现实结论与已打开原文之间仍有短句支持关系的疑问时，核对一条 claim 与对应 sourceExcerpt。先用本体、图谱、已存事实和资料明确的地点、日期、航线、条件直接判断；不需为每条普通答复调用。此工具不搜索、打开或认证网页，不确认虚构故事的未定地点/日期匹配外部案例；仅测试提供的摘录能否直接支持整句结论。supported 才表示本次 Jev 文本核对通过；needs_review 时缩小结论或保留条件，unavailable 时不要当作通过。只读讨论可用：不写作品、来源或判断记录，也不推进创作阶段；会把所填短句发给已配置的 Jev。',
+      inputSchema: ResearchClaimCheckInputSchema, outputSchema: ResearchClaimCheckOutputSchema, permission: 'read', readOnly: true, idempotent: false, external: true, run: application.researchClaimCheck }),
     define({ name: 'decision_evaluate', path: '/api/decisions/evaluate', description: '仅在本体、图谱和确定性规则无法裁定，且当前动作确实需要 Jev 能处理的有限文本判断时调用；已明确的选择、精确读取和普通讨论无需预先调用。支持的场景包括意图、当前步骤的信息充分性/调研需求、证据支持、反馈分类、用户确认、显式断言对的连续性。连续性比较使用有类型的断言、引用名称和本体谓词含义，结果只覆盖这一对；正式采用由共享写入服务重新选取相关对检查。scopeRef/revision 来自 project_open。判断不构成授权，不写正文；uncertain 要核对已有上下文或补充信息，unavailable 要修复配置。会发送所填文本和项目基本信息到已配置 Jev，并保存判断记录。',
       inputSchema: DecisionEvaluateInputSchema, outputSchema: DecisionOutputSchema, permission: 'write', readOnly: false, idempotent: false, external: true, run: application.decisionEvaluate }),
     define({ name: 'decision_read', path: '/api/decisions/read', description: '读取同一 scopeRef 内的判断记录。decisionRef 可来自单独判断或已保存记录的检查引用。isCurrent 表示判断仍针对当前版本或仍绑定未变化的当前依据；即使为 true，uncertain/unavailable 也没有通过。false 表示不能沿用旧判断。sourceRevision 是发起判断时的并发基线，正式保存产生新修订后不可只凭版本号断定检查已过期。若原话和选择已经保存且清楚，低置信度只说明供应商尚未确认，重复要求用户说同一句话不能修复；仅真实缺少会改变结论的内容时追问。需要正式采用时可用已存原话重新核对。面向普通用户不展示置信度、版本号或内部字段。',

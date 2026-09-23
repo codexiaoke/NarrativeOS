@@ -27,7 +27,7 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   }
   const writer = await connect('writer-token');
   const initial = await writer.listTools();
-  assert.deepEqual(initial.tools.map(t => t.name), ['changes_commit', 'context_read', 'decision_evaluate', 'decision_read', 'graph_query', 'impact_assess', 'project_create', 'project_list', 'project_open', 'versions_compare', 'versions_list']);
+  assert.deepEqual(initial.tools.map(t => t.name), ['changes_commit', 'context_read', 'decision_evaluate', 'decision_read', 'graph_query', 'impact_assess', 'project_create', 'project_list', 'project_open', 'research_claim_check', 'versions_compare', 'versions_list']);
   for (const tool of initial.tools) { assert.equal(tool.inputSchema.type, 'object'); assert.equal(tool.inputSchema.additionalProperties, false); assert.equal(tool.outputSchema?.type, 'object'); }
   const created = await writer.callTool({ name: 'project_create', arguments: { name: 'MCP 共创', idempotencyKey: 'one' } });
   assert.ok(Value.Check(ProjectCreateOutputSchema, created.structuredContent));
@@ -41,7 +41,7 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   assert.equal(replay.structuredContent.replayed, true);
   assert.deepEqual((await reconnected.listTools()).tools, initial.tools);
   const reader = await connect('reader-token');
-  assert.deepEqual((await reader.listTools()).tools.map(t => t.name), ['context_read', 'decision_read', 'graph_query', 'impact_assess', 'project_list', 'project_open', 'versions_compare', 'versions_list']);
+  assert.deepEqual((await reader.listTools()).tools.map(t => t.name), ['context_read', 'decision_read', 'graph_query', 'impact_assess', 'project_list', 'project_open', 'research_claim_check', 'versions_compare', 'versions_list']);
   await assert.rejects(reader.callTool({ name: 'project_create', arguments: { name: '越权', idempotencyKey: 'three' } }));
   const opened = await reader.callTool({ name: 'project_open', arguments: { projectRef: record.project.projectRef } });
   assert.ok(Value.Check(ProjectOpenSchema, opened.structuredContent)); assert.equal(opened.structuredContent.scope.revision, record.scope.revision);

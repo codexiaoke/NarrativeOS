@@ -55,3 +55,23 @@ test('未配置会保存明确不可用记录；不阻断项目读写，也不�
   assert.equal(first.record.status, 'unavailable'); assert.notEqual(first.record.decisionRef, second.record.decisionRef);
   assert.equal(app.projectList({}, ctx).projects.length, 1);
 });
+test('短句来源核对允许只读连接，不保存判断，并在版本变化或低置信度时不放行', async t => {
+  const db = fixture(t);
+  const seen: string[] = [];
+  let next: ProviderEvaluation = { status: 'answered', model: 'test', answer: { choice: 'supported', probabilities: { supported: 1 }, confidence: 1 }, elapsedMs: 1, attempts: 1, usage: { inputTokens: 12, outputTokens: 5 } };
+  const provider: DecisionProvider = { identity: 'research-test', async evaluate(input) { seen.push(input.state); return next; } };
+  const app = createApplication({ persistence: db, system, decisionProvider: provider });
+  const project = app.projectCreate({ name: '资料核对', idempotencyKey: 'one' }, ctx);
+  const reader: ExecutionContext = { clientId: 'read-only', permissions: ['read'], allowedProjectRefs: [project.project.projectRef] };
+  const input = { scopeRef: project.scope.scopeRef, expectedRevision: project.scope.revision, claim: '该日当地下午停航。', sourceExcerpt: '该日当地航运通告：下午停航。' };
+  assert.deepEqual(await app.researchClaimCheck(input, reader), { revision: input.expectedRevision, verdict: 'supported', reason: 'direct_support' });
+  assert.equal(seen.length, 1);
+  assert.ok(!seen[0]!.includes('projectRef'));
+  next = { ...next, answer: { choice: 'supported', probabilities: { supported: 0.77, insufficient: 0.23 }, confidence: 0.77 } };
+  assert.deepEqual(await app.researchClaimCheck(input, reader), { revision: input.expectedRevision, verdict: 'needs_review', reason: 'low_confidence' });
+  next = { ...next, answer: { choice: 'insufficient', probabilities: { insufficient: 1 }, confidence: 1 } };
+  assert.deepEqual(await app.researchClaimCheck(input, reader), { revision: input.expectedRevision, verdict: 'needs_review', reason: 'not_in_excerpt' });
+  assert.equal(app.projectOpen({ projectRef: project.project.projectRef }, reader).scope.revision, project.scope.revision);
+  await assert.rejects(app.researchClaimCheck({ ...input, expectedRevision: 'stale' }, reader), e => e instanceof BusinessError && e.detail.code === 'REVISION_CONFLICT');
+  await assert.rejects(app.researchClaimCheck(input, { ...reader, allowedProjectRefs: [] }), e => e instanceof BusinessError && e.detail.code === 'FORBIDDEN');
+});

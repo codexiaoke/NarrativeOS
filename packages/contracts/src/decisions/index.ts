@@ -55,3 +55,18 @@ export type DecisionEvaluateInput = Static<typeof DecisionEvaluateInputSchema>;
 export type DecisionReadInput = Static<typeof DecisionReadInputSchema>;
 export type DecisionRecord = Static<typeof DecisionRecordSchema>;
 export type DecisionOutput = Static<typeof DecisionOutputSchema>;
+
+export const ResearchClaimCheckInputSchema = Type.Object({
+  scopeRef: ReferenceSchema, expectedRevision: ReferenceSchema,
+  claim: Text, sourceExcerpt: Type.String({ minLength: 1, maxLength: 16000 }),
+}, { additionalProperties: false });
+export const ResearchClaimCheckOutputSchema = Type.Object({
+  revision: ReferenceSchema,
+  verdict: Type.Union([Type.Literal('supported'), Type.Literal('needs_review'), Type.Literal('unavailable')]),
+  reason: Type.Union([
+    Type.Literal('direct_support'), Type.Literal('not_in_excerpt'), Type.Literal('conflicts_with_excerpt'),
+    Type.Literal('low_confidence'), Type.Literal('provider_unavailable'),
+  ]),
+}, { additionalProperties: false });
+export type ResearchClaimCheckInput = Static<typeof ResearchClaimCheckInputSchema>;
+export type ResearchClaimCheckOutput = Static<typeof ResearchClaimCheckOutputSchema>;

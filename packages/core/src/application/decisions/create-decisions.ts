@@ -1,5 +1,5 @@
 import { BusinessError, Value } from '@narrativeos/contracts/common';
-import { DecisionEvaluateInputSchema, DecisionReadInputSchema, type DecisionEvaluateInput, type DecisionReadInput, type DecisionRecord, type DecisionOutput } from '@narrativeos/contracts/decisions';
+import { DecisionEvaluateInputSchema, DecisionReadInputSchema, ResearchClaimCheckInputSchema, type DecisionEvaluateInput, type DecisionReadInput, type DecisionRecord, type DecisionOutput, type ResearchClaimCheckInput, type ResearchClaimCheckOutput } from '@narrativeos/contracts/decisions';
 import type { Persistence } from '../../ports/persistence.js';
 import type { DecisionProvider } from '../../ports/decision-provider.js';
 import type { System } from '../../ports/system.js';
@@ -21,6 +21,23 @@ export function createDecisions(ports: { persistence: Persistence; system: Syste
     if (actual !== expected) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '项目已更新，请重新读取后再判断。', currentRevision: actual, retryable: false });
   }
   return {
+    async researchClaimCheck(input: ResearchClaimCheckInput, ctx: ExecutionContext): Promise<ResearchClaimCheckOutput> {
+      if (!Value.Check(ResearchClaimCheckInputSchema, input)) throw new BusinessError({ code: 'INVALID_INPUT', message: '核对参数不符合契约。', retryable: false });
+      const project = scope(input.scopeRef, ctx, 'read');
+      requireRevision(project.scope.revision, input.expectedRevision);
+      const provider = await getDecisionProvider();
+      // This is a read-only discussion aid: no project context or judgment record
+      // is sent or saved. The caller is responsible for opening the actual source.
+      const result = await provider.evaluate(prepareDecision({ scenario: 'evidence_support', claim: input.claim, sourceExcerpt: input.sourceExcerpt }));
+      const current = scope(input.scopeRef, ctx, 'read');
+      requireRevision(current.scope.revision, input.expectedRevision);
+      if (result.status === 'unavailable') return { revision: current.scope.revision, verdict: 'unavailable', reason: 'provider_unavailable' };
+      if (result.answer.choice === 'supported' && interpretDecision('evidence_support', result) === 'decided')
+        return { revision: current.scope.revision, verdict: 'supported', reason: 'direct_support' };
+      const reason = result.answer.choice === 'insufficient' ? 'not_in_excerpt'
+        : result.answer.choice === 'contradicted' ? 'conflicts_with_excerpt' : 'low_confidence';
+      return { revision: current.scope.revision, verdict: 'needs_review', reason };
+    },
     async decisionEvaluate(input: DecisionEvaluateInput, ctx: ExecutionContext): Promise<DecisionOutput> {
       if (!Value.Check(DecisionEvaluateInputSchema, input)) throw new BusinessError({ code: 'INVALID_INPUT', message: '判断参数不符合契约。', retryable: false });
       const project = scope(input.scopeRef, ctx, 'write');
