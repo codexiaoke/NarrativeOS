@@ -269,6 +269,35 @@ function confirmationOperations(): ChangesCommitInput['operations'] {
     { action: 'entity_create', localRef: 'new:choice', payload: { entityType: 'UserDecision', data: { title: '钥匙结尾', text: '钥匙留在柜台。', sourceRef: 'new:words', contextRefs: ['new:context'] } } },
   ];
 }
+test('明确限定讨论范围的用户原话由本地规则核对；来源变化使记录失效，改写仍需语义判断', async t => {
+  const f = fixture(t);
+  const saved = await f.app.changesCommit(f.input([
+    { action: 'entity_create', localRef: 'new:words', payload: { entityType: 'Source', data: { title: '用户原话', kind: 'user', excerpt: '这轮只讨论母亲等船。' } } },
+    { action: 'entity_create', localRef: 'new:choice', payload: { entityType: 'UserDecision', data: { title: '用户原话', text: '这轮只讨论母亲等船。', sourceRef: 'new:words' } } },
+  ]), ctx);
+  const choice = find(f.read(), 'UserDecision');
+  assert.deepEqual(choice.confirmation, { ruleId: 'literal_discussion_scope@1', evidenceVersions: [{ entityRef: saved.created[0]!.ref, recordRevision: saved.revision }] });
+  assert.deepEqual(saved.reviewRefs, []);
+  const changed = await f.app.changesCommit(f.input([{ action: 'entity_update', entityRef: saved.created[0]!.ref, changes: { entityType: 'Source', data: { excerpt: '这轮只讨论父亲等船。' } } }]), ctx);
+  assert.deepEqual(changed.reviewRefs, [choice.entityRef]);
+  await f.app.changesCommit(f.input([{ action: 'entity_update', entityRef: choice.entityRef, changes: { entityType: 'UserDecision', data: { text: '这轮只讨论父亲等船。' } } }]), ctx);
+  assert.equal(find(f.read(), 'UserDecision').confirmation && 'ruleId' in find(f.read(), 'UserDecision').confirmation!, true);
+  const paraphrased = await f.app.changesCommit(f.input([{ action: 'entity_update', entityRef: choice.entityRef, changes: { entityType: 'UserDecision', data: { text: '母亲要在台风天等船。' } } }]), ctx);
+  assert.deepEqual(paraphrased.reviewRefs, [choice.entityRef]);
+  assert.equal(find(f.read(), 'UserDecision').pendingReview?.reason, 'unavailable');
+});
+test('照抄疑问或指代不算用户确认，不能绕过 Jev', async t => {
+  for (const words of ['这轮只讨论母亲等船？', '我选第二个。']) {
+    const f = fixture(t);
+    const saved = await f.app.changesCommit(f.input([
+      { action: 'entity_create', localRef: 'new:words', payload: { entityType: 'Source', data: { title: '用户原话', kind: 'user', excerpt: words } } },
+      { action: 'entity_create', localRef: 'new:choice', payload: { entityType: 'UserDecision', data: { title: '用户原话', text: words, sourceRef: 'new:words' } } },
+    ]), ctx);
+    assert.equal(find(f.read(), 'UserDecision').confirmation, undefined);
+    assert.equal(find(f.read(), 'UserDecision').pendingReview?.reason, 'unavailable');
+    assert.equal(saved.reviewRefs.length, 1);
+  }
+});
 test('决定与问题结论经后端检查并保存来源版本；幂等重放不重复判断', async t => {
   const seen: string[] = [];
   const f = fixture(t, { ...confirmed, async evaluate(input) { seen.push(input.state); return confirmed.evaluate(input); } });
@@ -279,6 +308,7 @@ test('决定与问题结论经后端检查并保存来源版本；幂等重放�
   assert.match(seen[1]!, /钥匙最后怎么处理/);
   for (const type of ['UserDecision', 'OpenQuestion']) {
     const entity = find(f.read(), type); assert.ok(entity.confirmation);
+    assert.ok('decisionRef' in entity.confirmation);
     assert.equal(f.app.decisionRead({ scopeRef: saved.scopeRef, decisionRef: entity.confirmation.decisionRef }, ctx).record.request.scenario, 'user_confirmation');
   }
   assert.deepEqual(saved.reviewRefs, []);
@@ -380,6 +410,7 @@ test('保留未知的决定可保存，问题独立核对失败后留作待定',
   assert.equal(rules.length, 2); assert.notEqual(rules[0], rules[1]);
   assert.equal(saved.reviewRefs.length, 1);
   const choice = find(f.read(), 'UserDecision');
+  assert.ok(choice.confirmation && 'decisionRef' in choice.confirmation);
   const record = f.app.decisionRead({ scopeRef: saved.scopeRef, decisionRef: choice.confirmation!.decisionRef }, ctx).record;
   assert.equal(record.request.scenario, 'user_confirmation');
   if (record.request.scenario === 'user_confirmation') {
@@ -392,6 +423,7 @@ test('原话上下文更新后决定、已解决问题和采用断言失效；�
   const f = fixture(t, { ...confirmed, async evaluate(input) { return JSON.parse(input.state).scenario === 'user_confirmation' ? confirmed.evaluate(input) : supported.evaluate(input); } });
   const saved = await f.app.changesCommit(f.input([...confirmationOperations(), basic[1]!, { action: 'claim_create', localRef: 'new:fact', claim: assertion('new:father', ['new:choice']) }]), ctx);
   const choice = find(f.read(), 'UserDecision'); const question = find(f.read(), 'OpenQuestion'); const fact = f.read().claims[0]!;
+  assert.ok(choice.confirmation && 'decisionRef' in choice.confirmation);
   assert.equal(f.app.decisionRead({ scopeRef: saved.scopeRef, decisionRef: choice.confirmation!.decisionRef }, ctx).isCurrent, true);
   const contextRef = saved.created.find(e => e.localRef === 'new:context')!.ref;
   const edited = await f.app.changesCommit(f.input([{ action: 'entity_update', entityRef: contextRef, changes: { entityType: 'Source', data: { excerpt: '第二个方案实际是钥匙交给房东。' } } }]), other);

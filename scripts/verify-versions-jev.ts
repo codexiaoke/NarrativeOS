@@ -22,7 +22,7 @@ const decisionProvider = { ...provider, async evaluate(input: Parameters<typeof 
 const makeApp = () => createApplication({ persistence: db, system, ontology, decisionProvider });
 let app = makeApp();
 const ctx: ExecutionContext = { clientId: 'live-version-probe', permissions: ['read', 'write'], allowedProjectRefs: null };
-const refs = (state: ContentReadOutput) => [...state.entities.flatMap(e => e.confirmation ? [e.confirmation.decisionRef] : []), ...state.claims.flatMap(c => c.decisionRefs)];
+const refs = (state: ContentReadOutput) => [...state.entities.flatMap(e => e.confirmation && 'decisionRef' in e.confirmation ? [e.confirmation.decisionRef] : []), ...state.claims.flatMap(c => c.decisionRefs)];
 let scopeRef: string | undefined;
 try {
   const project = app.projectCreate({ name: '虚构作品版本恢复验收', idempotencyKey: 'project' }, ctx); scopeRef = project.scope.scopeRef;

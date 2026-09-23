@@ -65,7 +65,7 @@ export function createDecisions(ports: { persistence: Persistence; system: Syste
       // judgment to records in the newly committed revision. An unchanged binding
       // is current evidence even though sourceRevision names the old revision.
       const attached = snapshot?.entities.some(entity => [entity.confirmation, entity.pendingReview].some(check =>
-        check?.decisionRef === input.decisionRef && matchesCurrentEvidence(check.evidenceVersions)))
+        check && 'decisionRef' in check && check.decisionRef === input.decisionRef && matchesCurrentEvidence(check.evidenceVersions)))
         || snapshot?.claims.some(claim => claim.decisionRefs.includes(input.decisionRef) && matchesCurrentEvidence(claim.evidenceVersions));
       return { record: saved.record, currentRevision: project.scope.revision,
         isCurrent: saved.record.sourceRevision === project.scope.revision || !!attached, reused: true };

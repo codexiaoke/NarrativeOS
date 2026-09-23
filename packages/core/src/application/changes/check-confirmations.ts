@@ -19,6 +19,17 @@ export async function checkConfirmations(snapshot: ContentSnapshot, changed: Set
       return payload.data.excerpt;
     }).join('\n\n');
     const question = target.payload.entityType === 'OpenQuestion' ? { text: target.payload.data.question, resolution: target.payload.data.resolution! } : undefined;
+    // Only an explicit, literal discussion-scope constraint is locally
+    // decidable. Exact copying of a question or a deictic choice is not proof
+    // of consent; resolving an OpenQuestion also needs semantic judgment.
+    if (choice === target && !question && !data.contextRefs?.length
+      && data.text === source.payload.data.excerpt
+      && (data.title === '用户原话' || data.title === data.text)
+      && /^(?:这轮|本轮|这次)只讨论(?!.*(?:还是|是否|也许|可能|如果))[^，,；;？?。！!]{1,120}。$/u.test(data.text)) {
+      target.confirmation = { ruleId: 'literal_discussion_scope@1', evidenceVersions: [...refs].map(entityRef => ({ entityRef, recordRevision: entities.get(entityRef)!.recordRevision })) };
+      delete target.pendingReview;
+      return;
+    }
     const request: DecisionRequest = { scenario: 'user_confirmation', decision: `${data.title}\n${data.text}`, originalUtterance: source.payload.data.excerpt,
       ...(context ? { context } : {}), ...(question ? { question } : {}) };
     // Leave room for the server-owned rubric and provider envelope (96 KiB limit).

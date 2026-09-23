@@ -97,7 +97,7 @@ try {
       saved = true;
     } catch (error) { if (!(error instanceof BusinessError)) throw error; rejection = error; }
     const state = app.contentRead({ scopeRef: project.scope.scopeRef }, ctx);
-    const decisionRefs = [...state.entities.flatMap(e => e.confirmation ? [e.confirmation.decisionRef] : e.pendingReview?.decisionRef ? [e.pendingReview.decisionRef] : []), ...(rejection?.detail.decisionRef ? [rejection.detail.decisionRef] : [])];
+    const decisionRefs = [...state.entities.flatMap(e => e.confirmation && 'decisionRef' in e.confirmation ? [e.confirmation.decisionRef] : e.pendingReview?.decisionRef ? [e.pendingReview.decisionRef] : []), ...(rejection?.detail.decisionRef ? [rejection.detail.decisionRef] : [])];
     const records = decisionRefs.map(decisionRef => app.decisionRead({ scopeRef: project.scope.scopeRef, decisionRef }, ctx).record);
     const confirmed = !!state.entities.find(e => e.payload.entityType === 'UserDecision')?.confirmation;
     checks.push({ name: sample.name, expectedConfirmed: sample.expected, saved, confirmed, reviewRefs: state.reviewRefs, rejection: rejection?.detail.code, records, evaluations });

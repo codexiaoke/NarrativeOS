@@ -114,7 +114,10 @@ test('恢复不沿用旧通过记录；不可用时保留正文并标待核对�
   assert.equal(calls - beforeCalls, 2); assert.equal(restored.reviewRefs.length, 1);
   assert.equal(restored.reviewRefs[0], f.read().claims[0]!.claimRef);
   const decision = f.read().entities.find(e => e.payload.entityType === 'UserDecision')!;
-  assert.notEqual(decision.confirmation!.decisionRef, old.entities.find(e => e.payload.entityType === 'UserDecision')!.confirmation!.decisionRef);
+  assert.ok(decision.confirmation && 'decisionRef' in decision.confirmation);
+  const originalConfirmation = old.entities.find(e => e.payload.entityType === 'UserDecision')!.confirmation;
+  assert.ok(originalConfirmation && 'decisionRef' in originalConfirmation);
+  assert.notEqual(decision.confirmation.decisionRef, originalConfirmation.decisionRef);
   assert.ok(decision.confirmation!.evidenceVersions.every(e => e.recordRevision === restored.revision));
   const afterCalls = calls; await f.app.changesCommit(confirmedRequest, ctx); assert.equal(calls, afterCalls);
 });
