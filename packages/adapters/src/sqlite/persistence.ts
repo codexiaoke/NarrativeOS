@@ -7,6 +7,7 @@ import type { Persistence, UnitOfWork, OperationRecord, ProjectRepository, Store
 import type { Project, ProjectOpen } from '@narrativeos/contracts/projects';
 import type { MediaState } from '@narrativeos/contracts/media';
 import type { StudioState } from '@narrativeos/contracts/studio';
+import type { ProductionState } from '@narrativeos/contracts/production';
 import { BusinessError } from '@narrativeos/contracts/common';
 
 export function createSqlitePersistence(options: { databasePath: string; migrationsDirectory: string }): Persistence {
@@ -86,6 +87,27 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
         if (changed.changes !== 1) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '视觉素材已更新，请重新读取。', retryable: false });
       },
     },
+    production: {
+      read(scopeRef) {
+        const row = db.prepare('SELECT state_json FROM production_states WHERE scope_ref=?').get(scopeRef) as { state_json: string } | undefined;
+        return row ? JSON.parse(row.state_json) as ProductionState : undefined;
+      },
+      save(state, expectedRevision) {
+        if (expectedRevision === 'production:empty') {
+          const prior = db.prepare('SELECT revision FROM production_states WHERE scope_ref=?').get(state.scopeRef);
+          if (prior) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '视频制作记录已更新，请重新读取。', retryable: false });
+          db.prepare('INSERT INTO production_states(scope_ref,revision,state_json) VALUES(?,?,?)').run(state.scopeRef, state.revision, JSON.stringify(state));
+          return;
+        }
+        const changed = db.prepare('UPDATE production_states SET revision=?,state_json=? WHERE scope_ref=? AND revision=?')
+          .run(state.revision, JSON.stringify(state), state.scopeRef, expectedRevision);
+        if (changed.changes !== 1) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '视频制作记录已更新，请重新读取。', retryable: false });
+      },
+      pending() {
+        return (db.prepare("SELECT scope_ref, json_extract(value,'$.jobRef') AS job_ref FROM production_states, json_each(state_json,'$.jobs') WHERE json_extract(value,'$.status') IN ('queued','submitting','running','reconciling','collecting')").all() as { scope_ref: string; job_ref: string }[])
+          .map(row => ({ scopeRef: row.scope_ref, jobRef: row.job_ref }));
+      },
+    },
     decisions: {
       find(scopeRef, fingerprint, providerIdentity) {
         const row = db.prepare('SELECT data_json FROM decision_records WHERE scope_ref=? AND fingerprint=? AND provider_identity=? ORDER BY rowid DESC LIMIT 1').get(scopeRef, fingerprint, providerIdentity) as { data_json: string } | undefined;
@@ -119,7 +141,7 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
     },
   };
   return {
-    read: { projects, decisions: tx.decisions, content: tx.content, media: tx.media, studio: tx.studio },
+    read: { projects, decisions: tx.decisions, content: tx.content, media: tx.media, studio: tx.studio, production: tx.production },
     transaction(work) {
       return db.transaction(() => {
         const result = work(tx);

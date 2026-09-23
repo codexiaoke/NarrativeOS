@@ -1,0 +1,103 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
+import { createMediaFiles, createVideoFiles, loadOntology } from '@narrativeos/adapters/files';
+import { system } from '@narrativeos/adapters/system';
+import { createApplication, type ExecutionContext } from '@narrativeos/core/application';
+import type { ComfyClient } from '@narrativeos/core/ports';
+import { BusinessError } from '@narrativeos/contracts/common';
+
+const ctx: ExecutionContext = { clientId: 'codex', permissions: ['read', 'write'], allowedProjectRefs: null };
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lH8AAAAASUVORK5CYII=', 'base64');
+const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 16]), Buffer.from('ftypisom0000')]);
+const ai = { kind: 'ai' as const, note: 'Codex 根据已保存内容提出。' };
+const errorCode = (code: string) => (e: unknown) => e instanceof BusinessError && e.detail.code === code;
+
+test('多图镜头任务提交即返回；后台跨重启收回视频，剧本修改后旧方案需复核', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'narrativeos-production-'));
+  const db = createSqlitePersistence({ databasePath: join(dir, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations') });
+  t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
+  const calls = { submit: 0, inspect: 0, collect: 0 };
+  let uncertain = false;
+  const comfy: ComfyClient = {
+    async submit() { calls.submit++; if (uncertain) throw Object.assign(new Error('response lost'), { uncertain: true }); return { promptId: 'remote-1' }; },
+    async inspect() { calls.inspect++; return { status: 'complete', filename: 'shot.mp4', subfolder: '', type: 'output' }; },
+    async reconcile() { return { promptId: 'remote-2' }; },
+    async collect() { calls.collect++; return mp4; },
+  };
+  const ports = { persistence: db, system, mediaFiles: createMediaFiles(join(dir, 'media')),
+    videoFiles: createVideoFiles(join(dir, 'video')), comfy, getComfyUrl: async () => 'https://comfy.example.test',
+    ontology: loadOntology(resolve('ontologies/filmmaking/versions/0.1.0/manifest.json')) };
+  const app = createApplication(ports), production = app.production!, media = app.media!, studio = app.studio!;
+  const project = app.projectCreate({ name: '小礼婚礼', idempotencyKey: 'project' }, ctx), scopeRef = project.scope.scopeRef;
+  const saved = await app.changesCommit({ scopeRef, expectedRevision: project.scope.revision, idempotencyKey: 'script', summary: '保存开场', operations: [
+    { action: 'entity_create', localRef: 'new:person', payload: { entityType: 'Character', data: { name: '小礼' } } },
+    { action: 'entity_create', localRef: 'new:hall', payload: { entityType: 'Location', data: { name: '婚礼厅' } } },
+    { action: 'entity_create', localRef: 'new:scene', payload: { entityType: 'Scene', data: { title: '开场', locationRef: 'new:hall', characterRefs: ['new:person'], blocks: [{ blockRef: 'new:action', kind: 'action', text: '小礼把工具包推到椅子底下。', characterRefs: ['new:person'] }] } } },
+  ] }, ctx);
+  const personRef = saved.created.find(row => row.localRef === 'new:person')!.ref;
+  const sceneRef = saved.created.find(row => row.localRef === 'new:scene')!.ref;
+  const scene = app.contentRead({ scopeRef, entityRef: sceneRef }, ctx).entities[0]!;
+  const blockRef = (scene.payload.data as { blocks: { blockRef: string }[] }).blocks[0]!.blockRef;
+  const mediaRead = () => media.mediaRead({ scopeRef, characterRef: personRef }, ctx);
+  const look = media.lookSave({ scopeRef, expectedMediaRevision: mediaRead().revision, idempotencyKey: 'look', characterRef: personRef,
+    name: '婚礼', description: '深蓝色礼服。', source: ai }, ctx);
+  const need = media.requirementSave({ scopeRef, expectedMediaRevision: mediaRead().revision, idempotencyKey: 'need', lookRef: look.ref,
+    purpose: 'full_body', brief: '完整人物。', source: ai }, ctx);
+  const imagePrompt = media.imagePromptSave({ scopeRef, expectedMediaRevision: mediaRead().revision, idempotencyKey: 'image-prompt',
+    requirementRef: need.ref, framing: 'head_to_toe', focus: '全身', text: '小礼完整全身。', source: ai }, ctx);
+  const characterImage = await media.assetImport({ scopeRef, expectedMediaRevision: mediaRead().revision, idempotencyKey: 'person-image',
+    requirementRef: need.ref, promptRef: imagePrompt.ref, declaredMimeType: 'image/png', dataBase64: png.toString('base64'),
+    source: { kind: 'client_generated', client: 'Codex' } }, ctx);
+  const studioRead = () => studio.studioRead({ scopeRef }, ctx);
+  const subject = studio.visualSubjectSave({ scopeRef, expectedStudioRevision: studioRead().revision, idempotencyKey: 'storyboard',
+    kind: 'storyboard', anchorRef: sceneRef, blockRef, name: '第一镜', description: '将工具包推到椅子底下。', source: ai }, ctx);
+  const visualPrompt = studio.visualPromptSave({ scopeRef, expectedStudioRevision: studioRead().revision, idempotencyKey: 'visual-prompt',
+    subjectRef: subject.ref, purpose: '分镜图', text: '小礼在婚礼厅推工具包。', source: ai }, ctx);
+  const boardImage = await studio.visualImport({ scopeRef, expectedStudioRevision: studioRead().revision, idempotencyKey: 'board-image',
+    subjectRef: subject.ref, promptRef: visualPrompt.ref, declaredMimeType: 'image/png', dataBase64: png.toString('base64'),
+    source: { kind: 'client_generated', client: 'Codex' } }, ctx);
+  const read = () => production.productionRead({ scopeRef }, ctx);
+  const shot = production.shotSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'shot', sceneRef, blockRefs: [blockRef],
+    title: '工具包', action: '小礼收起工具包。', camera: '中景固定镜头。', durationSeconds: 3,
+    characterRefs: [personRef], visualSubjectRefs: [subject.ref], source: ai }, ctx);
+  const videoPrompt = production.videoPromptSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'video-prompt',
+    shotRef: shot.ref, positive: 'The robot moves its tool bag under the chair.', source: ai }, ctx);
+  const graph = { '1': { class_type: 'LoadImage', inputs: { image: 'first.png' } },
+    '2': { class_type: 'LoadImage', inputs: { image: 'second.png' } },
+    '3': { class_type: 'Text', inputs: { text: 'draft' } }, '4': { class_type: 'VideoOutput', inputs: { frames: ['3', 0] } } };
+  const workflow = production.workflowRegister({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'workflow',
+    name: '两图测试流', graph, promptPort: { nodeId: '3', inputName: 'text' }, imageSlots: [
+      { slotId: 'person', label: '人物', role: 'character', port: { nodeId: '1', inputName: 'image' } },
+      { slotId: 'board', label: '分镜', role: 'storyboard', port: { nodeId: '2', inputName: 'image' } },
+    ], outputNodeId: '4', source: ai }, ctx);
+  const plan = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'plan',
+    shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: workflow.ref, references: [
+      { slotId: 'person', source: 'character', candidateRef: characterImage.ref },
+      { slotId: 'board', source: 'studio', candidateRef: boardImage.ref },
+    ] }, ctx);
+  const submitted = await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'job', planRef: plan.ref }, ctx);
+  assert.equal(read().jobs[0]?.status, 'queued'); assert.equal(calls.submit, 0);
+  const resumed = createApplication(ports).production!;
+  assert.deepEqual(resumed.pendingJobs(), [{ scopeRef, jobRef: submitted.ref }]);
+  await resumed.advanceJob(scopeRef, submitted.ref); assert.equal(calls.submit, 1); assert.equal(read().jobs[0]?.status, 'running');
+  await resumed.advanceJob(scopeRef, submitted.ref); assert.equal(read().jobs[0]?.status, 'collecting');
+  await resumed.advanceJob(scopeRef, submitted.ref); assert.equal(read().jobs[0]?.status, 'succeeded');
+  assert.deepEqual((await resumed.videoFileRead(scopeRef, submitted.ref, ctx)).bytes, mp4);
+  uncertain = true;
+  const uncertainJob = await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision,
+    idempotencyKey: 'job-with-lost-response', planRef: plan.ref }, ctx);
+  await resumed.advanceJob(scopeRef, uncertainJob.ref); assert.equal(read().jobs.at(-1)?.status, 'reconciling');
+  await resumed.advanceJob(scopeRef, uncertainJob.ref); assert.equal(read().jobs.at(-1)?.status, 'running');
+  assert.equal(calls.submit, 2);
+  const current = app.projectOpen({ projectRef: project.project.projectRef }, ctx).scope.revision;
+  await app.changesCommit({ scopeRef, expectedRevision: current, idempotencyKey: 'edit', summary: '改动作', operations: [
+    { action: 'scene_edit', sceneRef, edits: [{ action: 'update', blockRef, changes: { kind: 'action', text: '小礼犹豫后才把工具包推到椅子底下。' } }] },
+  ] }, ctx);
+  assert.ok(read().planReviews.find(row => row.ref === plan.ref)?.reasons.includes('script_changed'));
+  await assert.rejects(production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'stale', planRef: plan.ref }, ctx), errorCode('INVALID_INPUT'));
+  assert.equal(read().jobs.length, 2);
+});

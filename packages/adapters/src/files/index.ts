@@ -3,3 +3,4 @@ export { defaultProductRoot, runtimePaths, initializeRuntime, readPrivateJson, a
 export { createAccountStore, type AccountStore } from './account.js';
 export { loadOntology } from './ontology.js';
 export { createMediaFiles } from './media.js';
+export { createVideoFiles } from './video.js';

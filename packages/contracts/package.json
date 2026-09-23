@@ -19,7 +19,8 @@
     "./changes": "./src/changes/index.ts",
     "./versions": "./src/versions/index.ts",
     "./media": "./src/media/index.ts",
-    "./studio": "./src/studio/index.ts"
+    "./studio": "./src/studio/index.ts",
+    "./production": "./src/production/index.ts"
   },
   "dependencies": {
     "@sinclair/typebox": "0.34.52"

@@ -15,10 +15,14 @@ import { createContent } from './changes/create-content.js';
 import { validateOntology } from '../domain/ontology/validate-content.js';
 import { createMedia } from './media/create-media.js';
 import { createStudio } from './studio/create-studio.js';
+import { createProduction } from './production/create-production.js';
+import type { ComfyClient, VideoFiles } from '../ports/production.js';
 import type { MediaFiles } from '../ports/media.js';
 export type { ExecutionContext } from './execution-context.js';
 
-export function createApplication(ports: { persistence: Persistence; system: System; ontology?: Ontology; mediaFiles?: MediaFiles; decisionProvider?: DecisionProvider; getDecisionProvider?: (configuration?: ApplicationConfig['jev']) => Promise<DecisionProvider>; configuration?: ConfigurationStore }) {
+export function createApplication(ports: { persistence: Persistence; system: System; ontology?: Ontology; mediaFiles?: MediaFiles;
+  videoFiles?: VideoFiles; comfy?: ComfyClient; getComfyUrl?: () => Promise<string>;
+  decisionProvider?: DecisionProvider; getDecisionProvider?: (configuration?: ApplicationConfig['jev']) => Promise<DecisionProvider>; configuration?: ConfigurationStore }) {
   const { persistence, system } = ports;
   const decisionProvider: DecisionProvider = ports.decisionProvider ?? {
     identity: 'not-configured',
@@ -33,6 +37,9 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
     ...createContent({ persistence, system, ...(ontology ? { ontology } : {}), decisionEvaluate: decisions.decisionEvaluate }),
     media: ports.mediaFiles ? createMedia({ persistence, system, files: ports.mediaFiles }) : undefined,
     studio: ports.mediaFiles ? createStudio({ persistence, system, files: ports.mediaFiles }) : undefined,
+    production: ports.mediaFiles && ports.videoFiles && ports.comfy && ports.getComfyUrl
+      ? createProduction({ persistence, system, imageFiles: ports.mediaFiles, videoFiles: ports.videoFiles,
+        comfy: ports.comfy, getComfyUrl: ports.getComfyUrl }) : undefined,
     projectCreate(input: ProjectCreateInput, ctx: ExecutionContext): ProjectCreateOutput {
       authorize(ctx, 'write');
       // A project-limited token cannot expand its own access by creating a project.

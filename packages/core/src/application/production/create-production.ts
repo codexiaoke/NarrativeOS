@@ -1,0 +1,292 @@
+import { BusinessError, Value } from '@narrativeos/contracts/common';
+import type { ContentSnapshot } from '@narrativeos/contracts/changes';
+import type { SceneData } from '@narrativeos/contracts/script';
+import { ProductionReadInputSchema, ShotSaveInputSchema, VideoPromptSaveInputSchema, WorkflowRegisterInputSchema,
+  VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, type ProductionReadOutput, type ProductionState,
+  type ProductionWriteOutput, type ShotSaveInput, type VideoPromptSaveInput, type WorkflowRegisterInput,
+  type VideoPlanSaveInput, type VideoJobSubmitInput, type VideoJobRecord, type WorkflowGraph,
+} from '@narrativeos/contracts/production';
+import type { MediaState } from '@narrativeos/contracts/media';
+import type { StudioState } from '@narrativeos/contracts/studio';
+import type { ComfyClient, VideoFiles } from '../../ports/production.js';
+import type { MediaFiles } from '../../ports/media.js';
+import type { Persistence, UnitOfWork } from '../../ports/persistence.js';
+import type { System } from '../../ports/system.js';
+import type { ExecutionContext } from '../execution-context.js';
+import { authorize } from '../access/authorize.js';
+
+const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
+const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '没有找到这项制作记录，请重新读取作品。', retryable: false }); };
+const empty = (scopeRef: string): ProductionState => ({ scopeRef, revision: 'production:empty', shots: [], prompts: [], workflows: [], plans: [], jobs: [] });
+const latest = <T extends { version: number }>(rows: T[]) => rows.reduce<T | undefined>((a, b) => !a || b.version > a.version ? b : a, undefined);
+type Port = { nodeId: string; inputName: string };
+
+export function createProduction(ports: { persistence: Persistence; system: System; imageFiles: MediaFiles; videoFiles: VideoFiles;
+  comfy: ComfyClient; getComfyUrl(): Promise<string> }) {
+  const { persistence, system, imageFiles, videoFiles, comfy } = ports;
+  function scope(scopeRef: string, ctx: ExecutionContext, permission: 'read' | 'write', tx = persistence.read) {
+    const project = tx.projects.openScope(scopeRef) ?? missing();
+    authorize(ctx, permission, project.project.projectRef);
+    const narrative = tx.content.read(scopeRef, project.scope.revision);
+    if (!narrative) invalid('请先保存剧本，再设计镜头。');
+    return { project, narrative: narrative! };
+  }
+  function sceneBlocks(narrative: ContentSnapshot, sceneRef: string, blockRefs: string[]) {
+    const scene = narrative.entities.find(item => item.entityRef === sceneRef) ?? missing();
+    if (scene.payload.entityType !== 'Scene') invalid('镜头须关联已保存场次。');
+    const data = scene.payload.data as SceneData;
+    const blocks = blockRefs.map(ref => data.blocks?.find(item => item.blockRef === ref) ?? missing());
+    return { data, fingerprint: system.fingerprint({ sceneRef, locationRef: data.locationRef, blocks }) };
+  }
+  function shot(state: ProductionState, ref: string) { return latest(state.shots.filter(item => item.shotRef === ref)) ?? missing(); }
+  function prompt(state: ProductionState, ref: string) { return latest(state.prompts.filter(item => item.promptRef === ref)) ?? missing(); }
+  function workflow(state: ProductionState, ref: string) { return latest(state.workflows.filter(item => item.workflowRef === ref)) ?? missing(); }
+  function plan(state: ProductionState, ref: string) { return latest(state.plans.filter(item => item.planRef === ref)) ?? missing(); }
+  function port(graph: WorkflowGraph, target: Port) {
+    const node = graph[target.nodeId] ?? invalid('工作流映射的节点不存在。');
+    if (!(target.inputName in node.inputs)) invalid('工作流映射的输入端口不存在。');
+    const value = node.inputs[target.inputName];
+    if (Array.isArray(value) || (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean')) invalid('工作流映射必须指向可替换的文本或文件名输入，不能覆盖图的连线。');
+    return node;
+  }
+  function planReasons(state: ProductionState, row: ProductionState['plans'][number], narrative: ContentSnapshot): string[] {
+    const reasons: string[] = [], currentShot = shot(state, row.shotRef), currentPrompt = prompt(state, row.promptRef), currentWorkflow = workflow(state, row.workflowRef);
+    if (currentShot.version !== row.shotVersion) reasons.push('shot_changed');
+    try { if (sceneBlocks(narrative, currentShot.sceneRef, currentShot.blockRefs).fingerprint !== row.narrativeFingerprint) reasons.push('script_changed'); }
+    catch (error) { if (error instanceof BusinessError) reasons.push('script_changed'); else throw error; }
+    if (currentPrompt.version !== row.promptVersion) reasons.push('video_prompt_changed');
+    if (currentWorkflow.version !== row.workflowVersion) reasons.push('workflow_changed');
+    const media = persistence.read.media.read(state.scopeRef), studio = persistence.read.studio.read(state.scopeRef);
+    for (const ref of row.references) {
+      if (ref.source === 'studio') {
+        const candidate = studio?.candidates.find(item => item.candidateRef === ref.candidateRef);
+        if (!candidate || candidate.assetRef !== ref.assetRef) reasons.push('reference_missing');
+        if (candidate) {
+          const currentSubject = latest(studio?.subjects.filter(item => item.subjectRef === candidate.subjectRef) ?? []);
+          if (!currentSubject || currentSubject.version !== candidate.subjectVersion) reasons.push('reference_changed');
+        }
+      } else {
+        const candidate = media?.candidates.find(item => item.candidateRef === ref.candidateRef);
+        if (!candidate || candidate.assetRef !== ref.assetRef) reasons.push('reference_missing');
+        if (candidate) {
+          const currentRequirement = latest(media?.requirements.filter(item => item.requirementRef === candidate.requirementRef) ?? []);
+          if (!currentRequirement || currentRequirement.version !== candidate.requirementVersion) reasons.push('reference_changed');
+        }
+      }
+    }
+    return [...new Set(reasons)];
+  }
+  function write<I extends { scopeRef: string; expectedProductionRevision: string; idempotencyKey: string }>(action: string, input: I, ctx: ExecutionContext,
+    change: (state: ProductionState, narrative: ContentSnapshot, tx: UnitOfWork) => { ref: string; version?: number }): ProductionWriteOutput {
+    scope(input.scopeRef, ctx, 'write');
+    const operation = { clientId: ctx.clientId, action, scopeRef: input.scopeRef, key: input.idempotencyKey };
+    const fingerprint = system.fingerprint(input);
+    return persistence.transaction(tx => {
+      const prior = tx.operations.find(operation);
+      if (prior) {
+        if (prior.fingerprint !== fingerprint) throw new BusinessError({ code: 'IDEMPOTENCY_CONFLICT', message: '这次操作标识已用于另一项制作。', retryable: false });
+        if (!('ref' in prior.result)) throw new Error('Unexpected production operation result.');
+        return { ...prior.result, replayed: true };
+      }
+      const { narrative } = scope(input.scopeRef, ctx, 'write', tx);
+      const state = structuredClone(tx.production.read(input.scopeRef) ?? empty(input.scopeRef));
+      if (state.revision !== input.expectedProductionRevision) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '制作记录已更新，请重新读取再操作。', retryable: false, currentRevision: state.revision });
+      const changed = change(state, narrative, tx);
+      state.revision = system.newRef('production_rev'); tx.production.save(state, input.expectedProductionRevision);
+      const result: ProductionWriteOutput = { revision: state.revision, ref: changed.ref, ...(changed.version ? { version: changed.version } : {}), replayed: false };
+      tx.operations.save({ ...operation, fingerprint, result }); return result;
+    });
+  }
+  function updateJob(scopeRef: string, jobRef: string, change: (job: VideoJobRecord) => void) {
+    persistence.transaction(tx => {
+      const state = structuredClone(tx.production.read(scopeRef) ?? missing());
+      const priorRevision = state.revision, job = state.jobs.find(item => item.jobRef === jobRef) ?? missing();
+      change(job); job.updatedAt = system.now(); state.revision = system.newRef('production_rev'); tx.production.save(state, priorRevision);
+    });
+  }
+  function stateForJob(scopeRef: string, jobRef: string) {
+    const state = persistence.read.production.read(scopeRef) ?? missing();
+    const job = state.jobs.find(item => item.jobRef === jobRef) ?? missing();
+    const selectedPlan = state.plans.find(item => item.planRef === job.planRef && item.version === job.planVersion) ?? missing();
+    const selectedWorkflow = state.workflows.find(item => item.workflowRef === selectedPlan.workflowRef && item.version === selectedPlan.workflowVersion) ?? missing();
+    const selectedPrompt = state.prompts.find(item => item.promptRef === selectedPlan.promptRef && item.version === selectedPlan.promptVersion) ?? missing();
+    return { job, selectedPlan, selectedWorkflow, selectedPrompt };
+  }
+  return {
+    productionRead(input: { scopeRef: string }, ctx: ExecutionContext): ProductionReadOutput {
+      if (!Value.Check(ProductionReadInputSchema, input)) invalid('制作记录读取参数无效。');
+      const { narrative, project } = scope(input.scopeRef, ctx, 'read');
+      const state = persistence.read.production.read(input.scopeRef) ?? empty(input.scopeRef);
+      return { ...state, workflows: state.workflows.map(({ graph: _graph, sourceDefinition: _sourceDefinition, ...summary }) => summary),
+        narrativeRevision: project.scope.revision,
+        planReviews: state.plans.map(row => ({ ref: row.planRef, reasons: planReasons(state, row, narrative) })).filter(row => row.reasons.length) };
+    },
+    shotSave(input: ShotSaveInput, ctx: ExecutionContext): ProductionWriteOutput {
+      if (!Value.Check(ShotSaveInputSchema, input)) invalid('镜头参数无效。');
+      return write('shot_save', input, ctx, (state, narrative, tx) => {
+        const { data, fingerprint } = sceneBlocks(narrative, input.sceneRef, input.blockRefs);
+        for (const ref of input.characterRefs) {
+          const person = narrative.entities.find(item => item.entityRef === ref);
+          if (!person || person.payload.entityType !== 'Character') invalid('镜头中的人物须先保存到本作品。');
+          if (data.characterRefs?.length && !data.characterRefs.includes(ref)) invalid('镜头人物不属于所选场次。');
+        }
+        const studio = tx.studio.read(input.scopeRef);
+        for (const ref of input.visualSubjectRefs) {
+          const subject = latest(studio?.subjects.filter(item => item.subjectRef === ref) ?? []) ?? missing();
+          if (subject.kind === 'scene' ? subject.anchorRef !== data.locationRef : subject.anchorRef !== input.sceneRef) invalid('镜头引用了其他场次的视觉设计。');
+          if (subject.blockRef && !input.blockRefs.includes(subject.blockRef)) invalid('视觉设计关联的段落不在此镜头中。');
+        }
+        const previous = input.shotRef ? shot(state, input.shotRef) : undefined;
+        if (previous && previous.sceneRef !== input.sceneRef) invalid('镜头不能转移到另一场次，请新增镜头。');
+        const shotRef = previous?.shotRef ?? system.newRef('shot'), version = (previous?.version ?? 0) + 1;
+        state.shots.push({ shotRef, version, sceneRef: input.sceneRef, blockRefs: input.blockRefs,
+          narrativeFingerprint: fingerprint, title: input.title, action: input.action, camera: input.camera,
+          durationSeconds: input.durationSeconds, characterRefs: input.characterRefs,
+          visualSubjectRefs: input.visualSubjectRefs, source: input.source, createdAt: system.now() });
+        return { ref: shotRef, version };
+      });
+    },
+    videoPromptSave(input: VideoPromptSaveInput, ctx: ExecutionContext): ProductionWriteOutput {
+      if (!Value.Check(VideoPromptSaveInputSchema, input)) invalid('视频提示词参数无效。');
+      return write('video_prompt_save', input, ctx, (state, narrative) => {
+        const current = shot(state, input.shotRef);
+        if (sceneBlocks(narrative, current.sceneRef, current.blockRefs).fingerprint !== current.narrativeFingerprint) invalid('剧本已变化，请先复核镜头。');
+        const previous = input.promptRef ? prompt(state, input.promptRef) : undefined;
+        if (previous && previous.shotRef !== current.shotRef) invalid('提示词不能转移到其他镜头。');
+        const promptRef = previous?.promptRef ?? system.newRef('video_prompt'), version = (previous?.version ?? 0) + 1;
+        state.prompts.push({ promptRef, version, shotRef: current.shotRef, shotVersion: current.version,
+          positive: input.positive, ...(input.global ? { global: input.global } : {}),
+          ...(input.negative ? { negative: input.negative } : {}), source: input.source, createdAt: system.now() });
+        return { ref: promptRef, version };
+      });
+    },
+    workflowRegister(input: WorkflowRegisterInput, ctx: ExecutionContext): ProductionWriteOutput {
+      if (!Value.Check(WorkflowRegisterInputSchema, input)) invalid('工作流或映射参数无效。');
+      return write('workflow_register', input, ctx, state => {
+        if (!Object.keys(input.graph).length) invalid('工作流不能为空。');
+        port(input.graph, input.promptPort);
+        if (input.globalPromptPort) port(input.graph, input.globalPromptPort);
+        if (input.negativePort) port(input.graph, input.negativePort);
+        if (!input.graph[input.outputNodeId]) invalid('工作流输出节点不存在。');
+        const keys = new Set<string>();
+        for (const slot of input.imageSlots) {
+          const key = `${slot.port.nodeId}/${slot.port.inputName}`;
+          if (keys.has(slot.slotId) || keys.has(key)) invalid('参考图槽位或输入端口重复。');
+          keys.add(slot.slotId); keys.add(key);
+          port(input.graph, slot.port);
+          if (key === `${input.promptPort.nodeId}/${input.promptPort.inputName}`) invalid('参考图与提示词不能指向同一端口。');
+        }
+        const previous = input.workflowRef ? workflow(state, input.workflowRef) : undefined;
+        const workflowRef = previous?.workflowRef ?? system.newRef('workflow'), version = (previous?.version ?? 0) + 1;
+        state.workflows.push({ workflowRef, version, name: input.name, graph: input.graph, graphHash: system.fingerprint(input.graph),
+          promptPort: input.promptPort, ...(input.globalPromptPort ? { globalPromptPort: input.globalPromptPort } : {}),
+          ...(input.negativePort ? { negativePort: input.negativePort } : {}), imageSlots: input.imageSlots, outputNodeId: input.outputNodeId,
+          ...(input.sourcePath ? { sourcePath: input.sourcePath } : {}),
+          ...(input.sourceDefinition ? { sourceDefinition: input.sourceDefinition, sourceHash: system.fingerprint(input.sourceDefinition) } : {}),
+          source: input.source, createdAt: system.now() });
+        return { ref: workflowRef, version };
+      });
+    },
+    videoPlanSave(input: VideoPlanSaveInput, ctx: ExecutionContext): ProductionWriteOutput {
+      if (!Value.Check(VideoPlanSaveInputSchema, input)) invalid('视频执行方案参数无效。');
+      return write('video_plan_save', input, ctx, (state, narrative, tx) => {
+        const selectedShot = shot(state, input.shotRef), selectedPrompt = prompt(state, input.promptRef), selectedWorkflow = workflow(state, input.workflowRef);
+        if (selectedPrompt.shotRef !== selectedShot.shotRef || selectedPrompt.shotVersion !== selectedShot.version) invalid('视频提示词与当前镜头版本不一致。');
+        if (selectedWorkflow.globalPromptPort && !selectedPrompt.global) invalid('这份工作流还需要全局参考提示词。');
+        if (sceneBlocks(narrative, selectedShot.sceneRef, selectedShot.blockRefs).fingerprint !== selectedShot.narrativeFingerprint) invalid('剧本已变化，请先复核镜头。');
+        if (input.references.length !== selectedWorkflow.imageSlots.length || new Set(input.references.map(item => item.slotId)).size !== input.references.length) invalid('参考图须逐一映射到工作流的真实输入槽位。');
+        const media = tx.media.read(input.scopeRef), studio = tx.studio.read(input.scopeRef);
+        const references = input.references.map(selection => {
+          const slot = selectedWorkflow.imageSlots.find(item => item.slotId === selection.slotId) ?? invalid('工作流没有这个参考图槽位。');
+          if (slot.role === 'character' ? selection.source !== 'character' : slot.role !== 'other' && selection.source !== 'studio') invalid('参考图用途与工作流槽位不符。');
+          if (selection.source === 'character') {
+            const candidate = media?.candidates.find(item => item.candidateRef === selection.candidateRef) ?? missing();
+            if (!selectedShot.characterRefs.includes(candidate.characterRef)) invalid('人物参考不属于这个镜头。');
+            const requirement = latest(media?.requirements.filter(item => item.requirementRef === candidate.requirementRef) ?? []) ?? missing();
+            if (candidate.requirementVersion !== requirement.version) invalid('人物参考已过期，请先复核。');
+            const asset = media?.assets.find(item => item.assetRef === candidate.assetRef) ?? missing();
+            return { ...selection, assetRef: asset.assetRef, sha256: asset.sha256, mimeType: asset.mimeType };
+          }
+          const candidate = studio?.candidates.find(item => item.candidateRef === selection.candidateRef) ?? missing();
+          const subject = latest(studio?.subjects.filter(item => item.subjectRef === candidate.subjectRef) ?? []) ?? missing();
+          if (!selectedShot.visualSubjectRefs.includes(subject.subjectRef)) invalid('这张视觉参考不属于这个镜头。');
+          if (slot.role !== 'other' && slot.role !== subject.kind) invalid('参考图与工作流槽位用途不符。');
+          if (candidate.subjectVersion !== subject.version || candidate.anchorFingerprint !== subject.anchorFingerprint) invalid('视觉参考已过期，请先复核。');
+          const asset = studio?.assets.find(item => item.assetRef === candidate.assetRef) ?? missing();
+          return { ...selection, assetRef: asset.assetRef, sha256: asset.sha256, mimeType: asset.mimeType };
+        });
+        const previous = input.planRef ? plan(state, input.planRef) : undefined;
+        if (previous && previous.shotRef !== selectedShot.shotRef) invalid('执行方案不能转移到其他镜头。');
+        const planRef = previous?.planRef ?? system.newRef('video_plan'), version = (previous?.version ?? 0) + 1;
+        state.plans.push({ planRef, version, shotRef: selectedShot.shotRef, shotVersion: selectedShot.version,
+          narrativeFingerprint: selectedShot.narrativeFingerprint, promptRef: selectedPrompt.promptRef, promptVersion: selectedPrompt.version,
+          workflowRef: selectedWorkflow.workflowRef, workflowVersion: selectedWorkflow.version, references, createdAt: system.now() });
+        return { ref: planRef, version };
+      });
+    },
+    async videoJobSubmit(input: VideoJobSubmitInput, ctx: ExecutionContext): Promise<ProductionWriteOutput> {
+      if (!Value.Check(VideoJobSubmitInputSchema, input)) invalid('视频任务参数无效。');
+      scope(input.scopeRef, ctx, 'write');
+      const providerUrl = (await ports.getComfyUrl()).trim();
+      if (!providerUrl) invalid('请先在网页设置中填写可连接的 ComfyUI API 地址。');
+      return write('video_job_submit', input, ctx, (state, narrative) => {
+        const selectedPlan = plan(state, input.planRef);
+        if (planReasons(state, selectedPlan, narrative).length) invalid('镜头、工作流或参考图已变化，请先复核执行方案。');
+        const jobRef = system.newRef('video_job'), now = system.now();
+        state.jobs.push({ jobRef, planRef: selectedPlan.planRef, planVersion: selectedPlan.version,
+          status: 'queued', providerUrl, stage: '已提交，等待后台处理', createdAt: now, updatedAt: now });
+        return { ref: jobRef };
+      });
+    },
+    async videoFileRead(scopeRef: string, jobRef: string, ctx: ExecutionContext) {
+      scope(scopeRef, ctx, 'read');
+      const job = persistence.read.production.read(scopeRef)?.jobs.find(item => item.jobRef === jobRef) ?? missing();
+      if (job.status !== 'succeeded' || !job.output) missing();
+      return { file: job.output!, bytes: await videoFiles.read(job.output!.sha256) };
+    },
+    async advanceJob(scopeRef: string, jobRef: string) {
+      const { job, selectedPlan, selectedWorkflow, selectedPrompt } = stateForJob(scopeRef, jobRef);
+      if (job.status === 'queued') {
+        updateJob(scopeRef, jobRef, row => { row.status = 'submitting'; row.stage = '上传参考图并提交工作流'; });
+        try {
+          const result = await comfy.submit({ baseUrl: job.providerUrl, jobRef, workflow: selectedWorkflow,
+            graph: selectedWorkflow.graph, prompt: selectedPrompt.positive,
+            ...(selectedPrompt.global ? { globalPrompt: selectedPrompt.global } : {}),
+            ...(selectedPrompt.negative ? { negativePrompt: selectedPrompt.negative } : {}),
+            references: selectedPlan.references,
+            readImage: hash => imageFiles.read(hash) });
+          updateJob(scopeRef, jobRef, row => { row.providerPromptId = result.promptId; row.status = 'running'; row.stage = '云端已接收，正在生成'; });
+        } catch (error) {
+          const uncertain = !!(error && typeof error === 'object' && 'uncertain' in error && error.uncertain);
+          updateJob(scopeRef, jobRef, row => { row.status = uncertain ? 'reconciling' : 'failed'; row.stage = uncertain ? '正在核对云端任务' : '云端提交失败';
+            if (!uncertain) row.errorCode = 'submission_failed'; });
+        }
+        return;
+      }
+      if (job.status === 'submitting') {
+        updateJob(scopeRef, jobRef, row => { row.status = 'reconciling'; row.stage = '正在核对云端任务'; }); return;
+      }
+      if (job.status === 'reconciling') {
+        const match = await comfy.reconcile({ baseUrl: job.providerUrl, jobRef, outputNodeId: selectedWorkflow.outputNodeId }).catch(() => undefined);
+        if (match) updateJob(scopeRef, jobRef, row => { row.providerPromptId = match.promptId; row.status = 'running'; row.stage = '已找到云端任务，正在生成'; });
+        return;
+      }
+      if (job.status === 'running') {
+        if (!job.providerPromptId) { updateJob(scopeRef, jobRef, row => { row.status = 'reconciling'; row.stage = '正在核对云端任务'; }); return; }
+        const result = await comfy.inspect({ baseUrl: job.providerUrl, promptId: job.providerPromptId, outputNodeId: selectedWorkflow.outputNodeId }).catch(() => ({ status: 'running' as const }));
+        if (result.status === 'failed') updateJob(scopeRef, jobRef, row => { row.status = 'failed'; row.errorCode = result.code; row.stage = '云端生成失败'; });
+        if (result.status === 'complete') updateJob(scopeRef, jobRef, row => { row.status = 'collecting'; row.remoteOutput = { filename: result.filename, subfolder: result.subfolder, type: result.type }; row.stage = '正在保存视频'; });
+        return;
+      }
+      if (job.status === 'collecting' && job.remoteOutput) {
+        try {
+          const bytes = await comfy.collect({ baseUrl: job.providerUrl, ...job.remoteOutput });
+          const stored = await videoFiles.put(bytes);
+          updateJob(scopeRef, jobRef, row => { row.status = 'succeeded'; row.output = { assetRef: system.newRef('video_asset'), ...stored, createdAt: system.now() };
+            row.stage = '视频已生成，等待查看和选择'; });
+        } catch { /* Keep the persisted remote output so a later worker tick can retry collection. */ }
+      }
+    },
+    pendingJobs() { return persistence.read.production.pending(); },
+  };
+}

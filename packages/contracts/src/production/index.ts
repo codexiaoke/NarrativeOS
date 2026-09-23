@@ -1,0 +1,102 @@
+import { Type, ReferenceSchema, IdempotencyKeySchema, type Static } from '../common/index.js';
+import { CreativeSourceSchema } from '../media/index.js';
+
+const NodeId = Type.String({ minLength: 1, maxLength: 128 });
+export const WorkflowPortSchema = Type.Object({ nodeId: NodeId, inputName: Type.String({ minLength: 1, maxLength: 128 }) }, { additionalProperties: false });
+export const WorkflowGraphSchema = Type.Record(Type.String(), Type.Object({ class_type: Type.String({ minLength: 1 }),
+  inputs: Type.Record(Type.String(), Type.Unknown()), _meta: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+}, { additionalProperties: true }), { minProperties: 1, maxProperties: 500 });
+export type WorkflowGraph = Static<typeof WorkflowGraphSchema>;
+export const ImageSlotSchema = Type.Object({ slotId: ReferenceSchema, label: Type.String({ minLength: 1, maxLength: 120 }),
+  role: Type.Union([Type.Literal('character'), Type.Literal('prop'), Type.Literal('scene'), Type.Literal('storyboard'), Type.Literal('other')]),
+  port: WorkflowPortSchema }, { additionalProperties: false });
+export const WorkflowRecordSchema = Type.Object({ workflowRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
+  name: Type.String({ minLength: 1, maxLength: 200 }), graph: WorkflowGraphSchema, graphHash: ReferenceSchema,
+  sourcePath: Type.Optional(Type.String({ minLength: 1, maxLength: 1000 })),
+  sourceHash: Type.Optional(ReferenceSchema), sourceDefinition: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+  promptPort: WorkflowPortSchema, globalPromptPort: Type.Optional(WorkflowPortSchema), negativePort: Type.Optional(WorkflowPortSchema),
+  imageSlots: Type.Array(ImageSlotSchema, { minItems: 2, maxItems: 32 }),
+  outputNodeId: NodeId, source: CreativeSourceSchema, createdAt: Type.String(),
+}, { additionalProperties: false });
+export const ShotRecordSchema = Type.Object({ shotRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
+  sceneRef: ReferenceSchema, blockRefs: Type.Array(ReferenceSchema, { minItems: 1, maxItems: 20, uniqueItems: true }),
+  narrativeFingerprint: ReferenceSchema, title: Type.String({ minLength: 1, maxLength: 200 }),
+  action: Type.String({ minLength: 1, maxLength: 4000 }), camera: Type.String({ minLength: 1, maxLength: 2000 }),
+  durationSeconds: Type.Number({ exclusiveMinimum: 0, maximum: 30 }),
+  characterRefs: Type.Array(ReferenceSchema, { maxItems: 20, uniqueItems: true }),
+  visualSubjectRefs: Type.Array(ReferenceSchema, { maxItems: 30, uniqueItems: true }), source: CreativeSourceSchema,
+  createdAt: Type.String(),
+}, { additionalProperties: false });
+export const VideoPromptRecordSchema = Type.Object({ promptRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
+  shotRef: ReferenceSchema, shotVersion: Type.Integer({ minimum: 1 }), positive: Type.String({ minLength: 1, maxLength: 8000 }),
+  global: Type.Optional(Type.String({ minLength: 1, maxLength: 8000 })),
+  negative: Type.Optional(Type.String({ maxLength: 4000 })), source: CreativeSourceSchema, createdAt: Type.String(),
+}, { additionalProperties: false });
+export const ReferenceSelectionSchema = Type.Object({ slotId: ReferenceSchema,
+  source: Type.Union([Type.Literal('character'), Type.Literal('studio')]), candidateRef: ReferenceSchema,
+}, { additionalProperties: false });
+export const ResolvedReferenceSchema = Type.Object({ ...ReferenceSelectionSchema.properties,
+  assetRef: ReferenceSchema, sha256: Type.String({ pattern: '^[a-f0-9]{64}$' }),
+  mimeType: Type.Union([Type.Literal('image/png'), Type.Literal('image/jpeg'), Type.Literal('image/webp')]),
+}, { additionalProperties: false });
+export const VideoPlanRecordSchema = Type.Object({ planRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
+  shotRef: ReferenceSchema, shotVersion: Type.Integer({ minimum: 1 }), narrativeFingerprint: ReferenceSchema,
+  promptRef: ReferenceSchema, promptVersion: Type.Integer({ minimum: 1 }), workflowRef: ReferenceSchema,
+  workflowVersion: Type.Integer({ minimum: 1 }), references: Type.Array(ResolvedReferenceSchema, { minItems: 2, maxItems: 32 }), createdAt: Type.String(),
+}, { additionalProperties: false });
+export const VideoJobStatusSchema = Type.Union([Type.Literal('queued'), Type.Literal('submitting'), Type.Literal('running'),
+  Type.Literal('reconciling'), Type.Literal('collecting'), Type.Literal('succeeded'), Type.Literal('failed')]);
+export const VideoFileRecordSchema = Type.Object({ assetRef: ReferenceSchema, sha256: Type.String({ pattern: '^[a-f0-9]{64}$' }),
+  mimeType: Type.Union([Type.Literal('video/mp4'), Type.Literal('video/webm')]), sizeBytes: Type.Integer({ minimum: 1 }), createdAt: Type.String(),
+}, { additionalProperties: false });
+export const VideoJobRecordSchema = Type.Object({ jobRef: ReferenceSchema, planRef: ReferenceSchema, planVersion: Type.Integer({ minimum: 1 }),
+  status: VideoJobStatusSchema, providerUrl: Type.String(), providerPromptId: Type.Optional(ReferenceSchema),
+  remoteOutput: Type.Optional(Type.Object({ filename: ReferenceSchema, subfolder: Type.String(), type: Type.String() }, { additionalProperties: false })),
+  output: Type.Optional(VideoFileRecordSchema), errorCode: Type.Optional(Type.String()), stage: Type.String(),
+  createdAt: Type.String(), updatedAt: Type.String(),
+}, { additionalProperties: false });
+export const ProductionStateSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema,
+  shots: Type.Array(ShotRecordSchema), prompts: Type.Array(VideoPromptRecordSchema), workflows: Type.Array(WorkflowRecordSchema),
+  plans: Type.Array(VideoPlanRecordSchema), jobs: Type.Array(VideoJobRecordSchema),
+}, { additionalProperties: false });
+export type ProductionState = Static<typeof ProductionStateSchema>;
+export type VideoJobRecord = Static<typeof VideoJobRecordSchema>;
+export type WorkflowRecord = Static<typeof WorkflowRecordSchema>;
+export type VideoPlanRecord = Static<typeof VideoPlanRecordSchema>;
+export const ProductionReadInputSchema = Type.Object({ scopeRef: ReferenceSchema }, { additionalProperties: false });
+export const WorkflowSummarySchema = Type.Omit(WorkflowRecordSchema, ['graph', 'sourceDefinition']);
+export const ProductionReadOutputSchema = Type.Object({ ...ProductionStateSchema.properties,
+  workflows: Type.Array(WorkflowSummarySchema), narrativeRevision: ReferenceSchema,
+  planReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(Type.String()) }, { additionalProperties: false })),
+}, { additionalProperties: false });
+export type ProductionReadOutput = Static<typeof ProductionReadOutputSchema>;
+const WriteBase = { scopeRef: ReferenceSchema, expectedProductionRevision: ReferenceSchema, idempotencyKey: IdempotencyKeySchema };
+export const ShotSaveInputSchema = Type.Object({ ...WriteBase, shotRef: Type.Optional(ReferenceSchema),
+  sceneRef: ReferenceSchema, blockRefs: ShotRecordSchema.properties.blockRefs, title: ShotRecordSchema.properties.title,
+  action: ShotRecordSchema.properties.action, camera: ShotRecordSchema.properties.camera,
+  durationSeconds: ShotRecordSchema.properties.durationSeconds, characterRefs: ShotRecordSchema.properties.characterRefs,
+  visualSubjectRefs: ShotRecordSchema.properties.visualSubjectRefs, source: CreativeSourceSchema,
+}, { additionalProperties: false });
+export const VideoPromptSaveInputSchema = Type.Object({ ...WriteBase, promptRef: Type.Optional(ReferenceSchema), shotRef: ReferenceSchema,
+  positive: VideoPromptRecordSchema.properties.positive, global: VideoPromptRecordSchema.properties.global,
+  negative: VideoPromptRecordSchema.properties.negative, source: CreativeSourceSchema,
+}, { additionalProperties: false });
+export const WorkflowRegisterInputSchema = Type.Object({ ...WriteBase, workflowRef: Type.Optional(ReferenceSchema),
+  name: WorkflowRecordSchema.properties.name, graph: WorkflowGraphSchema, promptPort: WorkflowPortSchema,
+  globalPromptPort: WorkflowRecordSchema.properties.globalPromptPort, negativePort: WorkflowRecordSchema.properties.negativePort,
+  imageSlots: WorkflowRecordSchema.properties.imageSlots, outputNodeId: NodeId, source: CreativeSourceSchema,
+  sourcePath: WorkflowRecordSchema.properties.sourcePath, sourceDefinition: WorkflowRecordSchema.properties.sourceDefinition,
+}, { additionalProperties: false });
+export const VideoPlanSaveInputSchema = Type.Object({ ...WriteBase, planRef: Type.Optional(ReferenceSchema), shotRef: ReferenceSchema,
+  promptRef: ReferenceSchema, workflowRef: ReferenceSchema, references: Type.Array(ReferenceSelectionSchema, { minItems: 2, maxItems: 32 }),
+}, { additionalProperties: false });
+export const VideoJobSubmitInputSchema = Type.Object({ ...WriteBase, planRef: ReferenceSchema }, { additionalProperties: false });
+export const ProductionWriteOutputSchema = Type.Object({ revision: ReferenceSchema, ref: ReferenceSchema,
+  version: Type.Optional(Type.Integer({ minimum: 1 })), replayed: Type.Boolean(),
+}, { additionalProperties: false });
+export type ProductionWriteOutput = Static<typeof ProductionWriteOutputSchema>;
+export type ShotSaveInput = Static<typeof ShotSaveInputSchema>;
+export type VideoPromptSaveInput = Static<typeof VideoPromptSaveInputSchema>;
+export type WorkflowRegisterInput = Static<typeof WorkflowRegisterInputSchema>;
+export type VideoPlanSaveInput = Static<typeof VideoPlanSaveInputSchema>;
+export type VideoJobSubmitInput = Static<typeof VideoJobSubmitInputSchema>;

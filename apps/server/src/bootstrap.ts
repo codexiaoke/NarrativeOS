@@ -1,5 +1,6 @@
 import { BusinessError } from '@narrativeos/contracts/common';
-import { initializeRuntime, acquireRuntimeLock, readPrivateJson, atomicJson, createAccountStore, createMediaFiles } from '@narrativeos/adapters/files';
+import { initializeRuntime, acquireRuntimeLock, readPrivateJson, atomicJson, createAccountStore, createMediaFiles, createVideoFiles } from '@narrativeos/adapters/files';
+import { createComfyClient } from '@narrativeos/adapters/comfyui';
 import { readApplicationConfig, loadOntology } from '@narrativeos/adapters/files';
 import { IdentitySchema, ActiveReleaseSchema, UpgradeJournalSchema } from '@narrativeos/contracts/runtime';
 import { join, dirname } from 'node:path';
@@ -15,13 +16,28 @@ export function bootstrap(options: { databasePath: string; migrationsDirectory: 
   const ontology = options.ontologyPath ? loadOntology(options.ontologyPath) : undefined;
   const persistence = createSqlitePersistence(options);
   const configuration = options.configPath ? createConfigurationStore(options.configPath) : undefined;
-  const application = createApplication({ persistence, system, mediaFiles: createMediaFiles(join(dirname(options.databasePath), 'media')), ...(ontology ? { ontology } : {}), ...(configuration ? {
+  const application = createApplication({ persistence, system, mediaFiles: createMediaFiles(join(dirname(options.databasePath), 'media')),
+    videoFiles: createVideoFiles(join(dirname(options.databasePath), 'video')), comfy: createComfyClient(),
+    getComfyUrl: async () => configuration ? (await configuration.read()).config.comfyui?.apiUrl ?? '' : options.config?.comfyui?.apiUrl ?? '',
+    ...(ontology ? { ontology } : {}), ...(configuration ? {
     configuration,
     // A connection check pins the exact snapshot it reports; business decisions use current settings.
     getDecisionProvider: async (snapshot?: ApplicationConfig['jev']) => createJevProvider(snapshot ?? (await configuration.read()).config.jev),
   } : {}), ...(options.config ? { decisionProvider: createJevProvider(options.config.jev) } : {}) });
   const server = createServer({ ...options, ...(options.accountPath ? { accounts: createAccountStore(options.accountPath) } : {}), application });
-  server.addHook('onClose', async () => { persistence.close(); });
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let advancing: Promise<void> | undefined;
+  let nextJob = 0;
+  const advance = () => {
+    if (advancing || !application.production) return;
+    const queue = application.production.pendingJobs();
+    if (!queue.length) return;
+    const pending = queue[nextJob++ % queue.length]; if (!pending) return;
+    advancing = application.production.advanceJob(pending.scopeRef, pending.jobRef).catch(error => { server.log.error({ error }, 'Video worker step failed'); })
+      .finally(() => { advancing = undefined; });
+  };
+  server.addHook('onListen', async () => { timer = setInterval(advance, 3000); timer.unref(); advance(); });
+  server.addHook('onClose', async () => { if (timer) clearInterval(timer); await advancing; persistence.close(); });
   return server;
 }
 

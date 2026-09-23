@@ -1,6 +1,7 @@
 import { VersionReader } from './version-reader';
 import { CharacterAssets } from './character-assets';
 import { StudioAssets } from './studio-assets';
+import { ProductionPanel } from './production-panel';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ContentReadOutputSchema, GraphReadOutputSchema, type ContentReadOutput, type GraphReadOutput, type EntityRecord, type ClaimRecord } from '@narrativeos/contracts/changes';
 import { ProjectOpenSchema, type ProjectOpen } from '@narrativeos/contracts/projects';
@@ -76,6 +77,7 @@ export function ProjectReader({ project }: { project: ProjectOpen }) {
       </>}
       {assetCharacter?.payload.entityType === 'Character' && <div className="space-y-3"><label className="flex flex-wrap items-center gap-2 text-sm">查看人物资产<select className="rounded-md border bg-background p-2" value={assetCharacter.entityRef} onChange={event => setAssetCharacterRef(event.target.value)}>{characters.map(row => <option key={row.entityRef} value={row.entityRef}>{row.payload.entityType === 'Character' ? row.payload.data.name : ''}</option>)}</select></label><CharacterAssets key={assetCharacter.entityRef} scopeRef={scopeRef} characterRef={assetCharacter.entityRef} characterName={assetCharacter.payload.data.name} /></div>}
       <StudioAssets scopeRef={scopeRef} />
+      <ProductionPanel scopeRef={scopeRef} />
       <details className="rounded-lg border p-4"><summary className="cursor-pointer font-medium">事实与关联 · {graph.total} 条</summary><p className="my-3 text-sm text-muted-foreground">人物认知、传闻和假设单独标明，不自动等同于作品事实。</p>
         <div className="space-y-4">{graph.claims.map(record => <ClaimCard key={record.claimRef} record={record} stale={content.reviewRefs.includes(record.claimRef)} reference={reference} />)}</div>
         {!graph.total && <p className="text-sm text-muted-foreground">尚未保存关联断言。正文仍可作为草稿继续讨论。</p>}

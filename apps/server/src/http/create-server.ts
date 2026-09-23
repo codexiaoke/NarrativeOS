@@ -127,6 +127,23 @@ export function createServer(options: { application: Application; credentials: r
     reply.type(asset.mimeType).header('content-length', bytes.length);
     return reply.send(bytes);
   });
+  app.get<{ Params: { jobRef: string }; Querystring: { scopeRef: string } }>('/api/production/video/:jobRef', async (request, reply) => {
+    if (!options.application.production || !request.query.scopeRef) throw denied('FORBIDDEN', '无法读取这段视频。');
+    const { file, bytes } = await options.application.production.videoFileRead(request.query.scopeRef, request.params.jobRef, contexts.get(request)!);
+    const range = request.headers.range?.match(/^bytes=(\d*)-(\d*)$/);
+    reply.header('accept-ranges', 'bytes').type(file.mimeType);
+    if (range) {
+      const start = range[1] ? Number(range[1]) : Math.max(0, bytes.length - Number(range[2] || 0));
+      const end = range[1] ? range[2] ? Number(range[2]) : bytes.length - 1 : bytes.length - 1;
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || start >= bytes.length) {
+        reply.code(416).header('content-range', `bytes */${bytes.length}`); return reply.send();
+      }
+      const partial = bytes.subarray(start, Math.min(end, bytes.length - 1) + 1);
+      reply.code(206).header('content-range', `bytes ${start}-${start + partial.length - 1}/${bytes.length}`).header('content-length', partial.length);
+      return reply.send(partial);
+    }
+    reply.header('content-length', bytes.length); return reply.send(bytes);
+  });
   for (const capability of capabilities) app.post(capability.path, {
     schema: { body: capability.inputSchema, response: { 200: capability.outputSchema, ...errors } },
   }, async request => capability.invoke(request.body, contexts.get(request)!));
