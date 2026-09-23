@@ -41,7 +41,7 @@ export function createCapabilities(application: Application): readonly Capabilit
         inputSchema: ProductionReadInputSchema, outputSchema: ProductionReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: production.productionRead }),
       define({ name: 'shot_save', path: '/api/production/shot/save', description: '基于已保存场次段落设计一个镜头，记录动作、运镜、时长、出场人物以及道具／场景／分镜图的视觉设计引用。修订复用 shotRef；不自动撰写剧本。',
         inputSchema: ShotSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.shotSave }),
-      define({ name: 'sequence_save', path: '/api/production/sequence/save', description: '保存有序剪辑方案：每段的成片时长、已完成视频的素材入点、待制作镜头、黑场、后期图文和声音线索。字幕、手机消息、规则和片尾字单独记录，不交给视频模型生成；保存方案不会提交云端任务或导出成片。',
+      define({ name: 'sequence_save', path: '/api/production/sequence/save', description: '保存有序镜头方案：每段的成片目标时长、已完成视频的素材入点、待制作镜头、黑场和声音设计线索。字幕与图文后期暂不在这里制作；保存方案不会提交云端任务或导出成片。',
         inputSchema: SequenceSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.sequenceSave }),
       define({ name: 'video_prompt_save', path: '/api/production/prompt/save', description: '保存外部 AI 为具体镜头写的视频执行提示词，绑定镜头版本。改镜头后先复核提示词。',
         inputSchema: VideoPromptSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.videoPromptSave }),

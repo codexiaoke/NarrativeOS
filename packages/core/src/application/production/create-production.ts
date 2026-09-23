@@ -209,10 +209,6 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           const ref = provided ?? system.newRef('sequence_cue');
           if (cueRefs.has(ref)) invalid('图文或声音线索引用重复。'); cueRefs.add(ref); return ref;
         };
-        const textCues = input.textCues.map(cue => {
-          if (cue.atSeconds + cue.durationSeconds > total + 0.001) invalid('图文出现时间超出剪辑方案。');
-          return { ...cue, cueRef: cueRef(cue.cueRef) };
-        });
         const soundCues = input.soundCues.map(cue => {
           if (cue.atSeconds >= total) invalid('声音线索出现时间超出剪辑方案。');
           if (cue.speakerRef) {
@@ -222,7 +218,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           return { ...cue, cueRef: cueRef(cue.cueRef) };
         });
         const sequenceRef = previous?.sequenceRef ?? system.newRef('sequence'), version = (previous?.version ?? 0) + 1;
-        state.sequences.push({ sequenceRef, version, title: input.title, entries, textCues, soundCues, source: input.source, createdAt: system.now() });
+        state.sequences.push({ sequenceRef, version, title: input.title, entries, soundCues, source: input.source, createdAt: system.now() });
         return { ref: sequenceRef, version };
       });
     },

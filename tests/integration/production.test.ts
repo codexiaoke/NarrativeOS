@@ -91,15 +91,13 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     title: '两秒预演', entries: [
       { kind: 'shot', shotRef: shot.ref, jobRef: submitted.ref, sourceInSeconds: 0.4, durationSeconds: 1.5 },
       { kind: 'black', durationSeconds: 0.5 },
-    ], textCues: [{ kind: 'subtitle', atSeconds: 0.2, durationSeconds: 1, text: '字幕在后期叠加' }],
-    soundCues: [{ kind: 'effect', atSeconds: 0, description: '工具包落地声' }], source: ai }, ctx);
+    ], soundCues: [{ kind: 'effect', atSeconds: 0, description: '工具包落地声' }], source: ai }, ctx);
   assert.equal(read().sequences[0]?.sequenceRef, sequence.ref);
   assert.equal(read().sequences[0]?.entries[0]?.kind, 'shot');
-  assert.equal(read().sequences[0]?.textCues[0]?.text, '字幕在后期叠加');
   assert.equal(calls.submit, 1, '保存剪辑方案不能触发云端生成');
   assert.throws(() => production.sequenceSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'invalid-sequence',
-    title: '越界字幕', entries: [{ kind: 'black', durationSeconds: 1 }],
-    textCues: [{ kind: 'rule', atSeconds: 0.8, durationSeconds: 1, text: '不要回应' }], soundCues: [], source: ai }, ctx), errorCode('INVALID_INPUT'));
+    title: '越界声音线索', entries: [{ kind: 'black', durationSeconds: 1 }],
+    soundCues: [{ kind: 'effect', atSeconds: 1.2, description: '门外重拍' }], source: ai }, ctx), errorCode('INVALID_INPUT'));
   uncertain = true;
   const uncertainJob = await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision,
     idempotencyKey: 'job-with-lost-response', planRef: plan.ref }, ctx);

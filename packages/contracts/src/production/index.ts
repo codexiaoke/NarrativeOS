@@ -63,11 +63,6 @@ const SequenceBlackSchema = Type.Object({ entryRef: ReferenceSchema, kind: Type.
   durationSeconds: Type.Number({ exclusiveMinimum: 0, maximum: 60 }),
 }, { additionalProperties: false });
 export const SequenceEntrySchema = Type.Union([SequenceClipSchema, SequenceBlackSchema]);
-export const SequenceTextCueSchema = Type.Object({ cueRef: ReferenceSchema,
-  kind: Type.Union([Type.Literal('subtitle'), Type.Literal('message'), Type.Literal('rule'), Type.Literal('title')]),
-  atSeconds: Type.Number({ minimum: 0, maximum: 1200 }), durationSeconds: Type.Number({ exclusiveMinimum: 0, maximum: 60 }),
-  text: Type.String({ minLength: 1, maxLength: 500 }),
-}, { additionalProperties: false });
 export const SequenceSoundCueSchema = Type.Object({ cueRef: ReferenceSchema,
   kind: Type.Union([Type.Literal('dialogue'), Type.Literal('effect'), Type.Literal('ambience'), Type.Literal('music')]),
   atSeconds: Type.Number({ minimum: 0, maximum: 1200 }), description: Type.String({ minLength: 1, maxLength: 500 }),
@@ -75,7 +70,7 @@ export const SequenceSoundCueSchema = Type.Object({ cueRef: ReferenceSchema,
 }, { additionalProperties: false });
 export const SequenceRecordSchema = Type.Object({ sequenceRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
   title: Type.String({ minLength: 1, maxLength: 200 }), entries: Type.Array(SequenceEntrySchema, { minItems: 1, maxItems: 80 }),
-  textCues: Type.Array(SequenceTextCueSchema, { maxItems: 100 }), soundCues: Type.Array(SequenceSoundCueSchema, { maxItems: 100 }),
+  soundCues: Type.Array(SequenceSoundCueSchema, { maxItems: 100 }),
   source: CreativeSourceSchema, createdAt: Type.String(),
 }, { additionalProperties: false });
 export type SequenceRecord = Static<typeof SequenceRecordSchema>;
@@ -126,8 +121,6 @@ const SequenceBlackInputSchema = Type.Object({ entryRef: Type.Optional(Reference
 export const SequenceSaveInputSchema = Type.Object({ ...WriteBase, sequenceRef: Type.Optional(ReferenceSchema),
   title: SequenceRecordSchema.properties.title,
   entries: Type.Array(Type.Union([SequenceClipInputSchema, SequenceBlackInputSchema]), { minItems: 1, maxItems: 80 }),
-  textCues: Type.Array(Type.Object({ ...Type.Omit(SequenceTextCueSchema, ['cueRef']).properties,
-    cueRef: Type.Optional(ReferenceSchema) }, { additionalProperties: false }), { maxItems: 100 }),
   soundCues: Type.Array(Type.Object({ ...Type.Omit(SequenceSoundCueSchema, ['cueRef']).properties,
     cueRef: Type.Optional(ReferenceSchema) }, { additionalProperties: false }), { maxItems: 100 }),
   source: CreativeSourceSchema,

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ProductionReadOutputSchema, ProductionWriteOutputSchema, type ProductionReadOutput } from '@narrativeos/contracts/production';
 import { api } from '../../lib/api-client';
 import { Button } from '@/components/ui/button';
+import { SequencePreview } from './sequence-preview';
 
 const latest = <T extends { version: number }>(rows: readonly T[]) => rows.reduce<T | undefined>((a, b) => !a || b.version > a.version ? b : a, undefined);
 const message = (error: unknown) => error instanceof Error ? error.message : '操作暂时无法完成。';
@@ -31,11 +32,14 @@ export function ProductionPanel({ scopeRef }: { scopeRef: string }) {
     catch (e) { setError(message(e)); } finally { setBusy(false); }
   }
   const shots = data ? [...new Set(data.shots.map(item => item.shotRef))].map(ref => latest(data.shots.filter(item => item.shotRef === ref))!) : [];
+  const sequences = data ? [...new Set(data.sequences.map(item => item.sequenceRef))].map(ref => latest(data.sequences.filter(item => item.sequenceRef === ref))!) : [];
   return <section aria-label="镜头与视频生成" className="space-y-4 rounded-xl border p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-semibold">镜头与视频</h3><p className="text-sm text-muted-foreground">按已保存镜头、工作流和多张参考图生成。提交后可离开，任务在后台继续。</p></div><Button variant="outline" onClick={() => setRefresh(value => value + 1)}>刷新进度</Button></div>
     {error && <p role="alert" className="rounded-lg border border-red-300 p-3 text-sm text-red-800">{error}</p>}
     {!data && !error && <p role="status">正在读取镜头和任务…</p>}
     {data && !shots.length && <p className="text-sm text-muted-foreground">还没有镜头设计。先和 AI 讨论要拍哪一段、要看到什么动作。</p>}
+    {sequences.map(sequence => <SequencePreview key={sequence.sequenceRef} sequence={sequence} scopeRef={scopeRef} shots={shots}
+      reviewReasons={data?.sequenceReviews.find(row => row.ref === sequence.sequenceRef)?.reasons ?? []} />)}
     {shots.map(shot => <article key={shot.shotRef} className="space-y-3 rounded-lg border p-3 sm:p-4"><div><p className="text-xs text-muted-foreground">第 {shot.version} 版 · 约 {shot.durationSeconds} 秒</p><h4 className="font-medium">{shot.title}</h4><p className="mt-1 text-sm">{shot.action}</p><p className="mt-1 text-xs text-muted-foreground">镜头：{shot.camera}</p></div>
       {(data?.plans.filter(item => item.shotRef === shot.shotRef) ?? []).map(plan => { const workflow = data?.workflows.find(item => item.workflowRef === plan.workflowRef && item.version === plan.workflowVersion);
         const review = data?.planReviews.find(item => item.ref === plan.planRef);
