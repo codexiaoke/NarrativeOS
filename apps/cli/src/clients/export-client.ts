@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { runtimePaths } from '@narrativeos/adapters/files';
 import { readActive } from '../runtime/instance.js';
@@ -41,7 +41,8 @@ export async function buildClientBundle(input: { resources: string; destination:
     for (const name of integration.skills) {
       const target = join(input.destination, 'skills', name);
       await copySkill(join(input.resources, 'skills', name), target);
-      if (name === 'co-creation') await writeContractReferences(target);
+      await materializeSharedReferences(join(input.resources, 'skills', '_shared'), target);
+      await writeContractReferences(target);
       if (input.client === 'workbuddy') {
         const path = join(target, 'SKILL.md'); const skill = await readFile(path, 'utf8');
         const description = /^description: (.+)$/m.exec(skill)?.[1]; const metadata = integration.skillMetadata?.[name];
@@ -56,6 +57,21 @@ export async function buildClientBundle(input: { resources: string; destination:
     const files = await hashes(input.destination);
     await json(join(input.destination, 'narrativeos-resources.json'), { schemaVersion: 1, client: input.client, resourceVersion: integration.resourceVersion, contractVersion: integration.contractVersion, releaseVersion: input.releaseVersion, files });
   } catch (error) { await rm(input.destination, { recursive: true, force: true }); throw error; }
+}
+async function materializeSharedReferences(shared: string, target: string) {
+  const entry = join(target, 'SKILL.md');
+  const skill = await readFile(entry, 'utf8');
+  const referencePattern = /\]\(\.\.\/_shared\/([a-z][a-z0-9-]*\.md)\)/g;
+  const files = new Set([...skill.matchAll(referencePattern)].map(match => match[1]!));
+  await mkdir(join(target, 'references'), { recursive: true });
+  for (const file of files) {
+    const source = join(shared, file);
+    if (!(await lstat(source)).isFile()) throw new Error('共享技能资料必须是普通文件，不允许符号链接。');
+    // Each skill remains portable when installed or enabled on its own.
+    // A collision is a packaging error, never silently overwrite a local reference.
+    await writeFile(join(target, 'references', file), await readFile(source), { flag: 'wx' });
+  }
+  await writeFile(entry, skill.replace(referencePattern, '](references/$1)'));
 }
 async function copySkill(source: string, destination: string) {
   await mkdir(destination, { recursive: true });

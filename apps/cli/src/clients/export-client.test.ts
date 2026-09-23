@@ -1,11 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, writeFile, rm, mkdir, cp, symlink } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm, mkdir, cp, symlink, readdir, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve, relative, isAbsolute } from 'node:path';
 import { buildClientBundle } from './export-client.js';
 import { EntityPayloadSchema, ClaimInputSchema, ChangesCommitInputSchema } from '@narrativeos/contracts/changes';
+
+const skillNames = ['co-creation', 'storycraft', 'creative-research', 'revision-review'];
+
+async function checkPortableReferences(root: string, directory = root): Promise<void> {
+  for (const file of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, file.name);
+    if (file.isDirectory()) { await checkPortableReferences(root, path); continue; }
+    if (!file.name.endsWith('.md')) continue;
+    const content = await readFile(path, 'utf8');
+    const links = [...content.matchAll(/\]\(([^)]+)\)|@((?:references\/)[^\s）]+)/g)];
+    for (const match of links) {
+      const target = match[1] ?? match[2]!;
+      if (/^https?:\/\//.test(target)) continue;
+      const resolved = resolve(dirname(path), target);
+      const local = relative(root, resolved);
+      assert.ok(!isAbsolute(local) && local !== '..' && !local.startsWith('../'), `${path} escapes its skill: ${target}`);
+      assert.ok((await stat(resolved)).isFile(), `${path} has a missing reference: ${target}`);
+    }
+  }
+}
 
 test('client bundles preserve launch arguments, resource provenance and shared skills without overwriting existing files', async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'narrativeos-clients-'));
@@ -20,29 +40,65 @@ test('client bundles preserve launch arguments, resource provenance and shared s
       const manifest = JSON.parse(await readFile(join(destination, 'narrativeos-resources.json'), 'utf8'));
       for (const [file, digest] of Object.entries(manifest.files)) assert.equal(createHash('sha256').update(await readFile(join(destination, file))).digest('hex'), digest);
       assert.equal(manifest.releaseVersion, '0.1.0-dev.1');
+      assert.equal(manifest.resourceVersion, '0.2.0');
+      assert.deepEqual((await readdir(join(destination, 'skills'))).sort(), [...skillNames].sort());
       // Consumer installs have no repository: each reference must be complete
       // and identical to the server's contract, including required fields.
-      for (const schema of EntityPayloadSchema.anyOf) {
-        const file = `skills/co-creation/references/contracts/${schema.properties.entityType.const}.json`;
-        assert.deepEqual(JSON.parse(await readFile(join(destination, file), 'utf8')), JSON.parse(JSON.stringify(schema)));
-        assert.ok(manifest.files[file]);
+      for (const name of skillNames) {
+        const skillDirectory = join(destination, 'skills', name);
+        for (const schema of EntityPayloadSchema.anyOf) {
+          const file = `skills/${name}/references/contracts/${schema.properties.entityType.const}.json`;
+          assert.deepEqual(JSON.parse(await readFile(join(destination, file), 'utf8')), JSON.parse(JSON.stringify(schema)));
+          assert.ok(manifest.files[file]);
+        }
+        assert.deepEqual(JSON.parse(await readFile(join(skillDirectory, 'references/contracts/claim.json'), 'utf8')), JSON.parse(JSON.stringify(ClaimInputSchema)));
+        for (const schema of ChangesCommitInputSchema.properties.operations.items.anyOf) {
+          const file = `skills/${name}/references/contracts/operations/${schema.properties.action.const}.json`;
+          const content = await readFile(join(destination, file), 'utf8');
+          assert.deepEqual(JSON.parse(content), JSON.parse(JSON.stringify(schema)));
+          assert.ok(content.length < 30000, 'Each operation must fit the observed host truncation boundary');
+          assert.ok(manifest.files[file]);
+        }
+        const source = await readFile(`skills/${name}/SKILL.md`, 'utf8');
+        for (const [, shared] of source.matchAll(/\]\(\.\.\/_shared\/([a-z-]+\.md)\)/g)) {
+          assert.equal(await readFile(join(skillDirectory, 'references', shared!), 'utf8'), await readFile(join('skills/_shared', shared!), 'utf8'));
+        }
+        const skill = await readFile(join(skillDirectory, 'SKILL.md'), 'utf8');
+        if (client === 'codex') assert.equal(skill, source.replaceAll('](../_shared/', '](references/'));
+        else { assert.ok(skill.includes('description_en:')); assert.ok(skill.includes('@references/persistence.md')); }
+        // Move just this skill away from the bundle: no sibling skill or repo
+        // may be needed to resolve its entry point or nested contract references.
+        const isolated = join(scratch, 'standalone', client, name);
+        await cp(skillDirectory, isolated, { recursive: true });
+        await checkPortableReferences(isolated);
       }
-      assert.deepEqual(JSON.parse(await readFile(join(destination, 'skills/co-creation/references/contracts/claim.json'), 'utf8')), JSON.parse(JSON.stringify(ClaimInputSchema)));
-      for (const schema of ChangesCommitInputSchema.properties.operations.items.anyOf) {
-        const file = `skills/co-creation/references/contracts/operations/${schema.properties.action.const}.json`;
-        const content = await readFile(join(destination, file), 'utf8');
-        assert.deepEqual(JSON.parse(content), JSON.parse(JSON.stringify(schema)));
-        assert.ok(content.length < 30000, 'Each operation must fit the observed host truncation boundary');
-        assert.ok(manifest.files[file]);
-      }
-      const source = await readFile('skills/co-creation/references/persistence.md', 'utf8');
-      assert.equal(await readFile(join(destination, 'skills/co-creation/references/persistence.md'), 'utf8'), source);
-      const skill = await readFile(join(destination, 'skills/co-creation/SKILL.md'), 'utf8');
-      if (client === 'codex') assert.equal(skill, await readFile('skills/co-creation/SKILL.md', 'utf8'));
-      else { assert.ok(skill.includes('description_en:')); assert.ok(skill.includes('@references/persistence.md')); }
       await writeFile(join(destination, 'user-note'), 'retain');
       await assert.rejects(buildClientBundle(input), { code: 'EEXIST' });
       assert.equal(await readFile(join(destination, 'user-note'), 'utf8'), 'retain');
+    }
+  } finally { await rm(scratch, { recursive: true, force: true }); }
+});
+
+test('missing, symlinked or colliding shared references abort the entire export', async () => {
+  const scratch = await mkdtemp(join(tmpdir(), 'narrativeos-shared-skills-'));
+  try {
+    for (const failure of ['missing', 'symlink', 'collision'] as const) {
+      const resources = join(scratch, failure);
+      await mkdir(resources);
+      await cp('integrations', join(resources, 'integrations'), { recursive: true });
+      await cp('skills', join(resources, 'skills'), { recursive: true });
+      const shared = join(resources, 'skills/_shared/common.md');
+      if (failure === 'collision') {
+        await mkdir(join(resources, 'skills/co-creation/references'), { recursive: true });
+        await writeFile(join(resources, 'skills/co-creation/references/common.md'), 'local reference');
+      } else {
+        await rm(shared);
+        if (failure === 'symlink') await symlink(resolve('skills/_shared/common.md'), shared);
+      }
+      const destination = join(resources, 'export');
+      const expected = failure === 'missing' ? { code: 'ENOENT' } : failure === 'collision' ? { code: 'EEXIST' } : /符号链接/;
+      await assert.rejects(buildClientBundle({ resources, destination, client: 'codex', nodePath: '/node', launcher: '/launcher', releaseVersion: '0.1.0' }), expected);
+      await assert.rejects(stat(destination), { code: 'ENOENT' });
     }
   } finally { await rm(scratch, { recursive: true, force: true }); }
 });

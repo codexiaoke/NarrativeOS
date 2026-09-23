@@ -1,12 +1,14 @@
 {
   "schemaVersion": 1,
   "client": "workbuddy",
-  "resourceVersion": "0.1.0",
+  "resourceVersion": "0.2.0",
   "contractVersion": "0.1.0",
-  "skills": ["co-creation", "storycraft"],
+  "skills": ["co-creation", "storycraft", "creative-research", "revision-review"],
   "transport": "stdio",
   "skillMetadata": {
-    "co-creation": { "display_name": "NarrativeOS 渐进共创", "description_en": "Co-create NarrativeOS stories, research facts, and preserve choices and open questions across clients." },
-    "storycraft": { "display_name": "NarrativeOS 故事与场次", "description_en": "Develop characters, plots and scenes within the user's chosen scope in NarrativeOS." }
+    "co-creation": { "display_name": "NarrativeOS 渐进共创", "description_en": "Explore story directions, discuss choices and resume saved NarrativeOS conversations without completing the whole story at once." },
+    "storycraft": { "display_name": "NarrativeOS 故事与场次", "description_en": "Write, critique or revise NarrativeOS stories, characters, plotlines and scenes within the user's requested scope." },
+    "creative-research": { "display_name": "NarrativeOS 创作调研", "description_en": "Check real-world details relevant to NarrativeOS fiction and explain evidence limits and story implications." },
+    "revision-review": { "display_name": "NarrativeOS 版本与修改评估", "description_en": "Compare saved NarrativeOS drafts, assess change impact or restore a version selected by the user." }
   }
 }
