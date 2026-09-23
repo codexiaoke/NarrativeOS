@@ -66,6 +66,31 @@ export function validateContent(snapshot: ContentSnapshot): void {
     for (const ref of claim.evidenceRefs) entity(ref, ['Source', 'UserDecision'], 'Claim.evidenceRefs');
     if (claim.status === 'adopted' && !claim.evidenceRefs.length) invalid('采用断言需要来源，不能把无依据推断标记为已确定。');
   }
+  // These two ontology relations express distinct strict orders. Only adopted
+  // world assertions in the same explicit scope can establish a hard cycle.
+  for (const predicate of ['precedes', 'revealed_before']) {
+    const graphs = new Map<string, Map<string, string[]>>();
+    for (const { claim } of snapshot.claims) {
+      if (claim.status !== 'adopted' || claim.perspective.kind !== 'world' || claim.predicate !== predicate || claim.object.kind !== 'reference') continue;
+      const scope = JSON.stringify([claim.narrativeScope.sceneRef ?? null, claim.narrativeScope.eventRef ?? null, claim.narrativeScope.timeLabel ?? null]);
+      const graph = graphs.get(scope) ?? new Map<string, string[]>();
+      if (!graphs.has(scope)) graphs.set(scope, graph);
+      graph.set(claim.subjectRef, [...(graph.get(claim.subjectRef) ?? []), claim.object.entityRef]);
+    }
+    for (const graph of graphs.values()) {
+      const visited = new Set<string>();
+      const active = new Set<string>();
+      function visit(ref: string): boolean {
+        if (active.has(ref)) return true;
+        if (visited.has(ref)) return false;
+        visited.add(ref); active.add(ref);
+        for (const next of graph.get(ref) ?? []) if (visit(next)) return true;
+        active.delete(ref);
+        return false;
+      }
+      for (const ref of graph.keys()) if (visit(ref)) invalid(predicate === 'precedes' ? '已采用的故事事件先后形成循环，请核对事件顺序或暂存为待定。' : '已采用的观众获知顺序形成循环，请核对揭示顺序或暂存为待定。');
+    }
+  }
 }
 export function reviewRefs(snapshot: ContentSnapshot): string[] {
   const entities = new Map(snapshot.entities.map(e => [e.entityRef, e.recordRevision]));

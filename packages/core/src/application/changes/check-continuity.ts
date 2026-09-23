@@ -15,6 +15,16 @@ export async function checkContinuity(snapshot: ContentSnapshot, changed: readon
     const refs = new Set(endpoints(first));
     for (const second of adopted) {
       if (first === second || !endpoints(second).some(ref => refs.has(ref))) continue;
+      // Identical assertions in the same scope cannot contradict each other.
+      // Provenance is checked separately for each adopted claim.
+      const a = first.claim, b = second.claim;
+      const sameObject = a.object.kind === b.object.kind && (a.object.kind === 'reference'
+        ? b.object.kind === 'reference' && a.object.entityRef === b.object.entityRef
+        : b.object.kind === 'text' && a.object.value === b.object.value);
+      if (a.subjectRef === b.subjectRef && a.predicate === b.predicate && a.text === b.text && sameObject
+        && a.perspective.kind === b.perspective.kind && a.perspective.characterRef === b.perspective.characterRef
+        && a.narrativeScope.sceneRef === b.narrativeScope.sceneRef && a.narrativeScope.eventRef === b.narrativeScope.eventRef
+        && a.narrativeScope.timeLabel === b.narrativeScope.timeLabel) continue;
       const key = JSON.stringify([first.claimRef, second.claimRef].sort());
       if (seen.has(key)) continue;
       seen.add(key); pairs.push([first, second]);

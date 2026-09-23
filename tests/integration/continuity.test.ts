@@ -105,6 +105,38 @@ test('不同谓词共享对象也送检；退回待定的旧断言不再充当�
   const count = f.seen.length; await f.app.changesCommit(f.input([...retired, op('newfact', claim(refs.father, refs.source, '父亲晚上九点在家里。'))]), ctx);
   assert.equal(f.seen.slice(count).filter(r => r.scenario === 'continuity').length, 0);
 });
+test('完全相同的断言由本地规则排除连续性冲突，各自来源仍单独核对', async t => {
+  const f = fixture(t); const refs = await initialize(f);
+  f.setJudge(async request => answered(request.scenario === 'continuity' ? 'conflict' : 'supported'));
+  const calls = f.seen.length;
+  await f.app.changesCommit(f.input([op('repeat', claim(refs.father, refs.source))]), ctx);
+  assert.equal(f.seen.slice(calls).filter(r => r.scenario === 'evidence_support').length, 1);
+  assert.equal(f.seen.slice(calls).filter(r => r.scenario === 'continuity').length, 0);
+  assert.equal(f.read().claims.length, 2);
+});
+test('已采用的故事顺序环由图谱拦截；待定边和观众揭示顺序互不混淆', async t => {
+  const f = fixture(t);
+  const order = (subjectRef: string, objectRef: string, predicate: 'precedes' | 'revealed_before', status: ClaimInput['status']): ClaimInput => ({
+    subjectRef, predicate, object: { kind: 'reference', entityRef: objectRef }, text: `${subjectRef} 在 ${objectRef} 之前。`,
+    perspective: { kind: 'world' }, narrativeScope: {}, evidenceRefs: ['new:source'], status,
+  });
+  const created = await f.app.changesCommit(f.input([
+    { action: 'entity_create', localRef: 'new:a', payload: { entityType: 'Event', data: { title: '起因' } } },
+    { action: 'entity_create', localRef: 'new:b', payload: { entityType: 'Event', data: { title: '经过' } } },
+    { action: 'entity_create', localRef: 'new:c', payload: { entityType: 'Event', data: { title: '结果' } } },
+    { action: 'entity_create', localRef: 'new:source', payload: { entityType: 'Source', data: { title: '用户原话', kind: 'user', excerpt: '起因、经过、结果；观众先看结果。' } } },
+    op('ab', order('new:a', 'new:b', 'precedes', 'adopted')),
+    op('bc', order('new:b', 'new:c', 'precedes', 'adopted')),
+    op('reveal', order('new:c', 'new:a', 'revealed_before', 'adopted')),
+    op('pending', order('new:c', 'new:a', 'precedes', 'proposed')),
+  ]), ctx);
+  const pendingRef = created.created.find(r => r.localRef === 'new:pending')!.ref;
+  const pending = f.read().claims.find(r => r.claimRef === pendingRef)!;
+  const before = f.read(); const calls = f.seen.length;
+  await assert.rejects(f.app.changesCommit(f.input([{ action: 'claim_replace', claimRef: pendingRef, claim: { ...pending.claim, status: 'adopted' } }]), ctx), code('INVALID_INPUT'));
+  assert.equal(f.seen.length, calls);
+  assert.deepEqual(f.read(), before);
+});
 test('过多断言对不静默截断，也不发起无界连续性调用', async t => {
   const f = fixture(t);
   const operations = [...seed, ...Array.from({ length: 17 }, (_, i) => op(`fact${i}`, claim('new:father', 'new:source', `父亲的第 ${i} 条设定。`)))];
