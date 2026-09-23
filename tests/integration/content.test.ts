@@ -31,6 +31,7 @@ function fixture(t: { after(fn: () => void): void }, provider?: DecisionProvider
   return { app, db, options, project, input, read };
 }
 const find = (state: ContentReadOutput, type: string) => state.entities.find(e => e.payload.entityType === type)!;
+const questionData = (state: ContentReadOutput) => { const payload = find(state, 'OpenQuestion').payload; if (payload.entityType !== 'OpenQuestion') throw new Error('Expected question.'); return payload.data; };
 const basic: ChangesCommitInput['operations'] = [
   { action: 'entity_create', localRef: 'new:story', payload: { entityType: 'StoryPlan', data: { title: '关店之后', premise: '父女在最后一晚收拾旧店。' } } },
   { action: 'entity_create', localRef: 'new:father', payload: { entityType: 'Character', data: { name: '陈禾' } } },
@@ -282,15 +283,22 @@ test('决定与问题结论经后端检查并保存来源版本；幂等重放�
   assert.equal(seen.length, 2);
 });
 
-test('确认故障或拒绝不部分保存，普通草稿仍可保存且不能注入通过记录', async t => {
+test('确认故障或不一致时保留原话与待核对内容，问题不关闭且不能注入通过记录', async t => {
   const f = fixture(t);
-  await assert.rejects(f.app.changesCommit(f.input(confirmationOperations()), ctx), errorCode('DECISION_UNAVAILABLE'));
-  assert.equal(f.read().total, 0);
-  await f.app.changesCommit(f.input(basic), ctx);
+  const pending = await f.app.changesCommit(f.input(confirmationOperations()), ctx);
   assert.equal(f.read().total, 4);
+  assert.equal(questionData(f.read()).status, 'pending');
+  assert.equal(find(f.read(), 'UserDecision').pendingReview?.reason, 'unavailable');
+  assert.equal(find(f.read(), 'OpenQuestion').pendingReview?.reason, 'decision_pending');
+  assert.equal(pending.reviewRefs.length, 2);
+  await f.app.changesCommit(f.input(basic), ctx);
+  assert.equal(f.read().total, 8);
   const rejected = fixture(t, { ...confirmed, async evaluate(input) { const result = await confirmed.evaluate(input); assert.ok(result.status === 'answered'); return { ...result, answer: { choice: 'not_confirmed', confidence: 1, probabilities: { not_confirmed: 1 } } }; } });
-  await assert.rejects(rejected.app.changesCommit(rejected.input(confirmationOperations()), ctx), errorCode('SEMANTIC_REVIEW_REQUIRED'));
-  assert.equal(rejected.read().total, 0);
+  const mismatch = await rejected.app.changesCommit(rejected.input(confirmationOperations()), ctx);
+  assert.equal(rejected.read().total, 4);
+  assert.equal(find(rejected.read(), 'UserDecision').pendingReview?.reason, 'not_confirmed');
+  assert.equal(questionData(rejected.read()).status, 'pending');
+  assert.equal(mismatch.reviewRefs.length, 2);
   const spoofed = confirmationOperations();
   Object.assign(spoofed[3]!, { confirmation: { decisionRef: 'client-made-up', evidenceVersions: [] } });
   await assert.rejects(rejected.app.changesCommit(rejected.input(spoofed), ctx), errorCode('INVALID_INPUT'));
@@ -301,11 +309,55 @@ test('问题结论独立送检，不能借正确的用户决定关闭不相关�
     const result = await confirmed.evaluate(input); assert.ok(result.status === 'answered');
     return JSON.parse(input.state).question ? { ...result, answer: { choice: 'not_confirmed', confidence: 1, probabilities: { not_confirmed: 1 } } } : result;
   } });
-  await assert.rejects(f.app.changesCommit(f.input(confirmationOperations()), ctx), errorCode('SEMANTIC_REVIEW_REQUIRED'));
-  assert.equal(f.read().total, 0);
+  const saved = await f.app.changesCommit(f.input(confirmationOperations()), ctx);
+  assert.equal(f.read().total, 4);
+  assert.equal(find(f.read(), 'UserDecision').pendingReview, undefined);
+  assert.equal(find(f.read(), 'OpenQuestion').pendingReview?.reason, 'not_confirmed');
+  assert.equal(questionData(f.read()).status, 'pending');
+  assert.equal(saved.reviewRefs.length, 1);
 });
 
-test('保留未知的决定可保存，但关闭问题使用独立规则并原子拒绝', async t => {
+test('Jev 不确定时原话和选择留存；重新核对通过后才能关闭问题与采用', async t => {
+  let uncertain = true;
+  const provider: DecisionProvider = { ...confirmed, async evaluate(input) {
+    const result = await confirmed.evaluate(input); assert.equal(result.status, 'answered');
+    if (uncertain && !JSON.parse(input.state).question) return { ...result, answer: { choice: 'confirmed', confidence: 0.2, probabilities: { confirmed: 0.55, uncertain: 0.45 } } };
+    return JSON.parse(input.state).scenario === 'evidence_support' ? supported.evaluate(input) : result;
+  } };
+  const f = fixture(t, provider);
+  const initial = await f.app.changesCommit(f.input(confirmationOperations()), ctx);
+  const choice = find(f.read(), 'UserDecision'); const question = find(f.read(), 'OpenQuestion');
+  assert.equal(choice.pendingReview?.reason, 'uncertain'); assert.ok(choice.pendingReview?.decisionRef);
+  assert.equal(questionData(f.read()).status, 'pending');
+  assert.deepEqual(new Set(initial.reviewRefs), new Set([choice.entityRef, question.entityRef]));
+  const decision = f.app.decisionRead({ scopeRef: initial.scopeRef, decisionRef: choice.pendingReview!.decisionRef! }, ctx);
+  assert.equal(decision.record.status, 'uncertain');
+  const previous = f.read();
+  await assert.rejects(f.app.changesCommit(f.input([basic[1]!, { action: 'claim_create', localRef: 'new:fact', claim: assertion('new:father', [choice.entityRef]) }]), ctx), errorCode('SEMANTIC_REVIEW_REQUIRED'));
+  assert.deepEqual(f.read(), previous);
+  uncertain = false;
+  const checked = await f.app.changesCommit(f.input([{ action: 'entity_update', entityRef: choice.entityRef, changes: { entityType: 'UserDecision', data: { text: '钥匙留在柜台。' } } },
+    { action: 'entity_update', entityRef: question.entityRef, changes: { entityType: 'OpenQuestion', data: { status: 'resolved' } } }]), ctx);
+  assert.deepEqual(checked.reviewRefs, []);
+  assert.equal(questionData(f.read()).status, 'resolved');
+  assert.ok(find(f.read(), 'UserDecision').confirmation);
+});
+
+test('新描述与原话明显不符时不能覆盖已有确认决定', async t => {
+  let reject = false;
+  const provider: DecisionProvider = { ...confirmed, async evaluate(input) {
+    const result = await confirmed.evaluate(input); assert.equal(result.status, 'answered');
+    return reject ? { ...result, answer: { choice: 'not_confirmed', confidence: 1, probabilities: { not_confirmed: 1 } } } : result;
+  } };
+  const f = fixture(t, provider);
+  const saved = await f.app.changesCommit(f.input(confirmationOperations()), ctx);
+  const before = f.read(); const choice = find(before, 'UserDecision'); reject = true;
+  await assert.rejects(f.app.changesCommit(f.input([{ action: 'entity_update', entityRef: choice.entityRef, changes: { entityType: 'UserDecision', data: { text: '钥匙交给房东。' } } }]), ctx), errorCode('SEMANTIC_REVIEW_REQUIRED'));
+  assert.deepEqual(f.read(), before);
+  assert.deepEqual(f.app.contentRead({ scopeRef: saved.scopeRef, revision: saved.revision }, ctx), before);
+});
+
+test('保留未知的决定可保存，问题独立核对失败后留作待定', async t => {
   const rules: string[] = [];
   const f = fixture(t, { ...confirmed, async evaluate(input) {
     rules.push(input.question.instructions);
@@ -317,11 +369,12 @@ test('保留未知的决定可保存，但关闭问题使用独立规则并原�
     { action: 'entity_create', localRef: 'new:choice', payload: { entityType: 'UserDecision', data: { title: '姓名待定', text: '保留姓名未定。', sourceRef: 'new:words' } } },
     { action: 'entity_create', localRef: 'new:question', payload: { entityType: 'OpenQuestion', data: { question: '主人公叫什么名字？', status: 'resolved', resolution: '暂未确定。', decisionRef: 'new:choice' } } },
   ];
-  await assert.rejects(f.app.changesCommit(f.input(operations), ctx), errorCode('SEMANTIC_REVIEW_REQUIRED'));
-  assert.equal(f.read().total, 0);
+  const saved = await f.app.changesCommit(f.input(operations), ctx);
+  assert.equal(f.read().total, 3);
+  assert.equal(questionData(f.read()).status, 'pending');
+  assert.equal(find(f.read(), 'OpenQuestion').pendingReview?.reason, 'not_confirmed');
   assert.equal(rules.length, 2); assert.notEqual(rules[0], rules[1]);
-  const saved = await f.app.changesCommit(f.input(operations.slice(0, 2)), ctx);
-  assert.equal(f.read().total, 2); assert.deepEqual(saved.reviewRefs, []);
+  assert.equal(saved.reviewRefs.length, 1);
   const choice = find(f.read(), 'UserDecision');
   const record = f.app.decisionRead({ scopeRef: saved.scopeRef, decisionRef: choice.confirmation!.decisionRef }, ctx).record;
   assert.equal(record.request.scenario, 'user_confirmation');
@@ -339,7 +392,9 @@ test('原话上下文更新后决定、已解决问题和采用断言失效；�
   const edited = await f.app.changesCommit(f.input([{ action: 'entity_update', entityRef: contextRef, changes: { entityType: 'Source', data: { excerpt: '第二个方案实际是钥匙交给房东。' } } }]), other);
   assert.deepEqual(new Set(edited.reviewRefs), new Set([choice.entityRef, question.entityRef, fact.claimRef]));
   assert.deepEqual(f.app.contentRead({ scopeRef: saved.scopeRef, revision: saved.revision }, ctx).reviewRefs, []);
-  await assert.rejects(f.app.changesCommit(f.input([{ action: 'entity_update', entityRef: question.entityRef, changes: { entityType: 'OpenQuestion', data: { resolution: '钥匙留在柜台。' } } }]), ctx), errorCode('SEMANTIC_REVIEW_REQUIRED'));
+  const reopened = await f.app.changesCommit(f.input([{ action: 'entity_update', entityRef: question.entityRef, changes: { entityType: 'OpenQuestion', data: { resolution: '钥匙留在柜台。' } } }]), ctx);
+  assert.equal(questionData(f.read()).status, 'pending');
+  assert.ok(reopened.reviewRefs.includes(question.entityRef));
   await assert.rejects(f.app.changesCommit(f.input([{ action: 'claim_replace', claimRef: fact.claimRef, claim: fact.claim }]), ctx), errorCode('SEMANTIC_REVIEW_REQUIRED'));
 });
 

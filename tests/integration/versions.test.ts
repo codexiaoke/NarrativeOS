@@ -83,7 +83,7 @@ test('恢复拒绝混合修改、过期提交、跨范围与只读身份；保�
   await assert.rejects(broken.changesCommit(f.input([{ action: 'restore_revision', revision: f.project.scope.revision }]), ctx), /restore-save-failed/);
   assert.deepEqual(f.read(), before); assert.equal(f.app.versionsList({ scopeRef: f.scopeRef }, ctx).versions.length, 2);
 });
-test('恢复不能沿用旧通过记录：决定、问题结论及采用断言重新检查；不可用时不覆盖现状', async t => {
+test('恢复不沿用旧通过记录；不可用时保留正文并标待核对，采用依据仍需复核', async t => {
   let calls = 0;
   const provider: DecisionProvider = { identity: 'restore-fixture', async evaluate(input) {
     calls++; const choice = JSON.parse(input.state).scenario === 'user_confirmation' ? 'confirmed' : 'supported';
@@ -100,13 +100,20 @@ test('恢复不能沿用旧通过记录：决定、问题结论及采用断言�
   await f.app.changesCommit(f.input([{ action: 'restore_revision', revision: f.project.scope.revision }]), ctx);
   const empty = f.read(); const request = f.input([{ action: 'restore_revision', revision: saved.revision }]);
   const unavailable = createApplication({ persistence: f.db, system, ontology });
-  await assert.rejects(unavailable.changesCommit(request, ctx), code('DECISION_UNAVAILABLE')); assert.deepEqual(f.read(), empty);
-  const beforeCalls = calls; const restored = await f.app.changesCommit(request, ctx);
-  assert.equal(calls - beforeCalls, 3); assert.deepEqual(restored.reviewRefs, []);
+  const pending = await unavailable.changesCommit(request, ctx);
+  assert.equal(pending.reviewRefs.length, 3);
+  assert.equal(f.read().entities.find(e => e.payload.entityType === 'UserDecision')?.pendingReview?.reason, 'unavailable');
+  assert.equal(f.read().entities.find(e => e.payload.entityType === 'OpenQuestion')?.pendingReview?.reason, 'decision_pending');
+  assert.deepEqual(f.app.contentRead({ scopeRef: f.scopeRef, revision: empty.revision }, ctx), empty);
+  await f.app.changesCommit(f.input([{ action: 'restore_revision', revision: f.project.scope.revision }]), ctx);
+  const beforeCalls = calls; const confirmedRequest = f.input([{ action: 'restore_revision', revision: saved.revision }]);
+  const restored = await f.app.changesCommit(confirmedRequest, ctx);
+  assert.equal(calls - beforeCalls, 2); assert.equal(restored.reviewRefs.length, 1);
+  assert.equal(restored.reviewRefs[0], f.read().claims[0]!.claimRef);
   const decision = f.read().entities.find(e => e.payload.entityType === 'UserDecision')!;
   assert.notEqual(decision.confirmation!.decisionRef, old.entities.find(e => e.payload.entityType === 'UserDecision')!.confirmation!.decisionRef);
   assert.ok(decision.confirmation!.evidenceVersions.every(e => e.recordRevision === restored.revision));
-  const afterCalls = calls; await f.app.changesCommit(request, ctx); assert.equal(calls, afterCalls);
+  const afterCalls = calls; await f.app.changesCommit(confirmedRequest, ctx); assert.equal(calls, afterCalls);
 });
 test('恢复的外部检查等待期间出现新修改，拒绝覆盖并保留并发版本', async t => {
   let hold = false; let entered!: () => void; const started = new Promise<void>(r => { entered = r; });

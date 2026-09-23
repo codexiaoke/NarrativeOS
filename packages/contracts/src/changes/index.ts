@@ -23,6 +23,11 @@ export const EntityUpdateSchema = Type.Union([
 export const EntityRecordSchema = Type.Object({ entityRef: ReferenceSchema, recordRevision: ReferenceSchema, payload: EntityPayloadSchema,
   coverage: Type.Union([Type.Literal('unlinked'), Type.Literal('partial')]), clientId: ReferenceSchema,
   confirmation: Type.Optional(Type.Object({ decisionRef: ReferenceSchema, evidenceVersions: Type.Array(Type.Object({ entityRef: ReferenceSchema, recordRevision: ReferenceSchema }, { additionalProperties: false })) }, { additionalProperties: false })),
+  pendingReview: Type.Optional(Type.Object({
+    reason: Type.Union([Type.Literal('uncertain'), Type.Literal('unavailable'), Type.Literal('not_confirmed'), Type.Literal('decision_pending')]),
+    decisionRef: Type.Optional(ReferenceSchema),
+    evidenceVersions: Type.Array(Type.Object({ entityRef: ReferenceSchema, recordRevision: ReferenceSchema }, { additionalProperties: false })),
+  }, { additionalProperties: false })),
 }, { additionalProperties: false });
 export const ClaimInputSchema = Type.Object({
   subjectRef: ReferenceSchema, predicate: Type.String({ minLength: 1, maxLength: 100 }),

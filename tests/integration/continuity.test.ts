@@ -83,12 +83,13 @@ test('连续性不确定或服务故障不能冒充通过，后续草稿仍可�
     assert.equal(f.read().total, 3);
   }
 });
-test('连续性检查期间另一客户端修改会拒绝旧提交；恢复旧稿也重新核对断言对', async t => {
+test('连续性检查期间另一客户端修改会拒绝旧提交；恢复旧稿标记采用断言待复核', async t => {
   const f = fixture(t); const refs = await initialize(f);
   const saved = await f.app.changesCommit(f.input([op('other', claim(refs.father, refs.source, '父亲穿灰衣。'))]), ctx);
   const beforeEmpty = f.read(); await f.app.changesCommit(f.input([{ action: 'restore_revision', revision: f.app.versionsList({ scopeRef: f.scopeRef }, ctx).versions.at(-1)!.revision }]), ctx);
   const calls = f.seen.length; await f.app.changesCommit(f.input([{ action: 'restore_revision', revision: saved.revision }]), ctx);
-  assert.equal(f.seen.slice(calls).filter(r => r.scenario === 'continuity').length, 1);
+  assert.equal(f.seen.slice(calls).filter(r => r.scenario === 'continuity').length, 0);
+  assert.deepEqual(new Set(f.read().reviewRefs), new Set(f.read().claims.map(c => c.claimRef)));
   assert.deepEqual(f.read().claims.map(c => c.claim), beforeEmpty.claims.map(c => c.claim));
   let entered!: () => void; const started = new Promise<void>(r => { entered = r; }); let resume!: () => void; const waiting = new Promise<void>(r => { resume = r; });
   f.setJudge(async r => { if (r.scenario === 'continuity') { entered(); await waiting; return answered('compatible'); } return answered('supported'); });

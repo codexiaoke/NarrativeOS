@@ -105,10 +105,11 @@ export function createContent(ports: { persistence: Persistence; system: System;
         // A restore is a new atomic write, never a branch pointer rewind or reuse of old approvals.
         for (const entity of [...initial.entities, ...next.entities]) changed.add(entity.entityRef);
         for (const claim of [...initial.claims, ...next.claims]) changed.add(claim.claimRef);
-        for (const entity of next.entities) { entity.recordRevision = next.revision; entity.clientId = ctx.clientId; delete entity.confirmation; }
+        for (const entity of next.entities) { entity.recordRevision = next.revision; entity.clientId = ctx.clientId; delete entity.confirmation; delete entity.pendingReview; }
         for (const claim of next.claims) {
           claim.recordRevision = next.revision; claim.clientId = ctx.clientId; claim.decisionRefs = [];
-          if (!claim.origin) changedClaims.push(claim);
+          // Restored adoption keeps its historical evidence versions, so it remains
+          // visible as needing review until a later explicit adoption passes again.
         }
       }
       for (const op of input.operations) {
@@ -125,6 +126,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
           if (!Value.Check(EntityPayloadSchema, replacement)) invalid('修改后的对象不符合业务契约。');
           entity.payload = payloadRefs(replacement, entity.payload); entity.recordRevision = next.revision; entity.clientId = ctx.clientId;
           delete entity.confirmation;
+          delete entity.pendingReview;
         } else if (op.action === 'scene_edit') {
           const entity = next.entities.find(e => e.entityRef === ref) ?? missing();
           if (entity.payload.entityType !== 'Scene') invalid('局部场次编辑只能用于场次。');
@@ -145,7 +147,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
       validateContent(next);
       reconcileSceneClaims(next, changed, () => system.newRef('claim'), ctx.clientId);
       validateContent(next);
-      await checkConfirmations(next, changed, request => ports.decisionEvaluate({ scopeRef: input.scopeRef, expectedRevision: input.expectedRevision, request }, ctx));
+      await checkConfirmations(next, changed, request => ports.decisionEvaluate({ scopeRef: input.scopeRef, expectedRevision: input.expectedRevision, request }, ctx), { restore: !!restored, previous: initial });
       const entities = new Map(next.entities.map(e => [e.entityRef, e]));
       const stale = new Set(reviewRefs(next));
       for (const entity of next.entities) entity.coverage = relatedClaims(next.claims, new Set([entity.entityRef])).some(c => c.claim.status !== 'rejected') ? 'partial' : 'unlinked';
