@@ -286,8 +286,21 @@ test('明确限定讨论范围的用户原话由本地规则核对；来源变�
   assert.deepEqual(paraphrased.reviewRefs, [choice.entityRef]);
   assert.equal(find(f.read(), 'UserDecision').pendingReview?.reason, 'unavailable');
 });
+test('逐字且不含指代的明确决定可在 Jev 未配置时确认；来源改动仍须复核', async t => {
+  const f = fixture(t);
+  const words = '我决定把结尾留白。';
+  const saved = await f.app.changesCommit(f.input([
+    { action: 'entity_create', localRef: 'new:words', payload: { entityType: 'Source', data: { title: '用户原话', kind: 'user', excerpt: words } } },
+    { action: 'entity_create', localRef: 'new:choice', payload: { entityType: 'UserDecision', data: { title: '用户原话', text: words, sourceRef: 'new:words' } } },
+  ]), ctx);
+  const choice = find(f.read(), 'UserDecision');
+  assert.deepEqual(choice.confirmation, { ruleId: 'literal_explicit_decision@1', evidenceVersions: [{ entityRef: saved.created[0]!.ref, recordRevision: saved.revision }] });
+  assert.deepEqual(saved.reviewRefs, []);
+  const changed = await f.app.changesCommit(f.input([{ action: 'entity_update', entityRef: saved.created[0]!.ref, changes: { entityType: 'Source', data: { excerpt: '我决定让女儿离开。' } } }]), ctx);
+  assert.deepEqual(changed.reviewRefs, [choice.entityRef]);
+});
 test('照抄疑问或指代不算用户确认，不能绕过 Jev', async t => {
-  for (const words of ['这轮只讨论母亲等船？', '我选第二个。']) {
+  for (const words of ['这轮只讨论母亲等船？', '我选第二个。', '我决定用这个。', '我决定是否让女儿离开？']) {
     const f = fixture(t);
     const saved = await f.app.changesCommit(f.input([
       { action: 'entity_create', localRef: 'new:words', payload: { entityType: 'Source', data: { title: '用户原话', kind: 'user', excerpt: words } } },
