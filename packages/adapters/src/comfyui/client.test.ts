@@ -108,7 +108,7 @@ test('单图导演台在一次提交中同步替换时间线提示词、参考�
 test('双镜头导演台把不同镜头提示词和参考写进同一声画工作流请求', async () => {
   const timeline = { totalFrames: 146, frameRate: 24,
     segments: [
-      { start: 0, length: 73, prompt: 'old first', refs: [{ imageFile: 'old-first.png' }] },
+      { start: 0, length: 73, prompt: 'old first', refs: [{ imageFile: 'old-first.png' }], refAudios: [{ fileName: 'old.wav' }] },
       { start: 73, length: 73, prompt: 'old second', refs: [{ imageFile: 'old-second.png' }] },
     ], output: { audioMode: 'generate' } };
   const graph: WorkflowRecord['graph'] = {
@@ -127,11 +127,14 @@ test('双镜头导演台把不同镜头提示词和参考写进同一声画工�
     imageSlots: [
       { slotId: 'first-image', label: '第一镜人物', role: 'character', shotSlotId: 'first', port: target(['segments', 0, 'refs', 0, 'imageFile']) },
       { slotId: 'second-image', label: '第二镜人物', role: 'character', shotSlotId: 'second', port: target(['segments', 1, 'refs', 0, 'imageFile']) },
-    ], outputNodeId: '7', source: { kind: 'ai', note: '按实际时间线字段登记。' }, createdAt: '2026-09-24T00:00:00Z' };
+    ], referenceMediaSlots: [{ slotId: 'knocks', label: '三下敲门参考', kind: 'audio', shotSlotId: 'first',
+      port: target(['segments', 0, 'refAudios', 0, 'fileName']) }],
+    outputNodeId: '7', source: { kind: 'ai', note: '按实际时间线字段登记。' }, createdAt: '2026-09-24T00:00:00Z' };
   const originalFetch = globalThis.fetch;
   let submitted: WorkflowRecord['graph'] | undefined, submissionCount = 0, uploadCount = 0;
   globalThis.fetch = async (input, init) => {
-    if (String(input).endsWith('/upload/image')) { uploadCount++; return Response.json({ name: `uploaded-${uploadCount}.png` }); }
+    if (String(input).endsWith('/upload/image')) { uploadCount++; const file = (init?.body as FormData).get('image') as File;
+      return Response.json({ name: `uploaded-${uploadCount}.${file.name.split('.').at(-1)}` }); }
     if (String(input).endsWith('/prompt')) {
       submissionCount++; submitted = (JSON.parse(String(init?.body)) as { prompt: WorkflowRecord['graph'] }).prompt;
       return Response.json({ prompt_id: 'two-shot-one-job' });
@@ -146,14 +149,16 @@ test('双镜头导演台把不同镜头提示词和参考写进同一声画工�
       ], references: [
         { slotId: 'first-image', sha256: 'a', mimeType: 'image/png' },
         { slotId: 'second-image', sha256: 'b', mimeType: 'image/png' },
-      ], readImage: async () => Buffer.from('image') });
+      ], mediaReferences: [{ slotId: 'knocks', sha256: 'c', kind: 'audio', mimeType: 'audio/wav' }],
+      readImage: async () => Buffer.from('image'), readReferenceMedia: async () => Buffer.from('RIFF WAVE') });
     assert.equal(result.promptId, 'two-shot-one-job');
-    assert.equal(submissionCount, 1); assert.equal(uploadCount, 2);
+    assert.equal(submissionCount, 1); assert.equal(uploadCount, 3);
     const actual = JSON.parse(String(submitted?.['12']?.inputs.timeline_data));
     assert.equal(actual.segments[0].prompt, 'He reacts to three knocks; the sound is outside the closed door.');
     assert.equal(actual.segments[1].prompt, 'He turns toward the door; his mother speaks from the hallway.');
     assert.equal(actual.segments[0].refs[0].imageFile, 'uploaded-1.png');
     assert.equal(actual.segments[1].refs[0].imageFile, 'uploaded-2.png');
+    assert.equal(actual.segments[0].refAudios[0].fileName, 'uploaded-3.wav');
     assert.deepEqual(submitted?.['7']?.inputs, { frames: ['12', 0], audio: ['12', 1] });
     assert.equal(JSON.parse(String(graph['12']?.inputs.timeline_data)).segments[0].prompt, 'old first');
   } finally { globalThis.fetch = originalFetch; }

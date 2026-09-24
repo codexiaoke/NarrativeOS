@@ -66,6 +66,20 @@ export function createComfyClient(): ComfyClient {
         setGraphValue(graph, slot.port, filename);
         for (const target of slot.mirrorPorts ?? []) setGraphValue(graph, target, filename);
       }
+      for (const ref of input.mediaReferences ?? []) {
+        const slot = input.workflow.referenceMediaSlots?.find(item => item.slotId === ref.slotId);
+        if (!slot || slot.kind !== ref.kind || !input.readReferenceMedia) throw submissionError(false);
+        const bytes = await input.readReferenceMedia(ref.sha256);
+        const extension = ref.mimeType === 'audio/wav' ? 'wav' : ref.mimeType === 'audio/mpeg' ? 'mp3' : 'mp4';
+        const name = `narrativeos_${input.jobRef.replace(/[^a-zA-Z0-9_-]/g, '_')}_${ref.slotId.replace(/[^a-zA-Z0-9_-]/g, '_')}.${extension}`;
+        const form = new FormData(); form.set('image', new Blob([new Uint8Array(bytes)], { type: ref.mimeType }), name); form.set('type', 'input');
+        const uploaded = await request(endpoint(input.baseUrl, 'upload/image'), { method: 'POST', body: form });
+        if (!uploaded.ok) throw submissionError(false);
+        const result = await json(uploaded), filename = result.name;
+        if (typeof filename !== 'string' || !filename) throw submissionError(false);
+        setGraphValue(graph, slot.port, filename);
+        for (const target of slot.mirrorPorts ?? []) setGraphValue(graph, target, filename);
+      }
       setGraphValue(graph, input.workflow.promptPort, input.prompt);
       for (const target of input.workflow.promptMirrors ?? []) setGraphValue(graph, target, input.prompt);
       if (input.workflow.shotPromptSlots?.length) {

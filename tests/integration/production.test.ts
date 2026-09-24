@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
-import { createMediaFiles, createVideoFiles, loadOntology } from '@narrativeos/adapters/files';
+import { createMediaFiles, createVideoFiles, createReferenceMediaFiles, loadOntology } from '@narrativeos/adapters/files';
 import { system } from '@narrativeos/adapters/system';
 import { createApplication, type ExecutionContext } from '@narrativeos/core/application';
 import type { ComfyClient } from '@narrativeos/core/ports';
@@ -13,6 +13,7 @@ import { BusinessError } from '@narrativeos/contracts/common';
 const ctx: ExecutionContext = { clientId: 'codex', permissions: ['read', 'write'], allowedProjectRefs: null };
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lH8AAAAASUVORK5CYII=', 'base64');
 const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 16]), Buffer.from('ftypisom0000')]);
+const wav = Buffer.alloc(44); wav.write('RIFF', 0); wav.write('WAVE', 8);
 const ai = { kind: 'ai' as const, note: 'Codex 根据已保存内容提出。' };
 const errorCode = (code: string) => (e: unknown) => e instanceof BusinessError && e.detail.code === code;
 
@@ -31,7 +32,8 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     async collect() { calls.collect++; return mp4; },
   };
   const ports = { persistence: db, system, mediaFiles: createMediaFiles(join(dir, 'media')),
-    videoFiles: createVideoFiles(join(dir, 'video')), comfy, getComfyUrl: async () => 'https://comfy.example.test',
+    videoFiles: createVideoFiles(join(dir, 'video')), referenceMediaFiles: createReferenceMediaFiles(join(dir, 'references')),
+    comfy, getComfyUrl: async () => 'https://comfy.example.test',
     ontology: loadOntology(resolve('ontologies/filmmaking/versions/0.1.0/manifest.json')) };
   const app = createApplication(ports), production = app.production!, media = app.media!, studio = app.studio!;
   const project = app.projectCreate({ name: '小礼婚礼', idempotencyKey: 'project' }, ctx), scopeRef = project.scope.scopeRef;
@@ -148,9 +150,14 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     characterRefs: [personRef], visualSubjectRefs: [], source: ai }, ctx);
   const secondPrompt = production.videoPromptSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'second-video-prompt',
     shotRef: secondShot.ref, positive: 'He turns toward the closed door when a woman speaks from the hallway.', source: ai }, ctx);
+  const audioReference = await production.referenceMediaImport({ scopeRef, expectedProductionRevision: read().revision,
+    idempotencyKey: 'three-knocks-reference', kind: 'audio', label: '三下敲门参考', declaredMimeType: 'audio/wav',
+    dataBase64: wav.toString('base64'), source: { kind: 'user_import', note: '测试导入的节奏参考。' } }, ctx);
+  assert.deepEqual((await production.referenceMediaFileRead(scopeRef, audioReference.ref, ctx)).bytes, wav);
+  assert.equal(read().referenceMedia?.length, 1);
   const timeline = JSON.stringify({ totalFrames: 146, frameRate: 24, output: { audioMode: 'generate' }, segments: [
-    { start: 0, length: 73, prompt: 'first', refs: [{ imageFile: 'first.png' }] },
-    { start: 73, length: 73, prompt: 'second', refs: [{ imageFile: 'second.png' }] },
+    { start: 0, length: 73, prompt: 'first', refs: [{ imageFile: 'first.png' }], refAudios: [{ fileName: 'old.wav' }] },
+    { start: 73, length: 73, prompt: 'second', refs: [{ imageFile: 'second.png' }], refAudios: [] },
   ] });
   const timelinePort = (jsonPath: (string | number)[]) => ({ nodeId: '12', inputName: 'timeline_data', jsonPath });
   const twoShotWorkflow = production.workflowRegister({ scopeRef, expectedProductionRevision: read().revision,
@@ -167,7 +174,8 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     imageSlots: [
       { slotId: 'first-image', label: '第一镜人物', role: 'character', shotSlotId: 'first', port: timelinePort(['segments', 0, 'refs', 0, 'imageFile']) },
       { slotId: 'second-image', label: '第二镜人物', role: 'character', shotSlotId: 'second', port: timelinePort(['segments', 1, 'refs', 0, 'imageFile']) },
-    ], outputNodeId: '20', source: ai }, ctx);
+    ], referenceMediaSlots: [{ slotId: 'knocks', label: '第一镜三下敲门节奏', kind: 'audio', shotSlotId: 'first',
+      port: timelinePort(['segments', 0, 'refAudios', 0, 'fileName']) }], outputNodeId: '20', source: ai }, ctx);
   assert.throws(() => production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'missing-second-shot',
     shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: twoShotWorkflow.ref,
     references: [{ slotId: 'first-image', source: 'character', candidateRef: characterImage.ref },
@@ -177,8 +185,10 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     shotPrompts: [{ slotId: 'first', shotRef: shot.ref, promptRef: videoPrompt.ref },
       { slotId: 'second', shotRef: secondShot.ref, promptRef: secondPrompt.ref }],
     references: [{ slotId: 'first-image', source: 'character', candidateRef: characterImage.ref },
-      { slotId: 'second-image', source: 'character', candidateRef: characterImage.ref }] }, ctx);
+      { slotId: 'second-image', source: 'character', candidateRef: characterImage.ref }],
+    mediaReferences: [{ slotId: 'knocks', assetRef: audioReference.ref }] }, ctx);
   assert.equal(read().plans.find(row => row.planRef === twoShotPlan.ref)?.shotPrompts?.length, 2);
+  assert.equal(read().plans.find(row => row.planRef === twoShotPlan.ref)?.mediaReferences?.[0]?.assetRef, audioReference.ref);
   await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision,
     idempotencyKey: 'two-shot-job', planRef: twoShotPlan.ref }, ctx);
   assert.equal(calls.submit, 1, '双镜头任务提交只落库，不等待云端执行');

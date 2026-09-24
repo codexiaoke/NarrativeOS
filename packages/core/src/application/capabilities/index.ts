@@ -13,7 +13,7 @@ import { StudioReadInputSchema, StudioReadOutputSchema, VisualSubjectSaveInputSc
   VisualImportInputSchema, VisualAdoptInputSchema, VisualReviewInputSchema, StudioWriteOutputSchema } from '@narrativeos/contracts/studio';
 import { ProductionReadInputSchema, ProductionReadOutputSchema, ShotSaveInputSchema, VideoPromptSaveInputSchema,
   WorkflowRegisterInputSchema, VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, SequenceSaveInputSchema,
-  ProductionWriteOutputSchema } from '@narrativeos/contracts/production';
+  ReferenceMediaImportInputSchema, ProductionWriteOutputSchema } from '@narrativeos/contracts/production';
 export interface Capability {
   name: string; path: string; description: string; inputSchema: TObject; outputSchema: TObject;
   permission: 'read' | 'write'; readOnly: boolean; idempotent: boolean; external: boolean;
@@ -45,9 +45,11 @@ export function createCapabilities(application: Application): readonly Capabilit
         inputSchema: SequenceSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.sequenceSave }),
       define({ name: 'video_prompt_save', path: '/api/production/prompt/save', description: '保存外部 AI 为具体镜头写的视频执行提示词，绑定镜头版本。改镜头后先复核提示词。',
         inputSchema: VideoPromptSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.videoPromptSave }),
+      define({ name: 'reference_media_import', path: '/api/production/reference/import', description: '导入真实 WAV/MP3 音频或 MP4 视频作为生成参考，保存文件哈希、来源与版本；不作为后期替换音轨。最多 16 MB，较大文件通过同名 HTTP API 上传，避免把 Base64 放进聊天上下文。',
+        inputSchema: ReferenceMediaImportInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: production.referenceMediaImport }),
       define({ name: 'workflow_register', path: '/api/production/workflow/register', description: '登记用户真实 ComfyUI API 工作流和分析后的明确端口映射。接受工作流 API 图、提示词和参考图端口、可选 JSON 时间线路径及镜像字段、可选数值时长控制和真实视频输出节点。导演台多镜头须登记按时间线排列的 shotPromptSlots、frameRatePort、totalFramesPort；镜头槽位可关联参考图槽位。参考图数量由工作流决定。',
         inputSchema: WorkflowRegisterInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: production.workflowRegister }),
-      define({ name: 'video_plan_save', path: '/api/production/plan/save', description: '选择镜头、提示词、工作流修订与真实图像槽位的候选资产。多镜头导演台按 shotPromptSlots 顺序提交 shotPrompts，每段绑定已保存镜头及提示词；一个方案对应一次云端提交与一个带音轨视频输出，不拆段合成。服务端核对镜头时长、引用及版本后保存执行快照。',
+      define({ name: 'video_plan_save', path: '/api/production/plan/save', description: '选择镜头、提示词、工作流修订与真实图像、音频、视频槽位的参考资产。多镜头导演台按 shotPromptSlots 顺序提交 shotPrompts，每段绑定已保存镜头及提示词；一个方案对应一次云端提交和一个输出，不拆段合成。服务端核对镜头时长、引用及版本后保存执行快照。',
         inputSchema: VideoPlanSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.videoPlanSave }),
       define({ name: 'video_job_submit', path: '/api/production/job/submit', description: '把已复核的视频执行方案持久化为后台任务并立即返回 jobRef；无需在聊天中轮询等待。云端多图上传、提交、进度和视频回收由服务进程执行，重新打开网页或 production_read 查看状态。',
         inputSchema: VideoJobSubmitInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: production.videoJobSubmit }),

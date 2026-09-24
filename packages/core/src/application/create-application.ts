@@ -16,12 +16,12 @@ import { validateOntology } from '../domain/ontology/validate-content.js';
 import { createMedia } from './media/create-media.js';
 import { createStudio } from './studio/create-studio.js';
 import { createProduction } from './production/create-production.js';
-import type { ComfyClient, VideoFiles } from '../ports/production.js';
+import type { ComfyClient, VideoFiles, ReferenceMediaFiles } from '../ports/production.js';
 import type { MediaFiles } from '../ports/media.js';
 export type { ExecutionContext } from './execution-context.js';
 
 export function createApplication(ports: { persistence: Persistence; system: System; ontology?: Ontology; mediaFiles?: MediaFiles;
-  videoFiles?: VideoFiles; comfy?: ComfyClient; getComfyUrl?: () => Promise<string>;
+  videoFiles?: VideoFiles; referenceMediaFiles?: ReferenceMediaFiles; comfy?: ComfyClient; getComfyUrl?: () => Promise<string>;
   decisionProvider?: DecisionProvider; getDecisionProvider?: (configuration?: ApplicationConfig['jev']) => Promise<DecisionProvider>; configuration?: ConfigurationStore }) {
   const { persistence, system } = ports;
   const decisionProvider: DecisionProvider = ports.decisionProvider ?? {
@@ -39,6 +39,7 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
     studio: ports.mediaFiles ? createStudio({ persistence, system, files: ports.mediaFiles }) : undefined,
     production: ports.mediaFiles && ports.videoFiles && ports.comfy && ports.getComfyUrl
       ? createProduction({ persistence, system, imageFiles: ports.mediaFiles, videoFiles: ports.videoFiles,
+        ...(ports.referenceMediaFiles ? { referenceMediaFiles: ports.referenceMediaFiles } : {}),
         comfy: ports.comfy, getComfyUrl: ports.getComfyUrl }) : undefined,
     projectCreate(input: ProjectCreateInput, ctx: ExecutionContext): ProjectCreateOutput {
       authorize(ctx, 'write');

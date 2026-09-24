@@ -7,11 +7,19 @@ import { SequencePreview } from './sequence-preview';
 const latest = <T extends { version: number }>(rows: readonly T[]) => rows.reduce<T | undefined>((a, b) => !a || b.version > a.version ? b : a, undefined);
 const message = (error: unknown) => error instanceof Error ? error.message : '操作暂时无法完成。';
 const statusName = { queued: '等待后台处理', submitting: '正在提交', running: '云端生成中', reconciling: '正在核对云端任务', collecting: '正在保存视频', succeeded: '视频已生成', failed: '生成失败' };
+function fileBase64(file: File) { return new Promise<string>((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result.slice(reader.result.indexOf(',') + 1)) : reject(new Error('无法读取参考素材。'));
+  reader.onerror = () => reject(new Error('无法读取参考素材。'));
+  reader.readAsDataURL(file);
+}); }
 export function ProductionPanel({ scopeRef }: { scopeRef: string }) {
   const [data, setData] = useState<ProductionReadOutput>();
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [referenceFile, setReferenceFile] = useState<File>();
+  const [referenceLabel, setReferenceLabel] = useState('');
   useEffect(() => {
     const controller = new AbortController();
     void api('/api/production/read', { scopeRef }, ProductionReadOutputSchema, controller.signal)
@@ -31,6 +39,21 @@ export function ProductionPanel({ scopeRef }: { scopeRef: string }) {
       idempotencyKey: crypto.randomUUID(), planRef }, ProductionWriteOutputSchema); setRefresh(value => value + 1); }
     catch (e) { setError(message(e)); } finally { setBusy(false); }
   }
+  async function importReference() {
+    if (!data || !referenceFile) return;
+    const name = referenceFile.name.toLowerCase();
+    const declaredMimeType = name.endsWith('.wav') ? 'audio/wav' as const : name.endsWith('.mp3') ? 'audio/mpeg' as const
+      : name.endsWith('.mp4') ? 'video/mp4' as const : undefined;
+    if (!declaredMimeType || referenceFile.size > 16 * 1024 * 1024) { setError('请选择 16 MB 以内的 WAV、MP3 或 MP4 文件。'); return; }
+    setBusy(true); setError('');
+    try {
+      await api('/api/production/reference/import', { scopeRef, expectedProductionRevision: data.revision,
+        idempotencyKey: crypto.randomUUID(), kind: declaredMimeType === 'video/mp4' ? 'video' : 'audio',
+        label: referenceLabel.trim() || referenceFile.name, declaredMimeType, dataBase64: await fileBase64(referenceFile),
+        source: { kind: 'user_import', note: '网页上传' } }, ProductionWriteOutputSchema);
+      setReferenceFile(undefined); setReferenceLabel(''); setRefresh(value => value + 1);
+    } catch (e) { setError(message(e)); } finally { setBusy(false); }
+  }
   const shots = data ? [...new Set(data.shots.map(item => item.shotRef))].map(ref => latest(data.shots.filter(item => item.shotRef === ref))!) : [];
   const sequences = data ? [...new Set(data.sequences.map(item => item.sequenceRef))].map(ref => latest(data.sequences.filter(item => item.sequenceRef === ref))!) : [];
   return <section aria-label="镜头与视频生成" className="space-y-4 rounded-xl border p-4 sm:p-5">
@@ -38,6 +61,7 @@ export function ProductionPanel({ scopeRef }: { scopeRef: string }) {
     {error && <p role="alert" className="rounded-lg border border-red-300 p-3 text-sm text-red-800">{error}</p>}
     {!data && !error && <p role="status">正在读取镜头和任务…</p>}
     {data && !shots.length && <p className="text-sm text-muted-foreground">还没有镜头设计。先和 AI 讨论要拍哪一段、要看到什么动作。</p>}
+    {data && <div className="space-y-3 rounded-lg border p-3 sm:p-4"><h4 className="font-medium">生成参考音频与视频</h4><p className="text-xs text-muted-foreground">导入后可用于工作流的参考槽位；参考声音不会直接替换成片音轨。</p><div className="flex flex-wrap items-center gap-2"><input type="file" accept=".wav,.mp3,.mp4,audio/wav,audio/mpeg,video/mp4" aria-label="选择参考音频或视频" disabled={busy} className="max-w-full text-sm" onChange={event => setReferenceFile(event.target.files?.[0])} /><input aria-label="参考素材名称" placeholder="用途或名称" value={referenceLabel} onChange={event => setReferenceLabel(event.target.value)} className="rounded-md border bg-background px-2 py-1 text-sm" maxLength={200} /><Button size="sm" variant="outline" disabled={busy || !referenceFile} onClick={() => void importReference()}>导入参考</Button></div>{!!data.referenceMedia?.length && <div className="grid gap-3 sm:grid-cols-2">{data.referenceMedia.map(asset => <div key={asset.assetRef} className="space-y-2 rounded-md border p-2 text-sm"><p className="font-medium">{asset.label} · {asset.kind === 'audio' ? '音频' : '视频'}</p><p className="text-xs text-muted-foreground">{(asset.sizeBytes / 1024 / 1024).toFixed(1)} MB · {asset.source.kind === 'client_generated' ? '客户端生成' : '用户导入'}</p>{asset.kind === 'audio' ? <audio controls preload="metadata" className="w-full" src={`/api/production/reference/${encodeURIComponent(asset.assetRef)}?scopeRef=${encodeURIComponent(scopeRef)}`} /> : <video controls preload="metadata" className="max-h-64 w-full bg-black" src={`/api/production/reference/${encodeURIComponent(asset.assetRef)}?scopeRef=${encodeURIComponent(scopeRef)}`} />}</div>)}</div>}</div>}
     {sequences.map(sequence => <SequencePreview key={sequence.sequenceRef} sequence={sequence} scopeRef={scopeRef} shots={shots}
       reviewReasons={data?.sequenceReviews.find(row => row.ref === sequence.sequenceRef)?.reasons ?? []} />)}
     {shots.map(shot => <article key={shot.shotRef} className="space-y-3 rounded-lg border p-3 sm:p-4"><div><p className="text-xs text-muted-foreground">第 {shot.version} 版 · 约 {shot.durationSeconds} 秒</p><h4 className="font-medium">{shot.title}</h4><p className="mt-1 text-sm">{shot.action}</p><p className="mt-1 text-xs text-muted-foreground">镜头：{shot.camera}</p></div>
@@ -47,7 +71,7 @@ export function ProductionPanel({ scopeRef }: { scopeRef: string }) {
         return <div key={`${plan.planRef}:${plan.version}`} className="space-y-3 rounded-md bg-muted/40 p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-medium">执行方案第 {plan.version} 版 · {workflow?.name ?? '工作流'}</p><p className="text-xs text-muted-foreground">{plan.references.length} 张参考图 · 工作流第 {plan.workflowVersion} 版 · {plan.shotPrompts?.length
           ? `${plan.shotPrompts.length} 镜头同一任务 · 时间线约 ${plan.shotPrompts.reduce((sum, item) => sum + item.durationSeconds, 0).toFixed(1)} 秒`
           : plan.generationDuration !== undefined && workflow?.durationControl
-            ? `生成素材 ${plan.generationDuration} ${workflow.durationControl.unit === 'seconds' ? '秒' : '帧'}` : '生成长度采用工作流默认值'}{plan.shotPrompts ? '' : ` · 成片预计用 ${shot.durationSeconds} 秒`}</p></div><Button size="sm" disabled={busy || !!review?.reasons.length} onClick={() => void submit(plan.planRef)}>{busy ? '提交中…' : '生成视频'}</Button></div>
+            ? `生成素材 ${plan.generationDuration} ${workflow.durationControl.unit === 'seconds' ? '秒' : '帧'}` : '生成长度采用工作流默认值'}{plan.shotPrompts ? '' : ` · 成片预计用 ${shot.durationSeconds} 秒`} · ${plan.mediaReferences?.length ?? 0} 份参考音视频</p></div><Button size="sm" disabled={busy || !!review?.reasons.length} onClick={() => void submit(plan.planRef)}>{busy ? '提交中…' : '生成视频'}</Button></div>
           {plan.shotPrompts && <ol className="list-inside list-decimal space-y-1 text-xs text-muted-foreground">{plan.shotPrompts.map(segment => <li key={segment.slotId}>{shots.find(item => item.shotRef === segment.shotRef)?.title ?? '镜头'} · 约 {segment.durationSeconds.toFixed(1)} 秒</li>)}</ol>}
           {!!review?.reasons.length && <p role="status" className="text-amber-800">剧本、镜头、提示词、工作流或参考图已变更，请先复核执行方案。</p>}
           {jobs.map(job => <div key={job.jobRef} className="space-y-2 rounded-md border bg-background p-3"><p role="status" className="font-medium">{statusName[job.status]}</p><p className="text-xs text-muted-foreground">{job.stage}</p>{job.status === 'succeeded' && job.output && <video className="max-h-[75dvh] w-full rounded-md bg-black" controls preload="metadata" src={`/api/production/video/${encodeURIComponent(job.jobRef)}?scopeRef=${encodeURIComponent(scopeRef)}`} />}{job.status === 'failed' && <p className="text-sm text-amber-800">这次未能完成，请检查工作流和云端服务后重新提交。</p>}</div>)}

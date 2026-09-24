@@ -3,13 +3,14 @@ import type { ContentSnapshot } from '@narrativeos/contracts/changes';
 import type { SceneData } from '@narrativeos/contracts/script';
 import { ProductionReadInputSchema, ShotSaveInputSchema, VideoPromptSaveInputSchema, WorkflowRegisterInputSchema,
   VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, SequenceSaveInputSchema, type ProductionReadOutput, type ProductionState,
+  ReferenceMediaImportInputSchema, type ReferenceMediaImportInput,
   type ProductionWriteOutput, type ShotSaveInput, type VideoPromptSaveInput, type WorkflowRegisterInput,
   type VideoPlanSaveInput, type VideoJobSubmitInput, type SequenceSaveInput, type SequenceRecord,
   type VideoJobRecord, type WorkflowGraph,
 } from '@narrativeos/contracts/production';
 import type { MediaState } from '@narrativeos/contracts/media';
 import type { StudioState } from '@narrativeos/contracts/studio';
-import type { ComfyClient, VideoFiles } from '../../ports/production.js';
+import type { ComfyClient, VideoFiles, ReferenceMediaFiles } from '../../ports/production.js';
 import type { MediaFiles } from '../../ports/media.js';
 import type { Persistence, UnitOfWork } from '../../ports/persistence.js';
 import type { System } from '../../ports/system.js';
@@ -25,8 +26,8 @@ const latest = <T extends { version: number }>(rows: T[]) => rows.reduce<T | und
 type Port = { nodeId: string; inputName: string; jsonPath?: (string | number)[] };
 
 export function createProduction(ports: { persistence: Persistence; system: System; imageFiles: MediaFiles; videoFiles: VideoFiles;
-  comfy: ComfyClient; getComfyUrl(): Promise<string> }) {
-  const { persistence, system, imageFiles, videoFiles, comfy } = ports;
+  referenceMediaFiles?: ReferenceMediaFiles; comfy: ComfyClient; getComfyUrl(): Promise<string> }) {
+  const { persistence, system, imageFiles, videoFiles, referenceMediaFiles, comfy } = ports;
   function scope(scopeRef: string, ctx: ExecutionContext, permission: 'read' | 'write', tx = persistence.read) {
     const project = tx.projects.openScope(scopeRef) ?? missing();
     authorize(ctx, permission, project.project.projectRef);
@@ -122,6 +123,10 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         }
       }
     }
+    for (const ref of row.mediaReferences ?? []) {
+      const asset = state.referenceMedia?.find(item => item.assetRef === ref.assetRef);
+      if (!asset || asset.sha256 !== ref.sha256 || asset.kind !== ref.kind || asset.mimeType !== ref.mimeType) reasons.push('reference_missing');
+    }
     return [...new Set(reasons)];
   }
   function sequenceReasons(state: ProductionState, row: SequenceRecord, narrative: ContentSnapshot): string[] {
@@ -185,7 +190,8 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       const { narrative, project } = scope(input.scopeRef, ctx, 'read');
       const state = persistence.read.production.read(input.scopeRef) ?? empty(input.scopeRef);
       const sequences = state.sequences ?? [];
-      return { ...state, sequences, workflows: state.workflows.map(({ graph: _graph, sourceDefinition: _sourceDefinition, ...summary }) => summary),
+      return { ...state, sequences, referenceMedia: state.referenceMedia ?? [],
+        workflows: state.workflows.map(({ graph: _graph, sourceDefinition: _sourceDefinition, ...summary }) => summary),
         narrativeRevision: project.scope.revision,
         planReviews: state.plans.map(row => ({ ref: row.planRef, reasons: planReasons(state, row, narrative) })).filter(row => row.reasons.length),
         sequenceReviews: sequences.map(row => ({ ref: row.sequenceRef, reasons: sequenceReasons(state, row, narrative) })).filter(row => row.reasons.length) };
@@ -329,6 +335,13 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           claim(slot.port, 'string');
           for (const target of slot.mirrorPorts ?? []) claim(target, 'string');
         }
+        for (const slot of input.referenceMediaSlots ?? []) {
+          if (slotIds.has(slot.slotId)) invalid('参考素材槽位重复。');
+          if (slot.shotSlotId && !input.shotPromptSlots?.some(item => item.slotId === slot.shotSlotId)) invalid('参考素材关联了不存在的镜头槽位。');
+          slotIds.add(slot.slotId);
+          claim(slot.port, 'string');
+          for (const target of slot.mirrorPorts ?? []) claim(target, 'string');
+        }
         const previous = input.workflowRef ? workflow(state, input.workflowRef) : undefined;
         const workflowRef = previous?.workflowRef ?? system.newRef('workflow'), version = (previous?.version ?? 0) + 1;
         state.workflows.push({ workflowRef, version, name: input.name, graph: input.graph, graphHash: system.fingerprint(input.graph),
@@ -337,6 +350,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           ...(input.negativePort ? { negativePort: input.negativePort } : {}),
           ...(input.negativeMirrors ? { negativeMirrors: input.negativeMirrors } : {}),
           imageSlots: input.imageSlots, outputNodeId: input.outputNodeId,
+          ...(input.referenceMediaSlots ? { referenceMediaSlots: input.referenceMediaSlots } : {}),
           ...(input.shotPromptSlots ? { shotPromptSlots: input.shotPromptSlots,
             frameRatePort: input.frameRatePort!, totalFramesPort: input.totalFramesPort! } : {}),
           ...(input.durationControl ? { durationControl: input.durationControl } : {}),
@@ -344,6 +358,22 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           ...(input.sourceDefinition ? { sourceDefinition: input.sourceDefinition, sourceHash: system.fingerprint(input.sourceDefinition) } : {}),
           source: input.source, createdAt: system.now() });
         return { ref: workflowRef, version };
+      });
+    },
+    async referenceMediaImport(input: ReferenceMediaImportInput, ctx: ExecutionContext): Promise<ProductionWriteOutput> {
+      if (!Value.Check(ReferenceMediaImportInputSchema, input)) invalid('参考音视频参数无效。');
+      const files = referenceMediaFiles ?? invalid('参考音视频存储尚未配置。');
+      scope(input.scopeRef, ctx, 'write');
+      if ((input.kind === 'video') !== (input.declaredMimeType === 'video/mp4')) invalid('参考素材类型与实际格式不符。');
+      if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(input.dataBase64)) invalid('参考素材不是有效的 Base64。');
+      const bytes = Buffer.from(input.dataBase64, 'base64');
+      if (bytes.length > 16 * 1024 * 1024) invalid('参考素材大小须在 16 MB 以内。');
+      const stored = await files.put(bytes, input.declaredMimeType);
+      return write('reference_media_import', input, ctx, state => {
+        const assetRef = system.newRef('reference_media');
+        state.referenceMedia ??= [];
+        state.referenceMedia.push({ assetRef, kind: input.kind, label: input.label, ...stored, source: input.source, createdAt: system.now() });
+        return { ref: assetRef };
       });
     },
     videoPlanSave(input: VideoPlanSaveInput, ctx: ExecutionContext): ProductionWriteOutput {
@@ -400,12 +430,23 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           const asset = studio?.assets.find(item => item.assetRef === candidate.assetRef) ?? missing();
           return { ...selection, assetRef: asset.assetRef, sha256: asset.sha256, mimeType: asset.mimeType };
         });
+        if ((input.mediaReferences?.length ?? 0) !== (selectedWorkflow.referenceMediaSlots?.length ?? 0) ||
+          new Set(input.mediaReferences?.map(item => item.slotId) ?? []).size !== (input.mediaReferences?.length ?? 0))
+          invalid('参考音视频须逐一映射到工作流的真实输入槽位。');
+        const mediaReferences = input.mediaReferences?.map(selection => {
+          const slot = selectedWorkflow.referenceMediaSlots?.find(item => item.slotId === selection.slotId) ?? invalid('工作流没有这个参考音视频槽位。');
+          const asset = state.referenceMedia?.find(item => item.assetRef === selection.assetRef) ?? missing();
+          if (asset.kind !== slot.kind) invalid('参考素材类型与工作流槽位不符。');
+          if (slot.shotSlotId && !shotPrompts?.some(item => item.slotId === slot.shotSlotId)) invalid('参考素材没有对应的时间线镜头。');
+          return { ...selection, kind: asset.kind, sha256: asset.sha256, mimeType: asset.mimeType };
+        });
         const previous = input.planRef ? plan(state, input.planRef) : undefined;
         if (previous && previous.shotRef !== selectedShot.shotRef) invalid('执行方案不能转移到其他镜头。');
         const planRef = previous?.planRef ?? system.newRef('video_plan'), version = (previous?.version ?? 0) + 1;
         state.plans.push({ planRef, version, shotRef: selectedShot.shotRef, shotVersion: selectedShot.version,
           narrativeFingerprint: selectedShot.narrativeFingerprint, promptRef: selectedPrompt.promptRef, promptVersion: selectedPrompt.version,
           workflowRef: selectedWorkflow.workflowRef, workflowVersion: selectedWorkflow.version, references,
+          ...(mediaReferences ? { mediaReferences } : {}),
           ...(shotPrompts ? { shotPrompts } : {}),
           ...(input.generationDuration !== undefined ? { generationDuration: input.generationDuration } : {}), createdAt: system.now() });
         return { ref: planRef, version };
@@ -431,6 +472,12 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       if (job.status !== 'succeeded' || !job.output) missing();
       return { file: job.output!, bytes: await videoFiles.read(job.output!.sha256) };
     },
+    async referenceMediaFileRead(scopeRef: string, assetRef: string, ctx: ExecutionContext) {
+      scope(scopeRef, ctx, 'read');
+      const asset = persistence.read.production.read(scopeRef)?.referenceMedia?.find(item => item.assetRef === assetRef) ?? missing();
+      const files = referenceMediaFiles ?? invalid('参考音视频存储尚未配置。');
+      return { asset, bytes: await files.read(asset.sha256) };
+    },
     async advanceJob(scopeRef: string, jobRef: string) {
       const { job, selectedPlan, selectedWorkflow, selectedPrompt, selectedShotPrompts } = stateForJob(scopeRef, jobRef);
       if (job.status === 'queued') {
@@ -443,6 +490,8 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
             ...(selectedPrompt.negative ? { negativePrompt: selectedPrompt.negative } : {}),
             ...(selectedPlan.generationDuration !== undefined ? { generationDuration: selectedPlan.generationDuration } : {}),
             references: selectedPlan.references,
+            ...(selectedPlan.mediaReferences ? { mediaReferences: selectedPlan.mediaReferences,
+              readReferenceMedia: (hash: string) => referenceMediaFiles?.read(hash) ?? invalid('参考音视频存储不可用。') } : {}),
             readImage: hash => imageFiles.read(hash) });
           updateJob(scopeRef, jobRef, row => { row.providerPromptId = result.promptId; row.status = 'running'; row.stage = '云端已接收，正在生成'; });
         } catch (error) {

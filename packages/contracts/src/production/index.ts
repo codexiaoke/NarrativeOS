@@ -1,5 +1,5 @@
 import { Type, ReferenceSchema, IdempotencyKeySchema, type Static } from '../common/index.js';
-import { CreativeSourceSchema } from '../media/index.js';
+import { CreativeSourceSchema, ImageSourceSchema } from '../media/index.js';
 
 const NodeId = Type.String({ minLength: 1, maxLength: 128 });
 export const WorkflowPortSchema = Type.Object({ nodeId: NodeId, inputName: Type.String({ minLength: 1, maxLength: 128 }),
@@ -14,6 +14,16 @@ export const ImageSlotSchema = Type.Object({ slotId: ReferenceSchema, label: Typ
   role: Type.Union([Type.Literal('character'), Type.Literal('prop'), Type.Literal('scene'), Type.Literal('storyboard'), Type.Literal('other')]),
   port: WorkflowPortSchema, mirrorPorts: Type.Optional(Type.Array(WorkflowPortSchema, { maxItems: 32 })),
   shotSlotId: Type.Optional(ReferenceSchema),
+}, { additionalProperties: false });
+export const ReferenceMediaKindSchema = Type.Union([Type.Literal('audio'), Type.Literal('video')]);
+export const ReferenceMediaMimeSchema = Type.Union([Type.Literal('audio/wav'), Type.Literal('audio/mpeg'), Type.Literal('video/mp4')]);
+export const ReferenceMediaRecordSchema = Type.Object({ assetRef: ReferenceSchema, kind: ReferenceMediaKindSchema,
+  label: Type.String({ minLength: 1, maxLength: 200 }), sha256: Type.String({ pattern: '^[a-f0-9]{64}$' }),
+  mimeType: ReferenceMediaMimeSchema, sizeBytes: Type.Integer({ minimum: 1 }), source: ImageSourceSchema, createdAt: Type.String(),
+}, { additionalProperties: false });
+export const ReferenceMediaSlotSchema = Type.Object({ slotId: ReferenceSchema, label: Type.String({ minLength: 1, maxLength: 120 }),
+  kind: ReferenceMediaKindSchema, port: WorkflowPortSchema,
+  mirrorPorts: Type.Optional(Type.Array(WorkflowPortSchema, { maxItems: 32 })), shotSlotId: Type.Optional(ReferenceSchema),
 }, { additionalProperties: false });
 export const ShotPromptSlotSchema = Type.Object({ slotId: ReferenceSchema, label: Type.String({ minLength: 1, maxLength: 120 }),
   port: WorkflowPortSchema, mirrorPorts: Type.Optional(Type.Array(WorkflowPortSchema, { maxItems: 32 })),
@@ -33,6 +43,7 @@ export const WorkflowRecordSchema = Type.Object({ workflowRef: ReferenceSchema, 
   negativeMirrors: Type.Optional(Type.Array(WorkflowPortSchema, { maxItems: 32 })),
   durationControl: Type.Optional(DurationControlSchema),
   imageSlots: Type.Array(ImageSlotSchema, { maxItems: 32 }),
+  referenceMediaSlots: Type.Optional(Type.Array(ReferenceMediaSlotSchema, { maxItems: 32 })),
   shotPromptSlots: Type.Optional(Type.Array(ShotPromptSlotSchema, { minItems: 2, maxItems: 32 })),
   frameRatePort: Type.Optional(WorkflowPortSchema), totalFramesPort: Type.Optional(WorkflowPortSchema),
   outputNodeId: NodeId, source: CreativeSourceSchema, createdAt: Type.String(),
@@ -58,10 +69,15 @@ export const ResolvedReferenceSchema = Type.Object({ ...ReferenceSelectionSchema
   assetRef: ReferenceSchema, sha256: Type.String({ pattern: '^[a-f0-9]{64}$' }),
   mimeType: Type.Union([Type.Literal('image/png'), Type.Literal('image/jpeg'), Type.Literal('image/webp')]),
 }, { additionalProperties: false });
+export const ReferenceMediaSelectionSchema = Type.Object({ slotId: ReferenceSchema, assetRef: ReferenceSchema }, { additionalProperties: false });
+export const ResolvedReferenceMediaSchema = Type.Object({ ...ReferenceMediaSelectionSchema.properties,
+  kind: ReferenceMediaKindSchema, sha256: Type.String({ pattern: '^[a-f0-9]{64}$' }), mimeType: ReferenceMediaMimeSchema,
+}, { additionalProperties: false });
 export const VideoPlanRecordSchema = Type.Object({ planRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
   shotRef: ReferenceSchema, shotVersion: Type.Integer({ minimum: 1 }), narrativeFingerprint: ReferenceSchema,
   promptRef: ReferenceSchema, promptVersion: Type.Integer({ minimum: 1 }), workflowRef: ReferenceSchema,
   workflowVersion: Type.Integer({ minimum: 1 }), references: Type.Array(ResolvedReferenceSchema, { maxItems: 32 }),
+  mediaReferences: Type.Optional(Type.Array(ResolvedReferenceMediaSchema, { maxItems: 32 })),
   shotPrompts: Type.Optional(Type.Array(Type.Object({ slotId: ReferenceSchema, shotRef: ReferenceSchema,
     shotVersion: Type.Integer({ minimum: 1 }), narrativeFingerprint: ReferenceSchema, promptRef: ReferenceSchema,
     promptVersion: Type.Integer({ minimum: 1 }), durationSeconds: Type.Number({ exclusiveMinimum: 0, maximum: 600 }),
@@ -101,6 +117,7 @@ export type SequenceRecord = Static<typeof SequenceRecordSchema>;
 export const ProductionStateSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema,
   shots: Type.Array(ShotRecordSchema), prompts: Type.Array(VideoPromptRecordSchema), workflows: Type.Array(WorkflowRecordSchema),
   plans: Type.Array(VideoPlanRecordSchema), jobs: Type.Array(VideoJobRecordSchema), sequences: Type.Array(SequenceRecordSchema),
+  referenceMedia: Type.Optional(Type.Array(ReferenceMediaRecordSchema)),
 }, { additionalProperties: false });
 export type ProductionState = Static<typeof ProductionStateSchema>;
 export type VideoJobRecord = Static<typeof VideoJobRecordSchema>;
@@ -132,6 +149,7 @@ export const WorkflowRegisterInputSchema = Type.Object({ ...WriteBase, workflowR
   negativeMirrors: WorkflowRecordSchema.properties.negativeMirrors,
   durationControl: WorkflowRecordSchema.properties.durationControl,
   imageSlots: WorkflowRecordSchema.properties.imageSlots,
+  referenceMediaSlots: WorkflowRecordSchema.properties.referenceMediaSlots,
   shotPromptSlots: WorkflowRecordSchema.properties.shotPromptSlots,
   frameRatePort: WorkflowRecordSchema.properties.frameRatePort, totalFramesPort: WorkflowRecordSchema.properties.totalFramesPort,
   outputNodeId: NodeId, source: CreativeSourceSchema,
@@ -139,9 +157,15 @@ export const WorkflowRegisterInputSchema = Type.Object({ ...WriteBase, workflowR
 }, { additionalProperties: false });
 export const VideoPlanSaveInputSchema = Type.Object({ ...WriteBase, planRef: Type.Optional(ReferenceSchema), shotRef: ReferenceSchema,
   promptRef: ReferenceSchema, workflowRef: ReferenceSchema, references: Type.Array(ReferenceSelectionSchema, { maxItems: 32 }),
+  mediaReferences: Type.Optional(Type.Array(ReferenceMediaSelectionSchema, { maxItems: 32 })),
   shotPrompts: Type.Optional(Type.Array(Type.Object({ slotId: ReferenceSchema, shotRef: ReferenceSchema,
     promptRef: ReferenceSchema }, { additionalProperties: false }), { minItems: 2, maxItems: 32 })),
   generationDuration: VideoPlanRecordSchema.properties.generationDuration,
+}, { additionalProperties: false });
+export const ReferenceMediaImportInputSchema = Type.Object({ ...WriteBase,
+  kind: ReferenceMediaKindSchema, label: ReferenceMediaRecordSchema.properties.label,
+  declaredMimeType: ReferenceMediaMimeSchema, dataBase64: Type.String({ minLength: 1, maxLength: 22_000_000 }),
+  source: ImageSourceSchema,
 }, { additionalProperties: false });
 export const VideoJobSubmitInputSchema = Type.Object({ ...WriteBase, planRef: ReferenceSchema }, { additionalProperties: false });
 const SequenceClipInputSchema = Type.Object({ entryRef: Type.Optional(ReferenceSchema), kind: Type.Literal('shot'), shotRef: ReferenceSchema,
@@ -167,4 +191,5 @@ export type VideoPromptSaveInput = Static<typeof VideoPromptSaveInputSchema>;
 export type WorkflowRegisterInput = Static<typeof WorkflowRegisterInputSchema>;
 export type VideoPlanSaveInput = Static<typeof VideoPlanSaveInputSchema>;
 export type VideoJobSubmitInput = Static<typeof VideoJobSubmitInputSchema>;
+export type ReferenceMediaImportInput = Static<typeof ReferenceMediaImportInputSchema>;
 export type SequenceSaveInput = Static<typeof SequenceSaveInputSchema>;
