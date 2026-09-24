@@ -68,8 +68,8 @@ export function App() {
   }
   const projectPage = page === 'reading' || page === 'assets' || page === 'production';
   const navItem = (target: typeof page, label: string, icon: ReactNode, disabled = false) => <button type="button" aria-label={label} title={label} aria-current={page === target ? 'page' : undefined} disabled={disabled} className="shell-nav-button" onClick={() => setPage(target)}>{icon}</button>;
-  return <div className={ready ? 'app-shell' : 'auth-shell'}>
-    {!ready && <AuthBackdrop />}
+  return <div className={ready ? 'app-shell' : authMode === 'loading' ? 'auth-shell auth-shell-loading' : 'auth-shell'}>
+    {!ready && authMode !== 'loading' && <AuthBackdrop />}
     {ready && <aside className="shell-sidebar"><nav aria-label="主导航" className="shell-nav">
       {navItem('projects', '作品', <ShellIcon name="projects" />)}
       <span className="shell-nav-divider" />
@@ -84,10 +84,8 @@ export function App() {
     <main className={ready ? 'shell-content' : 'auth-content'}>
     {error && <div role="alert" className="status-error mb-5">{error}</div>}
     {notice && <p role="status" className="status-info mb-5">{notice}</p>}
-    {authMode === 'loading' && !error && <div className="auth-loading" role="status" aria-live="polite">
-      <h1 className="auth-loading-title">Narrative<span>OS</span></h1>
-      <div className="auth-loading-track" aria-hidden="true"><span /></div>
-      <p className="auth-loading-caption">正在载入</p>
+    {authMode === 'loading' && !error && <div className="auth-loading" role="status" aria-label="正在加载">
+      <span className="auth-loading-spinner" aria-hidden="true" />
     </div>}
     {(authMode === 'login' || authMode === 'setup') && <AuthGate mode={authMode} onAuthenticated={loadAfterLogin} />}
     {ready && page === 'settings' && configuration && <div className="view-enter max-w-3xl"><div className="view-heading"><h1>设置</h1></div><Card>
