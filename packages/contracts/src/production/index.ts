@@ -27,6 +27,7 @@ export const ReferenceMediaSlotSchema = Type.Object({ slotId: ReferenceSchema, l
 }, { additionalProperties: false });
 export const ShotPromptSlotSchema = Type.Object({ slotId: ReferenceSchema, label: Type.String({ minLength: 1, maxLength: 120 }),
   port: WorkflowPortSchema, mirrorPorts: Type.Optional(Type.Array(WorkflowPortSchema, { maxItems: 32 })),
+  negativePort: Type.Optional(WorkflowPortSchema), negativeMirrors: Type.Optional(Type.Array(WorkflowPortSchema, { maxItems: 32 })),
   startFramesPort: WorkflowPortSchema, lengthFramesPort: WorkflowPortSchema,
 }, { additionalProperties: false });
 export const DurationControlSchema = Type.Object({ port: WorkflowPortSchema,

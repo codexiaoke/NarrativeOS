@@ -166,7 +166,8 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     sceneRef, blockRefs: [blockRef], title: '回头看门', action: '小礼转向门。', camera: '肩后中景。', durationSeconds: 3,
     characterRefs: [personRef], visualSubjectRefs: [], source: ai }, ctx);
   const secondPrompt = production.videoPromptSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'second-video-prompt',
-    shotRef: secondShot.ref, positive: 'He turns toward the closed door when a woman speaks from the hallway.', source: ai }, ctx);
+    shotRef: secondShot.ref, positive: 'He turns toward the closed door when a woman speaks from the hallway.',
+    negative: 'No visible woman.', source: ai }, ctx);
   const audioReference = await production.referenceMediaImport({ scopeRef, expectedProductionRevision: read().revision,
     idempotencyKey: 'three-knocks-reference', kind: 'audio', label: '三下敲门参考', declaredMimeType: 'audio/wav',
     dataBase64: wav.toString('base64'), source: { kind: 'user_import', note: '测试导入的节奏参考。' } }, ctx);
@@ -174,7 +175,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   assert.equal(read().referenceMedia?.length, 1);
   const timeline = JSON.stringify({ totalFrames: 146, frameRate: 24, output: { audioMode: 'generate' }, segments: [
     { start: 0, length: 73, prompt: 'first', refs: [{ imageFile: 'first.png' }], refAudios: [{ fileName: 'old.wav' }] },
-    { start: 73, length: 73, prompt: 'second', refs: [{ imageFile: 'second.png' }], refAudios: [] },
+    { start: 73, length: 73, prompt: 'second', negativePrompt: 'old negative', refs: [{ imageFile: 'second.png' }], refAudios: [] },
   ] });
   const timelinePort = (jsonPath: (string | number)[]) => ({ nodeId: '12', inputName: 'timeline_data', jsonPath });
   const twoShotWorkflow = production.workflowRegister({ scopeRef, expectedProductionRevision: read().revision,
@@ -186,6 +187,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
       { slotId: 'first', label: '第一镜', port: timelinePort(['segments', 0, 'prompt']),
         startFramesPort: timelinePort(['segments', 0, 'start']), lengthFramesPort: timelinePort(['segments', 0, 'length']) },
       { slotId: 'second', label: '第二镜', port: timelinePort(['segments', 1, 'prompt']),
+        negativePort: timelinePort(['segments', 1, 'negativePrompt']),
         startFramesPort: timelinePort(['segments', 1, 'start']), lengthFramesPort: timelinePort(['segments', 1, 'length']) },
     ], frameRatePort: timelinePort(['frameRate']), totalFramesPort: timelinePort(['totalFrames']),
     imageSlots: [

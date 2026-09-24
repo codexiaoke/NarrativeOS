@@ -197,8 +197,10 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
     const selectedPlan = state.plans.find(item => item.planRef === job.planRef && item.version === job.planVersion) ?? missing();
     const selectedWorkflow = state.workflows.find(item => item.workflowRef === selectedPlan.workflowRef && item.version === selectedPlan.workflowVersion) ?? missing();
     const selectedPrompt = state.prompts.find(item => item.promptRef === selectedPlan.promptRef && item.version === selectedPlan.promptVersion) ?? missing();
-    const selectedShotPrompts = selectedPlan.shotPrompts?.map(segment => ({ slotId: segment.slotId,
-      prompt: (state.prompts.find(item => item.promptRef === segment.promptRef && item.version === segment.promptVersion) ?? missing()).positive }));
+    const selectedShotPrompts = selectedPlan.shotPrompts?.map(segment => {
+      const saved = state.prompts.find(item => item.promptRef === segment.promptRef && item.version === segment.promptVersion) ?? missing();
+      return { slotId: segment.slotId, prompt: saved.positive, ...(saved.negative ? { negativePrompt: saved.negative } : {}) };
+    });
     return { job, selectedPlan, selectedWorkflow, selectedPrompt, selectedShotPrompts };
   }
   return {
@@ -367,6 +369,9 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
             nextFrame += length;
             claim(segment.port, 'string');
             for (const target of segment.mirrorPorts ?? []) claim(target, 'string');
+            if (segment.negativeMirrors?.length && !segment.negativePort) invalid('镜头负面提示的镜像字段需要主输入映射。');
+            if (segment.negativePort) claim(segment.negativePort, 'string');
+            for (const target of segment.negativeMirrors ?? []) claim(target, 'string');
           }
           if (nextFrame !== totalFrames) invalid('多镜头时间线各段帧数与总帧数不一致。');
         } else if (input.frameRatePort || input.totalFramesPort) invalid('时间线帧率和总帧数须与多镜头提示词槽位一起登记。');

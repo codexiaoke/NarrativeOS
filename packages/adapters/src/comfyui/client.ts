@@ -89,6 +89,10 @@ export function createComfyClient(): ComfyClient {
           if (segment?.slotId !== slot.slotId) throw submissionError(false);
           setGraphValue(graph, slot.port, segment.prompt);
           for (const target of slot.mirrorPorts ?? []) setGraphValue(graph, target, segment.prompt);
+          if (slot.negativePort) {
+            setGraphValue(graph, slot.negativePort, segment.negativePrompt ?? '');
+            for (const target of slot.negativeMirrors ?? []) setGraphValue(graph, target, segment.negativePrompt ?? '');
+          }
         }
       } else if (input.shotPrompts?.length) throw submissionError(false);
       if (input.workflow.globalPromptPort) {

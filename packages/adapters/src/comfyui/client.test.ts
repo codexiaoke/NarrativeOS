@@ -108,8 +108,8 @@ test('单图导演台在一次提交中同步替换时间线提示词、参考�
 test('双镜头导演台把不同镜头提示词和参考写进同一声画工作流请求', async () => {
   const timeline = { totalFrames: 146, frameRate: 24,
     segments: [
-      { start: 0, length: 73, prompt: 'old first', refs: [{ imageFile: 'old-first.png' }], refAudios: [{ fileName: 'old.wav' }] },
-      { start: 73, length: 73, prompt: 'old second', refs: [{ imageFile: 'old-second.png' }] },
+      { start: 0, length: 73, prompt: 'old first', negativePrompt: 'old negative first', refs: [{ imageFile: 'old-first.png' }], refAudios: [{ fileName: 'old.wav' }] },
+      { start: 73, length: 73, prompt: 'old second', negativePrompt: 'old negative second', refs: [{ imageFile: 'old-second.png' }] },
     ], output: { audioMode: 'generate' } };
   const graph: WorkflowRecord['graph'] = {
     '12': { class_type: 'MiniMaxH3Director', inputs: { global_prompt: 'old global', timeline_data: JSON.stringify(timeline) } },
@@ -120,8 +120,10 @@ test('双镜头导演台把不同镜头提示词和参考写进同一声画工�
     promptPort: { nodeId: '12', inputName: 'global_prompt' },
     shotPromptSlots: [
       { slotId: 'first', label: '第一镜', port: target(['segments', 0, 'prompt']),
+        negativePort: target(['segments', 0, 'negativePrompt']),
         startFramesPort: target(['segments', 0, 'start']), lengthFramesPort: target(['segments', 0, 'length']) },
       { slotId: 'second', label: '第二镜', port: target(['segments', 1, 'prompt']),
+        negativePort: target(['segments', 1, 'negativePrompt']),
         startFramesPort: target(['segments', 1, 'start']), lengthFramesPort: target(['segments', 1, 'length']) },
     ], frameRatePort: target(['frameRate']), totalFramesPort: target(['totalFrames']),
     imageSlots: [
@@ -144,8 +146,8 @@ test('双镜头导演台把不同镜头提示词和参考写进同一声画工�
   try {
     const result = await createComfyClient().submit({ baseUrl: 'https://comfy.example.test', jobRef: 'job-two-shots', workflow, graph,
       prompt: 'The same bedroom and person throughout.', shotPrompts: [
-        { slotId: 'first', prompt: 'He reacts to three knocks; the sound is outside the closed door.' },
-        { slotId: 'second', prompt: 'He turns toward the door; his mother speaks from the hallway.' },
+        { slotId: 'first', prompt: 'He reacts to three knocks; the sound is outside the closed door.', negativePrompt: 'No extra knocks.' },
+        { slotId: 'second', prompt: 'He turns toward the door; his mother speaks from the hallway.', negativePrompt: 'No visible woman.' },
       ], references: [
         { slotId: 'first-image', sha256: 'a', mimeType: 'image/png' },
         { slotId: 'second-image', sha256: 'b', mimeType: 'image/png' },
@@ -156,6 +158,8 @@ test('双镜头导演台把不同镜头提示词和参考写进同一声画工�
     const actual = JSON.parse(String(submitted?.['12']?.inputs.timeline_data));
     assert.equal(actual.segments[0].prompt, 'He reacts to three knocks; the sound is outside the closed door.');
     assert.equal(actual.segments[1].prompt, 'He turns toward the door; his mother speaks from the hallway.');
+    assert.equal(actual.segments[0].negativePrompt, 'No extra knocks.');
+    assert.equal(actual.segments[1].negativePrompt, 'No visible woman.');
     assert.equal(actual.segments[0].refs[0].imageFile, 'uploaded-1.png');
     assert.equal(actual.segments[1].refs[0].imageFile, 'uploaded-2.png');
     assert.equal(actual.segments[0].refAudios[0].fileName, 'uploaded-3.wav');

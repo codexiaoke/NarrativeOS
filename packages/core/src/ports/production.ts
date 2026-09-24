@@ -19,7 +19,7 @@ export interface ReferenceMediaFiles {
 export interface ComfyClient {
   submit(input: { baseUrl: string; jobRef: string; workflow: WorkflowRecord; graph: WorkflowGraph;
     prompt: string; globalPrompt?: string; negativePrompt?: string; generationDuration?: number;
-    shotPrompts?: { slotId: string; prompt: string }[];
+    shotPrompts?: { slotId: string; prompt: string; negativePrompt?: string }[];
     references: { slotId: string; sha256: string; mimeType: 'image/png' | 'image/jpeg' | 'image/webp' }[];
     mediaReferences?: { slotId: string; sha256: string; kind: 'audio' | 'video'; mimeType: 'audio/wav' | 'audio/mpeg' | 'video/mp4' }[];
     readReferenceMedia?(sha256: string): Promise<Buffer>;
