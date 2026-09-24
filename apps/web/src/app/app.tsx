@@ -66,7 +66,6 @@ export function App() {
     applySettings(data); setCheck(undefined); setNotice('配置已保存。新的视频任务会使用当前 ComfyUI 地址。');
   }
   const projectPage = page === 'reading' || page === 'assets' || page === 'production';
-  const pageTitle = page === 'projects' ? '作品' : page === 'reading' ? '阅读' : page === 'assets' ? '素材' : page === 'production' ? '制作' : '设置';
   const navItem = (target: typeof page, label: string, icon: ReactNode, disabled = false) => <button type="button" aria-label={label} title={label} aria-current={page === target ? 'page' : undefined} disabled={disabled} className="shell-nav-button" onClick={() => setPage(target)}>{icon}</button>;
   return <div className={ready ? 'app-shell' : 'auth-shell'}>
     {ready && <aside className="shell-sidebar"><nav aria-label="主导航" className="shell-nav">
@@ -80,7 +79,6 @@ export function App() {
       <button type="button" aria-label="退出" title="退出" className="shell-nav-button" onClick={() => void run(async () => { await logout(); setReady(false); setAuthMode('login'); setProject(undefined); setProjects([]); setPage('projects'); })}><ShellIcon name="logout" /></button>
     </nav></aside>}
     <div className="shell-body">
-    {ready && <header className="shell-topbar"><div className="flex min-w-0 items-center gap-3"><button type="button" className="shell-crumb" onClick={() => setPage('projects')}>作品</button>{projectPage && project && <><span className="text-muted-foreground">/</span><span className="truncate font-medium">{project.project.name}</span></>}</div><span className="shell-topbar-label">{pageTitle}</span></header>}
     <main className={ready ? 'shell-content' : 'auth-content'}>
     {error && <div role="alert" className="status-error mb-5">{error}</div>}
     {notice && <p role="status" className="status-info mb-5">{notice}</p>}
@@ -117,7 +115,7 @@ function ShellIcon({ name }: { name: 'projects' | 'reading' | 'assets' | 'produc
     settings: <><path d="M4 7h16M4 17h16" /><circle cx="9" cy="7" r="2" /><circle cx="16" cy="17" r="2" /></>,
     logout: <><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M14 8l4 4-4 4M8 12h10" /></>,
   };
-  return <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
+  return <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
 }
 function message(error: unknown) { return error instanceof Error ? error.message : '操作暂时无法完成。'; }
 function checkMessage(check: ConfigurationCheckOutput): string {
