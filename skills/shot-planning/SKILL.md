@@ -1,6 +1,6 @@
 ---
 name: shot-planning
-description: 为 NarrativeOS 短片或场次设计剧情节拍、分镜、剪辑顺序和目标时长；当用户说节奏太慢、讨论分镜、要把剧本拍成视频或调整揭示时机时使用。仅需单镜头生成提示词时用 video-prompting。
+description: 为 NarrativeOS 短片或场次设计剧情节拍、分镜、剪辑顺序和目标时长；当用户说节奏太慢、讨论分镜、要把剧本拍成视频或调整揭示时机时使用。仅需具体生成任务的提示词时用 video-prompting。
 ---
 
 # 镜头与节奏规划

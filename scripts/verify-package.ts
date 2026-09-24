@@ -48,8 +48,9 @@ try {
   }
   await writeFile(configPath, JSON.stringify(config), { mode: 0o600 }); const originalConfig = await readFile(configPath, 'utf8');
   const members = (await command('tar', ['-tzf', archive])).trim().split('\n');
-  assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/migrations\/[^/]+\.sql|resources\/(skills\/((co-creation|storycraft|creative-research|revision-review|visual-assets|shot-planning|video-prompting)\/SKILL\.md|_shared\/(common|decisions|graph|research|persistence)\.md)|integrations\/(codex\/(integration\.json|README\.md|templates\/plugin\.json)|workbuddy\/(integration\.json|README\.md|templates\/(connector-meta\.json|icon\.svg))))|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.1\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name)));
+  assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/migrations\/[^/]+\.sql|resources\/(skills\/((co-creation|storycraft|creative-research|revision-review|visual-assets|shot-planning|video-prompting)\/SKILL\.md|video-prompting\/references\/minimax-h3\.md|_shared\/(common|decisions|graph|research|persistence)\.md)|integrations\/(codex\/(integration\.json|README\.md|templates\/plugin\.json)|workbuddy\/(integration\.json|README\.md|templates\/(connector-meta\.json|icon\.svg))))|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.1\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name)));
   assert.ok(members.includes('package/resources/ontologies/filmmaking/versions/0.1.0/manifest.json'));
+  assert.ok(members.includes('package/resources/skills/video-prompting/references/minimax-h3.md'));
   checks.push('archive contains only explicit release whitelist');
   console.log('正在仓库外用隔离 npm 缓存安装；已禁用安装脚本及 C/C++ 编译器。');
   await command('npm', ['exec', '--yes', '--package', archive, '--', 'narrativeos', 'setup', '--package', archive, '--root', root]); checks.push('outside-repository npx install with scripts disabled and compilers unavailable');
@@ -96,6 +97,8 @@ try {
       assert.deepEqual(JSON.parse(await readFile(join(directory, 'references/contracts/operations/entity_update.json'), 'utf8')), JSON.parse(JSON.stringify(ChangesCommitInputSchema.properties.operations.items.anyOf.find(schema => schema.properties.action.const === 'entity_update'))));
     }
     assert.ok((await readFile(join(destination, 'narrativeos-resources.json'), 'utf8')).includes(manifest.version));
+    assert.equal(await readFile(join(destination, 'skills/video-prompting/references/minimax-h3.md'), 'utf8'),
+      await readFile(join(active.packageDirectory, 'resources/skills/video-prompting/references/minimax-h3.md'), 'utf8'));
     const resources = JSON.parse(await readFile(join(destination, 'narrativeos-resources.json'), 'utf8'));
     for (const [file, digest] of Object.entries(resources.files)) assert.equal(createHash('sha256').update(await readFile(join(destination, file))).digest('hex'), digest);
     for (const schema of EntityPayloadSchema.anyOf) {
