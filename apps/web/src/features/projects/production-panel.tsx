@@ -34,8 +34,8 @@ export function ProductionPanel({ scopeRef }: { scopeRef: string }) {
   const shots = data ? [...new Set(data.shots.map(item => item.shotRef))].map(ref => latest(data.shots.filter(item => item.shotRef === ref))!) : [];
   const sequences = data ? [...new Set(data.sequences.map(item => item.sequenceRef))].map(ref => latest(data.sequences.filter(item => item.sequenceRef === ref))!) : [];
   return <section aria-label="镜头与视频生成" className="space-y-4 rounded-xl border p-4 sm:p-5">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-semibold">镜头与视频</h3><p className="text-sm text-muted-foreground">按已保存镜头、工作流和多张参考图生成。提交后可离开，任务在后台继续。</p></div><Button variant="outline" onClick={() => setRefresh(value => value + 1)}>刷新进度</Button></div>
-    {error && <p role="alert" className="rounded-lg border border-red-300 p-3 text-sm text-red-800">{error}</p>}
+    <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-lg font-semibold">镜头与视频</h3><Button variant="outline" onClick={() => setRefresh(value => value + 1)}>刷新进度</Button></div>
+    {error && <p role="alert" className="rounded-lg border border-rose-400/30 p-3 text-sm text-rose-300">{error}</p>}
     {!data && !error && <p role="status">正在读取镜头和任务…</p>}
     {data && !shots.length && <p className="text-sm text-muted-foreground">还没有镜头设计。先和 AI 讨论要拍哪一段、要看到什么动作。</p>}
     {sequences.map(sequence => <SequencePreview key={sequence.sequenceRef} sequence={sequence} scopeRef={scopeRef} shots={shots}
@@ -46,8 +46,8 @@ export function ProductionPanel({ scopeRef }: { scopeRef: string }) {
         const jobs = data?.jobs.filter(item => item.planRef === plan.planRef && item.planVersion === plan.version) ?? [];
         return <div key={`${plan.planRef}:${plan.version}`} className="space-y-3 rounded-md bg-muted/40 p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-medium">执行方案第 {plan.version} 版 · {workflow?.name ?? '工作流'}</p><p className="text-xs text-muted-foreground">{plan.references.length} 张参考图 · 工作流第 {plan.workflowVersion} 版 · {plan.generationDuration !== undefined && workflow?.durationControl
           ? `生成素材 ${plan.generationDuration} ${workflow.durationControl.unit === 'seconds' ? '秒' : '帧'}` : '生成长度采用工作流默认值'} · 成片预计用 {shot.durationSeconds} 秒</p></div><Button size="sm" disabled={busy || !!review?.reasons.length} onClick={() => void submit(plan.planRef)}>{busy ? '提交中…' : '生成视频'}</Button></div>
-          {!!review?.reasons.length && <p role="status" className="text-amber-800">剧本、镜头、提示词、工作流或参考图已变更，请先复核执行方案。</p>}
-          {jobs.map(job => <div key={job.jobRef} className="space-y-2 rounded-md border bg-background p-3"><p role="status" className="font-medium">{statusName[job.status]}</p><p className="text-xs text-muted-foreground">{job.stage}</p>{job.status === 'succeeded' && job.output && <video className="max-h-[75dvh] w-full rounded-md bg-black" controls preload="metadata" src={`/api/production/video/${encodeURIComponent(job.jobRef)}?scopeRef=${encodeURIComponent(scopeRef)}`} />}{job.status === 'failed' && <p className="text-sm text-amber-800">这次未能完成，请检查工作流和云端服务后重新提交。</p>}</div>)}
+          {!!review?.reasons.length && <p role="status" className="text-amber-300">剧本、镜头、提示词、工作流或参考图已变更，请先复核执行方案。</p>}
+          {jobs.map(job => <div key={job.jobRef} className="space-y-2 rounded-md border bg-background p-3"><p role="status" className="font-medium">{statusName[job.status]}</p><p className="text-xs text-muted-foreground">{job.stage}</p>{job.status === 'succeeded' && job.output && <video className="max-h-[75dvh] w-full rounded-md bg-black" controls preload="metadata" src={`/api/production/video/${encodeURIComponent(job.jobRef)}?scopeRef=${encodeURIComponent(scopeRef)}`} />}{job.status === 'failed' && <p className="text-sm text-amber-300">这次未能完成，请检查工作流和云端服务后重新提交。</p>}</div>)}
         </div>;
       })}
     </article>)}
