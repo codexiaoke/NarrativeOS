@@ -177,6 +177,72 @@ test('双镜头导演台把不同镜头提示词和参考写进同一声画工�
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test('十五镜头三十秒导演台将全部提示与参考写入同一有声任务', async () => {
+  const shotCount = 15, framesPerShot = 48, totalFrames = shotCount * framesPerShot;
+  const segments = Array.from({ length: shotCount }, (_, index) => ({
+    start: index * framesPerShot, length: framesPerShot, prompt: `old shot ${index + 1}`,
+    type: 'image', imageFile: `old-${index + 1}.png`,
+  }));
+  const timeline = { global_prompt: 'old global', normalDurationFrames: totalFrames, segments,
+    audioSegments: [{ start: 0, length: 156, audioDurationFrames: totalFrames, audioFile: 'old.wav' }], inpaint_audio: true };
+  const graph: WorkflowRecord['graph'] = {
+    '46': { class_type: 'LTXDirector', inputs: { duration_frames: totalFrames, end_frame: totalFrames, frame_rate: 24,
+      global_prompt: 'old global', local_prompts: segments.map(item => item.prompt).join('|'),
+      timeline_data: JSON.stringify(timeline) } },
+    '201': { class_type: 'CreateVideo', inputs: { images: ['94', 0], audio: ['16', 0], fps: ['46', 6] } },
+    '202': { class_type: 'SaveVideo', inputs: { video: ['201', 0] } },
+  };
+  const target = (jsonPath: (string | number)[]) => ({ nodeId: '46', inputName: 'timeline_data', jsonPath });
+  const workflow: WorkflowRecord = { workflowRef: 'fifteen-shot-director', version: 1, name: '三十秒有声导演台',
+    graph, graphHash: 'hash', promptPort: { nodeId: '46', inputName: 'global_prompt' },
+    promptMirrors: [target(['global_prompt'])],
+    shotPromptJoin: { port: { nodeId: '46', inputName: 'local_prompts' }, separator: '|' },
+    shotPromptSlots: segments.map((_, index) => ({ slotId: `shot-${index + 1}`, label: `镜头${index + 1}`,
+      port: target(['segments', index, 'prompt']), startFramesPort: target(['segments', index, 'start']),
+      lengthFramesPort: target(['segments', index, 'length']) })),
+    frameRatePort: { nodeId: '46', inputName: 'frame_rate' },
+    imageSlots: segments.map((_, index) => ({ slotId: `image-${index + 1}`, label: `镜头${index + 1}参考`,
+      role: 'storyboard', shotSlotId: `shot-${index + 1}`, port: target(['segments', index, 'imageFile']) })),
+    referenceMediaSlots: [{ slotId: 'opening-audio', label: '开场声音条件', kind: 'audio',
+      shotSlotId: 'shot-1', port: target(['audioSegments', 0, 'audioFile']) }],
+    outputNodeId: '202', source: { kind: 'ai', note: '测试动态槽位' }, createdAt: '2026-09-25T00:00:00Z' };
+  const originalFetch = globalThis.fetch;
+  let submitted: WorkflowRecord['graph'] | undefined, submissions = 0, uploads = 0;
+  globalThis.fetch = async (input, init) => {
+    if (String(input).endsWith('/upload/image')) { const file = (init?.body as FormData).get('image') as File;
+      return Response.json({ name: `reference-${++uploads}.${file.name.split('.').at(-1)}` }); }
+    if (String(input).endsWith('/prompt')) {
+      submissions++;
+      submitted = (JSON.parse(String(init?.body)) as { prompt: WorkflowRecord['graph'] }).prompt;
+      return Response.json({ prompt_id: 'thirty-second-one-job' });
+    }
+    throw new Error(`Unexpected request: ${String(input)}`);
+  };
+  try {
+    const prompts = segments.map((_, index) => `Shot ${index + 1}: one specific two-second action and sound.`);
+    const result = await createComfyClient().submit({ baseUrl: 'https://comfy.example.test', jobRef: 'job-fifteen-shots',
+      workflow, graph, prompt: 'Same character, apartment and left-bed/right-door geography throughout.',
+      shotPrompts: prompts.map((prompt, index) => ({ slotId: `shot-${index + 1}`, prompt })),
+      references: segments.map((_, index) => ({ slotId: `image-${index + 1}`, sha256: `image-${index + 1}`, mimeType: 'image/png' })),
+      mediaReferences: [{ slotId: 'opening-audio', sha256: 'audio', kind: 'audio', mimeType: 'audio/wav' }],
+      readImage: async () => Buffer.from('image'), readReferenceMedia: async () => Buffer.from('RIFF WAVE') });
+    assert.equal(result.promptId, 'thirty-second-one-job');
+    assert.equal(submissions, 1); assert.equal(uploads, shotCount + 1);
+    const actual = JSON.parse(String(submitted?.['46']?.inputs.timeline_data));
+    assert.equal(submitted?.['46']?.inputs.duration_frames, totalFrames);
+    assert.equal(actual.normalDurationFrames, totalFrames);
+    assert.equal(actual.segments.length, shotCount);
+    assert.deepEqual(actual.segments.map((item: { prompt: string }) => item.prompt), prompts);
+    assert.equal(submitted?.['46']?.inputs.local_prompts, prompts.join('|'));
+    assert.deepEqual(actual.segments.map((item: { imageFile: string }) => item.imageFile),
+      segments.map((_, index) => `reference-${index + 1}.png`));
+    assert.equal(actual.audioSegments[0].audioFile, `reference-${shotCount + 1}.wav`);
+    assert.deepEqual(submitted?.['201']?.inputs.audio, ['16', 0]);
+    assert.deepEqual(submitted?.['202']?.inputs.video, ['201', 0]);
+    assert.equal(JSON.parse(String(graph['46']?.inputs.timeline_data)).segments[0].prompt, 'old shot 1');
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test('云端取消只针对指定任务，不调用全局 interrupt', async () => {
   const originalFetch = globalThis.fetch;
   const paths: string[] = [];
