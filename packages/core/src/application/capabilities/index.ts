@@ -8,7 +8,7 @@ import { authorize } from '../access/authorize.js';
 import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadInputSchema, ContentReadOutputSchema, ImpactInputSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
 import { GraphReadInputSchema, GraphReadOutputSchema } from '@narrativeos/contracts/changes';
 import { MediaReadInputSchema, MediaReadOutputSchema, LookSaveInputSchema, RequirementSaveInputSchema,
-  ImagePromptSaveInputSchema, AssetImportInputSchema, AssetAdoptInputSchema, MediaWriteOutputSchema } from '@narrativeos/contracts/media';
+  ImagePromptSaveInputSchema, AssetImportInputSchema, AssetAdoptInputSchema, AssetReviewInputSchema, MediaWriteOutputSchema } from '@narrativeos/contracts/media';
 import { StudioReadInputSchema, StudioReadOutputSchema, VisualSubjectSaveInputSchema, VisualPromptSaveInputSchema,
   VisualImportInputSchema, VisualAdoptInputSchema, VisualReviewInputSchema, StudioWriteOutputSchema } from '@narrativeos/contracts/studio';
 import { ProductionReadInputSchema, ProductionReadOutputSchema, ShotSaveInputSchema, VideoPromptSaveInputSchema,
@@ -79,6 +79,8 @@ export function createCapabilities(application: Application): readonly Capabilit
         inputSchema: AssetImportInputSchema, outputSchema: MediaWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: media.assetImport }),
       define({ name: 'asset_adopt', path: '/api/assets/adopt', description: '用户明确选中某张候选图时，按 requirementRef 和 candidateRef 采用这一用途的具体文件版本。先 asset_context_read 核对候选；人物、造型、需求或提示词改变后的旧候选需要先复核，不能静默采用。',
         inputSchema: AssetAdoptInputSchema, outputSchema: MediaWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: media.assetAdopt }),
+      define({ name: 'asset_review', path: '/api/assets/review', description: '用户核对旧候选仍符合当前人物、造型和图片用途后，记录候选在当前版本组合下的人工复核及理由。仅复核，不自动采用；设定再次变化仍需重看。',
+        inputSchema: AssetReviewInputSchema, outputSchema: MediaWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: media.assetReview }),
     ] : []),
     define({ name: 'versions_list', path: '/api/versions/list', description: '读取本分支保存历史及摘要，返回稳定 revision。翻页固定返回的 revision，并以 nextCursor 作为 before；不根据聊天记忆猜旧版本。',
       inputSchema: VersionsListInputSchema, outputSchema: VersionsListOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.versionsList }),

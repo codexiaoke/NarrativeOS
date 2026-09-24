@@ -44,9 +44,15 @@ export const AssetCandidateRecordSchema = Type.Object({ candidateRef: ReferenceS
 }, { additionalProperties: false });
 export const AssetAdoptionRecordSchema = Type.Object({ adoptionRef: ReferenceSchema, requirementRef: ReferenceSchema,
   candidateRef: ReferenceSchema, clientId: ReferenceSchema, createdAt: Type.String() }, { additionalProperties: false });
+export const AssetReviewRecordSchema = Type.Object({ reviewRef: ReferenceSchema, candidateRef: ReferenceSchema,
+  characterRevision: ReferenceSchema, lookVersion: Type.Integer({ minimum: 1 }),
+  requirementVersion: Type.Integer({ minimum: 1 }), promptVersion: Type.Optional(Type.Integer({ minimum: 1 })),
+  note: Type.String({ minLength: 1, maxLength: 2000 }), clientId: ReferenceSchema, createdAt: Type.String(),
+}, { additionalProperties: false });
 export const MediaStateSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema,
   looks: Type.Array(LookRecordSchema), requirements: Type.Array(AssetRequirementRecordSchema), prompts: Type.Array(ImagePromptRecordSchema),
   assets: Type.Array(AssetRecordSchema), candidates: Type.Array(AssetCandidateRecordSchema), adoptions: Type.Array(AssetAdoptionRecordSchema),
+  reviews: Type.Optional(Type.Array(AssetReviewRecordSchema)),
 }, { additionalProperties: false });
 export type MediaState = Static<typeof MediaStateSchema>;
 export type AssetRecord = Static<typeof AssetRecordSchema>;
@@ -67,6 +73,9 @@ export const AssetImportInputSchema = Type.Object({ ...WriteBase, requirementRef
   dataBase64: Type.String({ minLength: 1, maxLength: 22_000_000 }), source: ImageSourceSchema,
 }, { additionalProperties: false });
 export const AssetAdoptInputSchema = Type.Object({ ...WriteBase, requirementRef: ReferenceSchema, candidateRef: ReferenceSchema }, { additionalProperties: false });
+export const AssetReviewInputSchema = Type.Object({ ...WriteBase, candidateRef: ReferenceSchema,
+  note: Type.String({ minLength: 1, maxLength: 2000 }),
+}, { additionalProperties: false });
 export const MediaWriteOutputSchema = Type.Object({ revision: ReferenceSchema, ref: ReferenceSchema, version: Type.Optional(Type.Integer({ minimum: 1 })), replayed: Type.Boolean() }, { additionalProperties: false });
 export const MediaReadInputSchema = Type.Object({ scopeRef: ReferenceSchema, characterRef: ReferenceSchema }, { additionalProperties: false });
 export const ReviewItemSchema = Type.Object({ ref: ReferenceSchema, reasons: Type.Array(Type.Union([
@@ -81,4 +90,5 @@ export type RequirementSaveInput = Static<typeof RequirementSaveInputSchema>;
 export type ImagePromptSaveInput = Static<typeof ImagePromptSaveInputSchema>;
 export type AssetImportInput = Static<typeof AssetImportInputSchema>;
 export type AssetAdoptInput = Static<typeof AssetAdoptInputSchema>;
+export type AssetReviewInput = Static<typeof AssetReviewInputSchema>;
 export type MediaWriteOutput = Static<typeof MediaWriteOutputSchema>;

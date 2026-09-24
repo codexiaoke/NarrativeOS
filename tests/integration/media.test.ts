@@ -62,6 +62,9 @@ test('人物造型、用途提示词、真实候选、采用和上游改动复�
   const adopted = media.assetAdopt({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: 'this-one', requirementRef: face.ref, candidateRef: imported.ref }, other);
   assert.equal(read().adoptions.at(-1)!.adoptionRef, adopted.ref);
   assert.equal(read().adoptions.at(-1)!.clientId, 'workbuddy');
+  const alternative = await media.assetImport({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: 'image-2', requirementRef: face.ref,
+    promptRef: facePrompt.ref, declaredMimeType: 'image/png', dataBase64: png.toString('base64'), source: { kind: 'client_generated', client: 'Codex', note: '另一张备选。' } }, ctx);
+  media.assetAdopt({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: 'second-one', requirementRef: face.ref, candidateRef: alternative.ref }, ctx);
   const current = app.projectOpen({ projectRef: project.project.projectRef }, ctx).scope.revision;
   await app.changesCommit({ scopeRef, expectedRevision: current, idempotencyKey: 'character-change', summary: '改变人物外形',
     operations: [{ action: 'entity_update', entityRef: characterRef, changes: { entityType: 'Character', data: { description: '受邀参加婚礼、脸部改为深蓝色的服务机器人。' } } }] }, ctx);
@@ -70,7 +73,18 @@ test('人物造型、用途提示词、真实候选、采用和上游改动复�
   assert.deepEqual(after.promptReviews.find(row => row.ref === facePrompt.ref)?.reasons, ['character_changed']);
   await assert.rejects(Promise.resolve().then(() => media.assetAdopt({ scopeRef, expectedMediaRevision: after.revision, idempotencyKey: 'stale-adoption',
     requirementRef: face.ref, candidateRef: imported.ref }, ctx)), errorCode('SEMANTIC_REVIEW_REQUIRED'));
-  assert.equal(read().adoptions.length, 1);
+  assert.equal(read().adoptions.length, 2);
+  const review = media.assetReview({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: 'review-first', candidateRef: imported.ref,
+    note: '对照新的深蓝色脸部设定，确认这张仍可用于临时构图参考。' }, ctx);
+  assert.equal(read().reviews?.at(-1)?.reviewRef, review.ref);
+  assert.equal(read().candidateReviews.some(row => row.ref === imported.ref), false);
+  assert.equal(read().candidateReviews.some(row => row.ref === alternative.ref), true);
+  media.assetAdopt({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: 'readopt-first', requirementRef: face.ref, candidateRef: imported.ref }, ctx);
+  assert.equal(read().adoptions.at(-1)?.candidateRef, imported.ref);
+  const changedAgain = app.projectOpen({ projectRef: project.project.projectRef }, ctx).scope.revision;
+  await app.changesCommit({ scopeRef, expectedRevision: changedAgain, idempotencyKey: 'character-change-again', summary: '再次修改人物',
+    operations: [{ action: 'entity_update', entityRef: characterRef, changes: { entityType: 'Character', data: { description: '受邀参加婚礼、脸部改为深蓝色，眼睛为绿色的服务机器人。' } } }] }, ctx);
+  assert.deepEqual(read().candidateReviews.find(row => row.ref === imported.ref)?.reasons, ['character_changed']);
   const replay = await media.assetImport({ scopeRef, expectedMediaRevision: after.revision, idempotencyKey: 'image-1', requirementRef: face.ref,
     promptRef: facePrompt.ref, declaredMimeType: 'image/png', dataBase64: png.toString('base64'), source: { kind: 'client_generated', client: 'Codex', note: '内置图片工具生成的测试候选。' } }, ctx).catch(e => e);
   assert.ok(replay instanceof BusinessError && replay.detail.code === 'IDEMPOTENCY_CONFLICT');

@@ -30,9 +30,10 @@ export function CharacterAssets({ scopeRef, characterRef, characterName }: { sco
   const [compare, setCompare] = useState<string[]>([]);
   const [viewer, setViewer] = useState<string[]>([]);
   const [original, setOriginal] = useState(false);
+  const [reviewChoice, setReviewChoice] = useState<{ candidateRef: string; note: string }>();
   useEffect(() => {
     const controller = new AbortController();
-    setData(undefined); setError(''); setFileChoice(undefined); setCompare([]);
+    setData(undefined); setError(''); setFileChoice(undefined); setCompare([]); setReviewChoice(undefined);
     void api('/api/assets/context', { scopeRef, characterRef }, MediaReadOutputSchema, controller.signal)
       .then(value => { if (!controller.signal.aborted) setData(value); })
       .catch(e => { if (!controller.signal.aborted) setError(message(e)); });
@@ -92,7 +93,8 @@ export function CharacterAssets({ scopeRef, characterRef, characterName }: { sco
                 {asset.source.note && <p className="text-xs text-muted-foreground">来源说明：{asset.source.note}</p>}
                 <p className="text-xs text-muted-foreground">需求第 {candidate.requirementVersion} 版{candidate.promptVersion ? ` · 提示词第 ${candidate.promptVersion} 版` : ''}</p>
                 {reasons.length > 0 && <p className="text-amber-800">{reasons.map(reason => reasonName[reason]).join('、')}</p>}
-                <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => { setOriginal(false); setViewer([candidate.candidateRef]); }}>查看原图</Button><Button size="sm" variant="outline" aria-pressed={compare.includes(candidate.candidateRef)} onClick={() => selectCompare(candidate.candidateRef)}>{compare.includes(candidate.candidateRef) ? '取消对比' : '加入对比'}</Button><Button size="sm" disabled={busy || adopted || !!reasons.length} onClick={() => void act(() => api('/api/assets/adopt', { scopeRef, expectedMediaRevision: data.revision, idempotencyKey: crypto.randomUUID(), requirementRef: need.requirementRef, candidateRef: candidate.candidateRef }, MediaWriteOutputSchema))}>{adopted ? '已采用' : '采用这张'}</Button></div>
+                <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => { setOriginal(false); setViewer([candidate.candidateRef]); }}>查看原图</Button><Button size="sm" variant="outline" aria-pressed={compare.includes(candidate.candidateRef)} onClick={() => selectCompare(candidate.candidateRef)}>{compare.includes(candidate.candidateRef) ? '取消对比' : '加入对比'}</Button>{reasons.length > 0 && <Button size="sm" variant="outline" disabled={busy} onClick={() => setReviewChoice({ candidateRef: candidate.candidateRef, note: '' })}>复核这张</Button>}<Button size="sm" disabled={busy || adopted || !!reasons.length} onClick={() => void act(() => api('/api/assets/adopt', { scopeRef, expectedMediaRevision: data.revision, idempotencyKey: crypto.randomUUID(), requirementRef: need.requirementRef, candidateRef: candidate.candidateRef }, MediaWriteOutputSchema))}>{adopted ? '已采用' : '采用这张'}</Button></div>
+                {reviewChoice?.candidateRef === candidate.candidateRef && <div className="space-y-2 rounded-md border p-2"><label className="block text-xs font-medium" htmlFor={`review-${candidate.candidateRef}`}>对照当前设定后，说明为什么这张图仍可使用</label><textarea id={`review-${candidate.candidateRef}`} value={reviewChoice.note} onChange={event => setReviewChoice({ candidateRef: candidate.candidateRef, note: event.target.value })} rows={3} maxLength={2000} className="w-full rounded-md border bg-background p-2 text-sm" /><div className="flex gap-2"><Button size="sm" disabled={busy || !reviewChoice.note.trim()} onClick={() => void act(() => api('/api/assets/review', { scopeRef, expectedMediaRevision: data.revision, idempotencyKey: crypto.randomUUID(), candidateRef: candidate.candidateRef, note: reviewChoice.note.trim() }, MediaWriteOutputSchema))}>确认复核</Button><Button size="sm" variant="outline" onClick={() => setReviewChoice(undefined)}>取消</Button></div></div>}
               </div>
             </article>;
           })}</div>}

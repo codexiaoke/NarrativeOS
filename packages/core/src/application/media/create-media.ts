@@ -1,6 +1,6 @@
 import { BusinessError, Value } from '@narrativeos/contracts/common';
-import { AssetAdoptInputSchema, AssetImportInputSchema, ImagePromptSaveInputSchema, LookSaveInputSchema,
-  MediaReadInputSchema, RequirementSaveInputSchema, type AssetAdoptInput, type AssetImportInput,
+import { AssetAdoptInputSchema, AssetImportInputSchema, AssetReviewInputSchema, ImagePromptSaveInputSchema, LookSaveInputSchema,
+  MediaReadInputSchema, RequirementSaveInputSchema, type AssetAdoptInput, type AssetImportInput, type AssetReviewInput,
   type ImagePromptSaveInput, type LookSaveInput, type MediaReadOutput, type MediaState, type MediaWriteOutput,
   type RequirementSaveInput } from '@narrativeos/contracts/media';
 import type { ContentSnapshot } from '@narrativeos/contracts/changes';
@@ -9,6 +9,7 @@ import type { MediaFiles } from '../../ports/media.js';
 import type { System } from '../../ports/system.js';
 import type { ExecutionContext } from '../execution-context.js';
 import { authorize } from '../access/authorize.js';
+import { candidateReviewReasons } from '../../domain/media/candidate-review.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '没有找到这位人物的造型或图片，请重新读取。', retryable: false }); };
@@ -48,10 +49,9 @@ export function createMedia(ports: { persistence: Persistence; system: System; f
   function candidateReasons(state: MediaState, ref: string, narrative: ContentSnapshot): ReviewReason[] {
     const row = state.candidates.find(item => item.candidateRef === ref) ?? missing();
     const currentRequirement = requirement(state, row.requirementRef), currentLook = look(state, row.lookRef);
-    return distinct([...(row.characterRevision !== character(narrative, row.characterRef).recordRevision ? ['character_changed' as const] : []),
-      ...(row.lookVersion !== currentLook.version ? ['look_changed' as const] : []),
-      ...(row.requirementVersion !== currentRequirement.version ? ['requirement_changed' as const] : []),
-      ...(row.promptRef && row.promptVersion !== prompt(state, row.promptRef).version ? ['prompt_changed' as const] : [])]);
+    return candidateReviewReasons(row, { characterRevision: character(narrative, row.characterRef).recordRevision,
+      lookVersion: currentLook.version, requirementVersion: currentRequirement.version,
+      ...(row.promptRef ? { promptVersion: prompt(state, row.promptRef).version } : {}) }, state.reviews ?? []);
   }
   function write<I extends { scopeRef: string; expectedMediaRevision: string; idempotencyKey: string }>(action: string, input: I, ctx: ExecutionContext,
     change: (state: MediaState, narrative: ContentSnapshot) => { ref: string; version?: number }): MediaWriteOutput {
@@ -87,9 +87,11 @@ export function createMedia(ports: { persistence: Persistence; system: System; f
       const requirementRefs = new Set(requirements.map(row => row.requirementRef));
       const prompts = state.prompts.filter(row => requirementRefs.has(row.requirementRef));
       const candidates = state.candidates.filter(row => requirementRefs.has(row.requirementRef));
+      const candidateRefs = new Set(candidates.map(row => row.candidateRef));
       const assetRefs = new Set(candidates.map(row => row.assetRef));
       return { scopeRef: input.scopeRef, revision: state.revision, narrativeRevision: project.scope.revision,
-        looks, requirements, prompts, candidates, assets: state.assets.filter(row => assetRefs.has(row.assetRef)),
+        looks, requirements, prompts, candidates, reviews: (state.reviews ?? []).filter(row => candidateRefs.has(row.candidateRef)),
+        assets: state.assets.filter(row => assetRefs.has(row.assetRef)),
         adoptions: state.adoptions.filter(row => requirementRefs.has(row.requirementRef)),
         requirementReviews: [...requirementRefs].map(ref => ({ ref, reasons: requirementReasons(state, ref, narrative) })).filter(row => row.reasons.length),
         promptReviews: [...new Set(prompts.map(row => row.promptRef))].map(ref => ({ ref, reasons: promptReasons(state, ref, narrative) })).filter(row => row.reasons.length),
@@ -174,6 +176,22 @@ export function createMedia(ports: { persistence: Persistence; system: System; f
         const ref = system.newRef('adoption');
         state.adoptions.push({ adoptionRef: ref, requirementRef: input.requirementRef, candidateRef: candidate.candidateRef, clientId: ctx.clientId, createdAt: system.now() });
         return { ref };
+      });
+    },
+    assetReview(input: AssetReviewInput, ctx: ExecutionContext): MediaWriteOutput {
+      if (!Value.Check(AssetReviewInputSchema, input)) invalid('人物图片复核参数无效。');
+      return write('asset_review', input, ctx, (state, narrative) => {
+        const candidate = state.candidates.find(row => row.candidateRef === input.candidateRef) ?? missing();
+        if (!candidateReasons(state, candidate.candidateRef, narrative).length) invalid('这张人物图片当前无需复核。');
+        const currentRequirement = requirement(state, candidate.requirementRef), currentLook = look(state, candidate.lookRef);
+        const reviewRef = system.newRef('asset_review');
+        state.reviews ??= [];
+        state.reviews.push({ reviewRef, candidateRef: candidate.candidateRef,
+          characterRevision: character(narrative, candidate.characterRef).recordRevision,
+          lookVersion: currentLook.version, requirementVersion: currentRequirement.version,
+          ...(candidate.promptRef ? { promptVersion: prompt(state, candidate.promptRef).version } : {}),
+          note: input.note, clientId: ctx.clientId, createdAt: system.now() });
+        return { ref: reviewRef };
       });
     },
     async mediaFileRead(scopeRef: string, assetRef: string, ctx: ExecutionContext) {

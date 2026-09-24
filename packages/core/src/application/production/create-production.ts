@@ -15,6 +15,7 @@ import type { Persistence, UnitOfWork } from '../../ports/persistence.js';
 import type { System } from '../../ports/system.js';
 import type { ExecutionContext } from '../execution-context.js';
 import { authorize } from '../access/authorize.js';
+import { candidateReviewReasons } from '../../domain/media/candidate-review.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '没有找到这项制作记录，请重新读取作品。', retryable: false }); };
@@ -44,6 +45,15 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
   function workflow(state: ProductionState, ref: string) { return latest(state.workflows.filter(item => item.workflowRef === ref)) ?? missing(); }
   function plan(state: ProductionState, ref: string) { return latest(state.plans.filter(item => item.planRef === ref)) ?? missing(); }
   function sequence(state: ProductionState, ref: string) { return latest((state.sequences ?? []).filter(item => item.sequenceRef === ref)) ?? missing(); }
+  function characterReferenceChanged(media: MediaState | undefined, candidate: MediaState['candidates'][number], narrative: ContentSnapshot) {
+    const person = narrative.entities.find(item => item.entityRef === candidate.characterRef && item.payload.entityType === 'Character');
+    const look = latest(media?.looks.filter(item => item.lookRef === candidate.lookRef) ?? []);
+    const requirement = latest(media?.requirements.filter(item => item.requirementRef === candidate.requirementRef) ?? []);
+    const usedPrompt = candidate.promptRef ? latest(media?.prompts.filter(item => item.promptRef === candidate.promptRef) ?? []) : undefined;
+    if (!person || !look || !requirement || (candidate.promptRef && !usedPrompt)) return true;
+    return candidateReviewReasons(candidate, { characterRevision: person.recordRevision, lookVersion: look.version,
+      requirementVersion: requirement.version, ...(usedPrompt ? { promptVersion: usedPrompt.version } : {}) }, media?.reviews ?? []).length > 0;
+  }
   function port(graph: WorkflowGraph, target: Port) {
     const node = graph[target.nodeId] ?? invalid('工作流映射的节点不存在。');
     if (!(target.inputName in node.inputs)) invalid('工作流映射的输入端口不存在。');
@@ -87,8 +97,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         const candidate = media?.candidates.find(item => item.candidateRef === ref.candidateRef);
         if (!candidate || candidate.assetRef !== ref.assetRef) reasons.push('reference_missing');
         if (candidate) {
-          const currentRequirement = latest(media?.requirements.filter(item => item.requirementRef === candidate.requirementRef) ?? []);
-          if (!currentRequirement || currentRequirement.version !== candidate.requirementVersion) reasons.push('reference_changed');
+          if (characterReferenceChanged(media, candidate, narrative)) reasons.push('reference_changed');
         }
       }
     }
@@ -314,8 +323,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           if (selection.source === 'character') {
             const candidate = media?.candidates.find(item => item.candidateRef === selection.candidateRef) ?? missing();
             if (!selectedShot.characterRefs.includes(candidate.characterRef)) invalid('人物参考不属于这个镜头。');
-            const requirement = latest(media?.requirements.filter(item => item.requirementRef === candidate.requirementRef) ?? []) ?? missing();
-            if (candidate.requirementVersion !== requirement.version) invalid('人物参考已过期，请先复核。');
+            if (characterReferenceChanged(media, candidate, narrative)) invalid('人物参考已变化，请先复核。');
             const asset = media?.assets.find(item => item.assetRef === candidate.assetRef) ?? missing();
             return { ...selection, assetRef: asset.assetRef, sha256: asset.sha256, mimeType: asset.mimeType };
           }

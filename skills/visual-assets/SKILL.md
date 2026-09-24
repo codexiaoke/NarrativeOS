@@ -19,4 +19,4 @@ description: 为 NarrativeOS 人物讨论造型和具体图片用途，编写对
 
 用户需要看清或比较时，指向网页的原图查看与候选对比，并说明每张对应的用途；不要仅凭缩略图声称画质已通过。反馈“这张可以”时，先从当前上下文确定具体候选和用途；如果有多张可能被指代，问清是哪张。确定后用 `asset_context_read` 获取最新媒体 revision 和候选引用，调用 `asset_adopt`，再核对采用记录。已有明确采用授权不重复询问。
 
-人物、造型、图片需求或提示词变化后，读 `asset_context_read` 的 `requirementReviews`、`promptReviews` 和 `candidateReviews`，指出受影响的候选及原因。待复核的旧图不能静默采用；必要时更新对应需求或提示词、重新生成，保留旧版本供比较。写入失败时按 [提交与恢复](../_shared/persistence.md) 对账；实际入参以工具 Schema 和 [契约参考](references/contracts.md) 为准，不臆造字段或引用。
+人物、造型、图片需求或提示词变化后，读 `asset_context_read` 的 `requirementReviews`、`promptReviews` 和 `candidateReviews`，指出受影响的候选及原因。待复核的旧图不能静默采用。用户对照当前设定确认旧图仍可使用时，用 `asset_review` 记录具体核对理由，再读取状态；这不等于采用。若不再适用，则更新需求或提示词、重新生成，保留旧版本供比较。写入失败时按 [提交与恢复](../_shared/persistence.md) 对账；实际入参以工具 Schema 和 [契约参考](references/contracts.md) 为准，不臆造字段或引用。

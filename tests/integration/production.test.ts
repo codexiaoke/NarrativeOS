@@ -122,6 +122,17 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   assert.throws(() => production.sequenceSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'invalid-sequence',
     title: '越界声音线索', entries: [{ kind: 'black', durationSeconds: 1 }],
     soundCues: [{ kind: 'effect', atSeconds: 1.2, description: '门外重拍' }], source: ai }, ctx), errorCode('INVALID_INPUT'));
+  media.imagePromptSave({ scopeRef, expectedMediaRevision: mediaRead().revision, idempotencyKey: 'image-prompt-revised',
+    promptRef: imagePrompt.ref, requirementRef: need.ref, framing: 'head_to_toe', focus: '全身与鞋', text: '小礼完整全身，蓝色鞋子清晰。', source: ai }, ctx);
+  assert.ok(read().planReviews.find(row => row.ref === plan.ref)?.reasons.includes('reference_changed'));
+  media.assetReview({ scopeRef, expectedMediaRevision: mediaRead().revision, idempotencyKey: 'person-image-review',
+    candidateRef: characterImage.ref, note: '对照新提示词检查旧图，蓝色鞋子可辨认，继续作为人物参考。' }, ctx);
+  assert.equal(read().planReviews.some(row => row.ref === plan.ref), false);
+  production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'reviewed-plan',
+    shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: director.ref,
+    references: [{ slotId: 'face', source: 'character', candidateRef: characterImage.ref }] }, ctx);
+  await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision,
+    idempotencyKey: 'reviewed-reference-job', planRef: plan.ref }, ctx);
   uncertain = true;
   const uncertainJob = await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision,
     idempotencyKey: 'job-with-lost-response', planRef: plan.ref }, ctx);
@@ -135,5 +146,5 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   assert.ok(read().planReviews.find(row => row.ref === plan.ref)?.reasons.includes('script_changed'));
   assert.ok(read().sequenceReviews.find(row => row.ref === sequence.ref)?.reasons.includes('script_changed'));
   await assert.rejects(production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'stale', planRef: plan.ref }, ctx), errorCode('INVALID_INPUT'));
-  assert.equal(read().jobs.length, 2);
+  assert.equal(read().jobs.length, 3);
 });
