@@ -29,6 +29,16 @@ function scalarWidget(schema: unknown): boolean {
 function autogrowInput(schema: unknown): boolean {
   return Array.isArray(schema) && schema[0] === 'COMFY_AUTOGROW_V3';
 }
+function dynamicOptionFields(schema: unknown, selected: unknown): { required: string[]; allowed: Set<string> } | undefined {
+  if (!Array.isArray(schema) || schema[0] !== 'COMFY_DYNAMICCOMBO_V3') return undefined;
+  const options = record(schema[1])?.options;
+  if (!Array.isArray(options)) return undefined;
+  const option = options.map(record).find(item => item?.key === selected);
+  const fields = record(option?.inputs);
+  if (!fields) return undefined;
+  const required = Object.keys(record(fields.required) ?? {});
+  return { required, allowed: new Set([...required, ...Object.keys(record(fields.optional) ?? {})]) };
+}
 function validUi(value: unknown): value is UiWorkflow {
   const row = record(value);
   return !!row && Array.isArray(row.nodes) && Array.isArray(row.links) && row.nodes.every(item => {
@@ -96,16 +106,28 @@ export function convertUiWorkflow(ui: unknown, info: unknown): WorkflowGraph {
         if (name && !(name in inputs) && value !== undefined && value !== null) inputs[name] = value;
       }
     }
+    function dottedInputAllowed(name: string): boolean {
+      const dot = name.indexOf('.');
+      if (dot < 1) return false;
+      const root = name.slice(0, dot), child = name.slice(dot + 1);
+      return autogrow.includes(root) || dynamicOptionFields(schemas[root], inputs[root])?.allowed.has(child) === true;
+    }
+    for (const [name, value] of Object.entries(node.widgets_values_named ?? {}))
+      if (dottedInputAllowed(name) && value !== undefined && value !== null) inputs[name] = value;
     let index = 0;
     for (const input of node.inputs ?? []) {
       let widgetValue: unknown;
       if (input.widget && !ordered) widgetValue = Array.isArray(node.widgets_values) ? node.widgets_values[index++] : record(node.widgets_values)?.[input.name];
-      if (!declared.has(input.name) && !autogrow.some(name => input.name.startsWith(`${name}.`))) continue;
+      if (!declared.has(input.name) && !dottedInputAllowed(input.name)) continue;
       if (typeof input.link === 'number') inputs[input.name] = resolve(input.link);
       else if (input.widget && !(input.name in inputs) && widgetValue !== undefined && widgetValue !== null) inputs[input.name] = widgetValue;
     }
     const missing = Object.keys(definition.input?.required ?? {}).filter(name =>
       !(name in inputs) && !(autogrow.includes(name) && Object.keys(inputs).some(key => key.startsWith(`${name}.`))));
+    for (const [name, schema] of Object.entries(schemas)) {
+      const dynamic = dynamicOptionFields(schema, inputs[name]);
+      for (const child of dynamic?.required ?? []) if (!(`${name}.${child}` in inputs)) missing.push(`${name}.${child}`);
+    }
     if (missing.length) throw new Error(`节点 ${node.id} (${node.type}) 缺少必需输入：${missing.join('、')}`);
     graph[String(node.id)] = { class_type: node.type, inputs };
   }

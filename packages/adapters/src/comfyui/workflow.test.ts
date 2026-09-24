@@ -54,3 +54,18 @@ test('新式动态输入按 ComfyUI API 的点号端口保留连线', () => {
   });
   assert.deepEqual(graph['2']?.inputs, { expression: 'a * 3 + 1', 'values.a': ['1', 0] });
 });
+
+test('动态选项只保留当前分支的子字段并检查必需参数', () => {
+  const info = { ResizeImageMaskNode: { input: { required: { resize_type: ['COMFY_DYNAMICCOMBO_V3', {
+    options: [
+      { key: 'scale longer dimension', inputs: { required: { longer_size: ['INT'] } } },
+      { key: 'scale width', inputs: { required: { width: ['INT'] } } },
+    ],
+  }] } } } };
+  const node = { id: 1, type: 'ResizeImageMaskNode', inputs: [], widgets_values_named: {
+    resize_type: 'scale longer dimension', 'resize_type.longer_size': 1536, 'resize_type.width': 640,
+  } };
+  const graph = convertUiWorkflow({ nodes: [node], links: [] }, info);
+  assert.deepEqual(graph['1']?.inputs, { resize_type: 'scale longer dimension', 'resize_type.longer_size': 1536 });
+  assert.throws(() => convertUiWorkflow({ nodes: [{ ...node, widgets_values_named: { resize_type: 'scale longer dimension' } }], links: [] }, info), /resize_type.longer_size/);
+});
