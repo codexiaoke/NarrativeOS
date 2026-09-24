@@ -23,7 +23,28 @@ export function AuthGate({ mode, onAuthenticated }: { mode: 'login' | 'setup'; o
     } catch (cause) { setError(cause instanceof Error ? cause.message : '暂时无法登录，请稍后再试。'); }
     finally { setBusy(false); }
   }
-  return <Card className="auth-panel">
+  return <>
+    <div className="auth-backdrop" aria-hidden="true">
+      <svg viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" fill="none">
+        <defs>
+          <linearGradient id="auth-contour-light" x1="0" y1="900" x2="1440" y2="0" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#73d9ff" stopOpacity="0" />
+            <stop offset=".25" stopColor="#73d9ff" stopOpacity=".32" />
+            <stop offset=".55" stopColor="#73d9ff" stopOpacity=".05" />
+            <stop offset=".8" stopColor="#73d9ff" stopOpacity=".25" />
+            <stop offset="1" stopColor="#73d9ff" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <g stroke="url(#auth-contour-light)" strokeWidth="1">
+          <path d="M-200 660C170 980 220 260 710 380S1160-60 1640 240" />
+          <path d="M-200 700C170 1020 220 300 710 420S1160-20 1640 280" />
+          <path d="M-200 740C170 1060 220 340 710 460S1160 20 1640 320" />
+          <path d="M-200 780C170 1100 220 380 710 500S1160 60 1640 360" />
+          <path d="M-200 820C170 1140 220 420 710 540S1160 100 1640 400" />
+        </g>
+      </svg>
+    </div>
+    <Card className="auth-panel">
       <CardHeader className="auth-panel-head">
         <h1 className="auth-panel-title">{mode === 'setup' ? '设置密码' : '登录'}</h1>
       </CardHeader>
@@ -48,5 +69,6 @@ export function AuthGate({ mode, onAuthenticated }: { mode: 'login' | 'setup'; o
         </CardContent>
         <CardFooter className="auth-panel-foot"><Button className="auth-submit" type="submit" disabled={busy}>{busy ? '请稍候…' : mode === 'setup' ? '完成设置' : '登录'}</Button></CardFooter>
       </form>
-    </Card>;
+    </Card>
+  </>;
 }
