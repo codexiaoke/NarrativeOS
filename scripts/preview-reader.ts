@@ -49,9 +49,7 @@ await app.changesCommit({ scopeRef: saved.scopeRef, expectedRevision: saved.revi
 db.close();
 const server = bootstrap({ databasePath, migrationsDirectory, ontologyPath, configPath, instanceId: 'reader-preview', webDirectory: resolve('apps/web/dist'), credentials: [{ token, context: ctx }] });
 const address = await server.listen({ host: '127.0.0.1', port: 0 });
-const response = await fetch(address + '/api/session/bootstrap', { method: 'POST', headers: { authorization: `Bearer ${token}` } });
-const login = await response.json() as { code: string };
 await mkdir('.narrativeos/reader-probe', { recursive: true, mode: 0o700 });
 await writeFile('.narrativeos/reader-probe/runtime.json', JSON.stringify({ address, token, project, empty, sourceRef, sceneRef }), { mode: 0o600 });
-console.log(address + '/#bootstrap=' + login.code);
+console.log(address + '/');
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void server.close().then(() => rm(directory, { recursive: true, force: true })); });

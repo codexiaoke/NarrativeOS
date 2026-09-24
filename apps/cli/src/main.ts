@@ -3,16 +3,14 @@ import { runStdioBridge } from './mcp/stdio-bridge.js';
 import { parseArgs } from 'node:util';
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
-import { createAccountStore, defaultProductRoot, runtimePaths } from '@narrativeos/adapters/files';
+import { defaultProductRoot, runtimePaths } from '@narrativeos/adapters/files';
 import { setup } from './commands/setup.js';
 import { upgrade } from './commands/upgrade.js';
-import { startInstance, stopInstance, runningState, readActive, adminRequest } from './runtime/instance.js';
+import { startInstance, stopInstance, runningState, readActive } from './runtime/instance.js';
 import { ensureLoginAgent, loginAgentStatus, unloadLoginAgent } from './runtime/login-agent.js';
 async function webUrl(root: string): Promise<string> {
   const state = await startInstance(root);
-  if (await createAccountStore(runtimePaths(root).account).configured()) return state.address + '/';
-  const result = await adminRequest(root, '/api/session/bootstrap', {}) as { code: string };
-  return `${state.address}/#setup=${result.code}`;
+  return state.address + '/';
 }
 async function openWeb(root: string, printOnly: boolean): Promise<void> {
   const url = await webUrl(root);

@@ -259,9 +259,9 @@ try {
   assert.ok(JSON.parse(await command(process.execPath, [launcher, 'status'])).running);
   checks.push('two stdio client identities read shared data; bridge closure leaves service running');
   const url = (await command(process.execPath, [launcher, 'open', '--print-url'])).trim();
-  const code = new URLSearchParams(new URL(url).hash.slice(1)).get('setup'); assert.ok(code);
+  assert.equal(url, origin + '/');
   const password = 'isolated-acceptance-password';
-  const setupResponse = await fetch(origin + '/api/session/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, username: 'admin', password }) });
+  const setupResponse = await fetch(origin + '/api/session/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'admin', password }) });
   assert.equal(setupResponse.status, 200);
   assert.equal((await command(process.execPath, [launcher, 'open', '--print-url'])).trim(), origin + '/');
   await command(process.execPath, [launcher, 'stop']); await command(process.execPath, [launcher, 'start']);

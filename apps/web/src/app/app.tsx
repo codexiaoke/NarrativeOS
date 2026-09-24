@@ -13,12 +13,10 @@ export function App() {
   const [page, setPage] = useState<'projects' | 'reading' | 'assets' | 'production' | 'settings'>('projects');
   const [ready, setReady] = useState(false);
   const [authMode, setAuthMode] = useState<'loading' | 'login' | 'setup' | 'ready'>('loading');
-  const [setupCode] = useState(() => {
+  useEffect(() => {
     const params = new URLSearchParams(location.hash.slice(1));
-    const code = params.get('setup') ?? params.get('bootstrap') ?? '';
-    if (code) history.replaceState(null, '', location.pathname + location.search);
-    return code;
-  });
+    if (params.has('setup') || params.has('bootstrap')) history.replaceState(null, '', location.pathname + location.search);
+  }, []);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [configuration, setConfiguration] = useState<ConfigurationOutput>();
@@ -87,7 +85,7 @@ export function App() {
     {error && <div role="alert" className="status-error mb-5">{error}</div>}
     {notice && <p role="status" className="status-info mb-5">{notice}</p>}
     {authMode === 'loading' && !error && <p role="status">正在连接本机服务…</p>}
-    {(authMode === 'login' || authMode === 'setup') && <AuthGate mode={authMode} setupCode={setupCode} onAuthenticated={loadAfterLogin} />}
+    {(authMode === 'login' || authMode === 'setup') && <AuthGate mode={authMode} onAuthenticated={loadAfterLogin} />}
     {ready && page === 'settings' && configuration && <div className="view-enter max-w-3xl"><div className="view-heading"><h1>设置</h1></div><Card>
       <CardHeader><CardTitle>Jev 判断服务</CardTitle><CardDescription>帮助识别创作意图、需要调研的问题与证据支持程度。创作模型仍由你的 AI 客户端提供。</CardDescription></CardHeader>
       <form onSubmit={event => { event.preventDefault(); void run(save); }}>
