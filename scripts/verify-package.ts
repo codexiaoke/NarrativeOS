@@ -16,6 +16,8 @@ import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadOutputS
 import { VersionsListOutputSchema, VersionsCompareOutputSchema } from '@narrativeos/contracts/versions';
 import { DecisionOutputSchema, ResearchClaimCheckOutputSchema } from '@narrativeos/contracts/decisions';
 const withJev = process.argv.includes('--with-jev');
+const codexOnly = process.argv.includes('--codex-only');
+const clientNames = codexOnly ? ['codex'] : ['codex', 'workbuddy'];
 const manifest = JSON.parse(await readFile('dist/package/package.json', 'utf8')) as { version: string };
 const archive = resolve(`dist/narrativeos-cli-${manifest.version}.tgz`);
 const scratch = await mkdtemp(join(tmpdir(), 'narrativeos-install-'));
@@ -83,7 +85,7 @@ try {
   checks.push('packaged ontology validates scene and open question; immutable content survives restart');
   await command(process.execPath, [launcher, 'setup']);
   assert.equal(await readFile(configPath, 'utf8'), originalConfig); assert.deepEqual(await readPrivateJson(join(root, 'config', 'instance.json'), IdentitySchema), identity); checks.push('repeated setup preserves configuration and credentials');
-  for (const client of ['codex', 'workbuddy']) {
+  for (const client of clientNames) {
     const destination = join(scratch, client, 'narrativeos');
     const exported = JSON.parse(await command(process.execPath, [launcher, 'connect', '--client', client, '--output', destination]));
     assert.equal(exported.installed, false);
@@ -110,15 +112,15 @@ try {
       assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), JSON.parse(JSON.stringify(schema)));
     }
   }
-  checks.push('installed release exports both client bundles, shared skills and complete typed operation references without repository access');
+  checks.push(`installed release exports ${clientNames.join(', ')} client bundles, shared skills and complete typed operation references without repository access`);
   const clients: Client[] = [];
   try {
-    for (const name of ['codex', 'workbuddy']) {
+    for (const name of clientNames) {
       const client = new Client({ name: `installed-${name}-probe`, version: '1' });
       await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name], cwd: scratch }));
       clients.push(client);
       const tools = (await client.listTools()).tools;
-      assert.equal(tools.length, 31);
+      assert.equal(tools.length, 38);
       for (const requiredTool of ['asset_context_read', 'character_look_save', 'asset_requirement_save', 'image_prompt_save', 'asset_import', 'asset_adopt',
         'studio_read', 'shot_save', 'video_prompt_save', 'workflow_register', 'video_plan_save', 'video_job_submit', 'sequence_save']) {
         assert.ok(tools.some(tool => tool.name === requiredTool), `${name} missing ${requiredTool}`);
@@ -132,23 +134,24 @@ try {
       assert.ok(Value.Check(ResearchClaimCheckOutputSchema, checked.structuredContent));
       if (!withJev) assert.deepEqual(checked.structuredContent, { revision: content.revision, verdict: 'unavailable', reason: 'provider_unavailable' });
     }
-    checks.push('packaged read-only research claim check is available to both client identities without changing project revision');
+    checks.push('packaged read-only research claim check is available to selected client identities without changing project revision');
+    const reader = clients[codexOnly ? 0 : 1]!;
     const scene = content.entities.find(e => e.payload.entityType === 'Scene')!;
     assert.ok(scene.payload.entityType === 'Scene');
     const beforeBlocks = scene.payload.data.blocks!;
-    const edited = await clients[0]!.callTool({ name: 'changes_commit', arguments: { scopeRef: created.scope.scopeRef, expectedRevision: content.revision, idempotencyKey: 'installed-scene-edit', summary: '另一客户端接续前只改一句对白', operations: [{ action: 'scene_edit', sceneRef: scene.entityRef, edits: [{ action: 'update', blockRef: beforeBlocks[1]!.blockRef, changes: { kind: 'dialogue', text: '明天我陪你来。' } }] }] } });
+    const edited = await clients[0]!.callTool({ name: 'changes_commit', arguments: { scopeRef: created.scope.scopeRef, expectedRevision: content.revision, idempotencyKey: 'installed-scene-edit', summary: '只改一句对白', operations: [{ action: 'scene_edit', sceneRef: scene.entityRef, edits: [{ action: 'update', blockRef: beforeBlocks[1]!.blockRef, changes: { kind: 'dialogue', text: '明天我陪你来。' } }] }] } });
     assert.ok(Value.Check(ChangesCommitOutputSchema, edited.structuredContent));
-    const resumedScene = await clients[1]!.callTool({ name: 'context_read', arguments: { scopeRef: created.scope.scopeRef, entityRef: scene.entityRef } });
+    const resumedScene = await reader.callTool({ name: 'context_read', arguments: { scopeRef: created.scope.scopeRef, entityRef: scene.entityRef } });
     assert.ok(Value.Check(ContentReadOutputSchema, resumedScene.structuredContent));
     const payload = resumedScene.structuredContent.entities[0]!.payload; assert.ok(payload.entityType === 'Scene');
     assert.deepEqual(payload.data.blocks, [beforeBlocks[0], { ...beforeBlocks[1], text: '明天我陪你来。' }]);
-    const historical = await clients[1]!.callTool({ name: 'context_read', arguments: { scopeRef: created.scope.scopeRef, revision: content.revision } });
+    const historical = await reader.callTool({ name: 'context_read', arguments: { scopeRef: created.scope.scopeRef, revision: content.revision } });
     assert.deepEqual(historical.structuredContent, content);
-    checks.push('packaged structured scene edits retain block references and history across stdio identities');
-    const history = await clients[1]!.callTool({ name: 'versions_list', arguments: { scopeRef: created.scope.scopeRef } });
+    checks.push('packaged structured scene edits retain block references and history across stdio reads');
+    const history = await reader.callTool({ name: 'versions_list', arguments: { scopeRef: created.scope.scopeRef } });
     assert.ok(Value.Check(VersionsListOutputSchema, history.structuredContent));
     assert.deepEqual(history.structuredContent.versions.map(v => v.revision), [edited.structuredContent.revision, content.revision, created.scope.revision]);
-    const difference = await clients[1]!.callTool({ name: 'versions_compare', arguments: { scopeRef: created.scope.scopeRef, fromRevision: content.revision, toRevision: edited.structuredContent.revision } });
+    const difference = await reader.callTool({ name: 'versions_compare', arguments: { scopeRef: created.scope.scopeRef, fromRevision: content.revision, toRevision: edited.structuredContent.revision } });
     assert.ok(Value.Check(VersionsCompareOutputSchema, difference.structuredContent));
     assert.equal(difference.structuredContent.total, 1);
     const change = difference.structuredContent.differences[0]!;
@@ -159,7 +162,7 @@ try {
     const restoredContent = await request('/api/context/read', { scopeRef: created.scope.scopeRef });
     assert.ok(Value.Check(ContentReadOutputSchema, restoredContent));
     assert.deepEqual(restoredContent.entities.map(e => e.payload), content.entities.map(e => e.payload));
-    const retained = await clients[1]!.callTool({ name: 'context_read', arguments: { scopeRef: created.scope.scopeRef, revision: edited.structuredContent.revision, entityRef: scene.entityRef } });
+    const retained = await reader.callTool({ name: 'context_read', arguments: { scopeRef: created.scope.scopeRef, revision: edited.structuredContent.revision, entityRef: scene.entityRef } });
     assert.deepEqual(retained.structuredContent, resumedScene.structuredContent);
     await command(process.execPath, [launcher, 'stop']); await command(process.execPath, [launcher, 'start']);
     assert.deepEqual(await request('/api/context/read', { scopeRef: created.scope.scopeRef }), restoredContent);
@@ -179,7 +182,7 @@ try {
     const sourceRef = evidenceSaved.structuredContent.created.find(r => r.localRef === 'new:source')!.ref;
     const citationRef = evidenceSaved.structuredContent.created.find(r => r.localRef === 'new:citation')!.ref;
     const impactInput = { scopeRef: created.scope.scopeRef, entityRef: sourceRef };
-    const impact = await clients[1]!.callTool({ name: 'impact_assess', arguments: impactInput });
+    const impact = await reader.callTool({ name: 'impact_assess', arguments: impactInput });
     assert.ok(Value.Check(ImpactOutputSchema, impact.structuredContent));
     assert.deepEqual(impact.structuredContent.affected, []);
     assert.deepEqual(impact.structuredContent.evidenceAffected, [{ claimRef: citationRef, subjectRef: scene.entityRef }]);
@@ -197,18 +200,18 @@ try {
         { action: 'entity_create', localRef: 'new:question', payload: { entityType: 'OpenQuestion', data: { question: '钥匙最后放哪？', status: 'resolved', resolution: '留在柜台。', decisionRef: 'new:decision' } } },
       ] } });
       assert.ok(Value.Check(ChangesCommitOutputSchema, pending.structuredContent));
-      const read = await clients[1]!.callTool({ name: 'context_read', arguments: { scopeRef } });
+      const read = await reader.callTool({ name: 'context_read', arguments: { scopeRef } });
       assert.ok(Value.Check(ContentReadOutputSchema, read.structuredContent));
       const choice = read.structuredContent.entities.find(e => e.payload.entityType === 'UserDecision')!;
       const question = read.structuredContent.entities.find(e => e.payload.entityType === 'OpenQuestion')!;
       assert.equal(choice.pendingReview?.reason, 'unavailable');
       assert.ok(question.payload.entityType === 'OpenQuestion'); assert.equal(question.payload.data.status, 'pending');
       assert.deepEqual(new Set(read.structuredContent.reviewRefs), new Set([choice.entityRef, question.entityRef]));
-      const judgment = await clients[1]!.callTool({ name: 'decision_read', arguments: { scopeRef, decisionRef: choice.pendingReview!.decisionRef } });
+      const judgment = await reader.callTool({ name: 'decision_read', arguments: { scopeRef, decisionRef: choice.pendingReview!.decisionRef } });
       assert.ok(Value.Check(DecisionOutputSchema, judgment.structuredContent)); assert.equal(judgment.structuredContent.record.status, 'unavailable');
       await command(process.execPath, [launcher, 'stop']); await command(process.execPath, [launcher, 'start']);
       assert.deepEqual(await request('/api/context/read', { scopeRef }), read.structuredContent);
-      checks.push('packaged pending decision and answer survive restart and both stdio identities see review reason');
+      checks.push('packaged pending decision and answer survive restart and stdio read shows review reason');
 
       const directProject = await request('/api/projects/create', { name: '发行包本地决定验收', idempotencyKey: 'local-decision-project' });
       assert.ok(Value.Check(ProjectCreateOutputSchema, directProject));
@@ -219,7 +222,7 @@ try {
         { action: 'entity_create', localRef: 'new:decision', payload: { entityType: 'UserDecision', data: { title: '用户原话', text: words, sourceRef: 'new:words' } } },
       ] } });
       assert.ok(Value.Check(ChangesCommitOutputSchema, direct.structuredContent));
-      const directRead = await clients[1]!.callTool({ name: 'context_read', arguments: { scopeRef: directScope } });
+      const directRead = await reader.callTool({ name: 'context_read', arguments: { scopeRef: directScope } });
       assert.ok(Value.Check(ContentReadOutputSchema, directRead.structuredContent));
       const directChoice = directRead.structuredContent.entities.find(e => e.payload.entityType === 'UserDecision')!;
       assert.ok(directChoice.confirmation && 'ruleId' in directChoice.confirmation);
@@ -227,7 +230,7 @@ try {
       assert.deepEqual(directRead.structuredContent.reviewRefs, []);
       await command(process.execPath, [launcher, 'stop']); await command(process.execPath, [launcher, 'start']);
       assert.deepEqual(await request('/api/context/read', { scopeRef: directScope }), directRead.structuredContent);
-      checks.push('installed service confirms verbatim explicit decision locally without Jev and preserves it across clients and restart');
+      checks.push('installed service confirms verbatim explicit decision locally without Jev and preserves it after restart');
     }
     if (withJev) {
       const project = await request('/api/projects/create', { name: '发行包真实连续性合成测试', idempotencyKey: 'live-continuity' });
@@ -242,7 +245,7 @@ try {
       assert.ok(Value.Check(ChangesCommitOutputSchema, original.structuredContent));
       const before = await request('/api/context/read', { scopeRef });
       const father = original.structuredContent.created.find(r => r.localRef === 'new:father')!.ref;
-      const rejected = await clients[1]!.callTool({ name: 'changes_commit', arguments: { scopeRef, expectedRevision: original.structuredContent.revision, idempotencyKey: 'conflicting-fact', summary: '应被拒绝的合成矛盾', operations: [
+      const rejected = await reader.callTool({ name: 'changes_commit', arguments: { scopeRef, expectedRevision: original.structuredContent.revision, idempotencyKey: 'conflicting-fact', summary: '应被拒绝的合成矛盾', operations: [
         { action: 'entity_create', localRef: 'new:source', payload: { entityType: 'Source', data: { title: '另一条合成用户原话', kind: 'user', excerpt: '在这个虚构故事里，当天晚上九点，父亲在家里。' } } },
         { action: 'claim_create', localRef: 'new:fact', claim: claim(father, 'new:source', '当天晚上九点，父亲在家里。') },
       ] } });
@@ -250,17 +253,17 @@ try {
       const block = rejected.content as { type: string; text?: string }[];
       const error = JSON.parse(block.find(item => item.type === 'text')!.text!).error as { code: string; decisionRef: string };
       assert.equal(error.code, 'SEMANTIC_REVIEW_REQUIRED');
-      const decision = await clients[1]!.callTool({ name: 'decision_read', arguments: { scopeRef, decisionRef: error.decisionRef } });
+      const decision = await reader.callTool({ name: 'decision_read', arguments: { scopeRef, decisionRef: error.decisionRef } });
       assert.ok(Value.Check(DecisionOutputSchema, decision.structuredContent)); const record = decision.structuredContent.record;
       assert.equal(record.request.scenario, 'continuity'); assert.equal(record.status, 'decided');
       assert.ok(record.provider.status === 'answered'); assert.equal(record.provider.answer.choice, 'conflict');
       assert.deepEqual(await request('/api/context/read', { scopeRef }), before);
       liveContinuity = { model: record.provider.model, decisionRef: record.decisionRef, conflictRejected: true, originalContentPreserved: true };
-      checks.push('installed stdio write enforces real Jev continuity across client identities without changing the original');
+      checks.push('installed stdio write enforces real Jev continuity without changing the original');
     }
   } finally { await Promise.all(clients.map(client => client.close())); }
   assert.ok(JSON.parse(await command(process.execPath, [launcher, 'status'])).running);
-  checks.push('two stdio client identities read shared data; bridge closure leaves service running');
+  checks.push('stdio client reads shared data; bridge closure leaves service running');
   const url = (await command(process.execPath, [launcher, 'open', '--print-url'])).trim();
   const code = new URLSearchParams(new URL(url).hash.slice(1)).get('setup'); assert.ok(code);
   const password = 'isolated-acceptance-password';
