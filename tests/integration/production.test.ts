@@ -209,6 +209,20 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     mediaReferences: [{ slotId: 'knocks', assetRef: audioReference.ref }] }, ctx);
   assert.equal(read().plans.find(row => row.planRef === twoShotPlan.ref)?.shotPrompts?.length, 2);
   assert.equal(read().plans.find(row => row.planRef === twoShotPlan.ref)?.mediaReferences?.[0]?.assetRef, audioReference.ref);
+  const sharedPrompt = production.videoPromptSave({ scopeRef, expectedProductionRevision: read().revision,
+    idempotencyKey: 'shared-director-prompt', shotRef: shot.ref,
+    positive: 'The same room, actor and natural sound continue across both shots.', source: ai }, ctx);
+  const separateGlobalPlan = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision,
+    idempotencyKey: 'separate-global-and-local-prompts', shotRef: shot.ref, promptRef: sharedPrompt.ref,
+    workflowRef: twoShotWorkflow.ref,
+    shotPrompts: [{ slotId: 'first', shotRef: shot.ref, promptRef: videoPrompt.ref },
+      { slotId: 'second', shotRef: secondShot.ref, promptRef: secondPrompt.ref }],
+    references: [{ slotId: 'first-image', source: 'character', candidateRef: characterImage.ref },
+      { slotId: 'second-image', source: 'character', candidateRef: characterImage.ref }],
+    mediaReferences: [{ slotId: 'knocks', assetRef: audioReference.ref }] }, ctx);
+  assert.equal(read().plans.find(row => row.planRef === separateGlobalPlan.ref)?.promptRef, sharedPrompt.ref);
+  assert.equal(read().plans.find(row => row.planRef === separateGlobalPlan.ref)?.shotPrompts?.[0]?.promptRef, videoPrompt.ref,
+    '导演台共享约束与首镜动作应能分别绑定，避免首镜动作统领全片');
   const twoShotJob = await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision,
     idempotencyKey: 'two-shot-job', planRef: twoShotPlan.ref, expectedPlanVersion: twoShotPlan.version! }, ctx);
   assert.equal(calls.submit, 1, '双镜头任务提交只落库，不等待云端执行');

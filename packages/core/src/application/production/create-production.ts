@@ -468,7 +468,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           return { slotId: slot.slotId, shotRef: currentShot.shotRef, shotVersion: currentShot.version,
             narrativeFingerprint: fingerprint, promptRef: currentPrompt.promptRef, promptVersion: currentPrompt.version, durationSeconds };
         });
-        if (shotPrompts?.length && (shotPrompts[0]?.shotRef !== selectedShot.shotRef || shotPrompts[0]?.promptRef !== selectedPrompt.promptRef))
+        if (shotPrompts?.length && shotPrompts[0]?.shotRef !== selectedShot.shotRef)
           invalid('执行方案的首镜头与时间线首段不一致。');
         if (input.references.length !== selectedWorkflow.imageSlots.length || new Set(input.references.map(item => item.slotId)).size !== input.references.length) invalid('参考图须逐一映射到工作流的真实输入槽位。');
         const media = tx.media.read(input.scopeRef), studio = tx.studio.read(input.scopeRef);
