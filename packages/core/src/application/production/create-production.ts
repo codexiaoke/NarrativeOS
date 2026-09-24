@@ -51,6 +51,12 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
     if (Array.isArray(value) || (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean')) invalid('工作流映射必须指向可替换的文本或文件名输入，不能覆盖图的连线。');
     return node;
   }
+  function numericPort(graph: WorkflowGraph, target: Port) {
+    const value = port(graph, target).inputs[target.inputName];
+    if (typeof value !== 'number' && !(typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value)))
+      invalid('时长映射必须指向数值输入。');
+    return Number(value);
+  }
   function planReasons(state: ProductionState, row: ProductionState['plans'][number], narrative: ContentSnapshot): string[] {
     const reasons: string[] = [], currentShot = shot(state, row.shotRef), currentPrompt = prompt(state, row.promptRef), currentWorkflow = workflow(state, row.workflowRef);
     if (currentShot.version !== row.shotVersion) reasons.push('shot_changed');
@@ -229,20 +235,33 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         port(input.graph, input.promptPort);
         if (input.globalPromptPort) port(input.graph, input.globalPromptPort);
         if (input.negativePort) port(input.graph, input.negativePort);
+        if (input.durationControl) {
+          const control = input.durationControl, defaultValue = numericPort(input.graph, control.port);
+          if (control.minimum > control.maximum || defaultValue < control.minimum || defaultValue > control.maximum ||
+            (control.integer && !Number.isInteger(defaultValue)) || (control.unit === 'frames' && !control.integer))
+            invalid('工作流的时长范围与当前数值不一致。');
+        }
         if (!input.graph[input.outputNodeId]) invalid('工作流输出节点不存在。');
         const keys = new Set<string>();
+        const reserved = [input.promptPort, input.globalPromptPort, input.negativePort].filter((item): item is Port => !!item)
+          .map(item => `${item.nodeId}/${item.inputName}`);
+        if (input.durationControl && reserved.includes(`${input.durationControl.port.nodeId}/${input.durationControl.port.inputName}`))
+          invalid('时长不能与提示词共用输入端口。');
         for (const slot of input.imageSlots) {
           const key = `${slot.port.nodeId}/${slot.port.inputName}`;
           if (keys.has(slot.slotId) || keys.has(key)) invalid('参考图槽位或输入端口重复。');
           keys.add(slot.slotId); keys.add(key);
           port(input.graph, slot.port);
           if (key === `${input.promptPort.nodeId}/${input.promptPort.inputName}`) invalid('参考图与提示词不能指向同一端口。');
+          if (input.durationControl && key === `${input.durationControl.port.nodeId}/${input.durationControl.port.inputName}`)
+            invalid('时长不能与参考图共用输入端口。');
         }
         const previous = input.workflowRef ? workflow(state, input.workflowRef) : undefined;
         const workflowRef = previous?.workflowRef ?? system.newRef('workflow'), version = (previous?.version ?? 0) + 1;
         state.workflows.push({ workflowRef, version, name: input.name, graph: input.graph, graphHash: system.fingerprint(input.graph),
           promptPort: input.promptPort, ...(input.globalPromptPort ? { globalPromptPort: input.globalPromptPort } : {}),
           ...(input.negativePort ? { negativePort: input.negativePort } : {}), imageSlots: input.imageSlots, outputNodeId: input.outputNodeId,
+          ...(input.durationControl ? { durationControl: input.durationControl } : {}),
           ...(input.sourcePath ? { sourcePath: input.sourcePath } : {}),
           ...(input.sourceDefinition ? { sourceDefinition: input.sourceDefinition, sourceHash: system.fingerprint(input.sourceDefinition) } : {}),
           source: input.source, createdAt: system.now() });
@@ -255,6 +274,13 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         const selectedShot = shot(state, input.shotRef), selectedPrompt = prompt(state, input.promptRef), selectedWorkflow = workflow(state, input.workflowRef);
         if (selectedPrompt.shotRef !== selectedShot.shotRef || selectedPrompt.shotVersion !== selectedShot.version) invalid('视频提示词与当前镜头版本不一致。');
         if (selectedWorkflow.globalPromptPort && !selectedPrompt.global) invalid('这份工作流还需要全局参考提示词。');
+        const durationControl = selectedWorkflow.durationControl;
+        if (durationControl) {
+          const value = input.generationDuration;
+          if (value === undefined) return invalid('请为这份工作流明确选择生成素材时长。');
+          if (value < durationControl.minimum || value > durationControl.maximum ||
+            (durationControl.integer && !Number.isInteger(value))) invalid('生成素材时长超出工作流已登记范围。');
+        } else if (input.generationDuration !== undefined) invalid('这份工作流尚未映射可调时长。');
         if (sceneBlocks(narrative, selectedShot.sceneRef, selectedShot.blockRefs).fingerprint !== selectedShot.narrativeFingerprint) invalid('剧本已变化，请先复核镜头。');
         if (input.references.length !== selectedWorkflow.imageSlots.length || new Set(input.references.map(item => item.slotId)).size !== input.references.length) invalid('参考图须逐一映射到工作流的真实输入槽位。');
         const media = tx.media.read(input.scopeRef), studio = tx.studio.read(input.scopeRef);
@@ -282,7 +308,8 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         const planRef = previous?.planRef ?? system.newRef('video_plan'), version = (previous?.version ?? 0) + 1;
         state.plans.push({ planRef, version, shotRef: selectedShot.shotRef, shotVersion: selectedShot.version,
           narrativeFingerprint: selectedShot.narrativeFingerprint, promptRef: selectedPrompt.promptRef, promptVersion: selectedPrompt.version,
-          workflowRef: selectedWorkflow.workflowRef, workflowVersion: selectedWorkflow.version, references, createdAt: system.now() });
+          workflowRef: selectedWorkflow.workflowRef, workflowVersion: selectedWorkflow.version, references,
+          ...(input.generationDuration !== undefined ? { generationDuration: input.generationDuration } : {}), createdAt: system.now() });
         return { ref: planRef, version };
       });
     },
@@ -315,6 +342,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
             graph: selectedWorkflow.graph, prompt: selectedPrompt.positive,
             ...(selectedPrompt.global ? { globalPrompt: selectedPrompt.global } : {}),
             ...(selectedPrompt.negative ? { negativePrompt: selectedPrompt.negative } : {}),
+            ...(selectedPlan.generationDuration !== undefined ? { generationDuration: selectedPlan.generationDuration } : {}),
             references: selectedPlan.references,
             readImage: hash => imageFiles.read(hash) });
           updateJob(scopeRef, jobRef, row => { row.providerPromptId = result.promptId; row.status = 'running'; row.stage = '云端已接收，正在生成'; });

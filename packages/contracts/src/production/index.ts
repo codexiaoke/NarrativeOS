@@ -10,11 +10,17 @@ export type WorkflowGraph = Static<typeof WorkflowGraphSchema>;
 export const ImageSlotSchema = Type.Object({ slotId: ReferenceSchema, label: Type.String({ minLength: 1, maxLength: 120 }),
   role: Type.Union([Type.Literal('character'), Type.Literal('prop'), Type.Literal('scene'), Type.Literal('storyboard'), Type.Literal('other')]),
   port: WorkflowPortSchema }, { additionalProperties: false });
+export const DurationControlSchema = Type.Object({ port: WorkflowPortSchema,
+  unit: Type.Union([Type.Literal('seconds'), Type.Literal('frames')]),
+  minimum: Type.Number({ exclusiveMinimum: 0, maximum: 600 }), maximum: Type.Number({ exclusiveMinimum: 0, maximum: 600 }),
+  integer: Type.Boolean(),
+}, { additionalProperties: false });
 export const WorkflowRecordSchema = Type.Object({ workflowRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
   name: Type.String({ minLength: 1, maxLength: 200 }), graph: WorkflowGraphSchema, graphHash: ReferenceSchema,
   sourcePath: Type.Optional(Type.String({ minLength: 1, maxLength: 1000 })),
   sourceHash: Type.Optional(ReferenceSchema), sourceDefinition: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
   promptPort: WorkflowPortSchema, globalPromptPort: Type.Optional(WorkflowPortSchema), negativePort: Type.Optional(WorkflowPortSchema),
+  durationControl: Type.Optional(DurationControlSchema),
   imageSlots: Type.Array(ImageSlotSchema, { minItems: 2, maxItems: 32 }),
   outputNodeId: NodeId, source: CreativeSourceSchema, createdAt: Type.String(),
 }, { additionalProperties: false });
@@ -42,7 +48,8 @@ export const ResolvedReferenceSchema = Type.Object({ ...ReferenceSelectionSchema
 export const VideoPlanRecordSchema = Type.Object({ planRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
   shotRef: ReferenceSchema, shotVersion: Type.Integer({ minimum: 1 }), narrativeFingerprint: ReferenceSchema,
   promptRef: ReferenceSchema, promptVersion: Type.Integer({ minimum: 1 }), workflowRef: ReferenceSchema,
-  workflowVersion: Type.Integer({ minimum: 1 }), references: Type.Array(ResolvedReferenceSchema, { minItems: 2, maxItems: 32 }), createdAt: Type.String(),
+  workflowVersion: Type.Integer({ minimum: 1 }), references: Type.Array(ResolvedReferenceSchema, { minItems: 2, maxItems: 32 }),
+  generationDuration: Type.Optional(Type.Number({ exclusiveMinimum: 0, maximum: 600 })), createdAt: Type.String(),
 }, { additionalProperties: false });
 export const VideoJobStatusSchema = Type.Union([Type.Literal('queued'), Type.Literal('submitting'), Type.Literal('running'),
   Type.Literal('reconciling'), Type.Literal('collecting'), Type.Literal('succeeded'), Type.Literal('failed')]);
@@ -104,11 +111,13 @@ export const VideoPromptSaveInputSchema = Type.Object({ ...WriteBase, promptRef:
 export const WorkflowRegisterInputSchema = Type.Object({ ...WriteBase, workflowRef: Type.Optional(ReferenceSchema),
   name: WorkflowRecordSchema.properties.name, graph: WorkflowGraphSchema, promptPort: WorkflowPortSchema,
   globalPromptPort: WorkflowRecordSchema.properties.globalPromptPort, negativePort: WorkflowRecordSchema.properties.negativePort,
+  durationControl: WorkflowRecordSchema.properties.durationControl,
   imageSlots: WorkflowRecordSchema.properties.imageSlots, outputNodeId: NodeId, source: CreativeSourceSchema,
   sourcePath: WorkflowRecordSchema.properties.sourcePath, sourceDefinition: WorkflowRecordSchema.properties.sourceDefinition,
 }, { additionalProperties: false });
 export const VideoPlanSaveInputSchema = Type.Object({ ...WriteBase, planRef: Type.Optional(ReferenceSchema), shotRef: ReferenceSchema,
   promptRef: ReferenceSchema, workflowRef: ReferenceSchema, references: Type.Array(ReferenceSelectionSchema, { minItems: 2, maxItems: 32 }),
+  generationDuration: VideoPlanRecordSchema.properties.generationDuration,
 }, { additionalProperties: false });
 export const VideoJobSubmitInputSchema = Type.Object({ ...WriteBase, planRef: ReferenceSchema }, { additionalProperties: false });
 const SequenceClipInputSchema = Type.Object({ entryRef: Type.Optional(ReferenceSchema), kind: Type.Literal('shot'), shotRef: ReferenceSchema,

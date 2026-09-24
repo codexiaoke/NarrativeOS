@@ -11,7 +11,7 @@ export interface VideoFiles {
 }
 export interface ComfyClient {
   submit(input: { baseUrl: string; jobRef: string; workflow: WorkflowRecord; graph: WorkflowGraph;
-    prompt: string; globalPrompt?: string; negativePrompt?: string;
+    prompt: string; globalPrompt?: string; negativePrompt?: string; generationDuration?: number;
     references: { slotId: string; sha256: string; mimeType: 'image/png' | 'image/jpeg' | 'image/webp' }[];
     readImage(sha256: string): Promise<Buffer> }): Promise<{ promptId: string }>;
   inspect(input: { baseUrl: string; promptId: string; outputNodeId: string }): Promise<

@@ -21,9 +21,11 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   const db = createSqlitePersistence({ databasePath: join(dir, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations') });
   t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
   const calls = { submit: 0, inspect: 0, collect: 0 };
+  let submittedDuration: number | undefined;
   let uncertain = false;
   const comfy: ComfyClient = {
-    async submit() { calls.submit++; if (uncertain) throw Object.assign(new Error('response lost'), { uncertain: true }); return { promptId: 'remote-1' }; },
+    async submit(input) { calls.submit++; submittedDuration = input.generationDuration;
+      if (uncertain) throw Object.assign(new Error('response lost'), { uncertain: true }); return { promptId: 'remote-1' }; },
     async inspect() { calls.inspect++; return { status: 'complete', filename: 'shot.mp4', subfolder: '', type: 'output' }; },
     async reconcile() { return { promptId: 'remote-2' }; },
     async collect() { calls.collect++; return mp4; },
@@ -68,14 +70,16 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     shotRef: shot.ref, positive: 'The robot moves its tool bag under the chair.', source: ai }, ctx);
   const graph = { '1': { class_type: 'LoadImage', inputs: { image: 'first.png' } },
     '2': { class_type: 'LoadImage', inputs: { image: 'second.png' } },
-    '3': { class_type: 'Text', inputs: { text: 'draft' } }, '4': { class_type: 'VideoOutput', inputs: { frames: ['3', 0] } } };
+    '3': { class_type: 'Text', inputs: { text: 'draft' } }, '4': { class_type: 'VideoOutput', inputs: { frames: ['3', 0] } },
+    '5': { class_type: 'INTConstant', inputs: { value: 10 } } };
   const workflow = production.workflowRegister({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'workflow',
-    name: '两图测试流', graph, promptPort: { nodeId: '3', inputName: 'text' }, imageSlots: [
+    name: '两图测试流', graph, promptPort: { nodeId: '3', inputName: 'text' },
+    durationControl: { port: { nodeId: '5', inputName: 'value' }, unit: 'seconds', minimum: 1, maximum: 10, integer: true }, imageSlots: [
       { slotId: 'person', label: '人物', role: 'character', port: { nodeId: '1', inputName: 'image' } },
       { slotId: 'board', label: '分镜', role: 'storyboard', port: { nodeId: '2', inputName: 'image' } },
     ], outputNodeId: '4', source: ai }, ctx);
   const plan = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'plan',
-    shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: workflow.ref, references: [
+    shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: workflow.ref, generationDuration: 3, references: [
       { slotId: 'person', source: 'character', candidateRef: characterImage.ref },
       { slotId: 'board', source: 'studio', candidateRef: boardImage.ref },
     ] }, ctx);
@@ -83,7 +87,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   assert.equal(read().jobs[0]?.status, 'queued'); assert.equal(calls.submit, 0);
   const resumed = createApplication(ports).production!;
   assert.deepEqual(resumed.pendingJobs(), [{ scopeRef, jobRef: submitted.ref }]);
-  await resumed.advanceJob(scopeRef, submitted.ref); assert.equal(calls.submit, 1); assert.equal(read().jobs[0]?.status, 'running');
+  await resumed.advanceJob(scopeRef, submitted.ref); assert.equal(calls.submit, 1); assert.equal(submittedDuration, 3); assert.equal(read().jobs[0]?.status, 'running');
   await resumed.advanceJob(scopeRef, submitted.ref); assert.equal(read().jobs[0]?.status, 'collecting');
   await resumed.advanceJob(scopeRef, submitted.ref); assert.equal(read().jobs[0]?.status, 'succeeded');
   assert.deepEqual((await resumed.videoFileRead(scopeRef, submitted.ref, ctx)).bytes, mp4);

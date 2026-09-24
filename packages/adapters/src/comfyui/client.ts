@@ -36,6 +36,15 @@ export function createComfyClient(): ComfyClient {
         const node = graph[input.workflow.negativePort.nodeId]; if (!node) throw submissionError(false);
         node.inputs[input.workflow.negativePort.inputName] = input.negativePrompt ?? '';
       }
+      if (input.workflow.durationControl) {
+        const control = input.workflow.durationControl, value = input.generationDuration;
+        if (value === undefined || value < control.minimum || value > control.maximum ||
+          (control.integer && !Number.isInteger(value))) throw submissionError(false);
+        const node = graph[control.port.nodeId], current = node?.inputs[control.port.inputName];
+        if (!node) throw submissionError(false);
+        if (typeof current !== 'number' && !(typeof current === 'string' && /^\d+(?:\.\d+)?$/.test(current))) throw submissionError(false);
+        node.inputs[control.port.inputName] = typeof current === 'string' ? String(value) : value;
+      } else if (input.generationDuration !== undefined) throw submissionError(false);
       let response: Response;
       try { response = await request(endpoint(input.baseUrl, 'prompt'), { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ prompt: graph, client_id: input.jobRef, extra_data: { narrativeos_job_ref: input.jobRef } }) }, 60000); }
