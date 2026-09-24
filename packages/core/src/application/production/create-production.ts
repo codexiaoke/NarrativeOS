@@ -16,6 +16,7 @@ import type { System } from '../../ports/system.js';
 import type { ExecutionContext } from '../execution-context.js';
 import { authorize } from '../access/authorize.js';
 import { candidateReviewReasons } from '../../domain/media/candidate-review.js';
+import { studioCandidateReviewReasons } from '../../domain/studio/candidate-review.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '没有找到这项制作记录，请重新读取作品。', retryable: false }); };
@@ -54,6 +55,22 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
     return candidateReviewReasons(candidate, { characterRevision: person.recordRevision, lookVersion: look.version,
       requirementVersion: requirement.version, ...(usedPrompt ? { promptVersion: usedPrompt.version } : {}) }, media?.reviews ?? []).length > 0;
   }
+  function studioReferenceChanged(studio: StudioState | undefined, candidate: StudioState['candidates'][number], narrative: ContentSnapshot) {
+    const subject = latest(studio?.subjects.filter(item => item.subjectRef === candidate.subjectRef) ?? []);
+    const usedPrompt = candidate.promptRef ? latest(studio?.prompts.filter(item => item.promptRef === candidate.promptRef) ?? []) : undefined;
+    if (!subject || (candidate.promptRef && !usedPrompt)) return true;
+    const anchor = narrative.entities.find(item => item.entityRef === subject.anchorRef);
+    let fingerprint: string | undefined;
+    if (subject.kind === 'scene') {
+      if (anchor?.payload.entityType === 'Location' && !subject.blockRef) fingerprint = anchor.recordRevision;
+    } else if (anchor?.payload.entityType === 'Scene') {
+      if (subject.blockRef) {
+        const block = (anchor.payload.data as SceneData).blocks?.find(item => item.blockRef === subject.blockRef);
+        if (block) fingerprint = system.fingerprint({ sceneRef: subject.anchorRef, block });
+      } else fingerprint = anchor.recordRevision;
+    }
+    return studioCandidateReviewReasons(candidate, subject, fingerprint, usedPrompt?.version, studio?.reviews ?? []).length > 0;
+  }
   function port(graph: WorkflowGraph, target: Port) {
     const node = graph[target.nodeId] ?? invalid('工作流映射的节点不存在。');
     if (!(target.inputName in node.inputs)) invalid('工作流映射的输入端口不存在。');
@@ -89,10 +106,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       if (ref.source === 'studio') {
         const candidate = studio?.candidates.find(item => item.candidateRef === ref.candidateRef);
         if (!candidate || candidate.assetRef !== ref.assetRef) reasons.push('reference_missing');
-        if (candidate) {
-          const currentSubject = latest(studio?.subjects.filter(item => item.subjectRef === candidate.subjectRef) ?? []);
-          if (!currentSubject || currentSubject.version !== candidate.subjectVersion) reasons.push('reference_changed');
-        }
+        if (candidate && studioReferenceChanged(studio, candidate, narrative)) reasons.push('reference_changed');
       } else {
         const candidate = media?.candidates.find(item => item.candidateRef === ref.candidateRef);
         if (!candidate || candidate.assetRef !== ref.assetRef) reasons.push('reference_missing');
@@ -331,7 +345,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           const subject = latest(studio?.subjects.filter(item => item.subjectRef === candidate.subjectRef) ?? []) ?? missing();
           if (!selectedShot.visualSubjectRefs.includes(subject.subjectRef)) invalid('这张视觉参考不属于这个镜头。');
           if (slot.role !== 'other' && slot.role !== subject.kind) invalid('参考图与工作流槽位用途不符。');
-          if (candidate.subjectVersion !== subject.version || candidate.anchorFingerprint !== subject.anchorFingerprint) invalid('视觉参考已过期，请先复核。');
+          if (studioReferenceChanged(studio, candidate, narrative)) invalid('视觉参考已变化，请先复核。');
           const asset = studio?.assets.find(item => item.assetRef === candidate.assetRef) ?? missing();
           return { ...selection, assetRef: asset.assetRef, sha256: asset.sha256, mimeType: asset.mimeType };
         });

@@ -10,12 +10,12 @@ import type { Persistence, UnitOfWork } from '../../ports/persistence.js';
 import type { System } from '../../ports/system.js';
 import type { ExecutionContext } from '../execution-context.js';
 import { authorize } from '../access/authorize.js';
+import { studioCandidateReviewReasons, type StudioReviewReason } from '../../domain/studio/candidate-review.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '没有找到这项视觉资产，请重新读取作品。', retryable: false }); };
 const empty = (scopeRef: string): StudioState => ({ scopeRef, revision: 'studio:empty', subjects: [], prompts: [], assets: [], candidates: [], adoptions: [], reviews: [] });
 const latest = <T extends { version: number }>(records: T[]): T | undefined => records.reduce<T | undefined>((last, row) => !last || row.version > last.version ? row : last, undefined);
-type ReviewReason = 'source_changed' | 'design_changed' | 'prompt_changed';
 
 export function createStudio(ports: { persistence: Persistence; system: System; files: MediaFiles }) {
   const { persistence, system, files } = ports;
@@ -43,23 +43,10 @@ export function createStudio(ports: { persistence: Persistence; system: System; 
   function subject(state: StudioState, ref: string) { return latest(state.subjects.filter(row => row.subjectRef === ref)) ?? missing(); }
   function prompt(state: StudioState, ref: string) { return latest(state.prompts.filter(row => row.promptRef === ref)) ?? missing(); }
   function candidate(state: StudioState, ref: string) { return state.candidates.find(row => row.candidateRef === ref) ?? missing(); }
-  function rawReasons(state: StudioState, ref: string, narrative: ContentSnapshot): ReviewReason[] {
+  function reasons(state: StudioState, ref: string, narrative: ContentSnapshot): StudioReviewReason[] {
     const row = candidate(state, ref), current = subject(state, row.subjectRef);
-    const result: ReviewReason[] = [];
-    if (current.anchorFingerprint !== liveFingerprint(narrative, current) || row.anchorFingerprint !== current.anchorFingerprint) result.push('source_changed');
-    if (row.subjectVersion !== current.version) result.push('design_changed');
-    if (row.promptRef && row.promptVersion !== prompt(state, row.promptRef).version) result.push('prompt_changed');
-    return result;
-  }
-  function reasons(state: StudioState, ref: string, narrative: ContentSnapshot): ReviewReason[] {
-    const raw = rawReasons(state, ref, narrative);
-    if (!raw.length) return raw;
-    const row = candidate(state, ref), current = subject(state, row.subjectRef);
-    const reviewed = state.reviews.filter(item => item.candidateRef === ref).at(-1);
-    if (reviewed?.candidateRef === ref && reviewed.subjectVersion === current.version &&
-      reviewed.anchorFingerprint === liveFingerprint(narrative, current) &&
-      reviewed.promptVersion === (row.promptRef ? prompt(state, row.promptRef).version : undefined)) return [];
-    return raw;
+    return studioCandidateReviewReasons(row, current, liveFingerprint(narrative, current),
+      row.promptRef ? prompt(state, row.promptRef).version : undefined, state.reviews);
   }
   function liveFingerprint(narrative: ContentSnapshot, row: StudioState['subjects'][number]): string | undefined {
     try { return anchor(narrative, row.kind, row.anchorRef, row.blockRef); }

@@ -133,6 +133,16 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     references: [{ slotId: 'face', source: 'character', candidateRef: characterImage.ref }] }, ctx);
   await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision,
     idempotencyKey: 'reviewed-reference-job', planRef: plan.ref }, ctx);
+  studio.visualPromptSave({ scopeRef, expectedStudioRevision: studioRead().revision, idempotencyKey: 'visual-prompt-revised',
+    promptRef: visualPrompt.ref, subjectRef: subject.ref, purpose: '分镜图', text: '小礼在婚礼厅侧身推工具包。', source: ai }, ctx);
+  assert.ok(read().planReviews.find(row => row.ref === plan.ref)?.reasons.includes('reference_changed'));
+  studio.visualReview({ scopeRef, expectedStudioRevision: studioRead().revision, idempotencyKey: 'board-image-review',
+    candidateRef: boardImage.ref, note: '对照更新的分镜图说明，旧图仍能清楚呈现侧身动作。' }, ctx);
+  assert.equal(read().planReviews.some(row => row.ref === plan.ref), false);
+  production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'reviewed-board-plan',
+    shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: workflow.ref, generationDuration: 3,
+    references: [{ slotId: 'person', source: 'character', candidateRef: characterImage.ref },
+      { slotId: 'board', source: 'studio', candidateRef: boardImage.ref }] }, ctx);
   uncertain = true;
   const uncertainJob = await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision,
     idempotencyKey: 'job-with-lost-response', planRef: plan.ref }, ctx);
