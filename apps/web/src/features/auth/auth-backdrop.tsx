@@ -15,101 +15,89 @@ export function AuthBackdrop() {
     let previous = 0;
 
     function draw(time: number) {
-      if (!context) return;
+      if (!context || width === 0 || height === 0) return;
       const ctx = context;
       ctx.clearRect(0, 0, width, height);
-      const amplitude = Math.min(190, height * .24);
-      const rows = width < 640 ? 9 : 15;
-      const columns = Math.max(35, Math.min(100, Math.round(width / 16)));
-      const point = (u: number, row: number) => {
-        const x = u * (width + 100) - 50;
-        const depth = row / (rows - 1) - .5;
-        const phase = u * 6.4 - time * .45;
-        return {
-          x,
-          y: height * .53 + Math.sin(phase) * amplitude + depth * (150 + Math.cos(u * 5 - time * .22) * 100) - (u - .5) * height * .22,
-        };
+      const columns = Math.max(4, Math.min(24, Math.ceil(width / 105)));
+      const rows = Math.max(4, Math.min(16, Math.ceil(height / 105)));
+      const cellWidth = width / columns;
+      const cellHeight = height / rows;
+      const points: { x: number; y: number; phase: number }[] = [];
+
+      // Anchor nodes in every viewport cell so motion never leaves a corner empty.
+      for (let row = 0; row <= rows; row++) {
+        for (let column = 0; column <= columns; column++) {
+          const phase = row * 7.13 + column * 3.79;
+          points.push({
+            x: column * cellWidth + (Math.sin(phase * 2) * .24 + Math.sin(time * .38 + phase) * .18) * cellWidth,
+            y: row * cellHeight + (Math.cos(phase * 1.7) * .24 + Math.cos(time * .31 + phase) * .18) * cellHeight,
+            phase,
+          });
+        }
+      }
+
+      const connect = (a: typeof points[number], b: typeof points[number], index: number) => {
+        const pulse = (Math.sin(time * .55 + a.phase) + 1) / 2;
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = `rgba(88, 181, 222, ${.16 + pulse * .16})`;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        if (index % 11 !== 0) return;
+
+        const progress = (time * .28 + (index * .6180339) % 1) % 1;
+        const tail = Math.max(0, progress - .24);
+        const x = a.x + (b.x - a.x) * progress;
+        const y = a.y + (b.y - a.y) * progress;
+        const tx = a.x + (b.x - a.x) * tail;
+        const ty = a.y + (b.y - a.y) * tail;
+        const opacity = Math.min(1, progress * 8, (1 - progress) * 8);
+        const trail = ctx.createLinearGradient(tx, ty, x, y);
+        trail.addColorStop(0, 'rgba(115, 217, 255, 0)');
+        trail.addColorStop(1, `rgba(173, 238, 255, ${opacity})`);
+        ctx.strokeStyle = trail;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(x, y); ctx.stroke();
+        const glow = ctx.createRadialGradient(x, y, 0, x, y, 12);
+        glow.addColorStop(0, `rgba(154, 234, 255, ${opacity * .8})`);
+        glow.addColorStop(.18, `rgba(99, 209, 255, ${opacity * .4})`);
+        glow.addColorStop(1, 'rgba(99, 209, 255, 0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(x - 12, y - 12, 24, 24);
       };
 
-      // A perspective floor gives the moving mesh a stable sense of depth.
-      const horizon = height * .73;
-      ctx.strokeStyle = 'rgba(83, 177, 213, .12)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      for (let column = -12; column <= 12; column++) {
-        ctx.moveTo(width / 2 + column * 30, horizon);
-        ctx.lineTo(width / 2 + column * 150, height);
-      }
-      for (let row = 1; row <= 8; row++) {
-        const y = horizon + Math.pow(row / 8, 2) * (height - horizon);
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
-      }
-      ctx.stroke();
-
-      // Deterministic positions avoid particles jumping when the viewport changes.
-      for (let i = 0; i < 65; i++) {
-        const x = ((i * .61803398875) % 1) * width;
-        const y = (((i * .41421356237) % 1) * height - time * (2 + i % 4) % height + height) % height;
-        const alpha = .2 + (Math.sin(time * 1.2 + i) + 1) * .18;
-        ctx.fillStyle = `rgba(143, 220, 250, ${alpha})`;
-        ctx.fillRect(x, y, i % 7 === 0 ? 2 : 1, i % 7 === 0 ? 2 : 1);
-      }
-
-      // The cyan mesh spans the viewport; its center sits behind the opaque form.
-      for (let row = 0; row < rows; row++) {
-        ctx.beginPath();
+      let edge = 0;
+      for (let row = 0; row <= rows; row++) {
         for (let column = 0; column <= columns; column++) {
-          const p = point(column / columns, row);
-          if (column === 0) ctx.moveTo(p.x, p.y);
-          else ctx.lineTo(p.x, p.y);
-        }
-        ctx.strokeStyle = row % 4 === 0 ? 'rgba(89, 207, 249, .38)' : 'rgba(66, 162, 204, .21)';
-        ctx.stroke();
-      }
-      for (let column = 0; column <= columns; column++) {
-        const u = column / columns;
-        if (column % 3 === 0) {
-          ctx.beginPath();
-          for (let row = 0; row < rows; row++) {
-            const p = point(u, row);
-            if (row === 0) ctx.moveTo(p.x, p.y);
-            else ctx.lineTo(p.x, p.y);
+          const index = row * (columns + 1) + column;
+          const point = points[index]!;
+          if (column < columns) connect(point, points[index + 1]!, edge++);
+          if (row < rows) {
+            connect(point, points[index + columns + 1]!, edge++);
+            if (column < columns && (row + column) % 3 !== 0) {
+              connect(point, points[index + columns + 2]!, edge++);
+            }
           }
-          ctx.strokeStyle = 'rgba(93, 184, 221, .17)';
-          ctx.stroke();
-        }
-        for (let row = 0; row < rows; row++) {
-          const p = point(u, row);
-          const pulse = (Math.sin(u * 12 - time * 1.8 + row * .24) + 1) / 2;
-          ctx.fillStyle = `rgba(125, 218, 255, ${.24 + pulse * .52})`;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, .8 + pulse * .7, 0, Math.PI * 2);
-          ctx.fill();
         }
       }
 
-      // Brighter signals travel along separate strands, making motion immediately visible.
-      for (let signal = 0; signal < 6; signal++) {
-        const progress = (time * .075 + signal / 6) % 1;
-        const row = (signal * 3) % rows;
-        for (let segment = 0; segment < 16; segment++) {
-          const u = progress - segment * .004;
-          if (u < 0) continue;
-          const a = point(u, row);
-          const b = point(Math.max(0, u - .004), row);
-          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
-          ctx.lineWidth = 2;
-          ctx.strokeStyle = `rgba(163, 237, 255, ${(1 - segment / 16) * .85})`;
-          ctx.stroke();
+      for (let index = 0; index < points.length; index++) {
+        const p = points[index]!;
+        const pulse = (Math.sin(time * 1.1 + p.phase) + 1) / 2;
+        ctx.fillStyle = `rgba(148, 226, 255, ${.45 + pulse * .45})`;
+        ctx.beginPath(); ctx.arc(p.x, p.y, 1.3 + pulse * .8, 0, Math.PI * 2); ctx.fill();
+        if (index % 7 === 0) {
+          const ripple = (time * .25 + index * .137) % 1;
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = `rgba(115, 217, 255, ${(1 - ripple) * .35})`;
+          ctx.beginPath(); ctx.arc(p.x, p.y, 4 + ripple * 14, 0, Math.PI * 2); ctx.stroke();
         }
-        const head = point(progress, row);
-        const glow = ctx.createRadialGradient(head.x, head.y, 0, head.x, head.y, 18);
-        glow.addColorStop(0, 'rgba(145, 232, 255, .65)');
-        glow.addColorStop(.2, 'rgba(80, 202, 255, .3)');
-        glow.addColorStop(1, 'rgba(80, 202, 255, 0)');
-        ctx.fillStyle = glow;
-        ctx.fillRect(head.x - 18, head.y - 18, 36, 36);
+      }
+
+      // Independent foreground dust adds depth without restricting the effect to a band.
+      for (let i = 0; i < 90; i++) {
+        const x = ((i * .61803398875) % 1) * width;
+        const y = ((((i * .41421356237) % 1) * height - time * (3 + i % 4)) % height + height) % height;
+        ctx.fillStyle = `rgba(165, 229, 250, ${.15 + (Math.sin(time + i) + 1) * .18})`;
+        ctx.fillRect(x, y, i % 5 === 0 ? 2 : 1, i % 5 === 0 ? 2 : 1);
       }
     }
 
