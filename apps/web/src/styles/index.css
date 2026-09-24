@@ -52,17 +52,22 @@ button:disabled { cursor: default; }
 .project-tile-mark { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border: 1px solid #31556a; border-radius: 9px; background: #224153; color: var(--primary); }
 .project-tile-arrow { margin-left: auto; align-self: flex-start; color: #8cadbd; font-size: 21px; }
 .reader-view > .reader-updated { margin-top: -10px; }
-.reader-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; max-width: 1120px; padding: 11px 14px; border: 1px solid var(--border); border-radius: 10px; background: #14212c; }
-.reader-toolbar-label { color: #a8bcc8; font-size: 13px; }
-.reader-count { margin-left: auto; color: var(--color-muted-foreground); font-size: 12px; font-variant-numeric: tabular-nums; }
-.reader-filterbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; max-width: 1120px; padding: 9px; border: 1px solid #344b5a; border-radius: 10px; background: #14212cf5; box-shadow: 0 8px 28px #03080d33; backdrop-filter: blur(12px); }
-.reader-filter-options { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; }
-.reader-filter-button { display: inline-flex; align-items: center; gap: 7px; min-height: 35px; padding: 0 10px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: #a9bfcb; font-size: 13px; font-weight: 500; white-space: nowrap; transition: color 150ms, border-color 150ms, background 150ms; }
-.reader-filter-button:hover { background: #203744; color: #ecf8ff; }
-.reader-filter-button[aria-pressed="true"] { border-color: #416b80; background: #244252; color: #a7eaff; }
-.reader-filter-button span { color: #819dab; font-size: 11px; font-variant-numeric: tabular-nums; }
-.reader-filter-button[aria-pressed="true"] span { color: #a7eaff; }
-.reader-filter-total { margin-left: auto; padding: 0 7px; color: #91a6b3; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.content-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; max-width: 1120px; padding: 9px; border: 1px solid #344b5a; border-radius: 10px; background: #14212cf5; }
+.content-filter-sticky { position: sticky; top: 0; z-index: 20; box-shadow: 0 8px 28px #03080d33; backdrop-filter: blur(12px); }
+.content-filter-options { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.content-filter-scrollable .content-filter-options { flex-wrap: nowrap; width: 100%; overflow-x: auto; scrollbar-color: #456273 transparent; }
+.content-filter-button { display: inline-flex; align-items: center; gap: 7px; min-height: 35px; padding: 0 10px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: #a9bfcb; font-size: 13px; font-weight: 500; white-space: nowrap; transition: color 150ms, border-color 150ms, background 150ms; }
+.content-filter-button:hover { background: #203744; color: #ecf8ff; }
+.content-filter-button[aria-pressed="true"] { border-color: #416b80; background: #244252; color: #a7eaff; }
+.content-filter-button span { color: #819dab; font-size: 11px; font-variant-numeric: tabular-nums; }
+.content-filter-button[aria-pressed="true"] span { color: #a7eaff; }
+.content-filter-summary { margin-left: auto; padding: 0 7px; color: #91a6b3; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.version-pick-list { display: flex; gap: 8px; max-width: 1120px; overflow-x: auto; padding: 2px 2px 9px; scrollbar-color: #456273 transparent; }
+.version-pick-button { display: grid; gap: 4px; flex: 0 0 210px; max-width: min(210px, 75vw); min-height: 68px; padding: 10px 12px; border: 1px solid #344b5a; border-radius: 8px; background: #152530; color: #c7d8e0; text-align: left; }
+.version-pick-button:hover { border-color: #57819a; background: #1a3140; }
+.version-pick-button[aria-pressed="true"] { border-color: #73d9ff; background: #214252; color: #dff7ff; }
+.version-pick-date { font-size: 12px; font-variant-numeric: tabular-nums; }
+.version-pick-summary { overflow: hidden; color: #93aab7; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .reader-entity-list, .reader-view > details, .reader-view > .status-warning { max-width: 1120px; }
 .reader-entity-list { display: grid; gap: 16px; }
 .reader-entity-list [data-slot="card"] { gap: 18px; }

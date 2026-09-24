@@ -17,7 +17,7 @@ function fileBase64(file: File) { return new Promise<string>((resolve, reject) =
   reader.readAsDataURL(file);
 }); }
 
-export function StudioAssets({ scopeRef }: { scopeRef: string }) {
+export function StudioAssets({ scopeRef, kindFilter }: { scopeRef: string; kindFilter: string }) {
   const [data, setData] = useState<StudioReadOutput>();
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState('');
@@ -40,6 +40,8 @@ export function StudioAssets({ scopeRef }: { scopeRef: string }) {
     finally { setBusy(false); }
   }
   const subjects = data ? [...new Set(data.subjects.map(item => item.subjectRef))].map(ref => latest(data.subjects.filter(item => item.subjectRef === ref))!) : [];
+  const visibleSubjects = kindFilter === 'all' ? subjects : subjects.filter(subject => subject.kind === kindFilter);
+  const heading = kindFilter === 'all' ? '道具、场景与分镜图' : kindName[kindFilter as keyof typeof kindName] ?? '视觉资产';
   const assetByRef = new Map(data?.assets.map(item => [item.assetRef, item]));
   const candidateByRef = new Map(data?.candidates.map(item => [item.candidateRef, item]));
   const candidateReview = (ref: string) => data?.candidateReviews.find(item => item.ref === ref)?.reasons ?? [];
@@ -55,12 +57,12 @@ export function StudioAssets({ scopeRef }: { scopeRef: string }) {
     await api('/api/studio/import', { scopeRef, expectedStudioRevision: data.revision, idempotencyKey: crypto.randomUUID(), subjectRef,
       declaredMimeType: file.type, dataBase64: await fileBase64(file), source: { kind: 'user_import', note: '网页上传' } }, StudioWriteOutputSchema);
   }
-  return <section aria-label="道具、场景与分镜图" className="space-y-4 rounded-xl border p-4 sm:p-5">
-    <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-lg font-semibold">道具、场景与分镜图</h3><div className="flex gap-2"><Button variant="outline" disabled={compare.length !== 2} onClick={() => { setViewer(compare); setOriginal(false); }}>比较两张</Button><Button variant="outline" disabled={busy} onClick={() => setRefresh(value => value + 1)}>刷新</Button></div></div>
+  return <section aria-label={heading} className="space-y-4 rounded-xl border p-4 sm:p-5">
+    <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-lg font-semibold">{heading}</h3><div className="flex gap-2"><Button variant="outline" disabled={compare.length !== 2} onClick={() => { setViewer(compare); setOriginal(false); }}>比较两张</Button><Button variant="outline" disabled={busy} onClick={() => setRefresh(value => value + 1)}>刷新</Button></div></div>
     {error && <p role="alert" className="rounded-lg border border-rose-400/30 p-3 text-sm text-rose-300">{error}</p>}
     {!data && !error && <p role="status">正在读取视觉资产…</p>}
-    {data && !subjects.length && <p className="text-sm text-muted-foreground">还没有道具、场景或分镜图设计。可以先与 AI 讨论，再保存到作品。</p>}
-    {subjects.map(subject => {
+    {data && !visibleSubjects.length && <p className="text-sm text-muted-foreground">还没有{heading}设计。</p>}
+    {visibleSubjects.map(subject => {
       const candidates = data?.candidates.filter(item => item.subjectRef === subject.subjectRef) ?? [];
       const prompt = latest(data?.prompts.filter(item => item.subjectRef === subject.subjectRef) ?? []);
       const stale = data?.subjectReviews.some(item => item.ref === subject.subjectRef) ?? false;

@@ -8,7 +8,7 @@ import { ProjectOpenSchema, type ProjectOpen } from '@narrativeos/contracts/proj
 import { api } from '../../lib/api-client';
 import { entityLabels, entityTitle, sourceLink } from './reader-model';
 import { Button } from '@/components/ui/button';
-import { SelectMenu } from '@/components/ui/select-menu';
+import { ContentFilter } from '@/components/ui/content-filter';
 import { Dialog } from 'radix-ui';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : '暂时无法读取作品，请稍后重试。';
@@ -19,6 +19,7 @@ export function ProjectReader({ project, view }: { project: ProjectOpen; view: '
   const [content, setContent] = useState<ContentReadOutput>();
   const [graph, setGraph] = useState<GraphReadOutput>();
   const [filter, setFilter] = useState('all');
+  const [assetKind, setAssetKind] = useState('all');
   const [selection, setSelection] = useState<Selection>();
   const [assetCharacterRef, setAssetCharacterRef] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
@@ -89,10 +90,8 @@ export function ProjectReader({ project, view }: { project: ProjectOpen; view: '
       <p className="reader-updated text-xs text-muted-foreground">读取于 {updatedAt} · 已保存版本</p>
       {!!content.reviewRefs.length && <p role="status" className="status-warning">有 {content.reviewRefs.length} 项记录需要重新核对。</p>}
       {!content.total ? <Card><CardContent className="pt-6"><p>这个版本没有创作内容。</p><p className="mt-2 text-sm text-muted-foreground">可以在保存历史中查看旧稿，也可以和 AI 聊一个想法，保存已确定方向和待定问题，不必一次完成整个故事。</p></CardContent></Card> : <>
-        <div className="reader-filterbar"><div className="reader-filter-options" role="group" aria-label="查看内容类型">
-          <button type="button" className="reader-filter-button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>全部<span>{content.entities.length}</span></button>
-          {categories.map(([value, label]) => <button type="button" key={value} className="reader-filter-button" aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}<span>{categoryCounts.get(value) ?? 0}</span></button>)}
-        </div><span className="reader-filter-total">已读取 {content.entities.length} / {content.total} 项</span></div>
+        <ContentFilter label="查看内容类型" value={filter} onChange={setFilter} sticky summary={`已读取 ${content.entities.length} / ${content.total} 项`}
+          options={[{ value: 'all', label: '全部', count: content.entities.length }, ...categories.map(([value, label]) => ({ value, label, count: categoryCounts.get(value) ?? 0 }))]} />
         {!filtered.length && <p className="text-sm text-muted-foreground">已读取内容中没有这一类记录。{content.nextCursor ? '可继续加载后查看。' : ''}</p>}
         <div className="reader-entity-list">{filtered.map(entity => <EntityCard key={entity.entityRef} entity={entity} stale={content.reviewRefs.includes(entity.entityRef)} reference={reference} />)}</div>
         {content.nextCursor && <Button variant="outline" disabled={busy} onClick={() => void more('entities')}>继续加载内容</Button>}
@@ -111,8 +110,17 @@ export function ProjectReader({ project, view }: { project: ProjectOpen; view: '
       </>}
       {view === 'assets' && <div className="space-y-5">
         {busy && content.nextCursor && <p role="status" className="text-sm text-muted-foreground">正在加载人物…</p>}
-        {assetCharacter?.payload.entityType === 'Character' && <div className="space-y-3"><div className="reader-toolbar"><span className="reader-toolbar-label">人物</span><SelectMenu ariaLabel="人物" value={assetCharacter.entityRef} onValueChange={setAssetCharacterRef} options={characters.map(row => ({ value: row.entityRef, label: row.payload.entityType === 'Character' ? row.payload.data.name : '' }))} /></div><CharacterAssets key={assetCharacter.entityRef} scopeRef={scopeRef} characterRef={assetCharacter.entityRef} characterName={assetCharacter.payload.data.name} /></div>}
-        <StudioAssets scopeRef={scopeRef} />
+        <ContentFilter label="查看素材类型" value={assetKind} onChange={setAssetKind} sticky options={[
+          { value: 'all', label: '全部' }, { value: 'characters', label: '人物', count: characters.length },
+          { value: 'prop', label: '道具' }, { value: 'scene', label: '场景' }, { value: 'storyboard', label: '分镜图' },
+        ]} />
+        {(assetKind === 'all' || assetKind === 'characters') && (assetCharacter?.payload.entityType === 'Character'
+          ? <div className="space-y-3">
+              {characters.length > 1 && <ContentFilter label="选择人物" value={assetCharacter.entityRef} onChange={setAssetCharacterRef} scrollable options={characters.map(row => ({ value: row.entityRef, label: row.payload.entityType === 'Character' ? row.payload.data.name : '' }))} />}
+              <CharacterAssets key={assetCharacter.entityRef} scopeRef={scopeRef} characterRef={assetCharacter.entityRef} characterName={assetCharacter.payload.data.name} />
+            </div>
+          : <p className="text-sm text-muted-foreground">还没有人物素材。</p>)}
+        <div hidden={assetKind === 'characters'}><StudioAssets scopeRef={scopeRef} kindFilter={assetKind === 'characters' ? 'all' : assetKind} /></div>
       </div>}
       {view === 'production' && <ProductionPanel scopeRef={scopeRef} />}
       {selection && <ReferenceReader scopeRef={scopeRef} selection={selection} currentRevision={content.revision} onClose={() => setSelection(undefined)} onSelect={openRef} />}
