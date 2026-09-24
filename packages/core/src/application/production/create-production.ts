@@ -520,6 +520,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       if (!providerUrl) invalid('请先在网页设置中填写可连接的 ComfyUI API 地址。');
       return write('video_job_submit', input, ctx, (state, narrative) => {
         const selectedPlan = plan(state, input.planRef);
+        if (selectedPlan.version !== input.expectedPlanVersion) invalid('执行方案已有新版，请重新读取并确认后再提交。');
         if (planReasons(state, selectedPlan, narrative).length) invalid('镜头、工作流或参考图已变化，请先复核执行方案。');
         const jobRef = system.newRef('video_job'), now = system.now();
         state.jobs.push({ jobRef, planRef: selectedPlan.planRef, planVersion: selectedPlan.version,
@@ -547,6 +548,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         const prior = state.jobs.find(item => item.jobRef === input.jobRef) ?? missing();
         if (!['failed', 'cancelled'].includes(prior.status)) invalid('只有已失败或已取消的任务可以重试。');
         const selectedPlan = state.plans.find(item => item.planRef === prior.planRef && item.version === prior.planVersion) ?? missing();
+        if (plan(state, prior.planRef).version !== prior.planVersion) invalid('原任务属于旧版方案，请先确认当前方案后重新提交。');
         if (planReasons(state, selectedPlan, narrative).length) invalid('作品或参考已变化，请先复核执行方案再提交。');
         const jobRef = system.newRef('video_job'), now = system.now();
         state.jobs.push({ jobRef, retryOfJobRef: prior.jobRef, planRef: prior.planRef, planVersion: prior.planVersion,

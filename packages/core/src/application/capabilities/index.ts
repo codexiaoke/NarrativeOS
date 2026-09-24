@@ -61,7 +61,7 @@ export function createCapabilities(application: Application): readonly Capabilit
         inputSchema: WorkflowRegisterInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: production.workflowRegister }),
       define({ name: 'video_plan_save', path: '/api/production/plan/save', description: '选择镜头、提示词、工作流修订与真实图像、音频、视频槽位的参考资产。多镜头导演台按 shotPromptSlots 顺序提交 shotPrompts，每段绑定已保存镜头及提示词；一个方案对应一次云端提交和一个输出，不拆段合成。服务端核对镜头时长、引用及版本后保存执行快照。',
         inputSchema: VideoPlanSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.videoPlanSave }),
-      define({ name: 'video_job_submit', path: '/api/production/job/submit', description: '把已复核的视频执行方案持久化为后台任务并立即返回 jobRef；无需在聊天中轮询等待。云端多图上传、提交、进度和视频回收由服务进程执行，重新打开网页或 production_read 查看状态。',
+      define({ name: 'video_job_submit', path: '/api/production/job/submit', description: '把已复核的视频执行方案持久化为后台任务并立即返回 jobRef；从 production_read 取得 planRef 和 expectedPlanVersion，版本变化时必须重新确认，不能凭旧方案引用误提交新版。无需在聊天中轮询等待；云端多图上传、提交、进度和视频回收由服务进程执行。',
         inputSchema: VideoJobSubmitInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: production.videoJobSubmit }),
       define({ name: 'video_job_cancel', path: '/api/production/job/cancel', description: '取消尚未提交云端的任务；已提交时只针对该任务请求云端定向取消，未确认停止前继续核对结果，不误停其他任务。返回后从 production_read 查看真实状态。',
         inputSchema: VideoJobCancelInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: production.videoJobCancel }),

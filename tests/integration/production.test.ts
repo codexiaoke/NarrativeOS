@@ -113,7 +113,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
       { slotId: 'person', source: 'character', candidateRef: characterImage.ref },
       { slotId: 'board', source: 'studio', candidateRef: boardImage.ref },
     ] }, ctx);
-  const submitted = await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'job', planRef: plan.ref }, ctx);
+  const submitted = await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'job', planRef: plan.ref, expectedPlanVersion: plan.version! }, ctx);
   assert.equal(read().jobs[0]?.status, 'queued'); assert.equal(calls.submit, 0);
   const resumed = createApplication(ports).production!;
   assert.deepEqual(resumed.pendingJobs(), [{ scopeRef, jobRef: submitted.ref }]);
@@ -151,7 +151,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: director.ref,
     references: [{ slotId: 'face', source: 'character', candidateRef: characterImage.ref }] }, ctx);
   await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision,
-    idempotencyKey: 'reviewed-reference-job', planRef: plan.ref }, ctx);
+    idempotencyKey: 'reviewed-reference-job', planRef: plan.ref, expectedPlanVersion: plan.version! }, ctx);
   studio.visualPromptSave({ scopeRef, expectedStudioRevision: studioRead().revision, idempotencyKey: 'visual-prompt-revised',
     promptRef: visualPrompt.ref, subjectRef: subject.ref, purpose: '分镜图', text: '小礼在婚礼厅侧身推工具包。', source: ai }, ctx);
   assert.ok(read().planReviews.find(row => row.ref === plan.ref)?.reasons.includes('reference_changed'));
@@ -210,7 +210,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   assert.equal(read().plans.find(row => row.planRef === twoShotPlan.ref)?.shotPrompts?.length, 2);
   assert.equal(read().plans.find(row => row.planRef === twoShotPlan.ref)?.mediaReferences?.[0]?.assetRef, audioReference.ref);
   const twoShotJob = await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision,
-    idempotencyKey: 'two-shot-job', planRef: twoShotPlan.ref }, ctx);
+    idempotencyKey: 'two-shot-job', planRef: twoShotPlan.ref, expectedPlanVersion: twoShotPlan.version! }, ctx);
   assert.equal(calls.submit, 1, '双镜头任务提交只落库，不等待云端执行');
   production.videoJobCancel({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'cancel-before-upload', jobRef: twoShotJob.ref }, ctx);
   assert.equal(read().jobs.find(item => item.jobRef === twoShotJob.ref)?.status, 'cancelled');
@@ -236,7 +236,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     '旧版提示词过期不能使已更新的同一方案继续显示待复核');
   uncertain = true;
   const uncertainJob = await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision,
-    idempotencyKey: 'job-with-lost-response', planRef: plan.ref }, ctx);
+    idempotencyKey: 'job-with-lost-response', planRef: plan.ref, expectedPlanVersion: plan.version! }, ctx);
   await resumed.advanceJob(scopeRef, uncertainJob.ref); assert.equal(read().jobs.at(-1)?.status, 'reconciling');
   await resumed.advanceJob(scopeRef, uncertainJob.ref); assert.equal(read().jobs.at(-1)?.status, 'running');
   assert.equal(calls.submit, 2);
@@ -244,6 +244,24 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   await resumed.advanceJob(scopeRef, uncertainJob.ref);
   assert.equal(calls.cancel, 1);
   assert.equal(read().jobs.find(item => item.jobRef === uncertainJob.ref)?.status, 'cancelled');
+  const samePlanNewVersion = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision,
+    idempotencyKey: 'same-plan-new-version', planRef: plan.ref, shotRef: shot.ref, promptRef: videoPrompt.ref,
+    workflowRef: workflow.ref, generationDuration: 3, references: [
+      { slotId: 'person', source: 'character', candidateRef: characterImage.ref },
+      { slotId: 'board', source: 'studio', candidateRef: boardImage.ref },
+    ] }, ctx);
+  assert.equal(samePlanNewVersion.version, 2);
+  await assert.rejects(production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision,
+    idempotencyKey: 'old-plan-version-submit', planRef: plan.ref, expectedPlanVersion: plan.version! }, ctx), errorCode('INVALID_INPUT'));
+  await assert.rejects(production.videoJobRetry({ scopeRef, expectedProductionRevision: read().revision,
+    idempotencyKey: 'old-plan-version-retry', jobRef: uncertainJob.ref }, ctx), errorCode('INVALID_INPUT'));
+  assert.equal(read().jobs.length, 5, '旧版提交和重试不得创建收费任务');
+  const currentVersionJob = await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision,
+    idempotencyKey: 'current-plan-version-submit', planRef: plan.ref, expectedPlanVersion: samePlanNewVersion.version! }, ctx);
+  assert.equal(read().jobs.find(item => item.jobRef === currentVersionJob.ref)?.planVersion, 2);
+  production.videoJobCancel({ scopeRef, expectedProductionRevision: read().revision,
+    idempotencyKey: 'cancel-current-version-before-cloud', jobRef: currentVersionJob.ref }, ctx);
+  assert.equal(read().jobs.find(item => item.jobRef === currentVersionJob.ref)?.status, 'cancelled');
   const current = app.projectOpen({ projectRef: project.project.projectRef }, ctx).scope.revision;
   await app.changesCommit({ scopeRef, expectedRevision: current, idempotencyKey: 'edit', summary: '改动作', operations: [
     { action: 'scene_edit', sceneRef, edits: [{ action: 'update', blockRef, changes: { kind: 'action', text: '小礼犹豫后才把工具包推到椅子底下。' } }] },
@@ -259,8 +277,8 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     '历史采用记录保留来源版本，不会覆盖新方案');
   assert.throws(() => production.videoAdopt({ scopeRef, expectedProductionRevision: read().revision,
     idempotencyKey: 'adopt-stale-video', jobRef: submitted.ref, note: '旧版不应继续采用。' }, ctx), errorCode('INVALID_INPUT'));
-  await assert.rejects(production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'stale', planRef: plan.ref }, ctx), errorCode('INVALID_INPUT'));
-  assert.equal(read().jobs.length, 5);
+  await assert.rejects(production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'stale', planRef: plan.ref, expectedPlanVersion: samePlanNewVersion.version! }, ctx), errorCode('INVALID_INPUT'));
+  assert.equal(read().jobs.length, 6);
   production.shotSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'shot-after-script-change',
     shotRef: shot.ref, sceneRef, blockRefs: [blockRef], title: '工具包', action: '小礼犹豫后收起工具包。',
     camera: '中景固定镜头。', durationSeconds: 3, characterRefs: [personRef], spatialLayoutRef: layout.ref,

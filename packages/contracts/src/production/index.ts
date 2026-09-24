@@ -210,7 +210,8 @@ export const ReferenceMediaImportInputSchema = Type.Object({ ...WriteBase,
   declaredMimeType: ReferenceMediaMimeSchema, dataBase64: Type.String({ minLength: 1, maxLength: 22_000_000 }),
   source: ImageSourceSchema,
 }, { additionalProperties: false });
-export const VideoJobSubmitInputSchema = Type.Object({ ...WriteBase, planRef: ReferenceSchema }, { additionalProperties: false });
+export const VideoJobSubmitInputSchema = Type.Object({ ...WriteBase, planRef: ReferenceSchema,
+  expectedPlanVersion: Type.Integer({ minimum: 1 }) }, { additionalProperties: false });
 export const VideoJobCancelInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema }, { additionalProperties: false });
 export const VideoJobRetryInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema }, { additionalProperties: false });
 export const VideoFeedbackSaveInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema,

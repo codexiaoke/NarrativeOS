@@ -37,11 +37,11 @@ export function ProductionPanel({ scopeRef }: { scopeRef: string }) {
     const timer = setInterval(() => setRefresh(value => value + 1), 5000);
     return () => clearInterval(timer);
   }, [data?.jobs]);
-  async function submit(planRef: string) {
+  async function submit(planRef: string, expectedPlanVersion: number) {
     if (!data) return;
     setBusy(true); setError('');
     try { await api('/api/production/job/submit', { scopeRef, expectedProductionRevision: data.revision,
-      idempotencyKey: crypto.randomUUID(), planRef }, ProductionWriteOutputSchema); setRefresh(value => value + 1); }
+      idempotencyKey: crypto.randomUUID(), planRef, expectedPlanVersion }, ProductionWriteOutputSchema); setRefresh(value => value + 1); }
     catch (e) { setError(message(e)); } finally { setBusy(false); }
   }
   async function jobAction(jobRef: string, action: 'cancel' | 'retry') {
@@ -106,7 +106,7 @@ export function ProductionPanel({ scopeRef }: { scopeRef: string }) {
         return <div key={`${plan.planRef}:${plan.version}`} className="space-y-3 rounded-md bg-muted/40 p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-medium">执行方案第 {plan.version} 版 · {workflow?.name ?? '工作流'}</p><p className="text-xs text-muted-foreground">{historical ? '历史版本 · 仅供回看 · ' : ''}{plan.references.length} 张参考图 · 工作流第 {plan.workflowVersion} 版 · {plan.shotPrompts?.length
           ? `${plan.shotPrompts.length} 镜头同一任务 · 时间线约 ${plan.shotPrompts.reduce((sum, item) => sum + item.durationSeconds, 0).toFixed(1)} 秒`
           : plan.generationDuration !== undefined && workflow?.durationControl
-            ? `生成素材 ${plan.generationDuration} ${workflow.durationControl.unit === 'seconds' ? '秒' : '帧'}` : '生成长度采用工作流默认值'}{plan.shotPrompts ? '' : ` · 成片预计用 ${shot.durationSeconds} 秒`} · ${plan.mediaReferences?.length ?? 0} 份参考音视频</p></div><Button size="sm" disabled={busy || historical || !!review?.reasons.length} onClick={() => void submit(plan.planRef)}>{historical ? '历史方案' : busy ? '提交中…' : '生成视频'}</Button></div>
+            ? `生成素材 ${plan.generationDuration} ${workflow.durationControl.unit === 'seconds' ? '秒' : '帧'}` : '生成长度采用工作流默认值'}{plan.shotPrompts ? '' : ` · 成片预计用 ${shot.durationSeconds} 秒`} · ${plan.mediaReferences?.length ?? 0} 份参考音视频</p></div><Button size="sm" disabled={busy || historical || !!review?.reasons.length} onClick={() => void submit(plan.planRef, plan.version)}>{historical ? '历史方案' : busy ? '提交中…' : '生成视频'}</Button></div>
           {plan.shotPrompts && <ol className="list-inside list-decimal space-y-1 text-xs text-muted-foreground">{plan.shotPrompts.map(segment => <li key={segment.slotId}>{shots.find(item => item.shotRef === segment.shotRef)?.title ?? '镜头'} · 约 {segment.durationSeconds.toFixed(1)} 秒</li>)}</ol>}
           <details className="rounded-md border bg-background p-2 text-xs"><summary className="cursor-pointer font-medium">查看本次提示词和模型依据</summary><div className="mt-2 space-y-3">{(plan.shotPrompts ?? [{ slotId: 'single', promptRef: plan.promptRef, promptVersion: plan.promptVersion }]).map(segment => { const saved = data?.prompts.find(item => item.promptRef === segment.promptRef && item.version === segment.promptVersion); return <div key={segment.slotId} className="space-y-1 rounded-md bg-muted/40 p-2"><p className="font-medium">{segment.slotId} · 提示词第 {segment.promptVersion} 版</p>{saved?.modelContext && <p className="text-muted-foreground">{saved.modelContext.modelId} · {saved.modelContext.inputMode}{saved.modelContext.guidelineRevision ? ` · 规范 ${saved.modelContext.guidelineRevision.slice(0, 12)}` : ''}</p>}{saved?.global && <p className="whitespace-pre-wrap">全局：{saved.global}</p>}{saved?.positive && <p className="whitespace-pre-wrap">正文：{saved.positive}</p>}{saved?.negative && <p className="whitespace-pre-wrap">限制：{saved.negative}</p>}</div>; })}</div></details>
           {!!review?.reasons.length && <p role="status" className="text-amber-800">剧本、镜头、提示词、工作流或参考图已变更，请先复核执行方案。</p>}
