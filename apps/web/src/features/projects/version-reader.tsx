@@ -3,6 +3,7 @@ import { VersionsListOutputSchema, VersionsCompareOutputSchema, type VersionsLis
 import type { EntityRecord, ClaimRecord } from '@narrativeos/contracts/changes';
 import { api } from '../../lib/api-client';
 import { Button } from '@/components/ui/button';
+import { SelectMenu } from '@/components/ui/select-menu';
 export function VersionReader({ scopeRef, revision, renderEntity, renderClaim }: {
   scopeRef: string; revision: string;
   renderEntity(entity: EntityRecord, revision: string, stale: boolean): ReactNode;
@@ -34,12 +35,7 @@ export function VersionReader({ scopeRef, revision, renderEntity, renderClaim }:
   return <div className="mt-4 space-y-4">
     <p className="text-sm text-muted-foreground">选择一次保存，与本页读取的版本比较。恢复旧稿可在 AI 客户端中提出，恢复会新增记录，保留历史。</p>
     {error && <p role="alert">{error} <Button variant="outline" onClick={() => setRetry(n => n + 1)}>重试读取历史</Button></p>}
-    <label className="block text-sm">比较哪个保存版本
-      <select className="mt-2 block w-full rounded-md border bg-background p-2" value={selected} disabled={!history || loading} onChange={e => { setCompared(undefined); setDiffCursor(undefined); setSelected(e.target.value); }}>
-        <option value="">选择保存记录</option>
-        {history?.versions.map(v => <option key={v.revision} value={v.revision}>{v.revision === revision ? '本页版本 · ' : ''}{new Date(v.createdAt).toLocaleString('zh-CN')} · {v.restoredFrom ? '恢复 · ' : ''}{v.summary}</option>)}
-      </select>
-    </label>
+    <div className="grid max-w-xl gap-2 text-sm"><span>比较哪个保存版本</span><SelectMenu ariaLabel="比较哪个保存版本" className="w-full" value={selected} placeholder="选择保存记录" disabled={!history || loading} onValueChange={value => { setCompared(undefined); setDiffCursor(undefined); setSelected(value); }} options={history?.versions.map(v => ({ value: v.revision, label: `${v.revision === revision ? '本页版本 · ' : ''}${new Date(v.createdAt).toLocaleString('zh-CN')} · ${v.restoredFrom ? '恢复 · ' : ''}${v.summary}` })) ?? []} /></div>
     {history?.nextCursor && <Button variant="outline" disabled={loading} onClick={() => setCursor(history.nextCursor!)}>加载更早的保存记录</Button>}
     {loading && <p role="status">正在读取版本…</p>}
     {compared && <>

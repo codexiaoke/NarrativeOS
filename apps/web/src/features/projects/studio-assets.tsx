@@ -3,6 +3,7 @@ import { Dialog } from 'radix-ui';
 import { StudioReadOutputSchema, StudioWriteOutputSchema, type StudioReadOutput } from '@narrativeos/contracts/studio';
 import { api } from '../../lib/api-client';
 import { Button } from '@/components/ui/button';
+import { ImageFilePicker } from '@/components/ui/image-file-picker';
 
 const kindName = { prop: '道具', scene: '场景', storyboard: '分镜图' };
 const reasonName = { source_changed: '剧本或地点已变化', design_changed: '视觉设计已变化', prompt_changed: '提示词已变化' };
@@ -66,7 +67,7 @@ export function StudioAssets({ scopeRef }: { scopeRef: string }) {
       return <article key={subject.subjectRef} className="space-y-3 rounded-lg border p-3 sm:p-4">
         <div><p className="text-xs text-muted-foreground">{kindName[subject.kind]} · 设计第 {subject.version} 版</p><h4 className="font-medium">{subject.name}</h4><p className="mt-1 whitespace-pre-wrap text-sm">{subject.description}</p><p className="mt-1 text-xs text-muted-foreground">来源：{subject.source.kind === 'user' ? '用户' : 'AI 提案'} · {subject.source.note}</p>{stale && <p role="status" className="mt-2 text-sm text-amber-300">原始剧本或地点已变化，请先复核设计。</p>}</div>
         {prompt && <details className="rounded-md bg-muted/60 p-3 text-sm"><summary className="cursor-pointer font-medium">{prompt.purpose}提示词 · 第 {prompt.version} 版</summary><p className="mt-2 whitespace-pre-wrap leading-6">{prompt.text}</p></details>}
-        <div className="flex flex-wrap items-center gap-2"><input type="file" accept="image/png,image/jpeg,image/webp" aria-label={`选择${subject.name}图片`} disabled={busy} className="max-w-full text-sm" onChange={event => { const file = event.target.files?.[0]; setFileChoice(file ? { subjectRef: subject.subjectRef, file } : undefined); }} /><Button variant="outline" disabled={busy || fileChoice?.subjectRef !== subject.subjectRef || stale} onClick={() => void act(() => upload(subject.subjectRef))}>导入为候选</Button></div>
+        <div className="flex flex-wrap items-center gap-2"><ImageFilePicker label={`选择${subject.name}图片`} fileName={fileChoice?.subjectRef === subject.subjectRef ? fileChoice.file.name : undefined} disabled={busy} onFile={file => setFileChoice(file ? { subjectRef: subject.subjectRef, file } : undefined)} /><Button variant="outline" disabled={busy || fileChoice?.subjectRef !== subject.subjectRef || stale} onClick={() => void act(() => upload(subject.subjectRef))}>导入为候选</Button></div>
         {!candidates.length && <p className="text-sm text-muted-foreground">还没有图片候选。</p>}
         {!!candidates.length && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{candidates.map(candidate => { const asset = assetByRef.get(candidate.assetRef); if (!asset) return null;
           const reasons = candidateReview(candidate.candidateRef), adopted = currentAdoption(subject.subjectRef) === candidate.candidateRef;

@@ -3,6 +3,7 @@ import { Dialog } from 'radix-ui';
 import { MediaReadOutputSchema, MediaWriteOutputSchema, type MediaReadOutput } from '@narrativeos/contracts/media';
 import { api } from '../../lib/api-client';
 import { Button } from '@/components/ui/button';
+import { ImageFilePicker } from '@/components/ui/image-file-picker';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 const purposeName = { face_closeup: '脸部近景', full_body: '全身参考' };
@@ -76,7 +77,7 @@ export function CharacterAssets({ scopeRef, characterRef, characterName }: { sco
         return <section key={need.requirementRef} aria-label={`${purposeName[need.purpose]}候选`} className="space-y-3 rounded-lg border p-3 sm:p-4">
           <div><h4 className="font-medium">{purposeName[need.purpose]} · 需求第 {need.version} 版</h4><p className="mt-1 text-sm">{need.brief}</p><p className="mt-1 text-xs text-muted-foreground">来源：{need.source.kind === 'user' ? '用户' : 'AI 提案'} · {need.source.note}</p>{needReview.length > 0 && <p role="status" className="mt-2 text-sm text-amber-300">待复核：{needReview.map(reason => reasonName[reason]).join('、')}</p>}</div>
           {prompt && <details className="rounded-md bg-muted/60 p-3 text-sm"><summary className="cursor-pointer font-medium">图片提示词 · 第 {prompt.version} 版 · {prompt.framing === 'head_and_shoulders' ? '头肩近景' : '头脚完整'}</summary><p className="mt-2 text-muted-foreground">重点：{prompt.focus}</p><p className="mt-2 whitespace-pre-wrap leading-6">{prompt.text}</p><p className="mt-2 text-xs text-muted-foreground">来源：{prompt.source.kind === 'user' ? '用户' : 'AI 提案'} · {prompt.source.note}</p>{data.promptReviews.some(item => item.ref === prompt.promptRef) && <p className="mt-2 text-amber-300">这版提示词需要复核。</p>}</details>}
-          <div className="flex flex-wrap items-center gap-2"><input type="file" accept="image/png,image/jpeg,image/webp" aria-label={`选择${purposeName[need.purpose]}图片`} disabled={busy} className="max-w-full text-sm" onChange={event => { const file = event.target.files?.[0]; setFileChoice(file ? { requirementRef: need.requirementRef, file } : undefined); }} /><Button variant="outline" disabled={busy || fileChoice?.requirementRef !== need.requirementRef || !!needReview.length} onClick={() => void act(() => upload(need.requirementRef))}>{busy ? '处理中…' : '导入为候选'}</Button></div>
+          <div className="flex flex-wrap items-center gap-2"><ImageFilePicker label={`选择${purposeName[need.purpose]}图片`} fileName={fileChoice?.requirementRef === need.requirementRef ? fileChoice.file.name : undefined} disabled={busy} onFile={file => setFileChoice(file ? { requirementRef: need.requirementRef, file } : undefined)} /><Button variant="outline" disabled={busy || fileChoice?.requirementRef !== need.requirementRef || !!needReview.length} onClick={() => void act(() => upload(need.requirementRef))}>{busy ? '处理中…' : '导入为候选'}</Button></div>
           {!candidates.length && <p className="text-sm text-muted-foreground">还没有图片候选。</p>}
           {!!candidates.length && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{candidates.map(candidate => {
             const asset = assetByRef.get(candidate.assetRef)!;

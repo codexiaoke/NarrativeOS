@@ -77,7 +77,7 @@ export function SequencePreview({ sequence, scopeRef, shots, reviewReasons }: {
     </div>
     {mediaError && <p role="alert" className="text-sm text-amber-300">{mediaError}</p>}
     <div className="flex flex-wrap items-center gap-3"><Button size="sm" variant="outline" disabled={!!mediaError} onClick={() => { if (position >= total) seek(0); setPlaying(value => !value); }}>{playing ? '暂停' : '播放预演'}</Button>
-      <input aria-label="预演时间" className="min-w-40 flex-1 accent-primary" type="range" min="0" max={total} step="0.05" value={position} onChange={event => seek(Number(event.target.value))} />
+      <input aria-label="预演时间" className="sequence-scrubber min-w-40 flex-1" type="range" min="0" max={total} step="0.05" value={position} onChange={event => seek(Number(event.target.value))} />
       <span className="font-mono text-xs tabular-nums">{clock(position)} / {clock(total)}</span></div>
     <div className="flex flex-wrap gap-1.5" aria-label="镜头顺序">{sequence.entries.map((item, index) => <button key={item.entryRef} type="button"
       className={`rounded-md border px-2 py-1 text-xs ${index === located?.index ? 'bg-primary text-primary-foreground' : 'bg-background'}`}

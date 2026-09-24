@@ -19,6 +19,7 @@ export function App() {
     if (params.has('setup') || params.has('bootstrap')) history.replaceState(null, '', location.pathname + location.search);
   }, []);
   const [error, setError] = useState('');
+  useEffect(() => { if (authMode !== 'loading' || error) document.getElementById('boot-screen')?.remove(); }, [authMode, error]);
   const [notice, setNotice] = useState('');
   const [configuration, setConfiguration] = useState<ConfigurationOutput>();
   const [apiKey, setApiKey] = useState('');
@@ -84,9 +85,6 @@ export function App() {
     <main className={ready ? 'shell-content' : 'auth-content'}>
     {error && <div role="alert" className="status-error mb-5">{error}</div>}
     {notice && <p role="status" className="status-info mb-5">{notice}</p>}
-    {authMode === 'loading' && !error && <div className="auth-loading" role="status" aria-label="正在加载">
-      <span className="auth-loading-spinner" aria-hidden="true" />
-    </div>}
     {(authMode === 'login' || authMode === 'setup') && <AuthGate mode={authMode} onAuthenticated={loadAfterLogin} />}
     {ready && page === 'settings' && configuration && <div className="view-enter max-w-3xl"><div className="view-heading"><h1>设置</h1></div><Card>
       <CardHeader><CardTitle>Jev 判断服务</CardTitle><CardDescription>帮助识别创作意图、需要调研的问题与证据支持程度。创作模型仍由你的 AI 客户端提供。</CardDescription></CardHeader>
@@ -103,7 +101,7 @@ export function App() {
     {ready && page === 'projects' && <section className="view-enter space-y-5" aria-label="作品列表">
       <div className="view-heading"><h1>作品</h1><Button variant="outline" disabled={busy} onClick={() => void run(refresh)}>刷新</Button></div>
       {!projects.length && <Card><CardContent className="pt-6"><p>还没有作品。</p><p className="mt-2 text-sm text-muted-foreground">在 AI 客户端开始创作后，作品会显示在这里。</p></CardContent></Card>}
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{projects.map(item => <button type="button" key={item.projectRef} className="project-tile" aria-label={`查看${item.name}`} disabled={busy} onClick={() => void run(() => openProject(item.projectRef))}><span className="project-tile-mark"><ShellIcon name="reading" /></span><span className="min-w-0"><span className="block truncate text-lg font-semibold">{item.name}</span><span className="mt-2 block text-sm text-muted-foreground">{new Date(item.createdAt).toLocaleDateString('zh-CN')}</span></span><span className="project-tile-arrow" aria-hidden="true">↗</span></button>)}</div>
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{projects.map(item => <button type="button" key={item.projectRef} className="project-tile" aria-label={`查看${item.name}`} disabled={busy} onClick={() => void run(() => openProject(item.projectRef))}><span className="project-tile-mark"><ShellIcon name="reading" /></span><span className="min-w-0"><span className="block truncate text-base font-semibold">{item.name}</span><span className="mt-1.5 block text-xs text-muted-foreground">{new Date(item.createdAt).toLocaleDateString('zh-CN')}</span></span><span className="project-tile-arrow" aria-hidden="true">↗</span></button>)}</div>
       {nextCursor && <Button variant="outline" disabled={busy} onClick={() => void run(async () => { const more = await api('/api/projects/list', { after: nextCursor }, ProjectListOutputSchema); setProjects(old => [...old, ...more.projects]); setNextCursor(more.nextCursor); })}>加载更多</Button>}
     </section>}
     {ready && project && projectPage && <ProjectReader key={project.project.projectRef} project={project} view={page} />}
