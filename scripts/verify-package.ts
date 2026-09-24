@@ -120,9 +120,9 @@ try {
       await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name], cwd: scratch }));
       clients.push(client);
       const tools = (await client.listTools()).tools;
-      assert.equal(tools.length, 38);
+      assert.equal(tools.length, 39);
       for (const requiredTool of ['asset_context_read', 'character_look_save', 'asset_requirement_save', 'image_prompt_save', 'asset_import', 'asset_adopt',
-        'studio_read', 'shot_save', 'video_prompt_save', 'workflow_register', 'video_plan_save', 'video_job_submit', 'sequence_save']) {
+        'studio_read', 'image_preview', 'shot_save', 'video_prompt_save', 'workflow_register', 'video_plan_save', 'video_job_submit', 'sequence_save']) {
         assert.ok(tools.some(tool => tool.name === requiredTool), `${name} missing ${requiredTool}`);
       }
       const listed = await client.callTool({ name: 'project_list', arguments: {} });

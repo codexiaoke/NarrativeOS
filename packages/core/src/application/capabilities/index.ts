@@ -8,7 +8,8 @@ import { authorize } from '../access/authorize.js';
 import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadInputSchema, ContentReadOutputSchema, ImpactInputSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
 import { GraphReadInputSchema, GraphReadOutputSchema } from '@narrativeos/contracts/changes';
 import { MediaReadInputSchema, MediaReadOutputSchema, LookSaveInputSchema, RequirementSaveInputSchema,
-  ImagePromptSaveInputSchema, AssetImportInputSchema, AssetAdoptInputSchema, AssetReviewInputSchema, MediaWriteOutputSchema } from '@narrativeos/contracts/media';
+  ImagePromptSaveInputSchema, AssetImportInputSchema, AssetAdoptInputSchema, AssetReviewInputSchema, MediaWriteOutputSchema,
+  ImagePreviewInputSchema, ImagePreviewOutputSchema } from '@narrativeos/contracts/media';
 import { StudioReadInputSchema, StudioReadOutputSchema, VisualSubjectSaveInputSchema, VisualPromptSaveInputSchema,
   VisualImportInputSchema, VisualAdoptInputSchema, VisualReviewInputSchema, StudioWriteOutputSchema } from '@narrativeos/contracts/studio';
 import { ProductionReadInputSchema, ProductionReadOutputSchema, ShotSaveInputSchema, SpatialLayoutSaveInputSchema, VideoPromptSaveInputSchema,
@@ -19,18 +20,24 @@ export interface Capability {
   name: string; path: string; description: string; inputSchema: TObject; outputSchema: TObject;
   permission: 'read' | 'write'; readOnly: boolean; idempotent: boolean; external: boolean;
   invoke(input: unknown, context: ExecutionContext): Promise<Record<string, unknown>>;
+  readBinary?: (input: unknown, context: ExecutionContext) => Promise<{ bytes: Uint8Array; mimeType: string }>;
 }
-function define<I extends TObject, O extends TObject>(definition: Omit<Capability, 'invoke' | 'inputSchema' | 'outputSchema'> & {
+function define<I extends TObject, O extends TObject>(definition: Omit<Capability, 'invoke' | 'inputSchema' | 'outputSchema' | 'readBinary'> & {
   inputSchema: I; outputSchema: O; run(input: Static<I>, context: ExecutionContext): Static<O> | Promise<Static<O>>;
+  readBinary?: (input: Static<I>, context: ExecutionContext) => Promise<{ bytes: Uint8Array; mimeType: string }>;
 }): Capability {
-  const { run, ...metadata } = definition;
+  const { run, readBinary, ...metadata } = definition;
   return { ...metadata, async invoke(input, ctx) {
     authorize(ctx, metadata.permission);
     if (!Value.Check(metadata.inputSchema, input)) throw new BusinessError({ code: 'INVALID_INPUT', message: inputError(metadata.inputSchema, input), retryable: false });
     const output = await run(input, ctx);
     if (!Value.Check(metadata.outputSchema, output)) throw new BusinessError({ code: 'INTERNAL_ERROR', message: '服务返回格式异常，请稍后重试。', retryable: true });
     return output as Record<string, unknown>;
-  } };
+  }, ...(readBinary ? { async readBinary(input: unknown, ctx: ExecutionContext) {
+    authorize(ctx, metadata.permission);
+    if (!Value.Check(metadata.inputSchema, input)) throw new BusinessError({ code: 'INVALID_INPUT', message: inputError(metadata.inputSchema, input), retryable: false });
+    return readBinary(input as Static<I>, ctx);
+  } } : {}) };
 }
 export function createCapabilities(application: Application): readonly Capability[] {
   const media = application.media;
@@ -94,6 +101,23 @@ export function createCapabilities(application: Application): readonly Capabilit
         inputSchema: AssetAdoptInputSchema, outputSchema: MediaWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: media.assetAdopt }),
       define({ name: 'asset_review', path: '/api/assets/review', description: '用户核对旧候选仍符合当前人物、造型和图片用途后，记录候选在当前版本组合下的人工复核及理由。仅复核，不自动采用；设定再次变化仍需重看。',
         inputSchema: AssetReviewInputSchema, outputSchema: MediaWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: media.assetReview }),
+    ] : []),
+    ...(media && studio ? [
+      define({ name: 'image_preview', path: '/api/images/preview', description: '查看已保存的人物或道具、场景、分镜图候选原图。先从 asset_context_read 或 studio_read 取得 assetRef，kind 选 character 或 studio；MCP 返回可直接查看的图片内容及尺寸，不采用候选。',
+        inputSchema: ImagePreviewInputSchema, outputSchema: ImagePreviewOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false,
+        run: async (input, ctx) => {
+          const { asset } = input.kind === 'character'
+            ? await media.mediaFileRead(input.scopeRef, input.assetRef, ctx)
+            : await studio.studioFileRead(input.scopeRef, input.assetRef, ctx);
+          return { kind: input.kind, assetRef: asset.assetRef, mimeType: asset.mimeType,
+            width: asset.width, height: asset.height, sizeBytes: asset.sizeBytes };
+        },
+        readBinary: async (input, ctx) => {
+          const { asset, bytes } = input.kind === 'character'
+            ? await media.mediaFileRead(input.scopeRef, input.assetRef, ctx)
+            : await studio.studioFileRead(input.scopeRef, input.assetRef, ctx);
+          return { bytes, mimeType: asset.mimeType };
+        } }),
     ] : []),
     define({ name: 'versions_list', path: '/api/versions/list', description: '读取本分支保存历史及摘要，返回稳定 revision。翻页固定返回的 revision，并以 nextCursor 作为 before；不根据聊天记忆猜旧版本。',
       inputSchema: VersionsListInputSchema, outputSchema: VersionsListOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.versionsList }),

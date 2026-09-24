@@ -11,6 +11,10 @@ import { bootstrap } from '@narrativeos/server/bootstrap';
 import { Value } from '@narrativeos/contracts/common';
 import { ProjectCreateOutputSchema, ProjectOpenSchema } from '@narrativeos/contracts/projects';
 import { ChangesCommitOutputSchema, ContentReadOutputSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
+import { ImagePreviewOutputSchema } from '@narrativeos/contracts/media';
+import { StudioReadOutputSchema, StudioWriteOutputSchema } from '@narrativeos/contracts/studio';
+
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lH8AAAAASUVORK5CYII=', 'base64');
 
 test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权限防护', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'narrativeos-mcp-'));
@@ -27,7 +31,7 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   }
   const writer = await connect('writer-token');
   const initial = await writer.listTools();
-  assert.deepEqual(initial.tools.map(t => t.name), ['asset_adopt', 'asset_context_read', 'asset_import', 'asset_requirement_save', 'asset_review', 'changes_commit', 'character_look_save', 'context_read', 'decision_evaluate', 'decision_read', 'graph_query', 'image_prompt_save', 'impact_assess', 'production_read', 'project_create', 'project_list', 'project_open', 'reference_media_import', 'research_claim_check', 'sequence_save', 'shot_save', 'spatial_layout_save', 'studio_read', 'versions_compare', 'versions_list', 'video_adopt', 'video_feedback_save', 'video_job_cancel', 'video_job_retry', 'video_job_submit', 'video_plan_save', 'video_prompt_save', 'visual_adopt', 'visual_import', 'visual_prompt_save', 'visual_review', 'visual_subject_save', 'workflow_register']);
+  assert.deepEqual(initial.tools.map(t => t.name), ['asset_adopt', 'asset_context_read', 'asset_import', 'asset_requirement_save', 'asset_review', 'changes_commit', 'character_look_save', 'context_read', 'decision_evaluate', 'decision_read', 'graph_query', 'image_preview', 'image_prompt_save', 'impact_assess', 'production_read', 'project_create', 'project_list', 'project_open', 'reference_media_import', 'research_claim_check', 'sequence_save', 'shot_save', 'spatial_layout_save', 'studio_read', 'versions_compare', 'versions_list', 'video_adopt', 'video_feedback_save', 'video_job_cancel', 'video_job_retry', 'video_job_submit', 'video_plan_save', 'video_prompt_save', 'visual_adopt', 'visual_import', 'visual_prompt_save', 'visual_review', 'visual_subject_save', 'workflow_register']);
   for (const tool of initial.tools) { assert.equal(tool.inputSchema.type, 'object'); assert.equal(tool.inputSchema.additionalProperties, false); assert.equal(tool.outputSchema?.type, 'object'); }
   const created = await writer.callTool({ name: 'project_create', arguments: { name: 'MCP 共创', idempotencyKey: 'one' } });
   assert.ok(Value.Check(ProjectCreateOutputSchema, created.structuredContent));
@@ -41,7 +45,7 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   assert.equal(replay.structuredContent.replayed, true);
   assert.deepEqual((await reconnected.listTools()).tools, initial.tools);
   const reader = await connect('reader-token');
-  assert.deepEqual((await reader.listTools()).tools.map(t => t.name), ['asset_context_read', 'context_read', 'decision_read', 'graph_query', 'impact_assess', 'production_read', 'project_list', 'project_open', 'research_claim_check', 'studio_read', 'versions_compare', 'versions_list']);
+  assert.deepEqual((await reader.listTools()).tools.map(t => t.name), ['asset_context_read', 'context_read', 'decision_read', 'graph_query', 'image_preview', 'impact_assess', 'production_read', 'project_list', 'project_open', 'research_claim_check', 'studio_read', 'versions_compare', 'versions_list']);
   await assert.rejects(reader.callTool({ name: 'project_create', arguments: { name: '越权', idempotencyKey: 'three' } }));
   const opened = await reader.callTool({ name: 'project_open', arguments: { projectRef: record.project.projectRef } });
   assert.ok(Value.Check(ProjectOpenSchema, opened.structuredContent)); assert.equal(opened.structuredContent.scope.revision, record.scope.revision);
@@ -68,6 +72,35 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   assert.deepEqual(impact.structuredContent.evidenceAffected, []);
   assert.equal(impact.structuredContent.evidenceTruncated, false);
   const blockRef = scene.payload.data.blocks![0]!.blockRef;
+  const studioBefore = await reconnected.callTool({ name: 'studio_read', arguments: { scopeRef: record.scope.scopeRef } });
+  assert.ok(Value.Check(StudioReadOutputSchema, studioBefore.structuredContent));
+  const subject = await reconnected.callTool({ name: 'visual_subject_save', arguments: {
+    scopeRef: record.scope.scopeRef, expectedStudioRevision: studioBefore.structuredContent.revision,
+    idempotencyKey: 'preview-subject', kind: 'storyboard', anchorRef: scene.entityRef, blockRef,
+    name: '开场参考', description: '女儿伸手去按开关。', source: { kind: 'ai', note: '预览协议验收。' },
+  } });
+  assert.ok(Value.Check(StudioWriteOutputSchema, subject.structuredContent));
+  const studioNext = await reconnected.callTool({ name: 'studio_read', arguments: { scopeRef: record.scope.scopeRef } });
+  assert.ok(Value.Check(StudioReadOutputSchema, studioNext.structuredContent));
+  const imported = await reconnected.callTool({ name: 'visual_import', arguments: {
+    scopeRef: record.scope.scopeRef, expectedStudioRevision: studioNext.structuredContent.revision,
+    idempotencyKey: 'preview-image', subjectRef: subject.structuredContent.ref,
+    declaredMimeType: 'image/png', dataBase64: png.toString('base64'), source: { kind: 'user_import' },
+  } });
+  assert.equal(imported.isError, undefined);
+  const studioAfter = await reconnected.callTool({ name: 'studio_read', arguments: { scopeRef: record.scope.scopeRef } });
+  assert.ok(Value.Check(StudioReadOutputSchema, studioAfter.structuredContent));
+  const assetRef = studioAfter.structuredContent.assets[0]!.assetRef;
+  const preview = await reader.callTool({ name: 'image_preview', arguments: { scopeRef: record.scope.scopeRef, kind: 'studio', assetRef } });
+  assert.ok(Value.Check(ImagePreviewOutputSchema, preview.structuredContent));
+  assert.deepEqual(preview.structuredContent, { assetRef, kind: 'studio', mimeType: 'image/png', width: 1, height: 1, sizeBytes: png.length });
+  const image = (preview.content as { type: string; data?: string; mimeType?: string }[]).find(item => item.type === 'image');
+  assert.ok(image && image.type === 'image');
+  assert.deepEqual(Buffer.from(image.data!, 'base64'), png);
+  assert.equal(image.mimeType, 'image/png');
+  const wrongKind = await reader.callTool({ name: 'image_preview', arguments: { scopeRef: record.scope.scopeRef, kind: 'character', assetRef } });
+  assert.equal(wrongKind.isError, true);
+  assert.ok(!(wrongKind.content as { type: string }[]).some(item => item.type === 'image'));
   const localEdit = await reconnected.callTool({ name: 'changes_commit', arguments: { scopeRef: record.scope.scopeRef, expectedRevision: context.structuredContent.revision, idempotencyKey: 'local-edit', summary: '仅改一个动作', operations: [{ action: 'scene_edit', sceneRef: scene.entityRef, edits: [{ action: 'update', blockRef, changes: { kind: 'action', text: '她收回手，灯还亮着。' } }] }] } });
   assert.ok(Value.Check(ChangesCommitOutputSchema, localEdit.structuredContent));
   const sceneRead = await reader.callTool({ name: 'context_read', arguments: { scopeRef: record.scope.scopeRef, entityRef: scene.entityRef } });

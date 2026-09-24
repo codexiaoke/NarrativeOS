@@ -78,6 +78,14 @@ export const AssetReviewInputSchema = Type.Object({ ...WriteBase, candidateRef: 
 }, { additionalProperties: false });
 export const MediaWriteOutputSchema = Type.Object({ revision: ReferenceSchema, ref: ReferenceSchema, version: Type.Optional(Type.Integer({ minimum: 1 })), replayed: Type.Boolean() }, { additionalProperties: false });
 export const MediaReadInputSchema = Type.Object({ scopeRef: ReferenceSchema, characterRef: ReferenceSchema }, { additionalProperties: false });
+export const ImagePreviewInputSchema = Type.Object({ scopeRef: ReferenceSchema, assetRef: ReferenceSchema,
+  kind: Type.Union([Type.Literal('character'), Type.Literal('studio')]),
+}, { additionalProperties: false });
+export const ImagePreviewOutputSchema = Type.Object({ assetRef: ReferenceSchema,
+  kind: Type.Union([Type.Literal('character'), Type.Literal('studio')]),
+  mimeType: AssetRecordSchema.properties.mimeType, width: Type.Integer({ minimum: 1 }),
+  height: Type.Integer({ minimum: 1 }), sizeBytes: Type.Integer({ minimum: 1 }),
+}, { additionalProperties: false });
 export const ReviewItemSchema = Type.Object({ ref: ReferenceSchema, reasons: Type.Array(Type.Union([
   Type.Literal('character_changed'), Type.Literal('look_changed'), Type.Literal('requirement_changed'), Type.Literal('prompt_changed'),
 ])) }, { additionalProperties: false });

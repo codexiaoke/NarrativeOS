@@ -23,6 +23,11 @@ export function createMcpServer(capabilities: readonly Capability[], context: Ex
     if (!capability) throw new McpError(ErrorCode.InvalidParams, '该工具不存在或当前连接没有访问权限。');
     try {
       const output = await capability.invoke(request.params.arguments ?? {}, context);
+      if (capability.readBinary) {
+        const binary = await capability.readBinary(request.params.arguments ?? {}, context);
+        return { content: [{ type: 'image' as const, data: Buffer.from(binary.bytes).toString('base64'), mimeType: binary.mimeType },
+          { type: 'text' as const, text: JSON.stringify(output) }], structuredContent: output };
+      }
       return { content: [{ type: 'text' as const, text: JSON.stringify(output) }], structuredContent: output };
     } catch (error) {
       const detail = error instanceof BusinessError ? error.detail : { code: 'INTERNAL_ERROR', message: '操作暂时无法完成，请稍后重试。', retryable: true };
