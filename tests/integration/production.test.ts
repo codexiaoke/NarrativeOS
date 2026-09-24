@@ -143,6 +143,48 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: workflow.ref, generationDuration: 3,
     references: [{ slotId: 'person', source: 'character', candidateRef: characterImage.ref },
       { slotId: 'board', source: 'studio', candidateRef: boardImage.ref }] }, ctx);
+  const secondShot = production.shotSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'second-shot',
+    sceneRef, blockRefs: [blockRef], title: '回头看门', action: '小礼转向门。', camera: '肩后中景。', durationSeconds: 3,
+    characterRefs: [personRef], visualSubjectRefs: [], source: ai }, ctx);
+  const secondPrompt = production.videoPromptSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'second-video-prompt',
+    shotRef: secondShot.ref, positive: 'He turns toward the closed door when a woman speaks from the hallway.', source: ai }, ctx);
+  const timeline = JSON.stringify({ totalFrames: 146, frameRate: 24, output: { audioMode: 'generate' }, segments: [
+    { start: 0, length: 73, prompt: 'first', refs: [{ imageFile: 'first.png' }] },
+    { start: 73, length: 73, prompt: 'second', refs: [{ imageFile: 'second.png' }] },
+  ] });
+  const timelinePort = (jsonPath: (string | number)[]) => ({ nodeId: '12', inputName: 'timeline_data', jsonPath });
+  const twoShotWorkflow = production.workflowRegister({ scopeRef, expectedProductionRevision: read().revision,
+    idempotencyKey: 'two-shot-workflow', name: '双镜头原生声画导演台', graph: {
+      '12': { class_type: 'MiniMaxH3Director', inputs: { global_prompt: 'global', timeline_data: timeline } },
+      '20': { class_type: 'SaveVideo', inputs: { frames: ['12', 0], audio: ['12', 1] } },
+    }, promptPort: { nodeId: '12', inputName: 'global_prompt' },
+    shotPromptSlots: [
+      { slotId: 'first', label: '第一镜', port: timelinePort(['segments', 0, 'prompt']),
+        startFramesPort: timelinePort(['segments', 0, 'start']), lengthFramesPort: timelinePort(['segments', 0, 'length']) },
+      { slotId: 'second', label: '第二镜', port: timelinePort(['segments', 1, 'prompt']),
+        startFramesPort: timelinePort(['segments', 1, 'start']), lengthFramesPort: timelinePort(['segments', 1, 'length']) },
+    ], frameRatePort: timelinePort(['frameRate']), totalFramesPort: timelinePort(['totalFrames']),
+    imageSlots: [
+      { slotId: 'first-image', label: '第一镜人物', role: 'character', shotSlotId: 'first', port: timelinePort(['segments', 0, 'refs', 0, 'imageFile']) },
+      { slotId: 'second-image', label: '第二镜人物', role: 'character', shotSlotId: 'second', port: timelinePort(['segments', 1, 'refs', 0, 'imageFile']) },
+    ], outputNodeId: '20', source: ai }, ctx);
+  assert.throws(() => production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'missing-second-shot',
+    shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: twoShotWorkflow.ref,
+    references: [{ slotId: 'first-image', source: 'character', candidateRef: characterImage.ref },
+      { slotId: 'second-image', source: 'character', candidateRef: characterImage.ref }] }, ctx), errorCode('INVALID_INPUT'));
+  const twoShotPlan = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'two-shot-plan',
+    shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: twoShotWorkflow.ref,
+    shotPrompts: [{ slotId: 'first', shotRef: shot.ref, promptRef: videoPrompt.ref },
+      { slotId: 'second', shotRef: secondShot.ref, promptRef: secondPrompt.ref }],
+    references: [{ slotId: 'first-image', source: 'character', candidateRef: characterImage.ref },
+      { slotId: 'second-image', source: 'character', candidateRef: characterImage.ref }] }, ctx);
+  assert.equal(read().plans.find(row => row.planRef === twoShotPlan.ref)?.shotPrompts?.length, 2);
+  await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision,
+    idempotencyKey: 'two-shot-job', planRef: twoShotPlan.ref }, ctx);
+  assert.equal(calls.submit, 1, '双镜头任务提交只落库，不等待云端执行');
+  production.videoPromptSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'second-video-prompt-revised',
+    promptRef: secondPrompt.ref, shotRef: secondShot.ref, positive: 'He snaps toward the closed door at the first word.', source: ai }, ctx);
+  assert.ok(read().planReviews.find(row => row.ref === twoShotPlan.ref)?.reasons.includes('video_prompt_changed'));
   uncertain = true;
   const uncertainJob = await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision,
     idempotencyKey: 'job-with-lost-response', planRef: plan.ref }, ctx);
@@ -154,7 +196,8 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     { action: 'scene_edit', sceneRef, edits: [{ action: 'update', blockRef, changes: { kind: 'action', text: '小礼犹豫后才把工具包推到椅子底下。' } }] },
   ] }, ctx);
   assert.ok(read().planReviews.find(row => row.ref === plan.ref)?.reasons.includes('script_changed'));
+  assert.ok(read().planReviews.find(row => row.ref === twoShotPlan.ref)?.reasons.includes('script_changed'));
   assert.ok(read().sequenceReviews.find(row => row.ref === sequence.ref)?.reasons.includes('script_changed'));
   await assert.rejects(production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'stale', planRef: plan.ref }, ctx), errorCode('INVALID_INPUT'));
-  assert.equal(read().jobs.length, 3);
+  assert.equal(read().jobs.length, 4);
 });

@@ -104,3 +104,57 @@ test('单图导演台在一次提交中同步替换时间线提示词、参考�
     assert.equal(JSON.parse(String(graph['12']?.inputs.timeline_data)).global.prompt, 'old');
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test('双镜头导演台把不同镜头提示词和参考写进同一声画工作流请求', async () => {
+  const timeline = { totalFrames: 146, frameRate: 24,
+    segments: [
+      { start: 0, length: 73, prompt: 'old first', refs: [{ imageFile: 'old-first.png' }] },
+      { start: 73, length: 73, prompt: 'old second', refs: [{ imageFile: 'old-second.png' }] },
+    ], output: { audioMode: 'generate' } };
+  const graph: WorkflowRecord['graph'] = {
+    '12': { class_type: 'MiniMaxH3Director', inputs: { global_prompt: 'old global', timeline_data: JSON.stringify(timeline) } },
+    '7': { class_type: 'SaveVideo', inputs: { frames: ['12', 0], audio: ['12', 1] } },
+  };
+  const target = (jsonPath: (string | number)[]) => ({ nodeId: '12', inputName: 'timeline_data', jsonPath });
+  const workflow: WorkflowRecord = { workflowRef: 'two-shot-director', version: 1, name: '双镜头有声导演台', graph, graphHash: 'hash',
+    promptPort: { nodeId: '12', inputName: 'global_prompt' },
+    shotPromptSlots: [
+      { slotId: 'first', label: '第一镜', port: target(['segments', 0, 'prompt']),
+        startFramesPort: target(['segments', 0, 'start']), lengthFramesPort: target(['segments', 0, 'length']) },
+      { slotId: 'second', label: '第二镜', port: target(['segments', 1, 'prompt']),
+        startFramesPort: target(['segments', 1, 'start']), lengthFramesPort: target(['segments', 1, 'length']) },
+    ], frameRatePort: target(['frameRate']), totalFramesPort: target(['totalFrames']),
+    imageSlots: [
+      { slotId: 'first-image', label: '第一镜人物', role: 'character', shotSlotId: 'first', port: target(['segments', 0, 'refs', 0, 'imageFile']) },
+      { slotId: 'second-image', label: '第二镜人物', role: 'character', shotSlotId: 'second', port: target(['segments', 1, 'refs', 0, 'imageFile']) },
+    ], outputNodeId: '7', source: { kind: 'ai', note: '按实际时间线字段登记。' }, createdAt: '2026-09-24T00:00:00Z' };
+  const originalFetch = globalThis.fetch;
+  let submitted: WorkflowRecord['graph'] | undefined, submissionCount = 0, uploadCount = 0;
+  globalThis.fetch = async (input, init) => {
+    if (String(input).endsWith('/upload/image')) { uploadCount++; return Response.json({ name: `uploaded-${uploadCount}.png` }); }
+    if (String(input).endsWith('/prompt')) {
+      submissionCount++; submitted = (JSON.parse(String(init?.body)) as { prompt: WorkflowRecord['graph'] }).prompt;
+      return Response.json({ prompt_id: 'two-shot-one-job' });
+    }
+    throw new Error('Unexpected request');
+  };
+  try {
+    const result = await createComfyClient().submit({ baseUrl: 'https://comfy.example.test', jobRef: 'job-two-shots', workflow, graph,
+      prompt: 'The same bedroom and person throughout.', shotPrompts: [
+        { slotId: 'first', prompt: 'He reacts to three knocks; the sound is outside the closed door.' },
+        { slotId: 'second', prompt: 'He turns toward the door; his mother speaks from the hallway.' },
+      ], references: [
+        { slotId: 'first-image', sha256: 'a', mimeType: 'image/png' },
+        { slotId: 'second-image', sha256: 'b', mimeType: 'image/png' },
+      ], readImage: async () => Buffer.from('image') });
+    assert.equal(result.promptId, 'two-shot-one-job');
+    assert.equal(submissionCount, 1); assert.equal(uploadCount, 2);
+    const actual = JSON.parse(String(submitted?.['12']?.inputs.timeline_data));
+    assert.equal(actual.segments[0].prompt, 'He reacts to three knocks; the sound is outside the closed door.');
+    assert.equal(actual.segments[1].prompt, 'He turns toward the door; his mother speaks from the hallway.');
+    assert.equal(actual.segments[0].refs[0].imageFile, 'uploaded-1.png');
+    assert.equal(actual.segments[1].refs[0].imageFile, 'uploaded-2.png');
+    assert.deepEqual(submitted?.['7']?.inputs, { frames: ['12', 0], audio: ['12', 1] });
+    assert.equal(JSON.parse(String(graph['12']?.inputs.timeline_data)).segments[0].prompt, 'old first');
+  } finally { globalThis.fetch = originalFetch; }
+});

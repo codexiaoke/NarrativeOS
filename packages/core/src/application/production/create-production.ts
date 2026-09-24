@@ -101,6 +101,13 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
     catch (error) { if (error instanceof BusinessError) reasons.push('script_changed'); else throw error; }
     if (currentPrompt.version !== row.promptVersion) reasons.push('video_prompt_changed');
     if (currentWorkflow.version !== row.workflowVersion) reasons.push('workflow_changed');
+    for (const segment of row.shotPrompts ?? []) {
+      const currentSegmentShot = shot(state, segment.shotRef), currentSegmentPrompt = prompt(state, segment.promptRef);
+      if (currentSegmentShot.version !== segment.shotVersion) reasons.push('shot_changed');
+      try { if (sceneBlocks(narrative, currentSegmentShot.sceneRef, currentSegmentShot.blockRefs).fingerprint !== segment.narrativeFingerprint) reasons.push('script_changed'); }
+      catch (error) { if (error instanceof BusinessError) reasons.push('script_changed'); else throw error; }
+      if (currentSegmentPrompt.version !== segment.promptVersion) reasons.push('video_prompt_changed');
+    }
     const media = persistence.read.media.read(state.scopeRef), studio = persistence.read.studio.read(state.scopeRef);
     for (const ref of row.references) {
       if (ref.source === 'studio') {
@@ -168,7 +175,9 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
     const selectedPlan = state.plans.find(item => item.planRef === job.planRef && item.version === job.planVersion) ?? missing();
     const selectedWorkflow = state.workflows.find(item => item.workflowRef === selectedPlan.workflowRef && item.version === selectedPlan.workflowVersion) ?? missing();
     const selectedPrompt = state.prompts.find(item => item.promptRef === selectedPlan.promptRef && item.version === selectedPlan.promptVersion) ?? missing();
-    return { job, selectedPlan, selectedWorkflow, selectedPrompt };
+    const selectedShotPrompts = selectedPlan.shotPrompts?.map(segment => ({ slotId: segment.slotId,
+      prompt: (state.prompts.find(item => item.promptRef === segment.promptRef && item.version === segment.promptVersion) ?? missing()).positive }));
+    return { job, selectedPlan, selectedWorkflow, selectedPrompt, selectedShotPrompts };
   }
   return {
     productionRead(input: { scopeRef: string }, ctx: ExecutionContext): ProductionReadOutput {
@@ -292,10 +301,30 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
             invalid('工作流的时长范围与当前数值不一致。');
           claim(control.port, 'number');
         }
+        if (input.shotPromptSlots?.length) {
+          if (input.durationControl) invalid('固定多镜头时间线不能同时登记独立可调总时长。');
+          if (!input.frameRatePort || !input.totalFramesPort) invalid('多镜头工作流须映射帧率和总帧数。');
+          const frameRate = numericPort(input.graph, input.frameRatePort ?? invalid('缺少帧率映射。'));
+          const totalFrames = numericPort(input.graph, input.totalFramesPort ?? invalid('缺少总帧数映射。'));
+          if (!Number.isInteger(frameRate) || frameRate < 1 || frameRate > 120 || !Number.isInteger(totalFrames)) invalid('多镜头时间线帧率或总帧数无效。');
+          const promptSlotIds = new Set<string>(); let nextFrame = 0;
+          for (const segment of input.shotPromptSlots) {
+            if (promptSlotIds.has(segment.slotId)) invalid('多镜头提示词槽位重复。');
+            promptSlotIds.add(segment.slotId);
+            const start = numericPort(input.graph, segment.startFramesPort), length = numericPort(input.graph, segment.lengthFramesPort);
+            if (!Number.isInteger(start) || !Number.isInteger(length) || start !== nextFrame || length < 1 || length / frameRate > 30)
+              invalid('多镜头时间线须从零开始、无重叠连续排列，且单镜不超过三十秒。');
+            nextFrame += length;
+            claim(segment.port, 'string');
+            for (const target of segment.mirrorPorts ?? []) claim(target, 'string');
+          }
+          if (nextFrame !== totalFrames) invalid('多镜头时间线各段帧数与总帧数不一致。');
+        } else if (input.frameRatePort || input.totalFramesPort) invalid('时间线帧率和总帧数须与多镜头提示词槽位一起登记。');
         if (!input.graph[input.outputNodeId]) invalid('工作流输出节点不存在。');
         const slotIds = new Set<string>();
         for (const slot of input.imageSlots) {
           if (slotIds.has(slot.slotId)) invalid('参考图槽位重复。');
+          if (slot.shotSlotId && !input.shotPromptSlots?.some(item => item.slotId === slot.shotSlotId)) invalid('参考图关联了不存在的镜头槽位。');
           slotIds.add(slot.slotId);
           claim(slot.port, 'string');
           for (const target of slot.mirrorPorts ?? []) claim(target, 'string');
@@ -308,6 +337,8 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           ...(input.negativePort ? { negativePort: input.negativePort } : {}),
           ...(input.negativeMirrors ? { negativeMirrors: input.negativeMirrors } : {}),
           imageSlots: input.imageSlots, outputNodeId: input.outputNodeId,
+          ...(input.shotPromptSlots ? { shotPromptSlots: input.shotPromptSlots,
+            frameRatePort: input.frameRatePort!, totalFramesPort: input.totalFramesPort! } : {}),
           ...(input.durationControl ? { durationControl: input.durationControl } : {}),
           ...(input.sourcePath ? { sourcePath: input.sourcePath } : {}),
           ...(input.sourceDefinition ? { sourceDefinition: input.sourceDefinition, sourceHash: system.fingerprint(input.sourceDefinition) } : {}),
@@ -329,21 +360,41 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
             (durationControl.integer && !Number.isInteger(value))) invalid('生成素材时长超出工作流已登记范围。');
         } else if (input.generationDuration !== undefined) invalid('这份工作流尚未映射可调时长。');
         if (sceneBlocks(narrative, selectedShot.sceneRef, selectedShot.blockRefs).fingerprint !== selectedShot.narrativeFingerprint) invalid('剧本已变化，请先复核镜头。');
+        if (!!selectedWorkflow.shotPromptSlots?.length !== !!input.shotPrompts?.length) invalid('请按工作流的多镜头槽位逐一绑定已保存镜头和提示词。');
+        if (selectedWorkflow.shotPromptSlots && input.shotPrompts?.length !== selectedWorkflow.shotPromptSlots.length)
+          invalid('多镜头时间线的镜头数量与工作流槽位不一致。');
+        const shotPrompts = selectedWorkflow.shotPromptSlots?.map((slot, index) => {
+          const binding = input.shotPrompts?.[index] ?? invalid('多镜头提示词缺少绑定。');
+          if (binding.slotId !== slot.slotId) invalid('多镜头提示词须按工作流时间线顺序逐一绑定。');
+          const currentShot = shot(state, binding.shotRef), currentPrompt = prompt(state, binding.promptRef);
+          if (currentPrompt.shotRef !== currentShot.shotRef || currentPrompt.shotVersion !== currentShot.version)
+            invalid('多镜头提示词与所选镜头版本不一致。');
+          const fingerprint = sceneBlocks(narrative, currentShot.sceneRef, currentShot.blockRefs).fingerprint;
+          if (fingerprint !== currentShot.narrativeFingerprint) invalid('多镜头中的剧本已变化，请先复核镜头。');
+          const frameRate = numericPort(selectedWorkflow.graph, selectedWorkflow.frameRatePort!);
+          const durationSeconds = numericPort(selectedWorkflow.graph, slot.lengthFramesPort) / frameRate;
+          if (Math.abs(currentShot.durationSeconds - durationSeconds) > 0.5) invalid('镜头目标时长与工作流时间线片段相差超过半秒，请先调整方案。');
+          return { slotId: slot.slotId, shotRef: currentShot.shotRef, shotVersion: currentShot.version,
+            narrativeFingerprint: fingerprint, promptRef: currentPrompt.promptRef, promptVersion: currentPrompt.version, durationSeconds };
+        });
+        if (shotPrompts?.length && (shotPrompts[0]?.shotRef !== selectedShot.shotRef || shotPrompts[0]?.promptRef !== selectedPrompt.promptRef))
+          invalid('执行方案的首镜头与时间线首段不一致。');
         if (input.references.length !== selectedWorkflow.imageSlots.length || new Set(input.references.map(item => item.slotId)).size !== input.references.length) invalid('参考图须逐一映射到工作流的真实输入槽位。');
         const media = tx.media.read(input.scopeRef), studio = tx.studio.read(input.scopeRef);
         const references = input.references.map(selection => {
           const slot = selectedWorkflow.imageSlots.find(item => item.slotId === selection.slotId) ?? invalid('工作流没有这个参考图槽位。');
+          const referenceShot = slot.shotSlotId ? shot(state, shotPrompts?.find(item => item.slotId === slot.shotSlotId)?.shotRef ?? invalid('参考图没有对应的时间线镜头。')) : selectedShot;
           if (slot.role === 'character' ? selection.source !== 'character' : slot.role !== 'other' && selection.source !== 'studio') invalid('参考图用途与工作流槽位不符。');
           if (selection.source === 'character') {
             const candidate = media?.candidates.find(item => item.candidateRef === selection.candidateRef) ?? missing();
-            if (!selectedShot.characterRefs.includes(candidate.characterRef)) invalid('人物参考不属于这个镜头。');
+            if (!referenceShot.characterRefs.includes(candidate.characterRef)) invalid('人物参考不属于这个镜头。');
             if (characterReferenceChanged(media, candidate, narrative)) invalid('人物参考已变化，请先复核。');
             const asset = media?.assets.find(item => item.assetRef === candidate.assetRef) ?? missing();
             return { ...selection, assetRef: asset.assetRef, sha256: asset.sha256, mimeType: asset.mimeType };
           }
           const candidate = studio?.candidates.find(item => item.candidateRef === selection.candidateRef) ?? missing();
           const subject = latest(studio?.subjects.filter(item => item.subjectRef === candidate.subjectRef) ?? []) ?? missing();
-          if (!selectedShot.visualSubjectRefs.includes(subject.subjectRef)) invalid('这张视觉参考不属于这个镜头。');
+          if (!referenceShot.visualSubjectRefs.includes(subject.subjectRef)) invalid('这张视觉参考不属于这个镜头。');
           if (slot.role !== 'other' && slot.role !== subject.kind) invalid('参考图与工作流槽位用途不符。');
           if (studioReferenceChanged(studio, candidate, narrative)) invalid('视觉参考已变化，请先复核。');
           const asset = studio?.assets.find(item => item.assetRef === candidate.assetRef) ?? missing();
@@ -355,6 +406,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         state.plans.push({ planRef, version, shotRef: selectedShot.shotRef, shotVersion: selectedShot.version,
           narrativeFingerprint: selectedShot.narrativeFingerprint, promptRef: selectedPrompt.promptRef, promptVersion: selectedPrompt.version,
           workflowRef: selectedWorkflow.workflowRef, workflowVersion: selectedWorkflow.version, references,
+          ...(shotPrompts ? { shotPrompts } : {}),
           ...(input.generationDuration !== undefined ? { generationDuration: input.generationDuration } : {}), createdAt: system.now() });
         return { ref: planRef, version };
       });
@@ -380,12 +432,13 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       return { file: job.output!, bytes: await videoFiles.read(job.output!.sha256) };
     },
     async advanceJob(scopeRef: string, jobRef: string) {
-      const { job, selectedPlan, selectedWorkflow, selectedPrompt } = stateForJob(scopeRef, jobRef);
+      const { job, selectedPlan, selectedWorkflow, selectedPrompt, selectedShotPrompts } = stateForJob(scopeRef, jobRef);
       if (job.status === 'queued') {
         updateJob(scopeRef, jobRef, row => { row.status = 'submitting'; row.stage = '上传参考图并提交工作流'; });
         try {
           const result = await comfy.submit({ baseUrl: job.providerUrl, jobRef, workflow: selectedWorkflow,
             graph: selectedWorkflow.graph, prompt: selectedPrompt.positive,
+            ...(selectedShotPrompts ? { shotPrompts: selectedShotPrompts } : {}),
             ...(selectedPrompt.global ? { globalPrompt: selectedPrompt.global } : {}),
             ...(selectedPrompt.negative ? { negativePrompt: selectedPrompt.negative } : {}),
             ...(selectedPlan.generationDuration !== undefined ? { generationDuration: selectedPlan.generationDuration } : {}),
