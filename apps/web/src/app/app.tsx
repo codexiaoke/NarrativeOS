@@ -4,6 +4,7 @@ import { ProjectListOutputSchema, ProjectOpenSchema, type Project, type ProjectO
 import { accountConfigured, api, initializeSession, logout, onSessionExpired, SESSION_EXPIRED_MESSAGE } from '../lib/api-client';
 import { ProjectReader } from '../features/projects';
 import { AuthGate } from '../features/auth/auth-gate';
+import { AuthBackdrop } from '../features/auth/auth-backdrop';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -68,6 +69,7 @@ export function App() {
   const projectPage = page === 'reading' || page === 'assets' || page === 'production';
   const navItem = (target: typeof page, label: string, icon: ReactNode, disabled = false) => <button type="button" aria-label={label} title={label} aria-current={page === target ? 'page' : undefined} disabled={disabled} className="shell-nav-button" onClick={() => setPage(target)}>{icon}</button>;
   return <div className={ready ? 'app-shell' : 'auth-shell'}>
+    {!ready && <AuthBackdrop />}
     {ready && <aside className="shell-sidebar"><nav aria-label="主导航" className="shell-nav">
       {navItem('projects', '作品', <ShellIcon name="projects" />)}
       <span className="shell-nav-divider" />
@@ -82,7 +84,11 @@ export function App() {
     <main className={ready ? 'shell-content' : 'auth-content'}>
     {error && <div role="alert" className="status-error mb-5">{error}</div>}
     {notice && <p role="status" className="status-info mb-5">{notice}</p>}
-    {authMode === 'loading' && !error && <p role="status">正在连接本机服务…</p>}
+    {authMode === 'loading' && !error && <div className="auth-loading" role="status" aria-live="polite">
+      <h1 className="auth-loading-title">Narrative<span>OS</span></h1>
+      <div className="auth-loading-track" aria-hidden="true"><span /></div>
+      <p className="auth-loading-caption">正在载入</p>
+    </div>}
     {(authMode === 'login' || authMode === 'setup') && <AuthGate mode={authMode} onAuthenticated={loadAfterLogin} />}
     {ready && page === 'settings' && configuration && <div className="view-enter max-w-3xl"><div className="view-heading"><h1>设置</h1></div><Card>
       <CardHeader><CardTitle>Jev 判断服务</CardTitle><CardDescription>帮助识别创作意图、需要调研的问题与证据支持程度。创作模型仍由你的 AI 客户端提供。</CardDescription></CardHeader>

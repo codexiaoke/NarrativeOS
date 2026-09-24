@@ -4,7 +4,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card';
 import { login, setupAccount } from '../../lib/api-client';
-import { AuthBackdrop } from './auth-backdrop';
 
 export function AuthGate({ mode, onAuthenticated }: { mode: 'login' | 'setup'; onAuthenticated(): Promise<void> }) {
   const [password, setPassword] = useState('');
@@ -25,7 +24,6 @@ export function AuthGate({ mode, onAuthenticated }: { mode: 'login' | 'setup'; o
     finally { setBusy(false); }
   }
   return <>
-    <AuthBackdrop />
     <Card className="auth-panel">
       <CardHeader className="auth-panel-head">
         <h1 className="auth-panel-title">{mode === 'setup' ? '设置密码' : 'NarrativeOS'}</h1>
