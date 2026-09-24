@@ -73,7 +73,11 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     title: '工具包', action: '小礼收起工具包。', camera: '中景固定镜头。', durationSeconds: 3,
     characterRefs: [personRef], spatialLayoutRef: layout.ref, visualSubjectRefs: [subject.ref], source: ai }, ctx);
   const videoPrompt = production.videoPromptSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'video-prompt',
-    shotRef: shot.ref, positive: 'The robot moves its tool bag under the chair.', source: ai }, ctx);
+    shotRef: shot.ref, positive: 'The robot moves its tool bag under the chair.', modelContext: {
+      modelId: 'MiniMax H3', inputMode: 'Ref2VA', guidelineUrl: 'https://github.com/MiniMax-AI/MiniMax-H3',
+      guidelineRevision: 'd21241f0a4b3acbb34c97dae47fa417b7065e438',
+    }, source: ai }, ctx);
+  assert.equal(read().prompts.find(item => item.promptRef === videoPrompt.ref)?.modelContext?.inputMode, 'Ref2VA');
   const graph = { '1': { class_type: 'LoadImage', inputs: { image: 'first.png' } },
     '2': { class_type: 'LoadImage', inputs: { image: 'second.png' } },
     '3': { class_type: 'Text', inputs: { text: 'draft' } }, '4': { class_type: 'VideoOutput', inputs: { frames: ['3', 0] } },

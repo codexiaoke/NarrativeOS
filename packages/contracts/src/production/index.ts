@@ -67,7 +67,12 @@ export const SpatialLayoutRecordSchema = Type.Object({ layoutRef: ReferenceSchem
 export const VideoPromptRecordSchema = Type.Object({ promptRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
   shotRef: ReferenceSchema, shotVersion: Type.Integer({ minimum: 1 }), positive: Type.String({ minLength: 1, maxLength: 8000 }),
   global: Type.Optional(Type.String({ minLength: 1, maxLength: 8000 })),
-  negative: Type.Optional(Type.String({ maxLength: 4000 })), source: CreativeSourceSchema, createdAt: Type.String(),
+  negative: Type.Optional(Type.String({ maxLength: 4000 })),
+  modelContext: Type.Optional(Type.Object({ modelId: Type.String({ minLength: 1, maxLength: 120 }),
+    inputMode: Type.String({ minLength: 1, maxLength: 120 }),
+    guidelineUrl: Type.Optional(Type.String({ pattern: '^https://', maxLength: 1000 })),
+    guidelineRevision: Type.Optional(Type.String({ minLength: 1, maxLength: 160 })),
+  }, { additionalProperties: false })), source: CreativeSourceSchema, createdAt: Type.String(),
 }, { additionalProperties: false });
 export const ReferenceSelectionSchema = Type.Object({ slotId: ReferenceSchema,
   source: Type.Union([Type.Literal('character'), Type.Literal('studio')]), candidateRef: ReferenceSchema,
@@ -171,7 +176,8 @@ export const SpatialLayoutSaveInputSchema = Type.Object({ ...WriteBase, layoutRe
 }, { additionalProperties: false });
 export const VideoPromptSaveInputSchema = Type.Object({ ...WriteBase, promptRef: Type.Optional(ReferenceSchema), shotRef: ReferenceSchema,
   positive: VideoPromptRecordSchema.properties.positive, global: VideoPromptRecordSchema.properties.global,
-  negative: VideoPromptRecordSchema.properties.negative, source: CreativeSourceSchema,
+  negative: VideoPromptRecordSchema.properties.negative, modelContext: VideoPromptRecordSchema.properties.modelContext,
+  source: CreativeSourceSchema,
 }, { additionalProperties: false });
 export const WorkflowRegisterInputSchema = Type.Object({ ...WriteBase, workflowRef: Type.Optional(ReferenceSchema),
   name: WorkflowRecordSchema.properties.name, graph: WorkflowGraphSchema, promptPort: WorkflowPortSchema,

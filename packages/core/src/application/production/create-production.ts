@@ -259,7 +259,8 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         const promptRef = previous?.promptRef ?? system.newRef('video_prompt'), version = (previous?.version ?? 0) + 1;
         state.prompts.push({ promptRef, version, shotRef: current.shotRef, shotVersion: current.version,
           positive: input.positive, ...(input.global ? { global: input.global } : {}),
-          ...(input.negative ? { negative: input.negative } : {}), source: input.source, createdAt: system.now() });
+          ...(input.negative ? { negative: input.negative } : {}),
+          ...(input.modelContext ? { modelContext: input.modelContext } : {}), source: input.source, createdAt: system.now() });
         return { ref: promptRef, version };
       });
     },
