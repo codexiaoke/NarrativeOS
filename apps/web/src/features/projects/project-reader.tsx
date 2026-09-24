@@ -10,10 +10,11 @@ import { entityLabels, entityTitle, sourceLink } from './reader-model';
 import { Button } from '@/components/ui/button';
 import { ContentFilter } from '@/components/ui/content-filter';
 import { Dialog } from 'radix-ui';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : '暂时无法读取作品，请稍后重试。';
 const statusLabels = { draft: '草稿', proposed: '待确认', adopted: '已采用', rejected: '已否决' };
 const perspectiveLabels = { world: '作品事实', belief: '人物认知', hypothesis: '假设', rumor: '传闻', dream: '梦境' };
+const readingOrder = ['StoryPlan', 'Scene', 'Character', 'Location', 'Plotline', 'Event', 'OpenQuestion', 'UserDecision', 'CreativeIntent', 'Source'];
+const readingRank = (type: string) => { const rank = readingOrder.indexOf(type); return rank < 0 ? readingOrder.length : rank; };
 type Selection = { ref: string; revision: string };
 export function ProjectReader({ project, view }: { project: ProjectOpen; view: 'reading' | 'assets' | 'production' }) {
   const [content, setContent] = useState<ContentReadOutput>();
@@ -76,6 +77,7 @@ export function ProjectReader({ project, view }: { project: ProjectOpen; view: '
   for (const entity of content?.entities ?? []) known.set(entity.entityRef, entityTitle(entity));
   const reference = (ref: string, label?: string, revision?: string) => <button type="button" className="break-all text-left underline underline-offset-4" onClick={() => openRef(ref, revision)}>{label ?? (known.get(ref) ?? '查看关联记录')}</button>;
   const filtered = content?.entities.filter(e => filter === 'all' || e.payload.entityType === filter) ?? [];
+  if (filter === 'all') filtered.sort((a, b) => readingRank(a.payload.entityType) - readingRank(b.payload.entityType));
   const categoryCounts = new Map<string, number>();
   for (const entity of content?.entities ?? []) categoryCounts.set(entity.payload.entityType, (categoryCounts.get(entity.payload.entityType) ?? 0) + 1);
   const categories = Object.entries(entityLabels).filter(([value]) => categoryCounts.has(value) || value === filter);
@@ -89,19 +91,19 @@ export function ProjectReader({ project, view }: { project: ProjectOpen; view: '
       {view === 'reading' && <>
       <p className="reader-updated text-xs text-muted-foreground">读取于 {updatedAt} · 已保存版本</p>
       {!!content.reviewRefs.length && <p role="status" className="status-warning">有 {content.reviewRefs.length} 项记录需要重新核对。</p>}
-      {!content.total ? <Card><CardContent className="pt-6"><p>这个版本没有创作内容。</p><p className="mt-2 text-sm text-muted-foreground">可以在保存历史中查看旧稿，也可以和 AI 聊一个想法，保存已确定方向和待定问题，不必一次完成整个故事。</p></CardContent></Card> : <>
+      {!content.total ? <div className="empty-state"><p>这个版本没有创作内容。</p><p className="mt-2 text-sm text-muted-foreground">可以在保存历史中查看旧稿，也可以和 AI 聊一个想法，保存已确定方向和待定问题，不必一次完成整个故事。</p></div> : <>
         <ContentFilter label="查看内容类型" value={filter} onChange={setFilter} sticky summary={`已读取 ${content.entities.length} / ${content.total} 项`}
           options={[{ value: 'all', label: '全部', count: content.entities.length }, ...categories.map(([value, label]) => ({ value, label, count: categoryCounts.get(value) ?? 0 }))]} />
         {!filtered.length && <p className="text-sm text-muted-foreground">已读取内容中没有这一类记录。{content.nextCursor ? '可继续加载后查看。' : ''}</p>}
         <div className="reader-entity-list">{filtered.map(entity => <EntityCard key={entity.entityRef} entity={entity} stale={content.reviewRefs.includes(entity.entityRef)} reference={reference} />)}</div>
         {content.nextCursor && <Button variant="outline" disabled={busy} onClick={() => void more('entities')}>继续加载内容</Button>}
       </>}
-      <details className="rounded-lg border p-4"><summary className="cursor-pointer font-medium">事实与关联 · {graph.total} 条</summary><p className="my-3 text-sm text-muted-foreground">人物认知、传闻和假设单独标明，不自动等同于作品事实。</p>
+      <details className="reader-disclosure"><summary className="cursor-pointer font-medium">事实与关联 · {graph.total} 条</summary><p className="my-3 text-sm text-muted-foreground">人物认知、传闻和假设单独标明，不自动等同于作品事实。</p>
         <div className="space-y-4">{graph.claims.map(record => <ClaimCard key={record.claimRef} record={record} stale={content.reviewRefs.includes(record.claimRef)} reference={reference} />)}</div>
         {!graph.total && <p className="text-sm text-muted-foreground">尚未保存关联断言。正文仍可作为草稿继续讨论。</p>}
         {graph.nextCursor && <Button variant="outline" className="mt-4" disabled={busy} onClick={() => void more('claims')}>继续加载关联</Button>}
       </details>
-      <details className="rounded-lg border p-4"><summary className="cursor-pointer font-medium">保存历史与版本比较</summary>
+      <details className="reader-disclosure"><summary className="cursor-pointer font-medium">保存历史与版本比较</summary>
         <VersionReader key={`${scopeRef}:${content.revision}`} scopeRef={scopeRef} revision={content.revision}
           renderEntity={(entity, revision, stale) => <EntityCard entity={entity} stale={stale} reference={(ref, label, sourceRevision) => reference(ref, label ?? (revision === content.revision ? undefined : '查看当时关联记录'), sourceRevision ?? revision)} />}
           renderClaim={(record, revision, stale) => <ClaimCard record={record} stale={stale} reference={(ref, label, sourceRevision) => reference(ref, label ?? (revision === content.revision ? undefined : '查看当时关联记录'), sourceRevision ?? revision)} />} />
@@ -131,7 +133,7 @@ type ReferenceRenderer = (ref: string, label?: string, revision?: string) => Rea
 function EntityCard({ entity, stale, reference }: { entity: EntityRecord; stale: boolean; reference: ReferenceRenderer }) {
   const payload = entity.payload;
   const checkedSource = (ref: string) => entity.confirmation?.evidenceVersions.find(e => e.entityRef === ref)?.recordRevision;
-  return <Card data-kind={payload.entityType}><CardHeader><CardDescription>{entityLabels[payload.entityType]}</CardDescription><CardTitle>{entityTitle(entity)}</CardTitle></CardHeader><CardContent className="space-y-3 break-words">
+  return <article className="story-entry" data-kind={payload.entityType}><header className="story-entry-heading"><p className="story-entry-kind">{entityLabels[payload.entityType]}</p><h2 className="story-entry-title">{entityTitle(entity)}</h2></header><div className="story-entry-body space-y-3 break-words">
     {stale && <p role="status" className="text-sm font-medium text-amber-300">{entity.pendingReview ? ({ uncertain: '已保存，意思仍待核对。', unavailable: '已保存，核对暂时无法完成。', not_confirmed: '已保存的描述与原话可能不一致，请对照原话。', decision_pending: '已保存，所依据的选择仍待核对。' })[entity.pendingReview.reason] : '需要重新核对 · 请对照最新用户原话，暂不作为已确认方向继续推进。'}</p>}
     {payload.entityType === 'StoryPlan' && <><Text label="一句话故事" value={payload.data.premise} /><Text label="故事概要" value={payload.data.synopsis} /></>}
     {payload.entityType === 'Character' && <><Text label="人物设定" value={payload.data.description} /><Text label="想要什么" value={payload.data.motivation} /></>}
@@ -141,7 +143,7 @@ function EntityCard({ entity, stale, reference }: { entity: EntityRecord; stale:
       <Text label="时间" value={payload.data.timeLabel} />
       {!!payload.data.characterRefs?.length && <p className="text-sm">出场人物：{payload.data.characterRefs.map(ref => <span className="mr-3 inline-block" key={ref}>{reference(ref)}</span>)}</p>}
       {!!payload.data.eventRefs?.length && <p className="text-sm">关联事件：{payload.data.eventRefs.map(ref => <span className="mr-3 inline-block" key={ref}>{reference(ref)}</span>)}</p>}
-      {payload.data.blocks?.length ? <ol aria-label="场次行动与对白" className="space-y-4">{payload.data.blocks.map((block, index) => <li key={block.blockRef} className="rounded-md border p-3">
+      {payload.data.blocks?.length ? <ol aria-label="场次行动与对白" className="scene-beat-list">{payload.data.blocks.map((block, index) => <li key={block.blockRef} className={`scene-beat${block.kind === 'dialogue' ? ' scene-beat-dialogue' : ''}`}>
         <p className="mb-2 text-xs text-muted-foreground">第 {index + 1} 段 · {block.kind === 'action' ? '行动' : '对白'}</p>
         {block.kind === 'dialogue' && <p className="mb-2 font-medium">{block.speakerRef ? reference(block.speakerRef) : '说话人待定'}{block.delivery && <span className="ml-2 font-normal text-muted-foreground">（{block.delivery}）</span>}</p>}
         <Text value={block.text} />
@@ -152,8 +154,8 @@ function EntityCard({ entity, stale, reference }: { entity: EntityRecord; stale:
     {payload.entityType === 'UserDecision' && <><Text value={payload.data.text} /><p className="text-sm">原话依据：{reference(payload.data.sourceRef)}{checkedSource(payload.data.sourceRef) && <> · {reference(payload.data.sourceRef, '查看确认时原话', checkedSource(payload.data.sourceRef))}</>}</p>{payload.data.contextRefs?.map(ref => <p key={ref} className="text-sm">对话上下文：{reference(ref)}{checkedSource(ref) && <> · {reference(ref, '查看确认时上下文', checkedSource(ref))}</>}</p>)}<p className="text-xs text-muted-foreground">{stale ? '这条决定尚无有效的原话核对结果。' : '已核对这条决定与所记录的用户原话是否一致。'}</p></>}
     {payload.entityType === 'OpenQuestion' && <><p className="text-sm">{payload.data.status === 'open' ? '还未决定' : payload.data.status === 'pending' || stale ? '已有答案，待核对' : '已记录结论'}</p>{payload.data.options?.length ? <ul className="list-disc space-y-1 pl-5">{payload.data.options.map((option, index) => <li key={index}>{option}</li>)}</ul> : null}<Text label={payload.data.status === 'resolved' && !stale ? '结论' : '待核对的答案'} value={payload.data.resolution} />{payload.data.decisionRef && <p className="text-sm">依据：{reference(payload.data.decisionRef)}</p>}</>}
     {payload.entityType === 'Source' && <><p className="text-sm text-muted-foreground">{({ web: '外部资料', user: '用户原话', inference: '推断 · 未经证实' })[payload.data.kind]}</p><blockquote className="whitespace-pre-wrap border-l-2 pl-4 leading-7">{payload.data.excerpt}</blockquote><Text label="原文位置" value={payload.data.locator} />{sourceLink(payload.data.url) && <a className="block break-all text-sm underline" href={sourceLink(payload.data.url)} target="_blank" rel="noopener noreferrer">打开原始资料</a>}{payload.data.accessedAt && <p className="text-xs text-muted-foreground">读取于 {payload.data.accessedAt}</p>}</>}
-    {!['Source', 'UserDecision', 'OpenQuestion', 'CreativeIntent'].includes(payload.entityType) && <p className="border-t pt-3 text-xs text-muted-foreground">{entity.coverage === 'unlinked' ? '相关事实待补充' : '已关联事实'}</p>}
-  </CardContent></Card>;
+    {!['Source', 'UserDecision', 'OpenQuestion', 'CreativeIntent'].includes(payload.entityType) && <p className="story-entry-meta text-xs text-muted-foreground">{entity.coverage === 'unlinked' ? '相关事实待补充' : '已关联事实'}</p>}
+  </div></article>;
 }
 function Text({ value, label, empty }: { value?: string | undefined; label?: string; empty?: string }) {
   if (!value) return empty ? <p className="text-sm text-muted-foreground">{empty}</p> : null;
@@ -161,7 +163,7 @@ function Text({ value, label, empty }: { value?: string | undefined; label?: str
 }
 function ClaimCard({ record, stale, reference }: { record: ClaimRecord; stale: boolean; reference: ReferenceRenderer }) {
   const claim = record.claim;
-  return <article className="space-y-2 rounded-lg border p-4 text-sm">
+  return <article className="claim-entry space-y-2 text-sm">
     <p className={stale ? 'font-medium text-amber-300' : 'text-muted-foreground'}>{record.origin?.kind === 'scene_structure' ? '场次结构关联' : statusLabels[claim.status]}{stale && ' · 需要重新核对'}{!record.origin && <> · {perspectiveLabels[claim.perspective.kind]}</>}</p>
     <p className="whitespace-pre-wrap leading-6">{claim.text}</p>
     <p>主体：{reference(claim.subjectRef)}{claim.object.kind === 'reference' && <> · 关联：{reference(claim.object.entityRef)}</>}</p>

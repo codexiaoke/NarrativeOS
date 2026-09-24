@@ -31,7 +31,7 @@ export function VersionReader({ scopeRef, revision, renderEntity, renderClaim }:
       .finally(() => { if (!controller.signal.aborted) setCompareLoading(false); });
     return () => { controller.abort(); };
   }, [scopeRef, revision, selected, diffCursor, retry]);
-  return <div className="mt-4 space-y-4">
+  return <div className="version-reader mt-4 space-y-4">
     <p className="text-sm text-muted-foreground">选择一次保存，与本页读取的版本比较。恢复旧稿可在 AI 客户端中提出，恢复会新增记录，保留历史。</p>
     {error && <p role="alert">{error} <Button variant="outline" onClick={() => setRetry(n => n + 1)}>重试读取历史</Button></p>}
     {history && <div className="space-y-2"><p className="text-sm">选择保存版本</p>
@@ -50,7 +50,7 @@ export function VersionReader({ scopeRef, revision, renderEntity, renderClaim }:
     {compared && <>
       <p className="text-sm">共 {compared.total} 项记录有变化（包括来源和检查记录）；已展示 {compared.differences.length} 项。</p>
       {!compared.total && <p>两个版本没有差异。</p>}
-      {compared.differences.map(d => <section className="space-y-3 rounded-lg border p-4" key={d.cursor} aria-label="版本变化">
+      {compared.differences.map(d => <section className="version-diff space-y-3" key={d.cursor} aria-label="版本变化">
         <p className="font-medium">{({ added: '新增', removed: '移除', modified: '修改' })[d.change]} · {d.kind === 'entity' ? '创作记录' : '事实与关联'}</p>
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="min-w-0 space-y-2"><h3 className="text-sm font-medium">所选历史版本</h3>{d.before ? d.kind === 'entity' ? renderEntity(d.before, compared.fromRevision, compared.fromReviewRefs.includes(d.ref)) : renderClaim(d.before, compared.fromRevision, compared.fromReviewRefs.includes(d.ref)) : <p className="text-sm text-muted-foreground">当时没有这项记录。</p>}</div>
