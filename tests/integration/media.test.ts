@@ -41,6 +41,18 @@ test('人物造型、用途提示词、真实候选、采用和上游改动复�
   const bodyPrompt = media.imagePromptSave({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: 'body-prompt', requirementRef: body.ref,
     framing: 'head_to_toe', focus: '身高比例、礼服下摆和鞋', text: '小礼银白色机器人，头顶到脚底完整全身正面站姿，蓝色短礼服轮廓、胸花和鞋清楚。', source: { kind: 'ai', note: '按全身参考用途编写。' } }, ctx);
   assert.notEqual(read().prompts.find(row => row.promptRef === facePrompt.ref)!.text, read().prompts.find(row => row.promptRef === bodyPrompt.ref)!.text);
+  const profile = media.requirementSave({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: 'profile', lookRef: look.ref,
+    purpose: 'side_profile', brief: '核对侧脸眼睛和头部轮廓。', source }, ctx);
+  assert.throws(() => media.imagePromptSave({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: 'wrong-profile', requirementRef: profile.ref,
+    framing: 'head_to_toe', focus: '侧脸', text: '小礼侧脸轮廓。', source }, ctx), errorCode('INVALID_INPUT'));
+  const profilePrompt = media.imagePromptSave({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: 'profile-prompt', requirementRef: profile.ref,
+    framing: 'head_and_shoulders', focus: '侧脸轮廓', text: '小礼从左侧拍摄的头肩近景，核对侧脸眼睛和头部轮廓。', source }, ctx);
+  const outfit = media.requirementSave({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: 'outfit', lookRef: look.ref,
+    purpose: 'outfit', brief: '核对胸花和礼服接缝。', source }, ctx);
+  const outfitPrompt = media.imagePromptSave({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: 'outfit-prompt', requirementRef: outfit.ref,
+    framing: 'detail_crop', focus: '胸花和接缝', text: '小礼蓝色短礼服领口和胸花的局部细节，接缝清楚。', source }, ctx);
+  assert.equal(read().prompts.find(row => row.promptRef === profilePrompt.ref)?.purpose, 'side_profile');
+  assert.equal(read().prompts.find(row => row.promptRef === outfitPrompt.ref)?.framing, 'detail_crop');
   const imported = await media.assetImport({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: 'image-1', requirementRef: face.ref,
     promptRef: facePrompt.ref, declaredMimeType: 'image/png', dataBase64: png.toString('base64'), source: { kind: 'client_generated', client: 'Codex', note: '内置图片工具生成的测试候选。' } }, ctx);
   assert.equal(read().candidates.length, 1);

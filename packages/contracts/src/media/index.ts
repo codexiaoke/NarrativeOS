@@ -1,6 +1,12 @@
 import { Type, ReferenceSchema, IdempotencyKeySchema, type Static } from '../common/index.js';
 
-export const ImagePurposeSchema = Type.Union([Type.Literal('face_closeup'), Type.Literal('full_body')]);
+export const ImagePurposeSchema = Type.Union([
+  Type.Literal('face_closeup'), Type.Literal('full_body'), Type.Literal('side_profile'),
+  Type.Literal('expression'), Type.Literal('outfit'), Type.Literal('action_pose'),
+]);
+export const ImageFramingSchema = Type.Union([
+  Type.Literal('head_and_shoulders'), Type.Literal('head_to_toe'), Type.Literal('detail_crop'),
+]);
 export const CreativeSourceSchema = Type.Object({
   kind: Type.Union([Type.Literal('user'), Type.Literal('ai')]),
   note: Type.String({ minLength: 1, maxLength: 2000 }),
@@ -22,7 +28,7 @@ export const AssetRequirementRecordSchema = Type.Object({ requirementRef: Refere
 export const ImagePromptRecordSchema = Type.Object({ promptRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
   requirementRef: ReferenceSchema, requirementVersion: Type.Integer({ minimum: 1 }), lookRef: ReferenceSchema,
   lookVersion: Type.Integer({ minimum: 1 }), characterRef: ReferenceSchema, characterRevision: ReferenceSchema,
-  purpose: ImagePurposeSchema, framing: Type.Union([Type.Literal('head_and_shoulders'), Type.Literal('head_to_toe')]),
+  purpose: ImagePurposeSchema, framing: ImageFramingSchema,
   focus: Type.String({ minLength: 1, maxLength: 2000 }), text: Type.String({ minLength: 1, maxLength: 8000 }),
   source: CreativeSourceSchema, createdAt: Type.String(),
 }, { additionalProperties: false });
@@ -53,7 +59,7 @@ export const RequirementSaveInputSchema = Type.Object({ ...WriteBase, lookRef: R
   purpose: ImagePurposeSchema, brief: Type.String({ minLength: 1, maxLength: 4000 }), source: CreativeSourceSchema,
 }, { additionalProperties: false });
 export const ImagePromptSaveInputSchema = Type.Object({ ...WriteBase, requirementRef: ReferenceSchema, promptRef: Type.Optional(ReferenceSchema),
-  framing: Type.Union([Type.Literal('head_and_shoulders'), Type.Literal('head_to_toe')]), focus: Type.String({ minLength: 1, maxLength: 2000 }),
+  framing: ImageFramingSchema, focus: Type.String({ minLength: 1, maxLength: 2000 }),
   text: Type.String({ minLength: 1, maxLength: 8000 }), source: CreativeSourceSchema,
 }, { additionalProperties: false });
 export const AssetImportInputSchema = Type.Object({ ...WriteBase, requirementRef: ReferenceSchema, promptRef: Type.Optional(ReferenceSchema),

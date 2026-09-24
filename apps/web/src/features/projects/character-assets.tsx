@@ -5,7 +5,9 @@ import { api } from '../../lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
-const purposeName = { face_closeup: '脸部近景', full_body: '全身参考' };
+const purposeName = { face_closeup: '脸部近景', full_body: '全身参考', side_profile: '侧脸参考', expression: '表情参考',
+  outfit: '服装细节', action_pose: '动作姿态' };
+const framingName = { head_and_shoulders: '头肩近景', head_to_toe: '头脚完整', detail_crop: '局部细节' };
 const reasonName = { character_changed: '人物设定已变化', look_changed: '造型已变化', requirement_changed: '图片需求已变化', prompt_changed: '提示词已变化' };
 const latest = <T extends { version: number }>(rows: readonly T[]) => rows.reduce<T | undefined>((a, b) => !a || b.version > a.version ? b : a, undefined);
 const imageUrl = (scopeRef: string, assetRef: string) => `/api/media/files/${encodeURIComponent(assetRef)}?scopeRef=${encodeURIComponent(scopeRef)}`;
@@ -75,7 +77,7 @@ export function CharacterAssets({ scopeRef, characterRef, characterName }: { sco
         const needReview = data.requirementReviews.find(item => item.ref === need.requirementRef)?.reasons ?? [];
         return <section key={need.requirementRef} aria-label={`${purposeName[need.purpose]}候选`} className="space-y-3 rounded-lg border p-3 sm:p-4">
           <div><h4 className="font-medium">{purposeName[need.purpose]} · 需求第 {need.version} 版</h4><p className="mt-1 text-sm">{need.brief}</p><p className="mt-1 text-xs text-muted-foreground">来源：{need.source.kind === 'user' ? '用户' : 'AI 提案'} · {need.source.note}</p>{needReview.length > 0 && <p role="status" className="mt-2 text-sm text-amber-800">待复核：{needReview.map(reason => reasonName[reason]).join('、')}</p>}</div>
-          {prompt && <details className="rounded-md bg-muted/60 p-3 text-sm"><summary className="cursor-pointer font-medium">图片提示词 · 第 {prompt.version} 版 · {prompt.framing === 'head_and_shoulders' ? '头肩近景' : '头脚完整'}</summary><p className="mt-2 text-muted-foreground">重点：{prompt.focus}</p><p className="mt-2 whitespace-pre-wrap leading-6">{prompt.text}</p><p className="mt-2 text-xs text-muted-foreground">来源：{prompt.source.kind === 'user' ? '用户' : 'AI 提案'} · {prompt.source.note}</p>{data.promptReviews.some(item => item.ref === prompt.promptRef) && <p className="mt-2 text-amber-800">这版提示词需要复核。</p>}</details>}
+          {prompt && <details className="rounded-md bg-muted/60 p-3 text-sm"><summary className="cursor-pointer font-medium">图片提示词 · 第 {prompt.version} 版 · {framingName[prompt.framing]}</summary><p className="mt-2 text-muted-foreground">重点：{prompt.focus}</p><p className="mt-2 whitespace-pre-wrap leading-6">{prompt.text}</p><p className="mt-2 text-xs text-muted-foreground">来源：{prompt.source.kind === 'user' ? '用户' : 'AI 提案'} · {prompt.source.note}</p>{data.promptReviews.some(item => item.ref === prompt.promptRef) && <p className="mt-2 text-amber-800">这版提示词需要复核。</p>}</details>}
           <div className="flex flex-wrap items-center gap-2"><input type="file" accept="image/png,image/jpeg,image/webp" aria-label={`选择${purposeName[need.purpose]}图片`} disabled={busy} className="max-w-full text-sm" onChange={event => { const file = event.target.files?.[0]; setFileChoice(file ? { requirementRef: need.requirementRef, file } : undefined); }} /><Button variant="outline" disabled={busy || fileChoice?.requirementRef !== need.requirementRef || !!needReview.length} onClick={() => void act(() => upload(need.requirementRef))}>{busy ? '处理中…' : '导入为候选'}</Button></div>
           {!candidates.length && <p className="text-sm text-muted-foreground">还没有图片候选。</p>}
           {!!candidates.length && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{candidates.map(candidate => {

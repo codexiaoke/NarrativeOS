@@ -125,10 +125,15 @@ export function createMedia(ports: { persistence: Persistence; system: System; f
       return write('image_prompt_save', input, ctx, (state, narrative) => {
         const need = requirement(state, input.requirementRef), currentLook = look(state, need.lookRef), person = character(narrative, need.characterRef);
         if (requirementReasons(state, need.requirementRef, narrative).length) invalid('人物或造型已变化，请先复核图片需求。');
-        if ((need.purpose === 'face_closeup' && input.framing !== 'head_and_shoulders') || (need.purpose === 'full_body' && input.framing !== 'head_to_toe')) invalid('画面范围须与图片用途一致。');
+        const framings = {
+          face_closeup: ['head_and_shoulders'], full_body: ['head_to_toe'], side_profile: ['head_and_shoulders'],
+          expression: ['head_and_shoulders', 'detail_crop'], outfit: ['head_and_shoulders', 'head_to_toe', 'detail_crop'],
+          action_pose: ['head_to_toe'],
+        } as const;
+        if (!framings[need.purpose].some(framing => framing === input.framing)) invalid('画面范围须与图片用途一致。');
         const previous = input.promptRef ? prompt(state, input.promptRef) : undefined;
         if (previous && previous.requirementRef !== need.requirementRef) invalid('不能把提示词改到另一项图片需求。');
-        for (const other of state.prompts) if (other.lookRef === need.lookRef && other.purpose !== need.purpose && other.text.trim() === input.text.trim()) invalid('脸部近景与全身参考不能使用完全相同的提示词。');
+        for (const other of state.prompts) if (other.lookRef === need.lookRef && other.purpose !== need.purpose && other.text.trim() === input.text.trim()) invalid('不同图片用途不能使用完全相同的提示词。');
         const ref = previous?.promptRef ?? system.newRef('image_prompt'), version = (previous?.version ?? 0) + 1;
         state.prompts.push({ promptRef: ref, version, requirementRef: need.requirementRef, requirementVersion: need.version,
           lookRef: currentLook.lookRef, lookVersion: currentLook.version, characterRef: need.characterRef, characterRevision: person.recordRevision,
