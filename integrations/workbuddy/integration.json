@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "client": "workbuddy",
-  "resourceVersion": "0.3.17",
+  "resourceVersion": "0.3.18",
   "contractVersion": "0.1.0",
   "skills": ["co-creation", "storycraft", "creative-research", "revision-review", "visual-assets", "shot-planning", "video-prompting"],
   "transport": "stdio",

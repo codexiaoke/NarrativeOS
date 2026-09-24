@@ -3,10 +3,12 @@ import type { ContentSnapshot } from '@narrativeos/contracts/changes';
 import type { SceneData } from '@narrativeos/contracts/script';
 import { ProductionReadInputSchema, ShotSaveInputSchema, VideoPromptSaveInputSchema, WorkflowRegisterInputSchema,
   VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, VideoJobCancelInputSchema, VideoJobRetryInputSchema,
+  VideoFeedbackSaveInputSchema, VideoAdoptInputSchema,
   SequenceSaveInputSchema, type ProductionReadOutput, type ProductionState,
   ReferenceMediaImportInputSchema, SpatialLayoutSaveInputSchema, type ReferenceMediaImportInput, type SpatialLayoutSaveInput,
   type ProductionWriteOutput, type ShotSaveInput, type VideoPromptSaveInput, type WorkflowRegisterInput,
   type VideoPlanSaveInput, type VideoJobSubmitInput, type VideoJobCancelInput, type VideoJobRetryInput,
+  type VideoFeedbackSaveInput, type VideoAdoptInput,
   type SequenceSaveInput, type SequenceRecord,
   type VideoJobRecord, type WorkflowGraph,
 } from '@narrativeos/contracts/production';
@@ -207,6 +209,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       const sequences = state.sequences ?? [];
       const currentShots = [...new Set(state.shots.map(item => item.shotRef))].map(ref => shot(state, ref));
       return { ...state, sequences, referenceMedia: state.referenceMedia ?? [], spatialLayouts: state.spatialLayouts ?? [],
+        videoFeedbacks: state.videoFeedbacks ?? [], videoAdoptions: state.videoAdoptions ?? [],
         workflows: state.workflows.map(({ graph: _graph, sourceDefinition: _sourceDefinition, ...summary }) => summary),
         narrativeRevision: project.scope.revision,
         shotReviews: currentShots.map(row => ({ ref: row.shotRef, reasons: shotSpaceChanged(state, row, narrative) ? ['space_changed'] : [] })).filter(row => row.reasons.length),
@@ -533,6 +536,36 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         state.jobs.push({ jobRef, retryOfJobRef: prior.jobRef, planRef: prior.planRef, planVersion: prior.planVersion,
           status: 'queued', providerUrl, stage: '已重新提交，等待后台处理', createdAt: now, updatedAt: now });
         return { ref: jobRef };
+      });
+    },
+    videoFeedbackSave(input: VideoFeedbackSaveInput, ctx: ExecutionContext): ProductionWriteOutput {
+      if (!Value.Check(VideoFeedbackSaveInputSchema, input)) invalid('视频反馈参数无效。');
+      return write('video_feedback_save', input, ctx, state => {
+        const job = state.jobs.find(item => item.jobRef === input.jobRef) ?? missing();
+        if (job.status !== 'succeeded' || !job.output) invalid('请先等待视频保存成功，再记录画面或声音反馈。');
+        const feedbackRef = system.newRef('video_feedback');
+        state.videoFeedbacks ??= [];
+        state.videoFeedbacks.push({ feedbackRef, jobRef: job.jobRef, dimension: input.dimension,
+          ...(input.atSeconds !== undefined ? { atSeconds: input.atSeconds } : {}),
+          description: input.description, source: input.source, createdAt: system.now() });
+        return { ref: feedbackRef };
+      });
+    },
+    videoAdopt(input: VideoAdoptInput, ctx: ExecutionContext): ProductionWriteOutput {
+      if (!Value.Check(VideoAdoptInputSchema, input)) invalid('视频采用参数无效。');
+      return write('video_adopt', input, ctx, (state, narrative) => {
+        const job = state.jobs.find(item => item.jobRef === input.jobRef) ?? missing();
+        if (job.status !== 'succeeded' || !job.output) invalid('只有已经保存成功的视频可以采用。');
+        const selectedPlan = state.plans.find(item => item.planRef === job.planRef && item.version === job.planVersion) ?? missing();
+        if (plan(state, job.planRef).version !== job.planVersion || planReasons(state, selectedPlan, narrative).length)
+          invalid('这段视频基于旧版镜头或参考，请先复核当前方案。');
+        if (state.videoAdoptions?.filter(item => item.planRef === job.planRef && item.planVersion === job.planVersion).at(-1)?.jobRef === job.jobRef)
+          invalid('这段视频已经采用。');
+        const adoptionRef = system.newRef('video_adoption');
+        state.videoAdoptions ??= [];
+        state.videoAdoptions.push({ adoptionRef, planRef: job.planRef, planVersion: job.planVersion, jobRef: job.jobRef,
+          note: input.note, clientId: ctx.clientId, createdAt: system.now() });
+        return { ref: adoptionRef };
       });
     },
     async videoFileRead(scopeRef: string, jobRef: string, ctx: ExecutionContext) {

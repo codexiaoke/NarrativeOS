@@ -117,6 +117,15 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   await resumed.advanceJob(scopeRef, submitted.ref); assert.equal(read().jobs[0]?.status, 'collecting');
   await resumed.advanceJob(scopeRef, submitted.ref); assert.equal(read().jobs[0]?.status, 'succeeded');
   assert.deepEqual((await resumed.videoFileRead(scopeRef, submitted.ref, ctx)).bytes, mp4);
+  const feedback = production.videoFeedbackSave({ scopeRef, expectedProductionRevision: read().revision,
+    idempotencyKey: 'feedback-slow-opening', jobRef: submitted.ref, dimension: 'pacing', atSeconds: 1.2,
+    description: '开场停顿太长，敲门声应更早出现。', source: { kind: 'user', note: '用户观看候选后反馈。' } }, ctx);
+  assert.equal(read().videoFeedbacks?.find(item => item.feedbackRef === feedback.ref)?.atSeconds, 1.2);
+  const adopted = production.videoAdopt({ scopeRef, expectedProductionRevision: read().revision,
+    idempotencyKey: 'adopt-video', jobRef: submitted.ref, note: '保留此片段的动作与机位；节奏问题留待剪辑。' }, ctx);
+  assert.equal(read().videoAdoptions?.find(item => item.adoptionRef === adopted.ref)?.jobRef, submitted.ref);
+  assert.throws(() => production.videoAdopt({ scopeRef, expectedProductionRevision: read().revision,
+    idempotencyKey: 'duplicate-adopt', jobRef: submitted.ref, note: '重复采用。' }, ctx), errorCode('INVALID_INPUT'));
   const sequence = production.sequenceSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'sequence',
     title: '两秒预演', entries: [
       { kind: 'shot', shotRef: shot.ref, jobRef: submitted.ref, sourceInSeconds: 0.4, durationSeconds: 1.5 },
@@ -227,6 +236,10 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     layoutRef: layout.ref, locationRef: hallRef, name: '婚礼厅固定空间', fixedFacts: ['入口仍在座椅右侧。', '工具包放在座椅下方。'], source: ai }, ctx);
   assert.ok(read().shotReviews.find(row => row.ref === shot.ref)?.reasons.includes('space_changed'));
   assert.ok(read().planReviews.find(row => row.ref === plan.ref)?.reasons.includes('space_changed'));
+  assert.equal(read().videoAdoptions?.find(item => item.adoptionRef === adopted.ref)?.jobRef, submitted.ref,
+    '历史采用记录保留来源版本，不会覆盖新方案');
+  assert.throws(() => production.videoAdopt({ scopeRef, expectedProductionRevision: read().revision,
+    idempotencyKey: 'adopt-stale-video', jobRef: submitted.ref, note: '旧版不应继续采用。' }, ctx), errorCode('INVALID_INPUT'));
   await assert.rejects(production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'stale', planRef: plan.ref }, ctx), errorCode('INVALID_INPUT'));
   assert.equal(read().jobs.length, 5);
 });

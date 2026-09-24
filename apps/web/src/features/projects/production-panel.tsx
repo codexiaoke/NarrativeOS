@@ -7,6 +7,8 @@ import { SequencePreview } from './sequence-preview';
 const latest = <T extends { version: number }>(rows: readonly T[]) => rows.reduce<T | undefined>((a, b) => !a || b.version > a.version ? b : a, undefined);
 const message = (error: unknown) => error instanceof Error ? error.message : '操作暂时无法完成。';
 const statusName = { queued: '等待后台处理', submitting: '正在提交', running: '云端生成中', reconciling: '正在核对云端任务', collecting: '正在保存视频', succeeded: '视频已生成', failed: '生成失败', cancelled: '已取消' };
+const feedbackDimensions = { pacing: '节奏', action: '动作', identity: '人物一致性', skin: '皮肤质感', space: '空间关系',
+  continuity: '镜头衔接', dialogue: '对白', sound_source: '声源位置', sound_effect: '音效', text_leakage: '意外文字', other: '其他' };
 function fileBase64(file: File) { return new Promise<string>((resolve, reject) => {
   const reader = new FileReader();
   reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result.slice(reader.result.indexOf(',') + 1)) : reject(new Error('无法读取参考素材。'));
@@ -20,6 +22,8 @@ export function ProductionPanel({ scopeRef }: { scopeRef: string }) {
   const [busy, setBusy] = useState(false);
   const [referenceFile, setReferenceFile] = useState<File>();
   const [referenceLabel, setReferenceLabel] = useState('');
+  const [feedbackChoice, setFeedbackChoice] = useState<{ jobRef: string; dimension: keyof typeof feedbackDimensions; at: string; description: string }>();
+  const [adoptionChoice, setAdoptionChoice] = useState<{ jobRef: string; note: string }>();
   useEffect(() => {
     const controller = new AbortController();
     void api('/api/production/read', { scopeRef }, ProductionReadOutputSchema, controller.signal)
@@ -45,6 +49,26 @@ export function ProductionPanel({ scopeRef }: { scopeRef: string }) {
     try { await api(`/api/production/job/${action}`, { scopeRef, expectedProductionRevision: data.revision,
       idempotencyKey: crypto.randomUUID(), jobRef }, ProductionWriteOutputSchema); setRefresh(value => value + 1); }
     catch (e) { setError(message(e)); } finally { setBusy(false); }
+  }
+  async function saveFeedback() {
+    if (!data || !feedbackChoice?.description.trim()) return;
+    const atSeconds = feedbackChoice.at.trim() ? Number(feedbackChoice.at) : undefined;
+    if (atSeconds !== undefined && (!Number.isFinite(atSeconds) || atSeconds < 0 || atSeconds > 600)) { setError('时间点需在 0 到 600 秒之间。'); return; }
+    setBusy(true); setError('');
+    try { await api('/api/production/video/feedback', { scopeRef, expectedProductionRevision: data.revision,
+      idempotencyKey: crypto.randomUUID(), jobRef: feedbackChoice.jobRef, dimension: feedbackChoice.dimension,
+      ...(atSeconds !== undefined ? { atSeconds } : {}), description: feedbackChoice.description.trim(),
+      source: { kind: 'user', note: '网页反馈' } }, ProductionWriteOutputSchema);
+      setFeedbackChoice(undefined); setRefresh(value => value + 1);
+    } catch (e) { setError(message(e)); } finally { setBusy(false); }
+  }
+  async function adoptVideo() {
+    if (!data || !adoptionChoice?.note.trim()) return;
+    setBusy(true); setError('');
+    try { await api('/api/production/video/adopt', { scopeRef, expectedProductionRevision: data.revision,
+      idempotencyKey: crypto.randomUUID(), jobRef: adoptionChoice.jobRef, note: adoptionChoice.note.trim() }, ProductionWriteOutputSchema);
+      setAdoptionChoice(undefined); setRefresh(value => value + 1);
+    } catch (e) { setError(message(e)); } finally { setBusy(false); }
   }
   async function importReference() {
     if (!data || !referenceFile) return;
@@ -82,7 +106,10 @@ export function ProductionPanel({ scopeRef }: { scopeRef: string }) {
             ? `生成素材 ${plan.generationDuration} ${workflow.durationControl.unit === 'seconds' ? '秒' : '帧'}` : '生成长度采用工作流默认值'}{plan.shotPrompts ? '' : ` · 成片预计用 ${shot.durationSeconds} 秒`} · ${plan.mediaReferences?.length ?? 0} 份参考音视频</p></div><Button size="sm" disabled={busy || !!review?.reasons.length} onClick={() => void submit(plan.planRef)}>{busy ? '提交中…' : '生成视频'}</Button></div>
           {plan.shotPrompts && <ol className="list-inside list-decimal space-y-1 text-xs text-muted-foreground">{plan.shotPrompts.map(segment => <li key={segment.slotId}>{shots.find(item => item.shotRef === segment.shotRef)?.title ?? '镜头'} · 约 {segment.durationSeconds.toFixed(1)} 秒</li>)}</ol>}
           {!!review?.reasons.length && <p role="status" className="text-amber-800">剧本、镜头、提示词、工作流或参考图已变更，请先复核执行方案。</p>}
-          {jobs.map(job => <div key={job.jobRef} className="space-y-2 rounded-md border bg-background p-3"><p role="status" className="font-medium">{job.cancelRequestedAt && !['succeeded', 'failed', 'cancelled'].includes(job.status) ? '正在请求取消' : statusName[job.status]}</p><p className="text-xs text-muted-foreground">{job.stage}</p>{job.retryOfJobRef && <p className="text-xs text-muted-foreground">由上一次失败或取消的任务重试</p>}{job.status === 'succeeded' && job.output && <video className="max-h-[75dvh] w-full rounded-md bg-black" controls preload="metadata" src={`/api/production/video/${encodeURIComponent(job.jobRef)}?scopeRef=${encodeURIComponent(scopeRef)}`} />}{job.status === 'failed' && <p className="text-sm text-amber-800">这次未能完成，请检查工作流和云端服务后重新提交。</p>}<div className="flex flex-wrap gap-2">{!['succeeded', 'failed', 'cancelled'].includes(job.status) && <Button size="sm" variant="outline" disabled={busy} onClick={() => void jobAction(job.jobRef, 'cancel')}>{job.cancelRequestedAt ? '再次请求取消' : '取消任务'}</Button>}{['failed', 'cancelled'].includes(job.status) && <Button size="sm" variant="outline" disabled={busy || !!review?.reasons.length} onClick={() => void jobAction(job.jobRef, 'retry')}>重新提交</Button>}</div></div>)}
+          {jobs.map(job => { const adopted = data?.videoAdoptions?.filter(item => item.planRef === plan.planRef && item.planVersion === plan.version).at(-1)?.jobRef === job.jobRef;
+            const feedbacks = data?.videoFeedbacks?.filter(item => item.jobRef === job.jobRef) ?? [];
+            return <div key={job.jobRef} className="space-y-2 rounded-md border bg-background p-3"><p role="status" className="font-medium">{job.cancelRequestedAt && !['succeeded', 'failed', 'cancelled'].includes(job.status) ? '正在请求取消' : statusName[job.status]}{adopted ? ' · 已采用' : ''}</p><p className="text-xs text-muted-foreground">{job.stage}</p>{job.retryOfJobRef && <p className="text-xs text-muted-foreground">由上一次失败或取消的任务重试</p>}{job.status === 'succeeded' && job.output && <video className="max-h-[75dvh] w-full rounded-md bg-black" controls preload="metadata" src={`/api/production/video/${encodeURIComponent(job.jobRef)}?scopeRef=${encodeURIComponent(scopeRef)}`} />}{job.status === 'failed' && <p className="text-sm text-amber-800">这次未能完成，请检查工作流和云端服务后重新提交。</p>}{feedbacks.map(item => <p key={item.feedbackRef} className="rounded-md bg-muted/50 p-2 text-xs">{feedbackDimensions[item.dimension]}{item.atSeconds !== undefined ? ` · ${item.atSeconds} 秒` : ''}：{item.description}</p>)}<div className="flex flex-wrap gap-2">{!['succeeded', 'failed', 'cancelled'].includes(job.status) && <Button size="sm" variant="outline" disabled={busy} onClick={() => void jobAction(job.jobRef, 'cancel')}>{job.cancelRequestedAt ? '再次请求取消' : '取消任务'}</Button>}{['failed', 'cancelled'].includes(job.status) && <Button size="sm" variant="outline" disabled={busy || !!review?.reasons.length} onClick={() => void jobAction(job.jobRef, 'retry')}>重新提交</Button>}{job.status === 'succeeded' && <><Button size="sm" variant="outline" disabled={busy} onClick={() => setFeedbackChoice({ jobRef: job.jobRef, dimension: 'pacing', at: '', description: '' })}>记录问题</Button><Button size="sm" disabled={busy || !!review?.reasons.length || adopted} onClick={() => setAdoptionChoice({ jobRef: job.jobRef, note: '' })}>{adopted ? '已采用' : '采用这段'}</Button></>}</div>{feedbackChoice?.jobRef === job.jobRef && <div className="space-y-2 rounded-md border p-2"><div className="flex flex-wrap gap-2"><select aria-label="问题类型" value={feedbackChoice.dimension} onChange={event => setFeedbackChoice({ ...feedbackChoice, dimension: event.target.value as keyof typeof feedbackDimensions })} className="rounded-md border bg-background px-2 py-1">{Object.entries(feedbackDimensions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select><input aria-label="问题出现秒数" type="number" min={0} max={600} step="0.1" placeholder="秒数（可选）" value={feedbackChoice.at} onChange={event => setFeedbackChoice({ ...feedbackChoice, at: event.target.value })} className="w-32 rounded-md border bg-background px-2 py-1" /></div><textarea aria-label="具体问题和返修建议" rows={3} maxLength={2000} value={feedbackChoice.description} onChange={event => setFeedbackChoice({ ...feedbackChoice, description: event.target.value })} placeholder="哪一处不对？希望怎样改？" className="w-full rounded-md border bg-background p-2" /><div className="flex gap-2"><Button size="sm" disabled={busy || !feedbackChoice.description.trim()} onClick={() => void saveFeedback()}>保存反馈</Button><Button size="sm" variant="outline" onClick={() => setFeedbackChoice(undefined)}>取消</Button></div></div>}{adoptionChoice?.jobRef === job.jobRef && <div className="space-y-2 rounded-md border p-2"><label htmlFor={`video-adopt-${job.jobRef}`} className="block text-xs font-medium">采用理由与可用范围</label><textarea id={`video-adopt-${job.jobRef}`} rows={2} maxLength={2000} value={adoptionChoice.note} onChange={event => setAdoptionChoice({ jobRef: job.jobRef, note: event.target.value })} className="w-full rounded-md border bg-background p-2" /><div className="flex gap-2"><Button size="sm" disabled={busy || !adoptionChoice.note.trim()} onClick={() => void adoptVideo()}>确认采用</Button><Button size="sm" variant="outline" onClick={() => setAdoptionChoice(undefined)}>取消</Button></div></div>}</div>;
+          })}
         </div>;
       })}
     </article>)}

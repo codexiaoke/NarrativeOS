@@ -104,6 +104,19 @@ export const VideoJobRecordSchema = Type.Object({ jobRef: ReferenceSchema, planR
   cancelAttemptedAt: Type.Optional(Type.String()),
   createdAt: Type.String(), updatedAt: Type.String(),
 }, { additionalProperties: false });
+export const VideoFeedbackDimensionSchema = Type.Union([
+  Type.Literal('pacing'), Type.Literal('action'), Type.Literal('identity'), Type.Literal('skin'),
+  Type.Literal('space'), Type.Literal('continuity'), Type.Literal('dialogue'), Type.Literal('sound_source'),
+  Type.Literal('sound_effect'), Type.Literal('text_leakage'), Type.Literal('other'),
+]);
+export const VideoFeedbackRecordSchema = Type.Object({ feedbackRef: ReferenceSchema, jobRef: ReferenceSchema,
+  dimension: VideoFeedbackDimensionSchema, atSeconds: Type.Optional(Type.Number({ minimum: 0, maximum: 600 })),
+  description: Type.String({ minLength: 1, maxLength: 2000 }), source: CreativeSourceSchema, createdAt: Type.String(),
+}, { additionalProperties: false });
+export const VideoAdoptionRecordSchema = Type.Object({ adoptionRef: ReferenceSchema, planRef: ReferenceSchema,
+  planVersion: Type.Integer({ minimum: 1 }), jobRef: ReferenceSchema,
+  note: Type.String({ minLength: 1, maxLength: 2000 }), clientId: ReferenceSchema, createdAt: Type.String(),
+}, { additionalProperties: false });
 const SequenceClipSchema = Type.Object({ entryRef: ReferenceSchema, kind: Type.Literal('shot'), shotRef: ReferenceSchema,
   shotVersion: Type.Integer({ minimum: 1 }), jobRef: Type.Optional(ReferenceSchema),
   sourceInSeconds: Type.Number({ minimum: 0, maximum: 600 }), durationSeconds: Type.Number({ exclusiveMinimum: 0, maximum: 60 }),
@@ -128,6 +141,8 @@ export const ProductionStateSchema = Type.Object({ scopeRef: ReferenceSchema, re
   plans: Type.Array(VideoPlanRecordSchema), jobs: Type.Array(VideoJobRecordSchema), sequences: Type.Array(SequenceRecordSchema),
   referenceMedia: Type.Optional(Type.Array(ReferenceMediaRecordSchema)),
   spatialLayouts: Type.Optional(Type.Array(SpatialLayoutRecordSchema)),
+  videoFeedbacks: Type.Optional(Type.Array(VideoFeedbackRecordSchema)),
+  videoAdoptions: Type.Optional(Type.Array(VideoAdoptionRecordSchema)),
 }, { additionalProperties: false });
 export type ProductionState = Static<typeof ProductionStateSchema>;
 export type VideoJobRecord = Static<typeof VideoJobRecordSchema>;
@@ -186,6 +201,13 @@ export const ReferenceMediaImportInputSchema = Type.Object({ ...WriteBase,
 export const VideoJobSubmitInputSchema = Type.Object({ ...WriteBase, planRef: ReferenceSchema }, { additionalProperties: false });
 export const VideoJobCancelInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema }, { additionalProperties: false });
 export const VideoJobRetryInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema }, { additionalProperties: false });
+export const VideoFeedbackSaveInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema,
+  dimension: VideoFeedbackDimensionSchema, atSeconds: VideoFeedbackRecordSchema.properties.atSeconds,
+  description: VideoFeedbackRecordSchema.properties.description, source: CreativeSourceSchema,
+}, { additionalProperties: false });
+export const VideoAdoptInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema,
+  note: VideoAdoptionRecordSchema.properties.note,
+}, { additionalProperties: false });
 const SequenceClipInputSchema = Type.Object({ entryRef: Type.Optional(ReferenceSchema), kind: Type.Literal('shot'), shotRef: ReferenceSchema,
   jobRef: Type.Optional(ReferenceSchema), sourceInSeconds: Type.Number({ minimum: 0, maximum: 600 }),
   durationSeconds: SequenceClipSchema.properties.durationSeconds,
@@ -212,5 +234,7 @@ export type VideoPlanSaveInput = Static<typeof VideoPlanSaveInputSchema>;
 export type VideoJobSubmitInput = Static<typeof VideoJobSubmitInputSchema>;
 export type VideoJobCancelInput = Static<typeof VideoJobCancelInputSchema>;
 export type VideoJobRetryInput = Static<typeof VideoJobRetryInputSchema>;
+export type VideoFeedbackSaveInput = Static<typeof VideoFeedbackSaveInputSchema>;
+export type VideoAdoptInput = Static<typeof VideoAdoptInputSchema>;
 export type ReferenceMediaImportInput = Static<typeof ReferenceMediaImportInputSchema>;
 export type SequenceSaveInput = Static<typeof SequenceSaveInputSchema>;

@@ -13,7 +13,7 @@ import { StudioReadInputSchema, StudioReadOutputSchema, VisualSubjectSaveInputSc
   VisualImportInputSchema, VisualAdoptInputSchema, VisualReviewInputSchema, StudioWriteOutputSchema } from '@narrativeos/contracts/studio';
 import { ProductionReadInputSchema, ProductionReadOutputSchema, ShotSaveInputSchema, SpatialLayoutSaveInputSchema, VideoPromptSaveInputSchema,
   WorkflowRegisterInputSchema, VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, VideoJobCancelInputSchema,
-  VideoJobRetryInputSchema, SequenceSaveInputSchema,
+  VideoJobRetryInputSchema, VideoFeedbackSaveInputSchema, VideoAdoptInputSchema, SequenceSaveInputSchema,
   ReferenceMediaImportInputSchema, ProductionWriteOutputSchema } from '@narrativeos/contracts/production';
 export interface Capability {
   name: string; path: string; description: string; inputSchema: TObject; outputSchema: TObject;
@@ -60,6 +60,10 @@ export function createCapabilities(application: Application): readonly Capabilit
         inputSchema: VideoJobCancelInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: production.videoJobCancel }),
       define({ name: 'video_job_retry', path: '/api/production/job/retry', description: '对已失败或已取消的任务创建新尝试，保留原任务记录；如果镜头、提示词、工作流或参考已变化则先复核方案。提交后立即返回新 jobRef。',
         inputSchema: VideoJobRetryInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: production.videoJobRetry }),
+      define({ name: 'video_feedback_save', path: '/api/production/video/feedback', description: '对已保存的视频候选按时间点记录节奏、动作、人物质感、空间、声音或意外文字等具体问题。保留原片与提示词版本供局部返修；反馈不等于采用。',
+        inputSchema: VideoFeedbackSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.videoFeedbackSave }),
+      define({ name: 'video_adopt', path: '/api/production/video/adopt', description: '用户明确认可当前方案的一段已保存视频时记录采用及理由。先 production_read 定位 jobRef 并核对原片和反馈；旧版方案或仅有生成成功状态不能自动采用。',
+        inputSchema: VideoAdoptInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.videoAdopt }),
     ] : []),
     ...(studio ? [
       define({ name: 'studio_read', path: '/api/studio/read', description: '读取道具、场景、分镜图的设计、提示词、真实候选、采用记录和版本复核状态。先读取现有项目与场次，避免重复建资产。',
