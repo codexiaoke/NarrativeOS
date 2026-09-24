@@ -119,12 +119,12 @@ export function ProjectReader({ project, view }: { project: ProjectOpen; view: '
         {(assetKind === 'all' || assetKind === 'characters') && (assetCharacter?.payload.entityType === 'Character'
           ? <div className="space-y-3">
               {characters.length > 1 && <ContentFilter label="选择人物" value={assetCharacter.entityRef} onChange={setAssetCharacterRef} scrollable options={characters.map(row => ({ value: row.entityRef, label: row.payload.entityType === 'Character' ? row.payload.data.name : '' }))} />}
-              <CharacterAssets key={assetCharacter.entityRef} scopeRef={scopeRef} characterRef={assetCharacter.entityRef} characterName={assetCharacter.payload.data.name} />
+              <CharacterAssets key={`${assetCharacter.entityRef}:${refreshKey}`} scopeRef={scopeRef} characterRef={assetCharacter.entityRef} characterName={assetCharacter.payload.data.name} />
             </div>
           : <p className="text-sm text-muted-foreground">还没有人物素材。</p>)}
-        <div hidden={assetKind === 'characters'}><StudioAssets scopeRef={scopeRef} kindFilter={assetKind === 'characters' ? 'all' : assetKind} /></div>
+        <div hidden={assetKind === 'characters'}><StudioAssets key={refreshKey} scopeRef={scopeRef} kindFilter={assetKind === 'characters' ? 'all' : assetKind} /></div>
       </div>}
-      {view === 'production' && <ProductionPanel scopeRef={scopeRef} />}
+      {view === 'production' && <ProductionPanel key={refreshKey} scopeRef={scopeRef} />}
       {selection && <ReferenceReader scopeRef={scopeRef} selection={selection} currentRevision={content.revision} onClose={() => setSelection(undefined)} onSelect={openRef} />}
     </>}
   </section>;

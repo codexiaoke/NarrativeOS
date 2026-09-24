@@ -86,7 +86,7 @@ export function App() {
     {error && <div role="alert" className="status-error mb-5">{error}</div>}
     {notice && <p role="status" className="status-info mb-5">{notice}</p>}
     {(authMode === 'login' || authMode === 'setup') && <AuthGate mode={authMode} onAuthenticated={loadAfterLogin} />}
-    {ready && page === 'settings' && configuration && <div className="view-enter max-w-3xl"><div className="view-heading"><h1>设置</h1></div><Card>
+    {ready && page === 'settings' && configuration && <div className="view-enter max-w-3xl"><div className="view-heading"><h1>设置</h1></div><Card className="settings-panel">
       <CardHeader><CardTitle>Jev 判断服务</CardTitle><CardDescription>帮助识别创作意图、需要调研的问题与证据支持程度。创作模型仍由你的 AI 客户端提供。</CardDescription></CardHeader>
       <form onSubmit={event => { event.preventDefault(); void run(save); }}>
         <CardContent className="space-y-5">
@@ -100,8 +100,8 @@ export function App() {
     </Card></div>}
     {ready && page === 'projects' && <section className="view-enter space-y-5" aria-label="作品列表">
       <div className="view-heading"><h1>作品</h1><Button variant="outline" disabled={busy} onClick={() => void run(refresh)}>刷新</Button></div>
-      {!projects.length && <Card><CardContent className="pt-6"><p>还没有作品。</p><p className="mt-2 text-sm text-muted-foreground">在 AI 客户端开始创作后，作品会显示在这里。</p></CardContent></Card>}
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{projects.map(item => <button type="button" key={item.projectRef} className="project-tile" aria-label={`查看${item.name}`} disabled={busy} onClick={() => void run(() => openProject(item.projectRef))}><span className="project-tile-mark"><ShellIcon name="reading" /></span><span className="min-w-0"><span className="block truncate text-base font-semibold">{item.name}</span><span className="mt-1.5 block text-xs text-muted-foreground">{new Date(item.createdAt).toLocaleDateString('zh-CN')}</span></span><span className="project-tile-arrow" aria-hidden="true">↗</span></button>)}</div>
+      {!projects.length && <div className="empty-state"><p>还没有作品。</p><p className="mt-2 text-sm text-muted-foreground">在 AI 客户端开始创作后，作品会显示在这里。</p></div>}
+      <div className="project-grid">{projects.map(item => <button type="button" key={item.projectRef} className="project-tile" aria-label={`查看${item.name}`} disabled={busy} onClick={() => void run(() => openProject(item.projectRef))}><span className="project-tile-arrow" aria-hidden="true">↗</span><span className="project-tile-copy"><span className="project-tile-title">{item.name}</span><time className="project-tile-date" dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleDateString('zh-CN')}</time></span></button>)}</div>
       {nextCursor && <Button variant="outline" disabled={busy} onClick={() => void run(async () => { const more = await api('/api/projects/list', { after: nextCursor }, ProjectListOutputSchema); setProjects(old => [...old, ...more.projects]); setNextCursor(more.nextCursor); })}>加载更多</Button>}
     </section>}
     {ready && project && projectPage && <ProjectReader key={project.project.projectRef} project={project} view={page} />}
