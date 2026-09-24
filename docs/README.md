@@ -21,6 +21,7 @@
 | [12 MCP 工具规模与入参](12-mcp-tools-and-parameters.md) | 大量工具如何发现和暴露，参数从哪里来，如何校验与安全重试 |
 | [13 首轮实施记录](13-first-delivery-implementation.md) | 双客户端文字共创的已确认范围、实施批次、进度与真实证据 |
 | [客户端调研依据](research/mcp-client-evidence.md) | 官方能力与实际待测项的边界 |
+| [TypeTale 功能对标调研](research/typetale-capability-gap-study-2026-09-24.md) | 官方功能依据、当前制作缺口与 Agent 交互下的补齐建议；尚非实施承诺 |
 
 ## 文档之间的关系
 
