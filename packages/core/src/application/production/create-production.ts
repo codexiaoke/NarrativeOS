@@ -210,13 +210,15 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       const state = persistence.read.production.read(input.scopeRef) ?? empty(input.scopeRef);
       const sequences = state.sequences ?? [];
       const currentShots = [...new Set(state.shots.map(item => item.shotRef))].map(ref => shot(state, ref));
+      const currentPlans = [...new Set(state.plans.map(item => item.planRef))].map(ref => plan(state, ref));
+      const currentSequences = [...new Set(sequences.map(item => item.sequenceRef))].map(ref => sequence(state, ref));
       return { ...state, sequences, referenceMedia: state.referenceMedia ?? [], spatialLayouts: state.spatialLayouts ?? [],
         videoFeedbacks: state.videoFeedbacks ?? [], videoAdoptions: state.videoAdoptions ?? [],
         workflows: state.workflows.map(({ graph: _graph, sourceDefinition: _sourceDefinition, ...summary }) => summary),
         narrativeRevision: project.scope.revision,
         shotReviews: currentShots.map(row => ({ ref: row.shotRef, reasons: shotSpaceChanged(state, row, narrative) ? ['space_changed'] : [] })).filter(row => row.reasons.length),
-        planReviews: state.plans.map(row => ({ ref: row.planRef, reasons: planReasons(state, row, narrative) })).filter(row => row.reasons.length),
-        sequenceReviews: sequences.map(row => ({ ref: row.sequenceRef, reasons: sequenceReasons(state, row, narrative) })).filter(row => row.reasons.length) };
+        planReviews: currentPlans.map(row => ({ ref: row.planRef, reasons: planReasons(state, row, narrative) })).filter(row => row.reasons.length),
+        sequenceReviews: currentSequences.map(row => ({ ref: row.sequenceRef, reasons: sequenceReasons(state, row, narrative) })).filter(row => row.reasons.length) };
     },
     shotSave(input: ShotSaveInput, ctx: ExecutionContext): ProductionWriteOutput {
       if (!Value.Check(ShotSaveInputSchema, input)) invalid('镜头参数无效。');

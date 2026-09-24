@@ -221,6 +221,18 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   production.videoPromptSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'second-video-prompt-revised',
     promptRef: secondPrompt.ref, shotRef: secondShot.ref, positive: 'He snaps toward the closed door at the first word.', source: ai }, ctx);
   assert.ok(read().planReviews.find(row => row.ref === twoShotPlan.ref)?.reasons.includes('video_prompt_changed'));
+  const refreshedTwoShotPlan = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision,
+    idempotencyKey: 'two-shot-plan-with-current-prompt', planRef: twoShotPlan.ref,
+    shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: twoShotWorkflow.ref,
+    shotPrompts: [{ slotId: 'first', shotRef: shot.ref, promptRef: videoPrompt.ref },
+      { slotId: 'second', shotRef: secondShot.ref, promptRef: secondPrompt.ref }],
+    references: [{ slotId: 'first-image', source: 'character', candidateRef: characterImage.ref },
+      { slotId: 'second-image', source: 'character', candidateRef: characterImage.ref }],
+    mediaReferences: [{ slotId: 'knocks', assetRef: audioReference.ref }] }, ctx);
+  assert.equal(refreshedTwoShotPlan.version, 2);
+  assert.equal(read().plans.filter(row => row.planRef === twoShotPlan.ref).length, 2, '历史方案仍保留');
+  assert.equal(read().planReviews.some(row => row.ref === twoShotPlan.ref), false,
+    '旧版提示词过期不能使已更新的同一方案继续显示待复核');
   uncertain = true;
   const uncertainJob = await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision,
     idempotencyKey: 'job-with-lost-response', planRef: plan.ref }, ctx);
@@ -248,4 +260,17 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     idempotencyKey: 'adopt-stale-video', jobRef: submitted.ref, note: '旧版不应继续采用。' }, ctx), errorCode('INVALID_INPUT'));
   await assert.rejects(production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'stale', planRef: plan.ref }, ctx), errorCode('INVALID_INPUT'));
   assert.equal(read().jobs.length, 5);
+  production.shotSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'shot-after-script-change',
+    shotRef: shot.ref, sceneRef, blockRefs: [blockRef], title: '工具包', action: '小礼犹豫后收起工具包。',
+    camera: '中景固定镜头。', durationSeconds: 3, characterRefs: [personRef], spatialLayoutRef: layout.ref,
+    visualSubjectRefs: [subject.ref], source: ai }, ctx);
+  const refreshedSequence = production.sequenceSave({ scopeRef, expectedProductionRevision: read().revision,
+    idempotencyKey: 'sequence-after-script-change', sequenceRef: sequence.ref, title: '两秒预演',
+    entries: [{ kind: 'shot', shotRef: shot.ref, sourceInSeconds: 0, durationSeconds: 1.5 },
+      { kind: 'black', durationSeconds: 0.5 }],
+    soundCues: [{ kind: 'effect', atSeconds: 0, description: '工具包落地声' }], source: ai }, ctx);
+  assert.equal(refreshedSequence.version, 2);
+  assert.equal(read().sequences.filter(row => row.sequenceRef === sequence.ref).length, 2, '历史剪辑方案仍保留');
+  assert.equal(read().sequenceReviews.some(row => row.ref === sequence.ref), false,
+    '旧版剪辑方案过期不能使已更新的同一方案继续显示待复核');
 });
