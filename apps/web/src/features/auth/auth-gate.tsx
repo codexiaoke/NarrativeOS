@@ -28,7 +28,7 @@ export function AuthGate({ mode, onAuthenticated }: { mode: 'login' | 'setup'; o
     <AuthBackdrop />
     <Card className="auth-panel">
       <CardHeader className="auth-panel-head">
-        <h1 className="auth-panel-title">{mode === 'setup' ? '设置密码' : '登录'}</h1>
+        <h1 className="auth-panel-title">{mode === 'setup' ? '设置密码' : 'NarrativeOS'}</h1>
       </CardHeader>
       <form onSubmit={event => { void submit(event); }}>
         <CardContent className="auth-panel-fields">
