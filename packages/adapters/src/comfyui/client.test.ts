@@ -163,3 +163,13 @@ test('双镜头导演台把不同镜头提示词和参考写进同一声画工�
     assert.equal(JSON.parse(String(graph['12']?.inputs.timeline_data)).segments[0].prompt, 'old first');
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test('云端取消只针对指定任务，不调用全局 interrupt', async () => {
+  const originalFetch = globalThis.fetch;
+  const paths: string[] = [];
+  globalThis.fetch = async input => { paths.push(String(input)); return Response.json({ cancelled: true }); };
+  try {
+    assert.equal(await createComfyClient().cancel?.({ baseUrl: 'https://comfy.example.test', promptId: 'prompt-42' }), true);
+    assert.deepEqual(paths, ['https://comfy.example.test/api/jobs/prompt-42/cancel']);
+  } finally { globalThis.fetch = originalFetch; }
+});

@@ -21,7 +21,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   const dir = mkdtempSync(join(tmpdir(), 'narrativeos-production-'));
   const db = createSqlitePersistence({ databasePath: join(dir, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations') });
   t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
-  const calls = { submit: 0, inspect: 0, collect: 0 };
+  const calls = { submit: 0, inspect: 0, collect: 0, cancel: 0 };
   let submittedDuration: number | undefined;
   let uncertain = false;
   const comfy: ComfyClient = {
@@ -29,6 +29,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
       if (uncertain) throw Object.assign(new Error('response lost'), { uncertain: true }); return { promptId: 'remote-1' }; },
     async inspect() { calls.inspect++; return { status: 'complete', filename: 'shot.mp4', subfolder: '', type: 'output' }; },
     async reconcile() { return { promptId: 'remote-2' }; },
+    async cancel() { calls.cancel++; return true; },
     async collect() { calls.collect++; return mp4; },
   };
   const ports = { persistence: db, system, mediaFiles: createMediaFiles(join(dir, 'media')),
@@ -189,9 +190,16 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     mediaReferences: [{ slotId: 'knocks', assetRef: audioReference.ref }] }, ctx);
   assert.equal(read().plans.find(row => row.planRef === twoShotPlan.ref)?.shotPrompts?.length, 2);
   assert.equal(read().plans.find(row => row.planRef === twoShotPlan.ref)?.mediaReferences?.[0]?.assetRef, audioReference.ref);
-  await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision,
+  const twoShotJob = await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision,
     idempotencyKey: 'two-shot-job', planRef: twoShotPlan.ref }, ctx);
   assert.equal(calls.submit, 1, '双镜头任务提交只落库，不等待云端执行');
+  production.videoJobCancel({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'cancel-before-upload', jobRef: twoShotJob.ref }, ctx);
+  assert.equal(read().jobs.find(item => item.jobRef === twoShotJob.ref)?.status, 'cancelled');
+  await resumed.advanceJob(scopeRef, twoShotJob.ref);
+  assert.equal(calls.submit, 1, '取消排队任务不会上传或调用云端');
+  const retried = await production.videoJobRetry({ scopeRef, expectedProductionRevision: read().revision,
+    idempotencyKey: 'retry-cancelled', jobRef: twoShotJob.ref }, ctx);
+  assert.equal(read().jobs.find(item => item.jobRef === retried.ref)?.retryOfJobRef, twoShotJob.ref);
   production.videoPromptSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'second-video-prompt-revised',
     promptRef: secondPrompt.ref, shotRef: secondShot.ref, positive: 'He snaps toward the closed door at the first word.', source: ai }, ctx);
   assert.ok(read().planReviews.find(row => row.ref === twoShotPlan.ref)?.reasons.includes('video_prompt_changed'));
@@ -201,6 +209,10 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   await resumed.advanceJob(scopeRef, uncertainJob.ref); assert.equal(read().jobs.at(-1)?.status, 'reconciling');
   await resumed.advanceJob(scopeRef, uncertainJob.ref); assert.equal(read().jobs.at(-1)?.status, 'running');
   assert.equal(calls.submit, 2);
+  production.videoJobCancel({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'cancel-running', jobRef: uncertainJob.ref }, ctx);
+  await resumed.advanceJob(scopeRef, uncertainJob.ref);
+  assert.equal(calls.cancel, 1);
+  assert.equal(read().jobs.find(item => item.jobRef === uncertainJob.ref)?.status, 'cancelled');
   const current = app.projectOpen({ projectRef: project.project.projectRef }, ctx).scope.revision;
   await app.changesCommit({ scopeRef, expectedRevision: current, idempotencyKey: 'edit', summary: '改动作', operations: [
     { action: 'scene_edit', sceneRef, edits: [{ action: 'update', blockRef, changes: { kind: 'action', text: '小礼犹豫后才把工具包推到椅子底下。' } }] },
@@ -209,5 +221,5 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   assert.ok(read().planReviews.find(row => row.ref === twoShotPlan.ref)?.reasons.includes('script_changed'));
   assert.ok(read().sequenceReviews.find(row => row.ref === sequence.ref)?.reasons.includes('script_changed'));
   await assert.rejects(production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'stale', planRef: plan.ref }, ctx), errorCode('INVALID_INPUT'));
-  assert.equal(read().jobs.length, 4);
+  assert.equal(read().jobs.length, 5);
 });

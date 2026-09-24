@@ -85,7 +85,7 @@ export const VideoPlanRecordSchema = Type.Object({ planRef: ReferenceSchema, ver
   generationDuration: Type.Optional(Type.Number({ exclusiveMinimum: 0, maximum: 600 })), createdAt: Type.String(),
 }, { additionalProperties: false });
 export const VideoJobStatusSchema = Type.Union([Type.Literal('queued'), Type.Literal('submitting'), Type.Literal('running'),
-  Type.Literal('reconciling'), Type.Literal('collecting'), Type.Literal('succeeded'), Type.Literal('failed')]);
+  Type.Literal('reconciling'), Type.Literal('collecting'), Type.Literal('succeeded'), Type.Literal('failed'), Type.Literal('cancelled')]);
 export const VideoFileRecordSchema = Type.Object({ assetRef: ReferenceSchema, sha256: Type.String({ pattern: '^[a-f0-9]{64}$' }),
   mimeType: Type.Union([Type.Literal('video/mp4'), Type.Literal('video/webm')]), sizeBytes: Type.Integer({ minimum: 1 }), createdAt: Type.String(),
 }, { additionalProperties: false });
@@ -93,6 +93,8 @@ export const VideoJobRecordSchema = Type.Object({ jobRef: ReferenceSchema, planR
   status: VideoJobStatusSchema, providerUrl: Type.String(), providerPromptId: Type.Optional(ReferenceSchema),
   remoteOutput: Type.Optional(Type.Object({ filename: ReferenceSchema, subfolder: Type.String(), type: Type.String() }, { additionalProperties: false })),
   output: Type.Optional(VideoFileRecordSchema), errorCode: Type.Optional(Type.String()), stage: Type.String(),
+  retryOfJobRef: Type.Optional(ReferenceSchema), cancelRequestedAt: Type.Optional(Type.String()),
+  cancelAttemptedAt: Type.Optional(Type.String()),
   createdAt: Type.String(), updatedAt: Type.String(),
 }, { additionalProperties: false });
 const SequenceClipSchema = Type.Object({ entryRef: ReferenceSchema, kind: Type.Literal('shot'), shotRef: ReferenceSchema,
@@ -168,6 +170,8 @@ export const ReferenceMediaImportInputSchema = Type.Object({ ...WriteBase,
   source: ImageSourceSchema,
 }, { additionalProperties: false });
 export const VideoJobSubmitInputSchema = Type.Object({ ...WriteBase, planRef: ReferenceSchema }, { additionalProperties: false });
+export const VideoJobCancelInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema }, { additionalProperties: false });
+export const VideoJobRetryInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema }, { additionalProperties: false });
 const SequenceClipInputSchema = Type.Object({ entryRef: Type.Optional(ReferenceSchema), kind: Type.Literal('shot'), shotRef: ReferenceSchema,
   jobRef: Type.Optional(ReferenceSchema), sourceInSeconds: Type.Number({ minimum: 0, maximum: 600 }),
   durationSeconds: SequenceClipSchema.properties.durationSeconds,
@@ -191,5 +195,7 @@ export type VideoPromptSaveInput = Static<typeof VideoPromptSaveInputSchema>;
 export type WorkflowRegisterInput = Static<typeof WorkflowRegisterInputSchema>;
 export type VideoPlanSaveInput = Static<typeof VideoPlanSaveInputSchema>;
 export type VideoJobSubmitInput = Static<typeof VideoJobSubmitInputSchema>;
+export type VideoJobCancelInput = Static<typeof VideoJobCancelInputSchema>;
+export type VideoJobRetryInput = Static<typeof VideoJobRetryInputSchema>;
 export type ReferenceMediaImportInput = Static<typeof ReferenceMediaImportInputSchema>;
 export type SequenceSaveInput = Static<typeof SequenceSaveInputSchema>;

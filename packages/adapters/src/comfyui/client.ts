@@ -158,6 +158,12 @@ export function createComfyClient(): ComfyClient {
       }
       return undefined;
     },
+    async cancel({ baseUrl, promptId }) {
+      const response = await request(endpoint(baseUrl, `api/jobs/${encodeURIComponent(promptId)}/cancel`), { method: 'POST' });
+      if (response.status === 404) return false;
+      if (!response.ok) throw new Error('ComfyUI targeted cancellation unavailable');
+      return (await json(response)).cancelled === true;
+    },
     async collect({ baseUrl, filename, subfolder, type }) {
       const url = endpoint(baseUrl, 'view'); url.searchParams.set('filename', filename); url.searchParams.set('subfolder', subfolder); url.searchParams.set('type', type);
       const response = await request(url, undefined, 120000);

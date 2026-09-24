@@ -2,10 +2,12 @@ import { BusinessError, Value } from '@narrativeos/contracts/common';
 import type { ContentSnapshot } from '@narrativeos/contracts/changes';
 import type { SceneData } from '@narrativeos/contracts/script';
 import { ProductionReadInputSchema, ShotSaveInputSchema, VideoPromptSaveInputSchema, WorkflowRegisterInputSchema,
-  VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, SequenceSaveInputSchema, type ProductionReadOutput, type ProductionState,
+  VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, VideoJobCancelInputSchema, VideoJobRetryInputSchema,
+  SequenceSaveInputSchema, type ProductionReadOutput, type ProductionState,
   ReferenceMediaImportInputSchema, type ReferenceMediaImportInput,
   type ProductionWriteOutput, type ShotSaveInput, type VideoPromptSaveInput, type WorkflowRegisterInput,
-  type VideoPlanSaveInput, type VideoJobSubmitInput, type SequenceSaveInput, type SequenceRecord,
+  type VideoPlanSaveInput, type VideoJobSubmitInput, type VideoJobCancelInput, type VideoJobRetryInput,
+  type SequenceSaveInput, type SequenceRecord,
   type VideoJobRecord, type WorkflowGraph,
 } from '@narrativeos/contracts/production';
 import type { MediaState } from '@narrativeos/contracts/media';
@@ -167,11 +169,13 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       tx.operations.save({ ...operation, fingerprint, result }); return result;
     });
   }
-  function updateJob(scopeRef: string, jobRef: string, change: (job: VideoJobRecord) => void) {
-    persistence.transaction(tx => {
+  function updateJob(scopeRef: string, jobRef: string, change: (job: VideoJobRecord) => void, expectedStatus?: VideoJobRecord['status']) {
+    return persistence.transaction(tx => {
       const state = structuredClone(tx.production.read(scopeRef) ?? missing());
       const priorRevision = state.revision, job = state.jobs.find(item => item.jobRef === jobRef) ?? missing();
+      if (expectedStatus && job.status !== expectedStatus) return false;
       change(job); job.updatedAt = system.now(); state.revision = system.newRef('production_rev'); tx.production.save(state, priorRevision);
+      return true;
     });
   }
   function stateForJob(scopeRef: string, jobRef: string) {
@@ -466,6 +470,33 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         return { ref: jobRef };
       });
     },
+    videoJobCancel(input: VideoJobCancelInput, ctx: ExecutionContext): ProductionWriteOutput {
+      if (!Value.Check(VideoJobCancelInputSchema, input)) invalid('取消任务参数无效。');
+      return write('video_job_cancel', input, ctx, state => {
+        const job = state.jobs.find(item => item.jobRef === input.jobRef) ?? missing();
+        if (['succeeded', 'failed', 'cancelled'].includes(job.status)) invalid('这项任务已经结束。');
+        if (job.status === 'queued') { job.status = 'cancelled'; job.stage = '已取消，尚未提交云端'; }
+        else { job.cancelRequestedAt = system.now(); delete job.cancelAttemptedAt; job.stage = '已请求取消，正在核对云端任务'; }
+        job.updatedAt = system.now();
+        return { ref: job.jobRef };
+      });
+    },
+    async videoJobRetry(input: VideoJobRetryInput, ctx: ExecutionContext): Promise<ProductionWriteOutput> {
+      if (!Value.Check(VideoJobRetryInputSchema, input)) invalid('重试任务参数无效。');
+      scope(input.scopeRef, ctx, 'write');
+      const providerUrl = (await ports.getComfyUrl()).trim();
+      if (!providerUrl) invalid('请先在网页设置中填写可连接的 ComfyUI API 地址。');
+      return write('video_job_retry', input, ctx, (state, narrative) => {
+        const prior = state.jobs.find(item => item.jobRef === input.jobRef) ?? missing();
+        if (!['failed', 'cancelled'].includes(prior.status)) invalid('只有已失败或已取消的任务可以重试。');
+        const selectedPlan = state.plans.find(item => item.planRef === prior.planRef && item.version === prior.planVersion) ?? missing();
+        if (planReasons(state, selectedPlan, narrative).length) invalid('作品或参考已变化，请先复核执行方案再提交。');
+        const jobRef = system.newRef('video_job'), now = system.now();
+        state.jobs.push({ jobRef, retryOfJobRef: prior.jobRef, planRef: prior.planRef, planVersion: prior.planVersion,
+          status: 'queued', providerUrl, stage: '已重新提交，等待后台处理', createdAt: now, updatedAt: now });
+        return { ref: jobRef };
+      });
+    },
     async videoFileRead(scopeRef: string, jobRef: string, ctx: ExecutionContext) {
       scope(scopeRef, ctx, 'read');
       const job = persistence.read.production.read(scopeRef)?.jobs.find(item => item.jobRef === jobRef) ?? missing();
@@ -481,7 +512,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
     async advanceJob(scopeRef: string, jobRef: string) {
       const { job, selectedPlan, selectedWorkflow, selectedPrompt, selectedShotPrompts } = stateForJob(scopeRef, jobRef);
       if (job.status === 'queued') {
-        updateJob(scopeRef, jobRef, row => { row.status = 'submitting'; row.stage = '上传参考图并提交工作流'; });
+        if (!updateJob(scopeRef, jobRef, row => { row.status = 'submitting'; row.stage = '上传参考图并提交工作流'; }, 'queued')) return;
         try {
           const result = await comfy.submit({ baseUrl: job.providerUrl, jobRef, workflow: selectedWorkflow,
             graph: selectedWorkflow.graph, prompt: selectedPrompt.positive,
@@ -499,6 +530,13 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           updateJob(scopeRef, jobRef, row => { row.status = uncertain ? 'reconciling' : 'failed'; row.stage = uncertain ? '正在核对云端任务' : '云端提交失败';
             if (!uncertain) row.errorCode = 'submission_failed'; });
         }
+        return;
+      }
+      if (job.cancelRequestedAt && job.providerPromptId && !job.cancelAttemptedAt && job.status !== 'collecting') {
+        const cancelled = await comfy.cancel?.({ baseUrl: job.providerUrl, promptId: job.providerPromptId }).catch(() => false) ?? false;
+        updateJob(scopeRef, jobRef, row => { row.cancelAttemptedAt = system.now();
+          if (cancelled) { row.status = 'cancelled'; row.stage = '云端已接受定向取消'; }
+          else row.stage = '云端未确认取消，继续核对结果'; });
         return;
       }
       if (job.status === 'submitting') {
@@ -521,7 +559,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           const bytes = await comfy.collect({ baseUrl: job.providerUrl, ...job.remoteOutput });
           const stored = await videoFiles.put(bytes);
           updateJob(scopeRef, jobRef, row => { row.status = 'succeeded'; row.output = { assetRef: system.newRef('video_asset'), ...stored, createdAt: system.now() };
-            row.stage = '视频已生成，等待查看和选择'; });
+            row.stage = row.cancelRequestedAt ? '取消未生效，视频已保存为候选' : '视频已生成，等待查看和选择'; });
         } catch { /* Keep the persisted remote output so a later worker tick can retry collection. */ }
       }
     },

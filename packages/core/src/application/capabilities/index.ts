@@ -12,7 +12,8 @@ import { MediaReadInputSchema, MediaReadOutputSchema, LookSaveInputSchema, Requi
 import { StudioReadInputSchema, StudioReadOutputSchema, VisualSubjectSaveInputSchema, VisualPromptSaveInputSchema,
   VisualImportInputSchema, VisualAdoptInputSchema, VisualReviewInputSchema, StudioWriteOutputSchema } from '@narrativeos/contracts/studio';
 import { ProductionReadInputSchema, ProductionReadOutputSchema, ShotSaveInputSchema, VideoPromptSaveInputSchema,
-  WorkflowRegisterInputSchema, VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, SequenceSaveInputSchema,
+  WorkflowRegisterInputSchema, VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, VideoJobCancelInputSchema,
+  VideoJobRetryInputSchema, SequenceSaveInputSchema,
   ReferenceMediaImportInputSchema, ProductionWriteOutputSchema } from '@narrativeos/contracts/production';
 export interface Capability {
   name: string; path: string; description: string; inputSchema: TObject; outputSchema: TObject;
@@ -53,6 +54,10 @@ export function createCapabilities(application: Application): readonly Capabilit
         inputSchema: VideoPlanSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.videoPlanSave }),
       define({ name: 'video_job_submit', path: '/api/production/job/submit', description: '把已复核的视频执行方案持久化为后台任务并立即返回 jobRef；无需在聊天中轮询等待。云端多图上传、提交、进度和视频回收由服务进程执行，重新打开网页或 production_read 查看状态。',
         inputSchema: VideoJobSubmitInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: production.videoJobSubmit }),
+      define({ name: 'video_job_cancel', path: '/api/production/job/cancel', description: '取消尚未提交云端的任务；已提交时只针对该任务请求云端定向取消，未确认停止前继续核对结果，不误停其他任务。返回后从 production_read 查看真实状态。',
+        inputSchema: VideoJobCancelInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: production.videoJobCancel }),
+      define({ name: 'video_job_retry', path: '/api/production/job/retry', description: '对已失败或已取消的任务创建新尝试，保留原任务记录；如果镜头、提示词、工作流或参考已变化则先复核方案。提交后立即返回新 jobRef。',
+        inputSchema: VideoJobRetryInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: production.videoJobRetry }),
     ] : []),
     ...(studio ? [
       define({ name: 'studio_read', path: '/api/studio/read', description: '读取道具、场景、分镜图的设计、提示词、真实候选、采用记录和版本复核状态。先读取现有项目与场次，避免重复建资产。',

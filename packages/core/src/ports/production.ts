@@ -28,5 +28,6 @@ export interface ComfyClient {
     { status: 'running' } | { status: 'failed'; code: string } | { status: 'complete'; filename: string; subfolder: string; type: string }
   >;
   reconcile(input: { baseUrl: string; jobRef: string; outputNodeId: string }): Promise<{ promptId: string } | undefined>;
+  cancel?(input: { baseUrl: string; promptId: string }): Promise<boolean>;
   collect(input: { baseUrl: string; filename: string; subfolder: string; type: string }): Promise<Buffer>;
 }
