@@ -180,9 +180,10 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   const timelinePort = (jsonPath: (string | number)[]) => ({ nodeId: '12', inputName: 'timeline_data', jsonPath });
   const twoShotWorkflow = production.workflowRegister({ scopeRef, expectedProductionRevision: read().revision,
     idempotencyKey: 'two-shot-workflow', name: '双镜头原生声画导演台', graph: {
-      '12': { class_type: 'MiniMaxH3Director', inputs: { global_prompt: 'global', timeline_data: timeline } },
+      '12': { class_type: 'MiniMaxH3Director', inputs: { global_prompt: 'global', local_prompts: 'first | second', timeline_data: timeline } },
       '20': { class_type: 'SaveVideo', inputs: { frames: ['12', 0], audio: ['12', 1] } },
     }, promptPort: { nodeId: '12', inputName: 'global_prompt' },
+    shotPromptJoin: { port: { nodeId: '12', inputName: 'local_prompts' }, separator: '|' },
     shotPromptSlots: [
       { slotId: 'first', label: '第一镜', port: timelinePort(['segments', 0, 'prompt']),
         startFramesPort: timelinePort(['segments', 0, 'start']), lengthFramesPort: timelinePort(['segments', 0, 'length']) },

@@ -112,12 +112,13 @@ test('双镜头导演台把不同镜头提示词和参考写进同一声画工�
       { start: 73, length: 73, prompt: 'old second', negativePrompt: 'old negative second', refs: [{ imageFile: 'old-second.png' }] },
     ], output: { audioMode: 'generate' } };
   const graph: WorkflowRecord['graph'] = {
-    '12': { class_type: 'MiniMaxH3Director', inputs: { global_prompt: 'old global', timeline_data: JSON.stringify(timeline) } },
+    '12': { class_type: 'MiniMaxH3Director', inputs: { global_prompt: 'old global', local_prompts: 'old first | old second', timeline_data: JSON.stringify(timeline) } },
     '7': { class_type: 'SaveVideo', inputs: { frames: ['12', 0], audio: ['12', 1] } },
   };
   const target = (jsonPath: (string | number)[]) => ({ nodeId: '12', inputName: 'timeline_data', jsonPath });
   const workflow: WorkflowRecord = { workflowRef: 'two-shot-director', version: 1, name: '双镜头有声导演台', graph, graphHash: 'hash',
     promptPort: { nodeId: '12', inputName: 'global_prompt' },
+    shotPromptJoin: { port: { nodeId: '12', inputName: 'local_prompts' }, separator: '|' },
     shotPromptSlots: [
       { slotId: 'first', label: '第一镜', port: target(['segments', 0, 'prompt']),
         negativePort: target(['segments', 0, 'negativePrompt']),
@@ -158,6 +159,8 @@ test('双镜头导演台把不同镜头提示词和参考写进同一声画工�
     const actual = JSON.parse(String(submitted?.['12']?.inputs.timeline_data));
     assert.equal(actual.segments[0].prompt, 'He reacts to three knocks; the sound is outside the closed door.');
     assert.equal(actual.segments[1].prompt, 'He turns toward the door; his mother speaks from the hallway.');
+    assert.equal(submitted?.['12']?.inputs.local_prompts,
+      'He reacts to three knocks; the sound is outside the closed door.|He turns toward the door; his mother speaks from the hallway.');
     assert.equal(actual.segments[0].negativePrompt, 'No extra knocks.');
     assert.equal(actual.segments[1].negativePrompt, 'No visible woman.');
     assert.equal(actual.segments[0].refs[0].imageFile, 'uploaded-1.png');
@@ -165,6 +168,12 @@ test('双镜头导演台把不同镜头提示词和参考写进同一声画工�
     assert.equal(actual.segments[0].refAudios[0].fileName, 'uploaded-3.wav');
     assert.deepEqual(submitted?.['7']?.inputs, { frames: ['12', 0], audio: ['12', 1] });
     assert.equal(JSON.parse(String(graph['12']?.inputs.timeline_data)).segments[0].prompt, 'old first');
+    assert.equal(graph['12']?.inputs.local_prompts, 'old first | old second');
+    await assert.rejects(createComfyClient().submit({ baseUrl: 'https://comfy.example.test', jobRef: 'invalid-joined-prompt',
+      workflow, graph, prompt: 'global', shotPrompts: [
+        { slotId: 'first', prompt: 'wrong | extra split' }, { slotId: 'second', prompt: 'second' },
+      ], references: [], readImage: async () => Buffer.from('image') }));
+    assert.equal(uploadCount, 3, '分隔符冲突应在上传参考素材前拒绝');
   } finally { globalThis.fetch = originalFetch; }
 });
 

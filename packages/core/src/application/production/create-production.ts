@@ -376,7 +376,14 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
             for (const target of segment.negativeMirrors ?? []) claim(target, 'string');
           }
           if (nextFrame !== totalFrames) invalid('多镜头时间线各段帧数与总帧数不一致。');
-        } else if (input.frameRatePort || input.totalFramesPort) invalid('时间线帧率和总帧数须与多镜头提示词槽位一起登记。');
+          if (input.shotPromptJoin) {
+            claim(input.shotPromptJoin.port, 'string');
+            const joined = port(input.graph, input.shotPromptJoin.port);
+            if (typeof joined !== 'string' || joined.split(input.shotPromptJoin.separator).length !== input.shotPromptSlots.length)
+              invalid('拼接提示词的段数与时间线镜头数量不一致。');
+          }
+        } else if (input.frameRatePort || input.totalFramesPort || input.shotPromptJoin)
+          invalid('时间线帧率、总帧数和拼接提示词须与多镜头槽位一起登记。');
         if (!input.graph[input.outputNodeId]) invalid('工作流输出节点不存在。');
         const slotIds = new Set<string>();
         for (const slot of input.imageSlots) {
@@ -404,6 +411,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           ...(input.referenceMediaSlots ? { referenceMediaSlots: input.referenceMediaSlots } : {}),
           ...(input.shotPromptSlots ? { shotPromptSlots: input.shotPromptSlots,
             frameRatePort: input.frameRatePort!, totalFramesPort: input.totalFramesPort! } : {}),
+          ...(input.shotPromptJoin ? { shotPromptJoin: input.shotPromptJoin } : {}),
           ...(input.durationControl ? { durationControl: input.durationControl } : {}),
           ...(input.sourcePath ? { sourcePath: input.sourcePath } : {}),
           ...(input.sourceDefinition ? { sourceDefinition: input.sourceDefinition, sourceHash: system.fingerprint(input.sourceDefinition) } : {}),

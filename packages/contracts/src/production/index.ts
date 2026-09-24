@@ -30,6 +30,9 @@ export const ShotPromptSlotSchema = Type.Object({ slotId: ReferenceSchema, label
   negativePort: Type.Optional(WorkflowPortSchema), negativeMirrors: Type.Optional(Type.Array(WorkflowPortSchema, { maxItems: 32 })),
   startFramesPort: WorkflowPortSchema, lengthFramesPort: WorkflowPortSchema,
 }, { additionalProperties: false });
+export const ShotPromptJoinSchema = Type.Object({ port: WorkflowPortSchema,
+  separator: Type.String({ minLength: 1, maxLength: 8 }),
+}, { additionalProperties: false });
 export const DurationControlSchema = Type.Object({ port: WorkflowPortSchema,
   unit: Type.Union([Type.Literal('seconds'), Type.Literal('frames')]),
   minimum: Type.Number({ exclusiveMinimum: 0, maximum: 600 }), maximum: Type.Number({ exclusiveMinimum: 0, maximum: 600 }),
@@ -46,6 +49,7 @@ export const WorkflowRecordSchema = Type.Object({ workflowRef: ReferenceSchema, 
   imageSlots: Type.Array(ImageSlotSchema, { maxItems: 32 }),
   referenceMediaSlots: Type.Optional(Type.Array(ReferenceMediaSlotSchema, { maxItems: 32 })),
   shotPromptSlots: Type.Optional(Type.Array(ShotPromptSlotSchema, { minItems: 2, maxItems: 32 })),
+  shotPromptJoin: Type.Optional(ShotPromptJoinSchema),
   frameRatePort: Type.Optional(WorkflowPortSchema), totalFramesPort: Type.Optional(WorkflowPortSchema),
   outputNodeId: NodeId, source: CreativeSourceSchema, createdAt: Type.String(),
 }, { additionalProperties: false });
@@ -189,6 +193,7 @@ export const WorkflowRegisterInputSchema = Type.Object({ ...WriteBase, workflowR
   imageSlots: WorkflowRecordSchema.properties.imageSlots,
   referenceMediaSlots: WorkflowRecordSchema.properties.referenceMediaSlots,
   shotPromptSlots: WorkflowRecordSchema.properties.shotPromptSlots,
+  shotPromptJoin: WorkflowRecordSchema.properties.shotPromptJoin,
   frameRatePort: WorkflowRecordSchema.properties.frameRatePort, totalFramesPort: WorkflowRecordSchema.properties.totalFramesPort,
   outputNodeId: NodeId, source: CreativeSourceSchema,
   sourcePath: WorkflowRecordSchema.properties.sourcePath, sourceDefinition: WorkflowRecordSchema.properties.sourceDefinition,

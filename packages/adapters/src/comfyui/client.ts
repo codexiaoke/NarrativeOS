@@ -51,6 +51,9 @@ async function request(url: URL, init?: RequestInit, timeout = 30000) {
 export function createComfyClient(): ComfyClient {
   return {
     async submit(input) {
+      const join = input.workflow.shotPromptJoin;
+      if (join && input.shotPrompts?.some(item => item.prompt.includes(join.separator)))
+        throw submissionError(false);
       const graph = structuredClone(input.graph);
       for (const ref of input.references) {
         const slot = input.workflow.imageSlots.find(item => item.slotId === ref.slotId);
@@ -93,6 +96,10 @@ export function createComfyClient(): ComfyClient {
             setGraphValue(graph, slot.negativePort, segment.negativePrompt ?? '');
             for (const target of slot.negativeMirrors ?? []) setGraphValue(graph, target, segment.negativePrompt ?? '');
           }
+        }
+        if (input.workflow.shotPromptJoin) {
+          const { port, separator } = input.workflow.shotPromptJoin;
+          setGraphValue(graph, port, input.shotPrompts.map(item => item.prompt).join(separator));
         }
       } else if (input.shotPrompts?.length) throw submissionError(false);
       if (input.workflow.globalPromptPort) {
