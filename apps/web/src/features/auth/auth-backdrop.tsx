@@ -1,142 +1,151 @@
 import { useEffect, useRef } from 'react';
 
+const vertexSource = `
+  attribute vec2 position;
+  void main() { gl_Position = vec4(position, 0.0, 1.0); }
+`;
+
+const fragmentSource = `
+  #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+  #else
+    precision mediump float;
+  #endif
+  uniform vec2 resolution;
+  uniform float time;
+
+  float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+  }
+  float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0)), f.x), f.y);
+  }
+  float field(vec2 p) {
+    float result = 0.0, weight = 0.5;
+    for (int i = 0; i < 3; i++) {
+      result += weight * noise(p);
+      p = mat2(1.6, -1.2, 1.2, 1.6) * p + 4.3;
+      weight *= 0.5;
+    }
+    return result;
+  }
+  void main() {
+    vec2 uv = gl_FragCoord.xy / resolution;
+    vec2 p = (gl_FragCoord.xy - resolution * 0.5) / min(resolution.x, resolution.y);
+    float t = time * 0.22;
+    vec2 flow = vec2(field(p * 1.15 + vec2(t * 0.24, -t * 0.18)),
+                     field(p * 1.15 + vec2(5.2 - t * 0.2, 3.1 + t * 0.22)));
+    float silk = field(p * 0.8 + flow * 1.2 + vec2(t * 0.12, -t * 0.08));
+    float fold = 0.5 + 0.5 * sin(p.x * 6.2 + p.y * 4.8 + silk * 6.0 - t);
+    float undertone = 0.5 + 0.5 * sin(p.x * -3.5 + p.y * 5.0 + silk * 4.0 + t * 0.6);
+    float body = pow(fold, 3.0);
+    float edge = pow(fold, 54.0);
+    float light = 0.55 + 0.45 * field(p * 0.8 + flow + 2.0);
+    vec3 color = vec3(0.027, 0.043, 0.066);
+    color += vec3(0.055, 0.27, 0.38) * body * light;
+    color += vec3(0.025, 0.11, 0.19) * pow(undertone, 3.0);
+    color += vec3(0.27, 0.56, 0.67) * edge * light * 0.85;
+    color += vec3(0.02, 0.05, 0.09) * (1.0 - fold);
+    color *= 0.78 + 0.22 * smoothstep(0.0, 0.65, length(uv - 0.5));
+    color += (hash(gl_FragCoord.xy) - 0.5) * 0.012;
+    gl_FragColor = vec4(color, 1.0);
+  }
+`;
+
 export function AuthBackdrop() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    const context = canvas?.getContext('2d');
-    if (!canvas || !context) return;
+    const gl = canvas?.getContext('webgl', { alpha: true, antialias: false, depth: false, powerPreference: 'low-power' });
+    // The CSS light field remains visible when WebGL is unavailable.
+    if (!canvas || !gl) return;
+    const shaders: WebGLShader[] = [];
+    const compile = (type: number, source: string) => {
+      const shader = gl.createShader(type);
+      if (!shader) return null;
+      shaders.push(shader);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      return gl.getShaderParameter(shader, gl.COMPILE_STATUS) ? shader : null;
+    };
+    const vertex = compile(gl.VERTEX_SHADER, vertexSource);
+    const fragment = compile(gl.FRAGMENT_SHADER, fragmentSource);
+    const program = gl.createProgram();
+    const buffer = gl.createBuffer();
+    const dispose = () => {
+      if (buffer) gl.deleteBuffer(buffer);
+      if (program) gl.deleteProgram(program);
+      shaders.forEach(shader => gl.deleteShader(shader));
+    };
+    if (!vertex || !fragment || !program || !buffer) { dispose(); return; }
+    gl.attachShader(program, vertex);
+    gl.attachShader(program, fragment);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { dispose(); return; }
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+    const position = gl.getAttribLocation(program, 'position');
+    gl.enableVertexAttribArray(position);
+    gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+    const resolution = gl.getUniformLocation(program, 'resolution');
+    const time = gl.getUniformLocation(program, 'time');
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    let width = 0;
-    let height = 0;
     let frame = 0;
     let elapsed = 0;
     let previous = 0;
+    let lastDraw = 0;
+    let contextLost = false;
 
-    function draw(time: number) {
-      if (!context || width === 0 || height === 0) return;
-      const ctx = context;
-      ctx.clearRect(0, 0, width, height);
-      const columns = Math.max(4, Math.min(24, Math.ceil(width / 105)));
-      const rows = Math.max(4, Math.min(16, Math.ceil(height / 105)));
-      const cellWidth = width / columns;
-      const cellHeight = height / rows;
-      const points: { x: number; y: number; phase: number }[] = [];
-
-      // Anchor nodes in every viewport cell so motion never leaves a corner empty.
-      for (let row = 0; row <= rows; row++) {
-        for (let column = 0; column <= columns; column++) {
-          const phase = row * 7.13 + column * 3.79;
-          points.push({
-            x: column * cellWidth + (Math.sin(phase * 2) * .24 + Math.sin(time * .38 + phase) * .18) * cellWidth,
-            y: row * cellHeight + (Math.cos(phase * 1.7) * .24 + Math.cos(time * .31 + phase) * .18) * cellHeight,
-            phase,
-          });
-        }
-      }
-
-      const connect = (a: typeof points[number], b: typeof points[number], index: number) => {
-        const pulse = (Math.sin(time * .55 + a.phase) + 1) / 2;
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = `rgba(88, 181, 222, ${.16 + pulse * .16})`;
-        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-        if (index % 11 !== 0) return;
-
-        const progress = (time * .28 + (index * .6180339) % 1) % 1;
-        const tail = Math.max(0, progress - .24);
-        const x = a.x + (b.x - a.x) * progress;
-        const y = a.y + (b.y - a.y) * progress;
-        const tx = a.x + (b.x - a.x) * tail;
-        const ty = a.y + (b.y - a.y) * tail;
-        const opacity = Math.min(1, progress * 8, (1 - progress) * 8);
-        const trail = ctx.createLinearGradient(tx, ty, x, y);
-        trail.addColorStop(0, 'rgba(115, 217, 255, 0)');
-        trail.addColorStop(1, `rgba(173, 238, 255, ${opacity})`);
-        ctx.strokeStyle = trail;
-        ctx.lineWidth = 1.8;
-        ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(x, y); ctx.stroke();
-        const glow = ctx.createRadialGradient(x, y, 0, x, y, 12);
-        glow.addColorStop(0, `rgba(154, 234, 255, ${opacity * .8})`);
-        glow.addColorStop(.18, `rgba(99, 209, 255, ${opacity * .4})`);
-        glow.addColorStop(1, 'rgba(99, 209, 255, 0)');
-        ctx.fillStyle = glow;
-        ctx.fillRect(x - 12, y - 12, 24, 24);
-      };
-
-      let edge = 0;
-      for (let row = 0; row <= rows; row++) {
-        for (let column = 0; column <= columns; column++) {
-          const index = row * (columns + 1) + column;
-          const point = points[index]!;
-          if (column < columns) connect(point, points[index + 1]!, edge++);
-          if (row < rows) {
-            connect(point, points[index + columns + 1]!, edge++);
-            if (column < columns && (row + column) % 3 !== 0) {
-              connect(point, points[index + columns + 2]!, edge++);
-            }
-          }
-        }
-      }
-
-      for (let index = 0; index < points.length; index++) {
-        const p = points[index]!;
-        const pulse = (Math.sin(time * 1.1 + p.phase) + 1) / 2;
-        ctx.fillStyle = `rgba(148, 226, 255, ${.45 + pulse * .45})`;
-        ctx.beginPath(); ctx.arc(p.x, p.y, 1.3 + pulse * .8, 0, Math.PI * 2); ctx.fill();
-        if (index % 7 === 0) {
-          const ripple = (time * .25 + index * .137) % 1;
-          ctx.lineWidth = 1;
-          ctx.strokeStyle = `rgba(115, 217, 255, ${(1 - ripple) * .35})`;
-          ctx.beginPath(); ctx.arc(p.x, p.y, 4 + ripple * 14, 0, Math.PI * 2); ctx.stroke();
-        }
-      }
-
-      // Independent foreground dust adds depth without restricting the effect to a band.
-      for (let i = 0; i < 90; i++) {
-        const x = ((i * .61803398875) % 1) * width;
-        const y = ((((i * .41421356237) % 1) * height - time * (3 + i % 4)) % height + height) % height;
-        ctx.fillStyle = `rgba(165, 229, 250, ${.15 + (Math.sin(time + i) + 1) * .18})`;
-        ctx.fillRect(x, y, i % 5 === 0 ? 2 : 1, i % 5 === 0 ? 2 : 1);
-      }
+    function draw() {
+      if (!gl || !canvas || contextLost) return;
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.uniform2f(resolution, canvas.width, canvas.height);
+      gl.uniform1f(time, elapsed);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
-
     function animate(now: number) {
       elapsed += previous ? Math.min((now - previous) / 1000, .05) : 0;
       previous = now;
-      draw(elapsed);
+      // Soft gradients need fewer pixels and frames than foreground controls.
+      if (now - lastDraw >= 1000 / 30) { draw(); lastDraw = now; }
       frame = window.requestAnimationFrame(animate);
     }
-
     function syncAnimation() {
       window.cancelAnimationFrame(frame);
       previous = 0;
-      draw(elapsed);
-      if (!motion.matches && !document.hidden) frame = window.requestAnimationFrame(animate);
+      draw();
+      if (!motion.matches && !document.hidden && !contextLost) frame = window.requestAnimationFrame(animate);
     }
-
     function resize() {
-      if (!canvas || !context) return;
+      if (!canvas) return;
       const rect = canvas.getBoundingClientRect();
-      width = rect.width;
-      height = rect.height;
-      const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
-      canvas.width = Math.round(width * ratio);
-      canvas.height = Math.round(height * ratio);
-      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      const scale = Math.min(1, Math.sqrt(900_000 / Math.max(1, rect.width * rect.height)));
+      canvas.width = Math.max(1, Math.round(rect.width * scale));
+      canvas.height = Math.max(1, Math.round(rect.height * scale));
       syncAnimation();
     }
-
+    function loseContext() {
+      contextLost = true;
+      window.cancelAnimationFrame(frame);
+    }
     const observer = new ResizeObserver(resize);
     observer.observe(canvas);
     motion.addEventListener('change', syncAnimation);
     document.addEventListener('visibilitychange', syncAnimation);
+    canvas.addEventListener('webglcontextlost', loseContext);
     resize();
     return () => {
       window.cancelAnimationFrame(frame);
       observer.disconnect();
       motion.removeEventListener('change', syncAnimation);
       document.removeEventListener('visibilitychange', syncAnimation);
+      canvas.removeEventListener('webglcontextlost', loseContext);
+      dispose();
     };
   }, []);
 
