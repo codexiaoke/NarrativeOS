@@ -26,6 +26,9 @@ function scalarWidget(schema: unknown): boolean {
   return options?.forceInput !== true && (Array.isArray(kind) ||
     ['STRING', 'INT', 'FLOAT', 'BOOLEAN', 'COMBO', 'COMFY_DYNAMICCOMBO_V3'].includes(kind));
 }
+function autogrowInput(schema: unknown): boolean {
+  return Array.isArray(schema) && schema[0] === 'COMFY_AUTOGROW_V3';
+}
 function validUi(value: unknown): value is UiWorkflow {
   const row = record(value);
   return !!row && Array.isArray(row.nodes) && Array.isArray(row.links) && row.nodes.every(item => {
@@ -73,6 +76,7 @@ export function convertUiWorkflow(ui: unknown, info: unknown): WorkflowGraph {
     const definition = catalog[node.type]; if (!definition) throw new Error(`云端缺少工作流节点：${node.type}`);
     const schemas = { ...(definition.input?.required ?? {}), ...(definition.input?.optional ?? {}) };
     const declared = new Set(Object.keys(schemas));
+    const autogrow = Object.keys(schemas).filter(name => autogrowInput(schemas[name]));
     const inputs: Record<string, unknown> = {};
     for (const [name, value] of Object.entries(node.widgets_values_named ?? {}))
       if (declared.has(name) && value !== undefined && value !== null) inputs[name] = value;
@@ -96,11 +100,12 @@ export function convertUiWorkflow(ui: unknown, info: unknown): WorkflowGraph {
     for (const input of node.inputs ?? []) {
       let widgetValue: unknown;
       if (input.widget && !ordered) widgetValue = Array.isArray(node.widgets_values) ? node.widgets_values[index++] : record(node.widgets_values)?.[input.name];
-      if (!declared.has(input.name)) continue;
+      if (!declared.has(input.name) && !autogrow.some(name => input.name.startsWith(`${name}.`))) continue;
       if (typeof input.link === 'number') inputs[input.name] = resolve(input.link);
       else if (input.widget && !(input.name in inputs) && widgetValue !== undefined && widgetValue !== null) inputs[input.name] = widgetValue;
     }
-    const missing = Object.keys(definition.input?.required ?? {}).filter(name => !(name in inputs));
+    const missing = Object.keys(definition.input?.required ?? {}).filter(name =>
+      !(name in inputs) && !(autogrow.includes(name) && Object.keys(inputs).some(key => key.startsWith(`${name}.`))));
     if (missing.length) throw new Error(`节点 ${node.id} (${node.type}) 缺少必需输入：${missing.join('、')}`);
     graph[String(node.id)] = { class_type: node.type, inputs };
   }

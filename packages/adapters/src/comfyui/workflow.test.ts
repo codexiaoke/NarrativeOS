@@ -43,3 +43,14 @@ test('普通加载节点只保存 widgets_values 时按节点目录恢复参数'
   }, optional: { model: ['MODEL', { forceInput: true }] } } } });
   assert.deepEqual(graph['1']?.inputs, { unet_name: 'model.safetensors', weight_dtype: 'default' });
 });
+
+test('新式动态输入按 ComfyUI API 的点号端口保留连线', () => {
+  const graph = convertUiWorkflow({ nodes: [
+    { id: 1, type: 'PrimitiveInt', inputs: [], widgets_values: [24] },
+    { id: 2, type: 'ComfyMathExpression', inputs: [{ name: 'values.a', link: 10 }], widgets_values: ['a * 3 + 1'] },
+  ], links: [[10, 1, 0, 2, 0, 'INT']] }, {
+    PrimitiveInt: { input: { required: { value: ['INT'] } } },
+    ComfyMathExpression: { input: { required: { expression: ['STRING'], values: ['COMFY_AUTOGROW_V3', { template: {} }] } } },
+  });
+  assert.deepEqual(graph['2']?.inputs, { expression: 'a * 3 + 1', 'values.a': ['1', 0] });
+});
