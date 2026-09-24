@@ -54,8 +54,15 @@ export const ShotRecordSchema = Type.Object({ shotRef: ReferenceSchema, version:
   action: Type.String({ minLength: 1, maxLength: 4000 }), camera: Type.String({ minLength: 1, maxLength: 2000 }),
   durationSeconds: Type.Number({ exclusiveMinimum: 0, maximum: 30 }),
   characterRefs: Type.Array(ReferenceSchema, { maxItems: 20, uniqueItems: true }),
+  spatialLayoutRef: Type.Optional(ReferenceSchema), spatialLayoutVersion: Type.Optional(Type.Integer({ minimum: 1 })),
   visualSubjectRefs: Type.Array(ReferenceSchema, { maxItems: 30, uniqueItems: true }), source: CreativeSourceSchema,
   createdAt: Type.String(),
+}, { additionalProperties: false });
+export const SpatialLayoutRecordSchema = Type.Object({ layoutRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
+  locationRef: ReferenceSchema, locationRevision: ReferenceSchema,
+  name: Type.String({ minLength: 1, maxLength: 200 }),
+  fixedFacts: Type.Array(Type.String({ minLength: 1, maxLength: 500 }), { minItems: 1, maxItems: 30 }),
+  source: CreativeSourceSchema, createdAt: Type.String(),
 }, { additionalProperties: false });
 export const VideoPromptRecordSchema = Type.Object({ promptRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
   shotRef: ReferenceSchema, shotVersion: Type.Integer({ minimum: 1 }), positive: Type.String({ minLength: 1, maxLength: 8000 }),
@@ -120,6 +127,7 @@ export const ProductionStateSchema = Type.Object({ scopeRef: ReferenceSchema, re
   shots: Type.Array(ShotRecordSchema), prompts: Type.Array(VideoPromptRecordSchema), workflows: Type.Array(WorkflowRecordSchema),
   plans: Type.Array(VideoPlanRecordSchema), jobs: Type.Array(VideoJobRecordSchema), sequences: Type.Array(SequenceRecordSchema),
   referenceMedia: Type.Optional(Type.Array(ReferenceMediaRecordSchema)),
+  spatialLayouts: Type.Optional(Type.Array(SpatialLayoutRecordSchema)),
 }, { additionalProperties: false });
 export type ProductionState = Static<typeof ProductionStateSchema>;
 export type VideoJobRecord = Static<typeof VideoJobRecordSchema>;
@@ -129,6 +137,7 @@ export const ProductionReadInputSchema = Type.Object({ scopeRef: ReferenceSchema
 export const WorkflowSummarySchema = Type.Omit(WorkflowRecordSchema, ['graph', 'sourceDefinition']);
 export const ProductionReadOutputSchema = Type.Object({ ...ProductionStateSchema.properties,
   workflows: Type.Array(WorkflowSummarySchema), narrativeRevision: ReferenceSchema,
+  shotReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(Type.String()) }, { additionalProperties: false })),
   planReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(Type.String()) }, { additionalProperties: false })),
   sequenceReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(Type.String()) }, { additionalProperties: false })),
 }, { additionalProperties: false });
@@ -138,7 +147,12 @@ export const ShotSaveInputSchema = Type.Object({ ...WriteBase, shotRef: Type.Opt
   sceneRef: ReferenceSchema, blockRefs: ShotRecordSchema.properties.blockRefs, title: ShotRecordSchema.properties.title,
   action: ShotRecordSchema.properties.action, camera: ShotRecordSchema.properties.camera,
   durationSeconds: ShotRecordSchema.properties.durationSeconds, characterRefs: ShotRecordSchema.properties.characterRefs,
+  spatialLayoutRef: ShotRecordSchema.properties.spatialLayoutRef,
   visualSubjectRefs: ShotRecordSchema.properties.visualSubjectRefs, source: CreativeSourceSchema,
+}, { additionalProperties: false });
+export const SpatialLayoutSaveInputSchema = Type.Object({ ...WriteBase, layoutRef: Type.Optional(ReferenceSchema),
+  locationRef: ReferenceSchema, name: SpatialLayoutRecordSchema.properties.name,
+  fixedFacts: SpatialLayoutRecordSchema.properties.fixedFacts, source: CreativeSourceSchema,
 }, { additionalProperties: false });
 export const VideoPromptSaveInputSchema = Type.Object({ ...WriteBase, promptRef: Type.Optional(ReferenceSchema), shotRef: ReferenceSchema,
   positive: VideoPromptRecordSchema.properties.positive, global: VideoPromptRecordSchema.properties.global,
@@ -191,6 +205,7 @@ export const ProductionWriteOutputSchema = Type.Object({ revision: ReferenceSche
 }, { additionalProperties: false });
 export type ProductionWriteOutput = Static<typeof ProductionWriteOutputSchema>;
 export type ShotSaveInput = Static<typeof ShotSaveInputSchema>;
+export type SpatialLayoutSaveInput = Static<typeof SpatialLayoutSaveInputSchema>;
 export type VideoPromptSaveInput = Static<typeof VideoPromptSaveInputSchema>;
 export type WorkflowRegisterInput = Static<typeof WorkflowRegisterInputSchema>;
 export type VideoPlanSaveInput = Static<typeof VideoPlanSaveInputSchema>;

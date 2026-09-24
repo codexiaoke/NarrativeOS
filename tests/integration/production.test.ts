@@ -44,6 +44,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     { action: 'entity_create', localRef: 'new:scene', payload: { entityType: 'Scene', data: { title: '开场', locationRef: 'new:hall', characterRefs: ['new:person'], blocks: [{ blockRef: 'new:action', kind: 'action', text: '小礼把工具包推到椅子底下。', characterRefs: ['new:person'] }] } } },
   ] }, ctx);
   const personRef = saved.created.find(row => row.localRef === 'new:person')!.ref;
+  const hallRef = saved.created.find(row => row.localRef === 'new:hall')!.ref;
   const sceneRef = saved.created.find(row => row.localRef === 'new:scene')!.ref;
   const scene = app.contentRead({ scopeRef, entityRef: sceneRef }, ctx).entities[0]!;
   const blockRef = (scene.payload.data as { blocks: { blockRef: string }[] }).blocks[0]!.blockRef;
@@ -66,9 +67,11 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     subjectRef: subject.ref, promptRef: visualPrompt.ref, declaredMimeType: 'image/png', dataBase64: png.toString('base64'),
     source: { kind: 'client_generated', client: 'Codex' } }, ctx);
   const read = () => production.productionRead({ scopeRef }, ctx);
+  const layout = production.spatialLayoutSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'hall-layout',
+    locationRef: hallRef, name: '婚礼厅固定空间', fixedFacts: ['入口在座椅右侧。', '工具包放在座椅下方。'], source: ai }, ctx);
   const shot = production.shotSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'shot', sceneRef, blockRefs: [blockRef],
     title: '工具包', action: '小礼收起工具包。', camera: '中景固定镜头。', durationSeconds: 3,
-    characterRefs: [personRef], visualSubjectRefs: [subject.ref], source: ai }, ctx);
+    characterRefs: [personRef], spatialLayoutRef: layout.ref, visualSubjectRefs: [subject.ref], source: ai }, ctx);
   const videoPrompt = production.videoPromptSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'video-prompt',
     shotRef: shot.ref, positive: 'The robot moves its tool bag under the chair.', source: ai }, ctx);
   const graph = { '1': { class_type: 'LoadImage', inputs: { image: 'first.png' } },
@@ -220,6 +223,10 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   assert.ok(read().planReviews.find(row => row.ref === plan.ref)?.reasons.includes('script_changed'));
   assert.ok(read().planReviews.find(row => row.ref === twoShotPlan.ref)?.reasons.includes('script_changed'));
   assert.ok(read().sequenceReviews.find(row => row.ref === sequence.ref)?.reasons.includes('script_changed'));
+  production.spatialLayoutSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'hall-layout-revised',
+    layoutRef: layout.ref, locationRef: hallRef, name: '婚礼厅固定空间', fixedFacts: ['入口仍在座椅右侧。', '工具包放在座椅下方。'], source: ai }, ctx);
+  assert.ok(read().shotReviews.find(row => row.ref === shot.ref)?.reasons.includes('space_changed'));
+  assert.ok(read().planReviews.find(row => row.ref === plan.ref)?.reasons.includes('space_changed'));
   await assert.rejects(production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'stale', planRef: plan.ref }, ctx), errorCode('INVALID_INPUT'));
   assert.equal(read().jobs.length, 5);
 });

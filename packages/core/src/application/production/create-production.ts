@@ -4,7 +4,7 @@ import type { SceneData } from '@narrativeos/contracts/script';
 import { ProductionReadInputSchema, ShotSaveInputSchema, VideoPromptSaveInputSchema, WorkflowRegisterInputSchema,
   VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, VideoJobCancelInputSchema, VideoJobRetryInputSchema,
   SequenceSaveInputSchema, type ProductionReadOutput, type ProductionState,
-  ReferenceMediaImportInputSchema, type ReferenceMediaImportInput,
+  ReferenceMediaImportInputSchema, SpatialLayoutSaveInputSchema, type ReferenceMediaImportInput, type SpatialLayoutSaveInput,
   type ProductionWriteOutput, type ShotSaveInput, type VideoPromptSaveInput, type WorkflowRegisterInput,
   type VideoPlanSaveInput, type VideoJobSubmitInput, type VideoJobCancelInput, type VideoJobRetryInput,
   type SequenceSaveInput, type SequenceRecord,
@@ -49,6 +49,15 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
   function workflow(state: ProductionState, ref: string) { return latest(state.workflows.filter(item => item.workflowRef === ref)) ?? missing(); }
   function plan(state: ProductionState, ref: string) { return latest(state.plans.filter(item => item.planRef === ref)) ?? missing(); }
   function sequence(state: ProductionState, ref: string) { return latest((state.sequences ?? []).filter(item => item.sequenceRef === ref)) ?? missing(); }
+  function shotSpaceChanged(state: ProductionState, selectedShot: ProductionState['shots'][number], narrative: ContentSnapshot) {
+    if (!selectedShot.spatialLayoutRef) return false;
+    const layout = latest((state.spatialLayouts ?? []).filter(item => item.layoutRef === selectedShot.spatialLayoutRef));
+    if (!layout || layout.version !== selectedShot.spatialLayoutVersion) return true;
+    const location = narrative.entities.find(item => item.entityRef === layout.locationRef && item.payload.entityType === 'Location');
+    if (!location || location.recordRevision !== layout.locationRevision) return true;
+    const scene = narrative.entities.find(item => item.entityRef === selectedShot.sceneRef && item.payload.entityType === 'Scene');
+    return !scene || (scene.payload.data as SceneData).locationRef !== layout.locationRef;
+  }
   function characterReferenceChanged(media: MediaState | undefined, candidate: MediaState['candidates'][number], narrative: ContentSnapshot) {
     const person = narrative.entities.find(item => item.entityRef === candidate.characterRef && item.payload.entityType === 'Character');
     const look = latest(media?.looks.filter(item => item.lookRef === candidate.lookRef) ?? []);
@@ -100,6 +109,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
   function planReasons(state: ProductionState, row: ProductionState['plans'][number], narrative: ContentSnapshot): string[] {
     const reasons: string[] = [], currentShot = shot(state, row.shotRef), currentPrompt = prompt(state, row.promptRef), currentWorkflow = workflow(state, row.workflowRef);
     if (currentShot.version !== row.shotVersion) reasons.push('shot_changed');
+    if (shotSpaceChanged(state, currentShot, narrative)) reasons.push('space_changed');
     try { if (sceneBlocks(narrative, currentShot.sceneRef, currentShot.blockRefs).fingerprint !== row.narrativeFingerprint) reasons.push('script_changed'); }
     catch (error) { if (error instanceof BusinessError) reasons.push('script_changed'); else throw error; }
     if (currentPrompt.version !== row.promptVersion) reasons.push('video_prompt_changed');
@@ -107,6 +117,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
     for (const segment of row.shotPrompts ?? []) {
       const currentSegmentShot = shot(state, segment.shotRef), currentSegmentPrompt = prompt(state, segment.promptRef);
       if (currentSegmentShot.version !== segment.shotVersion) reasons.push('shot_changed');
+      if (shotSpaceChanged(state, currentSegmentShot, narrative)) reasons.push('space_changed');
       try { if (sceneBlocks(narrative, currentSegmentShot.sceneRef, currentSegmentShot.blockRefs).fingerprint !== segment.narrativeFingerprint) reasons.push('script_changed'); }
       catch (error) { if (error instanceof BusinessError) reasons.push('script_changed'); else throw error; }
       if (currentSegmentPrompt.version !== segment.promptVersion) reasons.push('video_prompt_changed');
@@ -194,9 +205,11 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       const { narrative, project } = scope(input.scopeRef, ctx, 'read');
       const state = persistence.read.production.read(input.scopeRef) ?? empty(input.scopeRef);
       const sequences = state.sequences ?? [];
-      return { ...state, sequences, referenceMedia: state.referenceMedia ?? [],
+      const currentShots = [...new Set(state.shots.map(item => item.shotRef))].map(ref => shot(state, ref));
+      return { ...state, sequences, referenceMedia: state.referenceMedia ?? [], spatialLayouts: state.spatialLayouts ?? [],
         workflows: state.workflows.map(({ graph: _graph, sourceDefinition: _sourceDefinition, ...summary }) => summary),
         narrativeRevision: project.scope.revision,
+        shotReviews: currentShots.map(row => ({ ref: row.shotRef, reasons: shotSpaceChanged(state, row, narrative) ? ['space_changed'] : [] })).filter(row => row.reasons.length),
         planReviews: state.plans.map(row => ({ ref: row.planRef, reasons: planReasons(state, row, narrative) })).filter(row => row.reasons.length),
         sequenceReviews: sequences.map(row => ({ ref: row.sequenceRef, reasons: sequenceReasons(state, row, narrative) })).filter(row => row.reasons.length) };
     },
@@ -208,6 +221,12 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           const person = narrative.entities.find(item => item.entityRef === ref);
           if (!person || person.payload.entityType !== 'Character') invalid('镜头中的人物须先保存到本作品。');
           if (data.characterRefs?.length && !data.characterRefs.includes(ref)) invalid('镜头人物不属于所选场次。');
+        }
+        const layout = input.spatialLayoutRef ? latest((state.spatialLayouts ?? []).filter(item => item.layoutRef === input.spatialLayoutRef)) ?? missing() : undefined;
+        if (layout) {
+          const location = narrative.entities.find(item => item.entityRef === layout.locationRef && item.payload.entityType === 'Location') ?? missing();
+          if (data.locationRef !== layout.locationRef || layout.locationRevision !== location.recordRevision)
+            invalid('镜头空间布局与当前地点不一致，请先复核布局。');
         }
         const studio = tx.studio.read(input.scopeRef);
         for (const ref of input.visualSubjectRefs) {
@@ -221,6 +240,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         state.shots.push({ shotRef, version, sceneRef: input.sceneRef, blockRefs: input.blockRefs,
           narrativeFingerprint: fingerprint, title: input.title, action: input.action, camera: input.camera,
           durationSeconds: input.durationSeconds, characterRefs: input.characterRefs,
+          ...(layout ? { spatialLayoutRef: layout.layoutRef, spatialLayoutVersion: layout.version } : {}),
           visualSubjectRefs: input.visualSubjectRefs, source: input.source, createdAt: system.now() });
         return { ref: shotRef, version };
       });
@@ -229,6 +249,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       if (!Value.Check(VideoPromptSaveInputSchema, input)) invalid('视频提示词参数无效。');
       return write('video_prompt_save', input, ctx, (state, narrative) => {
         const current = shot(state, input.shotRef);
+        if (shotSpaceChanged(state, current, narrative)) invalid('房间布局已变化，请先复核镜头。');
         if (sceneBlocks(narrative, current.sceneRef, current.blockRefs).fingerprint !== current.narrativeFingerprint) invalid('剧本已变化，请先复核镜头。');
         const previous = input.promptRef ? prompt(state, input.promptRef) : undefined;
         if (previous && previous.shotRef !== current.shotRef) invalid('提示词不能转移到其他镜头。');
@@ -237,6 +258,21 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           positive: input.positive, ...(input.global ? { global: input.global } : {}),
           ...(input.negative ? { negative: input.negative } : {}), source: input.source, createdAt: system.now() });
         return { ref: promptRef, version };
+      });
+    },
+    spatialLayoutSave(input: SpatialLayoutSaveInput, ctx: ExecutionContext): ProductionWriteOutput {
+      if (!Value.Check(SpatialLayoutSaveInputSchema, input)) invalid('空间布局参数无效。');
+      return write('spatial_layout_save', input, ctx, (state, narrative) => {
+        const location = narrative.entities.find(item => item.entityRef === input.locationRef && item.payload.entityType === 'Location') ?? missing();
+        const facts = input.fixedFacts.map(item => item.trim());
+        if (facts.some(item => !item) || new Set(facts).size !== facts.length) invalid('空间布局的固定事实不能留空或重复。');
+        const previous = input.layoutRef ? latest((state.spatialLayouts ?? []).filter(item => item.layoutRef === input.layoutRef)) ?? missing() : undefined;
+        if (previous && previous.locationRef !== input.locationRef) invalid('空间布局不能转移到其他地点。');
+        const layoutRef = previous?.layoutRef ?? system.newRef('spatial_layout'), version = (previous?.version ?? 0) + 1;
+        state.spatialLayouts ??= [];
+        state.spatialLayouts.push({ layoutRef, version, locationRef: input.locationRef, locationRevision: location.recordRevision,
+          name: input.name, fixedFacts: facts, source: input.source, createdAt: system.now() });
+        return { ref: layoutRef, version };
       });
     },
     sequenceSave(input: SequenceSaveInput, ctx: ExecutionContext): ProductionWriteOutput {
@@ -394,6 +430,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
             (durationControl.integer && !Number.isInteger(value))) invalid('生成素材时长超出工作流已登记范围。');
         } else if (input.generationDuration !== undefined) invalid('这份工作流尚未映射可调时长。');
         if (sceneBlocks(narrative, selectedShot.sceneRef, selectedShot.blockRefs).fingerprint !== selectedShot.narrativeFingerprint) invalid('剧本已变化，请先复核镜头。');
+        if (shotSpaceChanged(state, selectedShot, narrative)) invalid('房间布局已变化，请先复核镜头。');
         if (!!selectedWorkflow.shotPromptSlots?.length !== !!input.shotPrompts?.length) invalid('请按工作流的多镜头槽位逐一绑定已保存镜头和提示词。');
         if (selectedWorkflow.shotPromptSlots && input.shotPrompts?.length !== selectedWorkflow.shotPromptSlots.length)
           invalid('多镜头时间线的镜头数量与工作流槽位不一致。');
@@ -405,6 +442,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
             invalid('多镜头提示词与所选镜头版本不一致。');
           const fingerprint = sceneBlocks(narrative, currentShot.sceneRef, currentShot.blockRefs).fingerprint;
           if (fingerprint !== currentShot.narrativeFingerprint) invalid('多镜头中的剧本已变化，请先复核镜头。');
+          if (shotSpaceChanged(state, currentShot, narrative)) invalid('多镜头中的房间布局已变化，请先复核镜头。');
           const frameRate = numericPort(selectedWorkflow.graph, selectedWorkflow.frameRatePort!);
           const durationSeconds = numericPort(selectedWorkflow.graph, slot.lengthFramesPort) / frameRate;
           if (Math.abs(currentShot.durationSeconds - durationSeconds) > 0.5) invalid('镜头目标时长与工作流时间线片段相差超过半秒，请先调整方案。');
