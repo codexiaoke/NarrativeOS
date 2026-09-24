@@ -17,3 +17,29 @@ test('云端网页工作流转换为 API 图时解析 Set/Get 引用并保留可
   assert.equal(graph['2'], undefined); assert.equal(graph['3'], undefined);
   assert.deepEqual(graph['5']?.inputs, { frames: ['4', 0] });
 });
+
+test('导演台网页导出缺少隐藏输入描述时仍恢复时间线与声画参数', () => {
+  const info = { MiniMaxH3Director: { input: { required: {
+    model: ['MODEL'], task_type: ['STRING'], global_prompt: ['STRING'], frame_rate: ['INT'],
+    total_frames: ['INT'], timeline_data: ['STRING'],
+  } } }, SaveVideo: { input: { required: { video: ['VIDEO'] } } }, ModelSource: { input: { required: {} } } };
+  const values: unknown[] = ['r2v', 'original prompt', '采样设置', 1, 42, 'fixed', 24, 864, 480, 864, 73,
+    '{"segments":[]}', '高级采样', 25, 'res_multistep', 'simple', 12, 3, '性能', true, false, ''];
+  const graph = convertUiWorkflow({ nodes: [
+    { id: 1, type: 'MiniMaxH3Director', inputs: [{ name: 'model', link: 10 }], widgets_values: values },
+    { id: 2, type: 'SaveVideo', inputs: [{ name: 'video', link: 11 }] },
+    { id: 3, type: 'ModelSource', inputs: [], widgets_values: [] },
+  ], links: [[10, 3, 0, 1, 0, 'MODEL'], [11, 1, 0, 2, 0, 'VIDEO']] }, info);
+  assert.equal(graph['1']?.inputs.timeline_data, '{"segments":[]}');
+  assert.equal(graph['1']?.inputs.total_frames, 73);
+  assert.equal(graph['1']?.inputs.global_prompt, 'original prompt');
+});
+
+test('普通加载节点只保存 widgets_values 时按节点目录恢复参数', () => {
+  const graph = convertUiWorkflow({ nodes: [
+    { id: 1, type: 'UNETLoader', inputs: [], widgets_values: ['model.safetensors', 'default'] },
+  ], links: [] }, { UNETLoader: { input: { required: {
+    unet_name: [['model.safetensors']], weight_dtype: [['default', 'fp8']],
+  }, optional: { model: ['MODEL', { forceInput: true }] } } } });
+  assert.deepEqual(graph['1']?.inputs, { unet_name: 'model.safetensors', weight_dtype: 'default' });
+});

@@ -62,12 +62,15 @@ export function createComfyClient(): ComfyClient {
       const status = object(history.status);
       if (status?.status_str === 'error' || status?.status_str === 'failed') return { status: 'failed', code: 'provider_execution_failed' };
       const outputs = object(history.outputs), node = outputs && object(outputs[outputNodeId]);
-      for (const key of ['gifs', 'videos', 'files']) {
+      for (const key of ['videos', 'gifs', 'files', 'images']) {
         const rows = node?.[key];
         if (!Array.isArray(rows)) continue;
-        const item = object(rows[0]);
-        if (typeof item?.filename === 'string') return { status: 'complete', filename: item.filename,
-          subfolder: typeof item.subfolder === 'string' ? item.subfolder : '', type: typeof item.type === 'string' ? item.type : 'output' };
+        for (const row of rows) {
+          const item = object(row);
+          if (typeof item?.filename === 'string' && /\.(?:mp4|webm)$/i.test(item.filename))
+            return { status: 'complete', filename: item.filename,
+              subfolder: typeof item.subfolder === 'string' ? item.subfolder : '', type: typeof item.type === 'string' ? item.type : 'output' };
+        }
       }
       if (status?.completed === true) return { status: 'failed', code: 'video_output_missing' };
       return { status: 'running' };

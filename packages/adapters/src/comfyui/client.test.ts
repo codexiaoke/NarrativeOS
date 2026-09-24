@@ -39,3 +39,18 @@ test('可调时长只替换已登记数值端口，并保留原始工作流和�
     assert.equal(graph['4']?.inputs.value, 10);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test('ComfyUI SaveVideo 把 MP4 放在 images 字段时仍能回收，忽略缩略图', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ 'prompt-1': {
+    status: { status_str: 'success', completed: true },
+    outputs: { '20': { images: [
+      { filename: 'preview.png', subfolder: '', type: 'temp' },
+      { filename: 'director_00006_.mp4', subfolder: 'video', type: 'output' },
+    ] } },
+  } });
+  try {
+    assert.deepEqual(await createComfyClient().inspect({ baseUrl: 'https://comfy.example.test', promptId: 'prompt-1', outputNodeId: '20' }),
+      { status: 'complete', filename: 'director_00006_.mp4', subfolder: 'video', type: 'output' });
+  } finally { globalThis.fetch = originalFetch; }
+});

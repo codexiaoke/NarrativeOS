@@ -1,11 +1,31 @@
 import type { WorkflowGraph } from '@narrativeos/contracts/production';
 
 type UiInput = { name: string; link?: number | null; widget?: { name: string } };
-type UiNode = { id: number; type: string; mode?: number; inputs?: UiInput[]; widgets_values?: unknown[] | Record<string, unknown> };
+type UiNode = { id: number; type: string; mode?: number; inputs?: UiInput[];
+  widgets_values?: unknown[] | Record<string, unknown>; widgets_values_named?: Record<string, unknown> };
 type UiWorkflow = { nodes: UiNode[]; links: unknown[][] };
 type ObjectInfo = Record<string, { input?: { required?: Record<string, unknown>; optional?: Record<string, unknown> } }>;
-const frontend = new Set(['SetNode', 'GetNode', 'Note', 'Label (rgthree)', 'Reroute']);
+const frontend = new Set(['SetNode', 'GetNode', 'Note', 'MarkdownNote', 'Label (rgthree)', 'Reroute']);
+// Some custom nodes keep their widgets in a fixed array even when the UI export omits
+// the corresponding input descriptors. The order belongs to the node type, not to a
+// specific user workflow or model file.
+const widgetOrder: Record<string, readonly string[]> = {
+  LTXDirector: ['start_second', 'end_second', 'duration_seconds', 'start_frame', 'end_frame', 'duration_frames',
+    'timeline_data', 'local_prompts', 'segment_lengths', 'epsilon', 'guide_strength', 'use_custom_audio',
+    'use_custom_motion', 'inpaint_audio', 'frame_rate', 'display_mode', 'custom_width', 'custom_height',
+    'resize_method', 'divisible_by', 'img_compression', 'override_audio', 'global_prompt'],
+  MiniMaxH3Director: ['task_type', 'global_prompt', 'bd_grp_sample', 'cfg', 'seed', '_seed_control',
+    'frame_rate', 'width', 'height', 'ref_max_size', 'total_frames', 'timeline_data', 'bd_grp_advanced',
+    'steps', 'sampler', 'scheduler', 'shift_video', 'shift_audio', 'bd_grp_perf',
+    'clear_vram_between_segments', 'clear_vram_before_refine', '_extra'],
+};
 function record(value: unknown): Record<string, unknown> | undefined { return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined; }
+function scalarWidget(schema: unknown): boolean {
+  if (!Array.isArray(schema)) return false;
+  const [kind, rawOptions] = schema, options = record(rawOptions);
+  return options?.forceInput !== true && (Array.isArray(kind) ||
+    ['STRING', 'INT', 'FLOAT', 'BOOLEAN', 'COMBO', 'COMFY_DYNAMICCOMBO_V3'].includes(kind));
+}
 function validUi(value: unknown): value is UiWorkflow {
   const row = record(value);
   return !!row && Array.isArray(row.nodes) && Array.isArray(row.links) && row.nodes.every(item => {
@@ -51,15 +71,34 @@ export function convertUiWorkflow(ui: unknown, info: unknown): WorkflowGraph {
     if (frontend.has(node.type) || node.mode === 2) continue;
     if (node.mode === 4) throw new Error(`工作流节点 ${node.id} 处于旁路模式，请先在 ComfyUI 中导出 API 工作流。`);
     const definition = catalog[node.type]; if (!definition) throw new Error(`云端缺少工作流节点：${node.type}`);
-    const declared = new Set([...Object.keys(definition.input?.required ?? {}), ...Object.keys(definition.input?.optional ?? {})]);
+    const schemas = { ...(definition.input?.required ?? {}), ...(definition.input?.optional ?? {}) };
+    const declared = new Set(Object.keys(schemas));
     const inputs: Record<string, unknown> = {};
+    for (const [name, value] of Object.entries(node.widgets_values_named ?? {}))
+      if (declared.has(name) && value !== undefined && value !== null) inputs[name] = value;
+    const ordered = widgetOrder[node.type];
+    if (ordered && Array.isArray(node.widgets_values)) {
+      for (let index = 0; index < ordered.length; index++) {
+        const name = ordered[index], value = node.widgets_values[index];
+        if (name && declared.has(name) && !(name in inputs) && value !== undefined && value !== null) inputs[name] = value;
+      }
+    } else if (Array.isArray(node.widgets_values) && !(node.inputs ?? []).some(input => input.widget)) {
+      // ComfyUI UI exports may omit scalar input descriptors altogether. For ordinary
+      // nodes, object_info lists the widget inputs in their serialization order.
+      const linked = new Set((node.inputs ?? []).filter(input => typeof input.link === 'number').map(input => input.name));
+      const fields = Object.entries(schemas).filter(([name, schema]) => !linked.has(name) && scalarWidget(schema));
+      for (let index = 0; index < Math.min(fields.length, node.widgets_values.length); index++) {
+        const name = fields[index]?.[0], value = node.widgets_values[index];
+        if (name && !(name in inputs) && value !== undefined && value !== null) inputs[name] = value;
+      }
+    }
     let index = 0;
     for (const input of node.inputs ?? []) {
       let widgetValue: unknown;
-      if (input.widget) widgetValue = Array.isArray(node.widgets_values) ? node.widgets_values[index++] : record(node.widgets_values)?.[input.name];
+      if (input.widget && !ordered) widgetValue = Array.isArray(node.widgets_values) ? node.widgets_values[index++] : record(node.widgets_values)?.[input.name];
       if (!declared.has(input.name)) continue;
       if (typeof input.link === 'number') inputs[input.name] = resolve(input.link);
-      else if (input.widget && widgetValue !== undefined && widgetValue !== null) inputs[input.name] = widgetValue;
+      else if (input.widget && !(input.name in inputs) && widgetValue !== undefined && widgetValue !== null) inputs[input.name] = widgetValue;
     }
     const missing = Object.keys(definition.input?.required ?? {}).filter(name => !(name in inputs));
     if (missing.length) throw new Error(`节点 ${node.id} (${node.type}) 缺少必需输入：${missing.join('、')}`);
