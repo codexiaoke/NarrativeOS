@@ -55,6 +55,14 @@ button:disabled { cursor: default; }
 .reader-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; max-width: 1120px; padding: 11px 14px; border: 1px solid var(--border); border-radius: 10px; background: #14212c; }
 .reader-toolbar-label { color: #a8bcc8; font-size: 13px; }
 .reader-count { margin-left: auto; color: var(--color-muted-foreground); font-size: 12px; font-variant-numeric: tabular-nums; }
+.reader-filterbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; max-width: 1120px; padding: 9px; border: 1px solid #344b5a; border-radius: 10px; background: #14212cf5; box-shadow: 0 8px 28px #03080d33; backdrop-filter: blur(12px); }
+.reader-filter-options { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.reader-filter-button { display: inline-flex; align-items: center; gap: 7px; min-height: 35px; padding: 0 10px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: #a9bfcb; font-size: 13px; font-weight: 500; white-space: nowrap; transition: color 150ms, border-color 150ms, background 150ms; }
+.reader-filter-button:hover { background: #203744; color: #ecf8ff; }
+.reader-filter-button[aria-pressed="true"] { border-color: #416b80; background: #244252; color: #a7eaff; }
+.reader-filter-button span { color: #819dab; font-size: 11px; font-variant-numeric: tabular-nums; }
+.reader-filter-button[aria-pressed="true"] span { color: #a7eaff; }
+.reader-filter-total { margin-left: auto; padding: 0 7px; color: #91a6b3; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .reader-entity-list, .reader-view > details, .reader-view > .status-warning { max-width: 1120px; }
 .reader-entity-list { display: grid; gap: 16px; }
 .reader-entity-list [data-slot="card"] { gap: 18px; }

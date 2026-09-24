@@ -75,6 +75,9 @@ export function ProjectReader({ project, view }: { project: ProjectOpen; view: '
   for (const entity of content?.entities ?? []) known.set(entity.entityRef, entityTitle(entity));
   const reference = (ref: string, label?: string, revision?: string) => <button type="button" className="break-all text-left underline underline-offset-4" onClick={() => openRef(ref, revision)}>{label ?? (known.get(ref) ?? '查看关联记录')}</button>;
   const filtered = content?.entities.filter(e => filter === 'all' || e.payload.entityType === filter) ?? [];
+  const categoryCounts = new Map<string, number>();
+  for (const entity of content?.entities ?? []) categoryCounts.set(entity.payload.entityType, (categoryCounts.get(entity.payload.entityType) ?? 0) + 1);
+  const categories = Object.entries(entityLabels).filter(([value]) => categoryCounts.has(value) || value === filter);
   const characters = content?.entities.filter(e => e.payload.entityType === 'Character') ?? [];
   const assetCharacter = characters.find(e => e.entityRef === assetCharacterRef) ?? characters[0];
   return <section aria-label={`${project.project.name} · ${view === 'reading' ? '阅读与核对' : view === 'assets' ? '素材' : '制作'}`} className="reader-view view-enter space-y-5">
@@ -86,7 +89,10 @@ export function ProjectReader({ project, view }: { project: ProjectOpen; view: '
       <p className="reader-updated text-xs text-muted-foreground">读取于 {updatedAt} · 已保存版本</p>
       {!!content.reviewRefs.length && <p role="status" className="status-warning">有 {content.reviewRefs.length} 项记录需要重新核对。</p>}
       {!content.total ? <Card><CardContent className="pt-6"><p>这个版本没有创作内容。</p><p className="mt-2 text-sm text-muted-foreground">可以在保存历史中查看旧稿，也可以和 AI 聊一个想法，保存已确定方向和待定问题，不必一次完成整个故事。</p></CardContent></Card> : <>
-        <div className="reader-toolbar"><span className="reader-toolbar-label">查看内容</span><SelectMenu ariaLabel="查看内容" value={filter} onValueChange={setFilter} options={[{ value: 'all', label: '全部内容' }, ...Object.entries(entityLabels).map(([value, label]) => ({ value, label }))]} /><span className="reader-count">已读取 {content.entities.length} / {content.total} 项</span></div>
+        <div className="reader-filterbar"><div className="reader-filter-options" role="group" aria-label="查看内容类型">
+          <button type="button" className="reader-filter-button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>全部<span>{content.entities.length}</span></button>
+          {categories.map(([value, label]) => <button type="button" key={value} className="reader-filter-button" aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}<span>{categoryCounts.get(value) ?? 0}</span></button>)}
+        </div><span className="reader-filter-total">已读取 {content.entities.length} / {content.total} 项</span></div>
         {!filtered.length && <p className="text-sm text-muted-foreground">已读取内容中没有这一类记录。{content.nextCursor ? '可继续加载后查看。' : ''}</p>}
         <div className="reader-entity-list">{filtered.map(entity => <EntityCard key={entity.entityRef} entity={entity} stale={content.reviewRefs.includes(entity.entityRef)} reference={reference} />)}</div>
         {content.nextCursor && <Button variant="outline" disabled={busy} onClick={() => void more('entities')}>继续加载内容</Button>}
