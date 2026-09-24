@@ -1,12 +1,12 @@
 {
   "name": "NarrativeOS",
   "name_en": "NarrativeOS",
-  "description": "逐步共创故事、人物和场次，管理图片候选，保存决定与资料并跨客户端继续。",
-  "description_zh": "逐步共创故事、人物和场次，管理图片候选，保存决定与资料并跨客户端继续。",
-  "description_en": "Co-create stories and scenes, manage image candidates, and share local records across clients.",
+  "description": "逐步共创故事与镜头，管理图片候选和有声视频方案，保存决定与资料并跨客户端继续。",
+  "description_zh": "逐步共创故事与镜头，管理图片候选和有声视频方案，保存决定与资料并跨客户端继续。",
+  "description_en": "Co-create stories and shots, manage image candidates and sound-aware video plans, and continue across clients.",
   "source": "narrativeos",
   "type": "mcp",
-  "version": "0.3.7",
+  "version": "0.3.10",
   "examples_zh": ["继续上次的故事，先看看还有什么没决定。"],
   "examples_en": ["Continue our story and show what is still undecided."]
 }

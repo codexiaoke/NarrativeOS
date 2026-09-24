@@ -1,14 +1,14 @@
 {
   "name": "narrativeos",
   "version": "0.1.0",
-  "description": "渐进共创、故事写作、主动调研、版本评估与人物视觉资产，用 NarrativeOS 保存作品和关联。",
+  "description": "渐进共创、故事写作、主动调研、视觉资产、镜头规划与有声视频提示，用 NarrativeOS 保存作品和关联。",
   "author": { "name": "NarrativeOS" },
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "NarrativeOS",
-    "shortDescription": "故事共创、正式数据与跨客户端接续",
-    "longDescription": "按需使用渐进共创、故事与场次、创作调研、版本与修改评估、人物视觉资产五项技能。创作由当前客户端模型完成，本地服务保存版本、本体关联、图片候选、资料来源和待定问题。",
+    "shortDescription": "故事共创、镜头与有声视频制作",
+    "longDescription": "按需使用渐进共创、故事与场次、创作调研、版本评估、人物视觉资产、镜头规划和视频提示词七项技能。创作由当前客户端模型完成，本地服务保存版本、本体关联、媒体候选、剪辑方案、生成任务和待定问题。",
     "developerName": "NarrativeOS",
     "category": "Productivity",
     "capabilities": ["Interactive", "Write"],
