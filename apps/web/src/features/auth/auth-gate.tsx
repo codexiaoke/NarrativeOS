@@ -30,7 +30,19 @@ export function AuthGate({ mode, onAuthenticated }: { mode: 'login' | 'setup'; o
       <form onSubmit={event => { void submit(event); }}>
         <CardContent className="auth-panel-fields">
           <div className="auth-field"><Label htmlFor="account-name">账号</Label><Input id="account-name" value="admin" readOnly autoComplete="username" /></div>
-          <div className="auth-field"><div className="auth-field-heading"><Label htmlFor="account-password">密码</Label><button className="auth-visibility" type="button" aria-label={showPassword ? '隐藏密码' : '显示密码'} onClick={() => setShowPassword(!showPassword)}>{showPassword ? '隐藏' : '显示'}</button></div><Input id="account-password" type={showPassword ? 'text' : 'password'} autoComplete={mode === 'setup' ? 'new-password' : 'current-password'} minLength={mode === 'setup' ? 10 : undefined} maxLength={256} required value={password} onChange={event => setPassword(event.target.value)} /></div>
+          <div className="auth-field">
+            <Label htmlFor="account-password">密码</Label>
+            <div className="auth-password-input">
+              <Input id="account-password" type={showPassword ? 'text' : 'password'} autoComplete={mode === 'setup' ? 'new-password' : 'current-password'} minLength={mode === 'setup' ? 10 : undefined} maxLength={256} required value={password} onChange={event => setPassword(event.target.value)} />
+              <button className="auth-visibility" type="button" aria-label={showPassword ? '隐藏密码' : '显示密码'} aria-controls="account-password" onClick={() => setShowPassword(value => !value)}>
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+                  <circle cx="12" cy="12" r="3" />
+                  {showPassword && <path d="m3 3 18 18" />}
+                </svg>
+              </button>
+            </div>
+          </div>
           {mode === 'setup' && <div className="auth-field"><Label htmlFor="account-password-repeat">确认密码</Label><Input id="account-password-repeat" type={showPassword ? 'text' : 'password'} autoComplete="new-password" minLength={10} maxLength={256} required value={repeat} onChange={event => setRepeat(event.target.value)} /></div>}
           {error && <p role="alert" className="auth-error">{error}</p>}
         </CardContent>
