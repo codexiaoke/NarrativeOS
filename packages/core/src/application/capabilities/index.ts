@@ -45,7 +45,7 @@ export function createCapabilities(application: Application): readonly Capabilit
         inputSchema: SequenceSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.sequenceSave }),
       define({ name: 'video_prompt_save', path: '/api/production/prompt/save', description: '保存外部 AI 为具体镜头写的视频执行提示词，绑定镜头版本。改镜头后先复核提示词。',
         inputSchema: VideoPromptSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.videoPromptSave }),
-      define({ name: 'workflow_register', path: '/api/production/workflow/register', description: '登记用户真实 ComfyUI API 工作流和分析后的明确端口映射。接受工作流的 API 图、提示词端口、可选数值时长控制、两个以上多图参考槽位和真实视频输出节点；不固定模型、参考张数或首尾帧。大图建议走同名 HTTP API。',
+      define({ name: 'workflow_register', path: '/api/production/workflow/register', description: '登记用户真实 ComfyUI API 工作流和分析后的明确端口映射。接受工作流 API 图、提示词和参考图端口、可选 JSON 时间线路径及镜像字段、可选数值时长控制和真实视频输出节点；参考图数量由工作流决定，不固定首尾帧。大图建议走同名 HTTP API。',
         inputSchema: WorkflowRegisterInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: production.workflowRegister }),
       define({ name: 'video_plan_save', path: '/api/production/plan/save', description: '选择具体镜头、提示词、工作流修订、可调生成素材时长与每个真实图像槽位对应的候选资产。成片使用时长另由剪辑方案确定；服务端核对引用及版本后保存执行快照。',
         inputSchema: VideoPlanSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.videoPlanSave }),

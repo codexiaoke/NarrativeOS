@@ -20,7 +20,7 @@ const invalid = (message: string): never => { throw new BusinessError({ code: 'I
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '没有找到这项制作记录，请重新读取作品。', retryable: false }); };
 const empty = (scopeRef: string): ProductionState => ({ scopeRef, revision: 'production:empty', shots: [], prompts: [], workflows: [], plans: [], jobs: [], sequences: [] });
 const latest = <T extends { version: number }>(rows: T[]) => rows.reduce<T | undefined>((a, b) => !a || b.version > a.version ? b : a, undefined);
-type Port = { nodeId: string; inputName: string };
+type Port = { nodeId: string; inputName: string; jsonPath?: (string | number)[] };
 
 export function createProduction(ports: { persistence: Persistence; system: System; imageFiles: MediaFiles; videoFiles: VideoFiles;
   comfy: ComfyClient; getComfyUrl(): Promise<string> }) {
@@ -47,12 +47,22 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
   function port(graph: WorkflowGraph, target: Port) {
     const node = graph[target.nodeId] ?? invalid('工作流映射的节点不存在。');
     if (!(target.inputName in node.inputs)) invalid('工作流映射的输入端口不存在。');
-    const value = node.inputs[target.inputName];
+    let value: unknown = node.inputs[target.inputName];
+    if (target.jsonPath?.length) {
+      if (typeof value === 'string') {
+        try { value = JSON.parse(value); } catch { invalid('工作流映射的时间线不是有效 JSON。'); }
+      }
+      for (const key of target.jsonPath) {
+        if (typeof key === 'string' && ['__proto__', 'prototype', 'constructor'].includes(key)) invalid('工作流映射包含无效路径。');
+        if (!value || typeof value !== 'object' || !Object.hasOwn(value, key)) invalid('工作流映射的时间线字段不存在。');
+        value = (value as Record<string | number, unknown>)[key];
+      }
+    }
     if (Array.isArray(value) || (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean')) invalid('工作流映射必须指向可替换的文本或文件名输入，不能覆盖图的连线。');
-    return node;
+    return value;
   }
   function numericPort(graph: WorkflowGraph, target: Port) {
-    const value = port(graph, target).inputs[target.inputName];
+    const value = port(graph, target);
     if (typeof value !== 'number' && !(typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value)))
       invalid('时长映射必须指向数值输入。');
     return Number(value);
@@ -232,35 +242,49 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       if (!Value.Check(WorkflowRegisterInputSchema, input)) invalid('工作流或映射参数无效。');
       return write('workflow_register', input, ctx, state => {
         if (!Object.keys(input.graph).length) invalid('工作流不能为空。');
-        port(input.graph, input.promptPort);
-        if (input.globalPromptPort) port(input.graph, input.globalPromptPort);
-        if (input.negativePort) port(input.graph, input.negativePort);
+        const occupied: Port[] = [];
+        const overlaps = (a: Port, b: Port) => {
+          if (a.nodeId !== b.nodeId || a.inputName !== b.inputName) return false;
+          const left = a.jsonPath ?? [], right = b.jsonPath ?? [];
+          return left.slice(0, Math.min(left.length, right.length)).every((part, index) => part === right[index]);
+        };
+        const claim = (target: Port, expected: 'string' | 'number') => {
+          if (occupied.some(other => overlaps(other, target))) invalid('工作流的两个参数不能覆盖同一字段。');
+          occupied.push(target);
+          const value = port(input.graph, target);
+          if (expected === 'string' && typeof value !== 'string') invalid('提示词或参考图映射必须指向文本字段。');
+          if (expected === 'number' && typeof value !== 'number' && !(typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value)))
+            invalid('时长映射必须指向数值字段。');
+        };
+        claim(input.promptPort, 'string');
+        for (const target of input.promptMirrors ?? []) claim(target, 'string');
+        if (input.globalPromptPort) claim(input.globalPromptPort, 'string');
+        if (input.negativeMirrors?.length && !input.negativePort) invalid('负面提示的镜像字段需要主输入映射。');
+        if (input.negativePort) claim(input.negativePort, 'string');
+        for (const target of input.negativeMirrors ?? []) claim(target, 'string');
         if (input.durationControl) {
           const control = input.durationControl, defaultValue = numericPort(input.graph, control.port);
           if (control.minimum > control.maximum || defaultValue < control.minimum || defaultValue > control.maximum ||
             (control.integer && !Number.isInteger(defaultValue)) || (control.unit === 'frames' && !control.integer))
             invalid('工作流的时长范围与当前数值不一致。');
+          claim(control.port, 'number');
         }
         if (!input.graph[input.outputNodeId]) invalid('工作流输出节点不存在。');
-        const keys = new Set<string>();
-        const reserved = [input.promptPort, input.globalPromptPort, input.negativePort].filter((item): item is Port => !!item)
-          .map(item => `${item.nodeId}/${item.inputName}`);
-        if (input.durationControl && reserved.includes(`${input.durationControl.port.nodeId}/${input.durationControl.port.inputName}`))
-          invalid('时长不能与提示词共用输入端口。');
+        const slotIds = new Set<string>();
         for (const slot of input.imageSlots) {
-          const key = `${slot.port.nodeId}/${slot.port.inputName}`;
-          if (keys.has(slot.slotId) || keys.has(key)) invalid('参考图槽位或输入端口重复。');
-          keys.add(slot.slotId); keys.add(key);
-          port(input.graph, slot.port);
-          if (key === `${input.promptPort.nodeId}/${input.promptPort.inputName}`) invalid('参考图与提示词不能指向同一端口。');
-          if (input.durationControl && key === `${input.durationControl.port.nodeId}/${input.durationControl.port.inputName}`)
-            invalid('时长不能与参考图共用输入端口。');
+          if (slotIds.has(slot.slotId)) invalid('参考图槽位重复。');
+          slotIds.add(slot.slotId);
+          claim(slot.port, 'string');
+          for (const target of slot.mirrorPorts ?? []) claim(target, 'string');
         }
         const previous = input.workflowRef ? workflow(state, input.workflowRef) : undefined;
         const workflowRef = previous?.workflowRef ?? system.newRef('workflow'), version = (previous?.version ?? 0) + 1;
         state.workflows.push({ workflowRef, version, name: input.name, graph: input.graph, graphHash: system.fingerprint(input.graph),
           promptPort: input.promptPort, ...(input.globalPromptPort ? { globalPromptPort: input.globalPromptPort } : {}),
-          ...(input.negativePort ? { negativePort: input.negativePort } : {}), imageSlots: input.imageSlots, outputNodeId: input.outputNodeId,
+          ...(input.promptMirrors ? { promptMirrors: input.promptMirrors } : {}),
+          ...(input.negativePort ? { negativePort: input.negativePort } : {}),
+          ...(input.negativeMirrors ? { negativeMirrors: input.negativeMirrors } : {}),
+          imageSlots: input.imageSlots, outputNodeId: input.outputNodeId,
           ...(input.durationControl ? { durationControl: input.durationControl } : {}),
           ...(input.sourcePath ? { sourcePath: input.sourcePath } : {}),
           ...(input.sourceDefinition ? { sourceDefinition: input.sourceDefinition, sourceHash: system.fingerprint(input.sourceDefinition) } : {}),

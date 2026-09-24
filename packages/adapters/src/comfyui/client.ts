@@ -1,10 +1,50 @@
 import type { ComfyClient } from '@narrativeos/core/ports';
+import type { WorkflowGraph, WorkflowRecord } from '@narrativeos/contracts/production';
 
 type Json = Record<string, unknown>;
 const endpoint = (base: string, path: string) => new URL(path.replace(/^\//, ''), base.replace(/\/$/, '') + '/');
 function object(value: unknown): Json | undefined { return value && typeof value === 'object' && !Array.isArray(value) ? value as Json : undefined; }
 async function json(response: Response): Promise<Json> { const value = await response.json().catch(() => undefined); return object(value) ?? {}; }
 function submissionError(uncertain: boolean): Error & { uncertain: boolean } { return Object.assign(new Error('ComfyUI submission failed'), { uncertain }); }
+type Target = WorkflowRecord['promptPort'];
+function graphValue(graph: WorkflowGraph, target: Target): unknown {
+  const node = graph[target.nodeId];
+  if (!node || !(target.inputName in node.inputs)) throw submissionError(false);
+  const raw = node.inputs[target.inputName];
+  if (!target.jsonPath?.length) return raw;
+  let value: unknown;
+  try { value = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch { throw submissionError(false); }
+  for (const key of target.jsonPath) {
+    if (typeof key === 'string' && ['__proto__', 'prototype', 'constructor'].includes(key)) throw submissionError(false);
+    if (!value || typeof value !== 'object' || !Object.hasOwn(value, key)) throw submissionError(false);
+    value = (value as Record<string | number, unknown>)[key];
+  }
+  return value;
+}
+function setGraphValue(graph: WorkflowGraph, target: Target, value: string | number) {
+  const node = graph[target.nodeId];
+  if (!node || !(target.inputName in node.inputs)) throw submissionError(false);
+  const raw = node.inputs[target.inputName];
+  if (!target.jsonPath?.length) {
+    if (Array.isArray(raw) || (typeof raw !== 'string' && typeof raw !== 'number')) throw submissionError(false);
+    node.inputs[target.inputName] = value; return;
+  }
+  let root: unknown;
+  try { root = typeof raw === 'string' ? JSON.parse(raw) : structuredClone(raw); } catch { throw submissionError(false); }
+  let parent: unknown = root;
+  for (const key of target.jsonPath.slice(0, -1)) {
+    if (typeof key === 'string' && ['__proto__', 'prototype', 'constructor'].includes(key)) throw submissionError(false);
+    if (!parent || typeof parent !== 'object' || !Object.hasOwn(parent, key)) throw submissionError(false);
+    parent = (parent as Record<string | number, unknown>)[key];
+  }
+  const key = target.jsonPath.at(-1);
+  if (key === undefined || typeof key === 'string' && ['__proto__', 'prototype', 'constructor'].includes(key) ||
+    !parent || typeof parent !== 'object' || !Object.hasOwn(parent, key)) throw submissionError(false);
+  const previous = (parent as Record<string | number, unknown>)[key];
+  if (typeof previous !== typeof value) throw submissionError(false);
+  (parent as Record<string | number, unknown>)[key] = value;
+  node.inputs[target.inputName] = typeof raw === 'string' ? JSON.stringify(root) : root;
+}
 async function request(url: URL, init?: RequestInit, timeout = 30000) {
   return fetch(url, { ...init, signal: AbortSignal.timeout(timeout), redirect: 'error' });
 }
@@ -23,27 +63,26 @@ export function createComfyClient(): ComfyClient {
         if (!uploaded.ok) throw submissionError(false);
         const result = await json(uploaded), filename = result.name;
         if (typeof filename !== 'string' || !filename) throw submissionError(false);
-        const node = graph[slot.port.nodeId]; if (!node) throw submissionError(false);
-        node.inputs[slot.port.inputName] = filename;
+        setGraphValue(graph, slot.port, filename);
+        for (const target of slot.mirrorPorts ?? []) setGraphValue(graph, target, filename);
       }
-      const promptNode = graph[input.workflow.promptPort.nodeId]; if (!promptNode) throw submissionError(false);
-      promptNode.inputs[input.workflow.promptPort.inputName] = input.prompt;
+      setGraphValue(graph, input.workflow.promptPort, input.prompt);
+      for (const target of input.workflow.promptMirrors ?? []) setGraphValue(graph, target, input.prompt);
       if (input.workflow.globalPromptPort) {
-        const node = graph[input.workflow.globalPromptPort.nodeId]; if (!node || !input.globalPrompt) throw submissionError(false);
-        node.inputs[input.workflow.globalPromptPort.inputName] = input.globalPrompt;
+        if (!input.globalPrompt) throw submissionError(false);
+        setGraphValue(graph, input.workflow.globalPromptPort, input.globalPrompt);
       }
       if (input.workflow.negativePort) {
-        const node = graph[input.workflow.negativePort.nodeId]; if (!node) throw submissionError(false);
-        node.inputs[input.workflow.negativePort.inputName] = input.negativePrompt ?? '';
+        setGraphValue(graph, input.workflow.negativePort, input.negativePrompt ?? '');
+        for (const target of input.workflow.negativeMirrors ?? []) setGraphValue(graph, target, input.negativePrompt ?? '');
       }
       if (input.workflow.durationControl) {
         const control = input.workflow.durationControl, value = input.generationDuration;
         if (value === undefined || value < control.minimum || value > control.maximum ||
           (control.integer && !Number.isInteger(value))) throw submissionError(false);
-        const node = graph[control.port.nodeId], current = node?.inputs[control.port.inputName];
-        if (!node) throw submissionError(false);
+        const current = graphValue(graph, control.port);
         if (typeof current !== 'number' && !(typeof current === 'string' && /^\d+(?:\.\d+)?$/.test(current))) throw submissionError(false);
-        node.inputs[control.port.inputName] = typeof current === 'string' ? String(value) : value;
+        setGraphValue(graph, control.port, typeof current === 'string' ? String(value) : value);
       } else if (input.generationDuration !== undefined) throw submissionError(false);
       let response: Response;
       try { response = await request(endpoint(input.baseUrl, 'prompt'), { method: 'POST', headers: { 'content-type': 'application/json' },

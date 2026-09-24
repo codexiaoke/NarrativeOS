@@ -78,6 +78,26 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
       { slotId: 'person', label: '人物', role: 'character', port: { nodeId: '1', inputName: 'image' } },
       { slotId: 'board', label: '分镜', role: 'storyboard', port: { nodeId: '2', inputName: 'image' } },
     ], outputNodeId: '4', source: ai }, ctx);
+  const directorGraph = { '12': { class_type: 'MiniMaxH3Director', inputs: {
+    global_prompt: 'old', timeline_data: JSON.stringify({ global: { prompt: 'old', refs: [{ imageFile: 'old.png' }] } }),
+  } }, '20': { class_type: 'SaveVideo', inputs: { video: ['12', 0] } } };
+  const director = production.workflowRegister({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'director-workflow',
+    name: '一图导演台', graph: directorGraph, promptPort: { nodeId: '12', inputName: 'global_prompt' },
+    promptMirrors: [{ nodeId: '12', inputName: 'timeline_data', jsonPath: ['global', 'prompt'] }],
+    imageSlots: [{ slotId: 'face', label: '人物', role: 'character',
+      port: { nodeId: '12', inputName: 'timeline_data', jsonPath: ['global', 'refs', 0, 'imageFile'] } }],
+    outputNodeId: '20', source: ai }, ctx);
+  const directorPlan = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'director-plan',
+    shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: director.ref,
+    references: [{ slotId: 'face', source: 'character', candidateRef: characterImage.ref }] }, ctx);
+  assert.equal(read().plans.find(row => row.planRef === directorPlan.ref)?.references.length, 1);
+  const beforeInvalidMapping = read().revision;
+  assert.throws(() => production.workflowRegister({ scopeRef, expectedProductionRevision: beforeInvalidMapping,
+    idempotencyKey: 'bad-director-workflow', name: '错误映射', graph: directorGraph,
+    promptPort: { nodeId: '12', inputName: 'global_prompt' },
+    promptMirrors: [{ nodeId: '12', inputName: 'timeline_data', jsonPath: ['global', 'missing'] }],
+    imageSlots: [], outputNodeId: '20', source: ai }, ctx), errorCode('INVALID_INPUT'));
+  assert.equal(read().revision, beforeInvalidMapping);
   const plan = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'plan',
     shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: workflow.ref, generationDuration: 3, references: [
       { slotId: 'person', source: 'character', candidateRef: characterImage.ref },
