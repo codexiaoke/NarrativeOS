@@ -175,10 +175,15 @@ describe('Workflow Catalog domain', () => {
             height: 736,
             length: 124,
             prompt: 'One continuous five-second shot.',
+            'ref_images.ref_image_0': ['5000', 0],
+            'ref_images.ref_image_1': ['5001', 0],
             width: 1280,
           },
         },
-        4000: { class_type: 'CreateVideo', inputs: { audio: ['121', 0], fps: 24 } },
+        4000: {
+          class_type: 'CreateVideo',
+          inputs: { audio: ['136', 1], fps: 24, images: ['136', 0] },
+        },
         4001: {
           class_type: 'SaveVideo',
           inputs: {
@@ -190,6 +195,7 @@ describe('Workflow Catalog domain', () => {
         },
         5000: { class_type: 'LoadImage', inputs: { image: 'character.png' } },
         5001: { class_type: 'LoadImage', inputs: { image: 'location.png' } },
+        5002: { class_type: 'LoadImage', inputs: { image: 'unused-prop.png' } },
       }),
     });
 
@@ -221,6 +227,12 @@ describe('Workflow Catalog domain', () => {
         expect.objectContaining({ nodeId: '5000', slotId: 'source_image' }),
         expect.objectContaining({ nodeId: '5001', slotId: 'source_image' }),
       ]),
+    );
+    expect(analysis.suggestedManifest?.inputSlots).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ nodeId: '5002', slotId: 'source_image' })]),
+    );
+    expect(analysis.discoveredInputs).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ nodeId: '5002', inputName: 'image' })]),
     );
     expect(analysis.discoveredInputs).toEqual(
       expect.arrayContaining([
@@ -353,7 +365,6 @@ describe('Workflow Catalog domain', () => {
         inputSlots: [
           expect.objectContaining({ nodeId: '1', slotId: 'positive_prompt' }),
           expect.objectContaining({ nodeId: '2', slotId: 'seed' }),
-          expect.objectContaining({ nodeId: '4', slotId: 'source_image' }),
         ],
         outputSlots: [expect.objectContaining({ nodeId: '3', slotId: 'primary_image' })],
       },

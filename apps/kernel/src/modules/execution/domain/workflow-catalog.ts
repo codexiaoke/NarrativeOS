@@ -92,9 +92,15 @@ export function analyzeComfyUiWorkflow(input: {
     });
   }
 
-  const inputSlots = inferInputSlots(graphs.apiGraph);
-  const discoveredInputs = discoverPrimitiveInputs(graphs.apiGraph, inputSlots);
   const outputSlots = inferOutputSlots(graphs.apiGraph, input.mediaKind);
+  const inputSlots = inferInputSlots(
+    graphs.apiGraph,
+    upstreamNodeIds(
+      graphs.apiGraph,
+      outputSlots.map((slot) => slot.nodeId),
+    ),
+  );
+  const discoveredInputs = discoverPrimitiveInputs(graphs.apiGraph, inputSlots);
   const models = inferModelRequirements(graphs.apiGraph);
   const findings: Array<{
     readonly code: 'MAPPING_INCOMPLETE' | 'OUTPUT_MISSING' | 'UI_FORMAT';
@@ -526,7 +532,10 @@ export function workflowIntentFingerprint(operation: string, payload: unknown): 
   return sha256({ operation, payload });
 }
 
-function inferInputSlots(graph: Readonly<Record<string, unknown>>): WorkflowManifest['inputSlots'] {
+function inferInputSlots(
+  graph: Readonly<Record<string, unknown>>,
+  outputUpstream: ReadonlySet<string>,
+): WorkflowManifest['inputSlots'] {
   const slots: WorkflowManifest['inputSlots'][number][] = [];
   const add = (slot: WorkflowManifest['inputSlots'][number]): void => {
     if (
@@ -664,7 +673,7 @@ function inferInputSlots(graph: Readonly<Record<string, unknown>>): WorkflowMani
           slotId: inputName as 'denoise' | 'steps' | 'cfg',
           valueType: 'number',
         });
-      } else if (inputName === 'image' && typeof value === 'string') {
+      } else if (inputName === 'image' && typeof value === 'string' && outputUpstream.has(nodeId)) {
         add({
           inputName,
           nodeId,
@@ -677,6 +686,27 @@ function inferInputSlots(graph: Readonly<Record<string, unknown>>): WorkflowMani
     }
   }
   return slots;
+}
+
+/** Only loaders contributing to the selected saved output are executable references. */
+function upstreamNodeIds(
+  graph: Readonly<Record<string, unknown>>,
+  outputNodeIds: readonly string[],
+): ReadonlySet<string> {
+  const visited = new Set<string>();
+  const pending = [...outputNodeIds];
+  while (pending.length > 0) {
+    const nodeId = pending.pop();
+    if (nodeId === undefined || visited.has(nodeId)) continue;
+    visited.add(nodeId);
+    const node = graph[nodeId];
+    if (!isRecord(node) || !isRecord(node.inputs)) continue;
+    for (const value of Object.values(node.inputs)) {
+      const linked = linkedNodeId(value);
+      if (linked !== null) pending.push(linked);
+    }
+  }
+  return visited;
 }
 
 function parameterSource(parameterKey: string, value: unknown) {
@@ -705,6 +735,12 @@ function discoverPrimitiveInputs(
         const slot = slots.find(
           (candidate) => candidate.nodeId === nodeId && candidate.inputName === inputName,
         );
+        if (
+          inputName === 'image' &&
+          ['LoadImage', 'LoadImageMask'].includes(node.class_type) &&
+          slot === undefined
+        )
+          return [];
         const valueType =
           typeof currentValue === 'boolean'
             ? ('boolean' as const)
