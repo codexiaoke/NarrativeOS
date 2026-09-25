@@ -8069,6 +8069,14 @@ function MediaPromptTemplateCatalog({
     visiblePage * MEDIA_CATALOG_PAGE_SIZE,
     (visiblePage + 1) * MEDIA_CATALOG_PAGE_SIZE,
   );
+  const selectedPresetProfile = workflowCatalog?.profiles.find(
+    (profile) =>
+      profile.profileVersionId ===
+      (presetWorkflowVersionId ||
+        workflowCatalog.profiles.find((candidate) => candidate.status === 'published')
+          ?.profileVersionId),
+  );
+  const selectedPresetIsVideo = selectedPresetProfile?.capability.targetMedia.includes('video');
   const importWorkflow = (): void => {
     const importArtifact = bridge.artifacts.import;
     const selectFile = bridge.artifacts.selectFile;
@@ -8206,9 +8214,9 @@ function MediaPromptTemplateCatalog({
       .savePreset({
         changeSummary: '在桌面端创建生成预设。',
         connectionId: connection.id,
-        defaultParameters: {
-          candidateCount: normalizeMediaCandidateCount(presetCandidateCount),
-        },
+        defaultParameters: selectedPresetIsVideo
+          ? {}
+          : { candidateCount: normalizeMediaCandidateCount(presetCandidateCount) },
         expectedCurrentVersionId: null,
         mediaKind: profile.capability.targetMedia.includes('video') ? 'video' : 'image',
         name: presetName.trim() || '项目常用生成预设',
@@ -8475,18 +8483,20 @@ function MediaPromptTemplateCatalog({
                     ))}
                 </select>
               </label>
-              <label>
-                <span>默认候选数量</span>
-                <input
-                  max={8}
-                  min={1}
-                  onChange={(event) =>
-                    setPresetCandidateCount(normalizeMediaCandidateCount(event.target.value))
-                  }
-                  type="number"
-                  value={presetCandidateCount}
-                />
-              </label>
+              {!selectedPresetIsVideo && (
+                <label>
+                  <span>默认候选数量</span>
+                  <input
+                    max={8}
+                    min={1}
+                    onChange={(event) =>
+                      setPresetCandidateCount(normalizeMediaCandidateCount(event.target.value))
+                    }
+                    type="number"
+                    value={presetCandidateCount}
+                  />
+                </label>
+              )}
               {workflowError !== null && <p className={css.inlineError}>{workflowError}</p>}
               <button
                 className={css.catalogAction}
