@@ -5,6 +5,7 @@ import {
   createMediaGenerationSavePresetRequest,
   mediaGenerationSavePresetResponseSchema,
   imageCropReceiptSchema,
+  isComfyUiImageSlot,
   characterReferenceInputIssue,
   characterReferenceFramingIssue,
   characterReferenceInputSlot,
@@ -504,9 +505,7 @@ export class ProjectMediaGenerationToolService {
             entry.profileVersionId === preset.current.workflowProfileVersionId &&
             entry.status === 'published',
         );
-        const imageSlots = profile?.manifest.inputSlots.filter(
-          (slot) => slot.runtimeSource.kind === 'artifact' && slot.valueType === 'artifact',
-        );
+        const imageSlots = profile?.manifest.inputSlots.filter(isComfyUiImageSlot);
         if (!profile || !imageSlots || imageSlots.length < 2)
           throw new ProjectAgentToolError('CONFLICT', '当前视频工作流没有可核对的多图参考输入。');
         const bindings = comfyUiImageBindingsSchema.parse(referenceImages ?? []);
