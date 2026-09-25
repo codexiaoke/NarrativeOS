@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import {
   comfyUiWorkflowAnalysisSchema,
+  isComfyUiImageSlot,
   resolveComfyUiApiGraph,
   workflowControlHasInput,
   workflowImportCandidateSchema,
@@ -178,7 +179,7 @@ export function analyzeComfyUiWorkflow(input: {
         cancellation: 'reliable',
         controlCapabilities: [],
         maximumHeightPixels: 16_384,
-        maximumReferenceCount: inputSlots.filter((slot) => slot.valueType === 'artifact').length,
+        maximumReferenceCount: inputSlots.filter(isComfyUiImageSlot).length,
         maximumWidthPixels: 16_384,
         privacyModes: ['local_only', 'cloud_allowed'],
         scopes: [
@@ -704,13 +705,46 @@ function inferInputSlots(
           slotId: inputName as 'denoise' | 'steps' | 'cfg',
           valueType: 'number',
         });
-      } else if (inputName === 'image' && typeof value === 'string' && outputUpstream.has(nodeId)) {
+      } else if (
+        ['LoadImage', 'LoadImageMask'].includes(node.class_type) &&
+        inputName === 'image' &&
+        typeof value === 'string' &&
+        outputUpstream.has(nodeId)
+      ) {
         add({
           inputName,
           nodeId,
           required: true,
           runtimeSource: { kind: 'artifact' },
           slotId: node.class_type === 'LoadImageMask' ? 'mask' : 'source_image',
+          valueType: 'artifact',
+        });
+      } else if (
+        node.class_type === 'LoadVideo' &&
+        inputName === 'file' &&
+        typeof value === 'string' &&
+        outputUpstream.has(nodeId)
+      ) {
+        add({
+          inputName,
+          nodeId,
+          required: true,
+          runtimeSource: { kind: 'artifact' },
+          slotId: 'video_reference',
+          valueType: 'artifact',
+        });
+      } else if (
+        node.class_type === 'LoadAudio' &&
+        inputName === 'audio' &&
+        typeof value === 'string' &&
+        outputUpstream.has(nodeId)
+      ) {
+        add({
+          inputName,
+          nodeId,
+          required: true,
+          runtimeSource: { kind: 'artifact' },
+          slotId: 'audio',
           valueType: 'artifact',
         });
       }
@@ -767,8 +801,9 @@ function discoverPrimitiveInputs(
           (candidate) => candidate.nodeId === nodeId && candidate.inputName === inputName,
         );
         if (
-          inputName === 'image' &&
-          ['LoadImage', 'LoadImageMask'].includes(node.class_type) &&
+          ((inputName === 'image' && ['LoadImage', 'LoadImageMask'].includes(node.class_type)) ||
+            (inputName === 'file' && node.class_type === 'LoadVideo') ||
+            (inputName === 'audio' && node.class_type === 'LoadAudio')) &&
           slot === undefined
         )
           return [];

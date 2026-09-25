@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { WorkflowManifest } from '@narrativeos/contracts';
+import { comfyUiWorkflowInputIssue, type WorkflowManifest } from '@narrativeos/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -243,6 +243,47 @@ describe('Workflow Catalog domain', () => {
         }),
       ]),
     );
+  });
+
+  it('blocks connected video and audio references until they have real artifact bindings', () => {
+    const analysis = analyzeComfyUiWorkflow({
+      artifactId: randomUUID(),
+      artifactSha256: 'a'.repeat(64),
+      displayName: 'H3 续镜测试',
+      generateId: randomUUID,
+      mediaKind: 'video',
+      text: JSON.stringify({
+        136: {
+          class_type: 'MiniMaxH3ReferenceToVideo',
+          inputs: {
+            prompt: 'Continue the action.',
+            'ref_video_audios.ref_video_audio_0': ['4003', 0],
+          },
+        },
+        4000: { class_type: 'LoadVideo', inputs: { file: 'stale-previous.mp4' } },
+        4001: { class_type: 'GetVideoComponents', inputs: { video: ['4000', 0] } },
+        4002: { class_type: 'LoadAudio', inputs: { audio: 'stale-voice.wav' } },
+        4003: { class_type: 'MakeVideoAudioReference', inputs: { video: ['4001', 0], audio: ['4002', 0] } },
+        4004: { class_type: 'CreateVideo', inputs: { images: ['136', 0], fps: 24 } },
+        4005: { class_type: 'SaveVideo', inputs: { video: ['4004', 0] } },
+        5000: { class_type: 'LoadVideo', inputs: { file: 'disconnected.mp4' } },
+        5001: { class_type: 'LoadAudio', inputs: { audio: 'disconnected.wav' } },
+      }),
+    });
+    expect(analysis.suggestedManifest?.inputSlots).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ nodeId: '4000', slotId: 'video_reference' }),
+        expect.objectContaining({ nodeId: '4002', slotId: 'audio' }),
+      ]),
+    );
+    expect(analysis.suggestedManifest?.capability.maximumReferenceCount).toBe(0);
+    expect(analysis.discoveredInputs).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ nodeId: '5000' })]),
+    );
+    expect(analysis.discoveredInputs).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ nodeId: '5001' })]),
+    );
+    expect(comfyUiWorkflowInputIssue(analysis.suggestedManifest!)).toContain('参考视频、音频');
   });
 
   it('analyzes the request envelope recorded by the native ComfyUI prompt API', () => {

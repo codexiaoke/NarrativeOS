@@ -45,7 +45,12 @@ export function comfyUiImageBindings(input: ComfyUiWorkflowValues): ComfyUiImage
   return comfyUiImageBindingsSchema.parse(input.contextSnapshot?.workflowInputArtifacts ?? []);
 }
 export function isComfyUiImageSlot(slot: WorkflowManifest['inputSlots'][number]): boolean {
-  return slot.runtimeSource.kind === 'artifact' && slot.valueType === 'artifact';
+  return (
+    slot.runtimeSource.kind === 'artifact' &&
+    slot.valueType === 'artifact' &&
+    slot.slotId !== 'audio' &&
+    slot.slotId !== 'video_reference'
+  );
 }
 
 export interface ComfyUiWorkflowValues {
@@ -100,6 +105,7 @@ const inputLabels: Readonly<Record<string, string>> = {
   steps: '采样步数',
   cfg: '提示强度',
   audio: '音频',
+  video_reference: '参考视频',
   camera_path: '相机路径',
   character_reference: '人物参考图',
   depth: '深度图',

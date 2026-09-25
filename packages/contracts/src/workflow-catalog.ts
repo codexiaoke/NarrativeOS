@@ -85,6 +85,7 @@ const builtInWorkflowInputSlotIdSchema = z.enum([
   'positive_prompt',
   'seed',
   'start_frame',
+  'video_reference',
   'width',
 ]);
 export const workflowInputSlotIdSchema = z.union([

@@ -45,6 +45,7 @@ describe('ComfyUI execution input compatibility', () => {
     'end_frame',
     'camera_path',
     'audio',
+    'video_reference',
   ] as const)('does not treat optional %s as safe to reuse from the template', (slotId) => {
     const inputSlots: WorkflowManifest['inputSlots'] = [
       {
