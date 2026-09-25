@@ -295,6 +295,23 @@ describe('director confirmation boundary', () => {
     await f.approve();
     await expect(f.service.assertVideo(f.projectId, f.manifest, f.input)).resolves.toBeUndefined();
   });
+  it('accepts an exported H3 graph with an indirect seconds control', async () => {
+    const f = await fixture();
+    await f.approve();
+    f.manifest.inputSlots[2] = {
+      ...f.manifest.inputSlots[2]!,
+      slotId: 'duration_seconds',
+      nodeId: '132',
+      inputName: 'value',
+      runtimeSource: { kind: 'parameter', parameterKey: 'durationSeconds' },
+    };
+    f.input.parametersSnapshot.durationSeconds = 5;
+    await expect(f.service.assertVideo(f.projectId, f.manifest, f.input)).resolves.toBeUndefined();
+    f.input.parametersSnapshot.durationSeconds = 6;
+    await expect(f.service.assertVideo(f.projectId, f.manifest, f.input)).rejects.toThrow(
+      '生成秒数',
+    );
+  });
   it.each([
     'unconfirmed',
     'stale',

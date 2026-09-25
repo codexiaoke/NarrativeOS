@@ -73,6 +73,7 @@ const builtInWorkflowInputSlotIdSchema = z.enum([
   'character_reference',
   'depth',
   'duration_frames',
+  'duration_seconds',
   'end_frame',
   'frame_rate',
   'height',

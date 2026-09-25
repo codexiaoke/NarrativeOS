@@ -391,6 +391,9 @@ export function registerDirectorWorkbenchTools(
             negativePrompt: shot.videoPrompt!.negative,
             parameters: {
               durationFrames: shot.item.targetDurationFrames,
+              durationSeconds:
+                shot.item.targetDurationFrames /
+                (unit.frameRate.numerator / unit.frameRate.denominator),
               frameRate: unit.frameRate.numerator / unit.frameRate.denominator,
             },
             referenceImages,

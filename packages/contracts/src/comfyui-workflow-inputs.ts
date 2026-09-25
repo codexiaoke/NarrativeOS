@@ -110,6 +110,7 @@ const inputLabels: Readonly<Record<string, string>> = {
   pose: '姿势图',
   start_frame: '起始帧',
   duration_frames: '时长帧数',
+  duration_seconds: '时长秒数',
   frame_rate: '帧率',
   height: '高度',
   width: '宽度',

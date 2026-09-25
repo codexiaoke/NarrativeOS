@@ -278,6 +278,45 @@ describe('Workflow Catalog domain', () => {
     });
   });
 
+  it('maps H3 duration through the exported seconds-to-frames expression without changing it', () => {
+    const graph = {
+      131: {
+        class_type: 'ComfyMathExpression',
+        inputs: {
+          expression: 'max(5, round(a * 24)) + (5 - (max(5, round(a * 24)) % 17)) % 17',
+          'values.a': ['132', 0],
+        },
+      },
+      132: { class_type: 'PrimitiveFloat', inputs: { value: 15 } },
+      136: {
+        class_type: 'MiniMaxH3ReferenceToVideo',
+        inputs: { length: ['131', 1], prompt: 'Four shots in fifteen seconds.' },
+      },
+      732: { class_type: 'VHS_VideoCombine', inputs: { frame_rate: 24, images: ['136', 0] } },
+    };
+    const before = JSON.stringify(graph);
+    const analysis = analyzeComfyUiWorkflow({
+      artifactId: randomUUID(),
+      artifactSha256: 'a'.repeat(64),
+      displayName: 'H3 exported API graph',
+      generateId: randomUUID,
+      mediaKind: 'video',
+      text: before,
+    });
+    expect(analysis.suggestedManifest?.inputSlots).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          nodeId: '132',
+          inputName: 'value',
+          slotId: 'duration_seconds',
+          runtimeSource: expect.objectContaining({ parameterKey: 'durationSeconds' }),
+        }),
+        expect.objectContaining({ nodeId: '732', slotId: 'frame_rate' }),
+      ]),
+    );
+    expect(JSON.stringify(graph)).toBe(before);
+  });
+
   it('leaves multi-segment direct prompts for explicit AI mapping', () => {
     const analysis = analyzeComfyUiWorkflow({
       artifactId: randomUUID(),

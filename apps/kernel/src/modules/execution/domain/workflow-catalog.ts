@@ -599,6 +599,37 @@ function inferInputSlots(
       valueType: 'text',
     });
   }
+  for (const { node, nodeId } of workflowNodes(graph)) {
+    if (node.class_type !== 'MiniMaxH3ReferenceToVideo' || !outputUpstream.has(nodeId)) continue;
+    const expressionId = linkedNodeId(node.inputs.length);
+    const expression = expressionId === null ? null : graph[expressionId];
+    if (
+      !isRecord(expression) ||
+      expression.class_type !== 'ComfyMathExpression' ||
+      !isRecord(expression.inputs) ||
+      typeof expression.inputs.expression !== 'string' ||
+      !/\b(?:round|floor|ceil)\s*\(\s*a\s*\*\s*\d+/u.test(expression.inputs.expression)
+    )
+      continue;
+    const secondsId = linkedNodeId(expression.inputs['values.a']);
+    if (secondsId === null) continue;
+    const seconds = graph[secondsId];
+    if (
+      !isRecord(seconds) ||
+      seconds.class_type !== 'PrimitiveFloat' ||
+      !isRecord(seconds.inputs) ||
+      typeof seconds.inputs.value !== 'number'
+    )
+      continue;
+    add({
+      inputName: 'value',
+      nodeId: secondsId,
+      required: true,
+      runtimeSource: parameterSource('durationSeconds', seconds.inputs.value),
+      slotId: 'duration_seconds',
+      valueType: 'number',
+    });
+  }
   const directPromptNodes = workflowNodes(graph).filter(
     ({ node }) => typeof node.inputs.prompt === 'string',
   );

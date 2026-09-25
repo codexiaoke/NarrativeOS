@@ -369,16 +369,22 @@ export class DirectorWorkbenchService {
       input.parametersSnapshot.frameRate !== unit.frameRate.numerator / unit.frameRate.denominator
     )
       conflict('视频时长或帧率必须与确认方案一致。');
-    for (const parameter of ['duration_frames', 'frame_rate']) {
-      if (
-        !manifest.inputSlots.some(
-          (slot) =>
-            slot.slotId === parameter &&
-            (slot.valueType === 'number' || slot.valueType === 'integer'),
-        )
-      )
-        conflict('当前视频流程无法按本镜确认的时长和帧率执行，请选择有对应控制输入的工作流。');
-    }
+    const hasControl = (slotId: 'duration_frames' | 'duration_seconds' | 'frame_rate') =>
+      manifest.inputSlots.some(
+        (slot) =>
+          slot.slotId === slotId && (slot.valueType === 'number' || slot.valueType === 'integer'),
+      );
+    if (
+      (!hasControl('duration_frames') && !hasControl('duration_seconds')) ||
+      !hasControl('frame_rate')
+    )
+      conflict('当前视频流程无法按本镜确认的时长和帧率执行，请选择有对应控制输入的工作流。');
+    if (
+      hasControl('duration_seconds') &&
+      input.parametersSnapshot.durationSeconds !==
+        shot.item.targetDurationFrames / (unit.frameRate.numerator / unit.frameRate.denominator)
+    )
+      conflict('视频生成秒数必须与当前镜头计划时长对应。');
     const referenceArtifacts = (unit.textSpecification.referenceSlots ?? []).flatMap((reference) =>
       reference.artifact ? [reference.artifact] : [],
     );
