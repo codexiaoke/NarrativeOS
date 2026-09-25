@@ -46,8 +46,8 @@ export async function accountConfigured(): Promise<boolean> {
 export async function login(password: string): Promise<void> {
   await authenticated(await request('/api/session/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'admin', password }) }));
 }
-export async function setupAccount(code: string, password: string): Promise<void> {
-  await authenticated(await request('/api/session/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, username: 'admin', password }) }));
+export async function setupAccount(password: string): Promise<void> {
+  await authenticated(await request('/api/session/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'admin', password }) }));
 }
 export async function logout(): Promise<void> {
   const response = await request('/api/session/logout', { method: 'POST', headers: { 'content-type': 'application/json', 'x-narrativeos-csrf': csrf }, body: '{}' });

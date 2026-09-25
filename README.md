@@ -63,6 +63,18 @@ pnpm dev
 
 开发服务只监听本机，当前数据和连接凭证保存在忽略的 `.narrativeos/dev/`。HTTP 请求需要 Bearer 凭证；进程只输出凭证文件位置。当前网页提供配置、作品正文、来源与待定项核对，不能将开发入口视为已完成的一键安装。
 
+### 使用已有作品进行开发
+
+```sh
+pnpm dev:local
+# 自定义已有实例目录：
+pnpm dev:local --root "/path/to/NarrativeOSService"
+```
+
+此命令沿用已安装实例的作品、素材、账号、配置、客户端凭证及端口（默认 `http://127.0.0.1:43123/`），执行当前仓库源码。它会协调启动锁，正常停止该实例的安装版服务，备份数据库到产品目录 `data/backups/development-*.sqlite` 后启动；开发中的写入会直接保存到这份已有数据。实例不存在、有未完成的升级或已运行另一个开发服务时会报错，不创建替代实例。
+
+网页源码修改后自动重新构建，终端显示构建完成后刷新浏览器即可；后端源码修改需按 Ctrl+C 停止后重新运行此命令。切换进程后使用原账号密码重新登录。开发模式运行期间，安装器的定时启动检查会识别同一实例，不覆盖开发进程。退出开发命令后可用原 launcher 的 `start` 恢复安装版；已启用的自动启动也会恢复安装版。开发启动不会修改已安装的发行包或自动启动配置。
+
 应用配置统一使用 macOS 的 `~/Library/Application Support/NarrativeOSService/config/config.json`，首次启动创建模板。可参照 [config.example.json](config.example.json) 填写 `jev.apiKey`，监听设置在 `server` 中；Jev 修改对后续判断生效；修改监听端口仍需重启服务。无需给各客户端分别设置 Jev 环境变量。
 
 重复 `setup` 保留已有版本。更新使用新 tgz 的 `npx --yes --package <新包绝对路径> narrativeos upgrade --package <新包绝对路径>`；中断恢复使用 `upgrade --recover`。更新期间阻止业务写入，一致数据库备份位于产品目录 `data/backups/`。这不是通用作品导出/恢复命令，也不自动更新外部客户端技能。详见 [安装与更新说明](packaging/npm/README.template.md)。

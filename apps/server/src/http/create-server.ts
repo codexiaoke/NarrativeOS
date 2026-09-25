@@ -82,10 +82,10 @@ export function createServer(options: { application: Application; credentials: r
     reply.header('set-cookie', sessionCookie(session.token));
     return { csrf: session.csrf };
   });
-  app.post<{ Body: { code: string; username: 'admin'; password: string } }>('/api/session/setup', { schema: { body: SessionSetupInputSchema } }, async (request, reply) => {
+  app.post<{ Body: { username: 'admin'; password: string } }>('/api/session/setup', { schema: { body: SessionSetupInputSchema } }, async (request, reply) => {
     if (!options.accounts || await options.accounts.configured()) throw denied('FORBIDDEN', '管理员账号已经设置。');
-    const context = sessions.consumeBootstrap(request.body.code);
-    if (!context?.permissions.includes('admin')) throw denied('UNAUTHENTICATED', '设置链接已过期，请重新运行 open。');
+    const context = options.credentials.find(item => item.context.permissions.includes('admin'))?.context;
+    if (!context) throw new Error('Missing local administrator identity.');
     if (!await options.accounts.create(request.body.password)) throw denied('FORBIDDEN', '管理员账号已经设置。');
     const session = sessions.create(context);
     reply.header('set-cookie', sessionCookie(session.token));

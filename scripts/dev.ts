@@ -1,4 +1,4 @@
-import { applicationConfigPath, createAccountStore, ensureApplicationConfig, readApplicationConfig } from '@narrativeos/adapters/files';
+import { applicationConfigPath, ensureApplicationConfig, readApplicationConfig } from '@narrativeos/adapters/files';
 import { bootstrap } from '@narrativeos/server/bootstrap';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -26,8 +26,5 @@ const app = bootstrap({
 const address = await app.listen({ host: config.server.host, port: config.server.port });
 console.log(`应用配置：${configPath}`);
 console.log(`NarrativeOS 开发服务：${address}；凭证仅保存在 ${fileURLToPath(credentialFile)}`);
-if (!await createAccountStore(accountPath).configured()) {
-  const response = await fetch(`${address}/api/session/bootstrap`, { method: 'POST', headers: { authorization: `Bearer ${credential.token}`, 'content-type': 'application/json' }, body: '{}' });
-  if (response.ok) console.log(`首次设置管理员账号：${address}/#setup=${(await response.json() as { code: string }).code}`);
-}
+console.log(`网页入口：${address}/`);
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void app.close(); });

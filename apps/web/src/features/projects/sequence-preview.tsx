@@ -52,9 +52,9 @@ export function SequencePreview({ sequence, scopeRef, shots, reviewReasons }: {
       video.current.currentTime = target.entry.sourceInSeconds + target.localSeconds;
   };
   const activeSounds = sequence.soundCues.filter(cue => Math.abs(cue.atSeconds - position) < 0.7);
-  return <article className="space-y-3 rounded-lg border p-3 sm:p-4">
+  return <article className="sequence-preview space-y-3">
     <div className="flex flex-wrap items-start justify-between gap-2"><div><h4 className="font-medium">{sequence.title}</h4><p className="text-xs text-muted-foreground">第 {sequence.version} 版 · 目标 {clock(total)} · {sequence.entries.length} 段</p></div>
-      {reviewReasons.length > 0 && <span className="text-xs text-amber-800">剧本或镜头已变化，请复核这份方案</span>}</div>
+      {reviewReasons.length > 0 && <span className="text-xs text-amber-300">剧本或镜头已变化，请复核这份方案</span>}</div>
     <div className="relative flex aspect-video items-center justify-center overflow-hidden rounded-md bg-black text-center text-white">
       {entry?.kind === 'shot' && entry.jobRef ? <video ref={video} className="h-full w-full object-contain" playsInline preload="metadata"
         src={`/api/production/video/${encodeURIComponent(entry.jobRef)}?scopeRef=${encodeURIComponent(scopeRef)}`}
@@ -75,12 +75,12 @@ export function SequencePreview({ sequence, scopeRef, shots, reviewReasons }: {
         : entry?.kind === 'shot' ? <div className="space-y-2 p-6"><p className="text-lg font-medium">{shot?.title ?? '待制作镜头'}</p><p className="max-w-lg text-sm text-white/70">{shot?.action ?? '尚无可预览的视频素材'}</p><p className="text-xs text-white/50">占位预演 · 没有提交生成</p></div>
           : <p className="text-sm text-white/60">黑场</p>}
     </div>
-    {mediaError && <p role="alert" className="text-sm text-amber-800">{mediaError}</p>}
+    {mediaError && <p role="alert" className="text-sm text-amber-300">{mediaError}</p>}
     <div className="flex flex-wrap items-center gap-3"><Button size="sm" variant="outline" disabled={!!mediaError} onClick={() => { if (position >= total) seek(0); setPlaying(value => !value); }}>{playing ? '暂停' : '播放预演'}</Button>
-      <input aria-label="预演时间" className="min-w-40 flex-1 accent-primary" type="range" min="0" max={total} step="0.05" value={position} onChange={event => seek(Number(event.target.value))} />
+      <input aria-label="预演时间" className="sequence-scrubber min-w-40 flex-1" type="range" min="0" max={total} step="0.05" value={position} onChange={event => seek(Number(event.target.value))} />
       <span className="font-mono text-xs tabular-nums">{clock(position)} / {clock(total)}</span></div>
-    <div className="flex flex-wrap gap-1.5" aria-label="镜头顺序">{sequence.entries.map((item, index) => <button key={item.entryRef} type="button"
-      className={`rounded-md border px-2 py-1 text-xs ${index === located?.index ? 'bg-primary text-primary-foreground' : 'bg-background'}`}
+    <div className="sequence-steps" aria-label="镜头顺序">{sequence.entries.map((item, index) => <button key={item.entryRef} type="button"
+      className="sequence-step" aria-current={index === located?.index ? 'step' : undefined}
       onClick={() => seek(sequence.entries.slice(0, index).reduce((sum, row) => sum + row.durationSeconds, 0))}>
       {index + 1}. {item.kind === 'black' ? '黑场' : shots.find(row => row.shotRef === item.shotRef)?.title ?? '待制作镜头'} · {item.durationSeconds} 秒
     </button>)}</div>

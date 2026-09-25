@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "pnpm build:web && tsx scripts/dev.ts",
+    "dev:local": "pnpm build:web && tsx scripts/dev-local.ts",
     "typecheck": "tsc --noEmit && pnpm --filter @narrativeos/web typecheck",
     "check:boundaries": "tsx scripts/check-boundaries.ts",
     "test": "tsx scripts/test.ts",
