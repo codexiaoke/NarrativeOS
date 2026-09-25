@@ -208,6 +208,70 @@ describe('compileSceneMediaGenerationHandoff', () => {
     ).toThrow('Required references have text specifications but no actual artifacts.');
   });
 
+  it('keeps character, setting and prop design in distinct prompt roles', () => {
+    const input = compilerInput();
+    const source = promptSource();
+    const character = source.world.entities[0]!;
+    const characterLook = source.visualBible.looks[0]!;
+    const plan = input.shots.planVersions[0]!;
+    const binding = plan.subjectBindings[0]!;
+    const handoff = compileSceneMediaGenerationHandoff({
+      ...input,
+      creativeContext: {
+        ...source,
+        world: {
+          ...source.world,
+          entities: [
+            character,
+            { ...character, storyEntityId: id(61), displayName: '崖吊台' },
+            { ...character, storyEntityId: id(62), displayName: '粮轮' },
+          ],
+        },
+        visualBible: {
+          ...source.visualBible,
+          looks: [
+            characterLook,
+            {
+              ...characterLook,
+              storyEntityId: id(61),
+              visualLookVersionId: id(73),
+              kind: 'location',
+              designIntent: '城墙外侧连着河谷',
+            },
+            {
+              ...characterLook,
+              storyEntityId: id(62),
+              visualLookVersionId: id(74),
+              kind: 'prop',
+              designIntent: '木轮与单个吊钩',
+            },
+          ],
+        },
+      },
+      shots: {
+        ...input.shots,
+        planVersions: [
+          {
+            ...plan,
+            subjectBindings: [
+              binding,
+              { ...binding, storyEntityId: id(61), visualLookVersionId: id(73), role: 'secondary' },
+              { ...binding, storyEntityId: id(62), visualLookVersionId: id(74), role: 'secondary' },
+            ],
+          },
+        ],
+      },
+    });
+    const prompt = handoff.units.find((unit) => unit.kind === 'shot_video')!.textSpecification!
+      .prompts.video;
+    expect(prompt).toContain('人物身份与装造：');
+    expect(prompt).toContain('地点外观：\n崖吊台');
+    expect(prompt).toContain('城墙外侧连着河谷');
+    expect(prompt).toContain('道具形制与部件：\n粮轮');
+    expect(prompt).toContain('木轮与单个吊钩');
+    expect(prompt).not.toContain('人物外观约束：');
+  });
+
   it('resolves requested first/last frame slots only from their exact formal panel artifacts', () => {
     const input = compilerInput();
     const plan = input.shots.planVersions[0]!;

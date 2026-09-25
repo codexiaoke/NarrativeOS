@@ -388,6 +388,14 @@ export class DirectorWorkbenchService {
     const referenceArtifacts = (unit.textSpecification.referenceSlots ?? []).flatMap((reference) =>
       reference.artifact ? [reference.artifact] : [],
     );
+    if (
+      (shot.plan.spatialAnchorIds?.length ?? 0) > 0 &&
+      unit.textSpecification.referenceSlots.some((reference) => reference.role === 'object') &&
+      !unit.textSpecification.referenceSlots.some(
+        (reference) => reference.role === 'environment' && reference.artifact !== null,
+      )
+    )
+      conflict('本镜有道具与空间位置关系，需先加入已确认的场景参考图。');
     const bindings = comfyUiImageBindings(input);
     const imageSlots = manifest.inputSlots.filter(isComfyUiImageSlot);
     if (referenceArtifacts.length < 2 || bindings.length < 2 || imageSlots.length < 2)

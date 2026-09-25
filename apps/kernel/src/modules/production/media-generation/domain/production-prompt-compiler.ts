@@ -126,12 +126,17 @@ export function compileProductionPrompt(input: {
   const visibleAnchors = staging.spatialAnchors.filter((anchor) =>
     plan.spatialAnchorIds.includes(anchor.spatialAnchorId),
   );
-  const identityText = subjects
-    .map(
-      (subject) =>
-        `${subject.name}（${subject.label}）：${subject.designIntent}；${subject.silhouette}`,
-    )
-    .join('\n');
+  const subjectText = (kind: ProductionPromptSubject['kind']) =>
+    subjects
+      .filter((subject) => subject.kind === kind)
+      .map(
+        (subject) =>
+          `${subject.name}（${subject.label}）：${subject.designIntent}；${subject.silhouette}`,
+      )
+      .join('\n');
+  const characterText = subjectText('character');
+  const locationText = subjectText('location');
+  const propText = subjectText('prop');
   const styleText = [
     style
       ? `${style.visualMedium}；${style.renderTechnique}；${style.styleFamily}；${style.realismLevel}；${style.paletteMood}`
@@ -175,7 +180,9 @@ export function compileProductionPrompt(input: {
   const prompts = {
     image: [
       '影视关键画面。表现当前静态状态；不要把同一镜头的多个时间状态画成拼图。',
-      `人物与地点正式设计：\n${identityText}`,
+      characterText ? `人物身份与装造：\n${characterText}` : '',
+      locationText ? `地点外观：\n${locationText}` : '',
+      propText ? `道具形制与部件：\n${propText}` : '',
       styleText ? `视觉风格：${styleText}` : '',
       layoutText,
       sceneDesignText,
@@ -196,7 +203,9 @@ export function compileProductionPrompt(input: {
       layoutText,
       sceneDesignText,
       `连续状态：\n${continuityText}`,
-      `人物外观约束：\n${identityText}`,
+      characterText ? `人物身份与装造：\n${characterText}` : '',
+      locationText ? `地点外观：\n${locationText}` : '',
+      propText ? `道具形制与部件：\n${propText}` : '',
       style?.motionStyle ? `运动风格：${style.motionStyle}` : '',
       '以上是文字预演设计；计划帧数不能作为已实测表演或视频时长。',
     ]

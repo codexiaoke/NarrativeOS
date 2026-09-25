@@ -312,6 +312,15 @@ describe('director confirmation boundary', () => {
       '生成秒数',
     );
   });
+  it('requires a scene image when a placed prop has spatial anchors', async () => {
+    const f = await fixture();
+    await f.approve();
+    f.shot.plan.spatialAnchorIds = [randomUUID()];
+    f.shot.units[0]!.textSpecification!.referenceSlots[1]!.role = 'object';
+    await expect(f.service.assertVideo(f.projectId, f.manifest, f.input)).rejects.toThrow(
+      '场景参考图',
+    );
+  });
   it.each([
     'unconfirmed',
     'stale',
