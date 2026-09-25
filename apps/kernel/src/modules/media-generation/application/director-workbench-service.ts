@@ -386,6 +386,8 @@ export class DirectorWorkbenchService {
     const imageSlots = manifest.inputSlots.filter(isComfyUiImageSlot);
     if (referenceArtifacts.length < 2 || bindings.length < 2 || imageSlots.length < 2)
       conflict('当前视频方案需要至少两张正式参考图，并绑定到多图工作流。');
+    if (referenceArtifacts.length !== bindings.length || bindings.length !== imageSlots.length)
+      conflict('已确认参考图必须与工作流有效图片口一一对应，不能重复填充或遗漏。');
     if (
       new Set(imageSlots.map((slot) => `${slot.nodeId}:${slot.inputName}`)).size < 2 ||
       new Set(bindings.map((binding) => `${binding.nodeId}:${binding.inputName}`)).size < 2

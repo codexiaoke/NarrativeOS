@@ -305,6 +305,7 @@ describe('director confirmation boundary', () => {
     'changed reference',
     'single reference',
     'same port',
+    'repeated image to fill extra port',
     'missing execution',
   ] as const)('rejects %s before submission', async (kind) => {
     const f = await fixture();
@@ -321,6 +322,13 @@ describe('director confirmation boundary', () => {
     if (kind === 'same port') {
       f.manifest.inputSlots[1]!.nodeId = '10';
       f.manifest.inputSlots[1]!.inputName = 'image';
+    }
+    if (kind === 'repeated image to fill extra port') {
+      f.manifest.inputSlots.push({ ...f.manifest.inputSlots[0]!, nodeId: '14' });
+      (f.input.contextSnapshot!.workflowInputArtifacts as Record<string, unknown>[]).push({
+        ...(f.input.contextSnapshot!.workflowInputArtifacts as Record<string, unknown>[])[0]!,
+        nodeId: '14',
+      });
     }
     if (kind === 'missing execution') f.shot.videoPrompt = null;
     await expect(f.service.assertVideo(f.projectId, f.manifest, f.input)).rejects.toThrow();

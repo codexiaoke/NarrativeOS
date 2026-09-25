@@ -12,8 +12,11 @@ import {
   directorSaveVideoPromptResponseSchema,
   createExecutionGetWorkflowCatalogRequest,
   executionGetWorkflowCatalogResponseSchema,
+  type ComfyUiImageBinding,
   type DirectorScene,
   type DirectorShot,
+  type ProductionReferenceSlot,
+  type WorkflowManifest,
   isComfyUiImageSlot,
 } from '@narrativeos/contracts';
 import type { ProjectMediaGenerationToolService } from './project-media-generation-tool-service';
@@ -36,6 +39,81 @@ export function userConfirmsDirectorShot(message: string | undefined, phrase: st
     normalized === `${phrase.replace(/\s+/gu, '')}，生成视频`
   );
 }
+
+const directorReferenceAssignmentSchema = z
+  .object({
+    role: z.enum(['character_look', 'environment', 'object', 'start_frame', 'end_frame']),
+    sourceVersionId: z.uuid(),
+    nodeId: z.string().regex(/^[A-Za-z0-9_.:-]{1,120}$/u),
+    inputName: z.string().regex(/^[A-Za-z_][A-Za-z0-9_.]{0,119}$/u),
+  })
+  .strict();
+type DirectorReferenceAssignment = z.infer<typeof directorReferenceAssignmentSchema>;
+
+/** Bind the confirmed images to the exported API graph without inventing or repeating references. */
+export function bindDirectorVideoReferences(
+  references: readonly ProductionReferenceSlot[],
+  imageSlots: readonly WorkflowManifest['inputSlots'][number][],
+  assignments: readonly DirectorReferenceAssignment[],
+): ComfyUiImageBinding[] {
+  if (references.some((reference) => reference.required && reference.artifact === null))
+    throw new ProjectAgentToolError('CONFLICT', '当前镜头还有未完成的必需参考图。');
+  const available = references.filter((reference) => reference.artifact !== null);
+  if (available.length < 2 || imageSlots.length < 2)
+    throw new ProjectAgentToolError('CONFLICT', '当前镜头或视频工作流缺少多图参考。');
+  if (available.length !== imageSlots.length || assignments.length !== imageSlots.length)
+    throw new ProjectAgentToolError(
+      'CONFLICT',
+      `当前镜头有${available.length}张已确认参考图，导出工作流有${imageSlots.length}个有效图片口；请先调整参考集或重新从 ComfyUI 导出对应 API 图，不能重复或遗漏图片。`,
+    );
+  const referenceByKey = new Map(
+    available.map((reference) => [`${reference.role}:${reference.sourceVersionId}`, reference]),
+  );
+  const assignmentByPort = new Map<string, DirectorReferenceAssignment>();
+  const assignedReferences = new Set<string>();
+  for (const assignment of assignments) {
+    const port = `${assignment.nodeId}:${assignment.inputName}`;
+    const key = `${assignment.role}:${assignment.sourceVersionId}`;
+    if (assignmentByPort.has(port) || assignedReferences.has(key))
+      throw new ProjectAgentToolError('CONFLICT', '每张正式参考图和每个图片口只能对应一次。');
+    if (!referenceByKey.has(key))
+      throw new ProjectAgentToolError('CONFLICT', '图片映射包含未确认的角色、场景或道具素材。');
+    assignmentByPort.set(port, assignment);
+    assignedReferences.add(key);
+  }
+  return imageSlots.map((slot) => {
+    const assignment = assignmentByPort.get(`${slot.nodeId}:${slot.inputName}`);
+    if (!assignment || !isComfyUiImageSlot(slot))
+      throw new ProjectAgentToolError(
+        'CONFLICT',
+        '图片映射包含工作流未使用的端口，或遗漏有效图片口。',
+      );
+    const expectedRole = {
+      character_reference: 'character_look',
+      location_reference: 'environment',
+      layout: 'environment',
+      object_reference: 'object',
+      start_frame: 'start_frame',
+      end_frame: 'end_frame',
+    }[slot.slotId];
+    if (expectedRole && assignment.role !== expectedRole)
+      throw new ProjectAgentToolError(
+        'CONFLICT',
+        '人物、场景、道具或关键帧图片不能绑定到不同用途的端口。',
+      );
+    const artifact = referenceByKey.get(
+      `${assignment.role}:${assignment.sourceVersionId}`,
+    )?.artifact;
+    if (!artifact) throw new ProjectAgentToolError('CONFLICT', '图片映射的正式素材已失效。');
+    return {
+      nodeId: slot.nodeId,
+      inputName: slot.inputName,
+      artifactId: artifact.artifactId,
+      expectedSha256: artifact.sha256,
+    };
+  });
+}
+
 export function registerDirectorWorkbenchTools(
   server: McpServer,
   kernel: KernelClient,
@@ -241,11 +319,12 @@ export function registerDirectorWorkbenchTools(
     'director.generate_video',
     {
       description:
-        '实际生成已由用户确认的当前镜头视频。系统固定当前执行提示词、多张真实人物／场景／道具参考、动作与计划时长，不能传入替代方案。先读取导演工作台和生成预设；本轮须有实际视频生成委托。只支持至少两个图片输入的已发布 ComfyUI 多图工作流，缺少条件则不提交。成功使用既有耐久任务及桌面执行器，候选不自动采用。',
+        '实际生成已由用户确认的当前镜头视频。先用 director.get_workspace 的正式 referenceSlots 和 media.get_workspace 中该预设的 promptCapabilities.inputSlots，逐张填写 referenceAssignments，明确人物、场景、道具图对应导出 API 图的真实图片口；用户无需提供内部编号。不能重复素材填口或替换已确认参考集。镜头提示词、动作、时长固定；本轮须有实际生成委托。只支持至少两个图片输入的已发布 ComfyUI API 工作流，条件不足不提交。候选不自动采用。',
       inputSchema: {
         ...locator,
         expectedSchemeHash: z.string().regex(/^[a-f0-9]{64}$/u),
         presetVersionId: z.uuid(),
+        referenceAssignments: z.array(directorReferenceAssignmentSchema).min(2).max(32),
         requestKey: mediaGenerationCreateJobArgumentsSchema.shape.requestKey,
       },
     },
@@ -296,33 +375,11 @@ export function registerDirectorWorkbenchTools(
           );
         const unit = shot.units.find((u) => u.kind === 'shot_video');
         if (!unit) throw new ProjectAgentToolError('CONFLICT', '请先更新本镜生成规格。');
-        const artifacts = unit.textSpecification?.referenceSlots.flatMap((reference) =>
-          reference.artifact ? [reference.artifact] : [],
+        const referenceImages = bindDirectorVideoReferences(
+          unit.textSpecification?.referenceSlots ?? [],
+          profile.manifest.inputSlots.filter(isComfyUiImageSlot),
+          input.referenceAssignments,
         );
-        const imageSlots = profile.manifest.inputSlots
-          .filter(isComfyUiImageSlot)
-          .toSorted((left, right) =>
-            `${left.nodeId}:${left.inputName}`.localeCompare(`${right.nodeId}:${right.inputName}`),
-          );
-        if (!artifacts || artifacts.length < 2 || imageSlots.length < 2)
-          throw new ProjectAgentToolError(
-            'CONFLICT',
-            '当前镜头或视频工作流缺少多图参考，未提交生成。',
-          );
-        if (artifacts.length > imageSlots.length)
-          throw new ProjectAgentToolError(
-            'CONFLICT',
-            `本镜需要${artifacts.length}张正式参考图，当前工作流只能接收${imageSlots.length}张。`,
-          );
-        const referenceImages = imageSlots.map((slot, index) => {
-          const artifact = artifacts[index % artifacts.length]!;
-          return {
-            nodeId: slot.nodeId,
-            inputName: slot.inputName,
-            artifactId: artifact.artifactId,
-            expectedSha256: artifact.sha256,
-          };
-        });
         return media.createJob(
           mediaGenerationCreateJobArgumentsSchema.parse({
             presetVersionId: input.presetVersionId,
