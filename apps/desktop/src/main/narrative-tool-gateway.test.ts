@@ -1542,6 +1542,42 @@ describe('NarrativeToolGateway', () => {
       runId,
     );
   });
+  it('does not import the bundled H3 video workflow through the retired character shortcut', async () => {
+    const generate = vi.spyOn(ProjectMediaGenerationToolService.prototype, 'generateCharacterVideo');
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'exported-api-video-only');
+    binding.beginTurn?.({ allowWrites: true });
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'exported-api-video-only',
+      projectId: PROJECT_ID,
+      userMessage: '用已经导出的 ComfyUI API 工作流生成这个镜头。',
+      authorizationSource: '用已经导出的 ComfyUI API 工作流生成这个镜头。',
+      intent: {
+        objective: '生成镜头视频',
+        mode: 'edit',
+        deliverable: 'media_generation',
+        writeDomains: ['media_generation'],
+        authorizationQuote: '生成这个镜头',
+        continuesPrevious: false,
+        constraints: [],
+        adoptMediaCandidates: false,
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const client = await connect(binding);
+    await client.callTool({ name: 'tool.load', arguments: { domains: ['media_generation'] } });
+    const result = await client.callTool({
+      name: 'media_generation.generate_character_video',
+      arguments: { character: '周扬', action: 'He lifts the cup.' },
+    });
+    expect(result.isError).toBe(true);
+    expect(toolText(result)).toContain('ComfyUI 导出 API 工作流');
+    expect(generate).not.toHaveBeenCalled();
+  });
   it('keeps candidate adoption available when a consumer explicitly authorizes it', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'character-adoption-scope');

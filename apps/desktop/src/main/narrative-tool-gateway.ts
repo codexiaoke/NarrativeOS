@@ -2505,14 +2505,18 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'media_generation.generate_character_video',
       {
         description:
-          '用当前人物三视图生成约五秒的真实人物视频。用户只需说人物、动作、场景或镜头感觉；把这些要求整理为简洁英文 action 后直接调用，不要让用户选择工作流、节点、模型、首帧或尾帧。宿主会从当前人物图确定性准备正面、侧面、背面、脸部和完整设定图五张可追溯参考，自动试跑并发布云端 H3 多图工作流，再提交耐久任务。不会自动采用候选。',
+          '旧人物动态测试入口已停用，不能再自动导入内置 H3 工作流或生成视频。请使用导演镜头流程：先导入并发布从 ComfyUI 导出的 API 工作流，再由 director.get_workspace 核对人物与场景参考，最后用 director.generate_video 提交已确认镜头。',
         inputSchema: generateCharacterVideoArgumentsSchema,
       },
       (input) =>
         runTool(async () => {
           if (!capability.task)
             throw new ProjectAgentToolError('SCOPE_REQUIRED', '请先明确人物视频任务。');
-          return mediaGeneration.generateCharacterVideo(input, capability.task.runId);
+          void input;
+          throw new ProjectAgentToolError(
+            'WORKFLOW_REQUIRED',
+            '旧人物动态测试入口已停用。请通过导演镜头流程使用已发布的 ComfyUI 导出 API 工作流，并按镜头逐张绑定人物、场景和道具图。',
+          );
         }),
     );
     server.registerTool(
