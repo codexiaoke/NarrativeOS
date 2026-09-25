@@ -8071,10 +8071,11 @@ function MediaPromptTemplateCatalog({
   );
   const selectedPresetProfile = workflowCatalog?.profiles.find(
     (profile) =>
+      profile.status === 'published' &&
       profile.profileVersionId ===
-      (presetWorkflowVersionId ||
-        workflowCatalog.profiles.find((candidate) => candidate.status === 'published')
-          ?.profileVersionId),
+        (presetWorkflowVersionId ||
+          workflowCatalog.profiles.find((candidate) => candidate.status === 'published')
+            ?.profileVersionId),
   );
   const selectedPresetIsVideo = selectedPresetProfile?.capability.targetMedia.includes('video');
   const importWorkflow = (): void => {
@@ -8191,14 +8192,12 @@ function MediaPromptTemplateCatalog({
   };
   const savePreset = (): void => {
     if (workflowBusy !== null || workflowCatalog === null) return;
-    const promptTemplate =
-      workspace.promptTemplates.find(
-        (template) => template.current.versionId === presetPromptVersionId,
-      ) ?? workspace.promptTemplates[0];
-    const profile =
-      workflowCatalog.profiles.find(
-        (item) => item.profileVersionId === presetWorkflowVersionId && item.status === 'published',
-      ) ?? workflowCatalog.profiles.find((item) => item.status === 'published');
+    const promptTemplate = presetPromptVersionId
+      ? workspace.promptTemplates.find(
+          (template) => template.current.versionId === presetPromptVersionId,
+        )
+      : workspace.promptTemplates[0];
+    const profile = selectedPresetProfile;
     const connection =
       workspace.connections.find((item) => item.isDefault && item.status === 'available') ??
       workspace.connections.find((item) => item.status === 'available');
