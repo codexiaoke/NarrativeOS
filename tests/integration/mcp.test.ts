@@ -74,6 +74,9 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   const blockRef = scene.payload.data.blocks![0]!.blockRef;
   const studioBefore = await reconnected.callTool({ name: 'studio_read', arguments: { scopeRef: record.scope.scopeRef } });
   assert.ok(Value.Check(StudioReadOutputSchema, studioBefore.structuredContent));
+  assert.match(studioBefore.structuredContent.referenceStandard.scene, /无人物 2×2 四宫格/);
+  const sameStudio = await fetch(address + '/api/studio/read', { method: 'POST', headers: { authorization: 'Bearer reader-token', 'content-type': 'application/json' }, body: JSON.stringify({ scopeRef: record.scope.scopeRef }) });
+  assert.deepEqual(await sameStudio.json(), studioBefore.structuredContent);
   const subject = await reconnected.callTool({ name: 'visual_subject_save', arguments: {
     scopeRef: record.scope.scopeRef, expectedStudioRevision: studioBefore.structuredContent.revision,
     idempotencyKey: 'preview-subject', kind: 'storyboard', anchorRef: scene.entityRef, blockRef,

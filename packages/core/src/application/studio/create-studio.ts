@@ -1,3 +1,5 @@
+import type { ImagePreparation } from '@narrativeos/contracts/media';
+import { referenceStandard, prepareVisualPrompt } from '../../domain/media/reference-standard.js';
 import { BusinessError, Value } from '@narrativeos/contracts/common';
 import type { ContentSnapshot } from '@narrativeos/contracts/changes';
 import type { SceneData } from '@narrativeos/contracts/script';
@@ -56,7 +58,7 @@ export function createStudio(ports: { persistence: Persistence; system: System; 
     }
   }
   function write<I extends { scopeRef: string; expectedStudioRevision: string; idempotencyKey: string }>(action: string, input: I, ctx: ExecutionContext,
-    change: (state: StudioState, narrative: ContentSnapshot) => { ref: string; version?: number }): StudioWriteOutput {
+    change: (state: StudioState, narrative: ContentSnapshot) => { ref: string; version?: number; preparation?: ImagePreparation }): StudioWriteOutput {
     scope(input.scopeRef, ctx, 'write');
     const operation = { clientId: ctx.clientId, action, scopeRef: input.scopeRef, key: input.idempotencyKey };
     const fingerprint = system.fingerprint(input);
@@ -73,7 +75,7 @@ export function createStudio(ports: { persistence: Persistence; system: System; 
       const changed = change(state, narrative);
       state.revision = system.newRef('studio_rev');
       tx.studio.save(state, input.expectedStudioRevision);
-      const result: StudioWriteOutput = { revision: state.revision, ref: changed.ref, ...(changed.version ? { version: changed.version } : {}), replayed: false };
+      const result: StudioWriteOutput = { revision: state.revision, ref: changed.ref, ...(changed.preparation ? { preparation: changed.preparation } : {}), ...(changed.version ? { version: changed.version } : {}), replayed: false };
       tx.operations.save({ ...operation, fingerprint, result });
       return result;
     });
@@ -87,7 +89,9 @@ export function createStudio(ports: { persistence: Persistence; system: System; 
         const row = subject(state, ref);
         return { ref, reasons: row.anchorFingerprint !== liveFingerprint(narrative, row) ? ['source_changed' as const] : [] };
       }).filter(row => row.reasons.length);
-      return { ...state, narrativeRevision: project.scope.revision, subjectReviews,
+      return { ...state, narrativeRevision: project.scope.revision, subjectReviews, referenceStandard: referenceStandard(),
+        promptPreparations: state.prompts.map(row => ({ promptRef: row.promptRef, version: row.version,
+          preparation: row.preparation ?? prepareVisualPrompt(subject(state, row.subjectRef).kind, row.text, row.sceneViews) })),
         candidateReviews: state.candidates.map(row => ({ ref: row.candidateRef, reasons: reasons(state, row.candidateRef, narrative) })).filter(row => row.reasons.length) };
     },
     visualSubjectSave(input: VisualSubjectSaveInput, ctx: ExecutionContext): StudioWriteOutput {
@@ -107,12 +111,14 @@ export function createStudio(ports: { persistence: Persistence; system: System; 
       return write('visual_prompt_save', input, ctx, (state, narrative) => {
         const current = subject(state, input.subjectRef);
         if (current.anchorFingerprint !== anchor(narrative, current.kind, current.anchorRef, current.blockRef)) invalid('剧本或地点已变化，请先复核视觉设计。');
+        if (input.sceneViews && current.kind !== 'scene') invalid('四宫格空间设计只属于场景资产，不能用于道具或剧情分镜。');
+        const preparation = prepareVisualPrompt(current.kind, input.text, input.sceneViews);
         const previous = input.promptRef ? prompt(state, input.promptRef) : undefined;
         if (previous && previous.subjectRef !== current.subjectRef) invalid('不能把提示词改到另一项视觉设计。');
         const promptRef = previous?.promptRef ?? system.newRef('visual_prompt'), version = (previous?.version ?? 0) + 1;
         state.prompts.push({ promptRef, version, subjectRef: current.subjectRef, subjectVersion: current.version,
-          purpose: input.purpose, text: input.text, source: input.source, createdAt: system.now() });
-        return { ref: promptRef, version };
+          purpose: input.purpose, text: input.text, ...(input.sceneViews ? { sceneViews: input.sceneViews } : {}), preparation, source: input.source, createdAt: system.now() });
+        return { ref: promptRef, version, preparation };
       });
     },
     async visualImport(input: VisualImportInput, ctx: ExecutionContext): Promise<StudioWriteOutput> {
@@ -128,6 +134,8 @@ export function createStudio(ports: { persistence: Persistence; system: System; 
         if (input.source.kind === 'client_generated' && !input.promptRef) invalid('客户端生成图片须关联实际使用的提示词。');
         const usedPrompt = input.promptRef ? prompt(state, input.promptRef) : undefined;
         if (usedPrompt && (usedPrompt.subjectRef !== current.subjectRef || usedPrompt.subjectVersion !== current.version)) invalid('提示词已过期或不属于这项视觉设计。');
+        if (input.source.kind === 'client_generated' && current.kind === 'scene' &&
+          (!usedPrompt?.sceneViews || usedPrompt.preparation?.status !== 'prepared')) invalid('场景提示词尚未准备完整。请先保存无人物四宫格的四格内容和空间关系，并使用返回的 executionText 生成。不要把客户端生成结果改标为用户导入来绕过准备检查。');
         const assetRef = system.newRef('studio_asset'), candidateRef = system.newRef('studio_candidate');
         state.assets.push({ assetRef, ...image, source: input.source, createdAt: system.now() });
         state.candidates.push({ candidateRef, subjectRef: current.subjectRef, subjectVersion: current.version,

@@ -1,5 +1,5 @@
 import { Type, ReferenceSchema, IdempotencyKeySchema, type Static } from '../common/index.js';
-import { AssetRecordSchema, CreativeSourceSchema, ImageSourceSchema } from '../media/index.js';
+import { AssetRecordSchema, CreativeSourceSchema, ImageSourceSchema, ReferenceStandardSchema, SceneViewsSchema, ImagePreparationSchema } from '../media/index.js';
 
 export const VisualKindSchema = Type.Union([Type.Literal('prop'), Type.Literal('scene'), Type.Literal('storyboard')]);
 export const VisualSubjectSchema = Type.Object({
@@ -9,6 +9,7 @@ export const VisualSubjectSchema = Type.Object({
   description: Type.String({ minLength: 1, maxLength: 8000 }), source: CreativeSourceSchema, createdAt: Type.String(),
 }, { additionalProperties: false });
 export const VisualPromptSchema = Type.Object({
+  sceneViews: Type.Optional(SceneViewsSchema), preparation: Type.Optional(ImagePreparationSchema),
   promptRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }), subjectRef: ReferenceSchema,
   subjectVersion: Type.Integer({ minimum: 1 }), purpose: Type.String({ minLength: 1, maxLength: 120 }),
   text: Type.String({ minLength: 1, maxLength: 8000 }), source: CreativeSourceSchema, createdAt: Type.String(),
@@ -38,7 +39,8 @@ const ReviewReasonSchema = Type.Union([
   Type.Literal('source_changed'), Type.Literal('design_changed'), Type.Literal('prompt_changed'),
 ]);
 export const StudioReadOutputSchema = Type.Object({ ...StudioStateSchema.properties,
-  narrativeRevision: ReferenceSchema,
+  narrativeRevision: ReferenceSchema, referenceStandard: ReferenceStandardSchema,
+  promptPreparations: Type.Array(Type.Object({ promptRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }), preparation: ImagePreparationSchema }, { additionalProperties: false })),
   subjectReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(ReviewReasonSchema) }, { additionalProperties: false })),
   candidateReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(ReviewReasonSchema) }, { additionalProperties: false })),
 }, { additionalProperties: false });
@@ -48,7 +50,7 @@ export const VisualSubjectSaveInputSchema = Type.Object({ ...WriteBase, subjectR
   kind: VisualKindSchema, anchorRef: ReferenceSchema, blockRef: Type.Optional(ReferenceSchema),
   name: Type.String({ minLength: 1, maxLength: 200 }), description: Type.String({ minLength: 1, maxLength: 8000 }), source: CreativeSourceSchema,
 }, { additionalProperties: false });
-export const VisualPromptSaveInputSchema = Type.Object({ ...WriteBase, subjectRef: ReferenceSchema, promptRef: Type.Optional(ReferenceSchema),
+export const VisualPromptSaveInputSchema = Type.Object({ ...WriteBase, sceneViews: Type.Optional(SceneViewsSchema), subjectRef: ReferenceSchema, promptRef: Type.Optional(ReferenceSchema),
   purpose: Type.String({ minLength: 1, maxLength: 120 }), text: Type.String({ minLength: 1, maxLength: 8000 }), source: CreativeSourceSchema,
 }, { additionalProperties: false });
 export const VisualImportInputSchema = Type.Object({ ...WriteBase, subjectRef: ReferenceSchema, promptRef: Type.Optional(ReferenceSchema),
@@ -59,7 +61,7 @@ export const VisualAdoptInputSchema = Type.Object({ ...WriteBase, subjectRef: Re
 export const VisualReviewInputSchema = Type.Object({ ...WriteBase, candidateRef: ReferenceSchema,
   note: Type.String({ minLength: 1, maxLength: 2000 }),
 }, { additionalProperties: false });
-export const StudioWriteOutputSchema = Type.Object({ revision: ReferenceSchema, ref: ReferenceSchema,
+export const StudioWriteOutputSchema = Type.Object({ preparation: Type.Optional(ImagePreparationSchema), revision: ReferenceSchema, ref: ReferenceSchema,
   version: Type.Optional(Type.Integer({ minimum: 1 })), replayed: Type.Boolean(),
 }, { additionalProperties: false });
 export type StudioWriteOutput = Static<typeof StudioWriteOutputSchema>;

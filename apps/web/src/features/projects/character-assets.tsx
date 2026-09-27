@@ -5,9 +5,9 @@ import { api } from '../../lib/api-client';
 import { Button } from '@/components/ui/button';
 import { ImageFilePicker } from '@/components/ui/image-file-picker';
 
-const purposeName = { face_closeup: '脸部近景', full_body: '全身参考', side_profile: '侧脸参考', expression: '表情参考',
+const purposeName = { turnaround: '人物三视图', face_closeup: '脸部近景', full_body: '全身参考', side_profile: '侧脸参考', expression: '表情参考',
   outfit: '服装细节', action_pose: '动作姿态' };
-const framingName = { head_and_shoulders: '头肩近景', head_to_toe: '头脚完整', detail_crop: '局部细节' };
+const framingName = { three_view_sheet: '正面／侧面／背面全身三视图', head_and_shoulders: '头肩近景', head_to_toe: '头脚完整', detail_crop: '局部细节' };
 const reasonName = { character_changed: '人物设定已变化', look_changed: '造型已变化', requirement_changed: '图片需求已变化', prompt_changed: '提示词已变化' };
 const latest = <T extends { version: number }>(rows: readonly T[]) => rows.reduce<T | undefined>((a, b) => !a || b.version > a.version ? b : a, undefined);
 const imageUrl = (scopeRef: string, assetRef: string) => `/api/media/files/${encodeURIComponent(assetRef)}?scopeRef=${encodeURIComponent(scopeRef)}`;
@@ -68,6 +68,7 @@ export function CharacterAssets({ scopeRef, characterRef, characterName }: { sco
   }
   return <section aria-label={`${characterName}的人物资产`} className="asset-section space-y-4">
     <div className="asset-section-heading"><div><h3>{characterName} · 人物资产</h3><p className="text-sm text-muted-foreground">查看候选原图，比较后按用途采用。</p></div><div className="flex gap-2"><Button variant="outline" disabled={busy || compare.length !== 2} onClick={() => { setOriginal(false); setViewer(compare); }}>比较已选两张</Button><Button variant="outline" disabled={busy} onClick={() => setRefresh(value => value + 1)}>刷新资产</Button></div></div>
+    {data && <p className="text-sm text-muted-foreground">{data.referenceStandard.character}</p>}
     {error && <p role="alert" className="rounded-lg border border-rose-400/30 p-3 text-sm text-rose-300">{error}</p>}
     {!data && !error && <p role="status">正在读取人物资产…</p>}
     {data && !looks.length && <p className="text-sm text-muted-foreground">尚未保存造型。可以先在 AI 客户端里讨论造型和图片需求。</p>}

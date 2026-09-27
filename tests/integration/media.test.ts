@@ -88,4 +88,12 @@ test('人物造型、用途提示词、真实候选、采用和上游改动复�
   const replay = await media.assetImport({ scopeRef, expectedMediaRevision: after.revision, idempotencyKey: 'image-1', requirementRef: face.ref,
     promptRef: facePrompt.ref, declaredMimeType: 'image/png', dataBase64: png.toString('base64'), source: { kind: 'client_generated', client: 'Codex', note: '内置图片工具生成的测试候选。' } }, ctx).catch(e => e);
   assert.ok(replay instanceof BusinessError && replay.detail.code === 'IDEMPOTENCY_CONFLICT');
+  const turnaround = media.requirementSave({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: 'turnaround', lookRef: look.ref,
+    purpose: 'turnaround', brief: '正面、侧面、背面全身三视图，同一套礼服。', source }, ctx);
+  assert.throws(() => media.imagePromptSave({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: 'turnaround-wrong-framing',
+    requirementRef: turnaround.ref, framing: 'head_to_toe', focus: '全身', text: '单张全身正面照。', source }, ctx), errorCode('INVALID_INPUT'));
+  const turnaroundPrompt = media.imagePromptSave({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: 'turnaround-prompt',
+    requirementRef: turnaround.ref, framing: 'three_view_sheet', focus: '三面身份与装造一致', text: '同一机器人同一蓝色礼服，正面、侧面、背面三个完整全身视图，等高对齐。', source }, ctx);
+  assert.equal(read().prompts.find(row => row.promptRef === turnaroundPrompt.ref)?.framing, 'three_view_sheet');
+  assert.match(read().referenceStandard.character, /三视图/);
 });

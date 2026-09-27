@@ -1,3 +1,4 @@
+import { ReferenceStandardSchema } from '../media/index.js';
 import { Type, ReferenceSchema, IdempotencyKeySchema, type Static } from '../common/index.js';
 import { CreativeSourceSchema, ImageSourceSchema } from '../media/index.js';
 
@@ -160,7 +161,7 @@ export type WorkflowRecord = Static<typeof WorkflowRecordSchema>;
 export type VideoPlanRecord = Static<typeof VideoPlanRecordSchema>;
 export const ProductionReadInputSchema = Type.Object({ scopeRef: ReferenceSchema }, { additionalProperties: false });
 export const WorkflowSummarySchema = Type.Omit(WorkflowRecordSchema, ['graph', 'sourceDefinition']);
-export const ProductionReadOutputSchema = Type.Object({ ...ProductionStateSchema.properties,
+export const ProductionReadOutputSchema = Type.Object({ ...ProductionStateSchema.properties, referenceStandard: ReferenceStandardSchema,
   workflows: Type.Array(WorkflowSummarySchema), narrativeRevision: ReferenceSchema,
   shotReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(Type.String()) }, { additionalProperties: false })),
   planReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(Type.String()) }, { additionalProperties: false })),
