@@ -307,3 +307,79 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   assert.equal(read().sequenceReviews.some(row => row.ref === sequence.ref), false,
     '旧版剪辑方案过期不能使已更新的同一方案继续显示待复核');
 });
+
+test('原生多镜头复用单提示入口：覆盖时长、跨镜头参考、一次生成和来源失效', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'narrativeos-native-timeline-'));
+  const db = createSqlitePersistence({ databasePath: join(dir, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations') });
+  t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
+  const submitted: Parameters<ComfyClient['submit']>[0][] = [];
+  const comfy: ComfyClient = {
+    async submit(input) { submitted.push(input); return { promptId: 'native-15' }; },
+    async inspect() { return { status: 'complete', filename: 'native.mp4', subfolder: '', type: 'output' }; },
+    async reconcile() { return undefined; }, async cancel() { return true; }, async collect() { return mp4; },
+  };
+  const ports = { persistence: db, system, mediaFiles: createMediaFiles(join(dir, 'media')),
+    videoFiles: createVideoFiles(join(dir, 'video')), comfy, getComfyUrl: async () => 'https://comfy.example.test',
+    ontology: loadOntology(resolve('ontologies/filmmaking/versions/0.1.0/manifest.json')) };
+  const app = createApplication(ports), production = app.production!, media = app.media!;
+  const project = app.projectCreate({ name: '原生十五秒', idempotencyKey: 'project' }, ctx), scopeRef = project.scope.scopeRef;
+  const saved = await app.changesCommit({ scopeRef, expectedRevision: project.scope.revision, idempotencyKey: 'story', summary: '两个连续动作', operations: [
+    { action: 'entity_create', localRef: 'new:person', payload: { entityType: 'Character', data: { name: '访客' } } },
+    { action: 'entity_create', localRef: 'new:scene', payload: { entityType: 'Scene', data: { title: '门口', characterRefs: ['new:person'], blocks: [
+      { blockRef: 'new:a', kind: 'action', text: '门把手转动。' },
+      { blockRef: 'new:b', kind: 'action', text: '访客走进房间。', characterRefs: ['new:person'] },
+    ] } } },
+  ] }, ctx);
+  const personRef = saved.created.find(x => x.localRef === 'new:person')!.ref;
+  const sceneRef = saved.created.find(x => x.localRef === 'new:scene')!.ref;
+  const scene = app.contentRead({ scopeRef, entityRef: sceneRef }, ctx).entities[0]!;
+  const blocks = (scene.payload.data as { blocks: { blockRef: string }[] }).blocks;
+  const read = () => production.productionRead({ scopeRef }, ctx);
+  const shotInput = (i: number) => ({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'shot-' + i,
+    sceneRef, blockRefs: [blocks[i]!.blockRef], title: i ? '访客' : '门', action: i ? '访客走进房间。' : '门把手转动。',
+    camera: '固定镜头', durationSeconds: i ? 10 : 5, characterRefs: i ? [personRef] : [], visualSubjectRefs: [], source: ai });
+  const first = production.shotSave(shotInput(0), ctx), second = production.shotSave(shotInput(1), ctx);
+  const mr = () => media.mediaRead({ scopeRef, characterRef: personRef }, ctx);
+  const look = media.lookSave({ scopeRef, expectedMediaRevision: mr().revision, idempotencyKey: 'look', characterRef: personRef, name: '日常', description: '灰衣', source: ai }, ctx);
+  const need = media.requirementSave({ scopeRef, expectedMediaRevision: mr().revision, idempotencyKey: 'need', lookRef: look.ref, purpose: 'full_body', brief: '访客三视图', source: ai }, ctx);
+  const pic = await media.assetImport({ scopeRef, expectedMediaRevision: mr().revision, idempotencyKey: 'pic', requirementRef: need.ref,
+    declaredMimeType: 'image/png', dataBase64: png.toString('base64'), source: { kind: 'user_import' } }, ctx);
+  const positive = '[Shot 1] Door handle turns. [Shot 2] At 00:05.000, the visitor enters.';
+  const prompt = production.videoPromptSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'prompt', shotRef: first.ref, positive, source: ai }, ctx);
+  const graph = { '1': { class_type: 'Text', inputs: { text: 'old' } }, '2': { class_type: 'Float', inputs: { value: 15 } },
+    '3': { class_type: 'LoadImage', inputs: { image: 'old.png' } }, '4': { class_type: 'SaveVideo', inputs: { video: ['1', 0] } } };
+  const workflow = production.workflowRegister({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'workflow', name: '单次采样', graph,
+    promptPort: { nodeId: '1', inputName: 'text' }, durationControl: { port: { nodeId: '2', inputName: 'value' }, unit: 'seconds', minimum: 4, maximum: 15, integer: false },
+    imageSlots: [{ slotId: 'person', label: '人物', role: 'character', port: { nodeId: '3', inputName: 'image' } }], outputNodeId: '4', source: ai }, ctx);
+  const timeline = [{ shotRef: first.ref, startSeconds: 0, durationSeconds: 5 }, { shotRef: second.ref, startSeconds: 5, durationSeconds: 10 }];
+  const planInput = () => ({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'native-plan', shotRef: first.ref, promptRef: prompt.ref,
+    workflowRef: workflow.ref, generationDuration: 15, references: [{ slotId: 'person', source: 'character' as const, candidateRef: pic.ref }], nativeTimeline: timeline });
+  for (const nativeTimeline of [
+    [{ ...timeline[0]!, startSeconds: 1 }, timeline[1]!],
+    [timeline[0]!, { ...timeline[1]!, startSeconds: 4 }],
+    [timeline[0]!, { ...timeline[1]!, startSeconds: 6 }],
+    [timeline[0]!, { ...timeline[1]!, durationSeconds: 9 }],
+    [{ ...timeline[0]!, shotRef: second.ref }, timeline[1]!],
+  ]) assert.throws(() => production.videoPlanSave({ ...planInput(), nativeTimeline }, ctx), errorCode('INVALID_INPUT'));
+  const { nativeTimeline: _timeline, ...singlePlanInput } = planInput();
+  assert.throws(() => production.videoPlanSave(singlePlanInput, ctx), errorCode('INVALID_INPUT'), '单镜不能使用另一镜的人物参考');
+  assert.throws(() => production.videoPlanSave({ ...planInput(), shotPrompts: [
+    { slotId: 'a', shotRef: first.ref, promptRef: prompt.ref }, { slotId: 'b', shotRef: second.ref, promptRef: prompt.ref },
+  ] }, ctx), errorCode('INVALID_INPUT'));
+  const plan = production.videoPlanSave(planInput(), ctx);
+  assert.equal(read().plans.find(x => x.planRef === plan.ref)?.nativeTimeline?.[1]?.shotVersion, 1);
+  const restarted = createApplication(ports).production!;
+  assert.equal(restarted.productionRead({ scopeRef }, ctx).plans.at(-1)?.nativeTimeline?.length, 2);
+  const job = await restarted.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'job', planRef: plan.ref, expectedPlanVersion: 1 }, ctx);
+  await restarted.advanceJob(scopeRef, job.ref); await restarted.advanceJob(scopeRef, job.ref); await restarted.advanceJob(scopeRef, job.ref);
+  assert.equal(submitted.length, 1);
+  assert.equal(submitted[0]?.prompt, positive);
+  assert.equal(submitted[0]?.generationDuration, 15);
+  assert.equal(submitted[0]?.shotPrompts, undefined, '原生时间线不变成导演台分段采样');
+  assert.deepEqual(submitted[0]?.workflow.graph, graph);
+  production.sequenceSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'native-edit', title: '后镜头剪辑',
+    entries: [{ kind: 'shot', shotRef: second.ref, jobRef: job.ref, sourceInSeconds: 5, durationSeconds: 10 }], soundCues: [], source: ai }, ctx);
+  production.shotSave({ ...shotInput(1), idempotencyKey: 'second-revised', shotRef: second.ref, camera: '近景' }, ctx);
+  assert.ok(read().planReviews.find(x => x.ref === plan.ref)?.reasons.includes('shot_changed'));
+  await assert.rejects(() => production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'stale', planRef: plan.ref, expectedPlanVersion: 1 }, ctx), errorCode('INVALID_INPUT'));
+});
