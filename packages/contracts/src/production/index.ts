@@ -40,6 +40,7 @@ export const DurationControlSchema = Type.Object({ port: WorkflowPortSchema,
 }, { additionalProperties: false });
 export const WorkflowRecordSchema = Type.Object({ workflowRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
   name: Type.String({ minLength: 1, maxLength: 200 }), graph: WorkflowGraphSchema, graphHash: ReferenceSchema,
+  importedFileName: Type.Optional(Type.String({ minLength: 1, maxLength: 255 })),
   sourcePath: Type.Optional(Type.String({ minLength: 1, maxLength: 1000 })),
   sourceHash: Type.Optional(ReferenceSchema), sourceDefinition: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
   promptPort: WorkflowPortSchema, promptMirrors: Type.Optional(Type.Array(WorkflowPortSchema, { maxItems: 32 })),
@@ -192,7 +193,11 @@ export const VideoPromptSaveInputSchema = Type.Object({ ...WriteBase, promptRef:
   source: CreativeSourceSchema,
 }, { additionalProperties: false });
 export const WorkflowRegisterInputSchema = Type.Object({ ...WriteBase, workflowRef: Type.Optional(ReferenceSchema),
-  name: WorkflowRecordSchema.properties.name, graph: WorkflowGraphSchema, promptPort: WorkflowPortSchema,
+  name: WorkflowRecordSchema.properties.name,
+  fileName: Type.String({ minLength: 1, maxLength: 255 }),
+  apiJson: Type.String({ minLength: 2, maxLength: 4_000_000,
+    description: '用户手动导出的 ComfyUI API JSON 原文。直接读取文件，不转换编辑器图、不创建或改写节点。' }),
+  promptPort: WorkflowPortSchema,
   promptMirrors: WorkflowRecordSchema.properties.promptMirrors,
   globalPromptPort: WorkflowRecordSchema.properties.globalPromptPort, negativePort: WorkflowRecordSchema.properties.negativePort,
   negativeMirrors: WorkflowRecordSchema.properties.negativeMirrors,
@@ -203,7 +208,6 @@ export const WorkflowRegisterInputSchema = Type.Object({ ...WriteBase, workflowR
   shotPromptJoin: WorkflowRecordSchema.properties.shotPromptJoin,
   frameRatePort: WorkflowRecordSchema.properties.frameRatePort, totalFramesPort: WorkflowRecordSchema.properties.totalFramesPort,
   outputNodeId: NodeId, source: CreativeSourceSchema,
-  sourcePath: WorkflowRecordSchema.properties.sourcePath, sourceDefinition: WorkflowRecordSchema.properties.sourceDefinition,
 }, { additionalProperties: false });
 export const VideoPlanSaveInputSchema = Type.Object({ ...WriteBase, planRef: Type.Optional(ReferenceSchema), shotRef: ReferenceSchema,
   promptRef: ReferenceSchema, workflowRef: ReferenceSchema, references: Type.Array(ReferenceSelectionSchema, { maxItems: 32 }),

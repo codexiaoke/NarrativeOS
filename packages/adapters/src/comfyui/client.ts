@@ -1,5 +1,6 @@
 import type { ComfyClient } from '@narrativeos/core/ports';
 import type { WorkflowGraph, WorkflowRecord } from '@narrativeos/contracts/production';
+import { isDeepStrictEqual } from 'node:util';
 
 type Json = Record<string, unknown>;
 const endpoint = (base: string, path: string) => new URL(path.replace(/^\//, ''), base.replace(/\/$/, '') + '/');
@@ -11,6 +12,7 @@ function graphValue(graph: WorkflowGraph, target: Target): unknown {
   const node = graph[target.nodeId];
   if (!node || !(target.inputName in node.inputs)) throw submissionError(false);
   const raw = node.inputs[target.inputName];
+  if (Array.isArray(raw)) throw submissionError(false);
   if (!target.jsonPath?.length) return raw;
   let value: unknown;
   try { value = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch { throw submissionError(false); }
@@ -25,6 +27,7 @@ function setGraphValue(graph: WorkflowGraph, target: Target, value: string | num
   const node = graph[target.nodeId];
   if (!node || !(target.inputName in node.inputs)) throw submissionError(false);
   const raw = node.inputs[target.inputName];
+  if (Array.isArray(raw)) throw submissionError(false);
   if (!target.jsonPath?.length) {
     if (Array.isArray(raw) || (typeof raw !== 'string' && typeof raw !== 'number')) throw submissionError(false);
     node.inputs[target.inputName] = value; return;
@@ -51,6 +54,10 @@ async function request(url: URL, init?: RequestInit, timeout = 30000) {
 export function createComfyClient(): ComfyClient {
   return {
     async submit(input) {
+      // Never accept a separately rewritten execution graph, even before media uploads.
+      if (!isDeepStrictEqual(input.graph, input.workflow.graph) ||
+        input.workflow.sourceDefinition && !isDeepStrictEqual(input.graph, input.workflow.sourceDefinition))
+        throw submissionError(false);
       const join = input.workflow.shotPromptJoin;
       if (join && input.shotPrompts?.some(item => item.prompt.includes(join.separator)))
         throw submissionError(false);

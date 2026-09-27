@@ -177,8 +177,8 @@ test('双镜头导演台把不同镜头提示词和参考写进同一声画工�
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test('十五镜头三十秒导演台将全部提示与参考写入同一有声任务', async () => {
-  const shotCount = 15, framesPerShot = 48, totalFrames = shotCount * framesPerShot;
+test('多槽位导演台只替换已声明提示与参考，保留十五秒原图', async () => {
+  const shotCount = 15, framesPerShot = 24, totalFrames = shotCount * framesPerShot;
   const segments = Array.from({ length: shotCount }, (_, index) => ({
     start: index * framesPerShot, length: framesPerShot, prompt: `old shot ${index + 1}`,
     type: 'image', imageFile: `old-${index + 1}.png`,
@@ -193,7 +193,7 @@ test('十五镜头三十秒导演台将全部提示与参考写入同一有声�
     '202': { class_type: 'SaveVideo', inputs: { video: ['201', 0] } },
   };
   const target = (jsonPath: (string | number)[]) => ({ nodeId: '46', inputName: 'timeline_data', jsonPath });
-  const workflow: WorkflowRecord = { workflowRef: 'fifteen-shot-director', version: 1, name: '三十秒有声导演台',
+  const workflow: WorkflowRecord = { workflowRef: 'fifteen-shot-director', version: 1, name: '十五秒有声导演台',
     graph, graphHash: 'hash', promptPort: { nodeId: '46', inputName: 'global_prompt' },
     promptMirrors: [target(['global_prompt'])],
     shotPromptJoin: { port: { nodeId: '46', inputName: 'local_prompts' }, separator: '|' },
@@ -214,19 +214,19 @@ test('十五镜头三十秒导演台将全部提示与参考写入同一有声�
     if (String(input).endsWith('/prompt')) {
       submissions++;
       submitted = (JSON.parse(String(init?.body)) as { prompt: WorkflowRecord['graph'] }).prompt;
-      return Response.json({ prompt_id: 'thirty-second-one-job' });
+      return Response.json({ prompt_id: 'fifteen-second-one-job' });
     }
     throw new Error(`Unexpected request: ${String(input)}`);
   };
   try {
-    const prompts = segments.map((_, index) => `Shot ${index + 1}: one specific two-second action and sound.`);
+    const prompts = segments.map((_, index) => `Shot ${index + 1}: one specific one-second action and sound.`);
     const result = await createComfyClient().submit({ baseUrl: 'https://comfy.example.test', jobRef: 'job-fifteen-shots',
       workflow, graph, prompt: 'Same character, apartment and left-bed/right-door geography throughout.',
       shotPrompts: prompts.map((prompt, index) => ({ slotId: `shot-${index + 1}`, prompt })),
       references: segments.map((_, index) => ({ slotId: `image-${index + 1}`, sha256: `image-${index + 1}`, mimeType: 'image/png' })),
       mediaReferences: [{ slotId: 'opening-audio', sha256: 'audio', kind: 'audio', mimeType: 'audio/wav' }],
       readImage: async () => Buffer.from('image'), readReferenceMedia: async () => Buffer.from('RIFF WAVE') });
-    assert.equal(result.promptId, 'thirty-second-one-job');
+    assert.equal(result.promptId, 'fifteen-second-one-job');
     assert.equal(submissions, 1); assert.equal(uploads, shotCount + 1);
     const actual = JSON.parse(String(submitted?.['46']?.inputs.timeline_data));
     assert.equal(submitted?.['46']?.inputs.duration_frames, totalFrames);
@@ -250,5 +250,22 @@ test('云端取消只针对指定任务，不调用全局 interrupt', async () =
   try {
     assert.equal(await createComfyClient().cancel?.({ baseUrl: 'https://comfy.example.test', promptId: 'prompt-42' }), true);
     assert.deepEqual(paths, ['https://comfy.example.test/api/jobs/prompt-42/cancel']);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('拒绝导入后改写的图或借JSON路径改线，不向云端提交', async () => {
+  const graph = { '1': { class_type: 'Text', inputs: { text: 'original' } },
+    '2': { class_type: 'Sampler', inputs: { text: ['1', 0], seed: 123 } } };
+  const workflow: WorkflowRecord = { workflowRef: 'import', version: 1, name: '原图', graph, graphHash: 'hash', sourceDefinition: structuredClone(graph),
+    promptPort: { nodeId: '1', inputName: 'text' }, imageSlots: [], outputNodeId: '2', source: { kind: 'user', note: '原始导出' }, createdAt: '2026-09-28' };
+  const originalFetch = globalThis.fetch; let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error('No network expected'); };
+  try {
+    const input = { baseUrl: 'https://comfy.example.test', jobRef: 'job', workflow, graph, prompt: 'New action', references: [], readImage: async () => Buffer.from('') };
+    const changed = structuredClone(graph); changed['2'].inputs.seed = 456;
+    await assert.rejects(() => createComfyClient().submit({ ...input, graph: changed }));
+    await assert.rejects(() => createComfyClient().submit({ ...input, graph: changed, workflow: { ...workflow, graph: changed } }));
+    await assert.rejects(() => createComfyClient().submit({ ...input, workflow: { ...workflow, promptPort: { nodeId: '2', inputName: 'text', jsonPath: [0] } } }));
+    assert.equal(calls, 0); assert.equal(graph['2'].inputs.seed, 123); assert.deepEqual(graph['2'].inputs.text, ['1', 0]);
   } finally { globalThis.fetch = originalFetch; }
 });

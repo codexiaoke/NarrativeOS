@@ -14,6 +14,7 @@ const ctx: ExecutionContext = { clientId: 'codex', permissions: ['read', 'write'
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lH8AAAAASUVORK5CYII=', 'base64');
 const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 16]), Buffer.from('ftypisom0000')]);
 const wav = Buffer.alloc(44); wav.write('RIFF', 0); wav.write('WAVE', 8);
+const imported = { kind: 'user' as const, note: '用户提供的 API JSON 文件。' };
 const ai = { kind: 'ai' as const, note: 'Codex 根据已保存内容提出。' };
 const errorCode = (code: string) => (e: unknown) => e instanceof BusinessError && e.detail.code === code;
 
@@ -83,30 +84,31 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     '3': { class_type: 'Text', inputs: { text: 'draft' } }, '4': { class_type: 'VideoOutput', inputs: { frames: ['3', 0] } },
     '5': { class_type: 'INTConstant', inputs: { value: 10 } } };
   const workflow = production.workflowRegister({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'workflow',
-    name: '两图测试流', graph, promptPort: { nodeId: '3', inputName: 'text' },
+    name: '两图测试流', fileName: 'two-images.json', apiJson: JSON.stringify(graph), promptPort: { nodeId: '3', inputName: 'text' },
     durationControl: { port: { nodeId: '5', inputName: 'value' }, unit: 'seconds', minimum: 1, maximum: 10, integer: true }, imageSlots: [
       { slotId: 'person', label: '人物', role: 'character', port: { nodeId: '1', inputName: 'image' } },
       { slotId: 'board', label: '分镜', role: 'storyboard', port: { nodeId: '2', inputName: 'image' } },
-    ], outputNodeId: '4', source: ai }, ctx);
+    ], outputNodeId: '4', source: imported }, ctx);
   const directorGraph = { '12': { class_type: 'MiniMaxH3Director', inputs: {
-    global_prompt: 'old', timeline_data: JSON.stringify({ global: { prompt: 'old', refs: [{ imageFile: 'old.png' }] } }),
+    global_prompt: 'old', frame_rate: 24, total_frames: 72, timeline_data: JSON.stringify({ global: { prompt: 'old', refs: [{ imageFile: 'old.png' }] } }),
   } }, '20': { class_type: 'SaveVideo', inputs: { video: ['12', 0] } } };
   const director = production.workflowRegister({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'director-workflow',
-    name: '一图导演台', graph: directorGraph, promptPort: { nodeId: '12', inputName: 'global_prompt' },
+    name: '一图导演台', fileName: 'director.json', apiJson: JSON.stringify(directorGraph), promptPort: { nodeId: '12', inputName: 'global_prompt' },
     promptMirrors: [{ nodeId: '12', inputName: 'timeline_data', jsonPath: ['global', 'prompt'] }],
     imageSlots: [{ slotId: 'face', label: '人物', role: 'character',
       port: { nodeId: '12', inputName: 'timeline_data', jsonPath: ['global', 'refs', 0, 'imageFile'] } }],
-    outputNodeId: '20', source: ai }, ctx);
+    frameRatePort: { nodeId: '12', inputName: 'frame_rate' }, totalFramesPort: { nodeId: '12', inputName: 'total_frames' },
+    outputNodeId: '20', source: imported }, ctx);
   const directorPlan = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'director-plan',
     shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: director.ref,
     references: [{ slotId: 'face', source: 'character', candidateRef: characterImage.ref }] }, ctx);
   assert.equal(read().plans.find(row => row.planRef === directorPlan.ref)?.references.length, 1);
   const beforeInvalidMapping = read().revision;
   assert.throws(() => production.workflowRegister({ scopeRef, expectedProductionRevision: beforeInvalidMapping,
-    idempotencyKey: 'bad-director-workflow', name: '错误映射', graph: directorGraph,
+    idempotencyKey: 'bad-director-workflow', name: '错误映射', fileName: 'bad-mapping.json', apiJson: JSON.stringify(directorGraph),
     promptPort: { nodeId: '12', inputName: 'global_prompt' },
     promptMirrors: [{ nodeId: '12', inputName: 'timeline_data', jsonPath: ['global', 'missing'] }],
-    imageSlots: [], outputNodeId: '20', source: ai }, ctx), errorCode('INVALID_INPUT'));
+    imageSlots: [], outputNodeId: '20', source: imported }, ctx), errorCode('INVALID_INPUT'));
   assert.equal(read().revision, beforeInvalidMapping);
   const plan = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'plan',
     shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: workflow.ref, generationDuration: 3, references: [
@@ -179,10 +181,10 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   ] });
   const timelinePort = (jsonPath: (string | number)[]) => ({ nodeId: '12', inputName: 'timeline_data', jsonPath });
   const twoShotWorkflow = production.workflowRegister({ scopeRef, expectedProductionRevision: read().revision,
-    idempotencyKey: 'two-shot-workflow', name: '双镜头原生声画导演台', graph: {
+    idempotencyKey: 'two-shot-workflow', name: '双镜头原生声画导演台', fileName: 'two-shot.json', apiJson: JSON.stringify({
       '12': { class_type: 'MiniMaxH3Director', inputs: { global_prompt: 'global', local_prompts: 'first | second', timeline_data: timeline } },
       '20': { class_type: 'SaveVideo', inputs: { frames: ['12', 0], audio: ['12', 1] } },
-    }, promptPort: { nodeId: '12', inputName: 'global_prompt' },
+    }), promptPort: { nodeId: '12', inputName: 'global_prompt' },
     shotPromptJoin: { port: { nodeId: '12', inputName: 'local_prompts' }, separator: '|' },
     shotPromptSlots: [
       { slotId: 'first', label: '第一镜', port: timelinePort(['segments', 0, 'prompt']),
@@ -195,7 +197,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
       { slotId: 'first-image', label: '第一镜人物', role: 'character', shotSlotId: 'first', port: timelinePort(['segments', 0, 'refs', 0, 'imageFile']) },
       { slotId: 'second-image', label: '第二镜人物', role: 'character', shotSlotId: 'second', port: timelinePort(['segments', 1, 'refs', 0, 'imageFile']) },
     ], referenceMediaSlots: [{ slotId: 'knocks', label: '第一镜三下敲门节奏', kind: 'audio', shotSlotId: 'first',
-      port: timelinePort(['segments', 0, 'refAudios', 0, 'fileName']) }], outputNodeId: '20', source: ai }, ctx);
+      port: timelinePort(['segments', 0, 'refAudios', 0, 'fileName']) }], outputNodeId: '20', source: imported }, ctx);
   assert.throws(() => production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'missing-second-shot',
     shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: twoShotWorkflow.ref,
     references: [{ slotId: 'first-image', source: 'character', candidateRef: characterImage.ref },
@@ -348,9 +350,9 @@ test('原生多镜头复用单提示入口：覆盖时长、跨镜头参考、�
   const prompt = production.videoPromptSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'prompt', shotRef: first.ref, positive, source: ai }, ctx);
   const graph = { '1': { class_type: 'Text', inputs: { text: 'old' } }, '2': { class_type: 'Float', inputs: { value: 15 } },
     '3': { class_type: 'LoadImage', inputs: { image: 'old.png' } }, '4': { class_type: 'SaveVideo', inputs: { video: ['1', 0] } } };
-  const workflow = production.workflowRegister({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'workflow', name: '单次采样', graph,
+  const workflow = production.workflowRegister({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'workflow', name: '单次采样', fileName: 'native.json', apiJson: JSON.stringify(graph),
     promptPort: { nodeId: '1', inputName: 'text' }, durationControl: { port: { nodeId: '2', inputName: 'value' }, unit: 'seconds', minimum: 4, maximum: 15, integer: false },
-    imageSlots: [{ slotId: 'person', label: '人物', role: 'character', port: { nodeId: '3', inputName: 'image' } }], outputNodeId: '4', source: ai }, ctx);
+    imageSlots: [{ slotId: 'person', label: '人物', role: 'character', port: { nodeId: '3', inputName: 'image' } }], outputNodeId: '4', source: imported }, ctx);
   const timeline = [{ shotRef: first.ref, startSeconds: 0, durationSeconds: 5 }, { shotRef: second.ref, startSeconds: 5, durationSeconds: 10 }];
   const planInput = () => ({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'native-plan', shotRef: first.ref, promptRef: prompt.ref,
     workflowRef: workflow.ref, generationDuration: 15, references: [{ slotId: 'person', source: 'character' as const, candidateRef: pic.ref }], nativeTimeline: timeline });
@@ -366,6 +368,10 @@ test('原生多镜头复用单提示入口：覆盖时长、跨镜头参考、�
   assert.throws(() => production.videoPlanSave({ ...planInput(), shotPrompts: [
     { slotId: 'a', shotRef: first.ref, promptRef: prompt.ref }, { slotId: 'b', shotRef: second.ref, promptRef: prompt.ref },
   ] }, ctx), errorCode('INVALID_INPUT'));
+  const shorter = production.videoPlanSave({ ...planInput(), idempotencyKey: 'native-shorter', generationDuration: 8.5,
+    nativeTimeline: [{ shotRef: first.ref, startSeconds: 0, durationSeconds: 3 },
+      { shotRef: second.ref, startSeconds: 3, durationSeconds: 5.5 }] }, ctx);
+  assert.equal(read().plans.find(x => x.planRef === shorter.ref)?.generationDuration, 8.5, '片长不固定十五秒，单镜头也不平均分时');
   const plan = production.videoPlanSave(planInput(), ctx);
   assert.equal(read().plans.find(x => x.planRef === plan.ref)?.nativeTimeline?.[1]?.shotVersion, 1);
   const restarted = createApplication(ports).production!;
@@ -382,4 +388,86 @@ test('原生多镜头复用单提示入口：覆盖时长、跨镜头参考、�
   production.shotSave({ ...shotInput(1), idempotencyKey: 'second-revised', shotRef: second.ref, camera: '近景' }, ctx);
   assert.ok(read().planReviews.find(x => x.ref === plan.ref)?.reasons.includes('shot_changed'));
   await assert.rejects(() => production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'stale', planRef: plan.ref, expectedPlanVersion: 1 }, ctx), errorCode('INVALID_INPUT'));
+});
+
+test('用户API原图不可改写；片长按剧情选择且秒数、帧数和历史任务均执行十五秒上限', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'narrativeos-workflow-policy-'));
+  const db = createSqlitePersistence({ databasePath: join(dir, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations') });
+  t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
+  let submissions = 0;
+  const comfy: ComfyClient = {
+    async submit() { submissions++; return { promptId: 'remote' }; },
+    async inspect() { return { status: 'running' }; }, async reconcile() { return undefined; }, async collect() { return mp4; },
+  };
+  const app = createApplication({ persistence: db, system, mediaFiles: createMediaFiles(join(dir, 'images')),
+    videoFiles: createVideoFiles(join(dir, 'video')), comfy, getComfyUrl: async () => 'https://comfy.example.test',
+    ontology: loadOntology(resolve('ontologies/filmmaking/versions/0.1.0/manifest.json')) });
+  const production = app.production!;
+  const project = app.projectCreate({ name: '片长策略', idempotencyKey: 'project' }, ctx), scopeRef = project.scope.scopeRef;
+  const saved = await app.changesCommit({ scopeRef, expectedRevision: project.scope.revision, idempotencyKey: 'scene', summary: '动作草稿', operations: [
+    { action: 'entity_create', localRef: 'new:scene', payload: { entityType: 'Scene', data: { title: '开门', blocks: [
+      { blockRef: 'new:block', kind: 'action', text: '门开了。', characterRefs: [] },
+    ] } } },
+  ] }, ctx);
+  const sceneRef = saved.created.find(x => x.localRef === 'new:scene')!.ref;
+  const scene = app.contentRead({ scopeRef, entityRef: sceneRef }, ctx).entities[0]!;
+  assert.equal(scene.payload.entityType, 'Scene');
+  if (scene.payload.entityType !== 'Scene') throw new Error('Expected scene');
+  const read = () => production.productionRead({ scopeRef }, ctx);
+  let key = 0;
+  const base = () => ({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'policy-' + key++ });
+  const shot = production.shotSave({ ...base(), sceneRef, blockRefs: [scene.payload.data.blocks![0]!.blockRef], title: '开门', action: '门打开。', camera: '固定',
+    durationSeconds: 6.5, characterRefs: [], visualSubjectRefs: [], source: ai }, ctx);
+  const prompt = production.videoPromptSave({ ...base(), shotRef: shot.ref, positive: 'The door opens promptly.', source: ai }, ctx);
+  const graph = { '1': { class_type: 'Text', inputs: { text: 'original' } },
+    '2': { class_type: 'Settings', inputs: { seconds: 8, frames: 240, fps: 24, seed: 123, sampler: 'original' } },
+    '3': { class_type: 'SaveVideo', inputs: { video: ['2', 0] } } };
+  const control = { port: { nodeId: '2', inputName: 'seconds' }, unit: 'seconds' as const, minimum: 1, maximum: 30, integer: false };
+  const registration = () => ({ ...base(), fileName: 'user-api.json', apiJson: JSON.stringify(graph), name: '用户API图',
+    promptPort: { nodeId: '1', inputName: 'text' }, imageSlots: [], outputNodeId: '3', source: imported });
+  assert.throws(() => production.workflowRegister({ ...registration(), apiJson: '{"nodes":[],"links":[]}' }, ctx), errorCode('INVALID_INPUT'));
+  assert.throws(() => production.workflowRegister({ ...registration(), apiJson: 'broken' }, ctx), errorCode('INVALID_INPUT'));
+  assert.throws(() => production.workflowRegister({ ...registration(), source: ai }, ctx), errorCode('INVALID_INPUT'));
+  assert.throws(() => production.workflowRegister({ ...registration(), promptPort: { nodeId: '3', inputName: 'video', jsonPath: [0] } }, ctx), errorCode('INVALID_INPUT'));
+  const seconds = production.workflowRegister({ ...registration(), durationControl: control }, ctx);
+  const stored = db.read.production.read(scopeRef)!.workflows.at(-1)!;
+  assert.deepEqual(stored.graph, graph); assert.deepEqual(stored.sourceDefinition, graph);
+  assert.equal(stored.sourceHash, system.fingerprint(JSON.stringify(graph)));
+  const altered = structuredClone(graph); altered['2'].inputs.seed++;
+  assert.throws(() => production.workflowRegister({ ...registration(), workflowRef: seconds.ref, apiJson: JSON.stringify(altered), durationControl: control }, ctx), errorCode('INVALID_INPUT'));
+  const plan = (workflowRef: string, generationDuration?: number) => production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref,
+    workflowRef, references: [], ...(generationDuration === undefined ? {} : { generationDuration }) }, ctx);
+  for (const duration of [6.5, 9, 12, 15]) assert.ok(plan(seconds.ref, duration).ref);
+  const beforeInvalid = read().revision;
+  assert.throws(() => plan(seconds.ref, 15.01), errorCode('INVALID_INPUT'));
+  assert.throws(() => plan(seconds.ref, 30), errorCode('INVALID_INPUT'));
+  assert.equal(read().revision, beforeInvalid);
+  const fps = { nodeId: '2', inputName: 'fps' }, frames = { nodeId: '2', inputName: 'frames' };
+  const frameWorkflow = production.workflowRegister({ ...registration(), durationControl: { port: frames, unit: 'frames', minimum: 24, maximum: 480, integer: true },
+    frameRatePort: fps, totalFramesPort: frames }, ctx);
+  assert.ok(plan(frameWorkflow.ref, 360).ref);
+  assert.throws(() => plan(frameWorkflow.ref, 361), errorCode('INVALID_INPUT'));
+  const fixed = production.workflowRegister({ ...registration(), frameRatePort: fps, totalFramesPort: frames }, ctx);
+  assert.ok(plan(fixed.ref).ref);
+  const tooLong = structuredClone(graph); tooLong['2'].inputs.frames = 480;
+  const fixedLong = production.workflowRegister({ ...registration(), apiJson: JSON.stringify(tooLong), frameRatePort: fps, totalFramesPort: frames }, ctx);
+  assert.throws(() => plan(fixedLong.ref), errorCode('INVALID_INPUT'));
+  const unknown = production.workflowRegister(registration(), ctx);
+  assert.throws(() => plan(unknown.ref), errorCode('INVALID_INPUT'));
+  assert.throws(() => production.workflowRegister({ ...registration(), frameRatePort: fps, totalFramesPort: frames,
+    durationControl: { ...control, port: fps } }, ctx), errorCode('INVALID_INPUT'));
+  // Simulate a queued plan written by an earlier release: the worker must not spend on it.
+  const oldPlan = plan(seconds.ref, 12);
+  const job = await production.videoJobSubmit({ ...base(), planRef: oldPlan.ref, expectedPlanVersion: 1 }, ctx);
+  db.transaction(tx => {
+    const state = tx.production.read(scopeRef)!;
+    const priorRevision = state.revision;
+    state.plans.find(x => x.planRef === oldPlan.ref)!.generationDuration = 30;
+    state.revision = system.newRef('production_rev'); tx.production.save(state, priorRevision);
+  });
+  assert.ok(read().planReviews.find(x => x.ref === oldPlan.ref)?.reasons.includes('workflow_execution_policy'));
+  await assert.rejects(() => production.videoJobSubmit({ ...base(), planRef: oldPlan.ref, expectedPlanVersion: 1 }, ctx), errorCode('INVALID_INPUT'));
+  await production.advanceJob(scopeRef, job.ref);
+  assert.equal(submissions, 0); assert.equal(read().jobs.find(x => x.jobRef === job.ref)?.status, 'failed');
+  await assert.rejects(() => production.videoJobRetry({ ...base(), jobRef: job.ref }, ctx), errorCode('INVALID_INPUT'));
 });
