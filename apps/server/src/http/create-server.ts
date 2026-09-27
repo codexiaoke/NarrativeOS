@@ -6,13 +6,14 @@ import { registerConfigurationRoutes } from './routes/configuration.js';
 import Fastify, { type FastifyRequest } from 'fastify';
 import { timingSafeEqual } from 'node:crypto';
 import { BusinessError, ErrorResponseSchema } from '@narrativeos/contracts/common';
+import { MAX_REQUEST_BYTES } from '@narrativeos/contracts/runtime';
 import { createCapabilities } from '@narrativeos/core/capabilities';
 import { registerMcpHttp } from '../mcp/register-http.js';
 import type { Application, ExecutionContext } from '@narrativeos/core/application';
 
 export interface ClientCredential { token: string; context: ExecutionContext }
 export function createServer(options: { application: Application; credentials: readonly ClientCredential[]; instanceId: string; accounts?: AccountStore; webDirectory?: string; version?: string; isMaintaining?: () => Promise<boolean> }) {
-  const app = Fastify({ logger: false, bodyLimit: 24 * 1024 * 1024, ajv: { customOptions: { removeAdditional: false, coerceTypes: false, useDefaults: false } } });
+  const app = Fastify({ logger: false, bodyLimit: MAX_REQUEST_BYTES, ajv: { customOptions: { removeAdditional: false, coerceTypes: false, useDefaults: false } } });
   const sessions = createSessions();
   let failedLogins = 0;
   let loginBlockedUntil = 0;

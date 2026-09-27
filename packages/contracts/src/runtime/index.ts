@@ -1,4 +1,7 @@
 import { Type, type Static } from '../common/index.js';
+// Allow the media contracts' base64 payloads plus their JSON/MCP envelope.
+// Keep stdio and HTTP aligned so a valid image cannot close the client bridge.
+export const MAX_REQUEST_BYTES = 24 * 1024 * 1024;
 export const IdentitySchema = Type.Object({ instanceId: Type.String({ minLength: 16 }), adminToken: Type.String({ minLength: 32 }), clientTokens: Type.Object({ codex: Type.String({ minLength: 32 }), workbuddy: Type.String({ minLength: 32 }) }, { additionalProperties: false }) }, { additionalProperties: false });
 export const ActiveReleaseSchema = Type.Object({ version: Type.String({ pattern: '^0\\.1\\.0-dev\\.[0-9]+$' }), packageDirectory: Type.String(), nodePath: Type.String(), activatedAt: Type.String() }, { additionalProperties: false });
 export const ServiceStateSchema = Type.Object({ instanceId: Type.String(), pid: Type.Integer({ minimum: 1 }), address: Type.String(), version: Type.String(), startedAt: Type.String() }, { additionalProperties: false });
