@@ -60,18 +60,16 @@ export function StudioAssets({ scopeRef, kindFilter }: { scopeRef: string; kindF
   }
   return <section aria-label={heading} className="asset-section space-y-4">
     <div className="asset-section-heading"><div><h3>{heading}</h3><p className="text-sm text-muted-foreground">候选图可以放大比较；确认后按具体用途采用。</p></div><div className="flex gap-2"><Button variant="outline" disabled={compare.length !== 2} onClick={() => { setViewer(compare); setOriginal(false); }}>比较两张</Button><Button variant="outline" disabled={busy} onClick={() => setRefresh(value => value + 1)}>刷新</Button></div></div>
-    {data && <p className="text-sm text-muted-foreground">{kindFilter === 'prop' ? data.referenceStandard.prop : kindFilter === 'storyboard' ? data.referenceStandard.storyboard : data.referenceStandard.scene}</p>}
     {error && <p role="alert" className="rounded-lg border border-rose-400/30 p-3 text-sm text-rose-300">{error}</p>}
     {!data && !error && <p role="status">正在读取视觉资产…</p>}
     {data && !visibleSubjects.length && <p className="text-sm text-muted-foreground">还没有{heading}内容。可以先与 AI 讨论，再保存到作品。</p>}
     {visibleSubjects.map(subject => {
       const candidates = data?.candidates.filter(item => item.subjectRef === subject.subjectRef) ?? [];
       const prompt = latest(data?.prompts.filter(item => item.subjectRef === subject.subjectRef) ?? []);
-      const preparation = prompt && data?.promptPreparations.find(item => item.promptRef === prompt.promptRef && item.version === prompt.version)?.preparation;
       const stale = data?.subjectReviews.some(item => item.ref === subject.subjectRef) ?? false;
       return <article key={subject.subjectRef} className="asset-look space-y-3">
         <div><p className="text-xs text-muted-foreground">{kindName[subject.kind]} · 设计第 {subject.version} 版</p><h4 className="font-medium">{subject.name}</h4><p className="mt-1 whitespace-pre-wrap text-sm">{subject.description}</p><p className="mt-1 text-xs text-muted-foreground">来源：{subject.source.kind === 'user' ? '用户' : 'AI 提案'} · {subject.source.note}</p>{stale && <p role="status" className="mt-2 text-sm text-amber-300">原始剧本或地点已变化，请先复核设计。</p>}</div>
-        {prompt && <details className="rounded-md bg-muted/60 p-3 text-sm"><summary className="cursor-pointer font-medium">{prompt.purpose}提示词 · 第 {prompt.version} 版</summary><p className="mt-2 whitespace-pre-wrap leading-6">{prompt.text}</p>{preparation?.status === 'draft' && <p role="status" className="mt-2 text-amber-300">{preparation.issues.join('；')}</p>}{subject.kind === 'scene' && preparation?.executionText && <><p className="mt-2 font-medium">生成用完整提示词（已包含无人物四宫格规范）</p><p className="whitespace-pre-wrap leading-6">{preparation.executionText}</p><p className="mt-2 text-muted-foreground">准备完整；实际画面仍须查看原图验收。</p></>}</details>}
+        {prompt && <details className="rounded-md bg-muted/60 p-3 text-sm"><summary className="cursor-pointer font-medium">{prompt.purpose}提示词 · 第 {prompt.version} 版</summary><p className="mt-2 whitespace-pre-wrap leading-6">{prompt.text}</p></details>}
         <div className="flex flex-wrap items-center gap-2"><ImageFilePicker label={`选择${subject.name}图片`} fileName={fileChoice?.subjectRef === subject.subjectRef ? fileChoice.file.name : undefined} disabled={busy} onFile={file => setFileChoice(file ? { subjectRef: subject.subjectRef, file } : undefined)} /><Button variant="outline" disabled={busy || fileChoice?.subjectRef !== subject.subjectRef || stale} onClick={() => void act(() => upload(subject.subjectRef))}>导入为候选</Button></div>
         {!candidates.length && <p className="text-sm text-muted-foreground">还没有图片候选。</p>}
         {!!candidates.length && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{candidates.map(candidate => { const asset = assetByRef.get(candidate.assetRef); if (!asset) return null;

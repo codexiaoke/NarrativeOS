@@ -7,8 +7,7 @@ import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
 import { createMediaFiles, loadOntology } from '@narrativeos/adapters/files';
 import { system } from '@narrativeos/adapters/system';
 import { createApplication, type ExecutionContext } from '@narrativeos/core/application';
-import { BusinessError, Value } from '@narrativeos/contracts/common';
-import { StudioReadOutputSchema, StudioWriteOutputSchema } from '@narrativeos/contracts/studio';
+import { BusinessError } from '@narrativeos/contracts/common';
 
 const ctx: ExecutionContext = { clientId: 'codex', permissions: ['read', 'write'], allowedProjectRefs: null };
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lH8AAAAASUVORK5CYII=', 'base64');
@@ -69,44 +68,4 @@ test('道具、场景和分镜图关联剧本，候选图片可读取且上游�
   const adopted = studio.visualAdopt({ scopeRef, expectedStudioRevision: read().revision, idempotencyKey: 'adopt',
     subjectRef: subjects[2]!.ref, candidateRef: imported.ref }, ctx);
   assert.equal(read().adoptions.at(-1)?.adoptionRef, adopted.ref);
-
-  // Existing storyboard workflows still work; scene generation has a separate software contract.
-  const baseline = read();
-  assert.ok(Value.Check(StudioReadOutputSchema, baseline));
-  assert.match(baseline.referenceStandard.scene, /无人物 2×2 四宫格/);
-  const sceneDraftInput = { scopeRef, expectedStudioRevision: read().revision, idempotencyKey: 'scene-draft',
-    subjectRef: subjects[1]!.ref, purpose: '婚礼厅场景基准', text: '温暖的室内婚礼厅，木地板和白色墙壁。', source: ai };
-  const draft = studio.visualPromptSave(sceneDraftInput, ctx);
-  assert.equal(draft.preparation?.status, 'draft');
-  assert.equal(draft.preparation?.executionText, undefined);
-  assert.ok(Value.Check(StudioWriteOutputSchema, draft));
-  assert.deepEqual(studio.visualPromptSave(sceneDraftInput, ctx), { ...draft, replayed: true });
-  const beforeBlockedImport = read();
-  await assert.rejects(studio.visualImport({ scopeRef, expectedStudioRevision: read().revision, idempotencyKey: 'scene-draft-image',
-    subjectRef: subjects[1]!.ref, promptRef: draft.ref, declaredMimeType: 'image/png', dataBase64: png.toString('base64'),
-    source: { kind: 'client_generated', client: 'Codex' } }, ctx), errorCode('INVALID_INPUT'));
-  assert.deepEqual(read(), beforeBlockedImport);
-  const sceneViews = { establishing: '朝北的全景，中央留通道。', entrance: '南侧入口朝北看，门旁有鞋架。',
-    actionArea: '中央通道，两侧桌椅留出行动空间。', keyStructure: '东墙窗与木柜的连接关系。',
-    spatialConsistency: '入口在南，窗户在东，木柜在窗下；顶灯不变。' };
-  assert.throws(() => studio.visualPromptSave({ ...sceneDraftInput, expectedStudioRevision: read().revision,
-    idempotencyKey: 'scene-views-on-prop', subjectRef: subjects[0]!.ref, sceneViews }, ctx), errorCode('INVALID_INPUT'));
-  const prepared = studio.visualPromptSave({ ...sceneDraftInput, expectedStudioRevision: read().revision,
-    idempotencyKey: 'scene-prepared', promptRef: draft.ref, sceneViews }, ctx);
-  assert.equal(prepared.preparation?.status, 'prepared');
-  assert.equal(prepared.preparation?.imageInspection, 'not_performed');
-  assert.match(prepared.preparation!.executionText!, /2-by-2 FOUR-PANEL/);
-  assert.match(prepared.preparation!.executionText!, /ALL FOUR PANELS MUST BE UNPOPULATED/);
-  const fromOtherClient = studio.studioRead({ scopeRef }, { ...ctx, clientId: 'workbuddy' });
-  assert.deepEqual(fromOtherClient.promptPreparations.find(row => row.promptRef === draft.ref && row.version === 2)?.preparation, prepared.preparation);
-  assert.equal(fromOtherClient.prompts.find(row => row.promptRef === draft.ref && row.version === 2)?.text, sceneDraftInput.text);
-  const sceneImage = await studio.visualImport({ scopeRef, expectedStudioRevision: read().revision, idempotencyKey: 'scene-image',
-    subjectRef: subjects[1]!.ref, promptRef: prepared.ref, declaredMimeType: 'image/png', dataBase64: png.toString('base64'),
-    source: { kind: 'client_generated', client: 'Codex' } }, ctx);
-  assert.equal(read().candidates.find(row => row.candidateRef === sceneImage.ref)?.promptVersion, 2);
-  assert.equal(read().adoptions.some(row => row.candidateRef === sceneImage.ref), false);
-  // A tiny fixture proves storage only. The service must never label its pixels inspected.
-  assert.equal(read().prompts.find(row => row.promptRef === draft.ref && row.version === 2)?.preparation?.imageInspection, 'not_performed');
-  const another = app.projectCreate({ name: '另一部剧', idempotencyKey: 'another-project' }, ctx);
-  assert.deepEqual(studio.studioRead({ scopeRef: another.scope.scopeRef }, ctx).referenceStandard, baseline.referenceStandard);
 });

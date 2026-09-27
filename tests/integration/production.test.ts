@@ -67,7 +67,6 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     subjectRef: subject.ref, promptRef: visualPrompt.ref, declaredMimeType: 'image/png', dataBase64: png.toString('base64'),
     source: { kind: 'client_generated', client: 'Codex' } }, ctx);
   const read = () => production.productionRead({ scopeRef }, ctx);
-  assert.match(read().referenceStandard.scene, /无人物 2×2 四宫格/);
   const layout = production.spatialLayoutSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'hall-layout',
     locationRef: hallRef, name: '婚礼厅固定空间', fixedFacts: ['入口在座椅右侧。', '工具包放在座椅下方。'], source: ai }, ctx);
   const shot = production.shotSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'shot', sceneRef, blockRefs: [blockRef],

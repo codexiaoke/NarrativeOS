@@ -1,4 +1,3 @@
-import { referenceStandard } from '../../domain/media/reference-standard.js';
 import { BusinessError, Value } from '@narrativeos/contracts/common';
 import { AssetAdoptInputSchema, AssetImportInputSchema, AssetReviewInputSchema, ImagePromptSaveInputSchema, LookSaveInputSchema,
   MediaReadInputSchema, RequirementSaveInputSchema, type AssetAdoptInput, type AssetImportInput, type AssetReviewInput,
@@ -90,7 +89,7 @@ export function createMedia(ports: { persistence: Persistence; system: System; f
       const candidates = state.candidates.filter(row => requirementRefs.has(row.requirementRef));
       const candidateRefs = new Set(candidates.map(row => row.candidateRef));
       const assetRefs = new Set(candidates.map(row => row.assetRef));
-      return { scopeRef: input.scopeRef, revision: state.revision, narrativeRevision: project.scope.revision, referenceStandard: referenceStandard(),
+      return { scopeRef: input.scopeRef, revision: state.revision, narrativeRevision: project.scope.revision,
         looks, requirements, prompts, candidates, reviews: (state.reviews ?? []).filter(row => candidateRefs.has(row.candidateRef)),
         assets: state.assets.filter(row => assetRefs.has(row.assetRef)),
         adoptions: state.adoptions.filter(row => requirementRefs.has(row.requirementRef)),
@@ -129,7 +128,7 @@ export function createMedia(ports: { persistence: Persistence; system: System; f
         const need = requirement(state, input.requirementRef), currentLook = look(state, need.lookRef), person = character(narrative, need.characterRef);
         if (requirementReasons(state, need.requirementRef, narrative).length) invalid('人物或造型已变化，请先复核图片需求。');
         const framings = {
-          turnaround: ['three_view_sheet'], face_closeup: ['head_and_shoulders'], full_body: ['head_to_toe'], side_profile: ['head_and_shoulders'],
+          face_closeup: ['head_and_shoulders'], full_body: ['head_to_toe'], side_profile: ['head_and_shoulders'],
           expression: ['head_and_shoulders', 'detail_crop'], outfit: ['head_and_shoulders', 'head_to_toe', 'detail_crop'],
           action_pose: ['head_to_toe'],
         } as const;

@@ -1,4 +1,3 @@
-import { referenceStandard } from '../../domain/media/reference-standard.js';
 import { BusinessError, Value } from '@narrativeos/contracts/common';
 import type { ContentSnapshot } from '@narrativeos/contracts/changes';
 import type { SceneData } from '@narrativeos/contracts/script';
@@ -213,7 +212,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       const currentShots = [...new Set(state.shots.map(item => item.shotRef))].map(ref => shot(state, ref));
       const currentPlans = [...new Set(state.plans.map(item => item.planRef))].map(ref => plan(state, ref));
       const currentSequences = [...new Set(sequences.map(item => item.sequenceRef))].map(ref => sequence(state, ref));
-      return { ...state, sequences, referenceStandard: referenceStandard(), referenceMedia: state.referenceMedia ?? [], spatialLayouts: state.spatialLayouts ?? [],
+      return { ...state, sequences, referenceMedia: state.referenceMedia ?? [], spatialLayouts: state.spatialLayouts ?? [],
         videoFeedbacks: state.videoFeedbacks ?? [], videoAdoptions: state.videoAdoptions ?? [],
         workflows: state.workflows.map(({ graph: _graph, sourceDefinition: _sourceDefinition, ...summary }) => summary),
         narrativeRevision: project.scope.revision,

@@ -1,13 +1,11 @@
-import { ReferenceStandardSchema } from './reference-standard.js';
-export { ReferenceStandardSchema, SceneViewsSchema, ImagePreparationSchema, type ReferenceStandard, type SceneViews, type ImagePreparation } from './reference-standard.js';
 import { Type, ReferenceSchema, IdempotencyKeySchema, type Static } from '../common/index.js';
 
 export const ImagePurposeSchema = Type.Union([
-  Type.Literal('turnaround'), Type.Literal('face_closeup'), Type.Literal('full_body'), Type.Literal('side_profile'),
+  Type.Literal('face_closeup'), Type.Literal('full_body'), Type.Literal('side_profile'),
   Type.Literal('expression'), Type.Literal('outfit'), Type.Literal('action_pose'),
 ]);
 export const ImageFramingSchema = Type.Union([
-  Type.Literal('three_view_sheet'), Type.Literal('head_and_shoulders'), Type.Literal('head_to_toe'), Type.Literal('detail_crop'),
+  Type.Literal('head_and_shoulders'), Type.Literal('head_to_toe'), Type.Literal('detail_crop'),
 ]);
 export const CreativeSourceSchema = Type.Object({
   kind: Type.Union([Type.Literal('user'), Type.Literal('ai')]),
@@ -92,7 +90,6 @@ export const ReviewItemSchema = Type.Object({ ref: ReferenceSchema, reasons: Typ
   Type.Literal('character_changed'), Type.Literal('look_changed'), Type.Literal('requirement_changed'), Type.Literal('prompt_changed'),
 ])) }, { additionalProperties: false });
 export const MediaReadOutputSchema = Type.Object({ ...MediaStateSchema.properties, narrativeRevision: ReferenceSchema,
-  referenceStandard: ReferenceStandardSchema,
   requirementReviews: Type.Array(ReviewItemSchema), promptReviews: Type.Array(ReviewItemSchema), candidateReviews: Type.Array(ReviewItemSchema),
 }, { additionalProperties: false });
 export type MediaReadOutput = Static<typeof MediaReadOutputSchema>;
