@@ -122,6 +122,7 @@ export const VideoJobRecordSchema = Type.Object({ jobRef: ReferenceSchema, planR
   output: Type.Optional(VideoFileRecordSchema), errorCode: Type.Optional(Type.String()), stage: Type.String(),
   retryOfJobRef: Type.Optional(ReferenceSchema), cancelRequestedAt: Type.Optional(Type.String()),
   cancelAttemptedAt: Type.Optional(Type.String()),
+  statusHistory: Type.Optional(Type.Array(Type.Object({ status: VideoJobStatusSchema, enteredAt: Type.String() }, { additionalProperties: false }))),
   createdAt: Type.String(), updatedAt: Type.String(),
 }, { additionalProperties: false });
 export const VideoFeedbackDimensionSchema = Type.Union([

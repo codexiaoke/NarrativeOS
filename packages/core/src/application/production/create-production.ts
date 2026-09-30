@@ -224,7 +224,10 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       const state = structuredClone(tx.production.read(scopeRef) ?? missing());
       const priorRevision = state.revision, job = state.jobs.find(item => item.jobRef === jobRef) ?? missing();
       if (expectedStatus && job.status !== expectedStatus) return false;
-      change(job); job.updatedAt = system.now(); state.revision = system.newRef('production_rev'); tx.production.save(state, priorRevision);
+      const previousStatus = job.status;
+      change(job); job.updatedAt = system.now();
+      if (job.status !== previousStatus) (job.statusHistory ??= []).push({ status: job.status, enteredAt: job.updatedAt });
+      state.revision = system.newRef('production_rev'); tx.production.save(state, priorRevision);
       return true;
     });
   }
@@ -620,7 +623,8 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         if (planReasons(state, selectedPlan, narrative).length) invalid('镜头、工作流或参考图已变化，请先复核执行方案。');
         const jobRef = system.newRef('video_job'), now = system.now();
         state.jobs.push({ jobRef, planRef: selectedPlan.planRef, planVersion: selectedPlan.version,
-          status: 'queued', providerUrl, stage: '已提交，等待后台处理', createdAt: now, updatedAt: now });
+          status: 'queued', providerUrl, stage: '已提交，等待后台处理', createdAt: now, updatedAt: now,
+          statusHistory: [{ status: 'queued', enteredAt: now }] });
         return { ref: jobRef };
       });
     },
@@ -629,7 +633,10 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       return write('video_job_cancel', input, ctx, state => {
         const job = state.jobs.find(item => item.jobRef === input.jobRef) ?? missing();
         if (['succeeded', 'failed', 'cancelled'].includes(job.status)) invalid('这项任务已经结束。');
-        if (job.status === 'queued') { job.status = 'cancelled'; job.stage = '已取消，尚未提交云端'; }
+        if (job.status === 'queued') {
+          job.status = 'cancelled'; job.stage = '已取消，尚未提交云端';
+          (job.statusHistory ??= []).push({ status: 'cancelled', enteredAt: system.now() });
+        }
         else { job.cancelRequestedAt = system.now(); delete job.cancelAttemptedAt; job.stage = '已请求取消，正在核对云端任务'; }
         job.updatedAt = system.now();
         return { ref: job.jobRef };
@@ -649,7 +656,8 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         if (planReasons(state, selectedPlan, narrative).length) invalid('作品或参考已变化，请先复核执行方案再提交。');
         const jobRef = system.newRef('video_job'), now = system.now();
         state.jobs.push({ jobRef, retryOfJobRef: prior.jobRef, planRef: prior.planRef, planVersion: prior.planVersion,
-          status: 'queued', providerUrl, stage: '已重新提交，等待后台处理', createdAt: now, updatedAt: now });
+          status: 'queued', providerUrl, stage: '已重新提交，等待后台处理', createdAt: now, updatedAt: now,
+          statusHistory: [{ status: 'queued', enteredAt: now }] });
         return { ref: jobRef };
       });
     },
@@ -698,9 +706,14 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
     async advanceJob(scopeRef: string, jobRef: string) {
       const { job, selectedPlan, selectedWorkflow, selectedPrompt, selectedShotPrompts } = stateForJob(scopeRef, jobRef);
       if (job.status === 'queued') {
-        if (!updateJob(scopeRef, jobRef, row => { row.status = 'submitting'; row.stage = '上传参考图并提交工作流'; }, 'queued')) return;
+        if (!updateJob(scopeRef, jobRef, row => { row.status = 'submitting'; row.stage = '检查服务器、上传参考并提交工作流'; }, 'queued')) return;
         try {
           generationSeconds(selectedWorkflow, selectedPlan.generationDuration);
+          if (comfy.checkWorkflow) {
+            const check = await comfy.checkWorkflow({ baseUrl: job.providerUrl, graph: selectedWorkflow.graph })
+              .catch(() => ({ status: 'unavailable', message: '暂时无法读取服务器节点清单，请检查连接后重试。', issues: [] }));
+            if (check.status !== 'ready') throw Object.assign(new Error([check.message, ...check.issues.slice(0, 3).map(issue => issue.description)].join(' ')), { workflowCheckFailed: true });
+          }
           const result = await comfy.submit({ baseUrl: job.providerUrl, jobRef, workflow: selectedWorkflow,
             graph: selectedWorkflow.graph, prompt: selectedPrompt.positive,
             ...(selectedShotPrompts ? { shotPrompts: selectedShotPrompts } : {}),
@@ -714,9 +727,10 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           updateJob(scopeRef, jobRef, row => { row.providerPromptId = result.promptId; row.status = 'running'; row.stage = '云端已接收，正在生成'; });
         } catch (error) {
           const uncertain = !!(error && typeof error === 'object' && 'uncertain' in error && error.uncertain);
+          const workflowCheckFailed = error instanceof Error && 'workflowCheckFailed' in error;
           updateJob(scopeRef, jobRef, row => { row.status = uncertain ? 'reconciling' : 'failed';
-            row.stage = error instanceof BusinessError ? error.detail.message : uncertain ? '正在核对云端任务' : '云端提交失败';
-            if (!uncertain) row.errorCode = error instanceof BusinessError ? 'execution_policy_failed' : 'submission_failed'; });
+            row.stage = workflowCheckFailed ? error.message : error instanceof BusinessError ? error.detail.message : uncertain ? '正在核对云端任务' : '云端提交失败';
+            if (!uncertain) row.errorCode = workflowCheckFailed ? 'workflow_check_failed' : error instanceof BusinessError ? 'execution_policy_failed' : 'submission_failed'; });
         }
         return;
       }

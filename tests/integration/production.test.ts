@@ -320,7 +320,8 @@ test('原生多镜头复用单提示入口：覆盖时长、跨镜头参考、�
     async inspect() { return { status: 'complete', filename: 'native.mp4', subfolder: '', type: 'output' }; },
     async reconcile() { return undefined; }, async cancel() { return true; }, async collect() { return mp4; },
   };
-  const ports = { persistence: db, system, mediaFiles: createMediaFiles(join(dir, 'media')),
+  let clock = '2026-09-30T12:00:00.000Z';
+  const ports = { persistence: db, system: { ...system, now: () => clock }, mediaFiles: createMediaFiles(join(dir, 'media')),
     videoFiles: createVideoFiles(join(dir, 'video')), comfy, getComfyUrl: async () => 'https://comfy.example.test',
     ontology: loadOntology(resolve('ontologies/filmmaking/versions/0.1.0/manifest.json')) };
   const app = createApplication(ports), production = app.production!, media = app.media!;
@@ -377,7 +378,13 @@ test('原生多镜头复用单提示入口：覆盖时长、跨镜头参考、�
   const restarted = createApplication(ports).production!;
   assert.equal(restarted.productionRead({ scopeRef }, ctx).plans.at(-1)?.nativeTimeline?.length, 2);
   const job = await restarted.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'job', planRef: plan.ref, expectedPlanVersion: 1 }, ctx);
-  await restarted.advanceJob(scopeRef, job.ref); await restarted.advanceJob(scopeRef, job.ref); await restarted.advanceJob(scopeRef, job.ref);
+  clock = '2026-09-30T12:00:05.000Z'; await restarted.advanceJob(scopeRef, job.ref);
+  clock = '2026-09-30T12:01:05.000Z'; await restarted.advanceJob(scopeRef, job.ref);
+  clock = '2026-09-30T12:01:15.000Z'; await restarted.advanceJob(scopeRef, job.ref);
+  const timed = createApplication(ports).production!.productionRead({ scopeRef }, ctx).jobs.find(row => row.jobRef === job.ref)!;
+  assert.deepEqual(timed.statusHistory?.map(row => row.status), ['queued', 'submitting', 'running', 'collecting', 'succeeded']);
+  assert.equal(timed.statusHistory?.[3]?.enteredAt, '2026-09-30T12:01:05.000Z');
+  assert.equal(timed.statusHistory?.[4]?.enteredAt, '2026-09-30T12:01:15.000Z');
   assert.equal(submitted.length, 1);
   assert.equal(submitted[0]?.prompt, positive);
   assert.equal(submitted[0]?.generationDuration, 15);
@@ -482,6 +489,18 @@ test('用户API原图不可改写；片长按剧情选择且秒数、帧数和�
   assert.throws(() => plan(unknown.ref), errorCode('INVALID_INPUT'));
   assert.throws(() => production.workflowRegister({ ...registration(), frameRatePort: fps, totalFramesPort: frames,
     durationControl: { ...control, port: fps } }, ctx), errorCode('INVALID_INPUT'));
+  const blockedPlan = plan(seconds.ref, 8);
+  comfy.checkWorkflow = async () => ({ status: 'issues', message: '服务器缺少模型', truncated: false,
+    issues: [{ kind: 'model', nodeId: '2', nodeType: 'Settings', description: '缺少固定模型' }] });
+  const blockedJob = await production.videoJobSubmit({ ...base(), planRef: blockedPlan.ref, expectedPlanVersion: 1 }, ctx);
+  await production.advanceJob(scopeRef, blockedJob.ref);
+  assert.equal(read().jobs.find(row => row.jobRef === blockedJob.ref)?.errorCode, 'workflow_check_failed');
+  assert.equal(submissions, 0, '兼容检查未过时，不上传参考或提交云端');
+  comfy.checkWorkflow = async () => { throw new Error('offline'); };
+  const offline = await production.videoJobRetry({ ...base(), jobRef: blockedJob.ref }, ctx);
+  await production.advanceJob(scopeRef, offline.ref);
+  assert.equal(read().jobs.find(row => row.jobRef === offline.ref)?.errorCode, 'workflow_check_failed');
+  assert.equal(submissions, 0, '连接失败不能当作检查通过');
   // Simulate a queued plan written by an earlier release: the worker must not spend on it.
   const oldPlan = plan(seconds.ref, 12);
   const job = await production.videoJobSubmit({ ...base(), planRef: oldPlan.ref, expectedPlanVersion: 1 }, ctx);
