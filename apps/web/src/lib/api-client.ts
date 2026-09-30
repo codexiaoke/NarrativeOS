@@ -1,6 +1,9 @@
 import { Value, type Static, type TSchema } from '@narrativeos/contracts/common';
 import { SessionAuthOutputSchema, SessionStateOutputSchema } from '@narrativeos/contracts/configuration';
 let csrf = '';
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number, readonly code?: string) { super(message); }
+}
 export const SESSION_EXPIRED_MESSAGE = '登录已失效，尚未重新读取作品。请重新登录。';
 const sessionExpiredListeners = new Set<() => void>();
 export function onSessionExpired(listener: () => void): () => void {
@@ -60,8 +63,10 @@ export async function api<T extends TSchema>(path: string, input: unknown, schem
   let data: unknown;
   try { data = await response.json(); } catch { throw new Error('服务返回异常，请稍后重试。'); }
   if (!response.ok) {
-    const message = data && typeof data === 'object' && 'error' in data && data.error && typeof data.error === 'object' && 'message' in data.error ? data.error.message : undefined;
-    throw new Error(typeof message === 'string' ? message : '服务暂时无法完成操作。');
+    const detail = data && typeof data === 'object' && 'error' in data && data.error && typeof data.error === 'object' ? data.error : undefined;
+    const message = detail && 'message' in detail ? detail.message : undefined;
+    const code = detail && 'code' in detail && typeof detail.code === 'string' ? detail.code : undefined;
+    throw new ApiError(typeof message === 'string' ? message : '服务暂时无法完成操作。', response.status, code);
   }
   if (!Value.Check(schema, data)) throw new Error('服务返回格式异常，请刷新后重试。');
   return data;
