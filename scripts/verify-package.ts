@@ -1,3 +1,4 @@
+import { ProductionReadOutputSchema, ProductionWriteOutputSchema, WorkflowCheckOutputSchema } from '@narrativeos/contracts/production';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { mkdtemp, mkdir, readFile, writeFile, rm, realpath } from 'node:fs/promises';
@@ -120,11 +121,29 @@ try {
       await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name], cwd: scratch }));
       clients.push(client);
       const tools = (await client.listTools()).tools;
-      assert.equal(tools.length, 39);
+      assert.equal(tools.length, 40);
       for (const requiredTool of ['asset_context_read', 'character_look_save', 'asset_requirement_save', 'image_prompt_save', 'asset_import', 'asset_adopt',
-        'studio_read', 'image_preview', 'shot_save', 'video_prompt_save', 'workflow_register', 'video_plan_save', 'video_job_submit', 'sequence_save']) {
+        'studio_read', 'image_preview', 'shot_save', 'video_prompt_save', 'workflow_register', 'workflow_check', 'video_plan_save', 'video_job_submit', 'sequence_save']) {
         assert.ok(tools.some(tool => tool.name === requiredTool), `${name} missing ${requiredTool}`);
       }
+      const production = await client.callTool({ name: 'production_read', arguments: { scopeRef: created.scope.scopeRef } });
+      assert.ok(Value.Check(ProductionReadOutputSchema, production.structuredContent));
+      const registered = await client.callTool({ name: 'workflow_register', arguments: { scopeRef: created.scope.scopeRef,
+        expectedProductionRevision: production.structuredContent.revision, idempotencyKey: 'installed-workflow-' + name,
+        name: '发行包原始工作流', fileName: 'user-api.json', apiJson: JSON.stringify({ '1': { class_type: 'Text', inputs: { text: '', audio: '' } }, '2': { class_type: 'SaveVideo', inputs: {} } }),
+        promptPort: { nodeId: '1', inputName: 'text' }, imageSlots: [], outputNodeId: '2',
+        referenceMediaSlots: [{ slotId: 'voice', label: '可选声音', kind: 'audio', port: { nodeId: '1', inputName: 'audio' }, optional: true }],
+        source: { kind: 'user', note: '隔离验收原始文件' } } });
+      assert.ok(Value.Check(ProductionWriteOutputSchema, registered.structuredContent));
+      const installedWorkflowRef = registered.structuredContent.ref;
+      const checkedWorkflow = await client.callTool({ name: 'workflow_check', arguments: { scopeRef: created.scope.scopeRef, workflowRef: installedWorkflowRef, expectedWorkflowVersion: 1 } });
+      assert.ok(Value.Check(WorkflowCheckOutputSchema, checkedWorkflow.structuredContent));
+      assert.equal(checkedWorkflow.structuredContent.status, 'unavailable');
+      const productionAfter = await client.callTool({ name: 'production_read', arguments: { scopeRef: created.scope.scopeRef } });
+      assert.ok(Value.Check(ProductionReadOutputSchema, productionAfter.structuredContent));
+      assert.equal(productionAfter.structuredContent.workflows.find(row => row.workflowRef === installedWorkflowRef)?.referenceMediaSlots?.[0]?.optional, true);
+      assert.equal(productionAfter.structuredContent.jobs.length, 0);
+      checks.push('installed original workflow import, optional audio and readonly unavailable-server check via ' + name);
       const listed = await client.callTool({ name: 'project_list', arguments: {} });
       assert.ok(JSON.stringify(listed.structuredContent).includes('发行包持久化验收'));
       const resumed = await client.callTool({ name: 'context_read', arguments: { scopeRef: created.scope.scopeRef } });
