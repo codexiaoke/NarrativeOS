@@ -11,6 +11,7 @@ import { WorkflowGraphSchema, ProductionReadInputSchema, ShotSaveInputSchema, Vi
   type VideoFeedbackSaveInput, type VideoAdoptInput,
   type SequenceSaveInput, type SequenceRecord,
   type VideoJobRecord, type WorkflowGraph, type WorkflowRecord,
+  WorkflowCheckInputSchema, type WorkflowCheckInput, type WorkflowCheckOutput,
 } from '@narrativeos/contracts/production';
 import type { MediaState } from '@narrativeos/contracts/media';
 import type { StudioState } from '@narrativeos/contracts/studio';
@@ -360,6 +361,17 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         state.sequences.push({ sequenceRef, version, title: input.title, entries, soundCues, source: input.source, createdAt: system.now() });
         return { ref: sequenceRef, version };
       });
+    },
+    async workflowCheck(input: WorkflowCheckInput, ctx: ExecutionContext): Promise<WorkflowCheckOutput> {
+      if (!Value.Check(WorkflowCheckInputSchema, input)) invalid('工作流检查参数无效。');
+      scope(input.scopeRef, ctx, 'read');
+      const state = persistence.read.production.read(input.scopeRef) ?? missing();
+      const selected = workflow(state, input.workflowRef);
+      if (selected.version !== input.expectedWorkflowVersion) invalid('工作流映射已更新，请重新读取后检查。');
+      const baseUrl = (await ports.getComfyUrl()).trim();
+      const unavailable = { status: 'unavailable' as const, message: baseUrl ? '暂时无法读取服务器节点清单，请检查连接后重试。' : '请先在设置中填写 ComfyUI API 地址。', issues: [], truncated: false };
+      const result = baseUrl && comfy.checkWorkflow ? await comfy.checkWorkflow({ baseUrl, graph: selected.graph }).catch(() => unavailable) : unavailable;
+      return { ...result, workflowRef: selected.workflowRef, checkedWorkflowVersion: selected.version, checkedAt: system.now() };
     },
     workflowRegister(input: WorkflowRegisterInput, ctx: ExecutionContext): ProductionWriteOutput {
       if (!Value.Check(WorkflowRegisterInputSchema, input)) invalid('工作流或映射参数无效。');

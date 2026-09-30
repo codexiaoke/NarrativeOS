@@ -394,8 +394,9 @@ test('用户API原图不可改写；片长按剧情选择且秒数、帧数和�
   const dir = mkdtempSync(join(tmpdir(), 'narrativeos-workflow-policy-'));
   const db = createSqlitePersistence({ databasePath: join(dir, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations') });
   t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
-  let submissions = 0;
+  let submissions = 0, compatibilityChecks = 0;
   const comfy: ComfyClient = {
+    async checkWorkflow() { compatibilityChecks++; return { status: 'ready', issues: [], truncated: false, message: '测试服务器清单检查' }; },
     async submit() { submissions++; return { promptId: 'remote' }; },
     async inspect() { return { status: 'running' }; }, async reconcile() { return undefined; }, async collect() { return mp4; },
   };
@@ -430,6 +431,13 @@ test('用户API原图不可改写；片长按剧情选择且秒数、帧数和�
   assert.throws(() => production.workflowRegister({ ...registration(), source: ai }, ctx), errorCode('INVALID_INPUT'));
   assert.throws(() => production.workflowRegister({ ...registration(), promptPort: { nodeId: '3', inputName: 'video', jsonPath: [0] } }, ctx), errorCode('INVALID_INPUT'));
   const seconds = production.workflowRegister({ ...registration(), durationControl: control }, ctx);
+  const beforeCheck = structuredClone(read());
+  const checked = await production.workflowCheck({ scopeRef, workflowRef: seconds.ref, expectedWorkflowVersion: 1 }, { ...ctx, permissions: ['read'] });
+  assert.equal(checked.status, 'ready'); assert.equal(checked.checkedWorkflowVersion, 1);
+  assert.deepEqual(read(), beforeCheck, '检查不改变作品或生产记录');
+  assert.equal(compatibilityChecks, 1); assert.equal(submissions, 0);
+  await assert.rejects(() => production.workflowCheck({ scopeRef, workflowRef: seconds.ref, expectedWorkflowVersion: 2 }, ctx), errorCode('INVALID_INPUT'));
+  await assert.rejects(() => production.workflowCheck({ scopeRef, workflowRef: seconds.ref, expectedWorkflowVersion: 1 }, { ...ctx, allowedProjectRefs: [] }), errorCode('FORBIDDEN'));
   const stored = db.read.production.read(scopeRef)!.workflows.at(-1)!;
   assert.deepEqual(stored.graph, graph); assert.deepEqual(stored.sourceDefinition, graph);
   assert.equal(stored.sourceHash, system.fingerprint(JSON.stringify(graph)));

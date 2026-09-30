@@ -15,7 +15,7 @@ import { StudioReadInputSchema, StudioReadOutputSchema, VisualSubjectSaveInputSc
 import { ProductionReadInputSchema, ProductionReadOutputSchema, ShotSaveInputSchema, SpatialLayoutSaveInputSchema, VideoPromptSaveInputSchema,
   WorkflowRegisterInputSchema, VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, VideoJobCancelInputSchema,
   VideoJobRetryInputSchema, VideoFeedbackSaveInputSchema, VideoAdoptInputSchema, SequenceSaveInputSchema,
-  ReferenceMediaImportInputSchema, ProductionWriteOutputSchema } from '@narrativeos/contracts/production';
+  ReferenceMediaImportInputSchema, ProductionWriteOutputSchema, WorkflowCheckInputSchema, WorkflowCheckOutputSchema } from '@narrativeos/contracts/production';
 export interface Capability {
   name: string; path: string; description: string; inputSchema: TObject; outputSchema: TObject;
   permission: 'read' | 'write'; readOnly: boolean; idempotent: boolean; external: boolean;
@@ -47,6 +47,8 @@ export function createCapabilities(application: Application): readonly Capabilit
     ...(production ? [
       define({ name: 'production_read', path: '/api/production/read', description: '读取镜头、视频提示词、导入工作流、参考图执行方案和后台视频任务。任务状态持续保存在服务中，提交后无需让 AI 等待；网页也会定时刷新。',
         inputSchema: ProductionReadInputSchema, outputSchema: ProductionReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: production.productionRead }),
+      define({ name: 'workflow_check', path: '/api/production/workflow/check', description: '只读检查已导入工作流对应服务器的节点、固定模型选项、必需输入和节点连线。不安装节点、不下载模型、不修改图、不提交生成。清单检查通过不能证明运行性能或视频质量。',
+        inputSchema: WorkflowCheckInputSchema, outputSchema: WorkflowCheckOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: true, run: production.workflowCheck }),
       define({ name: 'shot_save', path: '/api/production/shot/save', description: '基于已保存场次段落设计一个镜头，记录动作、运镜、时长、出场人物以及道具／场景／分镜图的视觉设计引用。修订复用 shotRef；不自动撰写剧本。',
         inputSchema: ShotSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.shotSave }),
       define({ name: 'spatial_layout_save', path: '/api/production/layout/save', description: '为已保存地点记录镜头间必须保持的空间事实，例如床头、枕头、门与人物起始朝向。修订复用 layoutRef；shot_save 用 spatialLayoutRef 绑定当前版本，地点或布局变更会标记镜头及视频方案待复核。',

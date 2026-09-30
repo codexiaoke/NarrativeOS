@@ -257,6 +257,23 @@ export type ShotSaveInput = Static<typeof ShotSaveInputSchema>;
 export type SpatialLayoutSaveInput = Static<typeof SpatialLayoutSaveInputSchema>;
 export type VideoPromptSaveInput = Static<typeof VideoPromptSaveInputSchema>;
 export type WorkflowRegisterInput = Static<typeof WorkflowRegisterInputSchema>;
+export const WorkflowCheckInputSchema = Type.Object({ scopeRef: ReferenceSchema, workflowRef: ReferenceSchema,
+  expectedWorkflowVersion: Type.Integer({ minimum: 1 }),
+}, { additionalProperties: false });
+export const WorkflowCompatibilitySchema = Type.Object({
+  status: Type.Union([Type.Literal('ready'), Type.Literal('issues'), Type.Literal('unavailable')]),
+  message: Type.String({ maxLength: 500 }),
+  issues: Type.Array(Type.Object({ kind: Type.Union([Type.Literal('node'), Type.Literal('model'), Type.Literal('input'), Type.Literal('connection')]),
+    nodeId: Type.String(), nodeType: Type.String(), inputName: Type.Optional(Type.String()), description: Type.String({ maxLength: 500 }),
+  }, { additionalProperties: false }), { maxItems: 200 }),
+  truncated: Type.Boolean(),
+}, { additionalProperties: false });
+export const WorkflowCheckOutputSchema = Type.Object({ ...WorkflowCompatibilitySchema.properties,
+  workflowRef: ReferenceSchema, checkedWorkflowVersion: Type.Integer({ minimum: 1 }), checkedAt: Type.String(),
+}, { additionalProperties: false });
+export type WorkflowCheckInput = Static<typeof WorkflowCheckInputSchema>;
+export type WorkflowCheckOutput = Static<typeof WorkflowCheckOutputSchema>;
+export type WorkflowCompatibility = Static<typeof WorkflowCompatibilitySchema>;
 export type VideoPlanSaveInput = Static<typeof VideoPlanSaveInputSchema>;
 export type VideoJobSubmitInput = Static<typeof VideoJobSubmitInputSchema>;
 export type VideoJobCancelInput = Static<typeof VideoJobCancelInputSchema>;

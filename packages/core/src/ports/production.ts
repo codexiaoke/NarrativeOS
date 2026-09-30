@@ -1,5 +1,5 @@
 import type { ProductionState } from '@narrativeos/contracts/production';
-import type { WorkflowGraph, WorkflowRecord } from '@narrativeos/contracts/production';
+import type { WorkflowGraph, WorkflowRecord, WorkflowCompatibility } from '@narrativeos/contracts/production';
 import type { ReferenceMediaRecordSchema } from '@narrativeos/contracts/production';
 import type { Static } from '@narrativeos/contracts/common';
 export interface ProductionRepository {
@@ -17,6 +17,7 @@ export interface ReferenceMediaFiles {
   read(sha256: string): Promise<Buffer>;
 }
 export interface ComfyClient {
+  checkWorkflow?(input: { baseUrl: string; graph: WorkflowGraph }): Promise<WorkflowCompatibility>;
   submit(input: { baseUrl: string; jobRef: string; workflow: WorkflowRecord; graph: WorkflowGraph;
     prompt: string; globalPrompt?: string; negativePrompt?: string; generationDuration?: number;
     shotPrompts?: { slotId: string; prompt: string; negativePrompt?: string }[];

@@ -1,6 +1,7 @@
 import type { ComfyClient } from '@narrativeos/core/ports';
 import type { WorkflowGraph, WorkflowRecord } from '@narrativeos/contracts/production';
 import { isDeepStrictEqual } from 'node:util';
+import { checkWorkflowMetadata } from './workflow-compatibility.js';
 
 type Json = Record<string, unknown>;
 const endpoint = (base: string, path: string) => new URL(path.replace(/^\//, ''), base.replace(/\/$/, '') + '/');
@@ -53,6 +54,11 @@ async function request(url: URL, init?: RequestInit, timeout = 30000) {
 }
 export function createComfyClient(): ComfyClient {
   return {
+    async checkWorkflow({ baseUrl, graph }) {
+      const response = await request(endpoint(baseUrl, 'object_info'), undefined, 10000);
+      if (!response.ok) throw new Error('ComfyUI node metadata unavailable');
+      return checkWorkflowMetadata(graph, await response.json());
+    },
     async submit(input) {
       // Never accept a separately rewritten execution graph, even before media uploads.
       if (!isDeepStrictEqual(input.graph, input.workflow.graph) ||
