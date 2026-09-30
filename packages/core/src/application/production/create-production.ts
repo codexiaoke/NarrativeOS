@@ -442,6 +442,8 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           slotIds.add(slot.slotId);
           claim(slot.port, 'string');
           for (const target of slot.mirrorPorts ?? []) claim(target, 'string');
+          if (slot.optional && [slot.port, ...(slot.mirrorPorts ?? [])].some(target => port(graph, target) !== ''))
+            invalid('可选参考图的原始输入及镜像必须为空；请提供本身支持空参考的 API 图。');
         }
         for (const slot of input.referenceMediaSlots ?? []) {
           if (slotIds.has(slot.slotId)) invalid('参考素材槽位重复。');
@@ -449,6 +451,8 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           slotIds.add(slot.slotId);
           claim(slot.port, 'string');
           for (const target of slot.mirrorPorts ?? []) claim(target, 'string');
+          if (slot.optional && [slot.port, ...(slot.mirrorPorts ?? [])].some(target => port(graph, target) !== ''))
+            invalid('可选音视频的原始输入及镜像必须为空；请提供本身支持空参考的 API 图。');
         }
         const readOnlyTiming = [input.frameRatePort, input.totalFramesPort,
           ...(input.shotPromptSlots ?? []).flatMap(slot => [slot.startFramesPort, slot.lengthFramesPort])].filter((value): value is Port => !!value);
@@ -544,7 +548,9 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         });
         if (shotPrompts?.length && shotPrompts[0]?.shotRef !== selectedShot.shotRef)
           invalid('执行方案的首镜头与时间线首段不一致。');
-        if (input.references.length !== selectedWorkflow.imageSlots.length || new Set(input.references.map(item => item.slotId)).size !== input.references.length) invalid('参考图须逐一映射到工作流的真实输入槽位。');
+        if (new Set(input.references.map(item => item.slotId)).size !== input.references.length ||
+          selectedWorkflow.imageSlots.some(slot => !slot.optional && !input.references.some(item => item.slotId === slot.slotId)))
+          invalid('请提供工作流所需的必填参考图；可选槽位允许不填。');
         const media = tx.media.read(input.scopeRef), studio = tx.studio.read(input.scopeRef);
         const nativeReferenceShots = nativeTimeline?.map(segment => shot(state, segment.shotRef));
         const references = input.references.map(selection => {
@@ -567,9 +573,9 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           const asset = studio?.assets.find(item => item.assetRef === candidate.assetRef) ?? missing();
           return { ...selection, assetRef: asset.assetRef, sha256: asset.sha256, mimeType: asset.mimeType };
         });
-        if ((input.mediaReferences?.length ?? 0) !== (selectedWorkflow.referenceMediaSlots?.length ?? 0) ||
-          new Set(input.mediaReferences?.map(item => item.slotId) ?? []).size !== (input.mediaReferences?.length ?? 0))
-          invalid('参考音视频须逐一映射到工作流的真实输入槽位。');
+        if (new Set(input.mediaReferences?.map(item => item.slotId) ?? []).size !== (input.mediaReferences?.length ?? 0) ||
+          selectedWorkflow.referenceMediaSlots?.some(slot => !slot.optional && !input.mediaReferences?.some(item => item.slotId === slot.slotId)))
+          invalid('请提供工作流所需的必填音视频参考；可选槽位允许不填。');
         const mediaReferences = input.mediaReferences?.map(selection => {
           const slot = selectedWorkflow.referenceMediaSlots?.find(item => item.slotId === selection.slotId) ?? invalid('工作流没有这个参考音视频槽位。');
           const asset = state.referenceMedia?.find(item => item.assetRef === selection.assetRef) ?? missing();

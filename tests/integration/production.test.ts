@@ -452,6 +452,24 @@ test('用户API原图不可改写；片长按剧情选择且秒数、帧数和�
   const tooLong = structuredClone(graph); tooLong['2'].inputs.frames = 480;
   const fixedLong = production.workflowRegister({ ...registration(), apiJson: JSON.stringify(tooLong), frameRatePort: fps, totalFramesPort: frames }, ctx);
   assert.throws(() => plan(fixedLong.ref), errorCode('INVALID_INPUT'));
+  const referenceGraph = { ...graph, '6': { class_type: 'OptionalReferences', inputs: { image: '', audio: '', audio_copy: '', video: '' } } };
+  const mediaSlots = [
+    { slotId: 'audio', label: '声音', kind: 'audio' as const, port: { nodeId: '6', inputName: 'audio' }, mirrorPorts: [{ nodeId: '6', inputName: 'audio_copy' }] },
+    { slotId: 'video', label: '视频', kind: 'video' as const, port: { nodeId: '6', inputName: 'video' } },
+  ];
+  const required = production.workflowRegister({ ...registration(), apiJson: JSON.stringify(referenceGraph), durationControl: control, referenceMediaSlots: mediaSlots }, ctx);
+  assert.throws(() => plan(required.ref, 8), errorCode('INVALID_INPUT'), '旧映射省略 optional 仍要求参考');
+  const optional = production.workflowRegister({ ...registration(), apiJson: JSON.stringify(referenceGraph), durationControl: control,
+    imageSlots: [{ slotId: 'image', label: '参考图', role: 'other', port: { nodeId: '6', inputName: 'image' }, optional: true }],
+    referenceMediaSlots: mediaSlots.map(slot => ({ ...slot, optional: true })) }, ctx);
+  assert.ok(plan(optional.ref, 8).ref, '空参考保留原图，由原节点处理');
+  const optionalState = db.read.production.read(scopeRef)!.workflows.find(row => row.workflowRef === optional.ref)!;
+  assert.deepEqual(optionalState.graph, referenceGraph);
+  const nonEmpty = structuredClone(referenceGraph); nonEmpty['6'].inputs.audio_copy = 'old.wav';
+  assert.throws(() => production.workflowRegister({ ...registration(), apiJson: JSON.stringify(nonEmpty),
+    referenceMediaSlots: mediaSlots.map(slot => ({ ...slot, optional: true })) }, ctx), errorCode('INVALID_INPUT'), '镜像不可偷偷沿用旧音频');
+  assert.throws(() => production.videoPlanSave({ ...base(), workflowRef: optional.ref, shotRef: shot.ref, promptRef: prompt.ref,
+    references: [], generationDuration: 8, mediaReferences: [{ slotId: 'unknown', assetRef: 'unknown' }] }, ctx), errorCode('INVALID_INPUT'));
   const unknown = production.workflowRegister(registration(), ctx);
   assert.throws(() => plan(unknown.ref), errorCode('INVALID_INPUT'));
   assert.throws(() => production.workflowRegister({ ...registration(), frameRatePort: fps, totalFramesPort: frames,
