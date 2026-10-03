@@ -2,6 +2,7 @@ import { VersionReader } from './version-reader';
 import { CharacterAssets } from './character-assets';
 import { StudioAssets } from './studio-assets';
 import { AssetLibrary } from './asset-library';
+import { VoiceIdentities } from './voice-identities';
 import { ProductionPanel } from './production-panel';
 import { ScriptPanel, ContinuityPanel } from '../script';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -119,6 +120,7 @@ export function ProjectReader({ project, view }: { project: ProjectOpen; view: '
       </>}
       {view === 'assets' && <div className="space-y-5">
         <AssetLibrary key={`${scopeRef}:${refreshKey}`} scopeRef={scopeRef} entities={content.entities} onChanged={() => setRefreshKey(key => key + 1)} />
+        <VoiceIdentities key={`voices:${scopeRef}:${refreshKey}`} scopeRef={scopeRef} entities={content.entities} />
         {busy && content.nextCursor && <p role="status" className="text-sm text-muted-foreground">正在加载人物…</p>}
         <ContentFilter label="查看素材类型" value={assetKind} onChange={setAssetKind} sticky options={[
           { value: 'all', label: '全部' }, { value: 'characters', label: '人物', count: characters.length },

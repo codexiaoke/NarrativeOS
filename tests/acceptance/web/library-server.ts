@@ -1,9 +1,9 @@
-// Disposable image-library UI fixture; no external generation or user content.
+// Disposable asset/voice UI fixture; no external generation or user content.
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { bootstrap } from '@narrativeos/server/bootstrap';
-import { createAccountStore, createMediaFiles, loadOntology } from '@narrativeos/adapters/files';
+import { createAccountStore, createMediaFiles, createReferenceMediaFiles, createVideoFiles, loadOntology } from '@narrativeos/adapters/files';
 import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
 import { system } from '@narrativeos/adapters/system';
 import { createApplication, type ExecutionContext } from '@narrativeos/core/application';
@@ -11,7 +11,7 @@ import { defaultApplicationConfig } from '@narrativeos/contracts/configuration';
 const directory = await mkdtemp(join(tmpdir(), 'narrativeos-library-web-'));
 const options = { databasePath: join(directory, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations') };
 const db = createSqlitePersistence(options);
-const app = createApplication({ persistence: db, system, ontology: loadOntology(resolve('ontologies/filmmaking/versions/0.2.0/manifest.json')), mediaFiles: createMediaFiles(join(directory, 'media')) });
+const app = createApplication({ persistence: db, system, ontology: loadOntology(resolve('ontologies/filmmaking/versions/0.2.0/manifest.json')), mediaFiles: createMediaFiles(join(directory, 'media')), referenceMediaFiles: createReferenceMediaFiles(join(directory, 'references')), videoFiles: createVideoFiles(join(directory, 'videos')), getComfyUrl: async () => 'https://fixture.example.test', comfy: { async submit() { throw new Error('No external generation in UI fixture'); }, async inspect() { return { status: 'running' }; }, async reconcile() { return undefined; }, async collect() { throw new Error('No external collection'); } } });
 const ctx: ExecutionContext = { clientId: 'fixture', permissions: ['read', 'write', 'admin'], allowedProjectRefs: null };
 const source = { kind: 'user' as const, note: '隔离网页验收。' };
 async function seed(name: string) {
@@ -24,6 +24,8 @@ async function seed(name: string) {
   const look = app.media!.lookSave({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: name + '-look', characterRef, name: '日常灰衣', description: '全身灰衣比例参考', source }, ctx);
   const need = app.media!.requirementSave({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: name + '-need', lookRef: look.ref, purpose: 'full_body', brief: '核对全身比例', source }, ctx);
   if (name === '来源作品') await app.media!.assetImport({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: 'test-image', requirementRef: need.ref, declaredMimeType: 'image/png', dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lH8AAAAASUVORK5CYII=', source: { kind: 'user_import', note: '1×1 PNG 传输测试，非视觉质量材料' } }, ctx);
+  const wav = Buffer.alloc(2044); wav.write('RIFF', 0); wav.writeUInt32LE(2036, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(2000, 40);
+  await app.production!.referenceMediaImport({ scopeRef, expectedProductionRevision: app.production!.productionRead({ scopeRef }, ctx).revision, idempotencyKey: name + '-audio', kind: 'audio', label: name + '静音传输样本', declaredMimeType: 'audio/wav', dataBase64: wav.toString('base64'), source: { kind: 'user_import', note: '静音样本，仅验证文件传输与预览。' } }, ctx);
   return project;
 }
 await seed('来源作品'); const target = await seed('目标作品'); db.close();
