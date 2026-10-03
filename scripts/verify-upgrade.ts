@@ -72,6 +72,16 @@ try {
     if (data.packages?.['']) data.packages[''].version = badVersion;
     await writeFile(join(badDirectory, file), JSON.stringify(data, null, 2));
   }
+  // This fixture tests activation rollback, not another network download. Copy the
+  // already verified binary before the unchanged installer checks its version.
+  // The normal release above still installs through the official downloader.
+  const verifiedRenderer = createRequire(join(active.packageDirectory, 'package.json'))('ffmpeg-static') as string;
+  const badCliPath = join(badDirectory, 'dist/cli.mjs');
+  const badCli = await readFile(badCliPath, 'utf8');
+  const rendererCall = '  await installRenderer(installedPackage);';
+  assert.equal(badCli.split(rendererCall).length, 2);
+  const seedRenderer = `  { const fixtureFs = await import('node:fs/promises'); const fixtureModule = await import('node:module'); const fixtureRequire = fixtureModule.createRequire(installedPackage + '/package.json'); await fixtureFs.copyFile(${JSON.stringify(verifiedRenderer)}, fixtureRequire('ffmpeg-static')); }\n`;
+  await writeFile(badCliPath, badCli.replace(rendererCall, seedRenderer + rendererCall));
   await writeFile(join(badDirectory, 'dist/server.mjs'), `import Database from 'better-sqlite3'; import { join } from 'node:path';\nconst root = process.argv[process.argv.indexOf('--root') + 1]; const db = new Database(join(root, 'data/narrativeos.sqlite')); db.exec('CREATE TABLE failed_upgrade_probe (value TEXT)'); db.close(); process.exitCode = 1;\n`);
   await command('npm', ['pack', '--ignore-scripts', '--pack-destination', scratch], badDirectory);
   const badArchive = join(scratch, `narrativeos-cli-${badVersion}.tgz`);
