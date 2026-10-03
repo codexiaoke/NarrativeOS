@@ -1,0 +1,149 @@
+{
+  "namespace": "narrativeos.filmmaking",
+  "version": "0.2.0",
+  "entities": [
+    "StoryPlan",
+    "Character",
+    "Location",
+    "Plotline",
+    "Event",
+    "Scene",
+    "Episode",
+    "Source",
+    "CreativeIntent",
+    "UserDecision",
+    "OpenQuestion"
+  ],
+  "predicates": [
+    {
+      "name": "related_to",
+      "subjectTypes": [
+        "Character"
+      ],
+      "objectKind": "reference",
+      "objectTypes": [
+        "Character"
+      ],
+      "description": "人物之间的关系，具体关系见断言文字。",
+      "propagatesImpact": false
+    },
+    {
+      "name": "appears_in",
+      "subjectTypes": [
+        "Character"
+      ],
+      "objectKind": "reference",
+      "objectTypes": [
+        "Scene"
+      ],
+      "description": "人物在场次出现。",
+      "propagatesImpact": false
+    },
+    {
+      "name": "occurs_at",
+      "subjectTypes": [
+        "Event",
+        "Scene"
+      ],
+      "objectKind": "reference",
+      "objectTypes": [
+        "Location"
+      ],
+      "description": "事件或场次发生地点。",
+      "propagatesImpact": false
+    },
+    {
+      "name": "precedes",
+      "subjectTypes": [
+        "Event"
+      ],
+      "objectKind": "reference",
+      "objectTypes": [
+        "Event"
+      ],
+      "description": "故事世界中的事件先后，不代表观众获知顺序。",
+      "propagatesImpact": false
+    },
+    {
+      "name": "revealed_before",
+      "subjectTypes": [
+        "Event"
+      ],
+      "objectKind": "reference",
+      "objectTypes": [
+        "Event"
+      ],
+      "description": "观众获知事件的先后。",
+      "propagatesImpact": false
+    },
+    {
+      "name": "member_of",
+      "subjectTypes": [
+        "Event"
+      ],
+      "objectKind": "reference",
+      "objectTypes": [
+        "Plotline"
+      ],
+      "description": "事件属于故事线。",
+      "propagatesImpact": false
+    },
+    {
+      "name": "state",
+      "subjectTypes": [
+        "Character",
+        "Location",
+        "Event",
+        "Scene"
+      ],
+      "objectKind": "text",
+      "objectTypes": [],
+      "description": "带时间和视角范围的状态。",
+      "propagatesImpact": false
+    },
+    {
+      "name": "depends_on",
+      "subjectTypes": [
+        "StoryPlan",
+        "Character",
+        "Location",
+        "Plotline",
+        "Event",
+        "Scene",
+        "Source",
+        "CreativeIntent",
+        "UserDecision",
+        "OpenQuestion",
+        "Episode"
+      ],
+      "objectKind": "reference",
+      "objectTypes": [
+        "StoryPlan",
+        "Character",
+        "Location",
+        "Plotline",
+        "Event",
+        "Scene",
+        "Source",
+        "CreativeIntent",
+        "UserDecision",
+        "OpenQuestion",
+        "Episode"
+      ],
+      "description": "主语内容依赖对象当前定义；对象变更时主语需要复核。",
+      "propagatesImpact": true
+    },
+    {
+      "name": "belongs_to_episode",
+      "subjectTypes": [
+        "Scene"
+      ],
+      "objectKind": "reference",
+      "objectTypes": [
+        "Episode"
+      ],
+      "description": "场次显式属于某一集；集内播放顺序不表示故事世界的时间。",
+      "propagatesImpact": false
+    }
+  ]
+}

@@ -43,7 +43,7 @@ export async function serveLocalDevelopment(root: string, onClose?: () => Promis
     app = bootstrap({
       databasePath: paths.database, configPath: paths.config, accountPath: paths.account, config,
       migrationsDirectory: source('packages/adapters/src/sqlite/migrations'),
-      ontologyPath: source('ontologies/filmmaking/versions/0.1.0/manifest.json'),
+      ontologyPath: source('ontologies/filmmaking/versions/0.2.0/manifest.json'),
       webDirectory: source('apps/web/dist'), instanceId: identity.instanceId, version: 'development',
       isMaintaining: () => hasUpgrade(paths.upgrade),
       credentials: [

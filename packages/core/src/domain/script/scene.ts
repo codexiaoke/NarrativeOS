@@ -6,6 +6,7 @@ export function normalizeScene(data: SceneData, previous: SceneData | undefined,
   const next = structuredClone(data);
   const existing = new Set(previous?.blocks?.map(b => b.blockRef));
   if (next.locationRef) next.locationRef = resolveRef(next.locationRef);
+  if (next.episodeRef) next.episodeRef = resolveRef(next.episodeRef);
   if (next.characterRefs) next.characterRefs = next.characterRefs.map(resolveRef);
   if (next.eventRefs) next.eventRefs = next.eventRefs.map(resolveRef);
   for (const block of next.blocks ?? []) {

@@ -4,7 +4,7 @@ import { GraphReadInputSchema, type GraphReadInput, type GraphReadOutput } from 
 import { ChangesCommitInputSchema, ContentReadInputSchema, ImpactInputSchema, EntityPayloadSchema,
   type ChangesCommitInput, type ChangesCommitOutput, type ContentSnapshot, type ContentReadInput, type ContentReadOutput,
   type ImpactInput, type ImpactOutput, type EntityPayload, type ClaimInput, type ClaimRecord } from '@narrativeos/contracts/changes';
-import type { Ontology } from '@narrativeos/contracts/ontology';
+import { OntologyUpgradePreviewInputSchema, type Ontology, type OntologyUpgradePreviewInput, type OntologyUpgradePreviewOutput } from '@narrativeos/contracts/ontology';
 import type { DecisionEvaluateInput, DecisionOutput } from '@narrativeos/contracts/decisions';
 import type { Persistence, UnitOfWork } from '../../ports/persistence.js';
 import type { System } from '../../ports/system.js';
@@ -16,6 +16,8 @@ import { checkContinuity } from './check-continuity.js';
 import { normalizeScene, editScene } from '../../domain/script/scene.js';
 import { referenceSummaries } from '../../domain/ontology/references.js';
 import { reconcileSceneClaims } from '../../domain/script/scene-claims.js';
+import { assertAdditiveUpgrade } from '../../domain/ontology/upgrade.js';
+import { createScriptReaders } from '../script/create-script-readers.js';
 function invalid(message: string): never { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); }
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '未找到当前项目中的对象或版本，请重新读取项目。', retryable: false }); };
 function check(schema: TSchema, input: unknown) { if (!Value.Check(schema, input)) invalid('参数不符合业务契约。'); }
@@ -40,6 +42,21 @@ export function createContent(ports: { persistence: Persistence; system: System;
     return { scopeRef, revision: version, ontology: structuredClone(ontology), entities: [], claims: [] };
   }
   return {
+    ...createScriptReaders((scopeRef, version, ctx) => { const project = open(scopeRef, ctx, 'read'); return snapshot(scopeRef, version ?? project.scope.revision); }),
+    ontologyUpgradePreview(input: OntologyUpgradePreviewInput, ctx: ExecutionContext): OntologyUpgradePreviewOutput {
+      check(OntologyUpgradePreviewInputSchema, input);
+      const project = open(input.scopeRef, ctx, 'read'); revision(project.scope.revision, input.expectedRevision);
+      const state = snapshot(input.scopeRef, project.scope.revision);
+      let canUpgrade = false;
+      if (ontology && ontology.version !== state.ontology.version) {
+        try { assertAdditiveUpgrade(state.ontology, ontology); canUpgrade = true; } catch (error) { if (!(error instanceof BusinessError)) throw error; }
+      }
+      return { revision: state.revision, namespace: state.ontology.namespace, currentVersion: state.ontology.version,
+        ...(ontology ? { availableVersion: ontology.version } : {}), canUpgrade,
+        message: canUpgrade ? '可启用分集能力；现有正文和图谱保持不变，升级会形成新的保存版本。' : ontology?.version === state.ontology.version ? '当前作品已使用服务安装的本体版本。' : '当前没有可直接采用的本体升级，请检查服务版本。',
+        addedEntities: canUpgrade ? ontology!.entities.filter(type => !state.ontology.entities.includes(type)) : [],
+        addedPredicates: canUpgrade ? ontology!.predicates.filter(row => !state.ontology.predicates.some(old => old.name === row.name)).map(row => row.name) : [] };
+    },
     ...createVersionReaders({ persistence, system, readSnapshot(scopeRef, version, ctx) { const project = open(scopeRef, ctx, 'read'); return snapshot(scopeRef, version ?? project.scope.revision); } }),
     async changesCommit(input: ChangesCommitInput, ctx: ExecutionContext): Promise<ChangesCommitOutput> {
       check(ChangesCommitInputSchema, input);
@@ -57,12 +74,24 @@ export function createContent(ports: { persistence: Persistence; system: System;
       if (prior) return prior;
       revision(project.scope.revision, input.expectedRevision);
       const initial = snapshot(input.scopeRef, input.expectedRevision);
+      const upgrade = input.operations.find(op => op.action === 'ontology_upgrade');
+      if (upgrade && input.operations.length !== 1) invalid('本体升级须单独提交，不能混合正文修改。');
+      if (upgrade) {
+        if (!ontology || ontology.namespace !== upgrade.namespace || ontology.version !== upgrade.version) invalid('目标本体未安装在当前服务中。');
+        assertAdditiveUpgrade(initial.ontology, ontology);
+      }
       const restore = input.operations.find(op => op.action === 'restore_revision');
       if (restore && input.operations.length !== 1) invalid('恢复版本须单独提交，不能混合其他修改。');
       if (restore?.revision === initial.revision) invalid('指定版本已是当前版本，无需恢复。');
       const restored = restore ? snapshot(input.scopeRef, restore.revision) : undefined;
-      if (restored && system.fingerprint(restored.ontology) !== system.fingerprint(initial.ontology)) invalid('目标版本的本体不同，请先完成显式迁移，不能直接恢复。');
+      if (restored && system.fingerprint(restored.ontology) !== system.fingerprint(initial.ontology)) {
+        // Restore old content into the already-adopted additive ontology, without
+        // rewinding schema or changing either immutable historical snapshot.
+        assertAdditiveUpgrade(restored.ontology, initial.ontology);
+        restored.ontology = structuredClone(initial.ontology);
+      }
       const next = structuredClone(restored ?? initial);
+      if (upgrade) next.ontology = structuredClone(ontology!);
       next.revision = system.newRef('rev');
       const refs = new Map<string, string>();
       const newBlocks = new Set<string>();
@@ -113,7 +142,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
         }
       }
       for (const op of input.operations) {
-        if (op.action === 'restore_revision') continue;
+        if (op.action === 'restore_revision' || op.action === 'ontology_upgrade') continue;
         const ref = 'localRef' in op ? resolveRef(op.localRef) : 'entityRef' in op ? op.entityRef : op.action === 'scene_edit' ? resolveRef(op.sceneRef) : op.claimRef;
         if (changed.has(ref)) invalid('一次保存只能修改同一对象一次，请合并该对象的修改。');
         changed.add(ref);
@@ -211,11 +240,26 @@ export function createContent(ports: { persistence: Persistence; system: System;
     },
     contentRead(input: ContentReadInput, ctx: ExecutionContext): ContentReadOutput {
       check(ContentReadInputSchema, input);
+      if (input.after && !input.revision && (input.episodeRef !== undefined || input.relatedToRef || input.entityTypes || input.query)) invalid('筛选内容翻页请沿用首次读取的版本。');
       const project = open(input.scopeRef, ctx, 'read');
       const state = snapshot(input.scopeRef, input.revision ?? project.scope.revision);
-      if (input.entityRef && input.after) invalid('读取单个对象时不使用分页游标。');
+      if (input.entityRef && (input.after || input.episodeRef !== undefined || input.relatedToRef || input.entityTypes || input.query)) invalid('读取单个对象时不使用分页游标或列表筛选。');
       if (input.entityRef && !state.entities.some(e => e.entityRef === input.entityRef)) return missing();
-      const sorted = state.entities.filter(e => !input.entityRef || e.entityRef === input.entityRef).sort((a, b) => a.entityRef.localeCompare(b.entityRef));
+      if (input.episodeRef && !state.entities.some(e => e.entityRef === input.episodeRef && e.payload.entityType === 'Episode')) return missing();
+      if (input.relatedToRef && !state.entities.some(e => e.entityRef === input.relatedToRef)) return missing();
+      const related = input.relatedToRef ? new Set(relatedClaims(state.claims, new Set([input.relatedToRef])).flatMap(row => [row.claim.subjectRef, ...(row.claim.object.kind === 'reference' ? [row.claim.object.entityRef] : [])])) : undefined;
+      related?.add(input.relatedToRef!);
+      const query = input.query?.trim().toLocaleLowerCase();
+      if (input.query !== undefined && !query) invalid('检索文字不能为空白。');
+      const text = (value: unknown): string => typeof value === 'string' ? value : Array.isArray(value) ? value.map(text).join('\n')
+        : value && typeof value === 'object' ? Object.entries(value).filter(([key]) => !/Refs?$/.test(key)).map(([, item]) => text(item)).join('\n') : '';
+      const sorted = state.entities.filter(e => (!input.entityRef || e.entityRef === input.entityRef)
+        && (input.episodeRef === undefined || (e.payload.entityType === 'Scene' && (input.episodeRef === null ? !e.payload.data.episodeRef : e.payload.data.episodeRef === input.episodeRef)))
+        && (!related || related.has(e.entityRef)) && (!input.entityTypes || input.entityTypes.includes(e.payload.entityType))
+        && (!query || text(e.payload.data).toLocaleLowerCase().includes(query)))
+        .sort((a, b) => input.episodeRef !== undefined
+          ? (a.payload.entityType === 'Scene' ? a.payload.data.orderInEpisode ?? Infinity : Infinity) - (b.payload.entityType === 'Scene' ? b.payload.data.orderInEpisode ?? Infinity : Infinity) || a.entityRef.localeCompare(b.entityRef)
+          : a.entityRef.localeCompare(b.entityRef));
       if (input.after && !sorted.some(e => e.entityRef === input.after)) return missing();
       const start = input.after ? sorted.findIndex(e => e.entityRef === input.after) + 1 : 0;
       const rows = sorted.slice(start, start + (input.limit ?? 20));

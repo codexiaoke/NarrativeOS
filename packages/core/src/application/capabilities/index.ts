@@ -7,6 +7,8 @@ import type { Application, ExecutionContext } from '../create-application.js';
 import { authorize } from '../access/authorize.js';
 import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadInputSchema, ContentReadOutputSchema, ImpactInputSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
 import { GraphReadInputSchema, GraphReadOutputSchema } from '@narrativeos/contracts/changes';
+import { ScriptOutlineInputSchema, ScriptOutlineOutputSchema } from '@narrativeos/contracts/script';
+import { OntologyUpgradePreviewInputSchema, OntologyUpgradePreviewOutputSchema } from '@narrativeos/contracts/ontology';
 import { MediaReadInputSchema, MediaReadOutputSchema, LookSaveInputSchema, RequirementSaveInputSchema,
   ImagePromptSaveInputSchema, AssetImportInputSchema, AssetAdoptInputSchema, AssetReviewInputSchema, MediaWriteOutputSchema,
   ImagePreviewInputSchema, ImagePreviewOutputSchema } from '@narrativeos/contracts/media';
@@ -44,6 +46,10 @@ export function createCapabilities(application: Application): readonly Capabilit
   const studio = application.studio;
   const production = application.production;
   return [
+    define({ name: 'script_outline_read', path: '/api/script/outline', description: '按集数分页读取分集目录、外部客户端已存概要、场次数和未分集数量。翻页固定 revision；用 context_read.episodeRef 读取一集的场次，relatedToRef 读取人物或故事线的显式关联，query 逐字检索正文。不自动生成摘要，不把集内顺序当作故事时间。',
+      inputSchema: ScriptOutlineInputSchema, outputSchema: ScriptOutlineOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.scriptOutlineRead }),
+    define({ name: 'ontology_upgrade_preview', path: '/api/ontology/upgrade/preview', description: '只读查看当前作品能否采用服务已安装的新版本体及新增类型、关系。实际升级通过 changes_commit 的独立 ontology_upgrade 操作显式提交，形成新修订；不修改旧快照。',
+      inputSchema: OntologyUpgradePreviewInputSchema, outputSchema: OntologyUpgradePreviewOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.ontologyUpgradePreview }),
     ...(production ? [
       define({ name: 'production_read', path: '/api/production/read', description: '读取镜头、视频提示词、导入工作流、参考图执行方案和后台视频任务。任务状态持续保存在服务中，提交后无需让 AI 等待；网页也会定时刷新。',
         inputSchema: ProductionReadInputSchema, outputSchema: ProductionReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: production.productionRead }),

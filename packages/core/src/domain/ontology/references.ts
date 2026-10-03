@@ -10,6 +10,7 @@ export function referenceSummaries(all: readonly EntityRecord[], rows: readonly 
       for (const ref of sceneCharacters(payload.data)) refs.add(ref);
       for (const ref of payload.data.eventRefs ?? []) refs.add(ref);
       if (payload.data.locationRef) refs.add(payload.data.locationRef);
+      if (payload.data.episodeRef) refs.add(payload.data.episodeRef);
     } else if (payload.entityType === 'UserDecision') {
       refs.add(payload.data.sourceRef);
       for (const ref of payload.data.contextRefs ?? []) refs.add(ref);

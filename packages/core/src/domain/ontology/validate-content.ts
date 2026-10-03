@@ -1,7 +1,7 @@
 import { BusinessError, Value } from '@narrativeos/contracts/common';
 import { OntologySchema, type Ontology } from '@narrativeos/contracts/ontology';
 import type { ContentSnapshot, EntityRecord, ClaimRecord } from '@narrativeos/contracts/changes';
-import { SceneDataSchema } from '@narrativeos/contracts/script';
+import { SceneDataSchema, EpisodeDataSchema } from '@narrativeos/contracts/script';
 import { sceneCharacters } from '../script/scene.js';
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 export function validateOntology(value: unknown): Ontology {
@@ -15,6 +15,8 @@ export function validateContent(snapshot: ContentSnapshot): void {
   if (snapshot.entities.length > 1000 || snapshot.claims.length > 4000) invalid('当前实例超过首轮单分支容量，请拆分项目。');
   const entities = new Map(snapshot.entities.map(e => [e.entityRef, e]));
   const blockRefs = new Set<string>();
+  const episodeNumbers = new Set<number>();
+  const scenePositions = new Set<string>();
   if (entities.size !== snapshot.entities.length || new Set(snapshot.claims.map(c => c.claimRef)).size !== snapshot.claims.length) invalid('对象引用重复。');
   function entity(ref: string, types?: readonly string[], field = '关联对象'): EntityRecord {
     const found = entities.get(ref); if (!found) return invalid(`${field} 不存在于当前分支：${ref}`);
@@ -23,6 +25,11 @@ export function validateContent(snapshot: ContentSnapshot): void {
   }
   for (const e of snapshot.entities) {
     if (!ontology.entities.includes(e.payload.entityType)) invalid('实体类型未被当前本体注册。');
+    if (e.payload.entityType === 'Episode') {
+      if (!Value.Check(EpisodeDataSchema, e.payload.data)) invalid('分集信息不符合格式要求。');
+      if (episodeNumbers.has(e.payload.data.number)) invalid('同一作品中的集数不能重复，请在同一次保存中调整集数。');
+      episodeNumbers.add(e.payload.data.number);
+    }
     if (e.payload.entityType === 'Scene') {
       const data = e.payload.data;
       if (!Value.Check(SceneDataSchema, data)) invalid('场次段落不符合格式或长度要求。');
@@ -35,6 +42,13 @@ export function validateContent(snapshot: ContentSnapshot): void {
       for (const ref of sceneCharacters(data)) entity(ref, ['Character']);
       if (data.locationRef) entity(data.locationRef, ['Location']);
       for (const ref of data.eventRefs ?? []) entity(ref, ['Event']);
+      if (data.episodeRef) entity(data.episodeRef, ['Episode']);
+      if (data.orderInEpisode != null) {
+        if (!data.episodeRef) invalid('指定集内场次顺序前，请先选择所属分集。');
+        const position = JSON.stringify([data.episodeRef, data.orderInEpisode]);
+        if (scenePositions.has(position)) invalid('同一集中的场次顺序不能重复，请在同一次保存中调整顺序。');
+        scenePositions.add(position);
+      }
     }
     if (e.payload.entityType === 'Source' && e.payload.data.kind === 'web') {
       if (!e.payload.data.url || !e.payload.data.accessedAt || !e.payload.data.locator) invalid('外部资料需要 URL、读取时间与原文定位；可先保存为尚未取得的待定问题。');

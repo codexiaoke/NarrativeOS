@@ -1,15 +1,15 @@
 import { Type, ReferenceSchema, LocalRefSchema, IdempotencyKeySchema, type Static, type TObject } from '../common/index.js';
-import { OntologySchema } from '../ontology/index.js';
+import { OntologySchema, EntityTypeSchema } from '../ontology/index.js';
 import { StoryDataSchema } from '../story/index.js';
 import { CharacterDataSchema } from '../characters/index.js';
 import { LocationDataSchema } from '../world/index.js';
 import { EventDataSchema, PlotlineDataSchema } from '../plot/index.js';
-import { SceneDataSchema, SceneEditOperationSchema } from '../script/index.js';
+import { SceneDataSchema, EpisodeDataSchema, SceneEditOperationSchema } from '../script/index.js';
 import { SourceDataSchema, IntentDataSchema, UserDecisionDataSchema, OpenQuestionDataSchema } from '../knowledge/index.js';
-export const entitySchemas = { StoryPlan: StoryDataSchema, Character: CharacterDataSchema, Location: LocationDataSchema, Event: EventDataSchema, Plotline: PlotlineDataSchema, Scene: SceneDataSchema, Source: SourceDataSchema, CreativeIntent: IntentDataSchema, UserDecision: UserDecisionDataSchema, OpenQuestion: OpenQuestionDataSchema };
+export const entitySchemas = { StoryPlan: StoryDataSchema, Character: CharacterDataSchema, Location: LocationDataSchema, Event: EventDataSchema, Plotline: PlotlineDataSchema, Scene: SceneDataSchema, Episode: EpisodeDataSchema, Source: SourceDataSchema, CreativeIntent: IntentDataSchema, UserDecision: UserDecisionDataSchema, OpenQuestion: OpenQuestionDataSchema };
 const variant = <K extends string, S extends TObject>(entityType: K, data: S) => Type.Object({ entityType: Type.Literal(entityType), data }, { additionalProperties: false });
 export const EntityPayloadSchema = Type.Union([
-  variant('StoryPlan', StoryDataSchema), variant('Character', CharacterDataSchema), variant('Location', LocationDataSchema), variant('Event', EventDataSchema), variant('Plotline', PlotlineDataSchema), variant('Scene', SceneDataSchema), variant('Source', SourceDataSchema), variant('CreativeIntent', IntentDataSchema), variant('UserDecision', UserDecisionDataSchema), variant('OpenQuestion', OpenQuestionDataSchema),
+  variant('StoryPlan', StoryDataSchema), variant('Character', CharacterDataSchema), variant('Location', LocationDataSchema), variant('Event', EventDataSchema), variant('Plotline', PlotlineDataSchema), variant('Scene', SceneDataSchema), variant('Episode', EpisodeDataSchema), variant('Source', SourceDataSchema), variant('CreativeIntent', IntentDataSchema), variant('UserDecision', UserDecisionDataSchema), variant('OpenQuestion', OpenQuestionDataSchema),
 ]);
 export type EntityPayload = Static<typeof EntityPayloadSchema>;
 // Each update is still a discriminated business schema, never an arbitrary JSON patch.
@@ -17,6 +17,7 @@ export const EntityUpdateSchema = Type.Union([
   variant('StoryPlan', Type.Partial(StoryDataSchema)), variant('Character', Type.Partial(CharacterDataSchema)),
   variant('Location', Type.Partial(LocationDataSchema)), variant('Event', Type.Partial(EventDataSchema)),
   variant('Plotline', Type.Partial(PlotlineDataSchema)), variant('Scene', Type.Partial(SceneDataSchema)),
+  variant('Episode', Type.Partial(EpisodeDataSchema)),
   variant('Source', Type.Partial(SourceDataSchema)), variant('CreativeIntent', Type.Partial(IntentDataSchema)),
   variant('UserDecision', Type.Partial(UserDecisionDataSchema)), variant('OpenQuestion', Type.Partial(OpenQuestionDataSchema)),
 ]);
@@ -52,6 +53,7 @@ export const ChangesCommitInputSchema = Type.Object({ scopeRef: ReferenceSchema,
   summary: Type.String({ minLength: 1, maxLength: 1000 }),
   operations: Type.Array(Type.Union([
     SceneEditOperationSchema,
+    Type.Object({ action: Type.Literal('ontology_upgrade'), namespace: Type.Literal('narrativeos.filmmaking'), version: Type.Literal('0.2.0') }, { additionalProperties: false, description: '显式采用服务已安装的新版本体；须单独提交，不改写旧版本。' }),
     Type.Object({ action: Type.Literal('restore_revision'), revision: ReferenceSchema }, { additionalProperties: false }),
     Type.Object({ action: Type.Literal('entity_create'), localRef: LocalRef, payload: EntityPayloadSchema }, { additionalProperties: false }),
     Type.Object({ action: Type.Literal('entity_replace'), entityRef: ReferenceSchema, payload: EntityPayloadSchema, description: Type.Optional(Type.String({ maxLength: 500 })) }, { additionalProperties: false }),
@@ -61,7 +63,11 @@ export const ChangesCommitInputSchema = Type.Object({ scopeRef: ReferenceSchema,
   ]), { minItems: 1, maxItems: 64 }),
 }, { additionalProperties: false });
 export const ChangesCommitOutputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema, created: Type.Array(Type.Object({ localRef: LocalRef, ref: ReferenceSchema }, { additionalProperties: false })), changedRefs: Type.Array(ReferenceSchema), reviewRefs: Type.Array(ReferenceSchema), replayed: Type.Boolean() }, { additionalProperties: false });
-export const ContentReadInputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: Type.Optional(ReferenceSchema), entityRef: Type.Optional(ReferenceSchema), after: Type.Optional(ReferenceSchema), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 20 })) }, { additionalProperties: false });
+export const ContentReadInputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: Type.Optional(ReferenceSchema), entityRef: Type.Optional(ReferenceSchema), after: Type.Optional(ReferenceSchema), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 20 })),
+  episodeRef: Type.Optional(Type.Union([ReferenceSchema, Type.Null()], { description: '只读本集场次；null 只读未分集场次。' })),
+  relatedToRef: Type.Optional(ReferenceSchema), entityTypes: Type.Optional(Type.Array(EntityTypeSchema, { minItems: 1, maxItems: 11, uniqueItems: true })),
+  query: Type.Optional(Type.String({ minLength: 1, maxLength: 200, description: '已存正文的逐字检索，不作语义补写。' })),
+}, { additionalProperties: false });
 export const ReferenceSummarySchema = Type.Object({ entityRef: ReferenceSchema, entityType: Type.String(), title: Type.String() }, { additionalProperties: false });
 export type ReferenceSummary = Static<typeof ReferenceSummarySchema>;
 export const ContentReadOutputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema, ontology: OntologySchema, entities: Type.Array(EntityRecordSchema), references: Type.Array(ReferenceSummarySchema), nextCursor: Type.Union([ReferenceSchema, Type.Null()]), total: Type.Integer(), claims: Type.Array(ClaimRecordSchema), claimsTruncated: Type.Boolean(), reviewRefs: Type.Array(ReferenceSchema) }, { additionalProperties: false });

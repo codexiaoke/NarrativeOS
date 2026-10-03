@@ -14,6 +14,8 @@ import { ProjectCreateOutputSchema, ProjectOpenSchema } from '@narrativeos/contr
 import { ChangesCommitOutputSchema, ContentReadOutputSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
 import { ImagePreviewOutputSchema } from '@narrativeos/contracts/media';
 import { StudioReadOutputSchema, StudioWriteOutputSchema } from '@narrativeos/contracts/studio';
+import { ScriptOutlineOutputSchema } from '@narrativeos/contracts/script';
+import { OntologyUpgradePreviewOutputSchema } from '@narrativeos/contracts/ontology';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lH8AAAAASUVORK5CYII=', 'base64');
 
@@ -32,7 +34,7 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   }
   const writer = await connect('writer-token');
   const initial = await writer.listTools();
-  assert.deepEqual(initial.tools.map(t => t.name), ['asset_adopt', 'asset_context_read', 'asset_import', 'asset_requirement_save', 'asset_review', 'changes_commit', 'character_look_save', 'context_read', 'decision_evaluate', 'decision_read', 'graph_query', 'image_preview', 'image_prompt_save', 'impact_assess', 'production_read', 'project_create', 'project_list', 'project_open', 'reference_media_import', 'research_claim_check', 'sequence_save', 'shot_save', 'spatial_layout_save', 'studio_read', 'versions_compare', 'versions_list', 'video_adopt', 'video_feedback_save', 'video_job_cancel', 'video_job_retry', 'video_job_submit', 'video_plan_save', 'video_prompt_save', 'visual_adopt', 'visual_import', 'visual_prompt_save', 'visual_review', 'visual_subject_save', 'workflow_check', 'workflow_register']);
+  assert.deepEqual(initial.tools.map(t => t.name), ['asset_adopt', 'asset_context_read', 'asset_import', 'asset_requirement_save', 'asset_review', 'changes_commit', 'character_look_save', 'context_read', 'decision_evaluate', 'decision_read', 'graph_query', 'image_preview', 'image_prompt_save', 'impact_assess', 'ontology_upgrade_preview', 'production_read', 'project_create', 'project_list', 'project_open', 'reference_media_import', 'research_claim_check', 'script_outline_read', 'sequence_save', 'shot_save', 'spatial_layout_save', 'studio_read', 'versions_compare', 'versions_list', 'video_adopt', 'video_feedback_save', 'video_job_cancel', 'video_job_retry', 'video_job_submit', 'video_plan_save', 'video_prompt_save', 'visual_adopt', 'visual_import', 'visual_prompt_save', 'visual_review', 'visual_subject_save', 'workflow_check', 'workflow_register']);
   for (const tool of initial.tools) { assert.equal(tool.inputSchema.type, 'object'); assert.equal(tool.inputSchema.additionalProperties, false); assert.equal(tool.outputSchema?.type, 'object'); }
   const created = await writer.callTool({ name: 'project_create', arguments: { name: 'MCP 共创', idempotencyKey: 'one' } });
   assert.ok(Value.Check(ProjectCreateOutputSchema, created.structuredContent));
@@ -46,7 +48,7 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   assert.equal(replay.structuredContent.replayed, true);
   assert.deepEqual((await reconnected.listTools()).tools, initial.tools);
   const reader = await connect('reader-token');
-  assert.deepEqual((await reader.listTools()).tools.map(t => t.name), ['asset_context_read', 'context_read', 'decision_read', 'graph_query', 'image_preview', 'impact_assess', 'production_read', 'project_list', 'project_open', 'research_claim_check', 'studio_read', 'versions_compare', 'versions_list', 'workflow_check']);
+  assert.deepEqual((await reader.listTools()).tools.map(t => t.name), ['asset_context_read', 'context_read', 'decision_read', 'graph_query', 'image_preview', 'impact_assess', 'ontology_upgrade_preview', 'production_read', 'project_list', 'project_open', 'research_claim_check', 'script_outline_read', 'studio_read', 'versions_compare', 'versions_list', 'workflow_check']);
   await assert.rejects(reader.callTool({ name: 'project_create', arguments: { name: '越权', idempotencyKey: 'three' } }));
   const opened = await reader.callTool({ name: 'project_open', arguments: { projectRef: record.project.projectRef } });
   assert.ok(Value.Check(ProjectOpenSchema, opened.structuredContent)); assert.equal(opened.structuredContent.scope.revision, record.scope.revision);
@@ -63,6 +65,17 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   assert.equal(context.structuredContent.revision, committed.structuredContent.revision);
   const sameContent = await fetch(address + '/api/context/read', { method: 'POST', headers: { authorization: 'Bearer reader-token', 'content-type': 'application/json' }, body: JSON.stringify({ scopeRef: record.scope.scopeRef }) });
   assert.deepEqual(await sameContent.json(), context.structuredContent);
+  const outline = await reader.callTool({ name: 'script_outline_read', arguments: { scopeRef: record.scope.scopeRef } });
+  assert.ok(Value.Check(ScriptOutlineOutputSchema, outline.structuredContent));
+  assert.equal(outline.structuredContent.unassignedSceneCount, 1);
+  const outlineHttp = await fetch(address + '/api/script/outline', { method: 'POST', headers: { authorization: 'Bearer reader-token', 'content-type': 'application/json' }, body: JSON.stringify({ scopeRef: record.scope.scopeRef }) });
+  assert.deepEqual(await outlineHttp.json(), outline.structuredContent);
+  const upgradeInput = { scopeRef: record.scope.scopeRef, expectedRevision: context.structuredContent.revision };
+  const upgrade = await reader.callTool({ name: 'ontology_upgrade_preview', arguments: upgradeInput });
+  assert.ok(Value.Check(OntologyUpgradePreviewOutputSchema, upgrade.structuredContent));
+  assert.equal(upgrade.structuredContent.canUpgrade, false);
+  const upgradeHttp = await fetch(address + '/api/ontology/upgrade/preview', { method: 'POST', headers: { authorization: 'Bearer reader-token', 'content-type': 'application/json' }, body: JSON.stringify(upgradeInput) });
+  assert.deepEqual(await upgradeHttp.json(), upgrade.structuredContent);
   const scene = context.structuredContent.entities.find(e => e.payload.entityType === 'Scene')!;
   assert.ok(scene.payload.entityType === 'Scene');
   const impactInput = { scopeRef: record.scope.scopeRef, entityRef: scene.entityRef };

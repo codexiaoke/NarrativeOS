@@ -61,7 +61,7 @@ export async function serveInstalled(root: string, packageDirectory: string) {
       if (active && active.version !== manifest.version) throw new Error('此进程不是当前激活版本。');
     }
     server = bootstrap({ databasePath: paths.database, migrationsDirectory: join(packageDirectory, 'resources', 'migrations'), webDirectory: join(packageDirectory, 'dist', 'web'),
-      ontologyPath: join(packageDirectory, 'resources', 'ontologies', 'filmmaking', 'versions', '0.1.0', 'manifest.json'),
+      ontologyPath: join(packageDirectory, 'resources', 'ontologies', 'filmmaking', 'versions', '0.2.0', 'manifest.json'),
       isMaintaining: async () => { try { await access(paths.upgrade); return true; } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; } },
       configPath: paths.config, accountPath: paths.account, config, instanceId: identity.instanceId, version: manifest.version, credentials: [
         { token: identity.adminToken, context: { clientId: 'local-admin', permissions: ['read', 'write', 'admin'], allowedProjectRefs: null } },
