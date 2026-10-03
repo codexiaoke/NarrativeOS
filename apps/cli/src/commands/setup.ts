@@ -48,7 +48,10 @@ export async function installRelease(root: string, source?: string) {
   const installedPackage = join(releaseDirectory, 'node_modules', '@narrativeos', 'cli');
   const installed = JSON.parse(await readFile(join(installedPackage, 'package.json'), 'utf8')) as { name: string; version: string };
   if (installed.name !== own.name || installed.version !== own.version) throw new Error('安装来源与当前入口的精确版本不一致，未激活。');
-  await installRenderer(installedPackage);
+  let previousPackageDirectory: string | undefined;
+  try { previousPackageDirectory = (await readActive(root)).packageDirectory; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+  await installRenderer(installedPackage, previousPackageDirectory);
   const active = { version: own.version, packageDirectory: installedPackage, nodePath: process.execPath, activatedAt: new Date().toISOString() };
   return active;
 }
