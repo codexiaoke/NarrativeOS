@@ -1,6 +1,7 @@
 import { VersionReader } from './version-reader';
 import { CharacterAssets } from './character-assets';
 import { StudioAssets } from './studio-assets';
+import { AssetLibrary } from './asset-library';
 import { ProductionPanel } from './production-panel';
 import { ScriptPanel, ContinuityPanel } from '../script';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -117,6 +118,7 @@ export function ProjectReader({ project, view }: { project: ProjectOpen; view: '
       <details className="text-sm text-muted-foreground"><summary className="cursor-pointer">保存记录信息</summary><dl className="mt-2 space-y-1 break-all"><div>内容版本：{content.revision}</div><div>本体版本：{content.ontology.namespace} / {content.ontology.version}</div></dl></details>
       </>}
       {view === 'assets' && <div className="space-y-5">
+        <AssetLibrary key={`${scopeRef}:${refreshKey}`} scopeRef={scopeRef} entities={content.entities} onChanged={() => setRefreshKey(key => key + 1)} />
         {busy && content.nextCursor && <p role="status" className="text-sm text-muted-foreground">正在加载人物…</p>}
         <ContentFilter label="查看素材类型" value={assetKind} onChange={setAssetKind} sticky options={[
           { value: 'all', label: '全部' }, { value: 'characters', label: '人物', count: characters.length },

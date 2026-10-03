@@ -1,0 +1,36 @@
+// Disposable image-library UI fixture; no external generation or user content.
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { bootstrap } from '@narrativeos/server/bootstrap';
+import { createAccountStore, createMediaFiles, loadOntology } from '@narrativeos/adapters/files';
+import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
+import { system } from '@narrativeos/adapters/system';
+import { createApplication, type ExecutionContext } from '@narrativeos/core/application';
+import { defaultApplicationConfig } from '@narrativeos/contracts/configuration';
+const directory = await mkdtemp(join(tmpdir(), 'narrativeos-library-web-'));
+const options = { databasePath: join(directory, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations') };
+const db = createSqlitePersistence(options);
+const app = createApplication({ persistence: db, system, ontology: loadOntology(resolve('ontologies/filmmaking/versions/0.2.0/manifest.json')), mediaFiles: createMediaFiles(join(directory, 'media')) });
+const ctx: ExecutionContext = { clientId: 'fixture', permissions: ['read', 'write', 'admin'], allowedProjectRefs: null };
+const source = { kind: 'user' as const, note: '隔离网页验收。' };
+async function seed(name: string) {
+  const project = app.projectCreate({ name, idempotencyKey: name }, ctx), scopeRef = project.scope.scopeRef;
+  const saved = await app.changesCommit({ scopeRef, expectedRevision: project.scope.revision, idempotencyKey: name + '-seed', summary: '隔离人物', operations: [
+    { action: 'entity_create', localRef: 'new:person', payload: { entityType: 'Character', data: { name: name === '来源作品' ? '阿禾' : '阿树' } } },
+  ] }, ctx);
+  const characterRef = saved.created[0]!.ref;
+  const read = () => app.media!.mediaRead({ scopeRef, characterRef }, ctx);
+  const look = app.media!.lookSave({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: name + '-look', characterRef, name: '日常灰衣', description: '全身灰衣比例参考', source }, ctx);
+  const need = app.media!.requirementSave({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: name + '-need', lookRef: look.ref, purpose: 'full_body', brief: '核对全身比例', source }, ctx);
+  if (name === '来源作品') await app.media!.assetImport({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: 'test-image', requirementRef: need.ref, declaredMimeType: 'image/png', dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lH8AAAAASUVORK5CYII=', source: { kind: 'user_import', note: '1×1 PNG 传输测试，非视觉质量材料' } }, ctx);
+  return project;
+}
+await seed('来源作品'); const target = await seed('目标作品'); db.close();
+const accountPath = join(directory, 'account.json'); await createAccountStore(accountPath).create('script-ui-probe-2026');
+const configPath = join(directory, 'config.json'); await writeFile(configPath, JSON.stringify(defaultApplicationConfig()), { mode: 0o600 });
+const server = bootstrap({ ...options, ontologyPath: resolve('ontologies/filmmaking/versions/0.2.0/manifest.json'), accountPath, configPath,
+  webDirectory: resolve('apps/web/dist'), instanceId: 'library-browser-fixture', credentials: [{ token: 'fixture-only', context: ctx }] });
+const origin = await server.listen({ host: '127.0.0.1', port: 0 });
+console.log(JSON.stringify({ url: `${origin}/?project=${target.project.projectRef}`, directory, scopeRef: target.scope.scopeRef }));
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, async () => { await server.close(); await rm(directory, { recursive: true, force: true }); });
