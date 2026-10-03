@@ -25,6 +25,7 @@ export const ReferenceMediaRecordSchema = Type.Object({ assetRef: ReferenceSchem
   label: Type.String({ minLength: 1, maxLength: 200 }), sha256: Type.String({ pattern: '^[a-f0-9]{64}$' }),
   mimeType: ReferenceMediaMimeSchema, sizeBytes: Type.Integer({ minimum: 1 }), source: ImageSourceSchema, createdAt: Type.String(),
   reusedFrom: Type.Optional(Type.Object({ projectRef: ReferenceSchema, scopeRef: ReferenceSchema, assetRef: ReferenceSchema, stateRevision: ReferenceSchema,
+    collection: Type.Optional(Type.Union([Type.Literal('reference'), Type.Literal('generated')])), jobRef: Type.Optional(ReferenceSchema),
     note: Type.String({ minLength: 1, maxLength: 2000 }),
   }, { additionalProperties: false })),
 }, { additionalProperties: false });
@@ -245,6 +246,7 @@ export const ReferenceMediaImportInputSchema = Type.Object({ ...WriteBase,
   source: ImageSourceSchema,
 }, { additionalProperties: false });
 export const ReferenceMediaReuseInputSchema = Type.Object({ ...WriteBase, sourceScopeRef: ReferenceSchema, sourceAssetRef: ReferenceSchema,
+  sourceCollection: Type.Optional(Type.Union([Type.Literal('reference'), Type.Literal('generated')])), sourceJobRef: Type.Optional(ReferenceSchema),
   expectedSourceRevision: ReferenceSchema, label: ReferenceMediaRecordSchema.properties.label, note: Type.String({ minLength: 1, maxLength: 2000 }),
 }, { additionalProperties: false });
 export type ReferenceMediaReuseInput = Static<typeof ReferenceMediaReuseInputSchema>;

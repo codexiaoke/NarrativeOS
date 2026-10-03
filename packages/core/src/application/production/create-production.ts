@@ -310,7 +310,9 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         if (sequenceReasons(state, row, narrative).length) invalid('剪辑方案的剧本、镜头或素材已变化，请复核并保存后再导出。'); return row; },
     }) : undefined,
     async generationServerRead(ctx: ExecutionContext) { authorize(ctx, 'read'); return ports.getComfyServers(); },
-    ...createVoices({ persistence, system, write, ...(referenceMediaFiles ? { files: referenceMediaFiles } : {}), readNarrative(scopeRef, ctx) { return scope(scopeRef, ctx, 'read').narrative; } }),
+    ...createVoices({ persistence, system, write, videoFiles, ...(referenceMediaFiles ? { files: referenceMediaFiles } : {}),
+      generatedNeedsReview(state, ref, version, narrative) { const row = latest(state.plans.filter(item => item.planRef === ref)); return !row || row.version !== version || planReasons(state, row, narrative, false).length > 0; },
+      readNarrative(scopeRef, ctx) { return scope(scopeRef, ctx, 'read').narrative; } }),
     ...createBatches({ system, write, getServers: ports.getComfyServers, replay: replayWrite, executablePlan, authorizeWrite(scopeRef, ctx) { scope(scopeRef, ctx, 'write'); } }),
     productionRead(input: { scopeRef: string }, ctx: ExecutionContext): ProductionReadOutput {
       if (!Value.Check(ProductionReadInputSchema, input)) invalid('制作记录读取参数无效。');

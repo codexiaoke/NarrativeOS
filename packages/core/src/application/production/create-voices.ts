@@ -1,27 +1,39 @@
 import { BusinessError, Value } from '@narrativeos/contracts/common';
 import { VoiceIdentityReadInputSchema, VoiceIdentitySaveInputSchema, ReferenceMediaReuseInputSchema,
   type VoiceIdentityReadInput, type VoiceIdentityReadOutput, type VoiceIdentitySaveInput, type ReferenceMediaReuseInput,
-  type ProductionState, type ProductionWriteOutput } from '@narrativeos/contracts/production';
+  type ProductionState, type ProductionWriteOutput, type ReferenceMediaRecordSchema } from '@narrativeos/contracts/production';
+import type { Static } from '@narrativeos/contracts/common';
 import type { ContentSnapshot } from '@narrativeos/contracts/changes';
 import type { ExecutionContext } from '../execution-context.js';
 import type { Persistence } from '../../ports/persistence.js';
 import type { ProductionWriter } from './production-writer.js';
 import type { System } from '../../ports/system.js';
-import type { ReferenceMediaFiles } from '../../ports/production.js';
+import type { ReferenceMediaFiles, VideoFiles } from '../../ports/production.js';
 import { authorize } from '../access/authorize.js';
 import { voiceNeedsReview } from '../../domain/media/voice-review.js';
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '未找到声音身份或参考音视频。', retryable: false }); };
 export function createVoices(ports: { persistence: Persistence; system: System; files?: ReferenceMediaFiles; write: ProductionWriter;
+  videoFiles: VideoFiles; generatedNeedsReview(state: ProductionState, planRef: string, version: number, narrative: ContentSnapshot): boolean;
   readNarrative(scopeRef: string, ctx: ExecutionContext): ContentSnapshot }) {
   const { persistence, system, write } = ports;
   function project(scopeRef: string, ctx: ExecutionContext, permission: 'read' | 'write', tx = persistence.read) {
     authorize(ctx, permission); const value = tx.projects.openScope(scopeRef) ?? missing(); authorize(ctx, permission, value.project.projectRef); return value;
   }
   function source(input: ReferenceMediaReuseInput, ctx: ExecutionContext, tx = persistence.read) {
-    project(input.sourceScopeRef, ctx, 'read', tx);
+    const origin = project(input.sourceScopeRef, ctx, 'read', tx);
     const state = tx.production.read(input.sourceScopeRef) ?? missing();
     if (state.revision !== input.expectedSourceRevision) throw new BusinessError({ code: 'REVISION_CONFLICT', currentRevision: state.revision, message: '来源音视频目录已变化，请重新读取后复用。', retryable: false });
+    if (input.sourceCollection === 'generated') {
+      if (!input.sourceJobRef) invalid('请选择生成视频对应的任务。');
+      const job = state.jobs.find(row => row.jobRef === input.sourceJobRef && row.output?.assetRef === input.sourceAssetRef) ?? missing();
+      if (job.status !== 'succeeded' || !job.output) invalid('生成视频尚未保存完成。');
+      const narrative = tx.content.read(input.sourceScopeRef, origin.scope.revision) ?? missing();
+      if (ports.generatedNeedsReview(state, job.planRef, job.planVersion, narrative)) throw new BusinessError({ code: 'SEMANTIC_REVIEW_REQUIRED', message: '来源视频方案需要复核，请先在来源作品确认。', retryable: false });
+      if (job.output!.mimeType !== 'video/mp4' || job.output!.sizeBytes > 16 * 1024 * 1024) invalid('视频参考支持16MB以内的 MP4；请先在外部剪辑并导入，软件不会自动转码来源。');
+      return { ...job.output!, mimeType: 'video/mp4', kind: 'video', label: '生成视频参考', source: { kind: 'user_import', note: input.note }, createdAt: job.createdAt } satisfies Static<typeof ReferenceMediaRecordSchema>;
+    }
+    if (input.sourceJobRef) invalid('原始参考无需生成任务引用。');
     return state.referenceMedia?.find(row => row.assetRef === input.sourceAssetRef) ?? missing();
   }
   return {
@@ -60,12 +72,12 @@ export function createVoices(ports: { persistence: Persistence; system: System; 
         if (!('ref' in prior.result)) throw new Error('Unexpected reference reuse result.'); return { ...prior.result, replayed: true };
       }
       const asset = source(input, ctx), files = ports.files ?? invalid('参考音视频存储尚未配置。');
-      const stored = await files.put(await files.read(asset.sha256), asset.mimeType);
+      const stored = await files.put(await (input.sourceCollection === 'generated' ? ports.videoFiles : files).read(asset.sha256), asset.mimeType);
       if (stored.sha256 !== asset.sha256) invalid('来源文件与校验值不符。');
       return write('reference_media_reuse', input, ctx, (state, _, tx) => {
         const verified = source(input, ctx, tx), assetRef = system.newRef('reference_media'); state.referenceMedia ??= [];
         state.referenceMedia.push({ ...verified, assetRef, label: input.label, createdAt: system.now(), reusedFrom: { projectRef: sourceProject.project.projectRef, scopeRef: input.sourceScopeRef,
-          assetRef: input.sourceAssetRef, stateRevision: input.expectedSourceRevision, note: input.note } });
+          assetRef: input.sourceAssetRef, stateRevision: input.expectedSourceRevision, note: input.note, collection: input.sourceCollection ?? 'reference', ...(input.sourceJobRef ? { jobRef: input.sourceJobRef } : {}) } });
         return { ref: assetRef };
       });
     },

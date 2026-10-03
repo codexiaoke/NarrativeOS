@@ -57,7 +57,22 @@ test('声音身份与音频复用保留来源及版本，显式槽位绑定校�
   const workflow = production.workflowRegister({ scopeRef: target.scopeRef, expectedProductionRevision: target.read().revision, idempotencyKey: 'workflow', name: '测试人工导入API图', fileName: 'voice.json', apiJson: JSON.stringify(graph), promptPort: { nodeId: '1', inputName: 'text' }, imageSlots: [], outputNodeId: '4', durationControl: { port: { nodeId: '3', inputName: 'seconds' }, unit: 'seconds', minimum: 1, maximum: 15, integer: false }, referenceMediaSlots: [{ slotId: 'speaker', label: '人物声音', kind: 'audio', optional: true, port: { nodeId: '2', inputName: 'audio' } }], source }, ctx);
   const planInput = () => ({ scopeRef: target.scopeRef, expectedProductionRevision: target.read().revision, idempotencyKey: system.newRef('op'), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], mediaReferences: [{ slotId: 'speaker', assetRef: reused.ref, voiceRef: voice.ref }], generationDuration: 3 });
   const plan = production.videoPlanSave(planInput(), ctx); assert.equal(target.read().plans[0]!.mediaReferences![0]!.voiceVersion, 1);
+  const mp4 = Buffer.alloc(32); mp4.writeUInt32BE(32, 0); mp4.write('ftypisom', 4);
+  const video = await ports.videoFiles.put(mp4);
+  db.transaction(tx => { const state = structuredClone(tx.production.read(target.scopeRef)!); const revision = state.revision; state.revision = system.newRef('production');
+    state.jobs.push({ jobRef: 'generated-transport-sample', providerUrl: 'https://fixture.example.test', planRef: plan.ref, planVersion: 1, status: 'succeeded', stage: '传输测试', createdAt: system.now(), updatedAt: system.now(),
+      output: { assetRef: 'generated-asset', createdAt: system.now(), ...video } }); tx.production.save(state, revision); });
+  const generatedInput = { scopeRef: origin.scopeRef, expectedProductionRevision: origin.read().revision, sourceScopeRef: target.scopeRef, sourceAssetRef: 'generated-asset', sourceJobRef: 'generated-transport-sample', sourceCollection: 'generated' as const,
+    expectedSourceRevision: target.read().revision, label: '生成视频作为参考', note: '只验证跨作品文件复用', idempotencyKey: 'generated-reuse' };
+  await assert.rejects(production.referenceMediaReuse(generatedInput, { ...ctx, allowedProjectRefs: [origin.project.project.projectRef] }), code('FORBIDDEN'));
+  const generatedReuse = await production.referenceMediaReuse(generatedInput, ctx);
+  assert.deepEqual(await production.referenceMediaReuse(generatedInput, ctx), { ...generatedReuse, replayed: true });
+  assert.deepEqual((await production.referenceMediaFileRead(origin.scopeRef, generatedReuse.ref, ctx)).bytes, mp4);
+  assert.equal(origin.read().referenceMedia!.at(-1)!.reusedFrom!.jobRef, 'generated-transport-sample'); assert.equal(target.read().videoAdoptions!.length, 0);
+  await assert.rejects(production.referenceMediaReuse({ ...generatedInput, expectedProductionRevision: origin.read().revision, idempotencyKey: 'missing-job', sourceJobRef: 'wrong' }, ctx), code('NOT_FOUND'));
   production.voiceIdentitySave({ ...save(), voiceRef: voice.ref, label: '阿禾轻声' }, ctx);
+  await assert.rejects(production.referenceMediaReuse({ ...generatedInput, expectedProductionRevision: origin.read().revision, expectedSourceRevision: target.read().revision, idempotencyKey: 'stale-video' }, ctx), code('SEMANTIC_REVIEW_REQUIRED'));
+  assert.deepEqual(await production.referenceMediaReuse(generatedInput, ctx), { ...generatedReuse, replayed: true });
   assert.ok(target.read().planReviews.find(row => row.ref === plan.ref)?.reasons.includes('voice_changed'));
   await assert.rejects(production.videoJobSubmit({ scopeRef: target.scopeRef, expectedProductionRevision: target.read().revision, idempotencyKey: 'reject-stale', planRef: plan.ref, expectedPlanVersion: 1 }, ctx), code('INVALID_INPUT'));
   production.videoPlanSave({ ...planInput(), planRef: plan.ref }, ctx);
@@ -68,7 +83,7 @@ test('声音身份与音频复用保留来源及版本，显式槽位绑定校�
   production.voiceIdentitySave({ ...save(), voiceRef: voice.ref }, ctx);
   assert.deepEqual(production.voiceIdentityRead({ scopeRef: target.scopeRef }, ctx).reviewRefs, []);
   assert.deepEqual(target.read().workflows[0]!.graphHash, system.fingerprint(graph));
-  assert.equal(target.read().jobs.length, 0);
+  assert.equal(target.read().jobs.length, 1, '仅一份明确传输样本，没有云端提交');
   const reopened = createSqlitePersistence(options);
   try { assert.deepEqual(createApplication({ ...ports, persistence: reopened }).production!.voiceIdentityRead({ scopeRef: target.scopeRef }, ctx), production.voiceIdentityRead({ scopeRef: target.scopeRef }, ctx)); } finally { reopened.close(); }
 });
