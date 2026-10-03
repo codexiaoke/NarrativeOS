@@ -7,6 +7,7 @@ import { ContentFilter } from '@/components/ui/content-filter';
 import { SequencePreview } from './sequence-preview';
 import { VideoCompare } from './video-compare';
 import { WorkflowPanel } from './workflow-panel';
+import { BatchPanel } from './batch-panel';
 import { jobTiming, durationText } from './job-timing';
 
 const latest = <T extends { version: number }>(rows: readonly T[]) => rows.reduce<T | undefined>((a, b) => !a || b.version > a.version ? b : a, undefined);
@@ -27,7 +28,8 @@ export function ProductionPanel({ scopeRef }: { scopeRef: string }) {
   const [busy, setBusy] = useState(false);
   const [servers, setServers] = useState<GenerationServerCatalog>(); const [serverRef, setServerRef] = useState('');
   const [pendingJob, setPendingJob] = useState<{ path: string; input: VideoJobSubmitInput | VideoJobRetryInput | VideoJobCancelInput }>();
-  const locked = busy || !!pendingJob;
+  const [batchLocked, setBatchLocked] = useState(false);
+  const locked = busy || !!pendingJob || batchLocked;
   const selectedServer = servers?.servers.find(row => row.enabled && row.serverRef === (serverRef || servers.defaultServerRef));
   const [referenceFile, setReferenceFile] = useState<File>();
   const [referenceLabel, setReferenceLabel] = useState('');
@@ -107,6 +109,7 @@ export function ProductionPanel({ scopeRef }: { scopeRef: string }) {
     {pendingJob && !busy && <div className="space-y-2"><p className="text-sm">上次任务操作的结果尚未确认，重试会核对同一次请求。</p><Button size="sm" onClick={() => void writeJob(pendingJob)}>核对并重试任务操作</Button></div>}
     <label className="block text-sm">本次算力服务器<select aria-label="生成算力服务器" className="mt-1 w-full rounded-md border bg-background p-2" value={serverRef} disabled={locked} onChange={event => setServerRef(event.target.value)}><option value="">{servers?.defaultServerRef ? `默认：${servers.servers.find(row => row.serverRef === servers.defaultServerRef)?.name}` : '请选择已配置服务器'}</option>{servers?.servers.map(row => <option key={row.serverRef} value={row.serverRef} disabled={!row.enabled}>{row.name} · 容量{row.maxConcurrent}{row.enabled ? '' : ' · 已停用'}</option>)}</select>{!selectedServer && <span className="mt-1 block text-xs text-muted-foreground">在设置中添加或启用算力服务器后选择。</span>}</label>
     {data && <fieldset disabled={locked} className="contents"><WorkflowPanel key={scopeRef} scopeRef={scopeRef} data={data} {...(selectedServer ? { serverRef: selectedServer.serverRef, serverUrl: selectedServer.apiUrl.trim() } : {})} onChanged={() => setRefresh(value => value + 1)} /></fieldset>}
+    {data && <BatchPanel scopeRef={scopeRef} data={data} {...(selectedServer ? { serverRef: selectedServer.serverRef } : {})} blocked={busy || !!pendingJob} onLockedChange={setBatchLocked} onChanged={() => setRefresh(value => value + 1)} />}
     {!data && !error && <p role="status">正在读取镜头和任务…</p>}
     {data && !shots.length && !sequences.length && <div className="production-empty"><div className="production-empty-stage" aria-hidden="true"><svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="currentColor" strokeWidth="1.4"><path d="m9 6 10 6-10 6V6Z" /></svg></div><p>还没有镜头</p><span>从一场戏开始，和 AI 讨论要呈现的画面。</span></div>}
     {data && (shots.length > 0 || sequences.length > 0) && <ContentFilter label="查看制作内容" value={currentView} onChange={setViewMode} sticky options={[
@@ -129,7 +132,7 @@ export function ProductionPanel({ scopeRef }: { scopeRef: string }) {
           : plan.shotPrompts?.length
           ? `${plan.shotPrompts.length} 镜头同一任务 · 时间线约 ${plan.shotPrompts.reduce((sum, item) => sum + item.durationSeconds, 0).toFixed(1)} 秒`
           : plan.generationDuration !== undefined && workflow?.durationControl
-            ? `生成素材 ${plan.generationDuration} ${workflow.durationControl.unit === 'seconds' ? '秒' : '帧'}` : '生成长度采用工作流默认值'}{plan.shotPrompts ? '' : ` · 成片预计用 ${shot.durationSeconds} 秒`} · ${plan.mediaReferences?.length ?? 0} 份参考音视频</p></div><Button size="sm" disabled={locked || !selectedServer || historical || !!review?.reasons.length} onClick={() => void submit(plan.planRef, plan.version)}>{historical ? '历史方案' : busy ? '提交中…' : '生成视频'}</Button></div>
+            ? `生成素材 ${plan.generationDuration} ${workflow.durationControl.unit === 'seconds' ? '秒' : '帧'}` : '生成长度采用工作流默认值'}{plan.shotPrompts ? '' : ` · 成片预计用 ${shot.durationSeconds} 秒`} · {plan.mediaReferences?.length ?? 0} 份参考音视频</p></div><Button size="sm" disabled={locked || !selectedServer || historical || !!review?.reasons.length} onClick={() => void submit(plan.planRef, plan.version)}>{historical ? '历史方案' : busy ? '提交中…' : '生成视频'}</Button></div>
           {plan.shotPrompts && <ol className="list-inside list-decimal space-y-1 text-xs text-muted-foreground">{plan.shotPrompts.map(segment => <li key={segment.slotId}>{shots.find(item => item.shotRef === segment.shotRef)?.title ?? '镜头'} · 约 {segment.durationSeconds.toFixed(1)} 秒</li>)}</ol>}
           <details className="rounded-md border bg-background p-2 text-xs"><summary className="cursor-pointer font-medium">查看本次提示词和模型依据</summary><div className="mt-2 space-y-3">{plan.shotPrompts && <div className="space-y-1 rounded-md bg-muted/40 p-2"><p className="font-medium">全片共享提示词 · 第 {plan.promptVersion} 版</p>{sharedPrompt ? <>{sharedPrompt.modelContext && <p className="text-muted-foreground">{sharedPrompt.modelContext.modelId} · {sharedPrompt.modelContext.inputMode}{sharedPrompt.modelContext.guidelineRevision ? ` · 规范 ${sharedPrompt.modelContext.guidelineRevision.slice(0, 12)}` : ''}</p>}{sharedPrompt.global && <p className="whitespace-pre-wrap">全局补充：{sharedPrompt.global}</p>}<p className="whitespace-pre-wrap">共享正文：{sharedPrompt.positive}</p>{sharedPrompt.negative && <p className="whitespace-pre-wrap">限制：{sharedPrompt.negative}</p>}</> : <p>历史共享提示词不可用</p>}</div>}{(plan.shotPrompts ?? [{ slotId: 'single', promptRef: plan.promptRef, promptVersion: plan.promptVersion }]).map(segment => { const saved = data?.prompts.find(item => item.promptRef === segment.promptRef && item.version === segment.promptVersion); return <div key={segment.slotId} className="space-y-1 rounded-md bg-muted/40 p-2"><p className="font-medium">{segment.slotId} · 提示词第 {segment.promptVersion} 版</p>{saved?.modelContext && <p className="text-muted-foreground">{saved.modelContext.modelId} · {saved.modelContext.inputMode}{saved.modelContext.guidelineRevision ? ` · 规范 ${saved.modelContext.guidelineRevision.slice(0, 12)}` : ''}</p>}{saved?.global && <p className="whitespace-pre-wrap">全局：{saved.global}</p>}{saved?.positive && <p className="whitespace-pre-wrap">正文：{saved.positive}</p>}{saved?.negative && <p className="whitespace-pre-wrap">限制：{saved.negative}</p>}</div>; })}</div></details>
           {!!review?.reasons.length && <p role="status" className="text-amber-300">{review.reasons.includes('workflow_execution_policy') ? '请重新核对用户导入的原始 API 图与片长；缺少时长依据或超过15秒的方案不能生成。' : '剧本、镜头、提示词、工作流或参考图已变更，请先复核执行方案。'}</p>}

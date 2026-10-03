@@ -14,7 +14,7 @@ const db = createSqlitePersistence(options);
 const app = createApplication({ persistence: db, system, ontology: loadOntology(resolve('ontologies/filmmaking/versions/0.2.0/manifest.json')), mediaFiles: createMediaFiles(join(directory, 'media')), referenceMediaFiles: createReferenceMediaFiles(join(directory, 'references')), videoFiles: createVideoFiles(join(directory, 'videos')), getComfyUrl: async () => 'http://127.0.0.1:1', comfy: { async submit() { throw new Error('No external generation in UI fixture'); }, async inspect() { return { status: 'running' }; }, async reconcile() { return undefined; }, async collect() { throw new Error('No external collection'); } } });
 const ctx: ExecutionContext = { clientId: 'fixture', permissions: ['read', 'write', 'admin'], allowedProjectRefs: null };
 const source = { kind: 'user' as const, note: '隔离网页验收。' };
-const withTasks = process.argv.includes('--tasks');
+const withTasks = process.argv.includes('--tasks') || process.argv.includes('--batches');
 async function seed(name: string) {
   const project = app.projectCreate({ name, idempotencyKey: name }, ctx), scopeRef = project.scope.scopeRef;
   const saved = await app.changesCommit({ scopeRef, expectedRevision: project.scope.revision, idempotencyKey: name + '-seed', summary: '隔离人物', operations: [
@@ -35,6 +35,7 @@ async function seed(name: string) {
     const graph = { '1': { class_type: 'FixtureText', inputs: { text: '' } }, '2': { class_type: 'FixtureDuration', inputs: { seconds: 3 } }, '3': { class_type: 'FixtureOutput', inputs: {} } };
     const workflow = production.workflowRegister({ ...base(), name: '隔离人工API样本', fileName: 'fixture-api.json', apiJson: JSON.stringify(graph), promptPort: { nodeId: '1', inputName: 'text' }, imageSlots: [], outputNodeId: '3', durationControl: { port: { nodeId: '2', inputName: 'seconds' }, unit: 'seconds', minimum: 1, maximum: 15, integer: false }, source }, ctx);
     const plan = production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 3 }, ctx);
+    if (process.argv.includes('--batches')) production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 4 }, ctx);
     for (let index = 0; index < (name === '来源作品' ? 2 : 1); index++) {
       const job = await production.videoJobSubmit({ ...base(), planRef: plan.ref, expectedPlanVersion: 1 }, ctx);
       if (name === '来源作品') production.videoJobCancel({ ...base(), jobRef: job.ref }, ctx);
