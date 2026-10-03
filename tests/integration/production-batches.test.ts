@@ -43,7 +43,7 @@ test('批量提交先核对全部方案并原子落库，逐项固定服务器�
   assert.ok(Value.Check(ProductionReadOutputSchema, read())); const record = read().batches![0]!;
   assert.equal(record.items.length, 2); assert.equal(read().jobs.length, 2); assert.equal(submissions.length, 0);
   assert.deepEqual(read().jobs.map(row => row.serverRef), ['a', 'b']); assert.ok(read().jobs.every(row => row.batchRef === batch.ref));
-  const batchTasks = app.taskRead({ batchRef: batch.ref, query: '窗边两方案' }, ctx); assert.equal(batchTasks.total, 2); assert.ok(batchTasks.tasks.every(row => row.batchName === '窗边两方案'));
+  const batchTasks = app.taskRead({ batchRef: batch.ref, query: '窗边两方案' }, ctx); assert.equal(batchTasks.total, 2); assert.ok(batchTasks.tasks.every(row => row.kind === 'video' && row.batchName === '窗边两方案'));
   const outside = await production.videoJobSubmit({ ...base(), planRef: plans[0]!.ref, expectedPlanVersion: 1, serverRef: 'a' }, ctx);
   await Promise.all(record.items.map(row => production.advanceJob(scopeRef, row.jobRef)));
   assert.deepEqual(read().jobs.slice(0, 2).map(row => row.status), ['running', 'reconciling']);

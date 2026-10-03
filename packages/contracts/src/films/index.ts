@@ -20,7 +20,7 @@ export const FilmArtifactSchema = Type.Object({ sha256: Hash, mimeType: Type.Uni
   durationSeconds: Type.Number({ exclusiveMinimum: 0 }), width: Type.Integer({ minimum: 1 }), height: Type.Integer({ minimum: 1 }),
   fps: Type.Number({ exclusiveMinimum: 0 }), hasAudio: Type.Boolean(),
 }, { additionalProperties: false });
-export const FilmStatusSchema = Type.Union(['queued', 'rendering', 'succeeded', 'failed', 'cancelled'].map(value => Type.Literal(value)));
+export const FilmStatusSchema = Type.Union((['queued', 'rendering', 'succeeded', 'failed', 'cancelled'] as const).map(value => Type.Literal(value)));
 export const FilmExportRecordSchema = Type.Object({ exportRef: ReferenceSchema, sequenceRef: ReferenceSchema, sequenceVersion: Type.Integer({ minimum: 1 }),
   sequenceFingerprint: ReferenceSchema, title: Type.String(), format: Type.Optional(FilmFormatSchema), status: FilmStatusSchema, progress: Type.Number({ minimum: 0, maximum: 1 }), stage: Type.String(),
   spec: FilmSpecSchema, artifact: Type.Optional(FilmArtifactSchema), errorCode: Type.Optional(Type.String()),

@@ -60,6 +60,14 @@ test('成片持久队列固定剪辑版本，全局单渲染、定向取消、�
   const packageExport = films.filmExportSubmit(packageInput, ctx); assert.equal(db.read.production.read(scopeRef)!.filmExports!.find(row => row.exportRef === packageExport.ref)!.spec.format, 'otio_bundle');
   const packageCancel = films.filmExportCancel({ ...base(), exportRef: packageExport.ref }, ctx), packageRetry = films.filmExportRetry({ ...base(), exportRef: packageCancel.ref }, ctx);
   await films.advanceExport(scopeRef, packageRetry.ref); assert.equal(films.filmExportRead({ scopeRef }, ctx).exports.at(-1)!.artifact!.mimeType, 'application/zip');
+  const taskRead = app.taskRead({ kinds: ['film'], query: '剪辑工程', statuses: ['succeeded'] }, ctx);
+  assert.equal(taskRead.total, 1); assert.equal(taskRead.tasks[0]!.kind, 'film'); assert.equal(taskRead.tasks[0]!.canRetry, false);
+  assert.equal(taskRead.tasks[0]!.timing.partial, true); assert.deepEqual(taskRead.tasks[0]!.timing.stages, []);
+  assert.ok(!JSON.stringify(taskRead).includes('sequenceFingerprint')); assert.ok(!JSON.stringify(taskRead).includes('attemptRef'));
+  assert.equal(app.taskRead({ kinds: ['video'] }, ctx).total, 0); assert.equal(app.taskRead({ serverRef: 'server' }, ctx).total, 0);
+  assert.equal(app.taskRead({ batchRef: 'batch' }, ctx).total, 0); assert.equal(app.taskRead({}, denied).total, 0);
+  const filmPage = app.taskRead({ kinds: ['film'], limit: 1 }, ctx); assert.ok(filmPage.nextCursor);
+  assert.equal(app.taskRead({ kinds: ['film'], limit: 1, catalogVersion: filmPage.catalogVersion, after: filmPage.nextCursor! }, ctx).tasks.length, 1);
   production.sequenceSave({ ...base(), sequenceRef: sequence.ref, title: '改为三秒', entries: [{ kind: 'black', durationSeconds: 3 }], soundCues: [], source }, ctx);
   assert.ok(films.filmExportRead({ scopeRef }, ctx).exports.every(row => row.needsReview));
   assert.deepEqual(films.filmExportSubmit(input, ctx), { ...first, replayed: true });

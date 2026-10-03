@@ -9,6 +9,7 @@ import { createAccountStore, createMediaFiles, createReferenceMediaFiles, create
 import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
 import { system } from '@narrativeos/adapters/system';
 import { createApplication, type ExecutionContext } from '@narrativeos/core/application';
+import { createFilmRenderer } from '@narrativeos/adapters/rendering';
 import { defaultApplicationConfig } from '@narrativeos/contracts/configuration';
 const directory = await mkdtemp(join(tmpdir(), 'narrativeos-library-web-'));
 const options = { databasePath: join(directory, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations') };
@@ -22,7 +23,9 @@ if (withFilms) {
   await run(['-f', 'lavfi', '-i', 'sine=frequency=2000:sample_rate=48000:duration=6', join(directory, 'fixture.wav')]);
   filmBytes = await readFile(join(directory, 'fixture.mp4')); audioBytes = await readFile(join(directory, 'fixture.wav'));
 }
-const app = createApplication({ persistence: db, system, ontology: loadOntology(resolve('ontologies/filmmaking/versions/0.2.0/manifest.json')), mediaFiles: createMediaFiles(join(directory, 'media')), referenceMediaFiles: createReferenceMediaFiles(join(directory, 'references')), videoFiles: createVideoFiles(join(directory, 'video')), getComfyUrl: async () => 'http://127.0.0.1:1', comfy: { async submit() { if (withFilms) return { promptId: 'local-fixture' }; throw new Error('No external generation in UI fixture'); }, async inspect() { return withFilms ? { status: 'complete', filename: 'fixture.mp4', subfolder: '', type: 'output' } : { status: 'running' }; }, async reconcile() { return undefined; }, async collect() { if (filmBytes) return filmBytes; throw new Error('No external collection'); } } });
+const app = createApplication({ persistence: db, system, ontology: loadOntology(resolve('ontologies/filmmaking/versions/0.2.0/manifest.json')), mediaFiles: createMediaFiles(join(directory, 'media')), referenceMediaFiles: createReferenceMediaFiles(join(directory, 'references')), videoFiles: createVideoFiles(join(directory, 'video')),
+  ...(withFilms ? { filmRenderer: createFilmRenderer({ root: join(directory, 'films'), videoRoot: join(directory, 'video'), imageRoot: join(directory, 'media'), referenceRoot: join(directory, 'references'), fontPath: resolve('packaging/fonts/NotoSansSC-Regular.otf') }) } : {}),
+  getComfyUrl: async () => 'http://127.0.0.1:1', comfy: { async submit() { if (withFilms) return { promptId: 'local-fixture' }; throw new Error('No external generation in UI fixture'); }, async inspect() { return withFilms ? { status: 'complete', filename: 'fixture.mp4', subfolder: '', type: 'output' } : { status: 'running' }; }, async reconcile() { return undefined; }, async collect() { if (filmBytes) return filmBytes; throw new Error('No external collection'); } } });
 const ctx: ExecutionContext = { clientId: 'fixture', permissions: ['read', 'write', 'admin'], allowedProjectRefs: null };
 const source = { kind: 'user' as const, note: '隔离网页验收。' };
 const withTasks = process.argv.includes('--tasks') || process.argv.includes('--batches') || withFilms;
@@ -56,7 +59,17 @@ async function seed(name: string) {
   }
   return project;
 }
-await seed('来源作品'); const target = await seed('目标作品'); db.close();
+await seed('来源作品'); const target = await seed('目标作品');
+if (process.argv.includes('--film-tasks')) {
+  if (!withFilms) throw new Error('--film-tasks requires --films');
+  const production = app.production!, films = production.films!, scopeRef = target.scope.scopeRef, read = () => production.productionRead({ scopeRef }, ctx);
+  const base = () => ({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: system.newRef('op') }), shot = read().shots[0]!, job = read().jobs[0]!;
+  const sequence = production.sequenceSave({ ...base(), title: '任务中心本机导出验收', entries: [{ kind: 'shot', shotRef: shot.shotRef, jobRef: job.jobRef, sourceInSeconds: 0.5, durationSeconds: 2.5 }, { kind: 'black', durationSeconds: 0.5 }], soundCues: [], source }, ctx);
+  const settings = { width: 1280, height: 720, fps: 24 as const, fit: 'contain' as const };
+  const mp4 = films.filmExportSubmit({ ...base(), sequenceRef: sequence.ref, expectedSequenceVersion: 1, settings }, ctx); await films.advanceExport(scopeRef, mp4.ref);
+  const cancelled = films.filmExportSubmit({ ...base(), sequenceRef: sequence.ref, expectedSequenceVersion: 1, settings, format: 'otio_bundle' }, ctx); films.filmExportCancel({ ...base(), exportRef: cancelled.ref }, ctx);
+}
+db.close();
 const accountPath = join(directory, 'account.json'); await createAccountStore(accountPath).create('script-ui-probe-2026');
 const configPath = join(directory, 'config.json'); const config = defaultApplicationConfig(); if (withTasks) config.comfyui = { apiUrl: 'http://127.0.0.1:1' }; await writeFile(configPath, JSON.stringify(config), { mode: 0o600 });
 const server = bootstrap({ ...options, ontologyPath: resolve('ontologies/filmmaking/versions/0.2.0/manifest.json'), accountPath, configPath,

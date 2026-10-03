@@ -1,7 +1,10 @@
 import { Type, ReferenceSchema, type Static } from '../common/index.js';
 import { VideoJobRecordSchema, VideoJobStatusSchema } from '../production/index.js';
+import { FilmExportSummarySchema } from '../films/index.js';
+const TaskStatus = Type.Union([...VideoJobStatusSchema.anyOf, Type.Literal('rendering')]);
 export const TaskReadInputSchema = Type.Object({ projectRef: Type.Optional(ReferenceSchema), serverRef: Type.Optional(ReferenceSchema), batchRef: Type.Optional(ReferenceSchema),
-  statuses: Type.Optional(Type.Array(VideoJobStatusSchema, { minItems: 1, maxItems: 8, uniqueItems: true })),
+  kinds: Type.Optional(Type.Array(Type.Union([Type.Literal('video'), Type.Literal('film')]), { minItems: 1, maxItems: 2, uniqueItems: true })),
+  statuses: Type.Optional(Type.Array(TaskStatus, { minItems: 1, maxItems: 9, uniqueItems: true })),
   query: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })), catalogVersion: Type.Optional(ReferenceSchema), after: Type.Optional(ReferenceSchema),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 20 })),
 }, { additionalProperties: false });
@@ -14,11 +17,19 @@ export const VideoTaskSchema = Type.Object({ taskRef: ReferenceSchema, kind: Typ
   batchName: Type.Optional(Type.String()),
   canRetry: Type.Boolean(), canCancel: Type.Boolean(), needsReview: Type.Boolean(), adopted: Type.Boolean(),
 }, { additionalProperties: false });
-export const TaskReadOutputSchema = Type.Object({ catalogVersion: ReferenceSchema, observedAt: Type.String(), tasks: Type.Array(VideoTaskSchema), total: Type.Integer({ minimum: 0 }),
+export const FilmTaskSchema = Type.Object({ taskRef: ReferenceSchema, kind: Type.Literal('film'), projectRef: ReferenceSchema,
+  projectName: Type.String(), scopeRef: ReferenceSchema, branchRef: ReferenceSchema, productionRevision: ReferenceSchema,
+  title: Type.String(), export: FilmExportSummarySchema, timing: TaskTimingSchema,
+  canRetry: Type.Boolean(), canCancel: Type.Boolean(), needsReview: Type.Boolean(),
+}, { additionalProperties: false });
+export const TaskSchema = Type.Union([VideoTaskSchema, FilmTaskSchema]);
+export const TaskReadOutputSchema = Type.Object({ catalogVersion: ReferenceSchema, observedAt: Type.String(), tasks: Type.Array(TaskSchema), total: Type.Integer({ minimum: 0 }),
   active: Type.Integer({ minimum: 0 }), succeeded: Type.Integer({ minimum: 0 }), failed: Type.Integer({ minimum: 0 }), cancelled: Type.Integer({ minimum: 0 }),
   nextCursor: Type.Union([ReferenceSchema, Type.Null()]),
 }, { additionalProperties: false });
 export type TaskReadInput = Static<typeof TaskReadInputSchema>;
 export type TaskReadOutput = Static<typeof TaskReadOutputSchema>;
 export type VideoTask = Static<typeof VideoTaskSchema>;
+export type FilmTask = Static<typeof FilmTaskSchema>;
+export type Task = Static<typeof TaskSchema>;
 export type TaskTiming = Static<typeof TaskTimingSchema>;
