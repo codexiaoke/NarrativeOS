@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AssetLibraryReadOutputSchema, AssetLibraryReuseOutputSchema, type AssetLibraryReadOutput, type AssetLibraryReuseInput, type LibraryAsset } from '@narrativeos/contracts/library';
 import { MediaReadOutputSchema } from '@narrativeos/contracts/media';
 import { StudioReadOutputSchema } from '@narrativeos/contracts/studio';
+import { ProductionReadOutputSchema, ProductionWriteOutputSchema, type ReferenceMediaReuseInput } from '@narrativeos/contracts/production';
 import type { EntityRecord } from '@narrativeos/contracts/changes';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,15 +10,16 @@ import { api, ApiError } from '@/lib/api-client';
 const names = { character: '人物', prop: '道具', scene: '场景', storyboard: '分镜图', audio: '音频', video: '视频' };
 const purposes: Record<string, string> = { face_closeup: '脸部近景', full_body: '全身', side_profile: '侧脸', expression: '表情', outfit: '服装', action_pose: '动作姿态' };
 const message = (error: unknown) => error instanceof Error ? error.message : '暂时无法读取素材库。';
-type Target = { ref: string; label: string; revision: string; kind: 'character' | 'studio'; stale: boolean };
-type Choice = { asset: LibraryAsset; targets: Target[]; target: string; note: string };
+type Target = { ref: string; label: string; revision: string; kind: 'character' | 'studio' | 'reference'; stale: boolean };
+type Choice = { asset: LibraryAsset; targets: Target[]; target: string; label: string; note: string };
+type Pending = { kind: 'image'; input: AssetLibraryReuseInput } | { kind: 'reference'; input: ReferenceMediaReuseInput };
 const mediaUrl = (row: LibraryAsset) => `${row.collection === 'character' ? '/api/media/files/' : row.collection === 'studio' ? '/api/studio/files/' : row.collection === 'reference' ? '/api/production/reference/' : '/api/production/video/'}${encodeURIComponent(row.collection === 'generated' ? row.candidateRef : row.assetRef)}?scopeRef=${encodeURIComponent(row.scopeRef)}`;
 const newest = <T extends { version: number }>(rows: T[], ref: (row: T) => string) => [...new Set(rows.map(ref))].map(id => rows.filter(row => ref(row) === id).sort((a, b) => b.version - a.version)[0]!);
 
 export function AssetLibrary({ scopeRef, entities, onChanged }: { scopeRef: string; entities: EntityRecord[]; onChanged(): void }) {
   const [opened, setOpened] = useState(false); const [kind, setKind] = useState('all'); const [query, setQuery] = useState(''); const [search, setSearch] = useState('');
   const [data, setData] = useState<AssetLibraryReadOutput>(); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [refresh, setRefresh] = useState(0);
-  const [choice, setChoice] = useState<Choice>(); const [pending, setPending] = useState<AssetLibraryReuseInput>();
+  const [choice, setChoice] = useState<Choice>(); const [pending, setPending] = useState<Pending>();
   useEffect(() => {
     if (!opened) return;
     const request = new AbortController(); setData(undefined); setError('');
@@ -46,36 +48,43 @@ export function AssetLibrary({ scopeRef, entities, onChanged }: { scopeRef: stri
       } else if (asset.collection === 'studio') {
         const state = await api('/api/studio/read', { scopeRef }, StudioReadOutputSchema);
         for (const subject of newest(state.subjects, row => row.subjectRef).filter(row => row.kind === asset.kind)) targets.push({ ref: subject.subjectRef, kind: 'studio', revision: state.revision, label: subject.name, stale: state.subjectReviews.some(row => row.ref === subject.subjectRef) });
+      } else if (asset.collection === 'reference') {
+        const state = await api('/api/production/read', { scopeRef }, ProductionReadOutputSchema);
+        targets.push({ ref: scopeRef, kind: 'reference', revision: state.revision, label: '当前作品音视频参考', stale: false });
       }
-      setChoice({ asset, targets, target: '', note: '' });
+      setChoice({ asset, targets, target: asset.collection === 'reference' ? scopeRef : '', label: asset.title.slice(0, 200), note: '' });
     } catch (error) { setError(message(error)); } finally { setBusy(false); }
   }
   async function reuse() {
     if (!choice || busy) return;
     const target = choice.targets.find(row => row.ref === choice.target);
     if (!target || !choice.note.trim()) { setError('请选择目标用途并说明这份素材如何使用。'); return; }
-    const base = { scopeRef, idempotencyKey: crypto.randomUUID(), sourceScopeRef: choice.asset.scopeRef, sourceCollection: choice.asset.collection as 'character' | 'studio', sourceCandidateRef: choice.asset.candidateRef, expectedSourceRevision: choice.asset.sourceStateRevision, note: choice.note.trim() };
-    const request = pending ?? (target.kind === 'character' ? { ...base, targetKind: 'character' as const, requirementRef: target.ref, expectedMediaRevision: target.revision }
-      : { ...base, targetKind: 'studio' as const, subjectRef: target.ref, expectedStudioRevision: target.revision });
+    if (target.kind === 'reference' && !choice.label.trim()) { setError('请填写导入后的参考名称。'); return; }
+    const base = { scopeRef, idempotencyKey: crypto.randomUUID(), sourceScopeRef: choice.asset.scopeRef, expectedSourceRevision: choice.asset.sourceStateRevision, note: choice.note.trim() };
+    const imageBase = { ...base, sourceCollection: choice.asset.collection as 'character' | 'studio', sourceCandidateRef: choice.asset.candidateRef };
+    const request: Pending = pending ?? (target.kind === 'reference' ? { kind: 'reference', input: { ...base, expectedProductionRevision: target.revision, sourceAssetRef: choice.asset.assetRef, label: choice.label.trim() } }
+      : { kind: 'image', input: target.kind === 'character' ? { ...imageBase, targetKind: 'character', requirementRef: target.ref, expectedMediaRevision: target.revision }
+        : { ...imageBase, targetKind: 'studio', subjectRef: target.ref, expectedStudioRevision: target.revision } });
     setPending(request); setBusy(true); setError('');
-    try { await api('/api/assets/library/reuse', request, AssetLibraryReuseOutputSchema); setPending(undefined); setChoice(undefined); onChanged(); }
+    try { if (request.kind === 'reference') await api('/api/production/reference/reuse', request.input, ProductionWriteOutputSchema);
+      else await api('/api/assets/library/reuse', request.input, AssetLibraryReuseOutputSchema); setPending(undefined); setChoice(undefined); onChanged(); }
     catch (error) { if (error instanceof ApiError && error.status >= 400 && error.status < 500) setPending(undefined); setError(message(error)); }
     finally { setBusy(false); }
   }
   const locked = busy || !!pending;
   return <details className="reader-disclosure" onToggle={event => setOpened(event.currentTarget.open)}><summary className="cursor-pointer font-medium">统一素材库 · 检索与跨作品复用</summary>
-    <div className="mt-4 space-y-4"><p className="text-sm text-muted-foreground">搜索可读取的作品素材。图片按目标用途复用为候选，确认合适后再采用。</p>
+    <div className="mt-4 space-y-4"><p className="text-sm text-muted-foreground">搜索可读取的作品素材。图片按用途复用为候选；音视频导入为参考，再按工作流槽位选择。</p>
       <form className="flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); setSearch(query.trim()); }}><select aria-label="素材库类型" className="rounded-md border bg-background p-2 text-sm" value={kind} disabled={locked} onChange={event => setKind(event.target.value)}><option value="all">全部素材</option>{Object.entries(names).map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select><Input aria-label="搜索素材库" placeholder="作品、人物、地点或用途" maxLength={200} value={query} disabled={locked} onChange={event => setQuery(event.target.value)} /><Button type="submit" disabled={locked}>检索</Button><Button type="button" variant="outline" disabled={locked} onClick={() => setRefresh(value => value + 1)}>刷新素材库</Button></form>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}{(!data || busy) && <p role="status" className="text-sm">正在读取或保存…</p>}
-      {choice && <form aria-label="复用图片" className="space-y-3 rounded-md border p-3" onSubmit={event => { event.preventDefault(); void reuse(); }}><p className="font-medium">复用 {choice.asset.title} · 来源：{choice.asset.projectName}</p>
-        {choice.targets.length ? <label className="block text-sm">当前作品的目标用途<select aria-label="复用目标用途" className="mt-1 w-full rounded-md border bg-background p-2" value={choice.target} disabled={locked} onChange={event => setChoice({ ...choice, target: event.target.value })}><option value="">请选择目标用途</option>{choice.targets.map(row => <option key={row.ref} value={row.ref} disabled={row.stale}>{row.label}{row.stale ? ' · 需复核' : ''}</option>)}</select></label> : <p className="text-sm">当前作品尚无匹配的图片需求或视觉设计，请先与创作客户端确定目标用途。</p>}
+      {choice && <form aria-label={choice.asset.collection === 'reference' ? '复用音视频参考' : '复用图片'} className="space-y-3 rounded-md border p-3" onSubmit={event => { event.preventDefault(); void reuse(); }}><p className="font-medium">复用 {choice.asset.title} · 来源：{choice.asset.projectName}</p>
+        {choice.asset.collection === 'reference' ? <label className="block text-sm">当前作品的参考名称<Input aria-label="复用参考名称" value={choice.label} disabled={locked} maxLength={200} onChange={event => setChoice({ ...choice, label: event.target.value })} /></label> : choice.targets.length ? <label className="block text-sm">当前作品的目标用途<select aria-label="复用目标用途" className="mt-1 w-full rounded-md border bg-background p-2" value={choice.target} disabled={locked} onChange={event => setChoice({ ...choice, target: event.target.value })}><option value="">请选择目标用途</option>{choice.targets.map(row => <option key={row.ref} value={row.ref} disabled={row.stale}>{row.label}{row.stale ? ' · 需复核' : ''}</option>)}</select></label> : <p className="text-sm">当前作品尚无匹配的图片需求或视觉设计，请先与创作客户端确定目标用途。</p>}
         <label className="block text-sm">使用说明<textarea aria-label="素材复用说明" className="mt-1 min-h-20 w-full rounded-md border bg-background p-2" value={choice.note} disabled={locked} maxLength={2000} onChange={event => setChoice({ ...choice, note: event.target.value })} /></label>
         {pending && !busy && <p className="text-sm">保存结果尚未确认，重试会核对同一次操作。</p>}
-        <div className="flex gap-2"><Button size="sm" type="submit" disabled={busy || !choice.target || !choice.note.trim()}>{pending ? '重试保存' : '导入为当前作品候选'}</Button><Button size="sm" variant="outline" type="button" disabled={locked} onClick={() => setChoice(undefined)}>收起</Button></div></form>}
+        <div className="flex gap-2"><Button size="sm" type="submit" disabled={busy || !choice.target || !choice.note.trim() || (choice.asset.collection === 'reference' && !choice.label.trim())}>{pending ? '重试保存' : choice.asset.collection === 'reference' ? '导入为当前作品参考' : '导入为当前作品候选'}</Button><Button size="sm" variant="outline" type="button" disabled={locked} onClick={() => setChoice(undefined)}>收起</Button></div></form>}
       {data && <><p className="text-xs text-muted-foreground">已读取{data.assets.length} / {data.total}份素材</p><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{data.assets.map(row => <article key={`${row.scopeRef}:${row.collection}:${row.candidateRef}`} className="space-y-2 rounded-md border p-3">
         {['character', 'studio'].includes(row.collection) ? <a href={mediaUrl(row)} target="_blank" rel="noopener noreferrer"><img src={mediaUrl(row)} alt={row.title} loading="lazy" className="h-44 w-full object-contain" /></a> : row.kind === 'audio' ? <audio controls preload="none" src={mediaUrl(row)} className="w-full" /> : <video controls preload="none" src={mediaUrl(row)} className="h-44 w-full" />}
         <h3 className="text-sm font-medium">{row.title}</h3><p className="text-xs text-muted-foreground">{row.projectName} · {names[row.kind]} · {row.adopted ? '已采用' : '候选或参考'}</p><p className="line-clamp-2 text-xs">{purposes[row.purpose] ?? row.purpose}</p>{row.needsReview && <p className="text-xs text-amber-300">设定或用途已变化，需在来源作品复核。</p>}
-        {['character', 'studio'].includes(row.collection) && <Button size="sm" variant="outline" disabled={locked || row.needsReview} onClick={() => void choose(row)}>复用到当前作品</Button>}
+        {['character', 'studio', 'reference'].includes(row.collection) && <Button size="sm" variant="outline" disabled={locked || row.needsReview || (row.collection === 'reference' && row.scopeRef === scopeRef)} onClick={() => void choose(row)}>复用到当前作品</Button>}
       </article>)}</div>{!data.total && <p className="text-sm text-muted-foreground">没有匹配的素材。</p>}{data.nextCursor && <Button size="sm" variant="outline" disabled={locked} onClick={() => void more()}>继续加载素材</Button>}</>}
     </div></details>;
 }
