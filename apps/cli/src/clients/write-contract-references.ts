@@ -1,4 +1,13 @@
-import { EntityPayloadSchema, ClaimInputSchema, ChangesCommitInputSchema } from '@narrativeos/contracts/changes';
+import { EntityPayloadSchema, ClaimInputSchema, ChangesCommitInputSchema, ContentReadInputSchema } from '@narrativeos/contracts/changes';
+import { ScriptOutlineInputSchema } from '@narrativeos/contracts/script';
+import { ContinuityReportInputSchema, ContinuityPairCheckInputSchema } from '@narrativeos/contracts/continuity';
+import { AssetLibraryReadInputSchema, AssetLibraryReuseObjectSchema } from '@narrativeos/contracts/library';
+import { OntologyUpgradePreviewInputSchema } from '@narrativeos/contracts/ontology';
+import { TaskReadInputSchema } from '@narrativeos/contracts/tasks';
+import { GenerationServerReadInputSchema } from '@narrativeos/contracts/configuration';
+import { FilmReadinessInputSchema, FilmExportReadInputSchema, FilmExportSubmitInputSchema, FilmExportCancelInputSchema, FilmExportRetryInputSchema } from '@narrativeos/contracts/films';
+import { ProductionReadInputSchema, WorkflowRegisterInputSchema, WorkflowCheckInputSchema, VideoPlanSaveInputSchema, ReferenceMediaImportInputSchema,
+  ReferenceMediaReuseInputSchema, VoiceIdentityReadInputSchema, VoiceIdentitySaveInputSchema, VideoBatchSubmitInputSchema, VideoBatchCancelInputSchema, SequenceSaveInputSchema } from '@narrativeos/contracts/production';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -21,6 +30,19 @@ export async function writeContractReferences(skillDirectory: string): Promise<v
     await writeFile(join(operationsDirectory, `${action}.json`), JSON.stringify(schema, null, 2) + '\n');
     operations.push(`- ${action}：[完整操作参数](contracts/operations/${action}.json)`);
   }
+  const toolSchemas = { context_read: ContentReadInputSchema, script_outline_read: ScriptOutlineInputSchema, continuity_report_read: ContinuityReportInputSchema,
+    continuity_pair_check: ContinuityPairCheckInputSchema, ontology_upgrade_preview: OntologyUpgradePreviewInputSchema, asset_library_read: AssetLibraryReadInputSchema, asset_library_reuse: AssetLibraryReuseObjectSchema,
+    production_read: ProductionReadInputSchema, generation_server_read: GenerationServerReadInputSchema, task_read: TaskReadInputSchema,
+    workflow_register: WorkflowRegisterInputSchema, workflow_check: WorkflowCheckInputSchema, video_plan_save: VideoPlanSaveInputSchema,
+    reference_media_import: ReferenceMediaImportInputSchema, reference_media_reuse: ReferenceMediaReuseInputSchema,
+    voice_identity_read: VoiceIdentityReadInputSchema, voice_identity_save: VoiceIdentitySaveInputSchema,
+    video_batch_submit: VideoBatchSubmitInputSchema, video_batch_cancel: VideoBatchCancelInputSchema, sequence_save: SequenceSaveInputSchema,
+    film_readiness: FilmReadinessInputSchema, film_export_read: FilmExportReadInputSchema, film_export_submit: FilmExportSubmitInputSchema,
+    film_export_cancel: FilmExportCancelInputSchema, film_export_retry: FilmExportRetryInputSchema };
+  const toolsDirectory = join(directory, 'tools'); await mkdir(toolsDirectory); const tools: string[] = [];
+  for (const [name, schema] of Object.entries(toolSchemas)) {
+    await writeFile(join(toolsDirectory, `${name}.json`), JSON.stringify(schema, null, 2) + '\n'); tools.push(`- ${name}：[完整输入参数](contracts/tools/${name}.json)`);
+  }
   await writeFile(join(skillDirectory, 'references', 'contracts.md'), [
     '# 保存字段参考',
     '',
@@ -35,6 +57,10 @@ export async function writeContractReferences(skillDirectory: string): Promise<v
     '以下每个文件对应 changes_commit.operations 中的一个完整操作，包含 action、引用和 payload / changes / claim 等外层结构。不要把对象字段直接平铺到操作上；只读取本轮使用的操作。',
     '',
     ...operations,
+    '',
+    '以下文件是分集、连续性、素材复用、声音、工作流、队列及成片工具的正式输入 Schema。只按当前动作读取；运行时发现结果优先，不能自行填写通过标记或改写工作流。',
+    '',
+    ...tools,
     '',
   ].join('\n'));
 }

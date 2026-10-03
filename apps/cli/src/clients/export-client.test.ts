@@ -6,6 +6,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve, relative, isAbsolute } from 'node:path';
 import { buildClientBundle } from './export-client.js';
 import { EntityPayloadSchema, ClaimInputSchema, ChangesCommitInputSchema } from '@narrativeos/contracts/changes';
+import { FilmExportSubmitInputSchema } from '@narrativeos/contracts/films';
+import { VideoPlanSaveInputSchema } from '@narrativeos/contracts/production';
+import { TaskReadInputSchema } from '@narrativeos/contracts/tasks';
 
 const skillNames = ['co-creation', 'storycraft', 'creative-research', 'revision-review', 'visual-assets', 'shot-planning', 'video-prompting'];
 
@@ -40,7 +43,7 @@ test('client bundles preserve launch arguments, resource provenance and shared s
       const manifest = JSON.parse(await readFile(join(destination, 'narrativeos-resources.json'), 'utf8'));
       for (const [file, digest] of Object.entries(manifest.files)) assert.equal(createHash('sha256').update(await readFile(join(destination, file))).digest('hex'), digest);
       assert.equal(manifest.releaseVersion, '0.1.0-dev.1');
-      assert.equal(manifest.resourceVersion, '0.3.20');
+      assert.equal(manifest.resourceVersion, '0.4.0');
       const h3Guide = 'skills/video-prompting/references/minimax-h3.md';
       assert.equal(await readFile(join(destination, h3Guide), 'utf8'), await readFile(h3Guide, 'utf8'));
       assert.ok(manifest.files[h3Guide]);
@@ -55,6 +58,10 @@ test('client bundles preserve launch arguments, resource provenance and shared s
           assert.ok(manifest.files[file]);
         }
         assert.deepEqual(JSON.parse(await readFile(join(skillDirectory, 'references/contracts/claim.json'), 'utf8')), JSON.parse(JSON.stringify(ClaimInputSchema)));
+        for (const [tool, schema] of Object.entries({ film_export_submit: FilmExportSubmitInputSchema, video_plan_save: VideoPlanSaveInputSchema, task_read: TaskReadInputSchema })) {
+          const path = `skills/${name}/references/contracts/tools/${tool}.json`, text = await readFile(join(destination, path), 'utf8');
+          assert.deepEqual(JSON.parse(text), JSON.parse(JSON.stringify(schema))); assert.ok(manifest.files[path]); assert.ok(text.length < 30000);
+        }
         for (const schema of ChangesCommitInputSchema.properties.operations.items.anyOf) {
           const file = `skills/${name}/references/contracts/operations/${schema.properties.action.const}.json`;
           const content = await readFile(join(destination, file), 'utf8');

@@ -4,9 +4,11 @@
 
 用户在 Codex、WorkBuddy 等客户端与 AI 讨论、调研和创作。NarrativeOS 提供本体、知识图谱、项目版本、媒体资产和后台制作任务，网页承载配置、作品阅读、素材比较与视频预览。
 
-**当前进行首轮文字共创验收。** 已有可安装的本地服务、SQLite、统一 MCP/HTTP、配置与阅读网页，以及正文、图谱、来源、待定项和版本。Codex 与 WorkBuddy 均已实际保存一场戏、局部修改并接续共享作品；旧稿在真实数据的隔离副本中已恢复且待复核范围可见，真实客户端的新恢复对话仍待验收。Jev 对明确用户决定仍有误拒绝，现在会保留内容并标待核对。旧桌面工程已备份并从当前版本中移出，详见[旧版归档与恢复](LEGACY.md)。
+**2026-10-03 功能实施版。** 已实现分集、长作品上下文、跨集事实覆盖与连续性检查、关联影响和版本；统一素材检索、跨作品复用、角色声音身份；用户 API 图导入与输入映射、可选参考、多服务器、批量队列与统一任务；时间轴、字幕图文、真实音轨和后台 MP4 / OTIO 工程导出。外部 AI 客户端负责创作，服务不暗中调用创作模型。
 
-实施范围和验证证据见[首轮实施记录](docs/13-first-delivery-implementation.md)。具体 UI 方案留待后续讨论。
+确定性测试、网页实际操作、本机真实媒体渲染、协议安装和外部模型质量分别验收；工程格式解析不等于某款剪辑软件已实际导入。旧桌面工程保持忽略归档，详见[旧版归档与恢复](LEGACY.md)。
+
+当前范围与证据见[完整功能实施记录](docs/14-full-delivery-implementation.md)，历史见[首轮实施记录](docs/13-first-delivery-implementation.md)。
 
 ## 产品分工
 
@@ -17,7 +19,7 @@
 | MCP / Web API | 通过统一领域服务读写项目与提交任务 |
 | 本体与知识图谱 | 定义对象和关系，保存有来源、有范围、有版本的事实与依赖 |
 | 后台服务 | 素材导入、校验、持久任务、生成后端适配与恢复 |
-| 网页 | 配置、阅读、比较、采用、进度、预览和版本追溯 |
+| 网页 | 分集阅读、素材复用与声音、原图映射、队列配置、比较采用、剪辑后期与导出 |
 | Jev，一期集成 | 有限语义判断与分流；关闭及 LLM 替代模式后续再设计 |
 
 ## 设计入口
@@ -79,7 +81,7 @@ pnpm dev:local --root "/path/to/NarrativeOSService"
 
 重复 `setup` 保留已有版本。更新使用新 tgz 的 `npx --yes --package <新包绝对路径> narrativeos upgrade --package <新包绝对路径>`；中断恢复使用 `upgrade --recover`。更新期间阻止业务写入，一致数据库备份位于产品目录 `data/backups/`。这不是通用作品导出/恢复命令，也不自动更新外部客户端技能。详见 [安装与更新说明](packaging/npm/README.template.md)。
 
-开发服务的 MCP 地址为 `http://127.0.0.1:43123/mcp`（端口以配置为准），使用同一连接凭证认证。当前已提供 11 个有类型工具，列表由授权决定。真实 Jev 探针可运行 `pnpm exec tsx scripts/verify-jev.ts`；包含持久化和服务重启的协议探针为 `pnpm exec tsx scripts/verify-mcp-jev.ts`。采用断言的业务探针为 `pnpm exec tsx scripts/verify-content-jev.ts`。这些显式命令会调用已配置的 Jev 并产生用量。
+开发服务的 MCP 地址为 `http://127.0.0.1:43123/mcp`（端口以配置为准），使用同一连接凭证认证。正式安装提供58个有类型工具，列表由授权和固定能力配置决定。真实 Jev 探针可运行 `pnpm exec tsx scripts/verify-jev.ts`；包含持久化和服务重启的协议探针为 `pnpm exec tsx scripts/verify-mcp-jev.ts`。采用断言的业务探针为 `pnpm exec tsx scripts/verify-content-jev.ts`。这些显式命令会调用已配置的 Jev 并产生用量。
 
 ## 本地发行验收
 
