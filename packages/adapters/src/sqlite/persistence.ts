@@ -109,6 +109,13 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
       },
     },
     decisions: {
+      continuityPair(scopeRef, firstRef, secondRef) {
+        const rows = db.prepare(`SELECT data_json FROM decision_records WHERE scope_ref=? AND json_extract(data_json,'$.record.request.scenario')='continuity'
+          AND ((json_extract(data_json,'$.record.request.first.claimRef')=? AND json_extract(data_json,'$.record.request.second.claimRef')=?)
+          OR (json_extract(data_json,'$.record.request.first.claimRef')=? AND json_extract(data_json,'$.record.request.second.claimRef')=?)) ORDER BY rowid DESC LIMIT 20`)
+          .all(scopeRef, firstRef, secondRef, secondRef, firstRef) as { data_json: string }[];
+        return rows.map(row => JSON.parse(row.data_json) as StoredDecision);
+      },
       find(scopeRef, fingerprint, providerIdentity) {
         const row = db.prepare('SELECT data_json FROM decision_records WHERE scope_ref=? AND fingerprint=? AND provider_identity=? ORDER BY rowid DESC LIMIT 1').get(scopeRef, fingerprint, providerIdentity) as { data_json: string } | undefined;
         return row ? JSON.parse(row.data_json) as StoredDecision : undefined;

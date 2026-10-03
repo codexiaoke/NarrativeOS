@@ -8,6 +8,7 @@ import { authorize } from '../access/authorize.js';
 import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadInputSchema, ContentReadOutputSchema, ImpactInputSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
 import { GraphReadInputSchema, GraphReadOutputSchema } from '@narrativeos/contracts/changes';
 import { ScriptOutlineInputSchema, ScriptOutlineOutputSchema } from '@narrativeos/contracts/script';
+import { ContinuityReportInputSchema, ContinuityReportOutputSchema, ContinuityPairCheckInputSchema, ContinuityPairCheckOutputSchema } from '@narrativeos/contracts/continuity';
 import { OntologyUpgradePreviewInputSchema, OntologyUpgradePreviewOutputSchema } from '@narrativeos/contracts/ontology';
 import { MediaReadInputSchema, MediaReadOutputSchema, LookSaveInputSchema, RequirementSaveInputSchema,
   ImagePromptSaveInputSchema, AssetImportInputSchema, AssetAdoptInputSchema, AssetReviewInputSchema, MediaWriteOutputSchema,
@@ -46,6 +47,10 @@ export function createCapabilities(application: Application): readonly Capabilit
   const studio = application.studio;
   const production = application.production;
   return [
+    define({ name: 'continuity_report_read', path: '/api/script/continuity/read', description: '按版本、分集或关联对象读取显式断言的连续性报告：覆盖数量、来源失效、待检查断言对和有效 Jev 结论。读取不调用模型；分页固定版本与筛选范围，最多枚举10000对，超出须缩小范围。不代表未关联正文或整剧质量已通过。',
+      inputSchema: ContinuityReportInputSchema, outputSchema: ContinuityReportOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.continuityReportRead }),
+    define({ name: 'continuity_pair_check', path: '/api/script/continuity/check', description: '选择报告中的两条相关显式断言进行有限连续性检查。服务读取真实内容、两条版本及本体；来源过期需先复核，确定性规则可判的本地完成，其余调用配置的 Jev 并保存记录。仅检查，不自动修改或采用设定。',
+      inputSchema: ContinuityPairCheckInputSchema, outputSchema: ContinuityPairCheckOutputSchema, permission: 'write', readOnly: false, idempotent: false, external: true, run: application.continuityPairCheck }),
     define({ name: 'script_outline_read', path: '/api/script/outline', description: '按集数分页读取分集目录、外部客户端已存概要、场次数和未分集数量。翻页固定 revision；用 context_read.episodeRef 读取一集的场次，relatedToRef 读取人物或故事线的显式关联，query 逐字检索正文。不自动生成摘要，不把集内顺序当作故事时间。',
       inputSchema: ScriptOutlineInputSchema, outputSchema: ScriptOutlineOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.scriptOutlineRead }),
     define({ name: 'ontology_upgrade_preview', path: '/api/ontology/upgrade/preview', description: '只读查看当前作品能否采用服务已安装的新版本体及新增类型、关系。实际升级通过 changes_commit 的独立 ontology_upgrade 操作显式提交，形成新修订；不修改旧快照。',

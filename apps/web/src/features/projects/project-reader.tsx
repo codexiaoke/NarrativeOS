@@ -2,7 +2,7 @@ import { VersionReader } from './version-reader';
 import { CharacterAssets } from './character-assets';
 import { StudioAssets } from './studio-assets';
 import { ProductionPanel } from './production-panel';
-import { ScriptPanel } from '../script';
+import { ScriptPanel, ContinuityPanel } from '../script';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ContentReadOutputSchema, GraphReadOutputSchema, type ContentReadOutput, type GraphReadOutput, type EntityRecord, type ClaimRecord } from '@narrativeos/contracts/changes';
 import { ProjectOpenSchema, type ProjectOpen } from '@narrativeos/contracts/projects';
@@ -96,6 +96,7 @@ export function ProjectReader({ project, view }: { project: ProjectOpen; view: '
       <ScriptPanel key={scopeRef} scopeRef={scopeRef} revision={content.revision} ontologyVersion={content.ontology.version}
         selected={scriptSelection?.scopeRef === scopeRef ? scriptSelection.ref : 'unassigned'} onSelectEpisode={ref => setScriptSelection({ scopeRef, ref })}
         onChanged={() => setRefreshKey(key => key + 1)} onReadScene={(ref, revision) => openRef(ref, revision)} />
+      <ContinuityPanel key={`continuity:${scopeRef}`} scopeRef={scopeRef} revision={content.revision} onRead={openRef} onChanged={() => setRefreshKey(key => key + 1)} />
       {!content.total ? <div className="empty-state"><p>这个版本没有创作内容。</p><p className="mt-2 text-sm text-muted-foreground">可以在保存历史中查看旧稿，也可以和 AI 聊一个想法，保存已确定方向和待定问题，不必一次完成整个故事。</p></div> : <>
         <ContentFilter label="查看内容类型" value={filter} onChange={setFilter} sticky summary={`已读取 ${content.entities.length} / ${content.total} 项`}
           options={[{ value: 'all', label: '全部', count: content.entities.length }, ...categories.map(([value, label]) => ({ value, label, count: categoryCounts.get(value) ?? 0 }))]} />

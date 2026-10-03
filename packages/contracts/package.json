@@ -15,6 +15,7 @@
     "./world": "./src/world/index.ts",
     "./plot": "./src/plot/index.ts",
     "./script": "./src/script/index.ts",
+    "./continuity": "./src/continuity/index.ts",
     "./knowledge": "./src/knowledge/index.ts",
     "./changes": "./src/changes/index.ts",
     "./versions": "./src/versions/index.ts",

@@ -19,6 +19,7 @@ import { reconcileSceneClaims } from '../../domain/script/scene-claims.js';
 import { assertAdditiveUpgrade } from '../../domain/ontology/upgrade.js';
 import { createScriptReaders } from '../script/create-script-readers.js';
 import { reconcilePlotClaims } from '../../domain/plot/plot-claims.js';
+import { createContinuity } from '../script/create-continuity.js';
 function invalid(message: string): never { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); }
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '未找到当前项目中的对象或版本，请重新读取项目。', retryable: false }); };
 function check(schema: TSchema, input: unknown) { if (!Value.Check(schema, input)) invalid('参数不符合业务契约。'); }
@@ -43,6 +44,8 @@ export function createContent(ports: { persistence: Persistence; system: System;
     return { scopeRef, revision: version, ontology: structuredClone(ontology), entities: [], claims: [] };
   }
   return {
+    ...createContinuity({ persistence, system, decisionEvaluate: ports.decisionEvaluate,
+      readSnapshot(scopeRef, version, ctx, permission) { const project = open(scopeRef, ctx, permission); return snapshot(scopeRef, version ?? project.scope.revision); } }),
     ...createScriptReaders((scopeRef, version, ctx) => { const project = open(scopeRef, ctx, 'read'); return snapshot(scopeRef, version ?? project.scope.revision); }),
     ontologyUpgradePreview(input: OntologyUpgradePreviewInput, ctx: ExecutionContext): OntologyUpgradePreviewOutput {
       check(OntologyUpgradePreviewInputSchema, input);

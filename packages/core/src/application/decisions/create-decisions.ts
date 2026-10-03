@@ -6,6 +6,7 @@ import type { System } from '../../ports/system.js';
 import type { ExecutionContext } from '../execution-context.js';
 import { authorize } from '../access/authorize.js';
 import { prepareDecision, interpretDecision } from '../../domain/decisions/evaluate.js';
+import { currentContinuity } from '../../domain/decisions/continuity-pairs.js';
 
 export function createDecisions(ports: { persistence: Persistence; system: System; getDecisionProvider: () => Promise<DecisionProvider> }) {
   const { persistence, system, getDecisionProvider } = ports;
@@ -85,7 +86,8 @@ export function createDecisions(ports: { persistence: Persistence; system: Syste
         check && 'decisionRef' in check && check.decisionRef === input.decisionRef && matchesCurrentEvidence(check.evidenceVersions)))
         || snapshot?.claims.some(claim => claim.decisionRefs.includes(input.decisionRef) && matchesCurrentEvidence(claim.evidenceVersions));
       return { record: saved.record, currentRevision: project.scope.revision,
-        isCurrent: saved.record.sourceRevision === project.scope.revision || !!attached, reused: true };
+        isCurrent: saved.record.request.scenario === 'continuity' ? !!snapshot && currentContinuity(snapshot, saved.record)
+          : saved.record.sourceRevision === project.scope.revision || !!attached, reused: true };
     },
   };
 }

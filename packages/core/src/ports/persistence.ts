@@ -21,6 +21,7 @@ export interface ProjectRepository {
 }
 export interface StoredDecision { record: DecisionRecord; fingerprint: string; providerIdentity: string; clientId: string }
 export interface DecisionRepository {
+  continuityPair(scopeRef: string, firstRef: string, secondRef: string): StoredDecision[];
   find(scopeRef: string, fingerprint: string, providerIdentity: string): StoredDecision | undefined;
   read(scopeRef: string, decisionRef: string): StoredDecision | undefined;
   save(value: StoredDecision): void;
