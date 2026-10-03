@@ -4,6 +4,7 @@ import { ProjectListOutputSchema, ProjectOpenSchema, type Project, type ProjectO
 import { accountConfigured, api, initializeSession, logout, onSessionExpired, SESSION_EXPIRED_MESSAGE } from '../lib/api-client';
 import { ProjectReader } from '../features/projects';
 import { ServerSettings } from '../features/configuration/server-settings';
+import { TaskCenter } from '../features/tasks/task-center';
 import { AuthGate } from '../features/auth/auth-gate';
 import { AuthBackdrop } from '../features/auth/auth-backdrop';
 import { Button } from '@/components/ui/button';
@@ -12,7 +13,7 @@ import { Label } from '@/components/ui/label';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
 
 export function App() {
-  const [page, setPage] = useState<'projects' | 'reading' | 'assets' | 'production' | 'settings'>('projects');
+  const [page, setPage] = useState<'projects' | 'reading' | 'assets' | 'production' | 'tasks' | 'settings'>('projects');
   const [ready, setReady] = useState(false);
   const [authMode, setAuthMode] = useState<'loading' | 'login' | 'setup' | 'ready'>('loading');
   useEffect(() => {
@@ -78,6 +79,7 @@ export function App() {
       {navItem('reading', '阅读', <ShellIcon name="reading" />, !project)}
       {navItem('assets', '素材', <ShellIcon name="assets" />, !project)}
       {navItem('production', '制作', <ShellIcon name="production" />, !project)}
+      {navItem('tasks', '任务', <ShellIcon name="tasks" />)}
     </nav><nav aria-label="账户" className="shell-nav shell-nav-bottom">
       {navItem('settings', '设置', <ShellIcon name="settings" />)}
       <button type="button" aria-label="退出" title="退出" className="shell-nav-button" onClick={() => void run(async () => { await logout(); setReady(false); setAuthMode('login'); setProject(undefined); setProjects([]); setPage('projects'); })}><ShellIcon name="logout" /></button>
@@ -106,16 +108,18 @@ export function App() {
       {nextCursor && <Button variant="outline" disabled={busy} onClick={() => void run(async () => { const more = await api('/api/projects/list', { after: nextCursor }, ProjectListOutputSchema); setProjects(old => [...old, ...more.projects]); setNextCursor(more.nextCursor); })}>加载更多</Button>}
     </section>}
     {ready && project && projectPage && <ProjectReader key={project.project.projectRef} project={project} view={page} />}
+    {ready && page === 'tasks' && <TaskCenter />}
     </main></div>
   </div>;
 }
-function ShellIcon({ name }: { name: 'projects' | 'reading' | 'assets' | 'production' | 'settings' | 'logout' }) {
+function ShellIcon({ name }: { name: 'projects' | 'reading' | 'assets' | 'production' | 'tasks' | 'settings' | 'logout' }) {
   const paths = {
     projects: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
     reading: <><path d="M12 6c-2.2-1.7-5.4-2-9-1v14c3.6-1 6.8-.7 9 1 2.2-1.7 5.4-2 9-1V5c-3.6-1-6.8-.7-9 1Z" /><path d="M12 6v14" /></>,
     assets: <><rect x="3" y="4" width="17" height="16" rx="2" /><path d="m4 17 5-5 3 3 3-4 5 6" /><circle cx="8" cy="8" r="1" /></>,
     production: <><rect x="3" y="7" width="18" height="14" rx="2" /><path d="M3 7 2 4l18-3 1 6M7 3l3 4m4-5 3 5M10 11l5 3-5 3z" /></>,
     settings: <><path d="M4 7h16M4 17h16" /><circle cx="9" cy="7" r="2" /><circle cx="16" cy="17" r="2" /></>,
+    tasks: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="m7 8 1 1 2-2m-3 7 1 1 2-2M13 8h4M13 14h4" /></>,
     logout: <><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M14 8l4 4-4 4M8 12h10" /></>,
   };
   return <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
