@@ -26,6 +26,7 @@ import { studioCandidateReviewReasons } from '../../domain/studio/candidate-revi
 import { voiceNeedsReview } from '../../domain/media/voice-review.js';
 import { createVoices } from './create-voices.js';
 import { createBatches } from './create-batches.js';
+import { compileSequencePost } from './sequence-post.js';
 import { selectGenerationServer } from '../../domain/production/server-catalog.js';
 import { requestVideoCancellation } from '../../domain/production/job-cancellation.js';
 import type { GenerationServerCatalog } from '@narrativeos/contracts/configuration';
@@ -206,7 +207,23 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         if (!job || job.status !== 'succeeded' || !job.output) reasons.push('video_missing');
       }
     }
+    for (const overlay of row.postProduction?.audioOverlays ?? [])
+      if (!state.referenceMedia?.some(asset => asset.assetRef === overlay.assetRef && asset.kind === 'audio')) reasons.push('audio_missing');
+    for (const graphic of row.postProduction?.graphics ?? []) if (graphic.kind === 'image') {
+      try { const current = sequenceImage(state, narrative, graphic.source, graphic.assetRef); if (current.sha256 !== graphic.sha256) reasons.push('graphic_changed'); }
+      catch (error) { if (error instanceof BusinessError) reasons.push('graphic_changed'); else throw error; }
+    }
     return [...new Set(reasons)];
+  }
+  function sequenceImage(state: ProductionState, narrative: ContentSnapshot, source: 'character' | 'studio', assetRef: string) {
+    if (source === 'character') {
+      const media = persistence.read.media.read(state.scopeRef), asset = media?.assets.find(row => row.assetRef === assetRef), candidate = media?.candidates.find(row => row.assetRef === assetRef);
+      if (!asset || !candidate || characterReferenceChanged(media, candidate, narrative)) return invalid('图文图片缺失或已待复核，请确认后再用于后期。');
+      return { sha256: asset.sha256, mimeType: asset.mimeType };
+    }
+    const studio = persistence.read.studio.read(state.scopeRef), asset = studio?.assets.find(row => row.assetRef === assetRef), candidate = studio?.candidates.find(row => row.assetRef === assetRef);
+    if (!asset || !candidate || studioReferenceChanged(studio, candidate, narrative)) return invalid('图文图片缺失或已待复核，请确认后再用于后期。');
+    return { sha256: asset.sha256, mimeType: asset.mimeType };
   }
   function write<I extends { scopeRef: string; expectedProductionRevision: string; idempotencyKey: string }>(action: string, input: I, ctx: ExecutionContext,
     change: (state: ProductionState, narrative: ContentSnapshot, tx: UnitOfWork) => { ref: string; version?: number }): ProductionWriteOutput {
@@ -405,7 +422,9 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           return { ...cue, cueRef: cueRef(cue.cueRef) };
         });
         const sequenceRef = previous?.sequenceRef ?? system.newRef('sequence'), version = (previous?.version ?? 0) + 1;
-        state.sequences.push({ sequenceRef, version, title: input.title, entries, soundCues, source: input.source, createdAt: system.now() });
+        const postInput = input.postProduction ?? previous?.postProduction;
+        const postProduction = postInput ? compileSequencePost(postInput, total, state, (source, assetRef) => sequenceImage(state, narrative, source, assetRef)) : undefined;
+        state.sequences.push({ sequenceRef, version, title: input.title, entries, soundCues, ...(postProduction ? { postProduction } : {}), source: input.source, createdAt: system.now() });
         return { ref: sequenceRef, version };
       });
     },

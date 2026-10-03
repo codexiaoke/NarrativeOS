@@ -175,6 +175,24 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     dataBase64: wav.toString('base64'), source: { kind: 'user_import', note: '测试导入的节奏参考。' } }, ctx);
   assert.deepEqual((await production.referenceMediaFileRead(scopeRef, audioReference.ref, ctx)).bytes, wav);
   assert.equal(read().referenceMedia?.length, 1);
+  const graphicAsset = mediaRead().assets.find(row => row.assetRef === mediaRead().candidates.find(row => row.candidateRef === characterImage.ref)!.assetRef)!;
+  const postProduction = { subtitles: [{ subtitleRef: 'subtitle-one', atSeconds: 0.25, durationSeconds: 1.25, text: '这张可以，$100。' }],
+    subtitleStyle: { fontSize: 36, color: '#FFFFFF', position: 'bottom' as const }, originalAudioGain: 0.8,
+    graphics: [{ kind: 'image' as const, graphicRef: 'graphic-one', source: 'character' as const, assetRef: graphicAsset.assetRef, atSeconds: 0, durationSeconds: 1, x: 0.1, y: 0.2, width: 0.3 }],
+    audioOverlays: [{ audioRef: 'audio-one', assetRef: audioReference.ref, atSeconds: 0, sourceInSeconds: 0, durationSeconds: 1, gain: 0.5 }] };
+  const postInput = { scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'post-production', title: '字幕与图文', entries: [{ kind: 'black' as const, durationSeconds: 2 }], soundCues: [], postProduction, source: ai };
+  const post = production.sequenceSave(postInput, ctx);
+  assert.equal(read().sequences.find(row => row.sequenceRef === post.ref)!.postProduction!.graphics[0]!.kind, 'image');
+  assert.equal((read().sequences.find(row => row.sequenceRef === post.ref)!.postProduction!.graphics[0] as { sha256: string }).sha256, graphicAsset.sha256);
+  assert.deepEqual(production.sequenceSave(postInput, ctx), { ...post, replayed: true });
+  const postRevision = read().revision;
+  for (const invalidPost of [
+    { ...postProduction, subtitles: [{ ...postProduction.subtitles[0]!, durationSeconds: 3 }] },
+    { ...postProduction, audioOverlays: [{ ...postProduction.audioOverlays[0]!, assetRef: 'other-project-audio' }] },
+    { ...postProduction, subtitles: [{ ...postProduction.subtitles[0]!, subtitleRef: 'graphic-one' }] },
+    { ...postProduction, graphics: [{ ...postProduction.graphics[0]!, assetRef: 'other-project-image' }] },
+  ]) assert.throws(() => production.sequenceSave({ ...postInput, expectedProductionRevision: postRevision, idempotencyKey: system.newRef('invalid'), postProduction: invalidPost }, ctx), errorCode('INVALID_INPUT'));
+  assert.equal(read().revision, postRevision, '无效后期素材与时间不能留下半份剪辑方案');
   const timeline = JSON.stringify({ totalFrames: 146, frameRate: 24, output: { audioMode: 'generate' }, segments: [
     { start: 0, length: 73, prompt: 'first', refs: [{ imageFile: 'first.png' }], refAudios: [{ fileName: 'old.wav' }] },
     { start: 73, length: 73, prompt: 'second', negativePrompt: 'old negative', refs: [{ imageFile: 'second.png' }], refAudios: [] },

@@ -1,5 +1,6 @@
 import { Type, ReferenceSchema, IdempotencyKeySchema, type Static } from '../common/index.js';
 import { CreativeSourceSchema, ImageSourceSchema } from '../media/index.js';
+import { SequencePostSchema, SequencePostInputSchema } from '../sequences/index.js';
 
 const NodeId = Type.String({ minLength: 1, maxLength: 128 });
 export const WorkflowPortSchema = Type.Object({ nodeId: NodeId, inputName: Type.String({ minLength: 1, maxLength: 128 }),
@@ -166,6 +167,7 @@ export const SequenceSoundCueSchema = Type.Object({ cueRef: ReferenceSchema,
 export const SequenceRecordSchema = Type.Object({ sequenceRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
   title: Type.String({ minLength: 1, maxLength: 200 }), entries: Type.Array(SequenceEntrySchema, { minItems: 1, maxItems: 80 }),
   soundCues: Type.Array(SequenceSoundCueSchema, { maxItems: 100 }),
+  postProduction: Type.Optional(SequencePostSchema),
   source: CreativeSourceSchema, createdAt: Type.String(),
 }, { additionalProperties: false });
 export type SequenceRecord = Static<typeof SequenceRecordSchema>;
@@ -289,6 +291,7 @@ export const SequenceSaveInputSchema = Type.Object({ ...WriteBase, sequenceRef: 
   soundCues: Type.Array(Type.Object({ ...Type.Omit(SequenceSoundCueSchema, ['cueRef']).properties,
     cueRef: Type.Optional(ReferenceSchema) }, { additionalProperties: false }), { maxItems: 100 }),
   source: CreativeSourceSchema,
+  postProduction: Type.Optional(SequencePostInputSchema),
 }, { additionalProperties: false });
 export const ProductionWriteOutputSchema = Type.Object({ revision: ReferenceSchema, ref: ReferenceSchema,
   version: Type.Optional(Type.Integer({ minimum: 1 })), replayed: Type.Boolean(),
