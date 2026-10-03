@@ -42,6 +42,11 @@ test('统一素材检索过滤权限，跨作品复用有来源、用途、幂�
   const visual = await studio.visualImport({ scopeRef: origin.scopeRef, expectedStudioRevision: studio.studioRead({ scopeRef: origin.scopeRef }, ctx).revision, idempotencyKey: 'origin-location', subjectRef: origin.subject.ref, declaredMimeType: 'image/png', dataBase64: png.toString('base64'), source: { kind: 'user_import' } }, ctx);
   const read = library.assetLibraryRead({}, ctx); assert.ok(Value.Check(AssetLibraryReadOutputSchema, read)); assert.equal(read.total, 2);
   assert.equal(library.assetLibraryRead({ query: '旧店', kind: 'scene' }, ctx).total, 1);
+  assert.equal(library.assetLibraryRead({ scopeRef: origin.scopeRef, collections: ['studio'] }, ctx).total, 1);
+  assert.throws(() => library.assetLibraryRead({ scopeRef: origin.scopeRef }, { ...ctx, allowedProjectRefs: [target.project.project.projectRef] }), error => error instanceof BusinessError && error.detail.code === 'FORBIDDEN');
+  const imageDirectory = library.assetLibraryRead({ scopeRef: origin.scopeRef, collections: ['character', 'studio'] }, ctx);
+  db.transaction(tx => tx.production.save({ scopeRef: origin.scopeRef, revision: 'background-task-revision', shots: [], prompts: [], plans: [], workflows: [], jobs: [], sequences: [] }, 'production:empty'));
+  assert.equal(library.assetLibraryRead({ scopeRef: origin.scopeRef, collections: ['studio', 'character'] }, ctx).catalogVersion, imageDirectory.catalogVersion, '仅图片目录不因后台任务进度而变化，集合顺序也不影响版本');
   assert.equal(library.assetLibraryRead({}, { ...ctx, allowedProjectRefs: [target.project.project.projectRef] }).total, 0);
   const page = library.assetLibraryRead({ limit: 1 }, ctx); assert.ok(page.nextCursor);
   assert.equal(library.assetLibraryRead({ limit: 1, after: page.nextCursor, catalogVersion: page.catalogVersion }, ctx).assets.length, 1);

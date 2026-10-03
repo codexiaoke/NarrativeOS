@@ -44,16 +44,18 @@ export function createLibrary(ports: { persistence: Persistence; system: System;
     assetLibraryRead(input: AssetLibraryReadInput, ctx: ExecutionContext): AssetLibraryReadOutput {
       if (!Value.Check(AssetLibraryReadInputSchema, input)) invalid('素材检索参数不符合契约。');
       authorize(ctx, 'read'); if (input.projectRef) authorize(ctx, 'read', input.projectRef);
+      if (input.scopeRef) scope(input.scopeRef, ctx, 'read');
       if (input.after && !input.catalogVersion) invalid('素材翻页请沿用首次读取的目录版本。');
       const query = input.query?.trim().toLocaleLowerCase(); if (input.query && !query) invalid('检索文字不能为空白。');
-      const scopes = persistence.read.projects.listScopes({ allowedProjectRefs: ctx.allowedProjectRefs }).filter(row => !input.projectRef || row.project.projectRef === input.projectRef);
+      const scopes = persistence.read.projects.listScopes({ allowedProjectRefs: ctx.allowedProjectRefs }).filter(row => (!input.projectRef || row.project.projectRef === input.projectRef) && (!input.scopeRef || row.scope.scopeRef === input.scopeRef));
       const rows: LibraryAsset[] = []; const versions: unknown[] = [];
       for (const project of scopes) {
         const scopeRef = project.scope.scopeRef, state = persistence.read.media.read(scopeRef), visual = persistence.read.studio.read(scopeRef), production = persistence.read.production.read(scopeRef);
-        versions.push([scopeRef, project.scope.revision, state?.revision, visual?.revision, production?.revision]);
+        const includes = (collection: LibraryAsset['collection']) => !input.collections || input.collections.includes(collection);
+        versions.push([scopeRef, project.scope.revision, includes('character') ? state?.revision : null, includes('studio') ? visual?.revision : null, includes('reference') || includes('generated') ? production?.revision : null]);
         const narrative = persistence.read.content.read(scopeRef, project.scope.revision);
         const common = { projectRef: project.project.projectRef, projectName: project.project.name, scopeRef };
-        if (state) {
+        if (state && includes('character')) {
           const reviews = new Map<string, Set<string>>();
           for (const candidate of state.candidates) {
             const asset = state.assets.find(row => row.assetRef === candidate.assetRef); if (!asset) continue;
@@ -68,7 +70,7 @@ export function createLibrary(ports: { persistence: Persistence; system: System;
               needsReview: !person || reviews.get(candidate.characterRef)?.has(candidate.candidateRef) === true });
           }
         }
-        if (visual) {
+        if (visual && includes('studio')) {
           const reviews = new Set(studio.studioRead({ scopeRef }, ctx).candidateReviews.map(row => row.ref));
           for (const candidate of visual.candidates) {
             const asset = visual.assets.find(row => row.assetRef === candidate.assetRef), subject = latest(visual.subjects.filter(row => row.subjectRef === candidate.subjectRef));
@@ -78,8 +80,8 @@ export function createLibrary(ports: { persistence: Persistence; system: System;
               adopted: visual.adoptions.filter(row => row.subjectRef === candidate.subjectRef).at(-1)?.candidateRef === candidate.candidateRef, needsReview: reviews.has(candidate.candidateRef) });
           }
         }
-        if (production) {
-          const planReviews = ports.readProduction ? new Set(ports.readProduction(scopeRef, ctx).planReviews.map(row => row.ref)) : undefined;
+        if (production && (includes('reference') || includes('generated'))) {
+          const planReviews = includes('generated') && ports.readProduction ? new Set(ports.readProduction(scopeRef, ctx).planReviews.map(row => row.ref)) : undefined;
           for (const asset of production.referenceMedia ?? []) rows.push({ ...common, sourceStateRevision: production.revision, collection: 'reference', kind: asset.kind, candidateRef: asset.assetRef, assetRef: asset.assetRef,
             title: asset.label, purpose: '音视频参考', mimeType: asset.mimeType, sizeBytes: asset.sizeBytes, createdAt: asset.createdAt, adopted: false, needsReview: false });
           for (const job of production.jobs) if (job.status === 'succeeded' && job.output) {
@@ -92,10 +94,10 @@ export function createLibrary(ports: { persistence: Persistence; system: System;
           }
         }
       }
-      const catalogVersion = system.fingerprint({ versions, projectRef: input.projectRef ?? null, kind: input.kind ?? null, query: query ?? null });
+      const catalogVersion = system.fingerprint({ versions, projectRef: input.projectRef ?? null, scopeRef: input.scopeRef ?? null, collections: input.collections?.toSorted() ?? null, kind: input.kind ?? null, query: query ?? null });
       if (input.catalogVersion && input.catalogVersion !== catalogVersion) throw new BusinessError({ code: 'REVISION_CONFLICT', currentRevision: catalogVersion, message: '素材目录已更新，请重新检索。', retryable: false });
       const key = (row: LibraryAsset) => system.fingerprint([row.scopeRef, row.collection, row.candidateRef]);
-      const filtered = rows.filter(row => (!input.kind || input.kind === row.kind) && (!query || `${row.projectName}\n${row.title}\n${row.purpose}`.toLocaleLowerCase().includes(query))).sort((a, b) => key(a).localeCompare(key(b)));
+      const filtered = rows.filter(row => (!input.collections || input.collections.includes(row.collection)) && (!input.kind || input.kind === row.kind) && (!query || `${row.projectName}\n${row.title}\n${row.purpose}`.toLocaleLowerCase().includes(query))).sort((a, b) => key(a).localeCompare(key(b)));
       const start = input.after ? filtered.findIndex(row => key(row) === input.after) + 1 : 0; if (input.after && !start) missing();
       const page = filtered.slice(start, start + (input.limit ?? 20));
       return { catalogVersion, assets: page, total: filtered.length, nextCursor: start + page.length < filtered.length ? key(page.at(-1)!) : null };

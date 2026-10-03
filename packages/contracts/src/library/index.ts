@@ -1,7 +1,8 @@
 import { Type, ReferenceSchema, IdempotencyKeySchema, type Static } from '../common/index.js';
 import { AssetRecordSchema, MediaWriteOutputSchema } from '../media/index.js';
 const kind = Type.Union((['character', 'prop', 'scene', 'storyboard', 'audio', 'video'] as const).map(value => Type.Literal(value)));
-export const AssetLibraryReadInputSchema = Type.Object({ projectRef: Type.Optional(ReferenceSchema), kind: Type.Optional(kind),
+export const AssetLibraryReadInputSchema = Type.Object({ projectRef: Type.Optional(ReferenceSchema), scopeRef: Type.Optional(ReferenceSchema), kind: Type.Optional(kind),
+  collections: Type.Optional(Type.Array(Type.Union((['character', 'studio', 'reference', 'generated'] as const).map(value => Type.Literal(value))), { minItems: 1, maxItems: 4, uniqueItems: true })),
   query: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })), catalogVersion: Type.Optional(ReferenceSchema),
   after: Type.Optional(ReferenceSchema), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 20 })),
 }, { additionalProperties: false });
