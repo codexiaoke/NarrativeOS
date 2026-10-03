@@ -43,7 +43,10 @@ export const ClaimInputSchema = Type.Object({
   evidenceRefs: Type.Array(ReferenceSchema, { maxItems: 12, uniqueItems: true, description: '仅引用 Source 或 UserDecision 作为文字依据，不能引用 OpenQuestion、人物或其他业务对象。业务对象之间的依赖写在断言主客体；来源原文另存为 Source。采用时 Source(kind=inference) 不能充当已确认依据。' }),
 }, { additionalProperties: false });
 export const ClaimRecordSchema = Type.Object({ claimRef: ReferenceSchema, recordRevision: ReferenceSchema, claim: ClaimInputSchema,
-  origin: Type.Optional(Type.Object({ kind: Type.Literal('scene_structure'), sceneRef: ReferenceSchema }, { additionalProperties: false })),
+  origin: Type.Optional(Type.Union([
+    Type.Object({ kind: Type.Literal('scene_structure'), sceneRef: ReferenceSchema }, { additionalProperties: false }),
+    Type.Object({ kind: Type.Literal('entity_structure'), entityRef: ReferenceSchema }, { additionalProperties: false }),
+  ])),
   evidenceVersions: Type.Array(Type.Object({ entityRef: ReferenceSchema, recordRevision: ReferenceSchema }, { additionalProperties: false })),
   decisionRefs: Type.Array(ReferenceSchema), clientId: ReferenceSchema,
 }, { additionalProperties: false });

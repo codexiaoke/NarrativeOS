@@ -6,7 +6,7 @@ export function reconcileSceneClaims(snapshot: ContentSnapshot, changed: Set<str
   const entities = new Map(snapshot.entities.map(e => [e.entityRef, e]));
   for (const scene of snapshot.entities) {
     if (scene.payload.entityType !== 'Scene' || !changed.has(scene.entityRef)) continue;
-    const previous = snapshot.claims.filter(c => c.origin?.sceneRef === scene.entityRef);
+    const previous = snapshot.claims.filter(c => c.origin?.kind === 'scene_structure' && c.origin.sceneRef === scene.entityRef);
     const next: ClaimRecord[] = [];
     const key = (c: ClaimRecord) => JSON.stringify([c.claim.subjectRef, c.claim.predicate, c.claim.object]);
     const prior = new Map(previous.map(c => [key(c), c]));
@@ -28,6 +28,6 @@ export function reconcileSceneClaims(snapshot: ContentSnapshot, changed: Set<str
     for (const ref of dependencies) relation(scene.entityRef, 'depends_on', ref, `场次「${data.title}」明确引用的创作对象。`);
     const retained = new Set(next.map(c => c.claimRef));
     for (const record of previous) if (!retained.has(record.claimRef)) changed.add(record.claimRef);
-    snapshot.claims = [...snapshot.claims.filter(c => c.origin?.sceneRef !== scene.entityRef), ...next];
+    snapshot.claims = [...snapshot.claims.filter(c => c.origin?.kind !== 'scene_structure' || c.origin.sceneRef !== scene.entityRef), ...next];
   }
 }

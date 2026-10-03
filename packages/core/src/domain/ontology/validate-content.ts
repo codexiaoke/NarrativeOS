@@ -30,6 +30,13 @@ export function validateContent(snapshot: ContentSnapshot): void {
       if (episodeNumbers.has(e.payload.data.number)) invalid('同一作品中的集数不能重复，请在同一次保存中调整集数。');
       episodeNumbers.add(e.payload.data.number);
     }
+    if (e.payload.entityType === 'Event') {
+      if (e.payload.data.locationRef) entity(e.payload.data.locationRef, ['Location']);
+      if (e.payload.data.plotlineRef) entity(e.payload.data.plotlineRef, ['Plotline']);
+    }
+    if (e.payload.entityType === 'Event' || e.payload.entityType === 'Plotline') {
+      for (const ref of e.payload.data.characterRefs ?? []) entity(ref, ['Character']);
+    }
     if (e.payload.entityType === 'Scene') {
       const data = e.payload.data;
       if (!Value.Check(SceneDataSchema, data)) invalid('场次段落不符合格式或长度要求。');
@@ -66,7 +73,8 @@ export function validateContent(snapshot: ContentSnapshot): void {
     }
   }
   for (const record of snapshot.claims) {
-    if (record.origin) entity(record.origin.sceneRef, ['Scene']);
+    if (record.origin?.kind === 'scene_structure') entity(record.origin.sceneRef, ['Scene']);
+    if (record.origin?.kind === 'entity_structure') entity(record.origin.entityRef, ['Event', 'Plotline']);
     const claim = record.claim;
     const rule = ontology.predicates.find(p => p.name === claim.predicate);
     if (!rule) return invalid(`当前本体未注册谓词：${claim.predicate}`);

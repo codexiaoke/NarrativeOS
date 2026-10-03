@@ -56,7 +56,7 @@ test('结构化场次保存显式人物、地点和事件引用；重开 SQLite 
   assert.equal(scene(first).blocks![1]!.blockRef, ref('line'));
   assert.equal(scene(first).blocks![1]!.kind, 'dialogue');
   assert.equal(first.claims.length, 6);
-  assert.ok(first.claims.every(c => c.origin?.sceneRef === ref('scene') && c.claim.status === 'draft' && c.decisionRefs.length === 0));
+  assert.ok(first.claims.every(c => c.origin?.kind === 'scene_structure' && c.origin.sceneRef === ref('scene') && c.claim.status === 'draft' && c.decisionRefs.length === 0));
   assert.deepEqual(first.claims.filter(c => c.claim.predicate === 'appears_in').map(c => c.claim.subjectRef), [ref('father')]);
   assert.ok(!JSON.stringify(first).includes('new:'));
   const db = createSqlitePersistence(f.options);

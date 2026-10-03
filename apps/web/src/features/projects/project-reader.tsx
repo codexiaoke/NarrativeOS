@@ -144,6 +144,8 @@ function EntityCard({ entity, stale, reference }: { entity: EntityRecord; stale:
     {payload.entityType === 'Episode' && <><p className="text-sm">第{payload.data.number}集</p><Text label="本集概要" value={payload.data.synopsis} /></>}
     {payload.entityType === 'Character' && <><Text label="人物设定" value={payload.data.description} /><Text label="想要什么" value={payload.data.motivation} /></>}
     {(payload.entityType === 'Location' || payload.entityType === 'Plotline' || payload.entityType === 'Event') && <Text value={payload.data.description} />}
+    {payload.entityType === 'Event' && <>{payload.data.locationRef && <p className="text-sm">地点：{reference(payload.data.locationRef)}</p>}{payload.data.plotlineRef && <p className="text-sm">剧情线：{reference(payload.data.plotlineRef)}</p>}<Text label="时间" value={payload.data.timeLabel} /></>}
+    {(payload.entityType === 'Event' || payload.entityType === 'Plotline') && !!payload.data.characterRefs?.length && <p className="text-sm">涉及人物：{payload.data.characterRefs.map(ref => <span className="mr-3 inline-block" key={ref}>{reference(ref)}</span>)}</p>}
     {payload.entityType === 'Scene' && <>
       {payload.data.episodeRef && <p className="text-sm">所属分集：{reference(payload.data.episodeRef)}{payload.data.orderInEpisode != null && ` · 第${payload.data.orderInEpisode}场`}</p>}
       {payload.data.locationRef && <p className="text-sm">地点：{reference(payload.data.locationRef)}</p>}
@@ -171,7 +173,7 @@ function Text({ value, label, empty }: { value?: string | undefined; label?: str
 function ClaimCard({ record, stale, reference }: { record: ClaimRecord; stale: boolean; reference: ReferenceRenderer }) {
   const claim = record.claim;
   return <article className="claim-entry space-y-2 text-sm">
-    <p className={stale ? 'font-medium text-amber-300' : 'text-muted-foreground'}>{record.origin?.kind === 'scene_structure' ? '场次结构关联' : statusLabels[claim.status]}{stale && ' · 需要重新核对'}{!record.origin && <> · {perspectiveLabels[claim.perspective.kind]}</>}</p>
+    <p className={stale ? 'font-medium text-amber-300' : 'text-muted-foreground'}>{record.origin ? record.origin.kind === 'scene_structure' ? '场次结构关联' : '对象结构关联' : statusLabels[claim.status]}{stale && ' · 需要重新核对'}{!record.origin && <> · {perspectiveLabels[claim.perspective.kind]}</>}</p>
     <p className="whitespace-pre-wrap leading-6">{claim.text}</p>
     <p>主体：{reference(claim.subjectRef)}{claim.object.kind === 'reference' && <> · 关联：{reference(claim.object.entityRef)}</>}</p>
     {claim.object.kind === 'text' && claim.object.value !== claim.text && <p className="text-muted-foreground">记录值：{claim.object.value}</p>}
@@ -180,7 +182,7 @@ function ClaimCard({ record, stale, reference }: { record: ClaimRecord; stale: b
     {claim.narrativeScope.eventRef && <p>所属事件：{reference(claim.narrativeScope.eventRef)}</p>}
     {claim.narrativeScope.timeLabel && <p>叙事时间：{claim.narrativeScope.timeLabel}</p>}
     {claim.evidenceRefs.length > 0 && <ul className="space-y-1">{claim.evidenceRefs.map((ref, index) => { const version = record.evidenceVersions.find(e => e.entityRef === ref)?.recordRevision; return <li key={ref}>依据 {index + 1}：{reference(ref)}{version && <> · {reference(ref, '查看当时来源', version)}</>}</li>; })}</ul>}
-    {!claim.evidenceRefs.length && <p className="text-muted-foreground">{record.origin?.kind === 'scene_structure' ? '依据场次中显式填写的引用生成；不代表故事事实或文学质量已通过审读。' : '尚无来源依据。'}</p>}
+    {!claim.evidenceRefs.length && <p className="text-muted-foreground">{record.origin ? '依据对象中显式填写的引用生成；不代表故事事实或文学质量已通过审读。' : '尚无来源依据。'}</p>}
   </article>;
 }
 function ReferenceReader({ scopeRef, selection, currentRevision, onClose, onSelect }: { scopeRef: string; selection: Selection; currentRevision: string; onClose(): void; onSelect(ref: string, revision?: string): void }) {

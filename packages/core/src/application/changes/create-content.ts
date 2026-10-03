@@ -18,6 +18,7 @@ import { referenceSummaries } from '../../domain/ontology/references.js';
 import { reconcileSceneClaims } from '../../domain/script/scene-claims.js';
 import { assertAdditiveUpgrade } from '../../domain/ontology/upgrade.js';
 import { createScriptReaders } from '../script/create-script-readers.js';
+import { reconcilePlotClaims } from '../../domain/plot/plot-claims.js';
 function invalid(message: string): never { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); }
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '未找到当前项目中的对象或版本，请重新读取项目。', retryable: false }); };
 function check(schema: TSchema, input: unknown) { if (!Value.Check(schema, input)) invalid('参数不符合业务契约。'); }
@@ -116,6 +117,13 @@ export function createContent(ports: { persistence: Persistence; system: System;
         }
         if (payload.entityType === 'OpenQuestion' && payload.data.decisionRef) payload.data.decisionRef = resolveRef(payload.data.decisionRef);
         if (payload.entityType === 'Scene') payload.data = normalizeScene(payload.data, previous?.entityType === 'Scene' ? previous.data : undefined, resolveRef, newBlocks);
+        if (payload.entityType === 'Event') {
+          if (payload.data.locationRef) payload.data.locationRef = resolveRef(payload.data.locationRef);
+          if (payload.data.plotlineRef) payload.data.plotlineRef = resolveRef(payload.data.plotlineRef);
+        }
+        if (payload.entityType === 'Event' || payload.entityType === 'Plotline') {
+          if (payload.data.characterRefs) payload.data.characterRefs = payload.data.characterRefs.map(resolveRef);
+        }
         return payload;
       }
       function claimRefs(value: ClaimInput): ClaimInput {
@@ -167,7 +175,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
           else {
             const index = next.claims.findIndex(c => c.claimRef === ref);
             if (index < 0) return missing();
-            if (next.claims[index]!.origin?.kind === 'scene_structure') invalid('这条关联来自场次结构，请修改场次中的人物、地点或段落引用。');
+            if (next.claims[index]!.origin) invalid('这条关联来自明确填写的对象结构，请修改原对象的关联引用。');
             next.claims[index] = record;
           }
           changedClaims.push(record);
@@ -175,6 +183,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
       }
       validateContent(next);
       reconcileSceneClaims(next, changed, () => system.newRef('claim'), ctx.clientId);
+      reconcilePlotClaims(next, changed, () => system.newRef('claim'), ctx.clientId);
       validateContent(next);
       await checkConfirmations(next, changed, request => ports.decisionEvaluate({ scopeRef: input.scopeRef, expectedRevision: input.expectedRevision, request }, ctx), { restore: !!restored, previous: initial });
       const entities = new Map(next.entities.map(e => [e.entityRef, e]));
