@@ -4,7 +4,7 @@ import { GenerationServerCatalogSchema, type GenerationServerCatalog } from '@na
 import { api, ApiError } from '../../lib/api-client';
 import { Button } from '@/components/ui/button';
 import { ContentFilter } from '@/components/ui/content-filter';
-import { SequencePreview } from './sequence-preview';
+import { SequenceWorkbench } from '../sequences/sequence-workbench';
 import { VideoCompare } from './video-compare';
 import { WorkflowPanel } from './workflow-panel';
 import { BatchPanel } from './batch-panel';
@@ -29,7 +29,8 @@ export function ProductionPanel({ scopeRef }: { scopeRef: string }) {
   const [servers, setServers] = useState<GenerationServerCatalog>(); const [serverRef, setServerRef] = useState('');
   const [pendingJob, setPendingJob] = useState<{ path: string; input: VideoJobSubmitInput | VideoJobRetryInput | VideoJobCancelInput }>();
   const [batchLocked, setBatchLocked] = useState(false);
-  const locked = busy || !!pendingJob || batchLocked;
+  const [sequenceLocked, setSequenceLocked] = useState(false);
+  const locked = busy || !!pendingJob || batchLocked || sequenceLocked;
   const selectedServer = servers?.servers.find(row => row.enabled && row.serverRef === (serverRef || servers.defaultServerRef));
   const [referenceFile, setReferenceFile] = useState<File>();
   const [referenceLabel, setReferenceLabel] = useState('');
@@ -44,10 +45,10 @@ export function ProductionPanel({ scopeRef }: { scopeRef: string }) {
     return () => controller.abort();
   }, [scopeRef, refresh]);
   useEffect(() => {
-    if (!data?.jobs.some(job => !['succeeded', 'failed', 'cancelled'].includes(job.status))) return;
+    if (!data?.jobs.some(job => !['succeeded', 'failed', 'cancelled'].includes(job.status)) && !data?.filmExports.some(row => !['succeeded', 'failed', 'cancelled'].includes(row.status))) return;
     const timer = setInterval(() => setRefresh(value => value + 1), 5000);
     return () => clearInterval(timer);
-  }, [data?.jobs]);
+  }, [data?.jobs, data?.filmExports]);
   async function submit(planRef: string, expectedPlanVersion: number) {
     if (!data || !selectedServer) return;
     await writeJob({ path: '/api/production/job/submit', input: { scopeRef, expectedProductionRevision: data.revision,
@@ -102,25 +103,24 @@ export function ProductionPanel({ scopeRef }: { scopeRef: string }) {
   }
   const shots = data ? [...new Set(data.shots.map(item => item.shotRef))].map(ref => latest(data.shots.filter(item => item.shotRef === ref))!) : [];
   const sequences = data ? [...new Set(data.sequences.map(item => item.sequenceRef))].map(ref => latest(data.sequences.filter(item => item.sequenceRef === ref))!) : [];
-  const currentView = (viewMode === 'sequences' && !sequences.length) || (viewMode === 'shots' && !shots.length) ? 'all' : viewMode;
+  const currentView = viewMode === 'shots' && !shots.length ? 'all' : viewMode;
   return <section aria-label="镜头与视频生成" className="production-section space-y-4">
     <div className="production-section-heading"><div><h3>镜头与视频</h3><p className="text-sm text-muted-foreground">使用用户导入的 API 工作流，按剧情选择片长，每次最长15秒；相邻镜头可合为一次生成。任务在后台继续。</p></div><Button variant="outline" onClick={() => setRefresh(value => value + 1)}>刷新进度</Button></div>
     {error && <p role="alert" className="rounded-lg border border-rose-400/30 p-3 text-sm text-rose-300">{error}</p>}
     {pendingJob && !busy && <div className="space-y-2"><p className="text-sm">上次任务操作的结果尚未确认，重试会核对同一次请求。</p><Button size="sm" onClick={() => void writeJob(pendingJob)}>核对并重试任务操作</Button></div>}
     <label className="block text-sm">本次算力服务器<select aria-label="生成算力服务器" className="mt-1 w-full rounded-md border bg-background p-2" value={serverRef} disabled={locked} onChange={event => setServerRef(event.target.value)}><option value="">{servers?.defaultServerRef ? `默认：${servers.servers.find(row => row.serverRef === servers.defaultServerRef)?.name}` : '请选择已配置服务器'}</option>{servers?.servers.map(row => <option key={row.serverRef} value={row.serverRef} disabled={!row.enabled}>{row.name} · 容量{row.maxConcurrent}{row.enabled ? '' : ' · 已停用'}</option>)}</select>{!selectedServer && <span className="mt-1 block text-xs text-muted-foreground">在设置中添加或启用算力服务器后选择。</span>}</label>
     {data && <fieldset disabled={locked} className="contents"><WorkflowPanel key={scopeRef} scopeRef={scopeRef} data={data} {...(selectedServer ? { serverRef: selectedServer.serverRef, serverUrl: selectedServer.apiUrl.trim() } : {})} onChanged={() => setRefresh(value => value + 1)} /></fieldset>}
-    {data && <BatchPanel scopeRef={scopeRef} data={data} {...(selectedServer ? { serverRef: selectedServer.serverRef } : {})} blocked={busy || !!pendingJob} onLockedChange={setBatchLocked} onChanged={() => setRefresh(value => value + 1)} />}
+    {data && <BatchPanel scopeRef={scopeRef} data={data} {...(selectedServer ? { serverRef: selectedServer.serverRef } : {})} blocked={busy || !!pendingJob || sequenceLocked} onLockedChange={setBatchLocked} onChanged={() => setRefresh(value => value + 1)} />}
     {!data && !error && <p role="status">正在读取镜头和任务…</p>}
     {data && !shots.length && !sequences.length && <div className="production-empty"><div className="production-empty-stage" aria-hidden="true"><svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="currentColor" strokeWidth="1.4"><path d="m9 6 10 6-10 6V6Z" /></svg></div><p>还没有镜头</p><span>从一场戏开始，和 AI 讨论要呈现的画面。</span></div>}
-    {data && (shots.length > 0 || sequences.length > 0) && <ContentFilter label="查看制作内容" value={currentView} onChange={setViewMode} sticky options={[
-      { value: 'all', label: '全部' }, { value: 'sequences', label: '时间轴预演', count: sequences.length },
+    {data && (shots.length > 0 || sequences.length > 0) && <fieldset disabled={locked} className="contents"><ContentFilter label="查看制作内容" value={currentView} onChange={setViewMode} sticky options={[
+      { value: 'all', label: '全部' }, { value: 'sequences', label: '剪辑与成片', count: sequences.length },
       { value: 'shots', label: '镜头', count: shots.length }, { value: 'resources', label: '参考与比较' },
-    ]} />}
+    ]} /></fieldset>}
     {(currentView === 'all' || currentView === 'resources') && !!data?.spatialLayouts?.length && <div className="shot-entry space-y-2"><h4 className="font-medium">场景空间约束</h4>{[...new Set(data.spatialLayouts.map(item => item.layoutRef))].map(ref => { const layout = latest(data.spatialLayouts!.filter(item => item.layoutRef === ref))!; return <div key={ref} className="rounded-md bg-muted/40 p-2 text-sm"><p className="font-medium">{layout.name} · 第 {layout.version} 版</p><ul className="mt-1 list-inside list-disc space-y-1 text-muted-foreground">{layout.fixedFacts.map(fact => <li key={fact}>{fact}</li>)}</ul></div>; })}</div>}
     {(currentView === 'all' || currentView === 'resources') && data && <div className="shot-entry space-y-3"><h4 className="font-medium">生成参考音频与视频</h4><p className="text-xs text-muted-foreground">导入后可用于工作流的参考槽位；参考声音不会直接替换成片音轨。</p><div className="flex flex-wrap items-center gap-2"><label className="image-file-picker"><span className="image-file-picker-button" aria-disabled={locked}><input type="file" accept=".wav,.mp3,.mp4,audio/wav,audio/mpeg,video/mp4" aria-label="选择参考音频或视频" disabled={locked} className="sr-only" onChange={event => setReferenceFile(event.target.files?.[0])} />选择音视频</span>{referenceFile && <span className="image-file-picker-name">{referenceFile.name}</span>}</label><input disabled={locked} aria-label="参考素材名称" placeholder="用途或名称" value={referenceLabel} onChange={event => setReferenceLabel(event.target.value)} className="rounded-md border bg-background px-2 py-1 text-sm" maxLength={200} /><Button size="sm" variant="outline" disabled={locked || !referenceFile} onClick={() => void importReference()}>导入参考</Button></div>{!!data.referenceMedia?.length && <div className="grid gap-3 sm:grid-cols-2">{data.referenceMedia.map(asset => <div key={asset.assetRef} className="space-y-2 rounded-md border p-2 text-sm"><p className="font-medium">{asset.label} · {asset.kind === 'audio' ? '音频' : '视频'}</p><p className="text-xs text-muted-foreground">{(asset.sizeBytes / 1024 / 1024).toFixed(1)} MB · {asset.source.kind === 'client_generated' ? '客户端生成' : '用户导入'}</p>{asset.kind === 'audio' ? <audio controls preload="metadata" className="w-full" src={`/api/production/reference/${encodeURIComponent(asset.assetRef)}?scopeRef=${encodeURIComponent(scopeRef)}`} /> : <video controls preload="metadata" className="max-h-64 w-full bg-black" src={`/api/production/reference/${encodeURIComponent(asset.assetRef)}?scopeRef=${encodeURIComponent(scopeRef)}`} />}</div>)}</div>}</div>}
     {(currentView === 'all' || currentView === 'resources') && data && <VideoCompare data={data} scopeRef={scopeRef} />}
-    {(currentView === 'all' || currentView === 'sequences') && sequences.map(sequence => <SequencePreview key={sequence.sequenceRef} sequence={sequence} scopeRef={scopeRef} shots={shots}
-      reviewReasons={data?.sequenceReviews.find(row => row.ref === sequence.sequenceRef)?.reasons ?? []} />)}
+    {(currentView === 'all' || currentView === 'sequences') && data && <SequenceWorkbench scopeRef={scopeRef} data={data} blocked={busy || !!pendingJob || batchLocked} onChanged={() => setRefresh(value => value + 1)} onLockedChange={setSequenceLocked} />}
     {(currentView === 'all' || currentView === 'shots') && shots.map(shot => <article key={shot.shotRef} className="shot-entry space-y-3"><div><p className="text-xs text-muted-foreground">第 {shot.version} 版 · 约 {shot.durationSeconds} 秒</p><h4 className="font-medium">{shot.title}</h4><p className="mt-1 text-sm">{shot.action}</p><p className="mt-1 text-xs text-muted-foreground">镜头：{shot.camera}</p>{shot.spatialLayoutRef && <p className="mt-1 text-xs text-muted-foreground">空间依据：{data?.spatialLayouts?.find(item => item.layoutRef === shot.spatialLayoutRef && item.version === shot.spatialLayoutVersion)?.name ?? '旧版布局'} · 第 {shot.spatialLayoutVersion} 版</p>}{data?.shotReviews.some(row => row.ref === shot.shotRef) && <p role="status" className="mt-1 text-sm text-amber-300">地点或布局已变化，请先复核镜头与参考图。</p>}</div>
       {(data?.plans.filter(item => item.shotRef === shot.shotRef) ?? []).map(plan => { const workflow = data?.workflows.find(item => item.workflowRef === plan.workflowRef && item.version === plan.workflowVersion);
         const sharedPrompt = plan.shotPrompts?.length ? data?.prompts.find(item => item.promptRef === plan.promptRef && item.version === plan.promptVersion) : undefined;

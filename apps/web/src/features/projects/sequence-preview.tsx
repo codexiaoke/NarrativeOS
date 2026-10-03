@@ -85,6 +85,8 @@ export function SequencePreview({ sequence, scopeRef, shots, reviewReasons }: {
       {index + 1}. {item.kind === 'black' ? '黑场' : shots.find(row => row.shotRef === item.shotRef)?.title ?? '待制作镜头'} · {item.durationSeconds} 秒
     </button>)}</div>
     {activeSounds.length > 0 && <p className="text-xs text-muted-foreground">声音要求：{activeSounds.map(cue => cue.description).join('；')}（请听素材原声核对）</p>}
-    <p className="text-xs text-muted-foreground">预演会播放视频素材原声，按素材入点截取；字幕留待后期，当前预演也不是导出的成片。</p>
+    {sequence.postProduction?.subtitles.filter(row => row.atSeconds <= position && row.atSeconds + row.durationSeconds > position).map(row => <p key={row.subtitleRef} className="whitespace-pre-wrap rounded-md bg-muted/40 p-2 text-sm">字幕预览：{row.text}</p>)}
+    {sequence.postProduction && <p className="text-xs text-muted-foreground">已保存 {sequence.postProduction.subtitles.length} 条字幕、{sequence.postProduction.graphics.length} 项图文、{sequence.postProduction.audioOverlays.length} 份新增音轨。</p>}
+    <p className="text-xs text-muted-foreground">预演按素材入点播放原声，字幕在下面显示；实际字幕布局、图文与新增音轨请查看导出的成片。</p>
   </article>;
 }
