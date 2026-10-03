@@ -21,10 +21,11 @@ import { createProduction } from './production/create-production.js';
 import { createTasks } from './production/create-tasks.js';
 import type { ComfyClient, VideoFiles, ReferenceMediaFiles } from '../ports/production.js';
 import type { MediaFiles } from '../ports/media.js';
+import type { FilmRenderer } from '../ports/film-renderer.js';
 export type { ExecutionContext } from './execution-context.js';
 
 export function createApplication(ports: { persistence: Persistence; system: System; ontology?: Ontology; mediaFiles?: MediaFiles;
-  videoFiles?: VideoFiles; referenceMediaFiles?: ReferenceMediaFiles; comfy?: ComfyClient; getComfyUrl?: () => Promise<string>; getComfyServers?: () => Promise<GenerationServerCatalog>;
+  videoFiles?: VideoFiles; referenceMediaFiles?: ReferenceMediaFiles; filmRenderer?: FilmRenderer; comfy?: ComfyClient; getComfyUrl?: () => Promise<string>; getComfyServers?: () => Promise<GenerationServerCatalog>;
   decisionProvider?: DecisionProvider; getDecisionProvider?: (configuration?: ApplicationConfig['jev']) => Promise<DecisionProvider>; configuration?: ConfigurationStore }) {
   const { persistence, system } = ports;
   const decisionProvider: DecisionProvider = ports.decisionProvider ?? {
@@ -38,6 +39,7 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
   const studio = ports.mediaFiles ? createStudio({ persistence, system, files: ports.mediaFiles }) : undefined;
   const production = ports.mediaFiles && ports.videoFiles && ports.comfy && ports.getComfyUrl
     ? createProduction({ persistence, system, imageFiles: ports.mediaFiles, videoFiles: ports.videoFiles,
+      ...(ports.filmRenderer ? { filmRenderer: ports.filmRenderer } : {}),
       ...(ports.referenceMediaFiles ? { referenceMediaFiles: ports.referenceMediaFiles } : {}), comfy: ports.comfy, getComfyUrl: ports.getComfyUrl,
       getComfyServers: ports.getComfyServers ?? (async () => { if (ports.configuration) { const current = await ports.configuration.read(); return serverCatalog(current.config.comfyui, current.revision); }
         const apiUrl = await ports.getComfyUrl!(); return serverCatalog({ apiUrl }, system.fingerprint(apiUrl)); }) }) : undefined;

@@ -1,6 +1,7 @@
 import { Type, ReferenceSchema, IdempotencyKeySchema, type Static } from '../common/index.js';
 import { CreativeSourceSchema, ImageSourceSchema } from '../media/index.js';
 import { SequencePostSchema, SequencePostInputSchema } from '../sequences/index.js';
+import { FilmExportRecordSchema, FilmExportSummarySchema } from '../films/index.js';
 
 const NodeId = Type.String({ minLength: 1, maxLength: 128 });
 export const WorkflowPortSchema = Type.Object({ nodeId: NodeId, inputName: Type.String({ minLength: 1, maxLength: 128 }),
@@ -181,6 +182,7 @@ export const ProductionStateSchema = Type.Object({ scopeRef: ReferenceSchema, re
   referenceMedia: Type.Optional(Type.Array(ReferenceMediaRecordSchema)),
   voiceIdentities: Type.Optional(Type.Array(VoiceIdentitySchema)),
   batches: Type.Optional(Type.Array(VideoBatchRecordSchema)),
+  filmExports: Type.Optional(Type.Array(FilmExportRecordSchema)),
   spatialLayouts: Type.Optional(Type.Array(SpatialLayoutRecordSchema)),
   videoFeedbacks: Type.Optional(Type.Array(VideoFeedbackRecordSchema)),
   videoAdoptions: Type.Optional(Type.Array(VideoAdoptionRecordSchema)),
@@ -192,6 +194,7 @@ export type VideoPlanRecord = Static<typeof VideoPlanRecordSchema>;
 export const ProductionReadInputSchema = Type.Object({ scopeRef: ReferenceSchema }, { additionalProperties: false });
 export const WorkflowSummarySchema = Type.Omit(WorkflowRecordSchema, ['graph', 'sourceDefinition']);
 export const ProductionReadOutputSchema = Type.Object({ ...ProductionStateSchema.properties,
+  filmExports: Type.Array(FilmExportSummarySchema),
   workflows: Type.Array(WorkflowSummarySchema), narrativeRevision: ReferenceSchema,
   shotReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(Type.String()) }, { additionalProperties: false })),
   planReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(Type.String()) }, { additionalProperties: false })),

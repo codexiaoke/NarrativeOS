@@ -86,6 +86,7 @@ export function createFilmRenderer(options: { root: string; videoRoot: string; i
         await copyFile(options.fontPath, join(directory, 'font.otf'));
         let cumulative = 0, priorFrames = 0, temporaryBytes = 0; const normalized: string[] = [];
         for (const [index, row] of spec.entries.entries()) {
+          if (stopping) throw { resumable: true };
           if (input.isCancelled()) throw { cancelled: true };
           cumulative += row.durationSeconds; const frames = Math.round(cumulative * fps) - priorFrames; priorFrames += frames;
           const length = frames / fps, output = `segment${index}.mkv`; normalized.push(output);

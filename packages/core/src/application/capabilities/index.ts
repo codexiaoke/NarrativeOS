@@ -24,6 +24,7 @@ import { VoiceIdentityReadInputSchema, VoiceIdentityReadOutputSchema, VoiceIdent
 import { GenerationServerReadInputSchema, GenerationServerCatalogSchema } from '@narrativeos/contracts/configuration';
 import { TaskReadInputSchema, TaskReadOutputSchema } from '@narrativeos/contracts/tasks';
 import { VideoBatchSubmitInputSchema, VideoBatchCancelInputSchema } from '@narrativeos/contracts/production';
+import { FilmReadinessInputSchema, FilmReadinessOutputSchema, FilmExportSubmitInputSchema, FilmExportCancelInputSchema, FilmExportRetryInputSchema, FilmExportReadInputSchema, FilmExportReadOutputSchema } from '@narrativeos/contracts/films';
 export interface Capability {
   name: string; path: string; description: string; inputSchema: TObject; outputSchema: TObject;
   permission: 'read' | 'write'; readOnly: boolean; idempotent: boolean; external: boolean;
@@ -52,7 +53,15 @@ export function createCapabilities(application: Application): readonly Capabilit
   const studio = application.studio;
   const production = application.production;
   const library = application.library;
+  const films = production?.films;
   return [
+    ...(films ? [
+      define({ name: 'film_readiness', path: '/api/films/readiness', description: '检查本机成片渲染工具与中文字幕字体；返回实际工具版本。不代表素材质量或导出已通过。', inputSchema: FilmReadinessInputSchema, outputSchema: FilmReadinessOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: films.filmReadiness }),
+      define({ name: 'film_export_read', path: '/api/films/read', description: '读取指定作品的后台成片导出状态、实际成片信息和旧剪辑版本复核提示；读取不开始导出。', inputSchema: FilmExportReadInputSchema, outputSchema: FilmExportReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: films.filmExportRead }),
+      define({ name: 'film_export_submit', path: '/api/films/submit', description: '将当前已复核剪辑方案和明确画幅、帧率保存为后台 MP4 导出，固定时间轴、字幕、图文及真实音轨。立即返回 exportRef；不生成缺失视频，不将声音线索合成音轨；文件通过 /api/films/files/:exportRef?scopeRef=... 预览或下载。', inputSchema: FilmExportSubmitInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: films.filmExportSubmit }),
+      define({ name: 'film_export_cancel', path: '/api/films/cancel', description: '取消指定成片导出，保留记录；后台停止本次渲染，不影响视频生成任务或其他导出。', inputSchema: FilmExportCancelInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: films.filmExportCancel }),
+      define({ name: 'film_export_retry', path: '/api/films/retry', description: '为失败或取消的成片创建新导出，保留原尝试。原剪辑已有新版或依赖待复核时先确认并保存，不借旧引用导出新版。', inputSchema: FilmExportRetryInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: films.filmExportRetry }),
+    ] : []),
     define({ name: 'task_read', path: '/api/tasks/read', description: '读取有权限作品与分支的统一视频任务中心，按作品、状态、服务器或逐字检索筛选。返回固定版本分页、真实状态边界累计的阶段耗时、取消/重试是否可用及采用状态；云端等待与生成未拆分时如实合并，历史记录不完整明确标记。读取不触发生成。', inputSchema: TaskReadInputSchema, outputSchema: TaskReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.taskRead }),
     ...(library ? [
       define({ name: 'asset_library_read', path: '/api/assets/library/read', description: '检索当前连接可读取的所有作品素材，包括人物、场景、道具、分镜图、音视频参考及生成视频。支持类型、作品和文字筛选；分页固定目录版本，目录变化须重新读取。返回候选、采用及复核状态，不进行语义检索或自动采用。', inputSchema: AssetLibraryReadInputSchema, outputSchema: AssetLibraryReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: library.assetLibraryRead }),
@@ -81,11 +90,11 @@ export function createCapabilities(application: Application): readonly Capabilit
         inputSchema: ShotSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.shotSave }),
       define({ name: 'spatial_layout_save', path: '/api/production/layout/save', description: '为已保存地点记录镜头间必须保持的空间事实，例如床头、枕头、门与人物起始朝向。修订复用 layoutRef；shot_save 用 spatialLayoutRef 绑定当前版本，地点或布局变更会标记镜头及视频方案待复核。',
         inputSchema: SpatialLayoutSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.spatialLayoutSave }),
-      define({ name: 'sequence_save', path: '/api/production/sequence/save', description: '保存有序镜头方案：每段的成片目标时长、已完成视频的素材入点、待制作镜头、黑场和声音设计线索。字幕与图文后期暂不在这里制作；保存方案不会提交云端任务或导出成片。',
+      define({ name: 'sequence_save', path: '/api/production/sequence/save', description: '保存有序剪辑方案：每段时长、真实视频素材入点、待制作镜头、黑场与声音线索。postProduction 可明确保存定时字幕、文字卡、正式图片叠加、真实音频入点/时长/增益和原声增益；仅绑定本作品有效素材，不生成音轨。后期未提供时保留已有内容，空列表显式清除。保存不会提交生成或导出任务。',
         inputSchema: SequenceSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.sequenceSave }),
       define({ name: 'video_prompt_save', path: '/api/production/prompt/save', description: '保存外部 AI 为具体镜头写的视频执行提示词，绑定镜头版本。改镜头后先复核提示词。',
         inputSchema: VideoPromptSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.videoPromptSave }),
-      define({ name: 'reference_media_import', path: '/api/production/reference/import', description: '导入真实 WAV/MP3 音频或 MP4 视频作为生成参考，保存文件哈希、来源与版本；不作为后期替换音轨。最多 16 MB，较大文件通过同名 HTTP API 上传，避免把 Base64 放进聊天上下文。',
+      define({ name: 'reference_media_import', path: '/api/production/reference/import', description: '导入真实 WAV/MP3 音频或 MP4 视频，保存文件哈希、来源与版本。可作为工作流参考，音频也可由用户在剪辑后期显式选择；不会自动替换原声。最多 16 MB，文件通过同名 HTTP API 上传以避免 Base64 进入聊天上下文；HTTP 也执行同一上限。',
         inputSchema: ReferenceMediaImportInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: production.referenceMediaImport }),
       define({ name: 'workflow_register', path: '/api/production/workflow/register', description: '导入用户手动提供的 ComfyUI API JSON 文件：fileName 为文件名，apiJson 为未改写的文件原文，source.kind=user。没有合适文件时先与用户确认，不自行寻找、转换、搭建或修改工作流。软件冻结原图，仅绑定已存在的提示词、参考文件及可选时长输入；模型、采样器、节点和连线不变。同一 workflowRef 只允许重映射同一原图，新图须作为另一份用户导入文件。秒数控制使用 durationControl；帧数控制还须 frameRatePort；固定时长用只读 frameRatePort/totalFramesPort 核对，单次生成上限15秒。导演台按实际槽位登记 shotPromptSlots，必要时绑定 shotPromptJoin 和镜像字段，不增删槽位。',
         inputSchema: WorkflowRegisterInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: production.workflowRegister }),

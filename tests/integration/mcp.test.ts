@@ -39,7 +39,7 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   }
   const writer = await connect('writer-token');
   const initial = await writer.listTools();
-  assert.deepEqual(initial.tools.map(t => t.name), ['asset_adopt', 'asset_context_read', 'asset_import', 'asset_library_read', 'asset_library_reuse', 'asset_requirement_save', 'asset_review', 'changes_commit', 'character_look_save', 'context_read', 'continuity_pair_check', 'continuity_report_read', 'decision_evaluate', 'decision_read', 'generation_server_read', 'graph_query', 'image_preview', 'image_prompt_save', 'impact_assess', 'ontology_upgrade_preview', 'production_read', 'project_create', 'project_list', 'project_open', 'reference_media_import', 'reference_media_reuse', 'research_claim_check', 'script_outline_read', 'sequence_save', 'shot_save', 'spatial_layout_save', 'studio_read', 'task_read', 'versions_compare', 'versions_list', 'video_adopt', 'video_batch_cancel', 'video_batch_submit', 'video_feedback_save', 'video_job_cancel', 'video_job_retry', 'video_job_submit', 'video_plan_save', 'video_prompt_save', 'visual_adopt', 'visual_import', 'visual_prompt_save', 'visual_review', 'visual_subject_save', 'voice_identity_read', 'voice_identity_save', 'workflow_check', 'workflow_register']);
+  assert.deepEqual(initial.tools.map(t => t.name), ['asset_adopt', 'asset_context_read', 'asset_import', 'asset_library_read', 'asset_library_reuse', 'asset_requirement_save', 'asset_review', 'changes_commit', 'character_look_save', 'context_read', 'continuity_pair_check', 'continuity_report_read', 'decision_evaluate', 'decision_read', 'film_export_cancel', 'film_export_read', 'film_export_retry', 'film_export_submit', 'film_readiness', 'generation_server_read', 'graph_query', 'image_preview', 'image_prompt_save', 'impact_assess', 'ontology_upgrade_preview', 'production_read', 'project_create', 'project_list', 'project_open', 'reference_media_import', 'reference_media_reuse', 'research_claim_check', 'script_outline_read', 'sequence_save', 'shot_save', 'spatial_layout_save', 'studio_read', 'task_read', 'versions_compare', 'versions_list', 'video_adopt', 'video_batch_cancel', 'video_batch_submit', 'video_feedback_save', 'video_job_cancel', 'video_job_retry', 'video_job_submit', 'video_plan_save', 'video_prompt_save', 'visual_adopt', 'visual_import', 'visual_prompt_save', 'visual_review', 'visual_subject_save', 'voice_identity_read', 'voice_identity_save', 'workflow_check', 'workflow_register']);
   for (const tool of initial.tools) { assert.equal(tool.inputSchema.type, 'object'); assert.equal(tool.inputSchema.additionalProperties, false); assert.equal(tool.outputSchema?.type, 'object'); }
   const created = await writer.callTool({ name: 'project_create', arguments: { name: 'MCP 共创', idempotencyKey: 'one' } });
   assert.ok(Value.Check(ProjectCreateOutputSchema, created.structuredContent));
@@ -53,7 +53,7 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   assert.equal(replay.structuredContent.replayed, true);
   assert.deepEqual((await reconnected.listTools()).tools, initial.tools);
   const reader = await connect('reader-token');
-  assert.deepEqual((await reader.listTools()).tools.map(t => t.name), ['asset_context_read', 'asset_library_read', 'context_read', 'continuity_report_read', 'decision_read', 'generation_server_read', 'graph_query', 'image_preview', 'impact_assess', 'ontology_upgrade_preview', 'production_read', 'project_list', 'project_open', 'research_claim_check', 'script_outline_read', 'studio_read', 'task_read', 'versions_compare', 'versions_list', 'voice_identity_read', 'workflow_check']);
+  assert.deepEqual((await reader.listTools()).tools.map(t => t.name), ['asset_context_read', 'asset_library_read', 'context_read', 'continuity_report_read', 'decision_read', 'film_export_read', 'film_readiness', 'generation_server_read', 'graph_query', 'image_preview', 'impact_assess', 'ontology_upgrade_preview', 'production_read', 'project_list', 'project_open', 'research_claim_check', 'script_outline_read', 'studio_read', 'task_read', 'versions_compare', 'versions_list', 'voice_identity_read', 'workflow_check']);
   await assert.rejects(reader.callTool({ name: 'project_create', arguments: { name: '越权', idempotencyKey: 'three' } }));
   const opened = await reader.callTool({ name: 'project_open', arguments: { projectRef: record.project.projectRef } });
   assert.ok(Value.Check(ProjectOpenSchema, opened.structuredContent)); assert.equal(opened.structuredContent.scope.revision, record.scope.revision);
@@ -70,6 +70,11 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   assert.equal(context.structuredContent.revision, committed.structuredContent.revision);
   const sameContent = await fetch(address + '/api/context/read', { method: 'POST', headers: { authorization: 'Bearer reader-token', 'content-type': 'application/json' }, body: JSON.stringify({ scopeRef: record.scope.scopeRef }) });
   assert.deepEqual(await sameContent.json(), context.structuredContent);
+  for (const [name, path, args] of [['film_readiness', '/api/films/readiness', {}], ['film_export_read', '/api/films/read', { scopeRef: record.scope.scopeRef }]] as const) {
+    const mcp = await reader.callTool({ name, arguments: args }); assert.equal(mcp.isError, undefined);
+    const response = await fetch(address + path, { method: 'POST', headers: { authorization: 'Bearer reader-token', 'content-type': 'application/json' }, body: JSON.stringify(args) });
+    assert.deepEqual(await response.json(), mcp.structuredContent);
+  }
   const outline = await reader.callTool({ name: 'script_outline_read', arguments: { scopeRef: record.scope.scopeRef } });
   assert.ok(Value.Check(ScriptOutlineOutputSchema, outline.structuredContent));
   assert.equal(outline.structuredContent.unassignedSceneCount, 1);

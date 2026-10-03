@@ -58,5 +58,8 @@ test('真实FFmpeg拼接入点、黑场、中文字幕与图文，混入真实�
   await assert.rejects(renderer.render({ ...input, exportRef: 'cancelled', isCancelled: () => true }), (error: { cancelled?: boolean }) => error.cancelled === true);
   await assert.rejects(renderer.render({ ...input, exportRef: 'short-audio', spec: { ...spec, postProduction: { ...spec.postProduction!, audioOverlays: [{ ...spec.postProduction!.audioOverlays[0]!, sourceInSeconds: 0.9 }] } } }), (error: { code?: string }) => error.code === 'audio_too_short');
   assert.deepEqual(await readdir(join(options.root, 'work')), []);
+  const interrupted = createFilmRenderer(options);
+  await assert.rejects(interrupted.render({ ...input, exportRef: 'interrupted', onProgress() { interrupted.shutdown(); } }), (error: { resumable?: boolean }) => error.resumable === true);
+  assert.deepEqual(await readdir(join(options.root, 'work')), []);
   if (process.env.NARRATIVEOS_FILM_PROOF_DIRECTORY) { await mkdir(process.env.NARRATIVEOS_FILM_PROOF_DIRECTORY, { recursive: true }); await copyFile(join(root, 'result.mp4'), join(process.env.NARRATIVEOS_FILM_PROOF_DIRECTORY, 'narrativeos-film-proof.mp4')); }
 });

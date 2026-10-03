@@ -5,6 +5,8 @@ import { createSessions } from './auth/sessions.js';
 import { registerConfigurationRoutes } from './routes/configuration.js';
 import Fastify, { type FastifyRequest } from 'fastify';
 import { timingSafeEqual } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { byteRange } from './media/byte-range.js';
 import { BusinessError, ErrorResponseSchema } from '@narrativeos/contracts/common';
 import { MAX_REQUEST_BYTES } from '@narrativeos/contracts/runtime';
 import { createCapabilities } from '@narrativeos/core/capabilities';
@@ -116,6 +118,18 @@ export function createServer(options: { application: Application; credentials: r
   }
   app.get('/health', async () => ({ status: 'ok', instanceId: options.instanceId, pid: process.pid, version: options.version ?? 'development', maintenance: await options.isMaintaining?.() ?? false }));
   const capabilities = createCapabilities(options.application);
+  app.get<{ Params: { exportRef: string }; Querystring: { scopeRef: string; download?: string } }>('/api/films/files/:exportRef', async (request, reply) => {
+    const films = options.application.production?.films;
+    if (!films || !request.query.scopeRef) throw denied('FORBIDDEN', '无法读取这份成片。');
+    const ctx = contexts.get(request)!, info = await films.filmFileInfo(request.query.scopeRef, request.params.exportRef, ctx), range = byteRange(request.headers.range, info.sizeBytes);
+    reply.header('accept-ranges', 'bytes').type(info.mimeType);
+    if (range === 'invalid') { reply.code(416).header('content-range', `bytes */${info.sizeBytes}`); return reply.send(); }
+    if (request.query.download === '1') reply.header('content-disposition', `attachment; filename="NarrativeOS.mp4"; filename*=UTF-8''${encodeURIComponent(info.title + '.mp4').replace(/[!'()*]/g, value => '%' + value.charCodeAt(0).toString(16))}`);
+    const file = await films.filmFileRead(request.query.scopeRef, request.params.exportRef, ctx, range);
+    if (range) reply.code(206).header('content-range', `bytes ${range.start}-${range.end}/${info.sizeBytes}`).header('content-length', range.end - range.start + 1);
+    else reply.header('content-length', info.sizeBytes);
+    return reply.send(Readable.from(file.stream, { objectMode: false }));
+  });
   app.get<{ Params: { assetRef: string }; Querystring: { scopeRef: string } }>('/api/media/files/:assetRef', async (request, reply) => {
     if (!options.application.media || !request.query.scopeRef) throw denied('FORBIDDEN', '无法读取这张图片。');
     const { asset, bytes } = await options.application.media.mediaFileRead(request.query.scopeRef, request.params.assetRef, contexts.get(request)!);

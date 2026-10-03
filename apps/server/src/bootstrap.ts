@@ -1,9 +1,10 @@
 import { BusinessError } from '@narrativeos/contracts/common';
 import { initializeRuntime, acquireRuntimeLock, readPrivateJson, atomicJson, createAccountStore, createMediaFiles, createVideoFiles, createReferenceMediaFiles } from '@narrativeos/adapters/files';
 import { createComfyClient } from '@narrativeos/adapters/comfyui';
+import { createFilmRenderer } from '@narrativeos/adapters/rendering';
 import { readApplicationConfig, loadOntology } from '@narrativeos/adapters/files';
 import { IdentitySchema, ActiveReleaseSchema, UpgradeJournalSchema } from '@narrativeos/contracts/runtime';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve } from 'node:path';
 import { readFile, rm, access } from 'node:fs/promises';
 import { createConfigurationStore } from '@narrativeos/adapters/files';
 import { createJevProvider } from '@narrativeos/adapters/jev';
@@ -12,13 +13,14 @@ import { createApplication } from '@narrativeos/core/application';
 import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
 import { system } from '@narrativeos/adapters/system';
 import { createServer, type ClientCredential } from './http/create-server.js';
-export function bootstrap(options: { databasePath: string; migrationsDirectory: string; ontologyPath?: string; credentials: readonly ClientCredential[]; instanceId: string; config?: ApplicationConfig; configPath?: string; accountPath?: string; webDirectory?: string; version?: string; isMaintaining?: () => Promise<boolean> }) {
+export function bootstrap(options: { databasePath: string; migrationsDirectory: string; ontologyPath?: string; fontPath?: string; credentials: readonly ClientCredential[]; instanceId: string; config?: ApplicationConfig; configPath?: string; accountPath?: string; webDirectory?: string; version?: string; isMaintaining?: () => Promise<boolean> }) {
   const ontology = options.ontologyPath ? loadOntology(options.ontologyPath) : undefined;
   const persistence = createSqlitePersistence(options);
   const configuration = options.configPath ? createConfigurationStore(options.configPath) : undefined;
   const application = createApplication({ persistence, system, mediaFiles: createMediaFiles(join(dirname(options.databasePath), 'media')),
     videoFiles: createVideoFiles(join(dirname(options.databasePath), 'video')), comfy: createComfyClient(),
     referenceMediaFiles: createReferenceMediaFiles(join(dirname(options.databasePath), 'references')),
+    filmRenderer: createFilmRenderer({ root: join(dirname(options.databasePath), 'films'), videoRoot: join(dirname(options.databasePath), 'video'), imageRoot: join(dirname(options.databasePath), 'media'), referenceRoot: join(dirname(options.databasePath), 'references'), fontPath: options.fontPath ?? resolve('packaging/fonts/NotoSansSC-Regular.otf') }),
     getComfyUrl: async () => configuration ? (await configuration.read()).config.comfyui?.apiUrl ?? '' : options.config?.comfyui?.apiUrl ?? '',
     ...(ontology ? { ontology } : {}), ...(configuration ? {
     configuration,
@@ -29,7 +31,10 @@ export function bootstrap(options: { databasePath: string; migrationsDirectory: 
   let timer: ReturnType<typeof setInterval> | undefined;
   const advancing = new Map<string, Promise<void>>();
   let nextJob = 0;
+  let rendering: Promise<void> | undefined;
   const advance = () => {
+    if (!rendering && application.production?.films) { const pending = application.production.films.pendingExports()[0];
+      if (pending) rendering = application.production.films.advanceExport(pending.scopeRef, pending.exportRef).catch(error => { server.log.error({ error }, 'Film worker step failed'); }).finally(() => { rendering = undefined; }); }
     if (!application.production || advancing.size >= 8) return;
     const queue = application.production.schedulableJobs(new Set(advancing.keys()), nextJob++, 8 - advancing.size);
     for (const pending of queue) {
@@ -40,7 +45,7 @@ export function bootstrap(options: { databasePath: string; migrationsDirectory: 
     }
   };
   server.addHook('onListen', async () => { timer = setInterval(advance, 3000); timer.unref(); advance(); });
-  server.addHook('onClose', async () => { if (timer) clearInterval(timer); await Promise.all(advancing.values()); persistence.close(); });
+  server.addHook('onClose', async () => { if (timer) clearInterval(timer); application.production?.films?.stopExports(); await Promise.all([...advancing.values(), ...(rendering ? [rendering] : [])]); persistence.close(); });
   return server;
 }
 
@@ -65,6 +70,7 @@ export async function serveInstalled(root: string, packageDirectory: string) {
     server = bootstrap({ databasePath: paths.database, migrationsDirectory: join(packageDirectory, 'resources', 'migrations'), webDirectory: join(packageDirectory, 'dist', 'web'),
       ontologyPath: join(packageDirectory, 'resources', 'ontologies', 'filmmaking', 'versions', '0.2.0', 'manifest.json'),
       isMaintaining: async () => { try { await access(paths.upgrade); return true; } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; } },
+      fontPath: join(packageDirectory, 'resources', 'fonts', 'NotoSansSC-Regular.otf'),
       configPath: paths.config, accountPath: paths.account, config, instanceId: identity.instanceId, version: manifest.version, credentials: [
         { token: identity.adminToken, context: { clientId: 'local-admin', permissions: ['read', 'write', 'admin'], allowedProjectRefs: null } },
         { token: identity.clientTokens.codex, context: { clientId: 'codex', permissions: ['read', 'write'], allowedProjectRefs: null } },

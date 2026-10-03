@@ -27,6 +27,8 @@ import { voiceNeedsReview } from '../../domain/media/voice-review.js';
 import { createVoices } from './create-voices.js';
 import { createBatches } from './create-batches.js';
 import { compileSequencePost } from './sequence-post.js';
+import { createFilms, filmSummaries } from './create-films.js';
+import type { FilmRenderer } from '../../ports/film-renderer.js';
 import { selectGenerationServer } from '../../domain/production/server-catalog.js';
 import { requestVideoCancellation } from '../../domain/production/job-cancellation.js';
 import type { GenerationServerCatalog } from '@narrativeos/contracts/configuration';
@@ -38,7 +40,7 @@ const empty = (scopeRef: string): ProductionState => ({ scopeRef, revision: 'pro
 const latest = <T extends { version: number }>(rows: T[]) => rows.reduce<T | undefined>((a, b) => !a || b.version > a.version ? b : a, undefined);
 type Port = { nodeId: string; inputName: string; jsonPath?: (string | number)[] };
 
-export function createProduction(ports: { persistence: Persistence; system: System; imageFiles: MediaFiles; videoFiles: VideoFiles;
+export function createProduction(ports: { persistence: Persistence; system: System; imageFiles: MediaFiles; videoFiles: VideoFiles; filmRenderer?: FilmRenderer;
   referenceMediaFiles?: ReferenceMediaFiles; comfy: ComfyClient; getComfyUrl(): Promise<string>; getComfyServers(): Promise<GenerationServerCatalog> }) {
   const { persistence, system, imageFiles, videoFiles, referenceMediaFiles, comfy } = ports;
   function scope(scopeRef: string, ctx: ExecutionContext, permission: 'read' | 'write', tx = persistence.read) {
@@ -302,6 +304,11 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
     return { job, selectedPlan, selectedWorkflow, selectedPrompt, selectedShotPrompts };
   }
   return {
+    films: ports.filmRenderer ? createFilms({ persistence, system, renderer: ports.filmRenderer, write,
+      authorize(scopeRef, ctx, permission) { scope(scopeRef, ctx, permission); },
+      executableSequence(state, narrative, ref, version) { const row = sequence(state, ref); if (row.version !== version) invalid('剪辑方案已有新版，请重新读取并确认。');
+        if (sequenceReasons(state, row, narrative).length) invalid('剪辑方案的剧本、镜头或素材已变化，请复核并保存后再导出。'); return row; },
+    }) : undefined,
     async generationServerRead(ctx: ExecutionContext) { authorize(ctx, 'read'); return ports.getComfyServers(); },
     ...createVoices({ persistence, system, write, ...(referenceMediaFiles ? { files: referenceMediaFiles } : {}), readNarrative(scopeRef, ctx) { return scope(scopeRef, ctx, 'read').narrative; } }),
     ...createBatches({ system, write, getServers: ports.getComfyServers, replay: replayWrite, executablePlan, authorizeWrite(scopeRef, ctx) { scope(scopeRef, ctx, 'write'); } }),
@@ -313,7 +320,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       const currentShots = [...new Set(state.shots.map(item => item.shotRef))].map(ref => shot(state, ref));
       const currentPlans = [...new Set(state.plans.map(item => item.planRef))].map(ref => plan(state, ref));
       const currentSequences = [...new Set(sequences.map(item => item.sequenceRef))].map(ref => sequence(state, ref));
-      return { ...state, sequences, batches: state.batches ?? [], referenceMedia: state.referenceMedia ?? [], spatialLayouts: state.spatialLayouts ?? [],
+      return { ...state, filmExports: filmSummaries(state, system.fingerprint), sequences, batches: state.batches ?? [], referenceMedia: state.referenceMedia ?? [], spatialLayouts: state.spatialLayouts ?? [],
         videoFeedbacks: state.videoFeedbacks ?? [], videoAdoptions: state.videoAdoptions ?? [],
         workflows: state.workflows.map(({ graph: _graph, sourceDefinition: _sourceDefinition, ...summary }) => summary),
         narrativeRevision: project.scope.revision,
