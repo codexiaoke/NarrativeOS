@@ -4,16 +4,15 @@ import { VoiceIdentityReadInputSchema, VoiceIdentitySaveInputSchema, ReferenceMe
   type ProductionState, type ProductionWriteOutput } from '@narrativeos/contracts/production';
 import type { ContentSnapshot } from '@narrativeos/contracts/changes';
 import type { ExecutionContext } from '../execution-context.js';
-import type { Persistence, UnitOfWork } from '../../ports/persistence.js';
+import type { Persistence } from '../../ports/persistence.js';
+import type { ProductionWriter } from './production-writer.js';
 import type { System } from '../../ports/system.js';
 import type { ReferenceMediaFiles } from '../../ports/production.js';
 import { authorize } from '../access/authorize.js';
 import { voiceNeedsReview } from '../../domain/media/voice-review.js';
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '未找到声音身份或参考音视频。', retryable: false }); };
-type Writer = <I extends { scopeRef: string; expectedProductionRevision: string; idempotencyKey: string }>(action: string, input: I, ctx: ExecutionContext,
-  change: (state: ProductionState, narrative: ContentSnapshot, tx: UnitOfWork) => { ref: string; version?: number }) => ProductionWriteOutput;
-export function createVoices(ports: { persistence: Persistence; system: System; files?: ReferenceMediaFiles; write: Writer;
+export function createVoices(ports: { persistence: Persistence; system: System; files?: ReferenceMediaFiles; write: ProductionWriter;
   readNarrative(scopeRef: string, ctx: ExecutionContext): ContentSnapshot }) {
   const { persistence, system, write } = ports;
   function project(scopeRef: string, ctx: ExecutionContext, permission: 'read' | 'write', tx = persistence.read) {

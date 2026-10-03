@@ -25,16 +25,18 @@ export function createTasks(ports: { persistence: Persistence; system: System; r
           const latest = state.plans.filter(row => row.planRef === saved.planRef).at(-1);
           const needsReview = !plan || !reviews || reviews.has(saved.planRef) || latest?.version !== saved.planVersion;
           const title = shot?.title ?? '历史视频任务';
+          const batch = state.batches?.find(row => row.batchRef === job.batchRef);
+          if (input.batchRef && job.batchRef !== input.batchRef) continue;
           if (input.serverRef && saved.serverRef !== input.serverRef) continue;
           if (input.statuses && !input.statuses.includes(job.status)) continue;
-          if (query && !`${project.project.name}\n${title}\n${job.stage}\n${job.serverName ?? ''}`.toLocaleLowerCase().includes(query)) continue;
+          if (query && !`${project.project.name}\n${title}\n${job.stage}\n${job.serverName ?? ''}\n${batch?.name ?? ''}`.toLocaleLowerCase().includes(query)) continue;
           tasks.push({ taskRef: job.jobRef, kind: 'video', projectRef: project.project.projectRef, projectName: project.project.name,
-            branchRef: project.scope.branchRef, scopeRef, productionRevision: state.revision, title, job, timing: jobTiming(saved, observedAt), needsReview,
+            branchRef: project.scope.branchRef, scopeRef, productionRevision: state.revision, title, job, timing: jobTiming(saved, observedAt), needsReview, ...(batch ? { batchName: batch.name } : {}),
             canCancel: !isTerminal(job.status), canRetry: ['failed', 'cancelled'].includes(job.status) && !needsReview,
             adopted: (state.videoAdoptions ?? []).filter(row => row.planRef === job.planRef && row.planVersion === job.planVersion).at(-1)?.jobRef === job.jobRef });
         }
       }
-      const catalogVersion = system.fingerprint({ versions, projectRef: input.projectRef ?? null, serverRef: input.serverRef ?? null, statuses: input.statuses ?? null, query: query ?? null });
+      const catalogVersion = system.fingerprint({ versions, projectRef: input.projectRef ?? null, serverRef: input.serverRef ?? null, batchRef: input.batchRef ?? null, statuses: input.statuses ?? null, query: query ?? null });
       if (input.catalogVersion && input.catalogVersion !== catalogVersion) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '任务目录已有新进度，请刷新后继续读取。', currentRevision: catalogVersion, retryable: false });
       tasks.sort((a, b) => b.job.createdAt.localeCompare(a.job.createdAt) || a.taskRef.localeCompare(b.taskRef));
       const start = input.after ? tasks.findIndex(row => row.taskRef === input.after) + 1 : 0;

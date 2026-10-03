@@ -129,6 +129,7 @@ export const VideoJobRecordSchema = Type.Object({ jobRef: ReferenceSchema, planR
   status: VideoJobStatusSchema, providerUrl: Type.String(), providerPromptId: Type.Optional(ReferenceSchema),
   serverRef: Type.Optional(ReferenceSchema), serverName: Type.Optional(Type.String()),
   serverMaxConcurrent: Type.Optional(Type.Integer({ minimum: 1, maximum: 8 })),
+  batchRef: Type.Optional(ReferenceSchema),
   remoteOutput: Type.Optional(Type.Object({ filename: ReferenceSchema, subfolder: Type.String(), type: Type.String() }, { additionalProperties: false })),
   output: Type.Optional(VideoFileRecordSchema), errorCode: Type.Optional(Type.String()), stage: Type.String(),
   retryOfJobRef: Type.Optional(ReferenceSchema), cancelRequestedAt: Type.Optional(Type.String()),
@@ -168,11 +169,16 @@ export const SequenceRecordSchema = Type.Object({ sequenceRef: ReferenceSchema, 
   source: CreativeSourceSchema, createdAt: Type.String(),
 }, { additionalProperties: false });
 export type SequenceRecord = Static<typeof SequenceRecordSchema>;
+export const VideoBatchRecordSchema = Type.Object({ batchRef: ReferenceSchema, name: Type.String({ minLength: 1, maxLength: 200 }),
+  items: Type.Array(Type.Object({ jobRef: ReferenceSchema, planRef: ReferenceSchema, planVersion: Type.Integer({ minimum: 1 }) }, { additionalProperties: false }), { minItems: 1, maxItems: 50 }),
+  source: CreativeSourceSchema, clientId: ReferenceSchema, createdAt: Type.String(),
+}, { additionalProperties: false });
 export const ProductionStateSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema,
   shots: Type.Array(ShotRecordSchema), prompts: Type.Array(VideoPromptRecordSchema), workflows: Type.Array(WorkflowRecordSchema),
   plans: Type.Array(VideoPlanRecordSchema), jobs: Type.Array(VideoJobRecordSchema), sequences: Type.Array(SequenceRecordSchema),
   referenceMedia: Type.Optional(Type.Array(ReferenceMediaRecordSchema)),
   voiceIdentities: Type.Optional(Type.Array(VoiceIdentitySchema)),
+  batches: Type.Optional(Type.Array(VideoBatchRecordSchema)),
   spatialLayouts: Type.Optional(Type.Array(SpatialLayoutRecordSchema)),
   videoFeedbacks: Type.Optional(Type.Array(VideoFeedbackRecordSchema)),
   videoAdoptions: Type.Optional(Type.Array(VideoAdoptionRecordSchema)),
@@ -257,6 +263,12 @@ export const VideoJobSubmitInputSchema = Type.Object({ ...WriteBase, planRef: Re
   expectedPlanVersion: Type.Integer({ minimum: 1 }) }, { additionalProperties: false });
 export const VideoJobCancelInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema }, { additionalProperties: false });
 export const VideoJobRetryInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema, serverRef: Type.Optional(ReferenceSchema) }, { additionalProperties: false });
+export const VideoBatchSubmitInputSchema = Type.Object({ ...WriteBase, name: Type.String({ minLength: 1, maxLength: 200 }), source: CreativeSourceSchema,
+  serverRef: Type.Optional(ReferenceSchema), items: Type.Array(Type.Object({ planRef: ReferenceSchema, expectedPlanVersion: Type.Integer({ minimum: 1 }), serverRef: Type.Optional(ReferenceSchema) }, { additionalProperties: false }), { minItems: 1, maxItems: 50 }),
+}, { additionalProperties: false });
+export const VideoBatchCancelInputSchema = Type.Object({ ...WriteBase, batchRef: ReferenceSchema }, { additionalProperties: false });
+export type VideoBatchSubmitInput = Static<typeof VideoBatchSubmitInputSchema>;
+export type VideoBatchCancelInput = Static<typeof VideoBatchCancelInputSchema>;
 export const VideoFeedbackSaveInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema,
   dimension: VideoFeedbackDimensionSchema, atSeconds: VideoFeedbackRecordSchema.properties.atSeconds,
   description: VideoFeedbackRecordSchema.properties.description, source: CreativeSourceSchema,

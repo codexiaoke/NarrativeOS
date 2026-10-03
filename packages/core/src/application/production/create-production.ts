@@ -25,6 +25,9 @@ import { candidateReviewReasons } from '../../domain/media/candidate-review.js';
 import { studioCandidateReviewReasons } from '../../domain/studio/candidate-review.js';
 import { voiceNeedsReview } from '../../domain/media/voice-review.js';
 import { createVoices } from './create-voices.js';
+import { createBatches } from './create-batches.js';
+import { selectGenerationServer } from '../../domain/production/server-catalog.js';
+import { requestVideoCancellation } from '../../domain/production/job-cancellation.js';
 import type { GenerationServerCatalog } from '@narrativeos/contracts/configuration';
 import { schedulableVideoJobs } from '../../domain/production/job-scheduling.js';
 
@@ -236,10 +239,14 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
     return { ...prior.result, replayed: true };
   }
   async function selectedServer(serverRef?: string) {
-    const catalog = await ports.getComfyServers();
-    const selected = catalog.servers.find(row => row.serverRef === (serverRef ?? catalog.defaultServerRef));
-    if (!selected || !selected.enabled) invalid('请选择已启用的算力服务器；多台服务器尚无默认选择时，请明确选择。');
-    return selected!;
+    return selectGenerationServer(await ports.getComfyServers(), serverRef);
+  }
+  function executablePlan(state: ProductionState, narrative: ContentSnapshot, planRef: string, expectedVersion: number) {
+    const selected = plan(state, planRef);
+    if (selected.version !== expectedVersion) invalid('执行方案已有新版，请重新读取并确认后再提交。');
+    generationSeconds(workflow(state, selected.workflowRef), selected.generationDuration);
+    if (planReasons(state, selected, narrative).length) invalid('镜头、工作流或参考图已变化，请先复核执行方案。');
+    return selected;
   }
   function pendingVideoJobs(tx = persistence.read) {
     return tx.production.pending().flatMap(row => { const job = tx.production.read(row.scopeRef)?.jobs.find(job => job.jobRef === row.jobRef); return job ? [{ ...row, ...job }] : []; });
@@ -280,6 +287,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
   return {
     async generationServerRead(ctx: ExecutionContext) { authorize(ctx, 'read'); return ports.getComfyServers(); },
     ...createVoices({ persistence, system, write, ...(referenceMediaFiles ? { files: referenceMediaFiles } : {}), readNarrative(scopeRef, ctx) { return scope(scopeRef, ctx, 'read').narrative; } }),
+    ...createBatches({ system, write, getServers: ports.getComfyServers, replay: replayWrite, executablePlan, authorizeWrite(scopeRef, ctx) { scope(scopeRef, ctx, 'write'); } }),
     productionRead(input: { scopeRef: string }, ctx: ExecutionContext): ProductionReadOutput {
       if (!Value.Check(ProductionReadInputSchema, input)) invalid('制作记录读取参数无效。');
       const { narrative, project } = scope(input.scopeRef, ctx, 'read');
@@ -288,7 +296,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       const currentShots = [...new Set(state.shots.map(item => item.shotRef))].map(ref => shot(state, ref));
       const currentPlans = [...new Set(state.plans.map(item => item.planRef))].map(ref => plan(state, ref));
       const currentSequences = [...new Set(sequences.map(item => item.sequenceRef))].map(ref => sequence(state, ref));
-      return { ...state, sequences, referenceMedia: state.referenceMedia ?? [], spatialLayouts: state.spatialLayouts ?? [],
+      return { ...state, sequences, batches: state.batches ?? [], referenceMedia: state.referenceMedia ?? [], spatialLayouts: state.spatialLayouts ?? [],
         videoFeedbacks: state.videoFeedbacks ?? [], videoAdoptions: state.videoAdoptions ?? [],
         workflows: state.workflows.map(({ graph: _graph, sourceDefinition: _sourceDefinition, ...summary }) => summary),
         narrativeRevision: project.scope.revision,
@@ -662,10 +670,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       const replay = replayWrite('video_job_submit', input, ctx); if (replay) return replay;
       const server = await selectedServer(input.serverRef); const providerUrl = server.apiUrl.trim();
       return write('video_job_submit', input, ctx, (state, narrative) => {
-        const selectedPlan = plan(state, input.planRef);
-        if (selectedPlan.version !== input.expectedPlanVersion) invalid('执行方案已有新版，请重新读取并确认后再提交。');
-        generationSeconds(workflow(state, selectedPlan.workflowRef), selectedPlan.generationDuration);
-        if (planReasons(state, selectedPlan, narrative).length) invalid('镜头、工作流或参考图已变化，请先复核执行方案。');
+        const selectedPlan = executablePlan(state, narrative, input.planRef, input.expectedPlanVersion);
         const jobRef = system.newRef('video_job'), now = system.now();
         state.jobs.push({ jobRef, planRef: selectedPlan.planRef, planVersion: selectedPlan.version,
           status: 'queued', providerUrl, serverRef: server.serverRef, serverName: server.name, serverMaxConcurrent: server.maxConcurrent, stage: '已提交，等待后台处理', createdAt: now, updatedAt: now,
@@ -678,12 +683,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       return write('video_job_cancel', input, ctx, state => {
         const job = state.jobs.find(item => item.jobRef === input.jobRef) ?? missing();
         if (['succeeded', 'failed', 'cancelled'].includes(job.status)) invalid('这项任务已经结束。');
-        if (job.status === 'queued') {
-          job.status = 'cancelled'; job.stage = '已取消，尚未提交云端';
-          (job.statusHistory ??= []).push({ status: 'cancelled', enteredAt: system.now() });
-        }
-        else { job.cancelRequestedAt = system.now(); delete job.cancelAttemptedAt; job.stage = '已请求取消，正在核对云端任务'; }
-        job.updatedAt = system.now();
+        requestVideoCancellation(job, system.now());
         return { ref: job.jobRef };
       });
     },

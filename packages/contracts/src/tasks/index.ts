@@ -1,6 +1,6 @@
 import { Type, ReferenceSchema, type Static } from '../common/index.js';
 import { VideoJobRecordSchema, VideoJobStatusSchema } from '../production/index.js';
-export const TaskReadInputSchema = Type.Object({ projectRef: Type.Optional(ReferenceSchema), serverRef: Type.Optional(ReferenceSchema),
+export const TaskReadInputSchema = Type.Object({ projectRef: Type.Optional(ReferenceSchema), serverRef: Type.Optional(ReferenceSchema), batchRef: Type.Optional(ReferenceSchema),
   statuses: Type.Optional(Type.Array(VideoJobStatusSchema, { minItems: 1, maxItems: 8, uniqueItems: true })),
   query: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })), catalogVersion: Type.Optional(ReferenceSchema), after: Type.Optional(ReferenceSchema),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 20 })),
@@ -11,6 +11,7 @@ export const TaskTimingSchema = Type.Object({ totalMs: Type.Number({ minimum: 0 
 export const VideoTaskSchema = Type.Object({ taskRef: ReferenceSchema, kind: Type.Literal('video'), projectRef: ReferenceSchema,
   projectName: Type.String(), scopeRef: ReferenceSchema, branchRef: ReferenceSchema, productionRevision: ReferenceSchema,
   title: Type.String(), job: Type.Omit(VideoJobRecordSchema, ['providerUrl', 'remoteOutput']), timing: TaskTimingSchema,
+  batchName: Type.Optional(Type.String()),
   canRetry: Type.Boolean(), canCancel: Type.Boolean(), needsReview: Type.Boolean(), adopted: Type.Boolean(),
 }, { additionalProperties: false });
 export const TaskReadOutputSchema = Type.Object({ catalogVersion: ReferenceSchema, observedAt: Type.String(), tasks: Type.Array(VideoTaskSchema), total: Type.Integer({ minimum: 0 }),
