@@ -8,3 +8,4 @@ export type { ContentRepository } from './content.js';
 export type { MediaRepository, MediaFiles, StoredImage } from './media.js';
 export type { StudioRepository } from './studio.js';
 export type { ProductionRepository, VideoFiles, ReferenceMediaFiles, ComfyClient } from './production.js';
+export type { FilmRenderer } from './film-renderer.js';

@@ -1,5 +1,6 @@
 {
   "copies": [
+    { "from": "packaging/fonts", "to": "resources/fonts" },
     {
       "from": "ontologies",
       "to": "resources/ontologies"

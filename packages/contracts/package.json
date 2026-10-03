@@ -24,7 +24,8 @@
     "./tasks": "./src/tasks/index.ts",
     "./studio": "./src/studio/index.ts",
     "./production": "./src/production/index.ts",
-    "./sequences": "./src/sequences/index.ts"
+    "./sequences": "./src/sequences/index.ts",
+    "./films": "./src/films/index.ts"
   },
   "dependencies": {
     "@sinclair/typebox": "0.34.52"
