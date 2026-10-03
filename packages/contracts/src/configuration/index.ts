@@ -1,6 +1,21 @@
 import { ProviderEvaluationSchema } from '../decisions/index.js';
 import { Type, type Static } from '../common/index.js';
 
+export const GenerationServerSchema = Type.Object({ serverRef: Type.String({ minLength: 1, maxLength: 128 }),
+  name: Type.String({ minLength: 1, maxLength: 200 }), apiUrl: Type.String({ minLength: 1, maxLength: 2048 }),
+  enabled: Type.Boolean(), maxConcurrent: Type.Integer({ minimum: 1, maximum: 8 }),
+}, { additionalProperties: false });
+export type GenerationServer = Static<typeof GenerationServerSchema>;
+export const GenerationServerCatalogSchema = Type.Object({ revision: Type.String(), servers: Type.Array(GenerationServerSchema),
+  defaultServerRef: Type.Union([Type.String(), Type.Null()]),
+}, { additionalProperties: false });
+export type GenerationServerCatalog = Static<typeof GenerationServerCatalogSchema>;
+export const GenerationServerReadInputSchema = Type.Object({}, { additionalProperties: false });
+const ComfyConfigurationSchema = Type.Object({ apiUrl: Type.String({ maxLength: 2048 }),
+  servers: Type.Optional(Type.Array(GenerationServerSchema, { maxItems: 16 })),
+  defaultServerRef: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+}, { additionalProperties: false });
+
 // Local configuration only. Secret-bearing values must never be returned by MCP or API.
 export const ApplicationConfigSchema = Type.Object({
   schemaVersion: Type.Literal(1),
@@ -15,9 +30,7 @@ export const ApplicationConfigSchema = Type.Object({
     timeoutMs: Type.Optional(Type.Integer({ minimum: 1000, maximum: 60000 })),
     maxRetries: Type.Optional(Type.Integer({ minimum: 0, maximum: 2 })),
   }, { additionalProperties: false }),
-  comfyui: Type.Optional(Type.Object({
-    apiUrl: Type.String({ maxLength: 2048 }),
-  }, { additionalProperties: false })),
+  comfyui: Type.Optional(ComfyConfigurationSchema),
 }, { additionalProperties: false });
 export type ApplicationConfig = Static<typeof ApplicationConfigSchema>;
 
@@ -32,7 +45,7 @@ export function defaultApplicationConfig(): ApplicationConfig {
 
 export const PublicConfigurationSchema = Type.Object({
   schemaVersion: Type.Literal(1), server: ApplicationConfigSchema.properties.server,
-  comfyui: Type.Object({ apiUrl: Type.String() }, { additionalProperties: false }),
+  comfyui: ComfyConfigurationSchema,
   jev: Type.Object({
     apiKeyConfigured: Type.Boolean(), apiUrl: Type.String(), model: Type.String(),
     timeoutMs: Type.Integer(), maxRetries: Type.Integer(),
@@ -42,7 +55,10 @@ export const ConfigurationReadInputSchema = Type.Object({}, { additionalProperti
 export const ConfigurationUpdateInputSchema = Type.Object({
   expectedRevision: Type.String({ minLength: 1 }),
   changes: Type.Object({
-    comfyui: Type.Optional(Type.Object({ apiUrl: Type.String({ maxLength: 2048 }) }, { additionalProperties: false })),
+    comfyui: Type.Optional(Type.Object({ apiUrl: Type.Optional(ComfyConfigurationSchema.properties.apiUrl),
+      servers: ComfyConfigurationSchema.properties.servers,
+      defaultServerRef: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 128 }), Type.Null()])),
+    }, { additionalProperties: false, minProperties: 1 })),
     jev: Type.Optional(Type.Object({
       apiKey: Type.Optional(Type.Union([ApplicationConfigSchema.properties.jev.properties.apiKey, Type.Null()])),
       apiUrl: Type.Optional(ApplicationConfigSchema.properties.jev.properties.apiUrl),

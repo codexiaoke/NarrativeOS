@@ -44,6 +44,17 @@ test('浏览器一次性登录、CSRF、配置并发和脱敏；保存后立即�
   assert.equal(nonAdmin.statusCode, 403);
   const clear = await app.inject({ method: 'POST', url: '/api/configuration/update', headers: browser, payload: { expectedRevision: keep.json().revision, changes: { jev: { apiKey: null } } } });
   assert.equal(clear.statusCode, 200);
+  const server = { serverRef: 'gpu-a', name: '免费算力A', apiUrl: 'http://192.0.2.10:8188', enabled: true, maxConcurrent: 2 };
+  const servers = await app.inject({ method: 'POST', url: '/api/configuration/update', headers: browser, payload: { expectedRevision: clear.json().revision, changes: { comfyui: { servers: [server], defaultServerRef: server.serverRef } } } });
+  assert.equal(servers.statusCode, 200); assert.equal((await readApplicationConfig(configPath)).comfyui?.apiUrl, '');
+  const visible = await app.inject({ method: 'POST', url: '/api/production/servers/read', headers: { ...admin, authorization: 'Bearer writer-token' }, payload: {} });
+  assert.equal(visible.statusCode, 200); assert.deepEqual(visible.json().servers, [server]); assert.equal(visible.json().defaultServerRef, server.serverRef);
+  for (const changes of [{ servers: [server, server] }, { defaultServerRef: 'missing' }, { servers: [{ ...server, apiUrl: 'http://private-password@example.test/' }] }]) {
+    const rejected = await app.inject({ method: 'POST', url: '/api/configuration/update', headers: browser, payload: { expectedRevision: servers.json().revision, changes: { comfyui: changes } } });
+    assert.equal(rejected.statusCode, 400); assert.ok(!rejected.body.includes('private-password'));
+  }
+  const legacyEdit = await app.inject({ method: 'POST', url: '/api/configuration/update', headers: browser, payload: { expectedRevision: servers.json().revision, changes: { comfyui: { apiUrl: 'http://127.0.0.1:8188' } } } });
+  assert.equal(legacyEdit.statusCode, 200); assert.deepEqual(legacyEdit.json().configuration.comfyui.servers, [server]);
   const check = await app.inject({ method: 'POST', url: '/api/configuration/check', headers: browser, payload: {} });
   assert.equal(check.json().result.reason, 'not_configured');
   await app.inject({ method: 'POST', url: '/api/session/logout', headers: browser, payload: {} });

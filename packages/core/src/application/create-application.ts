@@ -1,6 +1,7 @@
 import { createConfiguration } from './configuration/create-configuration.js';
 import type { ConfigurationStore } from '../ports/configuration.js';
-import type { ApplicationConfig } from '@narrativeos/contracts/configuration';
+import type { ApplicationConfig, GenerationServerCatalog } from '@narrativeos/contracts/configuration';
+import { serverCatalog } from '../domain/production/server-catalog.js';
 import { createDecisions } from './decisions/create-decisions.js';
 import type { DecisionProvider } from '../ports/decision-provider.js';
 import { BusinessError } from '@narrativeos/contracts/common';
@@ -22,7 +23,7 @@ import type { MediaFiles } from '../ports/media.js';
 export type { ExecutionContext } from './execution-context.js';
 
 export function createApplication(ports: { persistence: Persistence; system: System; ontology?: Ontology; mediaFiles?: MediaFiles;
-  videoFiles?: VideoFiles; referenceMediaFiles?: ReferenceMediaFiles; comfy?: ComfyClient; getComfyUrl?: () => Promise<string>;
+  videoFiles?: VideoFiles; referenceMediaFiles?: ReferenceMediaFiles; comfy?: ComfyClient; getComfyUrl?: () => Promise<string>; getComfyServers?: () => Promise<GenerationServerCatalog>;
   decisionProvider?: DecisionProvider; getDecisionProvider?: (configuration?: ApplicationConfig['jev']) => Promise<DecisionProvider>; configuration?: ConfigurationStore }) {
   const { persistence, system } = ports;
   const decisionProvider: DecisionProvider = ports.decisionProvider ?? {
@@ -36,7 +37,9 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
   const studio = ports.mediaFiles ? createStudio({ persistence, system, files: ports.mediaFiles }) : undefined;
   const production = ports.mediaFiles && ports.videoFiles && ports.comfy && ports.getComfyUrl
     ? createProduction({ persistence, system, imageFiles: ports.mediaFiles, videoFiles: ports.videoFiles,
-      ...(ports.referenceMediaFiles ? { referenceMediaFiles: ports.referenceMediaFiles } : {}), comfy: ports.comfy, getComfyUrl: ports.getComfyUrl }) : undefined;
+      ...(ports.referenceMediaFiles ? { referenceMediaFiles: ports.referenceMediaFiles } : {}), comfy: ports.comfy, getComfyUrl: ports.getComfyUrl,
+      getComfyServers: ports.getComfyServers ?? (async () => { if (ports.configuration) { const current = await ports.configuration.read(); return serverCatalog(current.config.comfyui, current.revision); }
+        const apiUrl = await ports.getComfyUrl!(); return serverCatalog({ apiUrl }, system.fingerprint(apiUrl)); }) }) : undefined;
   return {
     configuration: ports.configuration ? createConfiguration({ configuration: ports.configuration, getDecisionProvider }) : undefined,
     ...decisions,

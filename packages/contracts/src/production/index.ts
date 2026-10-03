@@ -127,6 +127,8 @@ export const VideoFileRecordSchema = Type.Object({ assetRef: ReferenceSchema, sh
 }, { additionalProperties: false });
 export const VideoJobRecordSchema = Type.Object({ jobRef: ReferenceSchema, planRef: ReferenceSchema, planVersion: Type.Integer({ minimum: 1 }),
   status: VideoJobStatusSchema, providerUrl: Type.String(), providerPromptId: Type.Optional(ReferenceSchema),
+  serverRef: Type.Optional(ReferenceSchema), serverName: Type.Optional(Type.String()),
+  serverMaxConcurrent: Type.Optional(Type.Integer({ minimum: 1, maximum: 8 })),
   remoteOutput: Type.Optional(Type.Object({ filename: ReferenceSchema, subfolder: Type.String(), type: Type.String() }, { additionalProperties: false })),
   output: Type.Optional(VideoFileRecordSchema), errorCode: Type.Optional(Type.String()), stage: Type.String(),
   retryOfJobRef: Type.Optional(ReferenceSchema), cancelRequestedAt: Type.Optional(Type.String()),
@@ -251,9 +253,10 @@ export type VoiceIdentityReadInput = Static<typeof VoiceIdentityReadInputSchema>
 export type VoiceIdentityReadOutput = Static<typeof VoiceIdentityReadOutputSchema>;
 export type VoiceIdentitySaveInput = Static<typeof VoiceIdentitySaveInputSchema>;
 export const VideoJobSubmitInputSchema = Type.Object({ ...WriteBase, planRef: ReferenceSchema,
+  serverRef: Type.Optional(ReferenceSchema),
   expectedPlanVersion: Type.Integer({ minimum: 1 }) }, { additionalProperties: false });
 export const VideoJobCancelInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema }, { additionalProperties: false });
-export const VideoJobRetryInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema }, { additionalProperties: false });
+export const VideoJobRetryInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema, serverRef: Type.Optional(ReferenceSchema) }, { additionalProperties: false });
 export const VideoFeedbackSaveInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema,
   dimension: VideoFeedbackDimensionSchema, atSeconds: VideoFeedbackRecordSchema.properties.atSeconds,
   description: VideoFeedbackRecordSchema.properties.description, source: CreativeSourceSchema,
@@ -284,6 +287,7 @@ export type SpatialLayoutSaveInput = Static<typeof SpatialLayoutSaveInputSchema>
 export type VideoPromptSaveInput = Static<typeof VideoPromptSaveInputSchema>;
 export type WorkflowRegisterInput = Static<typeof WorkflowRegisterInputSchema>;
 export const WorkflowCheckInputSchema = Type.Object({ scopeRef: ReferenceSchema, workflowRef: ReferenceSchema,
+  serverRef: Type.Optional(ReferenceSchema),
   expectedWorkflowVersion: Type.Integer({ minimum: 1 }),
 }, { additionalProperties: false });
 export const WorkflowCompatibilitySchema = Type.Object({
@@ -296,6 +300,7 @@ export const WorkflowCompatibilitySchema = Type.Object({
 }, { additionalProperties: false });
 export const WorkflowCheckOutputSchema = Type.Object({ ...WorkflowCompatibilitySchema.properties,
   workflowRef: ReferenceSchema, checkedWorkflowVersion: Type.Integer({ minimum: 1 }), checkedAt: Type.String(),
+  serverRef: Type.Optional(ReferenceSchema), providerUrl: Type.Optional(Type.String()),
 }, { additionalProperties: false });
 export type WorkflowCheckInput = Static<typeof WorkflowCheckInputSchema>;
 export type WorkflowCheckOutput = Static<typeof WorkflowCheckOutputSchema>;

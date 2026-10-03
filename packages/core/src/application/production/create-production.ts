@@ -25,6 +25,8 @@ import { candidateReviewReasons } from '../../domain/media/candidate-review.js';
 import { studioCandidateReviewReasons } from '../../domain/studio/candidate-review.js';
 import { voiceNeedsReview } from '../../domain/media/voice-review.js';
 import { createVoices } from './create-voices.js';
+import type { GenerationServerCatalog } from '@narrativeos/contracts/configuration';
+import { schedulableVideoJobs } from '../../domain/production/job-scheduling.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '没有找到这项制作记录，请重新读取作品。', retryable: false }); };
@@ -33,7 +35,7 @@ const latest = <T extends { version: number }>(rows: T[]) => rows.reduce<T | und
 type Port = { nodeId: string; inputName: string; jsonPath?: (string | number)[] };
 
 export function createProduction(ports: { persistence: Persistence; system: System; imageFiles: MediaFiles; videoFiles: VideoFiles;
-  referenceMediaFiles?: ReferenceMediaFiles; comfy: ComfyClient; getComfyUrl(): Promise<string> }) {
+  referenceMediaFiles?: ReferenceMediaFiles; comfy: ComfyClient; getComfyUrl(): Promise<string>; getComfyServers(): Promise<GenerationServerCatalog> }) {
   const { persistence, system, imageFiles, videoFiles, referenceMediaFiles, comfy } = ports;
   function scope(scopeRef: string, ctx: ExecutionContext, permission: 'read' | 'write', tx = persistence.read) {
     const project = tx.projects.openScope(scopeRef) ?? missing();
@@ -225,6 +227,32 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       tx.operations.save({ ...operation, fingerprint, result }); return result;
     });
   }
+  function replayWrite(action: string, input: { scopeRef: string; idempotencyKey: string }, ctx: ExecutionContext): ProductionWriteOutput | undefined {
+    scope(input.scopeRef, ctx, 'write');
+    const prior = persistence.transaction(tx => tx.operations.find({ clientId: ctx.clientId, action, scopeRef: input.scopeRef, key: input.idempotencyKey }));
+    if (!prior) return undefined;
+    if (prior.fingerprint !== system.fingerprint(input)) throw new BusinessError({ code: 'IDEMPOTENCY_CONFLICT', message: '这次操作标识已用于另一项制作。', retryable: false });
+    if (!('ref' in prior.result)) throw new Error('Unexpected production operation result.');
+    return { ...prior.result, replayed: true };
+  }
+  async function selectedServer(serverRef?: string) {
+    const catalog = await ports.getComfyServers();
+    const selected = catalog.servers.find(row => row.serverRef === (serverRef ?? catalog.defaultServerRef));
+    if (!selected || !selected.enabled) invalid('请选择已启用的算力服务器；多台服务器尚无默认选择时，请明确选择。');
+    return selected!;
+  }
+  function pendingVideoJobs(tx = persistence.read) {
+    return tx.production.pending().flatMap(row => { const job = tx.production.read(row.scopeRef)?.jobs.find(job => job.jobRef === row.jobRef); return job ? [{ ...row, ...job }] : []; });
+  }
+  function claimJob(scopeRef: string, jobRef: string) {
+    return persistence.transaction(tx => {
+      const queue = pendingVideoJobs(tx), target = queue.find(row => row.scopeRef === scopeRef && row.jobRef === jobRef);
+      if (!target || target.status !== 'queued') return false;
+      const selected = schedulableVideoJobs([target, ...queue.filter(row => row !== target)], new Set(), 1);
+      if (selected[0] !== target) return false;
+      return updateJob(scopeRef, jobRef, row => { row.status = 'submitting'; row.stage = '检查服务器、上传参考并提交工作流'; }, 'queued');
+    });
+  }
   function updateJob(scopeRef: string, jobRef: string, change: (job: VideoJobRecord) => void, expectedStatus?: VideoJobRecord['status']) {
     return persistence.transaction(tx => {
       const state = structuredClone(tx.production.read(scopeRef) ?? missing());
@@ -250,6 +278,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
     return { job, selectedPlan, selectedWorkflow, selectedPrompt, selectedShotPrompts };
   }
   return {
+    async generationServerRead(ctx: ExecutionContext) { authorize(ctx, 'read'); return ports.getComfyServers(); },
     ...createVoices({ persistence, system, write, ...(referenceMediaFiles ? { files: referenceMediaFiles } : {}), readNarrative(scopeRef, ctx) { return scope(scopeRef, ctx, 'read').narrative; } }),
     productionRead(input: { scopeRef: string }, ctx: ExecutionContext): ProductionReadOutput {
       if (!Value.Check(ProductionReadInputSchema, input)) invalid('制作记录读取参数无效。');
@@ -378,10 +407,13 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       const state = persistence.read.production.read(input.scopeRef) ?? missing();
       const selected = workflow(state, input.workflowRef);
       if (selected.version !== input.expectedWorkflowVersion) invalid('工作流映射已更新，请重新读取后检查。');
-      const baseUrl = (await ports.getComfyUrl()).trim();
+      const catalog = await ports.getComfyServers();
+      const server = catalog.servers.find(row => row.enabled && row.serverRef === (input.serverRef ?? catalog.defaultServerRef));
+      if (input.serverRef && !server) invalid('所选服务器不存在或已停用，请重新选择。');
+      const baseUrl = server?.apiUrl.trim() ?? '';
       const unavailable = { status: 'unavailable' as const, message: baseUrl ? '暂时无法读取服务器节点清单，请检查连接后重试。' : '请先在设置中填写 ComfyUI API 地址。', issues: [], truncated: false };
       const result = baseUrl && comfy.checkWorkflow ? await comfy.checkWorkflow({ baseUrl, graph: selected.graph }).catch(() => unavailable) : unavailable;
-      return { ...result, workflowRef: selected.workflowRef, checkedWorkflowVersion: selected.version, checkedAt: system.now() };
+      return { ...result, workflowRef: selected.workflowRef, checkedWorkflowVersion: selected.version, checkedAt: system.now(), ...(server ? { serverRef: server.serverRef, providerUrl: baseUrl } : {}) };
     },
     workflowRegister(input: WorkflowRegisterInput, ctx: ExecutionContext): ProductionWriteOutput {
       if (!Value.Check(WorkflowRegisterInputSchema, input)) invalid('工作流或映射参数无效。');
@@ -627,8 +659,8 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
     async videoJobSubmit(input: VideoJobSubmitInput, ctx: ExecutionContext): Promise<ProductionWriteOutput> {
       if (!Value.Check(VideoJobSubmitInputSchema, input)) invalid('视频任务参数无效。');
       scope(input.scopeRef, ctx, 'write');
-      const providerUrl = (await ports.getComfyUrl()).trim();
-      if (!providerUrl) invalid('请先在网页设置中填写可连接的 ComfyUI API 地址。');
+      const replay = replayWrite('video_job_submit', input, ctx); if (replay) return replay;
+      const server = await selectedServer(input.serverRef); const providerUrl = server.apiUrl.trim();
       return write('video_job_submit', input, ctx, (state, narrative) => {
         const selectedPlan = plan(state, input.planRef);
         if (selectedPlan.version !== input.expectedPlanVersion) invalid('执行方案已有新版，请重新读取并确认后再提交。');
@@ -636,7 +668,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         if (planReasons(state, selectedPlan, narrative).length) invalid('镜头、工作流或参考图已变化，请先复核执行方案。');
         const jobRef = system.newRef('video_job'), now = system.now();
         state.jobs.push({ jobRef, planRef: selectedPlan.planRef, planVersion: selectedPlan.version,
-          status: 'queued', providerUrl, stage: '已提交，等待后台处理', createdAt: now, updatedAt: now,
+          status: 'queued', providerUrl, serverRef: server.serverRef, serverName: server.name, serverMaxConcurrent: server.maxConcurrent, stage: '已提交，等待后台处理', createdAt: now, updatedAt: now,
           statusHistory: [{ status: 'queued', enteredAt: now }] });
         return { ref: jobRef };
       });
@@ -658,8 +690,8 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
     async videoJobRetry(input: VideoJobRetryInput, ctx: ExecutionContext): Promise<ProductionWriteOutput> {
       if (!Value.Check(VideoJobRetryInputSchema, input)) invalid('重试任务参数无效。');
       scope(input.scopeRef, ctx, 'write');
-      const providerUrl = (await ports.getComfyUrl()).trim();
-      if (!providerUrl) invalid('请先在网页设置中填写可连接的 ComfyUI API 地址。');
+      const replay = replayWrite('video_job_retry', input, ctx); if (replay) return replay;
+      const server = await selectedServer(input.serverRef); const providerUrl = server.apiUrl.trim();
       return write('video_job_retry', input, ctx, (state, narrative) => {
         const prior = state.jobs.find(item => item.jobRef === input.jobRef) ?? missing();
         if (!['failed', 'cancelled'].includes(prior.status)) invalid('只有已失败或已取消的任务可以重试。');
@@ -669,7 +701,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         if (planReasons(state, selectedPlan, narrative).length) invalid('作品或参考已变化，请先复核执行方案再提交。');
         const jobRef = system.newRef('video_job'), now = system.now();
         state.jobs.push({ jobRef, retryOfJobRef: prior.jobRef, planRef: prior.planRef, planVersion: prior.planVersion,
-          status: 'queued', providerUrl, stage: '已重新提交，等待后台处理', createdAt: now, updatedAt: now,
+          status: 'queued', providerUrl, serverRef: server.serverRef, serverName: server.name, serverMaxConcurrent: server.maxConcurrent, stage: '已重新提交，等待后台处理', createdAt: now, updatedAt: now,
           statusHistory: [{ status: 'queued', enteredAt: now }] });
         return { ref: jobRef };
       });
@@ -719,7 +751,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
     async advanceJob(scopeRef: string, jobRef: string) {
       const { job, selectedPlan, selectedWorkflow, selectedPrompt, selectedShotPrompts } = stateForJob(scopeRef, jobRef);
       if (job.status === 'queued') {
-        if (!updateJob(scopeRef, jobRef, row => { row.status = 'submitting'; row.stage = '检查服务器、上传参考并提交工作流'; }, 'queued')) return;
+        if (!claimJob(scopeRef, jobRef)) return;
         try {
           generationSeconds(selectedWorkflow, selectedPlan.generationDuration);
           if (comfy.checkWorkflow) {
@@ -779,5 +811,10 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       }
     },
     pendingJobs() { return persistence.read.production.pending(); },
+    schedulableJobs(inFlight: ReadonlySet<string>, offset = 0, limit = 8) {
+      const queue = pendingVideoJobs();
+      const start = queue.length ? offset % queue.length : 0;
+      return schedulableVideoJobs([...queue.slice(start), ...queue.slice(0, start)], inFlight, limit);
+    },
   };
 }

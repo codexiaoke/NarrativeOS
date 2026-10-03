@@ -50,9 +50,9 @@ export async function readApplicationConfig(path: string): Promise<ApplicationCo
     const url = new URL(parsed.jev.apiUrl);
     if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error();
   } catch { throw new ConfigurationError('jev.apiUrl 必须是有效 HTTPS 接口地址，凭证请填写在 jev.apiKey。'); }
-  if (parsed.comfyui?.apiUrl) {
+  for (const address of [parsed.comfyui?.apiUrl, ...(parsed.comfyui?.servers ?? []).map(row => row.apiUrl)].filter(Boolean)) {
     try {
-      const url = new URL(parsed.comfyui.apiUrl);
+      const url = new URL(address!);
       if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error();
     } catch { throw new ConfigurationError('comfyui.apiUrl 必须是有效的 HTTP 或 HTTPS 服务地址，不能包含凭证或查询参数。'); }
   }

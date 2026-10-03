@@ -1,0 +1,25 @@
+import type { VideoJobRecord } from '@narrativeos/contracts/production';
+export type PendingVideoJob = Pick<VideoJobRecord, 'jobRef' | 'status' | 'providerUrl' | 'serverMaxConcurrent'> & { scopeRef: string };
+export const jobKey = (job: Pick<PendingVideoJob, 'scopeRef' | 'jobRef'>) => JSON.stringify([job.scopeRef, job.jobRef]);
+const serverKey = (address: string) => { try { return new URL(address).href.replace(/\/$/, ''); } catch { return address; } };
+/** Uncertain submissions occupy capacity until reconciled; aliases of one URL share capacity. */
+export function schedulableVideoJobs(queue: PendingVideoJob[], inFlight: ReadonlySet<string>, limit = 8): PendingVideoJob[] {
+  const occupied = new Map<string, number>(); const capacities = new Map<string, number>();
+  for (const job of queue) {
+    const key = serverKey(job.providerUrl);
+    capacities.set(key, Math.min(capacities.get(key) ?? 8, job.serverMaxConcurrent ?? 1));
+    if (job.status !== 'queued') occupied.set(key, (occupied.get(key) ?? 0) + 1);
+  }
+  const selected: PendingVideoJob[] = [];
+  for (const job of queue) {
+    if (selected.length >= limit) break;
+    if (inFlight.has(jobKey(job))) continue;
+    const key = serverKey(job.providerUrl);
+    if (job.status === 'queued') {
+      if ((occupied.get(key) ?? 0) >= capacities.get(key)!) continue;
+      occupied.set(key, (occupied.get(key) ?? 0) + 1);
+    }
+    selected.push(job);
+  }
+  return selected;
+}

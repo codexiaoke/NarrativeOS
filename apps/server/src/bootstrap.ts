@@ -27,18 +27,20 @@ export function bootstrap(options: { databasePath: string; migrationsDirectory: 
   } : {}), ...(options.config ? { decisionProvider: createJevProvider(options.config.jev) } : {}) });
   const server = createServer({ ...options, ...(options.accountPath ? { accounts: createAccountStore(options.accountPath) } : {}), application });
   let timer: ReturnType<typeof setInterval> | undefined;
-  let advancing: Promise<void> | undefined;
+  const advancing = new Map<string, Promise<void>>();
   let nextJob = 0;
   const advance = () => {
-    if (advancing || !application.production) return;
-    const queue = application.production.pendingJobs();
-    if (!queue.length) return;
-    const pending = queue[nextJob++ % queue.length]; if (!pending) return;
-    advancing = application.production.advanceJob(pending.scopeRef, pending.jobRef).catch(error => { server.log.error({ error }, 'Video worker step failed'); })
-      .finally(() => { advancing = undefined; });
+    if (!application.production || advancing.size >= 8) return;
+    const queue = application.production.schedulableJobs(new Set(advancing.keys()), nextJob++, 8 - advancing.size);
+    for (const pending of queue) {
+      const key = JSON.stringify([pending.scopeRef, pending.jobRef]);
+      const operation = application.production.advanceJob(pending.scopeRef, pending.jobRef).catch(error => { server.log.error({ error }, 'Video worker step failed'); })
+        .finally(() => { advancing.delete(key); });
+      advancing.set(key, operation);
+    }
   };
   server.addHook('onListen', async () => { timer = setInterval(advance, 3000); timer.unref(); advance(); });
-  server.addHook('onClose', async () => { if (timer) clearInterval(timer); await advancing; persistence.close(); });
+  server.addHook('onClose', async () => { if (timer) clearInterval(timer); await Promise.all(advancing.values()); persistence.close(); });
   return server;
 }
 

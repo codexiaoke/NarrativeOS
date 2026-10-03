@@ -21,6 +21,7 @@ import { ProductionReadInputSchema, ProductionReadOutputSchema, ShotSaveInputSch
   VideoJobRetryInputSchema, VideoFeedbackSaveInputSchema, VideoAdoptInputSchema, SequenceSaveInputSchema,
   ReferenceMediaImportInputSchema, ProductionWriteOutputSchema, WorkflowCheckInputSchema, WorkflowCheckOutputSchema } from '@narrativeos/contracts/production';
 import { VoiceIdentityReadInputSchema, VoiceIdentityReadOutputSchema, VoiceIdentitySaveInputSchema, ReferenceMediaReuseInputSchema } from '@narrativeos/contracts/production';
+import { GenerationServerReadInputSchema, GenerationServerCatalogSchema } from '@narrativeos/contracts/configuration';
 export interface Capability {
   name: string; path: string; description: string; inputSchema: TObject; outputSchema: TObject;
   permission: 'read' | 'write'; readOnly: boolean; idempotent: boolean; external: boolean;
@@ -63,6 +64,7 @@ export function createCapabilities(application: Application): readonly Capabilit
     define({ name: 'ontology_upgrade_preview', path: '/api/ontology/upgrade/preview', description: '只读查看当前作品能否采用服务已安装的新版本体及新增类型、关系。实际升级通过 changes_commit 的独立 ontology_upgrade 操作显式提交，形成新修订；不修改旧快照。',
       inputSchema: OntologyUpgradePreviewInputSchema, outputSchema: OntologyUpgradePreviewOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.ontologyUpgradePreview }),
     ...(production ? [
+      define({ name: 'generation_server_read', path: '/api/production/servers/read', description: '读取已配置算力服务器、启用状态、默认选择和并发上限。供原工作流检查或视频提交显式选择 serverRef；读取不连接云端。配置变化不转移已提交任务，未知提交占用容量并先对账。', inputSchema: GenerationServerReadInputSchema, outputSchema: GenerationServerCatalogSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: (_input, ctx) => production.generationServerRead(ctx) }),
       define({ name: 'voice_identity_read', path: '/api/production/voices/read', description: '读取作品或指定人物的声音身份、版本、真实参考音频引用及人物变更后的复核状态。不生成或分析声音，不把身份保存当作声音质量通过。', inputSchema: VoiceIdentityReadInputSchema, outputSchema: VoiceIdentityReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: production.voiceIdentityRead }),
       define({ name: 'voice_identity_save', path: '/api/production/voices/save', description: '为当前人物保存用户或外部客户端确定的声音说明与参考音频；修订保留声音身份引用并新增版本。参考可暂缺；视频执行时只能绑定原工作流已声明的音频槽，显式传 voiceRef 与 assetRef；身份或人物版本变化要求复核依赖方案。', inputSchema: VoiceIdentitySaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.voiceIdentitySave }),
       define({ name: 'reference_media_reuse', path: '/api/production/reference/reuse', description: '将可读取作品中的参考音频或视频复用到目标作品，固定来源目录版本与文件校验，保存来源和使用说明；供声音身份或已导入工作流的参考槽选择。不改变工作流、不自动绑定或生成。', inputSchema: ReferenceMediaReuseInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.referenceMediaReuse }),
