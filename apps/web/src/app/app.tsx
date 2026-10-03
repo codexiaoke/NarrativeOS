@@ -3,6 +3,7 @@ import { ConfigurationOutputSchema, ConfigurationCheckOutputSchema, type Configu
 import { ProjectListOutputSchema, ProjectOpenSchema, type Project, type ProjectOpen } from '@narrativeos/contracts/projects';
 import { accountConfigured, api, initializeSession, logout, onSessionExpired, SESSION_EXPIRED_MESSAGE } from '../lib/api-client';
 import { ProjectReader } from '../features/projects';
+import { ServerSettings } from '../features/configuration/server-settings';
 import { AuthGate } from '../features/auth/auth-gate';
 import { AuthBackdrop } from '../features/auth/auth-backdrop';
 import { Button } from '@/components/ui/button';
@@ -97,7 +98,7 @@ export function App() {
         </CardContent>
         <CardFooter className="mt-6 flex flex-wrap gap-2"><Button type="submit" disabled={busy}>{busy ? '正在处理…' : '保存配置'}</Button><Button type="button" variant="outline" disabled={busy || !configuration.configuration.jev.apiKeyConfigured} onClick={() => void run(async () => { setCheck(await api('/api/configuration/check', {}, ConfigurationCheckOutputSchema)); })}>检测已保存的连接</Button><Button type="button" variant="ghost" disabled={busy} onClick={() => void run(refresh)}>重新读取</Button></CardFooter>
       </form>
-    </Card></div>}
+    </Card><ServerSettings configuration={configuration} onSaved={setConfiguration} /></div>}
     {ready && page === 'projects' && <section className="view-enter space-y-5" aria-label="作品列表">
       <div className="view-heading"><h1>作品</h1><Button variant="outline" disabled={busy} onClick={() => void run(refresh)}>刷新</Button></div>
       {!projects.length && <div className="empty-state"><p>还没有作品。</p><p className="mt-2 text-sm text-muted-foreground">在 AI 客户端开始创作后，作品会显示在这里。</p></div>}

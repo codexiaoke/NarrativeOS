@@ -18,7 +18,7 @@ function Mirrors({ label, fields, value, onChange }: { label: string; fields: Wo
     {fields.filter(field => typeof field.value === 'string').map(field => <option key={field.key} value={field.key}>{field.nodeLabel} · {field.label}（节点 {field.port.nodeId}）</option>)}
   </select></details>;
 }
-export function WorkflowPanel({ scopeRef, data, onChanged }: { scopeRef: string; data: ProductionReadOutput; onChanged(): void }) {
+export function WorkflowPanel({ scopeRef, data, onChanged, serverRef, serverUrl }: { scopeRef: string; data: ProductionReadOutput; onChanged(): void; serverRef?: string; serverUrl?: string }) {
   const [open, setOpen] = useState(false), [file, setFile] = useState<WorkflowFile>(), [draft, setDraft] = useState<MappingDraft>(emptyMapping());
   const [editing, setEditing] = useState<ProductionReadOutput['workflows'][number]>();
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
@@ -57,7 +57,7 @@ export function WorkflowPanel({ scopeRef, data, onChanged }: { scopeRef: string;
   async function check(workflow: ProductionReadOutput['workflows'][number]) {
     setBusy(true); setError('');
     try {
-      const result = await api('/api/production/workflow/check', { scopeRef, workflowRef: workflow.workflowRef, expectedWorkflowVersion: workflow.version }, WorkflowCheckOutputSchema);
+      const result = await api('/api/production/workflow/check', { scopeRef, workflowRef: workflow.workflowRef, expectedWorkflowVersion: workflow.version, ...(serverRef ? { serverRef } : {}) }, WorkflowCheckOutputSchema);
       setChecks(previous => ({ ...previous, [workflow.workflowRef]: result }));
     } catch (error) { setError(message(error)); } finally { setBusy(false); }
   }
@@ -68,7 +68,7 @@ export function WorkflowPanel({ scopeRef, data, onChanged }: { scopeRef: string;
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h4 className="font-medium">API 工作流</h4><p className="text-sm text-muted-foreground">上传 ComfyUI 导出的 API JSON，选择需要传入内容的现有输入。每次生成最长15秒。</p></div><Button variant="outline" disabled={busy} onClick={() => begin()}>导入工作流</Button></div>
     {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}{notice && <p role="status" className="text-sm text-emerald-300">{notice}</p>}
     {!workflows.length && !open && <p className="text-sm text-muted-foreground">还没有工作流。请先从 ComfyUI 导出 API 格式，再在这里上传。</p>}
-    {workflows.map(workflow => { const result = checks[workflow.workflowRef]; const current = result?.checkedWorkflowVersion === workflow.version;
+    {workflows.map(workflow => { const result = checks[workflow.workflowRef]; const current = result?.checkedWorkflowVersion === workflow.version && result.serverRef === serverRef && result.providerUrl === serverUrl;
       return <article key={workflow.workflowRef} className="space-y-2 rounded-md border p-3 text-sm"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-medium">{workflow.name} · 第 {workflow.version} 版</p><p className="break-all text-xs text-muted-foreground">{workflow.importedFileName ?? '历史工作流 · 需重新导入原始 API 文件'}</p></div><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy} onClick={() => void check(workflow)}>检查服务器</Button><Button size="sm" variant="outline" disabled={busy} onClick={() => begin(workflow)}>重新映射</Button></div></div>
         <p className="text-xs text-muted-foreground">{workflow.imageSlots.length} 个图片输入 · {workflow.referenceMediaSlots?.length ?? 0} 个音视频输入 · {workflow.durationControl ? `按${workflow.durationControl.unit === 'seconds' ? '秒' : '帧'}调整片长` : '使用原图固定片长'}</p>
         {!![...workflow.imageSlots, ...(workflow.referenceMediaSlots ?? [])].length && <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">{[...workflow.imageSlots, ...(workflow.referenceMediaSlots ?? [])].map(slot => <li key={slot.slotId}>{slot.label} · {slot.optional ? '可选' : '必填'}</li>)}</ul>}
