@@ -4,6 +4,7 @@ import { AssetAdoptInputSchema, AssetImportInputSchema, AssetReviewInputSchema, 
   type ImagePromptSaveInput, type LookSaveInput, type MediaReadOutput, type MediaState, type MediaWriteOutput,
   type RequirementSaveInput } from '@narrativeos/contracts/media';
 import type { ContentSnapshot } from '@narrativeos/contracts/changes';
+import type { AssetLibraryReuseInput, ReusableImage } from '@narrativeos/contracts/library';
 import type { Persistence, UnitOfWork } from '../../ports/persistence.js';
 import type { MediaFiles } from '../../ports/media.js';
 import type { System } from '../../ports/system.js';
@@ -77,6 +78,17 @@ export function createMedia(ports: { persistence: Persistence; system: System; f
     });
   }
   return {
+    importStoredAsset(input: Extract<AssetLibraryReuseInput, { targetKind: 'character' }>, asset: ReusableImage, ctx: ExecutionContext): MediaWriteOutput {
+      return write('asset_library_reuse', input, ctx, (state, narrative) => {
+        const need = requirement(state, input.requirementRef), currentLook = look(state, need.lookRef), person = character(narrative, need.characterRef);
+        if (requirementReasons(state, need.requirementRef, narrative).length) invalid('人物或造型已变化，请先复核目标图片需求。');
+        const assetRef = system.newRef('asset'), candidateRef = system.newRef('candidate');
+        state.assets.push({ ...asset, assetRef, createdAt: system.now() });
+        state.candidates.push({ candidateRef, requirementRef: need.requirementRef, requirementVersion: need.version, assetRef,
+          characterRef: person.entityRef, characterRevision: person.recordRevision, lookRef: currentLook.lookRef, lookVersion: currentLook.version, createdAt: system.now() });
+        return { ref: candidateRef };
+      });
+    },
     mediaRead(input: { scopeRef: string; characterRef: string }, ctx: ExecutionContext): MediaReadOutput {
       if (!Value.Check(MediaReadInputSchema, input)) invalid('人物资产读取参数无效。');
       const { narrative, project } = scope(input.scopeRef, ctx, 'read');

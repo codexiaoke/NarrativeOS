@@ -14,6 +14,7 @@ import type { Ontology } from '@narrativeos/contracts/ontology';
 import { createContent } from './changes/create-content.js';
 import { validateOntology } from '../domain/ontology/validate-content.js';
 import { createMedia } from './media/create-media.js';
+import { createLibrary } from './media/create-library.js';
 import { createStudio } from './studio/create-studio.js';
 import { createProduction } from './production/create-production.js';
 import type { ComfyClient, VideoFiles, ReferenceMediaFiles } from '../ports/production.js';
@@ -31,16 +32,19 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
   const getDecisionProvider = ports.getDecisionProvider ?? (async () => decisionProvider);
   const decisions = createDecisions({ persistence, system, getDecisionProvider });
   const ontology = ports.ontology ? structuredClone(validateOntology(ports.ontology)) : undefined;
+  const media = ports.mediaFiles ? createMedia({ persistence, system, files: ports.mediaFiles }) : undefined;
+  const studio = ports.mediaFiles ? createStudio({ persistence, system, files: ports.mediaFiles }) : undefined;
+  const production = ports.mediaFiles && ports.videoFiles && ports.comfy && ports.getComfyUrl
+    ? createProduction({ persistence, system, imageFiles: ports.mediaFiles, videoFiles: ports.videoFiles,
+      ...(ports.referenceMediaFiles ? { referenceMediaFiles: ports.referenceMediaFiles } : {}), comfy: ports.comfy, getComfyUrl: ports.getComfyUrl }) : undefined;
   return {
     configuration: ports.configuration ? createConfiguration({ configuration: ports.configuration, getDecisionProvider }) : undefined,
     ...decisions,
     ...createContent({ persistence, system, ...(ontology ? { ontology } : {}), decisionEvaluate: decisions.decisionEvaluate }),
-    media: ports.mediaFiles ? createMedia({ persistence, system, files: ports.mediaFiles }) : undefined,
-    studio: ports.mediaFiles ? createStudio({ persistence, system, files: ports.mediaFiles }) : undefined,
-    production: ports.mediaFiles && ports.videoFiles && ports.comfy && ports.getComfyUrl
-      ? createProduction({ persistence, system, imageFiles: ports.mediaFiles, videoFiles: ports.videoFiles,
-        ...(ports.referenceMediaFiles ? { referenceMediaFiles: ports.referenceMediaFiles } : {}),
-        comfy: ports.comfy, getComfyUrl: ports.getComfyUrl }) : undefined,
+    media, studio,
+    library: ports.mediaFiles && media && studio ? createLibrary({ persistence, system, files: ports.mediaFiles, media, studio,
+      ...(production ? { readProduction: (scopeRef, ctx) => production.productionRead({ scopeRef }, ctx) } : {}) }) : undefined,
+    production,
     projectCreate(input: ProjectCreateInput, ctx: ExecutionContext): ProjectCreateOutput {
       authorize(ctx, 'write');
       // A project-limited token cannot expand its own access by creating a project.

@@ -121,9 +121,9 @@ try {
       await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name], cwd: scratch }));
       clients.push(client);
       const tools = (await client.listTools()).tools;
-      assert.equal(tools.length, 44);
+      assert.equal(tools.length, 46);
       for (const requiredTool of ['asset_context_read', 'character_look_save', 'asset_requirement_save', 'image_prompt_save', 'asset_import', 'asset_adopt',
-        'studio_read', 'image_preview', 'shot_save', 'video_prompt_save', 'workflow_register', 'workflow_check', 'script_outline_read', 'ontology_upgrade_preview', 'continuity_report_read', 'continuity_pair_check', 'video_plan_save', 'video_job_submit', 'sequence_save']) {
+        'studio_read', 'image_preview', 'shot_save', 'video_prompt_save', 'workflow_register', 'workflow_check', 'script_outline_read', 'ontology_upgrade_preview', 'continuity_report_read', 'continuity_pair_check', 'asset_library_read', 'asset_library_reuse', 'video_plan_save', 'video_job_submit', 'sequence_save']) {
         assert.ok(tools.some(tool => tool.name === requiredTool), `${name} missing ${requiredTool}`);
       }
       const production = await client.callTool({ name: 'production_read', arguments: { scopeRef: created.scope.scopeRef } });

@@ -20,6 +20,7 @@
     "./changes": "./src/changes/index.ts",
     "./versions": "./src/versions/index.ts",
     "./media": "./src/media/index.ts",
+    "./library": "./src/library/index.ts",
     "./studio": "./src/studio/index.ts",
     "./production": "./src/production/index.ts"
   },

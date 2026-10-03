@@ -14,6 +14,7 @@ export interface OperationRecord {
   fingerprint: string; result: ProjectCreateOutput | ChangesCommitOutput | MediaWriteOutput | StudioWriteOutput | ProductionWriteOutput;
 }
 export interface ProjectRepository {
+  listScopes(input: { allowedProjectRefs: readonly string[] | null }): ProjectOpen[];
   list(input: { after?: string; limit: number; allowedProjectRefs: readonly string[] | null }): Project[];
   open(projectRef: string, branchRef?: string): ProjectOpen | undefined;
   create(value: ProjectOpen): void;

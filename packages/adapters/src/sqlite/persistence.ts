@@ -20,6 +20,13 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
     migrate(db, options.migrationsDirectory);
   } catch (error) { db.close(); throw error; }
   const projects: ProjectRepository = {
+    listScopes({ allowedProjectRefs }) {
+      if (allowedProjectRefs?.length === 0) return [];
+      const rows = db.prepare(`SELECT p.project_ref AS projectRef, p.name, p.created_at AS createdAt, b.scope_ref AS scopeRef, b.branch_ref AS branchRef, b.revision
+        FROM projects p JOIN branches b ON b.project_ref=p.project_ref ${allowedProjectRefs ? `WHERE p.project_ref IN (${allowedProjectRefs.map(() => '?').join(',')})` : ''} ORDER BY b.scope_ref`)
+        .all(...(allowedProjectRefs ?? [])) as (Project & ProjectOpen['scope'])[];
+      return rows.map(row => ({ project: { projectRef: row.projectRef, name: row.name, createdAt: row.createdAt }, scope: { projectRef: row.projectRef, scopeRef: row.scopeRef, branchRef: row.branchRef, revision: row.revision } }));
+    },
     list({ after, limit, allowedProjectRefs }) {
       if (allowedProjectRefs?.length === 0) return [];
       const clauses: string[] = []; const parameters: (string | number)[] = [];

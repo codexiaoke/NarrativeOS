@@ -1,5 +1,6 @@
 import { BusinessError, Value } from '@narrativeos/contracts/common';
 import type { ContentSnapshot } from '@narrativeos/contracts/changes';
+import type { AssetLibraryReuseInput, ReusableImage } from '@narrativeos/contracts/library';
 import type { SceneData } from '@narrativeos/contracts/script';
 import { StudioReadInputSchema, VisualAdoptInputSchema, VisualImportInputSchema, VisualPromptSaveInputSchema,
   VisualReviewInputSchema, VisualSubjectSaveInputSchema, type StudioReadOutput, type StudioState,
@@ -79,6 +80,16 @@ export function createStudio(ports: { persistence: Persistence; system: System; 
     });
   }
   return {
+    importStoredAsset(input: Extract<AssetLibraryReuseInput, { targetKind: 'studio' }>, asset: ReusableImage, ctx: ExecutionContext): StudioWriteOutput {
+      return write('asset_library_reuse', input, ctx, (state, narrative) => {
+        const current = subject(state, input.subjectRef);
+        if (current.anchorFingerprint !== anchor(narrative, current.kind, current.anchorRef, current.blockRef)) invalid('剧本或地点已变化，请先复核目标视觉设计。');
+        const assetRef = system.newRef('studio_asset'), candidateRef = system.newRef('studio_candidate');
+        state.assets.push({ ...asset, assetRef, createdAt: system.now() });
+        state.candidates.push({ candidateRef, subjectRef: current.subjectRef, subjectVersion: current.version, anchorFingerprint: current.anchorFingerprint, assetRef, createdAt: system.now() });
+        return { ref: candidateRef };
+      });
+    },
     studioRead(input: { scopeRef: string }, ctx: ExecutionContext): StudioReadOutput {
       if (!Value.Check(StudioReadInputSchema, input)) invalid('视觉资产读取参数无效。');
       const { narrative, project } = scope(input.scopeRef, ctx, 'read');

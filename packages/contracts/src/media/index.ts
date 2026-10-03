@@ -36,6 +36,9 @@ export const AssetRecordSchema = Type.Object({ assetRef: ReferenceSchema, sha256
   mimeType: Type.Union([Type.Literal('image/png'), Type.Literal('image/jpeg'), Type.Literal('image/webp')]),
   width: Type.Integer({ minimum: 1 }), height: Type.Integer({ minimum: 1 }), sizeBytes: Type.Integer({ minimum: 1 }),
   source: ImageSourceSchema, createdAt: Type.String(),
+  reusedFrom: Type.Optional(Type.Object({ projectRef: ReferenceSchema, scopeRef: ReferenceSchema, collection: Type.Union([Type.Literal('character'), Type.Literal('studio')]),
+    candidateRef: ReferenceSchema, assetRef: ReferenceSchema, stateRevision: ReferenceSchema, note: Type.String({ minLength: 1, maxLength: 2000 }),
+  }, { additionalProperties: false })),
 }, { additionalProperties: false });
 export const AssetCandidateRecordSchema = Type.Object({ candidateRef: ReferenceSchema, requirementRef: ReferenceSchema,
   requirementVersion: Type.Integer({ minimum: 1 }), assetRef: ReferenceSchema, promptRef: Type.Optional(ReferenceSchema),

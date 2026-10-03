@@ -10,6 +10,7 @@ import { GraphReadInputSchema, GraphReadOutputSchema } from '@narrativeos/contra
 import { ScriptOutlineInputSchema, ScriptOutlineOutputSchema } from '@narrativeos/contracts/script';
 import { ContinuityReportInputSchema, ContinuityReportOutputSchema, ContinuityPairCheckInputSchema, ContinuityPairCheckOutputSchema } from '@narrativeos/contracts/continuity';
 import { OntologyUpgradePreviewInputSchema, OntologyUpgradePreviewOutputSchema } from '@narrativeos/contracts/ontology';
+import { AssetLibraryReadInputSchema, AssetLibraryReadOutputSchema, AssetLibraryReuseObjectSchema, AssetLibraryReuseOutputSchema } from '@narrativeos/contracts/library';
 import { MediaReadInputSchema, MediaReadOutputSchema, LookSaveInputSchema, RequirementSaveInputSchema,
   ImagePromptSaveInputSchema, AssetImportInputSchema, AssetAdoptInputSchema, AssetReviewInputSchema, MediaWriteOutputSchema,
   ImagePreviewInputSchema, ImagePreviewOutputSchema } from '@narrativeos/contracts/media';
@@ -46,7 +47,12 @@ export function createCapabilities(application: Application): readonly Capabilit
   const media = application.media;
   const studio = application.studio;
   const production = application.production;
+  const library = application.library;
   return [
+    ...(library ? [
+      define({ name: 'asset_library_read', path: '/api/assets/library/read', description: '检索当前连接可读取的所有作品素材，包括人物、场景、道具、分镜图、音视频参考及生成视频。支持类型、作品和文字筛选；分页固定目录版本，目录变化须重新读取。返回候选、采用及复核状态，不进行语义检索或自动采用。', inputSchema: AssetLibraryReadInputSchema, outputSchema: AssetLibraryReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: library.assetLibraryRead }),
+      define({ name: 'asset_library_reuse', path: '/api/assets/library/reuse', description: '将有读取权限的来源图片复用为目标作品指定用途的新候选，保存来源作品、状态版本与说明。人物须匹配图片用途，场景、道具、分镜须匹配设计类型；来源与目标需要有效版本且不待复核。targetKind=character 时填 requirementRef、expectedMediaRevision；studio 时填 subjectRef、expectedStudioRevision；两组字段不可混用。不自动采用。', inputSchema: AssetLibraryReuseObjectSchema, outputSchema: AssetLibraryReuseOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: library.assetLibraryReuse }),
+    ] : []),
     define({ name: 'continuity_report_read', path: '/api/script/continuity/read', description: '按版本、分集或关联对象读取显式断言的连续性报告：覆盖数量、来源失效、待检查断言对和有效 Jev 结论。读取不调用模型；分页固定版本与筛选范围，最多枚举10000对，超出须缩小范围。不代表未关联正文或整剧质量已通过。',
       inputSchema: ContinuityReportInputSchema, outputSchema: ContinuityReportOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.continuityReportRead }),
     define({ name: 'continuity_pair_check', path: '/api/script/continuity/check', description: '选择报告中的两条相关显式断言进行有限连续性检查。服务读取真实内容、两条版本及本体；来源过期需先复核，确定性规则可判的本地完成，其余调用配置的 Jev 并保存记录。仅检查，不自动修改或采用设定。',
