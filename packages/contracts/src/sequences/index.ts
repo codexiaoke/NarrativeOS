@@ -3,6 +3,11 @@ const Time = Type.Number({ minimum: 0, maximum: 1200 });
 const Duration = Type.Number({ exclusiveMinimum: 0, maximum: 1200 });
 const Color = Type.String({ pattern: '^#[0-9a-fA-F]{6}$' });
 const Position = Type.Number({ minimum: 0, maximum: 1 });
+export const SequenceSoundCueSchema = Type.Object({ cueRef: ReferenceSchema,
+  kind: Type.Union([Type.Literal('dialogue'), Type.Literal('effect'), Type.Literal('ambience'), Type.Literal('music')]),
+  atSeconds: Type.Number({ minimum: 0, maximum: 1200 }), description: Type.String({ minLength: 1, maxLength: 500 }),
+  speakerRef: Type.Optional(ReferenceSchema), spokenText: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
+}, { additionalProperties: false });
 export const SubtitleSchema = Type.Object({ subtitleRef: ReferenceSchema, atSeconds: Time, durationSeconds: Duration,
   text: Type.String({ minLength: 1, maxLength: 1000 }),
 }, { additionalProperties: false });

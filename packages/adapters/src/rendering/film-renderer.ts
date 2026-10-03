@@ -8,6 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { FilmRenderer } from '@narrativeos/core/ports';
 import { FilmArtifactSchema, type FilmArtifact, type FilmReadiness, type FilmSpec } from '@narrativeos/contracts/films';
 import { Value } from '@narrativeos/contracts/common';
+import { prepareProjectBundle } from './project-bundle.js';
 type Probe = { streams: { codec_type?: string; width?: number; height?: number; avg_frame_rate?: string; duration?: string }[]; format: { duration?: string } };
 const fail = (code: string, message: string): never => { throw { code, message }; };
 const validHash = (hash: string) => /^[a-f0-9]{64}$/.test(hash);
@@ -58,10 +59,15 @@ export function createFilmRenderer(options: { root: string; videoRoot: string; i
       const [version, probeVersion, filters, encoders] = await Promise.all([run(binary, ['-version']), run(probeBinary, ['-version']), run(binary, ['-hide_banner', '-filters']), run(binary, ['-hide_banner', '-encoders'])]);
       await access(options.fontPath);
       result = ['drawtext', 'overlay', 'scale', 'fps', 'amix', 'alimiter'].every(filter => filters.includes(` ${filter} `)) && ['libx264', 'aac', 'pcm_s16le'].every(encoder => encoders.includes(` ${encoder} `))
-        ? { ready: true, message: '可在本机导出 MP4，支持中文字幕、图文与真实音轨。', ffmpegVersion: version.split('\n')[0]!, ffprobeVersion: probeVersion.split('\n')[0]! }
+        ? { ready: true, message: '可在本机导出 MP4 和 OTIO 剪辑工程，支持中文字幕、图文与真实音轨。', ffmpegVersion: version.split('\n')[0]!, ffprobeVersion: probeVersion.split('\n')[0]! }
         : { ready: false, message: '渲染工具缺少字幕或图文能力，请修复安装后重试。' };
     } catch { result = { ready: false, message: '渲染工具或中文字幕字体缺失，请修复 NarrativeOS 安装后重试。' }; }
     checked = { at: Date.now(), result }; return result;
+  }
+  async function saveArtifact(path: string, artifact: FilmArtifact, exportRef: string, fingerprint: string) {
+    const target = artifactPath(artifact.sha256); await mkdir(join(objects, artifact.sha256.slice(0, 2)), { recursive: true, mode: 0o700 }); await rename(path, target);
+    await mkdir(receipts, { recursive: true, mode: 0o700 }); const receiptPath = join(receipts, createHash('sha256').update(exportRef).digest('hex') + '.json'), temporary = `${receiptPath}.${randomUUID()}.tmp`;
+    await writeFile(temporary, JSON.stringify({ fingerprint, artifact }), { mode: 0o600, flag: 'wx' }); await rename(temporary, receiptPath); return artifact;
   }
   return {
     check, shutdown() { stopping = true; },
@@ -84,6 +90,13 @@ export function createFilmRenderer(options: { root: string; videoRoot: string; i
       const execute = (args: string[], callback = heartbeat) => run(binary, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args, '-progress', 'pipe:1'], { cwd: directory, isCancelled: input.isCancelled, heartbeat: callback }, 2 * 60 * 60 * 1000);
       try {
         await copyFile(options.fontPath, join(directory, 'font.otf'));
+        if (spec.format === 'otio_bundle') {
+          const { path, hasAudio } = await prepareProjectBundle({ directory, spec, videoRoot: options.videoRoot, imageRoot: options.imageRoot, referenceRoot: options.referenceRoot,
+            verified, probe, execute, onProgress: input.onProgress, assertActive() { if (stopping) throw { resumable: true }; if (input.isCancelled()) throw { cancelled: true }; } });
+          const artifact: FilmArtifact = { sha256: await bytesHash(path), mimeType: 'application/zip', sizeBytes: (await stat(path)).size,
+            durationSeconds: totalFrames / fps, width, height, fps, hasAudio };
+          return await saveArtifact(path, artifact, input.exportRef, input.fingerprint);
+        }
         let cumulative = 0, priorFrames = 0, temporaryBytes = 0; const normalized: string[] = [];
         for (const [index, row] of spec.entries.entries()) {
           if (stopping) throw { resumable: true };
@@ -150,10 +163,7 @@ export function createFilmRenderer(options: { root: string; videoRoot: string; i
         const durationSeconds = Number(metadata.format.duration), sizeBytes = (await stat(path)).size;
         if (!video || !Number.isFinite(durationSeconds) || Math.abs(durationSeconds - totalFrames / fps) > 0.1 || video.width !== width || video.height !== height || !sizeBytes || sizeBytes > 8 * 1024 ** 3) fail('invalid_output', '成片的时长、画幅或文件大小未通过核对，请调整后重试。');
         const sha256 = await bytesHash(path), artifact: FilmArtifact = { sha256, mimeType: 'video/mp4', sizeBytes, durationSeconds, width, height, fps, hasAudio: metadata.streams.some(row => row.codec_type === 'audio') };
-        const target = artifactPath(sha256); await mkdir(join(objects, sha256.slice(0, 2)), { recursive: true, mode: 0o700 }); await rename(path, target);
-        await mkdir(receipts, { recursive: true, mode: 0o700 }); const receiptPath = join(receipts, createHash('sha256').update(input.exportRef).digest('hex') + '.json'), temporary = `${receiptPath}.${randomUUID()}.tmp`;
-        await writeFile(temporary, JSON.stringify({ fingerprint: input.fingerprint, artifact }), { mode: 0o600, flag: 'wx' }); await rename(temporary, receiptPath);
-        return artifact;
+        return await saveArtifact(path, artifact, input.exportRef, input.fingerprint);
       } finally { await rm(directory, { recursive: true, force: true }); }
     },
     async fileSize(hash) { return (await stat(artifactPath(hash))).size; },

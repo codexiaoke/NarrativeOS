@@ -54,6 +54,37 @@ test('真实FFmpeg拼接入点、黑场、中文字幕与图文，混入真实�
   assert.ok(rms(0.2) > 500); assert.ok(rms(1.65) < 50); assert.ok(rms(2.15) > 500); assert.ok(rms(2.75) < 50);
   assert.deepEqual(await createFilmRenderer(options).lookup('real', 'real-spec'), artifact); assert.equal(await renderer.lookup('real', 'other-spec'), undefined);
   assert.deepEqual(await renderer.render(input), artifact, '已落盘结果跨重建读取，不重复渲染');
+  const project = await renderer.render({ ...input, exportRef: 'project', fingerprint: 'project-spec', spec: { ...spec, format: 'otio_bundle' } });
+  assert.equal(project.mimeType, 'application/zip'); assert.equal(project.durationSeconds, 3); assert.equal(project.hasAudio, true);
+  const projectFile = await renderer.file(project.sha256), projectBytes: Buffer[] = []; for await (const part of projectFile.stream) projectBytes.push(Buffer.from(part));
+  const archive = Buffer.concat(projectBytes); assert.equal(archive.readUInt32LE(0), 0x04034b50); await writeFile(join(root, 'project.zip'), archive);
+  // ZIP central directory: verify portable names, stored OTIO and source hashes without another archive dependency.
+  const entries = new Map<string, Buffer>(); let cursor = 0;
+  while (cursor + 46 <= archive.length) {
+    if (archive.readUInt32LE(cursor) !== 0x02014b50) { cursor++; continue; }
+    const method = archive.readUInt16LE(cursor + 10), length = archive.readUInt32LE(cursor + 20), nameSize = archive.readUInt16LE(cursor + 28), extraSize = archive.readUInt16LE(cursor + 30), commentSize = archive.readUInt16LE(cursor + 32), offset = archive.readUInt32LE(cursor + 42);
+    const name = archive.subarray(cursor + 46, cursor + 46 + nameSize).toString(); assert.ok(!name.startsWith('/') && !name.includes('..'));
+    const start = offset + 30 + archive.readUInt16LE(offset + 26) + archive.readUInt16LE(offset + 28), bytes = archive.subarray(start, start + length);
+    entries.set(name, method === 8 ? (await import('node:zlib')).inflateRawSync(bytes) : bytes); cursor += 46 + nameSize + extraSize + commentSize;
+  }
+  const timeline = JSON.parse(entries.get('timeline.otio')!.toString()), tracks = timeline.tracks.children;
+  assert.equal(timeline.OTIO_SCHEMA, 'Timeline.1'); assert.equal(timeline.name, spec.title); assert.equal(timeline.tracks.source_range.duration.value, 72);
+  assert.equal(tracks[0].children[0].source_range.start_time.value, 24); assert.equal(tracks[0].children[0].source_range.duration.value, 36);
+  assert.equal(tracks[0].children[1].OTIO_SCHEMA, 'Gap.1'); assert.equal(tracks[0].children[1].source_range.duration.value, 12);
+  assert.equal(tracks.filter((row: { kind: string }) => row.kind === 'Video').length, 4); assert.equal(tracks.filter((row: { kind: string }) => row.kind === 'Audio').length, 2);
+  for (const track of tracks) for (const clip of track.children) if (clip.OTIO_SCHEMA === 'Clip.2') assert.ok(entries.has(clip.media_references.DEFAULT_MEDIA.target_url));
+  assert.deepEqual(entries.get(`originals/video-${red.sha256}.mp4`), await readFile(join(root, 'red.mp4')));
+  assert.match(entries.get('subtitles.srt')!.toString(), /中文 \$100/); assert.match(entries.get('README.md')!.toString(), /不是剪辑软件原生标题/);
+  await writeFile(join(root, 'subtitle.png'), entries.get('media/layer-2.png')!);
+  const subtitlePixels = await command(ffmpeg, ['-v', 'error', '-i', join(root, 'subtitle.png'), '-frames:v', '1', '-pix_fmt', 'rgba', '-f', 'rawvideo', 'pipe:1']);
+  assert.equal(subtitlePixels[3], 0, '字幕图片的空白区透明');
+  assert.ok(subtitlePixels.some((value, index) => index % 4 === 3 && value > 200), '字幕字形有有效透明度');
+  assert.deepEqual(await createFilmRenderer(options).lookup('project', 'project-spec'), project);
+  if (process.env.NARRATIVEOS_OTIO_PYTHON) {
+    const expanded = join(root, 'expanded'); await mkdir(expanded); for (const [name, bytes] of entries) { await mkdir(join(expanded, name, '..'), { recursive: true }); await writeFile(join(expanded, name), bytes); }
+    await command(process.env.NARRATIVEOS_OTIO_PYTHON, ['tests/acceptance/verify-otio.py', expanded]);
+  }
+  if (process.env.NARRATIVEOS_FILM_PROOF_DIRECTORY) await copyFile(join(root, 'project.zip'), join(process.env.NARRATIVEOS_FILM_PROOF_DIRECTORY, 'narrativeos-editor-proof.zip'));
   await assert.rejects(renderer.render({ ...input, exportRef: 'short', spec: { ...spec, entries: [{ ...spec.entries[0]!, sourceInSeconds: 3.8 } as FilmSpec['entries'][number]] } }), (error: { code?: string }) => error.code === 'video_too_short');
   await assert.rejects(renderer.render({ ...input, exportRef: 'cancelled', isCancelled: () => true }), (error: { cancelled?: boolean }) => error.cancelled === true);
   await assert.rejects(renderer.render({ ...input, exportRef: 'short-audio', spec: { ...spec, postProduction: { ...spec.postProduction!, audioOverlays: [{ ...spec.postProduction!.audioOverlays[0]!, sourceInSeconds: 0.9 }] } } }), (error: { code?: string }) => error.code === 'audio_too_short');

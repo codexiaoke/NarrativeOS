@@ -40,8 +40,8 @@ export function createFilms(ports: { persistence: Persistence; system: System; r
     });
     const exportRef = system.newRef('film_export'), now = system.now();
     (state.filmExports ??= []).push({ exportRef, sequenceRef: sequence.sequenceRef, sequenceVersion: sequence.version,
-      sequenceFingerprint: system.fingerprint(sequence), title: sequence.title, status: 'queued', progress: 0, stage: '导出已保存，等待后台制作',
-      spec: { title: sequence.title, settings: structuredClone(input.settings), entries, audioFiles, ...(sequence.postProduction ? { postProduction: structuredClone(sequence.postProduction) } : {}) },
+      sequenceFingerprint: system.fingerprint(sequence), title: sequence.title, format: input.format ?? 'mp4', status: 'queued', progress: 0, stage: '导出已保存，等待后台制作',
+      spec: { title: sequence.title, format: input.format ?? 'mp4', settings: structuredClone(input.settings), entries, audioFiles, soundCues: structuredClone(sequence.soundCues), ...(sequence.postProduction ? { postProduction: structuredClone(sequence.postProduction) } : {}) },
       clientId: ctx.clientId, createdAt: now, updatedAt: now });
     return { ref: exportRef };
   }
@@ -78,7 +78,7 @@ export function createFilms(ports: { persistence: Persistence; system: System; r
       if (!Value.Check(FilmExportCancelInputSchema, input)) invalid('成片重试参数无效。');
       return ports.write('film_export_retry', input, ctx, (state, narrative) => {
         const previous = record(state, input.exportRef); if (!['failed', 'cancelled'].includes(previous.status)) invalid('只有失败或取消的导出可以重试。');
-        return add(state, narrative, { ...input, sequenceRef: previous.sequenceRef, expectedSequenceVersion: previous.sequenceVersion, settings: previous.spec.settings }, ctx);
+        return add(state, narrative, { ...input, sequenceRef: previous.sequenceRef, expectedSequenceVersion: previous.sequenceVersion, settings: previous.spec.settings, format: previous.spec.format ?? 'mp4' }, ctx);
       });
     },
     pendingExports() {
@@ -105,7 +105,7 @@ export function createFilms(ports: { persistence: Persistence; system: System; r
         const artifact = await renderer.lookup(exportRef, fingerprint) ?? await renderer.render({ exportRef, fingerprint, spec: claimed.spec, isCancelled,
           onProgress(progress, stage) { const now = Date.parse(system.now()); if (now - lastUpdate < 3000) return; lastUpdate = now;
             update(scopeRef, exportRef, attempt, row => { row.progress = Math.max(row.progress, Math.min(0.99, progress)); row.stage = stage; row.leaseUntil = new Date(Date.parse(system.now()) + 90_000).toISOString(); }); } });
-        update(scopeRef, exportRef, attempt, row => { if (row.cancelRequested) { row.status = 'cancelled'; row.stage = '已取消'; } else { row.status = 'succeeded'; row.progress = 1; row.artifact = artifact; row.stage = '成片已导出'; } delete row.leaseUntil; });
+        update(scopeRef, exportRef, attempt, row => { if (row.cancelRequested) { row.status = 'cancelled'; row.stage = '已取消'; } else { row.status = 'succeeded'; row.progress = 1; row.artifact = artifact; row.stage = artifact.mimeType === 'application/zip' ? '剪辑工程已导出' : '成片已导出'; } delete row.leaseUntil; });
       } catch (error) {
         const detail = error as { cancelled?: boolean; resumable?: boolean; code?: string; message?: string };
         update(scopeRef, exportRef, attempt, row => {

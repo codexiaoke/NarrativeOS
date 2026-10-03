@@ -124,7 +124,8 @@ export function createServer(options: { application: Application; credentials: r
     const ctx = contexts.get(request)!, info = await films.filmFileInfo(request.query.scopeRef, request.params.exportRef, ctx), range = byteRange(request.headers.range, info.sizeBytes);
     reply.header('accept-ranges', 'bytes').type(info.mimeType);
     if (range === 'invalid') { reply.code(416).header('content-range', `bytes */${info.sizeBytes}`); return reply.send(); }
-    if (request.query.download === '1') reply.header('content-disposition', `attachment; filename="NarrativeOS.mp4"; filename*=UTF-8''${encodeURIComponent(info.title + '.mp4').replace(/[!'()*]/g, value => '%' + value.charCodeAt(0).toString(16))}`);
+    const extension = info.mimeType === 'application/zip' ? '.zip' : '.mp4';
+    if (request.query.download === '1') reply.header('content-disposition', `attachment; filename="NarrativeOS${extension}"; filename*=UTF-8''${encodeURIComponent(info.title + extension).replace(/[!'()*]/g, value => '%' + value.charCodeAt(0).toString(16))}`);
     const file = await films.filmFileRead(request.query.scopeRef, request.params.exportRef, ctx, range);
     if (range) reply.code(206).header('content-range', `bytes ${range.start}-${range.end}/${info.sizeBytes}`).header('content-length', range.end - range.start + 1);
     else reply.header('content-length', info.sizeBytes);

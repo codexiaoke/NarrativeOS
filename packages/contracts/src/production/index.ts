@@ -1,6 +1,7 @@
 import { Type, ReferenceSchema, IdempotencyKeySchema, type Static } from '../common/index.js';
 import { CreativeSourceSchema, ImageSourceSchema } from '../media/index.js';
-import { SequencePostSchema, SequencePostInputSchema } from '../sequences/index.js';
+import { SequencePostSchema, SequencePostInputSchema, SequenceSoundCueSchema } from '../sequences/index.js';
+export { SequenceSoundCueSchema } from '../sequences/index.js';
 import { FilmExportRecordSchema, FilmExportSummarySchema } from '../films/index.js';
 
 const NodeId = Type.String({ minLength: 1, maxLength: 128 });
@@ -160,11 +161,6 @@ const SequenceBlackSchema = Type.Object({ entryRef: ReferenceSchema, kind: Type.
   durationSeconds: Type.Number({ exclusiveMinimum: 0, maximum: 60 }),
 }, { additionalProperties: false });
 export const SequenceEntrySchema = Type.Union([SequenceClipSchema, SequenceBlackSchema]);
-export const SequenceSoundCueSchema = Type.Object({ cueRef: ReferenceSchema,
-  kind: Type.Union([Type.Literal('dialogue'), Type.Literal('effect'), Type.Literal('ambience'), Type.Literal('music')]),
-  atSeconds: Type.Number({ minimum: 0, maximum: 1200 }), description: Type.String({ minLength: 1, maxLength: 500 }),
-  speakerRef: Type.Optional(ReferenceSchema), spokenText: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
-}, { additionalProperties: false });
 export const SequenceRecordSchema = Type.Object({ sequenceRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
   title: Type.String({ minLength: 1, maxLength: 200 }), entries: Type.Array(SequenceEntrySchema, { minItems: 1, maxItems: 80 }),
   soundCues: Type.Array(SequenceSoundCueSchema, { maxItems: 100 }),

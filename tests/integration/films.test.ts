@@ -24,7 +24,7 @@ test('成片持久队列固定剪辑版本，全局单渲染、定向取消、�
   const renderer: FilmRenderer = { shutdown() {}, async check() { return { ready: true, message: 'test' }; }, async lookup() { return reuse ? artifact : undefined; },
     async render(input) { renderingCalls++; assert.equal(input.spec.entries[0]!.durationSeconds, 2); input.onProgress(0.4, '处理素材');
       if (holding) { entered.resolve(); await release.promise; if (input.isCancelled()) throw { cancelled: true }; }
-      if (failNext) { failNext = false; throw { code: 'test_failed', message: '测试媒体失败' }; } return artifact; },
+      if (failNext) { failNext = false; throw { code: 'test_failed', message: '测试媒体失败' }; } return { ...artifact, mimeType: input.spec.format === 'otio_bundle' ? 'application/zip' : 'video/mp4' }; },
     async fileSize() { return file.length; }, async file(_hash, range) { return { sizeBytes: file.length, stream: (async function*() { yield range ? file.subarray(range.start, range.end + 1) : file; })() }; } };
   const ports = { persistence: db, system: { ...system, now: () => time }, ontology: loadOntology(resolve('ontologies/filmmaking/versions/0.2.0/manifest.json')),
     mediaFiles: createMediaFiles(join(directory, 'media')), videoFiles: createVideoFiles(join(directory, 'video')), filmRenderer: renderer,
@@ -55,6 +55,11 @@ test('成片持久队列固定剪辑版本，全局单渲染、定向取消、�
   assert.throws(() => films.filmExportSubmit({ ...base(), sequenceRef: sequence.ref, expectedSequenceVersion: 1, settings }, reader), errorCode('FORBIDDEN'));
   await assert.rejects(films.filmFileRead(scopeRef, second.ref, denied), errorCode('FORBIDDEN'));
   assert.ok(Value.Check(FilmExportReadOutputSchema, films.filmExportRead({ scopeRef }, ctx)));
+  reuse = false;
+  const packageInput = { ...base(), sequenceRef: sequence.ref, expectedSequenceVersion: 1, settings, format: 'otio_bundle' as const };
+  const packageExport = films.filmExportSubmit(packageInput, ctx); assert.equal(db.read.production.read(scopeRef)!.filmExports!.find(row => row.exportRef === packageExport.ref)!.spec.format, 'otio_bundle');
+  const packageCancel = films.filmExportCancel({ ...base(), exportRef: packageExport.ref }, ctx), packageRetry = films.filmExportRetry({ ...base(), exportRef: packageCancel.ref }, ctx);
+  await films.advanceExport(scopeRef, packageRetry.ref); assert.equal(films.filmExportRead({ scopeRef }, ctx).exports.at(-1)!.artifact!.mimeType, 'application/zip');
   production.sequenceSave({ ...base(), sequenceRef: sequence.ref, title: '改为三秒', entries: [{ kind: 'black', durationSeconds: 3 }], soundCues: [], source }, ctx);
   assert.ok(films.filmExportRead({ scopeRef }, ctx).exports.every(row => row.needsReview));
   assert.deepEqual(films.filmExportSubmit(input, ctx), { ...first, replayed: true });
@@ -66,5 +71,7 @@ test('成片持久队列固定剪辑版本，全局单渲染、定向取消、�
     const response = await server.inject({ method: 'GET', url, headers: { ...headers, range } }); assert.equal(response.statusCode, 206); assert.deepEqual(response.rawPayload, file.subarray(start, end + 1)); }
   const bad = await server.inject({ method: 'GET', url, headers: { ...headers, range: 'bytes=999-1000' } }); assert.equal(bad.statusCode, 416);
   const download = await server.inject({ method: 'GET', url: url + '&download=1', headers }); assert.match(download.headers['content-disposition'] as string, /attachment/);
+  const packageDownload = await server.inject({ method: 'GET', url: `/api/films/files/${packageRetry.ref}?scopeRef=${scopeRef}&download=1`, headers });
+  assert.equal(packageDownload.headers['content-type'], 'application/zip'); assert.match(packageDownload.headers['content-disposition'] as string, /NarrativeOS\.zip/); assert.deepEqual(packageDownload.rawPayload, file);
   assert.equal((await server.inject({ method: 'GET', url, headers: { ...headers, authorization: 'Bearer limited' } })).statusCode, 403);
 });

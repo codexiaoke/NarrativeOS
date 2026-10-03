@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ProductionReadOutput, SequenceRecord } from '@narrativeos/contracts/production';
 import { ProductionReadOutputSchema, ProductionWriteOutputSchema } from '@narrativeos/contracts/production';
-import { FilmReadinessOutputSchema, type FilmReadiness, type FilmSettings, type FilmExportSubmitInput, type FilmExportCancelInput } from '@narrativeos/contracts/films';
+import { FilmReadinessOutputSchema, type FilmReadiness, type FilmSettings, type FilmFormat, type FilmExportSubmitInput, type FilmExportCancelInput } from '@narrativeos/contracts/films';
 import { api, ApiError } from '../../lib/api-client';
 import { Button } from '@/components/ui/button';
 const names: Record<string, string> = { queued: '等待制作', rendering: '正在导出', succeeded: '成片已导出', failed: '导出失败', cancelled: '已取消' };
@@ -22,12 +22,12 @@ export function FilmExportPanel({ scopeRef, sequence, data, blocked, onChanged, 
     catch (error) { if (error instanceof ApiError && error.status >= 400 && error.status < 500) { setPending(undefined); if (error.status === 409) onChanged(); } setError(error instanceof Error ? error.message : '导出操作暂时无法完成。'); }
     finally { setBusy(false); }
   }
-  async function submit() {
+  async function submit(format: FilmFormat) {
     setBusy(true); setError('');
     try {
       const current = await api('/api/production/read', { scopeRef }, ProductionReadOutputSchema), latest = current.sequences.filter(row => row.sequenceRef === sequence.sequenceRef).sort((a, b) => b.version - a.version)[0];
       if (!latest || latest.version !== sequence.version) { onChanged(); throw new Error('剪辑已有新版，请读取后确认再导出。'); }
-      await write({ action: 'submit', input: { scopeRef, expectedProductionRevision: current.revision, idempotencyKey: crypto.randomUUID(), sequenceRef: sequence.sequenceRef, expectedSequenceVersion: sequence.version, settings } });
+      await write({ action: 'submit', input: { scopeRef, expectedProductionRevision: current.revision, idempotencyKey: crypto.randomUUID(), sequenceRef: sequence.sequenceRef, expectedSequenceVersion: sequence.version, settings, format } });
     } catch (error) { setError(error instanceof Error ? error.message : '暂时无法读取剪辑。'); } finally { setBusy(false); }
   }
   return <section aria-label={`${sequence.title}成片导出`} className="space-y-3 rounded-md border p-3">
@@ -39,14 +39,16 @@ export function FilmExportPanel({ scopeRef, sequence, data, blocked, onChanged, 
       <label className="text-sm">画幅<select aria-label="成片画幅" className="ml-2 rounded-md border bg-background p-1" value={`${settings.width}x${settings.height}`} onChange={event => { const size = sizes.find(row => `${row.width}x${row.height}` === event.target.value)!; setSettings({ ...settings, width: size.width, height: size.height }); }}>{sizes.map(row => <option key={row.label} value={`${row.width}x${row.height}`}>{row.label}</option>)}</select></label>
       <label className="text-sm">帧率<select aria-label="成片帧率" className="ml-2 rounded-md border bg-background p-1" value={settings.fps} onChange={event => setSettings({ ...settings, fps: Number(event.target.value) as 24 | 25 | 30 })}>{[24, 25, 30].map(value => <option key={value} value={value}>{value} 帧</option>)}</select></label>
       <label className="text-sm">适配<select aria-label="成片画幅适配" className="ml-2 rounded-md border bg-background p-1" value={settings.fit} onChange={event => setSettings({ ...settings, fit: event.target.value as FilmSettings['fit'] })}><option value="contain">完整画面，空处黑边</option><option value="crop">居中裁切，填满画幅</option></select></label>
-      <Button size="sm" disabled={!readiness?.ready || !reviewed || !hasVideos} onClick={() => void submit()}>导出 MP4</Button>
+      <Button size="sm" disabled={!readiness?.ready || !reviewed || !hasVideos} onClick={() => void submit('mp4')}>导出 MP4</Button>
+      <Button size="sm" variant="outline" disabled={!readiness?.ready || !reviewed || !hasVideos} onClick={() => void submit('otio_bundle')}>导出剪辑工程</Button>
     </fieldset>
+    <p className="text-xs text-muted-foreground">剪辑工程包包含 OTIO 时间轴、独立音轨、素材和 SRT。字幕与图文以透明图片分轨保留样式，另附原文供编辑；解压后导入支持 OTIO 的剪辑软件。</p>
     {(!reviewed || !hasVideos) && <p className="text-xs text-amber-300">{!reviewed ? '剪辑的依赖已变化，请编辑并复核后保存。' : '还有占位镜头，请先选择真实视频素材。'}</p>}
     {rows.map(row => <article key={row.exportRef} className="space-y-2 rounded-md bg-muted/30 p-2">
-      <p role="status" className="text-sm font-medium">{names[row.status]} · 剪辑第 {row.sequenceVersion} 版{row.needsReview ? ' · 剪辑已有更新' : ''}</p>
+      <p role="status" className="text-sm font-medium">{row.status === 'succeeded' && row.format === 'otio_bundle' ? '工程已导出' : names[row.status]} · {row.format === 'otio_bundle' ? '剪辑工程' : 'MP4'} · 剪辑第 {row.sequenceVersion} 版{row.needsReview ? ' · 剪辑已有更新' : ''}</p>
       <p className="text-xs text-muted-foreground">{row.stage}</p>
       {row.status === 'rendering' && <progress className="w-full" max={1} value={row.progress} aria-label="成片导出进度" />}
-      {row.artifact && row.status === 'succeeded' && <><video controls preload="metadata" className="max-h-[75dvh] w-full rounded-md bg-black" src={`/api/films/files/${encodeURIComponent(row.exportRef)}?scopeRef=${encodeURIComponent(scopeRef)}`} /><p className="text-xs text-muted-foreground">{row.artifact.durationSeconds.toFixed(2)} 秒 · {row.artifact.width}×{row.artifact.height} · {row.artifact.fps} 帧 · {(row.artifact.sizeBytes / 1024 / 1024).toFixed(1)} MB</p><a className="text-sm underline" href={`/api/films/files/${encodeURIComponent(row.exportRef)}?scopeRef=${encodeURIComponent(scopeRef)}&download=1`}>下载成片 MP4</a></>}
+      {row.artifact && row.status === 'succeeded' && <>{row.artifact.mimeType === 'video/mp4' && <video controls preload="metadata" className="max-h-[75dvh] w-full rounded-md bg-black" src={`/api/films/files/${encodeURIComponent(row.exportRef)}?scopeRef=${encodeURIComponent(scopeRef)}`} />}<p className="text-xs text-muted-foreground">{row.artifact.durationSeconds.toFixed(2)} 秒 · {row.artifact.width}×{row.artifact.height} · {row.artifact.fps} 帧 · {(row.artifact.sizeBytes / 1024 / 1024).toFixed(1)} MB</p><a className="text-sm underline" href={`/api/films/files/${encodeURIComponent(row.exportRef)}?scopeRef=${encodeURIComponent(scopeRef)}&download=1`}>{row.artifact.mimeType === 'application/zip' ? '下载剪辑工程 ZIP' : '下载成片 MP4'}</a></>}
       {!['succeeded', 'failed', 'cancelled'].includes(row.status) && <Button size="sm" variant="outline" disabled={disabled || row.cancelRequested} onClick={() => void write({ action: 'cancel', input: { scopeRef, exportRef: row.exportRef, expectedProductionRevision: data.revision, idempotencyKey: crypto.randomUUID() } })}>{row.cancelRequested ? '正在取消' : '取消这次导出'}</Button>}
       {['failed', 'cancelled'].includes(row.status) && <Button size="sm" variant="outline" disabled={disabled || row.needsReview || !reviewed} onClick={() => void write({ action: 'retry', input: { scopeRef, exportRef: row.exportRef, expectedProductionRevision: data.revision, idempotencyKey: crypto.randomUUID() } })}>重新导出</Button>}
     </article>)}
