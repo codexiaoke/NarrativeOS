@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { defaultProductRoot, initializeRuntime, runtimePaths, atomicJson, acquireRuntimeLock } from '@narrativeos/adapters/files';
 import { startInstance, readActive } from '../runtime/instance.js';
 import { installLoginAgent } from '../runtime/login-agent.js';
+import { installRenderer } from './install-renderer.js';
 export const packageRoot = fileURLToPath(new URL('..', import.meta.url));
 export async function setup(root = defaultProductRoot(), source?: string) {
   if (process.platform !== 'darwin') throw new Error('当前安装只验收 macOS，其他系统尚未发布支持。');
@@ -47,6 +48,7 @@ export async function installRelease(root: string, source?: string) {
   const installedPackage = join(releaseDirectory, 'node_modules', '@narrativeos', 'cli');
   const installed = JSON.parse(await readFile(join(installedPackage, 'package.json'), 'utf8')) as { name: string; version: string };
   if (installed.name !== own.name || installed.version !== own.version) throw new Error('安装来源与当前入口的精确版本不一致，未激活。');
+  await installRenderer(installedPackage);
   const active = { version: own.version, packageDirectory: installedPackage, nodePath: process.execPath, activatedAt: new Date().toISOString() };
   return active;
 }

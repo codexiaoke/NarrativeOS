@@ -51,9 +51,11 @@ try {
   }
   await writeFile(configPath, JSON.stringify(config), { mode: 0o600 }); const originalConfig = await readFile(configPath, 'utf8');
   const members = (await command('tar', ['-tzf', archive])).trim().split('\n');
-  assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/migrations\/[^/]+\.sql|resources\/(skills\/((co-creation|storycraft|creative-research|revision-review|visual-assets|shot-planning|video-prompting)\/SKILL\.md|video-prompting\/references\/minimax-h3\.md|_shared\/(common|decisions|graph|research|persistence|reference-assets|video-production)\.md)|integrations\/(codex\/(integration\.json|README\.md|templates\/plugin\.json)|workbuddy\/(integration\.json|README\.md|templates\/(connector-meta\.json|icon\.svg))))|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.(1|2)\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name)));
+  assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/fonts\/(NotoSansSC-Regular\.otf|OFL\.txt|README\.md)|resources\/migrations\/[^/]+\.sql|resources\/(skills\/((co-creation|storycraft|creative-research|revision-review|visual-assets|shot-planning|video-prompting)\/SKILL\.md|video-prompting\/references\/minimax-h3\.md|_shared\/(common|decisions|graph|research|persistence|reference-assets|video-production)\.md)|integrations\/(codex\/(integration\.json|README\.md|templates\/plugin\.json)|workbuddy\/(integration\.json|README\.md|templates\/(connector-meta\.json|icon\.svg))))|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.(1|2)\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name)));
   assert.ok(members.includes('package/resources/ontologies/filmmaking/versions/0.1.0/manifest.json'));
   assert.ok(members.includes('package/resources/skills/video-prompting/references/minimax-h3.md'));
+  assert.ok(members.includes('package/resources/migrations/20261003000100-continuity-pairs.sql'));
+  assert.ok(members.includes('package/resources/fonts/NotoSansSC-Regular.otf'));
   checks.push('archive contains only explicit release whitelist');
   console.log('正在仓库外用隔离 npm 缓存安装；已禁用安装脚本及 C/C++ 编译器。');
   await command('npm', ['exec', '--yes', '--package', archive, '--', 'narrativeos', 'setup', '--package', archive, '--root', root]); checks.push('outside-repository npx install with scripts disabled and compilers unavailable');
@@ -66,6 +68,7 @@ try {
     assert.equal(response.status, 200); return response.json() as Promise<Record<string, unknown>>;
   };
   assert.equal((await fetch(origin)).status, 200); checks.push('built webpage served from installed package');
+  const rendering = await request('/api/films/readiness', {}); assert.equal(rendering.ready, true); assert.ok(typeof rendering.ffmpegVersion === 'string'); checks.push('installed FFmpeg and bundled Chinese font are executable with general lifecycle scripts disabled');
   const created = await request('/api/projects/create', { name: '发行包持久化验收', idempotencyKey: 'acceptance-one' });
   assert.ok(Value.Check(ProjectCreateOutputSchema, created));
   const draft = await request('/api/changes/commit', { scopeRef: created.scope.scopeRef, expectedRevision: created.scope.revision, idempotencyKey: 'draft-one', summary: '保存场次草稿与待定项', operations: [
