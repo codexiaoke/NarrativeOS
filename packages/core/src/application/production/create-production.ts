@@ -23,6 +23,8 @@ import type { ExecutionContext } from '../execution-context.js';
 import { authorize } from '../access/authorize.js';
 import { candidateReviewReasons } from '../../domain/media/candidate-review.js';
 import { studioCandidateReviewReasons } from '../../domain/studio/candidate-review.js';
+import { voiceNeedsReview } from '../../domain/media/voice-review.js';
+import { createVoices } from './create-voices.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '没有找到这项制作记录，请重新读取作品。', retryable: false }); };
@@ -178,6 +180,10 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
     for (const ref of row.mediaReferences ?? []) {
       const asset = state.referenceMedia?.find(item => item.assetRef === ref.assetRef);
       if (!asset || asset.sha256 !== ref.sha256 || asset.kind !== ref.kind || asset.mimeType !== ref.mimeType) reasons.push('reference_missing');
+      if (ref.voiceRef) {
+        const voice = (state.voiceIdentities ?? []).filter(row => row.voiceRef === ref.voiceRef).at(-1);
+        if (!voice || voice.version !== ref.voiceVersion || voiceNeedsReview(voice, state, narrative) || !voice.referenceAudioRefs.includes(ref.assetRef)) reasons.push('voice_changed');
+      }
     }
     return [...new Set(reasons)];
   }
@@ -244,6 +250,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
     return { job, selectedPlan, selectedWorkflow, selectedPrompt, selectedShotPrompts };
   }
   return {
+    ...createVoices({ persistence, system, write, ...(referenceMediaFiles ? { files: referenceMediaFiles } : {}), readNarrative(scopeRef, ctx) { return scope(scopeRef, ctx, 'read').narrative; } }),
     productionRead(input: { scopeRef: string }, ctx: ExecutionContext): ProductionReadOutput {
       if (!Value.Check(ProductionReadInputSchema, input)) invalid('制作记录读取参数无效。');
       const { narrative, project } = scope(input.scopeRef, ctx, 'read');
@@ -596,7 +603,13 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           const asset = state.referenceMedia?.find(item => item.assetRef === selection.assetRef) ?? missing();
           if (asset.kind !== slot.kind) invalid('参考素材类型与工作流槽位不符。');
           if (slot.shotSlotId && !shotPrompts?.some(item => item.slotId === slot.shotSlotId)) invalid('参考素材没有对应的时间线镜头。');
-          return { ...selection, kind: asset.kind, sha256: asset.sha256, mimeType: asset.mimeType };
+          const voice = selection.voiceRef ? (state.voiceIdentities ?? []).filter(row => row.voiceRef === selection.voiceRef).at(-1) ?? missing() : undefined;
+          if (voice) {
+            const referenceShots = nativeReferenceShots ?? (slot.shotSlotId ? [shot(state, shotPrompts!.find(item => item.slotId === slot.shotSlotId)!.shotRef)] : shotPrompts?.map(row => shot(state, row.shotRef)) ?? [selectedShot]);
+            if (asset.kind !== 'audio' || !voice.referenceAudioRefs.includes(asset.assetRef) || !referenceShots.some(row => row.characterRefs.includes(voice.characterRef))) invalid('声音身份、参考音频和镜头人物不一致。');
+            if (voiceNeedsReview(voice, state, narrative)) invalid('人物或声音参考已变化，请先复核声音身份。');
+          }
+          return { ...selection, kind: asset.kind, sha256: asset.sha256, mimeType: asset.mimeType, ...(voice ? { voiceVersion: voice.version } : {}) };
         });
         const previous = input.planRef ? plan(state, input.planRef) : undefined;
         if (previous && previous.shotRef !== selectedShot.shotRef) invalid('执行方案不能转移到其他镜头。');

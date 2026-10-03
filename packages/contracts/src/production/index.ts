@@ -21,7 +21,15 @@ export const ReferenceMediaMimeSchema = Type.Union([Type.Literal('audio/wav'), T
 export const ReferenceMediaRecordSchema = Type.Object({ assetRef: ReferenceSchema, kind: ReferenceMediaKindSchema,
   label: Type.String({ minLength: 1, maxLength: 200 }), sha256: Type.String({ pattern: '^[a-f0-9]{64}$' }),
   mimeType: ReferenceMediaMimeSchema, sizeBytes: Type.Integer({ minimum: 1 }), source: ImageSourceSchema, createdAt: Type.String(),
+  reusedFrom: Type.Optional(Type.Object({ projectRef: ReferenceSchema, scopeRef: ReferenceSchema, assetRef: ReferenceSchema, stateRevision: ReferenceSchema,
+    note: Type.String({ minLength: 1, maxLength: 2000 }),
+  }, { additionalProperties: false })),
 }, { additionalProperties: false });
+export const VoiceIdentitySchema = Type.Object({ voiceRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }), characterRef: ReferenceSchema,
+  characterRevision: ReferenceSchema, label: Type.String({ minLength: 1, maxLength: 200 }), description: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
+  referenceAudioRefs: Type.Array(ReferenceSchema, { maxItems: 8, uniqueItems: true }), source: CreativeSourceSchema, createdAt: Type.String(),
+}, { additionalProperties: false });
+export type VoiceIdentity = Static<typeof VoiceIdentitySchema>;
 export const ReferenceMediaSlotSchema = Type.Object({ slotId: ReferenceSchema, label: Type.String({ minLength: 1, maxLength: 120 }),
   kind: ReferenceMediaKindSchema, port: WorkflowPortSchema,
   mirrorPorts: Type.Optional(Type.Array(WorkflowPortSchema, { maxItems: 32 })), shotSlotId: Type.Optional(ReferenceSchema),
@@ -89,9 +97,10 @@ export const ResolvedReferenceSchema = Type.Object({ ...ReferenceSelectionSchema
   assetRef: ReferenceSchema, sha256: Type.String({ pattern: '^[a-f0-9]{64}$' }),
   mimeType: Type.Union([Type.Literal('image/png'), Type.Literal('image/jpeg'), Type.Literal('image/webp')]),
 }, { additionalProperties: false });
-export const ReferenceMediaSelectionSchema = Type.Object({ slotId: ReferenceSchema, assetRef: ReferenceSchema }, { additionalProperties: false });
+export const ReferenceMediaSelectionSchema = Type.Object({ slotId: ReferenceSchema, assetRef: ReferenceSchema, voiceRef: Type.Optional(ReferenceSchema) }, { additionalProperties: false });
 export const ResolvedReferenceMediaSchema = Type.Object({ ...ReferenceMediaSelectionSchema.properties,
   kind: ReferenceMediaKindSchema, sha256: Type.String({ pattern: '^[a-f0-9]{64}$' }), mimeType: ReferenceMediaMimeSchema,
+  voiceVersion: Type.Optional(Type.Integer({ minimum: 1 })),
 }, { additionalProperties: false });
 const NativeTimelineEntrySchema = Type.Object({ shotRef: ReferenceSchema,
   startSeconds: Type.Number({ minimum: 0, maximum: 600 }),
@@ -161,6 +170,7 @@ export const ProductionStateSchema = Type.Object({ scopeRef: ReferenceSchema, re
   shots: Type.Array(ShotRecordSchema), prompts: Type.Array(VideoPromptRecordSchema), workflows: Type.Array(WorkflowRecordSchema),
   plans: Type.Array(VideoPlanRecordSchema), jobs: Type.Array(VideoJobRecordSchema), sequences: Type.Array(SequenceRecordSchema),
   referenceMedia: Type.Optional(Type.Array(ReferenceMediaRecordSchema)),
+  voiceIdentities: Type.Optional(Type.Array(VoiceIdentitySchema)),
   spatialLayouts: Type.Optional(Type.Array(SpatialLayoutRecordSchema)),
   videoFeedbacks: Type.Optional(Type.Array(VideoFeedbackRecordSchema)),
   videoAdoptions: Type.Optional(Type.Array(VideoAdoptionRecordSchema)),
@@ -225,6 +235,21 @@ export const ReferenceMediaImportInputSchema = Type.Object({ ...WriteBase,
   declaredMimeType: ReferenceMediaMimeSchema, dataBase64: Type.String({ minLength: 1, maxLength: 22_000_000 }),
   source: ImageSourceSchema,
 }, { additionalProperties: false });
+export const ReferenceMediaReuseInputSchema = Type.Object({ ...WriteBase, sourceScopeRef: ReferenceSchema, sourceAssetRef: ReferenceSchema,
+  expectedSourceRevision: ReferenceSchema, label: ReferenceMediaRecordSchema.properties.label, note: Type.String({ minLength: 1, maxLength: 2000 }),
+}, { additionalProperties: false });
+export type ReferenceMediaReuseInput = Static<typeof ReferenceMediaReuseInputSchema>;
+export const VoiceIdentityReadInputSchema = Type.Object({ scopeRef: ReferenceSchema, characterRef: Type.Optional(ReferenceSchema) }, { additionalProperties: false });
+export const VoiceIdentityReadOutputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema, narrativeRevision: ReferenceSchema,
+  identities: Type.Array(VoiceIdentitySchema), reviewRefs: Type.Array(ReferenceSchema),
+}, { additionalProperties: false });
+export const VoiceIdentitySaveInputSchema = Type.Object({ ...WriteBase, expectedNarrativeRevision: ReferenceSchema, voiceRef: Type.Optional(ReferenceSchema),
+  characterRef: ReferenceSchema, label: VoiceIdentitySchema.properties.label, description: VoiceIdentitySchema.properties.description,
+  referenceAudioRefs: VoiceIdentitySchema.properties.referenceAudioRefs, source: CreativeSourceSchema,
+}, { additionalProperties: false });
+export type VoiceIdentityReadInput = Static<typeof VoiceIdentityReadInputSchema>;
+export type VoiceIdentityReadOutput = Static<typeof VoiceIdentityReadOutputSchema>;
+export type VoiceIdentitySaveInput = Static<typeof VoiceIdentitySaveInputSchema>;
 export const VideoJobSubmitInputSchema = Type.Object({ ...WriteBase, planRef: ReferenceSchema,
   expectedPlanVersion: Type.Integer({ minimum: 1 }) }, { additionalProperties: false });
 export const VideoJobCancelInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema }, { additionalProperties: false });

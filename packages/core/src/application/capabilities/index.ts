@@ -20,6 +20,7 @@ import { ProductionReadInputSchema, ProductionReadOutputSchema, ShotSaveInputSch
   WorkflowRegisterInputSchema, VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, VideoJobCancelInputSchema,
   VideoJobRetryInputSchema, VideoFeedbackSaveInputSchema, VideoAdoptInputSchema, SequenceSaveInputSchema,
   ReferenceMediaImportInputSchema, ProductionWriteOutputSchema, WorkflowCheckInputSchema, WorkflowCheckOutputSchema } from '@narrativeos/contracts/production';
+import { VoiceIdentityReadInputSchema, VoiceIdentityReadOutputSchema, VoiceIdentitySaveInputSchema, ReferenceMediaReuseInputSchema } from '@narrativeos/contracts/production';
 export interface Capability {
   name: string; path: string; description: string; inputSchema: TObject; outputSchema: TObject;
   permission: 'read' | 'write'; readOnly: boolean; idempotent: boolean; external: boolean;
@@ -62,6 +63,9 @@ export function createCapabilities(application: Application): readonly Capabilit
     define({ name: 'ontology_upgrade_preview', path: '/api/ontology/upgrade/preview', description: '只读查看当前作品能否采用服务已安装的新版本体及新增类型、关系。实际升级通过 changes_commit 的独立 ontology_upgrade 操作显式提交，形成新修订；不修改旧快照。',
       inputSchema: OntologyUpgradePreviewInputSchema, outputSchema: OntologyUpgradePreviewOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.ontologyUpgradePreview }),
     ...(production ? [
+      define({ name: 'voice_identity_read', path: '/api/production/voices/read', description: '读取作品或指定人物的声音身份、版本、真实参考音频引用及人物变更后的复核状态。不生成或分析声音，不把身份保存当作声音质量通过。', inputSchema: VoiceIdentityReadInputSchema, outputSchema: VoiceIdentityReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: production.voiceIdentityRead }),
+      define({ name: 'voice_identity_save', path: '/api/production/voices/save', description: '为当前人物保存用户或外部客户端确定的声音说明与参考音频；修订保留声音身份引用并新增版本。参考可暂缺；视频执行时只能绑定原工作流已声明的音频槽，显式传 voiceRef 与 assetRef；身份或人物版本变化要求复核依赖方案。', inputSchema: VoiceIdentitySaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.voiceIdentitySave }),
+      define({ name: 'reference_media_reuse', path: '/api/production/reference/reuse', description: '将可读取作品中的参考音频或视频复用到目标作品，固定来源目录版本与文件校验，保存来源和使用说明；供声音身份或已导入工作流的参考槽选择。不改变工作流、不自动绑定或生成。', inputSchema: ReferenceMediaReuseInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.referenceMediaReuse }),
       define({ name: 'production_read', path: '/api/production/read', description: '读取镜头、视频提示词、导入工作流、参考图执行方案和后台视频任务。任务状态持续保存在服务中，提交后无需让 AI 等待；网页也会定时刷新。',
         inputSchema: ProductionReadInputSchema, outputSchema: ProductionReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: production.productionRead }),
       define({ name: 'workflow_check', path: '/api/production/workflow/check', description: '只读检查已导入工作流对应服务器的节点、固定模型选项、必需输入和节点连线。不安装节点、不下载模型、不修改图、不提交生成。清单检查通过不能证明运行性能或视频质量。',
