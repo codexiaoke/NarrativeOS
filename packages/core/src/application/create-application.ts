@@ -18,6 +18,7 @@ import { createMedia } from './media/create-media.js';
 import { createLibrary } from './media/create-library.js';
 import { createStudio } from './studio/create-studio.js';
 import { createProduction } from './production/create-production.js';
+import { createTasks } from './production/create-tasks.js';
 import type { ComfyClient, VideoFiles, ReferenceMediaFiles } from '../ports/production.js';
 import type { MediaFiles } from '../ports/media.js';
 export type { ExecutionContext } from './execution-context.js';
@@ -48,6 +49,7 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
     library: ports.mediaFiles && media && studio ? createLibrary({ persistence, system, files: ports.mediaFiles, media, studio,
       ...(production ? { readProduction: (scopeRef, ctx) => production.productionRead({ scopeRef }, ctx) } : {}) }) : undefined,
     production,
+    ...createTasks({ persistence, system, ...(production ? { readProduction: (scopeRef, ctx) => production.productionRead({ scopeRef }, ctx) } : {}) }),
     projectCreate(input: ProjectCreateInput, ctx: ExecutionContext): ProjectCreateOutput {
       authorize(ctx, 'write');
       // A project-limited token cannot expand its own access by creating a project.

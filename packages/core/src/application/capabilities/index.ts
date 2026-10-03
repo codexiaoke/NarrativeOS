@@ -22,6 +22,7 @@ import { ProductionReadInputSchema, ProductionReadOutputSchema, ShotSaveInputSch
   ReferenceMediaImportInputSchema, ProductionWriteOutputSchema, WorkflowCheckInputSchema, WorkflowCheckOutputSchema } from '@narrativeos/contracts/production';
 import { VoiceIdentityReadInputSchema, VoiceIdentityReadOutputSchema, VoiceIdentitySaveInputSchema, ReferenceMediaReuseInputSchema } from '@narrativeos/contracts/production';
 import { GenerationServerReadInputSchema, GenerationServerCatalogSchema } from '@narrativeos/contracts/configuration';
+import { TaskReadInputSchema, TaskReadOutputSchema } from '@narrativeos/contracts/tasks';
 export interface Capability {
   name: string; path: string; description: string; inputSchema: TObject; outputSchema: TObject;
   permission: 'read' | 'write'; readOnly: boolean; idempotent: boolean; external: boolean;
@@ -51,6 +52,7 @@ export function createCapabilities(application: Application): readonly Capabilit
   const production = application.production;
   const library = application.library;
   return [
+    define({ name: 'task_read', path: '/api/tasks/read', description: '读取有权限作品与分支的统一视频任务中心，按作品、状态、服务器或逐字检索筛选。返回固定版本分页、真实状态边界累计的阶段耗时、取消/重试是否可用及采用状态；云端等待与生成未拆分时如实合并，历史记录不完整明确标记。读取不触发生成。', inputSchema: TaskReadInputSchema, outputSchema: TaskReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.taskRead }),
     ...(library ? [
       define({ name: 'asset_library_read', path: '/api/assets/library/read', description: '检索当前连接可读取的所有作品素材，包括人物、场景、道具、分镜图、音视频参考及生成视频。支持类型、作品和文字筛选；分页固定目录版本，目录变化须重新读取。返回候选、采用及复核状态，不进行语义检索或自动采用。', inputSchema: AssetLibraryReadInputSchema, outputSchema: AssetLibraryReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: library.assetLibraryRead }),
       define({ name: 'asset_library_reuse', path: '/api/assets/library/reuse', description: '将有读取权限的来源图片复用为目标作品指定用途的新候选，保存来源作品、状态版本与说明。人物须匹配图片用途，场景、道具、分镜须匹配设计类型；来源与目标需要有效版本且不待复核。targetKind=character 时填 requirementRef、expectedMediaRevision；studio 时填 subjectRef、expectedStudioRevision；两组字段不可混用。不自动采用。', inputSchema: AssetLibraryReuseObjectSchema, outputSchema: AssetLibraryReuseOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: library.assetLibraryReuse }),

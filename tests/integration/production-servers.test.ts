@@ -64,6 +64,7 @@ test('算力服务器固定绑定，跨作品与同地址别名共用容量，�
     const resumed = createApplication({ ...ports, persistence: reopened }).production!;
     await resumed.advanceJob(second.scopeRef, b.ref); assert.equal(calls.filter(row => row.jobRef === b.ref).length, 1);
     resumed.videoJobCancel({ ...first.base(), jobRef: a.ref }, ctx); await resumed.advanceJob(first.scopeRef, a.ref);
+    assert.equal(app.taskRead({}, ctx).tasks.find(row => row.taskRef === a.ref)!.canRetry, true);
     await resumed.advanceJob(second.scopeRef, alias.ref);
     assert.equal(calls.find(row => row.jobRef === alias.ref)?.baseUrl, 'http://a.example.test:8188/');
     assert.equal(second.read().jobs.find(row => row.jobRef === alias.ref)!.serverName, 'A别名');
