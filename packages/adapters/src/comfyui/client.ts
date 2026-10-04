@@ -184,9 +184,11 @@ export function createComfyClient(): ComfyClient {
     },
     async cancel({ baseUrl, promptId }) {
       const response = await request(endpoint(baseUrl, `api/jobs/${encodeURIComponent(promptId)}/cancel`), { method: 'POST' });
-      if (response.status === 404) {
-        // Native ComfyUI may have no targeted-cancel extension. A disappeared job
-        // can still be reconciled without interrupting any other generation.
+      if (!response.ok && response.status !== 404) throw new Error('ComfyUI targeted cancellation unavailable');
+      if (response.ok && (await json(response)).cancelled === true) return true;
+      {
+        // An unavailable extension or an unconfirmed cancellation may mean the
+        // job disappeared. Reconcile it without interrupting other generations.
         const queueResponse = await request(endpoint(baseUrl, 'queue'));
         if (!queueResponse.ok) throw new Error('ComfyUI queue unavailable');
         const queue = object(await queueResponse.json());
@@ -202,8 +204,6 @@ export function createComfyClient(): ComfyClient {
         if (!history) throw new Error('ComfyUI history invalid');
         return !Object.hasOwn(history, promptId);
       }
-      if (!response.ok) throw new Error('ComfyUI targeted cancellation unavailable');
-      return (await json(response)).cancelled === true;
     },
     async collect({ baseUrl, filename, subfolder, type }) {
       const url = endpoint(baseUrl, 'view'); url.searchParams.set('filename', filename); url.searchParams.set('subfolder', subfolder); url.searchParams.set('type', type);

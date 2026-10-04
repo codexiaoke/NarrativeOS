@@ -268,6 +268,20 @@ test('原生 ComfyUI 无取消扩展时，已消失的旧任务可核对结束�
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test('取消扩展返回 cancelled false 时，也核对指定旧任务是否已经消失', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const path = String(input);
+    if (path.endsWith('/cancel')) return Response.json({ cancelled: false });
+    if (path.endsWith('/queue')) return Response.json({ queue_running: [], queue_pending: [] });
+    if (path.endsWith('/history/old-job')) return Response.json({});
+    throw new Error(`Unexpected request: ${path}`);
+  };
+  try {
+    assert.equal(await createComfyClient().cancel?.({ baseUrl: 'https://comfy.example.test', promptId: 'old-job' }), true);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test('没有取消扩展时，仍在队列或已有结果的任务不能冒充取消成功', async () => {
   const originalFetch = globalThis.fetch;
   try {
