@@ -7,26 +7,18 @@ const timing = {
 export const VideoPacingSchema = Type.Object({ beats: Type.Array(Type.Union([
   Type.Object({ ...timing, kind: Type.Literal('dialogue'), blockRef: ReferenceSchema }, { additionalProperties: false }),
   Type.Object({ ...timing, kind: Type.Literal('action'), blockRef: ReferenceSchema,
-    description: Type.String({ minLength: 1, maxLength: 1000, description: '这段动作的起点、接触与完成结果；不要用全段笼统的“保持快节奏”。' }),
+    description: Type.String({ minLength: 1, maxLength: 1000, description: '创作 Agent 安排的动作内容。' }),
   }, { additionalProperties: false }),
   Type.Object({ ...timing, kind: Type.Literal('pause'),
-    reason: Type.String({ minLength: 1, maxLength: 1000, description: '停顿期间观众在等待什么、停顿如何结束。' }),
+    reason: Type.String({ minLength: 1, maxLength: 1000, description: '创作 Agent 安排这次停顿的意图。' }),
   }, { additionalProperties: false }),
-]), { maxItems: 100, description: '对白与动作允许重叠，对白可跨切点。草稿可不完整；提交生成前须补齐时序。' }) }, { additionalProperties: false });
+]), { maxItems: 100, description: '可选的内容秒点记录，可以局部标注、重叠或重复引用。节奏由外部创作 Agent 判断，软件不以标注覆盖率限制生成。' }) }, { additionalProperties: false });
 const range = { startSeconds: Type.Number(), durationSeconds: Type.Number() };
-export const VideoPacingCheckSchema = Type.Object({
-  planRef: ReferenceSchema, planVersion: Type.Integer({ minimum: 1 }), ruleVersion: Type.String(),
-  status: Type.Union([Type.Literal('missing'), Type.Literal('incomplete'), Type.Literal('timed')]),
-  generationSeconds: Type.Optional(Type.Number()), coveredSeconds: Type.Number(),
+export const VideoPacingSummarySchema = Type.Object({
+  planRef: ReferenceSchema, planVersion: Type.Integer({ minimum: 1 }),
+  generationSeconds: Type.Optional(Type.Number()), annotatedSeconds: Type.Number(),
   dialogueSeconds: Type.Number(), actionSeconds: Type.Number(), pauseSeconds: Type.Number(),
-  unallocatedRanges: Type.Array(Type.Object(range, { additionalProperties: false })),
-  issues: Type.Array(Type.Object({ kind: Type.Union([Type.Literal('missing_timing'), Type.Literal('invalid_timing'),
-    Type.Literal('duration_unavailable'), Type.Literal('unallocated_time'), Type.Literal('dialogue_untimed')]),
-    description: Type.String(), blockRef: Type.Optional(ReferenceSchema),
-  }, { additionalProperties: false })),
-  attentionRanges: Type.Array(Type.Object({ ...range, kind: Type.Union([Type.Literal('action'), Type.Literal('pause')]),
-    description: Type.String(),
-  }, { additionalProperties: false })),
-}, { additionalProperties: false });
+  unannotatedRanges: Type.Array(Type.Object(range, { additionalProperties: false })),
+}, { additionalProperties: false, description: '可选秒点记录的时间统计，不是节奏评分、问题判定或生成门槛。未标注区间不代表画面空白。' });
 export type VideoPacing = Static<typeof VideoPacingSchema>;
-export type VideoPacingCheck = Static<typeof VideoPacingCheckSchema>;
+export type VideoPacingSummary = Static<typeof VideoPacingSummarySchema>;

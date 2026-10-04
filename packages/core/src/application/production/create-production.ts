@@ -33,7 +33,7 @@ import { selectGenerationServer } from '../../domain/production/server-catalog.j
 import { requestVideoCancellation } from '../../domain/production/job-cancellation.js';
 import type { GenerationServerCatalog } from '@narrativeos/contracts/configuration';
 import { schedulableVideoJobs } from '../../domain/production/job-scheduling.js';
-import { checkVideoPacing } from '../../domain/production/pacing.js';
+import { describeVideoPacing, validateVideoPacing } from '../../domain/production/pacing.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '没有找到这项制作记录，请重新读取作品。', retryable: false }); };
@@ -261,24 +261,25 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
   async function selectedServer(serverRef?: string) {
     return selectGenerationServer(await ports.getComfyServers(), serverRef);
   }
-  function pacingCheck(state: ProductionState, narrative: ContentSnapshot, selected: ProductionState['plans'][number]) {
+  function pacingSummary(state: ProductionState, selected: ProductionState['plans'][number]) {
     let seconds: number | undefined;
     try { seconds = generationSeconds(workflow(state, selected.workflowRef), selected.generationDuration); }
     catch (error) { if (!(error instanceof BusinessError)) throw error; }
+    return selected.pacing ? describeVideoPacing({ planRef: selected.planRef, planVersion: selected.version, generationSeconds: seconds, pacing: selected.pacing }) : undefined;
+  }
+  function pacingBlocks(state: ProductionState, narrative: ContentSnapshot, selected: ProductionState['plans'][number]) {
     const refs = new Set([selected.shotRef, ...(selected.nativeTimeline ?? selected.shotPrompts ?? []).map(row => row.shotRef)]);
     const blocks = [...refs].flatMap(ref => {
       const row = shot(state, ref), scene = narrative.entities.find(item => item.entityRef === row.sceneRef && item.payload.entityType === 'Scene');
       return ((scene?.payload.data as SceneData | undefined)?.blocks ?? []).filter(block => row.blockRefs.includes(block.blockRef));
     });
-    return checkVideoPacing({ planRef: selected.planRef, planVersion: selected.version, generationSeconds: seconds, pacing: selected.pacing, blocks });
+    return blocks;
   }
   function executablePlan(state: ProductionState, narrative: ContentSnapshot, planRef: string, expectedVersion: number) {
     const selected = plan(state, planRef);
     if (selected.version !== expectedVersion) invalid('执行方案已有新版，请重新读取并确认后再提交。');
     generationSeconds(workflow(state, selected.workflowRef), selected.generationDuration);
     if (planReasons(state, selected, narrative).length) invalid('镜头、工作流或参考图已变化，请先复核执行方案。');
-    const timing = pacingCheck(state, narrative, selected);
-    if (timing.status !== 'timed') invalid(`请先补齐片段时序再生成：${timing.issues.map(issue => issue.description).join(' ')}`);
     return selected;
   }
   function pendingVideoJobs(tx = persistence.read) {
@@ -342,7 +343,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         narrativeRevision: project.scope.revision,
         shotReviews: currentShots.map(row => ({ ref: row.shotRef, reasons: shotSpaceChanged(state, row, narrative) ? ['space_changed'] : [] })).filter(row => row.reasons.length),
         planReviews: currentPlans.map(row => ({ ref: row.planRef, reasons: planReasons(state, row, narrative) })).filter(row => row.reasons.length),
-        pacingChecks: currentPlans.map(row => pacingCheck(state, narrative, row)),
+        pacingSummaries: currentPlans.flatMap(row => { const summary = pacingSummary(state, row); return summary ? [summary] : []; }),
         sequenceReviews: currentSequences.map(row => ({ ref: row.sequenceRef, reasons: sequenceReasons(state, row, narrative) })).filter(row => row.reasons.length) };
     },
     shotSave(input: ShotSaveInput, ctx: ExecutionContext): ProductionWriteOutput {
@@ -705,8 +706,10 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           ...(nativeTimeline ? { nativeTimeline } : {}),
           ...(input.generationDuration !== undefined ? { generationDuration: input.generationDuration } : {}),
           ...(input.pacing ? { pacing: input.pacing } : {}), createdAt: system.now() };
-        const invalidTiming = pacingCheck(state, narrative, savedPlan).issues.filter(issue => issue.kind === 'invalid_timing');
-        if (invalidTiming.length) invalid(invalidTiming.map(issue => issue.description).join(' '));
+        if (savedPlan.pacing) {
+          const errors = validateVideoPacing(savedPlan.pacing, pacingSummary(state, savedPlan)?.generationSeconds, pacingBlocks(state, narrative, savedPlan));
+          if (errors.length) invalid(errors.join(' '));
+        }
         state.plans.push(savedPlan);
         return { ref: planRef, version };
       });

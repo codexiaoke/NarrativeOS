@@ -11,8 +11,7 @@ import { BusinessError, Value } from '@narrativeos/contracts/common';
 import { ProductionReadOutputSchema, type VideoPacing } from '@narrativeos/contracts/production';
 const ctx: ExecutionContext = { clientId: 'pacing', permissions: ['read', 'write'], allowedProjectRefs: null };
 const source = { kind: 'user' as const, note: '隔离时序检查，不提交云端。' };
-const timingError = (error: unknown) => error instanceof BusinessError && error.detail.code === 'INVALID_INPUT' && error.detail.message.includes('时序');
-test('共享业务层核对实际剧本与时序，草稿可保存；单次、批量、旧任务重试均不能绕过', async t => {
+test('秒点仅记录创作安排，缺省或局部标注不阻止单次、批量与旧任务重试；保留数据合法性', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'narrativeos-pacing-'));
   const db = createSqlitePersistence({ databasePath: join(dir, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations') });
   t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
@@ -39,33 +38,47 @@ test('共享业务层核对实际剧本与时序，草稿可保存；单次、�
   const input = () => ({ ...base(), shotRef: shots[0]!.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 6,
     nativeTimeline: [{ shotRef: shots[0]!.ref, startSeconds: 0, durationSeconds: 3 }, { shotRef: shots[1]!.ref, startSeconds: 3, durationSeconds: 3 }] });
   const draft = production.videoPlanSave(input(), ctx);
-  assert.equal(read().pacingChecks![0]!.status, 'missing'); assert.equal(read().planReviews.length, 0);
+  assert.deepEqual(read().pacingSummaries, []); assert.equal(read().planReviews.length, 0);
   const submit = (planRef: string) => production.videoJobSubmit({ ...base(), planRef, expectedPlanVersion: 1 }, ctx);
-  await assert.rejects(submit(draft.ref), timingError);
-  const beats: VideoPacing['beats'] = [{ kind: 'action', blockRef: ref('move'), startSeconds: 0, durationSeconds: 2, description: '递出钥匙，对方接住后松手。' },
-    { kind: 'dialogue', blockRef: ref('line'), startSeconds: 1, durationSeconds: 3 }];
+  await submit(draft.ref);
   const revision = read().revision;
-  assert.throws(() => production.videoPlanSave({ ...input(), pacing: { beats: [{ kind: 'action', blockRef: 'unrelated', startSeconds: 0, durationSeconds: 1, description: '无关来源' }] } }, ctx), (error: unknown) => error instanceof BusinessError);
-  assert.equal(read().revision, revision);
-  const incomplete = production.videoPlanSave({ ...input(), pacing: { beats } }, ctx);
-  const timing = read().pacingChecks!.find(row => row.planRef === incomplete.ref)!;
-  assert.deepEqual(timing.unallocatedRanges, [{ startSeconds: 4, durationSeconds: 2 }]);
-  await assert.rejects(submit(incomplete.ref), timingError);
-  const complete = production.videoPlanSave({ ...input(), pacing: { beats: [...beats,
-    { kind: 'pause', startSeconds: 4, durationSeconds: 2, reason: '等待两人把握住的钥匙放开，门外敲击结束停顿。' }] } }, ctx);
-  await assert.rejects(production.videoBatchSubmit({ ...base(), name: '含未规划项目', source, items: [
-    { planRef: complete.ref, expectedPlanVersion: 1 }, { planRef: incomplete.ref, expectedPlanVersion: 1 },
-  ] }, ctx), timingError);
-  assert.equal(read().jobs.length, 0); assert.equal(read().batches!.length, 0);
-  // A failed task from an older release keeps its history but cannot spend on
-  // a new retry until its plan has timing evidence. No stored data migration.
+  for (const beat of [
+    { kind: 'action' as const, blockRef: 'unrelated', startSeconds: 0, durationSeconds: 1, description: '无关来源' },
+    { kind: 'dialogue' as const, blockRef: ref('move'), startSeconds: 0, durationSeconds: 1 },
+    { kind: 'action' as const, blockRef: ref('move'), startSeconds: 5, durationSeconds: 2, description: '超出片长' },
+  ]) {
+    assert.throws(() => production.videoPlanSave({ ...input(), pacing: { beats: [beat] } }, ctx),
+      (error: unknown) => error instanceof BusinessError && error.detail.code === 'INVALID_INPUT');
+    assert.equal(read().revision, revision);
+  }
+  // The Agent can leave most of a clip unannotated, omit dialogue cues, repeat
+  // dialogue, or deliberately hold a long pause. No creative approval flag.
+  const partial = production.videoPlanSave({ ...input(), pacing: { beats: [
+    { kind: 'action', blockRef: ref('move'), startSeconds: 0, durationSeconds: 1, description: '递出钥匙。' },
+  ] } }, ctx);
+  assert.deepEqual(read().pacingSummaries!.find(row => row.planRef === partial.ref)!.unannotatedRanges,
+    [{ startSeconds: 1, durationSeconds: 5 }]);
+  await submit(partial.ref);
+  const beats: VideoPacing['beats'] = [
+    { kind: 'action', blockRef: ref('move'), startSeconds: 0, durationSeconds: 5, description: '一边说话一边接住钥匙。' },
+    { kind: 'dialogue', blockRef: ref('line'), startSeconds: 0, durationSeconds: 1 },
+    { kind: 'dialogue', blockRef: ref('line'), startSeconds: 2, durationSeconds: 1 },
+    { kind: 'pause', startSeconds: 0, durationSeconds: 6, reason: '门外的脚步逐渐逼近。' },
+  ];
+  const annotated = production.videoPlanSave({ ...input(), pacing: { beats } }, ctx);
+  await production.videoBatchSubmit({ ...base(), name: 'Agent安排', source, items: [
+    { planRef: annotated.ref, expectedPlanVersion: 1 }, { planRef: partial.ref, expectedPlanVersion: 1 },
+    { planRef: draft.ref, expectedPlanVersion: 1 },
+  ] }, ctx);
   db.transaction(tx => { const state = tx.production.read(scopeRef)!; state.jobs.push({ jobRef: 'legacy-failed', planRef: draft.ref, planVersion: 1,
     status: 'failed', providerUrl: 'https://fixture.example.test', stage: '旧任务', createdAt: system.now(), updatedAt: system.now() }); tx.production.save(state, state.revision); });
-  await assert.rejects(production.videoJobRetry({ ...base(), jobRef: 'legacy-failed' }, ctx), timingError);
-  assert.equal(app.taskRead({}, ctx).tasks.find(row => row.taskRef === 'legacy-failed')!.canRetry, false);
+  assert.equal(app.taskRead({}, ctx).tasks.find(row => row.taskRef === 'legacy-failed')!.canRetry, true);
+  await production.videoJobRetry({ ...base(), jobRef: 'legacy-failed' }, ctx);
   const restarted = createApplication(ports).production!;
-  assert.equal(restarted.productionRead({ scopeRef }, ctx).pacingChecks!.find(row => row.planRef === complete.ref)!.status, 'timed');
-  assert.ok(Value.Check(ProductionReadOutputSchema, read()));
-  await submit(complete.ref); assert.equal(read().jobs.length, 2); assert.equal(read().jobs.at(-1)!.status, 'queued');
+  const restored = restarted.productionRead({ scopeRef }, ctx);
+  assert.deepEqual(restored.plans.find(row => row.planRef === annotated.ref)!.pacing, { beats });
+  assert.deepEqual(restored.pacingSummaries, read().pacingSummaries);
+  assert.ok(Value.Check(ProductionReadOutputSchema, restored));
+  assert.equal(restored.jobs.length, 7); assert.equal(restored.batches!.length, 1);
   assert.equal(remoteCalls, 0); assert.deepEqual(db.read.production.read(scopeRef)!.workflows[0]!.graph, graph);
 });

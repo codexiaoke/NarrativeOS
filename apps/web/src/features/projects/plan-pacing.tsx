@@ -1,18 +1,16 @@
-import type { VideoPacingCheck } from '@narrativeos/contracts/production';
+import type { VideoPacingSummary } from '@narrativeos/contracts/production';
 
 const rangeText = (row: { startSeconds: number; durationSeconds: number }) =>
   `${row.startSeconds.toFixed(2)}–${(row.startSeconds + row.durationSeconds).toFixed(2)}秒`;
-export function PlanPacing({ check }: { check: VideoPacingCheck | undefined }) {
-  if (!check) return <p className="text-xs text-amber-300">尚未读取片段时序，请刷新后与创作客户端补齐。</p>;
-  return <details className="rounded-md border bg-background p-2 text-xs" open={check.status !== 'timed'}>
-    <summary className="cursor-pointer font-medium">{check.status === 'timed' ? '片段时序已安排' : '片段时序待补齐'}
-      {check.generationSeconds !== undefined ? ` · ${check.coveredSeconds.toFixed(2)}/${check.generationSeconds.toFixed(2)}秒已安排` : ''}</summary>
+export function PlanPacing({ summary }: { summary: VideoPacingSummary | undefined }) {
+  if (!summary) return <p className="text-xs text-muted-foreground">未记录内容秒点；节奏由创作 Agent 根据剧情判断。</p>;
+  return <details className="rounded-md border bg-background p-2 text-xs">
+    <summary className="cursor-pointer font-medium">内容秒点参考
+      {summary.generationSeconds !== undefined ? ` · 片长 ${summary.generationSeconds.toFixed(2)}秒` : ''}</summary>
     <div className="mt-2 space-y-2">
-      <p>对白 {check.dialogueSeconds.toFixed(2)}秒 · 动作 {check.actionSeconds.toFixed(2)}秒 · 有用途的停顿 {check.pauseSeconds.toFixed(2)}秒。重叠部分只计一次覆盖。</p>
-      {check.issues.map((issue, index) => <p key={index} className="text-amber-300">{issue.description}</p>)}
-      {check.unallocatedRanges.length > 0 && <p>未安排时间：{check.unallocatedRanges.map(rangeText).join('、')}。不超过0.5秒的转场余量允许保留。</p>}
-      {check.attentionRanges.map((row, index) => <p key={index}>请实看复核较长{row.kind === 'action' ? '动作' : '停顿'} {rangeText(row)}：{row.description}</p>)}
-      <p className="text-muted-foreground">这是计划时序检查。动作是否拖长、对白是否自然、模型是否执行切点，仍需试读预演和生成后实看。</p>
+      <p>已标注 {summary.annotatedSeconds.toFixed(2)}秒 · 对白 {summary.dialogueSeconds.toFixed(2)}秒 · 动作 {summary.actionSeconds.toFixed(2)}秒 · 停顿 {summary.pauseSeconds.toFixed(2)}秒。重叠部分只计一次。</p>
+      {summary.unannotatedRanges.length > 0 && <p>未标注区间：{summary.unannotatedRanges.map(rangeText).join('、')}。未标注不代表没有内容。</p>}
+      <p className="text-muted-foreground">节奏由创作 Agent 结合剧情、试读与实际视频判断；这些时间统计不评价质量，也不限制生成。</p>
     </div>
   </details>;
 }

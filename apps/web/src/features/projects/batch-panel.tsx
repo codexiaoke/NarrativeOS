@@ -11,9 +11,7 @@ export function BatchPanel({ scopeRef, data, serverRef, blocked, onChanged, onLo
   const locked = blocked || busy || !!pending;
   useEffect(() => { onLockedChange(busy || !!pending); return () => onLockedChange(false); }, [busy, pending, onLockedChange]);
   const plans = [...new Set(data.plans.map(row => row.planRef))].map(ref => data.plans.filter(row => row.planRef === ref).at(-1)!);
-  const timed = (ref: string, version: number) => data.pacingChecks?.some(row => row.planRef === ref && row.planVersion === version && row.status === 'timed');
-  const selectionNeedsReview = selected.some(choice => !timed(choice.planRef, choice.expectedPlanVersion) ||
-    plans.find(row => row.planRef === choice.planRef)?.version !== choice.expectedPlanVersion || !!data.planReviews.find(row => row.ref === choice.planRef)?.reasons.length);
+  const selectionNeedsReview = selected.some(choice => plans.find(row => row.planRef === choice.planRef)?.version !== choice.expectedPlanVersion || !!data.planReviews.find(row => row.ref === choice.planRef)?.reasons.length);
   async function write(operation: Pending) {
     if (busy || blocked) return; const request = pending ?? operation; setPending(request); setBusy(true); setError('');
     try { await api(`/api/production/batch/${request.kind}`, request.input, ProductionWriteOutputSchema); setPending(undefined); if (request.kind === 'submit') { setName(''); setSelected([]); } onChanged(); }
@@ -29,9 +27,9 @@ export function BatchPanel({ scopeRef, data, serverRef, blocked, onChanged, onLo
     <form className="space-y-3" onSubmit={event => { event.preventDefault(); submit(); }}><Input aria-label="生成批次名称" value={name} maxLength={200} disabled={locked} placeholder="本次批次名称" onChange={event => setName(event.target.value)} />
       <fieldset disabled={locked} className="space-y-2"><legend className="mb-2 text-sm">选择生成方案（最多50项）</legend>{plans.map((plan, index) => {
         const shot = data.shots.find(row => row.shotRef === plan.shotRef && row.version === plan.shotVersion), workflow = data.workflows.find(row => row.workflowRef === plan.workflowRef && row.version === plan.workflowVersion);
-        const choice = selected.find(row => row.planRef === plan.planRef), timingMissing = !timed(plan.planRef, plan.version), stale = !!data.planReviews.find(row => row.ref === plan.planRef)?.reasons.length || (choice && choice.expectedPlanVersion !== plan.version);
+        const choice = selected.find(row => row.planRef === plan.planRef), stale = !!data.planReviews.find(row => row.ref === plan.planRef)?.reasons.length || (choice && choice.expectedPlanVersion !== plan.version);
         const title = `方案${index + 1} · ${shot?.title ?? '镜头'} · 第${plan.version}版 · ${workflow?.name ?? '工作流'}${plan.generationDuration !== undefined ? ` · ${plan.generationDuration}${workflow?.durationControl?.unit === 'frames' ? '帧' : '秒'}` : ''}`;
-        return <label key={plan.planRef} className="flex items-start gap-2 text-sm"><input type="checkbox" aria-label={title} checked={!!choice} disabled={!choice && (stale || timingMissing || selected.length >= 50)} onChange={event => { const checked = event.target.checked; setSelected(rows => checked ? [...rows, { planRef: plan.planRef, expectedPlanVersion: plan.version }] : rows.filter(row => row.planRef !== plan.planRef)); }} /><span>{title}{timingMissing && <span className="block text-xs text-amber-300">片段时序待补齐，请先安排对白、动作与停顿。</span>}{stale && <span className="block text-xs text-amber-300">方案已变化或需要复核，请读取后重新选择。</span>}</span></label>;
+        return <label key={plan.planRef} className="flex items-start gap-2 text-sm"><input type="checkbox" aria-label={title} checked={!!choice} disabled={!choice && (stale || selected.length >= 50)} onChange={event => { const checked = event.target.checked; setSelected(rows => checked ? [...rows, { planRef: plan.planRef, expectedPlanVersion: plan.version }] : rows.filter(row => row.planRef !== plan.planRef)); }} /><span>{title}{stale && <span className="block text-xs text-amber-300">方案已变化或需要复核，请读取后重新选择。</span>}</span></label>;
       })}{!plans.length && <p className="text-sm text-muted-foreground">先与创作客户端保存并复核生成方案。</p>}</fieldset>
       <p className="text-xs text-muted-foreground">已选{selected.length}项 · 使用上方“本次算力服务器”</p><Button size="sm" type="submit" disabled={locked || !serverRef || !name.trim() || !selected.length || selectionNeedsReview}>提交所选方案</Button>
     </form>

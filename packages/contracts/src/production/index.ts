@@ -3,8 +3,8 @@ import { CreativeSourceSchema, ImageSourceSchema } from '../media/index.js';
 import { SequencePostSchema, SequencePostInputSchema, SequenceSoundCueSchema } from '../sequences/index.js';
 export { SequenceSoundCueSchema } from '../sequences/index.js';
 import { FilmExportRecordSchema, FilmExportSummarySchema } from '../films/index.js';
-import { VideoPacingSchema, VideoPacingCheckSchema } from './pacing.js';
-export { VideoPacingSchema, VideoPacingCheckSchema, type VideoPacing, type VideoPacingCheck } from './pacing.js';
+import { VideoPacingSchema, VideoPacingSummarySchema } from './pacing.js';
+export { VideoPacingSchema, VideoPacingSummarySchema, type VideoPacing, type VideoPacingSummary } from './pacing.js';
 
 const NodeId = Type.String({ minLength: 1, maxLength: 128 });
 export const WorkflowPortSchema = Type.Object({ nodeId: NodeId, inputName: Type.String({ minLength: 1, maxLength: 128 }),
@@ -198,7 +198,7 @@ export const ProductionReadOutputSchema = Type.Object({ ...ProductionStateSchema
   workflows: Type.Array(WorkflowSummarySchema), narrativeRevision: ReferenceSchema,
   shotReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(Type.String()) }, { additionalProperties: false })),
   planReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(Type.String()) }, { additionalProperties: false })),
-  pacingChecks: Type.Optional(Type.Array(VideoPacingCheckSchema)),
+  pacingSummaries: Type.Optional(Type.Array(VideoPacingSummarySchema)),
   sequenceReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(Type.String()) }, { additionalProperties: false })),
 }, { additionalProperties: false });
 export type ProductionReadOutput = Static<typeof ProductionReadOutputSchema>;
