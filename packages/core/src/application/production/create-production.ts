@@ -33,6 +33,7 @@ import { selectGenerationServer } from '../../domain/production/server-catalog.j
 import { requestVideoCancellation } from '../../domain/production/job-cancellation.js';
 import type { GenerationServerCatalog } from '@narrativeos/contracts/configuration';
 import { schedulableVideoJobs } from '../../domain/production/job-scheduling.js';
+import { checkVideoPacing } from '../../domain/production/pacing.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '没有找到这项制作记录，请重新读取作品。', retryable: false }); };
@@ -260,11 +261,24 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
   async function selectedServer(serverRef?: string) {
     return selectGenerationServer(await ports.getComfyServers(), serverRef);
   }
+  function pacingCheck(state: ProductionState, narrative: ContentSnapshot, selected: ProductionState['plans'][number]) {
+    let seconds: number | undefined;
+    try { seconds = generationSeconds(workflow(state, selected.workflowRef), selected.generationDuration); }
+    catch (error) { if (!(error instanceof BusinessError)) throw error; }
+    const refs = new Set([selected.shotRef, ...(selected.nativeTimeline ?? selected.shotPrompts ?? []).map(row => row.shotRef)]);
+    const blocks = [...refs].flatMap(ref => {
+      const row = shot(state, ref), scene = narrative.entities.find(item => item.entityRef === row.sceneRef && item.payload.entityType === 'Scene');
+      return ((scene?.payload.data as SceneData | undefined)?.blocks ?? []).filter(block => row.blockRefs.includes(block.blockRef));
+    });
+    return checkVideoPacing({ planRef: selected.planRef, planVersion: selected.version, generationSeconds: seconds, pacing: selected.pacing, blocks });
+  }
   function executablePlan(state: ProductionState, narrative: ContentSnapshot, planRef: string, expectedVersion: number) {
     const selected = plan(state, planRef);
     if (selected.version !== expectedVersion) invalid('执行方案已有新版，请重新读取并确认后再提交。');
     generationSeconds(workflow(state, selected.workflowRef), selected.generationDuration);
     if (planReasons(state, selected, narrative).length) invalid('镜头、工作流或参考图已变化，请先复核执行方案。');
+    const timing = pacingCheck(state, narrative, selected);
+    if (timing.status !== 'timed') invalid(`请先补齐片段时序再生成：${timing.issues.map(issue => issue.description).join(' ')}`);
     return selected;
   }
   function pendingVideoJobs(tx = persistence.read) {
@@ -328,6 +342,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         narrativeRevision: project.scope.revision,
         shotReviews: currentShots.map(row => ({ ref: row.shotRef, reasons: shotSpaceChanged(state, row, narrative) ? ['space_changed'] : [] })).filter(row => row.reasons.length),
         planReviews: currentPlans.map(row => ({ ref: row.planRef, reasons: planReasons(state, row, narrative) })).filter(row => row.reasons.length),
+        pacingChecks: currentPlans.map(row => pacingCheck(state, narrative, row)),
         sequenceReviews: currentSequences.map(row => ({ ref: row.sequenceRef, reasons: sequenceReasons(state, row, narrative) })).filter(row => row.reasons.length) };
     },
     shotSave(input: ShotSaveInput, ctx: ExecutionContext): ProductionWriteOutput {
@@ -682,13 +697,17 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         const previous = input.planRef ? plan(state, input.planRef) : undefined;
         if (previous && previous.shotRef !== selectedShot.shotRef) invalid('执行方案不能转移到其他镜头。');
         const planRef = previous?.planRef ?? system.newRef('video_plan'), version = (previous?.version ?? 0) + 1;
-        state.plans.push({ planRef, version, shotRef: selectedShot.shotRef, shotVersion: selectedShot.version,
+        const savedPlan: ProductionState['plans'][number] = { planRef, version, shotRef: selectedShot.shotRef, shotVersion: selectedShot.version,
           narrativeFingerprint: selectedShot.narrativeFingerprint, promptRef: selectedPrompt.promptRef, promptVersion: selectedPrompt.version,
           workflowRef: selectedWorkflow.workflowRef, workflowVersion: selectedWorkflow.version, references,
           ...(mediaReferences ? { mediaReferences } : {}),
           ...(shotPrompts ? { shotPrompts } : {}),
           ...(nativeTimeline ? { nativeTimeline } : {}),
-          ...(input.generationDuration !== undefined ? { generationDuration: input.generationDuration } : {}), createdAt: system.now() });
+          ...(input.generationDuration !== undefined ? { generationDuration: input.generationDuration } : {}),
+          ...(input.pacing ? { pacing: input.pacing } : {}), createdAt: system.now() };
+        const invalidTiming = pacingCheck(state, narrative, savedPlan).issues.filter(issue => issue.kind === 'invalid_timing');
+        if (invalidTiming.length) invalid(invalidTiming.map(issue => issue.description).join(' '));
+        state.plans.push(savedPlan);
         return { ref: planRef, version };
       });
     },
@@ -723,10 +742,8 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       return write('video_job_retry', input, ctx, (state, narrative) => {
         const prior = state.jobs.find(item => item.jobRef === input.jobRef) ?? missing();
         if (!['failed', 'cancelled'].includes(prior.status)) invalid('只有已失败或已取消的任务可以重试。');
-        const selectedPlan = state.plans.find(item => item.planRef === prior.planRef && item.version === prior.planVersion) ?? missing();
         if (plan(state, prior.planRef).version !== prior.planVersion) invalid('原任务属于旧版方案，请先确认当前方案后重新提交。');
-        generationSeconds(workflow(state, selectedPlan.workflowRef), selectedPlan.generationDuration);
-        if (planReasons(state, selectedPlan, narrative).length) invalid('作品或参考已变化，请先复核执行方案再提交。');
+        executablePlan(state, narrative, prior.planRef, prior.planVersion);
         const jobRef = system.newRef('video_job'), now = system.now();
         state.jobs.push({ jobRef, retryOfJobRef: prior.jobRef, planRef: prior.planRef, planVersion: prior.planVersion,
           status: 'queued', providerUrl, serverRef: server.serverRef, serverName: server.name, serverMaxConcurrent: server.maxConcurrent, stage: '已重新提交，等待后台处理', createdAt: now, updatedAt: now,

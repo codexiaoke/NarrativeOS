@@ -28,7 +28,7 @@ const app = createApplication({ persistence: db, system, ontology: loadOntology(
   getComfyUrl: async () => 'http://127.0.0.1:1', comfy: { async submit() { if (withFilms) return { promptId: 'local-fixture' }; throw new Error('No external generation in UI fixture'); }, async inspect() { return withFilms ? { status: 'complete', filename: 'fixture.mp4', subfolder: '', type: 'output' } : { status: 'running' }; }, async reconcile() { return undefined; }, async collect() { if (filmBytes) return filmBytes; throw new Error('No external collection'); } } });
 const ctx: ExecutionContext = { clientId: 'fixture', permissions: ['read', 'write', 'admin'], allowedProjectRefs: null };
 const source = { kind: 'user' as const, note: '隔离网页验收。' };
-const withTasks = process.argv.includes('--tasks') || process.argv.includes('--batches') || withFilms;
+const withTasks = process.argv.includes('--tasks') || process.argv.includes('--batches') || withFilms || process.argv.includes('--pacing');
 async function seed(name: string) {
   const project = app.projectCreate({ name, idempotencyKey: name }, ctx), scopeRef = project.scope.scopeRef;
   const saved = await app.changesCommit({ scopeRef, expectedRevision: project.scope.revision, idempotencyKey: name + '-seed', summary: '隔离人物', operations: [
@@ -48,8 +48,12 @@ async function seed(name: string) {
     const prompt = production.videoPromptSave({ ...base(), shotRef: shot.ref, positive: '窗帘被风吹起。', source }, ctx);
     const graph = { '1': { class_type: 'FixtureText', inputs: { text: '' } }, '2': { class_type: 'FixtureDuration', inputs: { seconds: 3 } }, '3': { class_type: 'FixtureOutput', inputs: {} } };
     const workflow = production.workflowRegister({ ...base(), name: '隔离人工API样本', fileName: 'fixture-api.json', apiJson: JSON.stringify(graph), promptPort: { nodeId: '1', inputName: 'text' }, imageSlots: [], outputNodeId: '3', durationControl: { port: { nodeId: '2', inputName: 'seconds' }, unit: 'seconds', minimum: 1, maximum: 15, integer: false }, source }, ctx);
-    const plan = production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 3 }, ctx);
-    if (process.argv.includes('--batches')) production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 4 }, ctx);
+    const plan = production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 3, pacing: { beats: [{ kind: 'action', blockRef: scene.created.find(row => row.localRef === 'new:block')!.ref, startSeconds: 0, durationSeconds: 3, description: '窗帘扬起后露出窗外景色。' }] } }, ctx);
+    if (process.argv.includes('--batches')) production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 4, pacing: { beats: [{ kind: 'action', blockRef: scene.created.find(row => row.localRef === 'new:block')!.ref, startSeconds: 0, durationSeconds: 4, description: '窗帘扬起后露出窗外景色。' }] } }, ctx);
+    if (process.argv.includes('--pacing')) {
+      production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 6 }, ctx);
+      production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 6, pacing: { beats: [{ kind: 'action', blockRef: scene.created.find(row => row.localRef === 'new:block')!.ref, startSeconds: 1, durationSeconds: 2, description: '窗帘扬起后露出窗外景色。' }] } }, ctx);
+    }
     for (let index = 0; index < (name === '来源作品' ? 2 : 1); index++) {
       const job = await production.videoJobSubmit({ ...base(), planRef: plan.ref, expectedPlanVersion: 1 }, ctx);
       if (withFilms) { await production.advanceJob(scopeRef, job.ref); await production.advanceJob(scopeRef, job.ref); await production.advanceJob(scopeRef, job.ref); }

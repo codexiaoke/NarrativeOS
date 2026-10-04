@@ -33,7 +33,7 @@ test('批量提交先核对全部方案并原子落库，逐项固定服务器�
   const prompt = production.videoPromptSave({ ...base(), shotRef: shot.ref, positive: '窗帘被风吹起。', source }, ctx);
   const graph = { '1': { class_type: 'Text', inputs: { text: '' } }, '2': { class_type: 'Duration', inputs: { seconds: 3 } }, '3': { class_type: 'Output', inputs: {} } };
   const workflow = production.workflowRegister({ ...base(), name: '人工API图', fileName: 'user-api.json', apiJson: JSON.stringify(graph), promptPort: { nodeId: '1', inputName: 'text' }, imageSlots: [], outputNodeId: '3', durationControl: { port: { nodeId: '2', inputName: 'seconds' }, unit: 'seconds', minimum: 1, maximum: 15, integer: false }, source }, ctx);
-  const plans = [0, 1].map(() => production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 3 }, ctx));
+  const plans = [0, 1].map(() => production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 3, pacing: { beats: [{ kind: 'action', blockRef, startSeconds: 0, durationSeconds: 3, description: '窗帘被风扬起，露出窗后景色。' }] } }, ctx));
   const items = plans.map((plan, index) => ({ planRef: plan.ref, expectedPlanVersion: 1, serverRef: index ? 'b' : 'a' }));
   const invalidInput = { ...base(), name: '整批核对', source, items: [{ ...items[0]! }, { ...items[1]!, expectedPlanVersion: 99 }] };
   await assert.rejects(production.videoBatchSubmit(invalidInput, ctx), code('INVALID_INPUT')); assert.equal(read().jobs.length, 0); assert.equal(read().batches!.length, 0);

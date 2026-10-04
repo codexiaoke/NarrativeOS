@@ -3,6 +3,8 @@ import { CreativeSourceSchema, ImageSourceSchema } from '../media/index.js';
 import { SequencePostSchema, SequencePostInputSchema, SequenceSoundCueSchema } from '../sequences/index.js';
 export { SequenceSoundCueSchema } from '../sequences/index.js';
 import { FilmExportRecordSchema, FilmExportSummarySchema } from '../films/index.js';
+import { VideoPacingSchema, VideoPacingCheckSchema } from './pacing.js';
+export { VideoPacingSchema, VideoPacingCheckSchema, type VideoPacing, type VideoPacingCheck } from './pacing.js';
 
 const NodeId = Type.String({ minLength: 1, maxLength: 128 });
 export const WorkflowPortSchema = Type.Object({ nodeId: NodeId, inputName: Type.String({ minLength: 1, maxLength: 128 }),
@@ -122,7 +124,8 @@ export const VideoPlanRecordSchema = Type.Object({ planRef: ReferenceSchema, ver
     shotVersion: Type.Integer({ minimum: 1 }), narrativeFingerprint: ReferenceSchema, promptRef: ReferenceSchema,
     promptVersion: Type.Integer({ minimum: 1 }), durationSeconds: Type.Number({ exclusiveMinimum: 0, maximum: 600 }),
   }, { additionalProperties: false }), { minItems: 2, maxItems: 32 })),
-  generationDuration: Type.Optional(Type.Number({ exclusiveMinimum: 0, maximum: 600 })), createdAt: Type.String(),
+  generationDuration: Type.Optional(Type.Number({ exclusiveMinimum: 0, maximum: 600 })),
+  pacing: Type.Optional(VideoPacingSchema), createdAt: Type.String(),
 }, { additionalProperties: false });
 export const VideoJobStatusSchema = Type.Union([Type.Literal('queued'), Type.Literal('submitting'), Type.Literal('running'),
   Type.Literal('reconciling'), Type.Literal('collecting'), Type.Literal('succeeded'), Type.Literal('failed'), Type.Literal('cancelled')]);
@@ -195,6 +198,7 @@ export const ProductionReadOutputSchema = Type.Object({ ...ProductionStateSchema
   workflows: Type.Array(WorkflowSummarySchema), narrativeRevision: ReferenceSchema,
   shotReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(Type.String()) }, { additionalProperties: false })),
   planReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(Type.String()) }, { additionalProperties: false })),
+  pacingChecks: Type.Optional(Type.Array(VideoPacingCheckSchema)),
   sequenceReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(Type.String()) }, { additionalProperties: false })),
 }, { additionalProperties: false });
 export type ProductionReadOutput = Static<typeof ProductionReadOutputSchema>;
@@ -239,6 +243,7 @@ export const VideoPlanSaveInputSchema = Type.Object({ ...WriteBase, planRef: Typ
   shotPrompts: Type.Optional(Type.Array(Type.Object({ slotId: ReferenceSchema, shotRef: ReferenceSchema,
     promptRef: ReferenceSchema }, { additionalProperties: false }), { minItems: 2, maxItems: 32 })),
   generationDuration: VideoPlanRecordSchema.properties.generationDuration,
+  pacing: VideoPlanRecordSchema.properties.pacing,
 }, { additionalProperties: false });
 export const ReferenceMediaImportInputSchema = Type.Object({ ...WriteBase,
   kind: ReferenceMediaKindSchema, label: ReferenceMediaRecordSchema.properties.label,

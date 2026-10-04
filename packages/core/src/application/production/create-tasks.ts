@@ -33,7 +33,7 @@ export function createTasks(ports: { persistence: Persistence; system: System; r
           if (query && !`${project.project.name}\n${title}\n${job.stage}\n${job.serverName ?? ''}\n${batch?.name ?? ''}`.toLocaleLowerCase().includes(query)) continue;
           tasks.push({ taskRef: job.jobRef, kind: 'video', projectRef: project.project.projectRef, projectName: project.project.name,
             branchRef: project.scope.branchRef, scopeRef, productionRevision: state.revision, title, job, timing: jobTiming(saved, observedAt), needsReview, ...(batch ? { batchName: batch.name } : {}),
-            canCancel: !isTerminal(job.status), canRetry: ['failed', 'cancelled'].includes(job.status) && !needsReview,
+            canCancel: !isTerminal(job.status), canRetry: ['failed', 'cancelled'].includes(job.status) && !needsReview && !!production?.pacingChecks?.some(row => row.planRef === saved.planRef && row.planVersion === saved.planVersion && row.status === 'timed'),
             adopted: (state.videoAdoptions ?? []).filter(row => row.planRef === job.planRef && row.planVersion === job.planVersion).at(-1)?.jobRef === job.jobRef });
         }
         if ((!input.kinds || input.kinds.includes('film')) && !input.serverRef && !input.batchRef) for (const row of filmSummaries(state, system.fingerprint)) {
