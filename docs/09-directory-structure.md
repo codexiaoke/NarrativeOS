@@ -54,6 +54,8 @@ NarrativeOS/
 
 `dist/`、依赖和开发实例的数据不入 Git。已存在的旧归档不是 workspace，不参与索引、构建、测试扫描或 npm 发布。
 
+已落地的技能入口为 `co-creation`、`storycraft`、`creative-research`、`revision-review`、`visual-assets`、`shot-planning`、`video-prompting`；资源 0.8.0 另建立 `fantasy-drama`、`revenge-drama`、`family-drama`、`period-power-drama` 四个独立题材目录。上图其他技能目录仍是职责规划，不要求提前建空目录。共用的题材选择和场面审读资料放在 `_shared`，导出时按各入口的引用复制，专用技能之间不依赖彼此的安装路径。
+
 ## apps/server：组装、协议和后台驱动
 
 ```text

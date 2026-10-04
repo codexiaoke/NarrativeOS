@@ -1,8 +1,20 @@
 {
   "schemaVersion": 1,
   "client": "codex",
-  "resourceVersion": "0.7.0",
+  "resourceVersion": "0.8.0",
   "contractVersion": "0.5.0",
-  "skills": ["co-creation", "storycraft", "creative-research", "revision-review", "visual-assets", "shot-planning", "video-prompting"],
+  "skills": [
+    "co-creation",
+    "storycraft",
+    "creative-research",
+    "revision-review",
+    "visual-assets",
+    "shot-planning",
+    "video-prompting",
+    "fantasy-drama",
+    "revenge-drama",
+    "family-drama",
+    "period-power-drama"
+  ],
   "transport": "stdio"
 }

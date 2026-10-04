@@ -44,7 +44,7 @@ try {
   const config = defaultApplicationConfig(); config.server.port = await availablePort();
   await writeFile(configPath, JSON.stringify(config), { mode: 0o600 }); const originalConfig = await readFile(configPath, 'utf8');
   const members = (await command('tar', ['-tzf', archive])).trim().split('\n');
-  assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/fonts\/(NotoSansSC-Regular\.otf|OFL\.txt|README\.md)|resources\/migrations\/[^/]+\.sql|resources\/(skills\/((co-creation|storycraft|creative-research|revision-review|visual-assets|shot-planning|video-prompting)\/SKILL\.md|video-prompting\/references\/minimax-h3\.md|_shared\/(common|decisions|graph|research|persistence|reference-assets|video-production)\.md)|integrations\/(codex\/(integration\.json|README\.md|templates\/plugin\.json)|workbuddy\/(integration\.json|README\.md|templates\/(connector-meta\.json|icon\.svg))))|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.(1|2)\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name)));
+  assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/fonts\/(NotoSansSC-Regular\.otf|OFL\.txt|README\.md)|resources\/migrations\/[^/]+\.sql|resources\/(skills\/((co-creation|storycraft|creative-research|revision-review|visual-assets|shot-planning|video-prompting|fantasy-drama|revenge-drama|family-drama|period-power-drama)\/SKILL\.md|video-prompting\/references\/minimax-h3\.md|_shared\/(common|decisions|graph|research|persistence|reference-assets|video-production|creative-routing|short-drama-craft)\.md)|integrations\/(codex\/(integration\.json|README\.md|templates\/plugin\.json)|workbuddy\/(integration\.json|README\.md|templates\/(connector-meta\.json|icon\.svg))))|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.(1|2)\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name)));
   assert.ok(members.includes('package/resources/ontologies/filmmaking/versions/0.1.0/manifest.json'));
   assert.ok(members.includes('package/resources/skills/video-prompting/references/minimax-h3.md'));
   assert.ok(members.includes('package/resources/migrations/20261003000100-continuity-pairs.sql'));
@@ -89,7 +89,7 @@ try {
     const mcp = JSON.parse(await readFile(exported.mcpConfig, 'utf8'));
     assert.equal(mcp.mcpServers.narrativeos.command, active.nodePath);
     assert.deepEqual(mcp.mcpServers.narrativeos.args, [await realpath(launcher), 'mcp', '--stdio', '--client', client]);
-    for (const skill of ['co-creation', 'storycraft', 'creative-research', 'revision-review', 'visual-assets', 'shot-planning', 'video-prompting']) {
+    for (const skill of ['co-creation', 'storycraft', 'creative-research', 'revision-review', 'visual-assets', 'shot-planning', 'video-prompting', 'fantasy-drama', 'revenge-drama', 'family-drama', 'period-power-drama']) {
       const directory = join(destination, 'skills', skill);
       assert.ok((await readFile(join(directory, 'SKILL.md'), 'utf8')).includes('NarrativeOS'));
       assert.ok(await readFile(join(directory, 'references/common.md'), 'utf8'));
