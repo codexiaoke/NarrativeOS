@@ -184,7 +184,24 @@ export function createComfyClient(): ComfyClient {
     },
     async cancel({ baseUrl, promptId }) {
       const response = await request(endpoint(baseUrl, `api/jobs/${encodeURIComponent(promptId)}/cancel`), { method: 'POST' });
-      if (response.status === 404) return false;
+      if (response.status === 404) {
+        // Native ComfyUI may have no targeted-cancel extension. A disappeared job
+        // can still be reconciled without interrupting any other generation.
+        const queueResponse = await request(endpoint(baseUrl, 'queue'));
+        if (!queueResponse.ok) throw new Error('ComfyUI queue unavailable');
+        const queue = object(await queueResponse.json());
+        if (!queue || !Array.isArray(queue.queue_running) || !Array.isArray(queue.queue_pending))
+          throw new Error('ComfyUI queue invalid');
+        const rows = [...queue.queue_running, ...queue.queue_pending];
+        if (rows.some(row => !Array.isArray(row) || typeof row[1] !== 'string'))
+          throw new Error('ComfyUI queue invalid');
+        if (rows.some(row => row[1] === promptId)) return false;
+        const historyResponse = await request(endpoint(baseUrl, `history/${encodeURIComponent(promptId)}`));
+        if (!historyResponse.ok) throw new Error('ComfyUI history unavailable');
+        const history = object(await historyResponse.json());
+        if (!history) throw new Error('ComfyUI history invalid');
+        return !Object.hasOwn(history, promptId);
+      }
       if (!response.ok) throw new Error('ComfyUI targeted cancellation unavailable');
       return (await json(response)).cancelled === true;
     },

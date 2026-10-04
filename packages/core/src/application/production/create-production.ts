@@ -810,7 +810,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       if (job.cancelRequestedAt && job.providerPromptId && !job.cancelAttemptedAt && job.status !== 'collecting') {
         const cancelled = await comfy.cancel?.({ baseUrl: job.providerUrl, promptId: job.providerPromptId }).catch(() => false) ?? false;
         updateJob(scopeRef, jobRef, row => { row.cancelAttemptedAt = system.now();
-          if (cancelled) { row.status = 'cancelled'; row.stage = '云端已接受定向取消'; }
+          if (cancelled) { row.status = 'cancelled'; row.stage = '云端任务已取消或确认已不存在'; }
           else row.stage = '云端未确认取消，继续核对结果'; });
         return;
       }

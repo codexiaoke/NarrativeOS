@@ -253,6 +253,58 @@ test('云端取消只针对指定任务，不调用全局 interrupt', async () =
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test('原生 ComfyUI 无取消扩展时，已消失的旧任务可核对结束且不影响其他任务', async () => {
+  const originalFetch = globalThis.fetch, paths: string[] = [];
+  globalThis.fetch = async input => {
+    const path = String(input); paths.push(path);
+    if (path.endsWith('/cancel')) return new Response(null, { status: 404 });
+    if (path.endsWith('/queue')) return Response.json({ queue_running: [[0, 'other-job', {}, {}]], queue_pending: [] });
+    if (path.endsWith('/history/old-job')) return Response.json({});
+    throw new Error(`Unexpected request: ${path}`);
+  };
+  try {
+    assert.equal(await createComfyClient().cancel?.({ baseUrl: 'https://comfy.example.test', promptId: 'old-job' }), true);
+    assert.deepEqual(paths, ['https://comfy.example.test/api/jobs/old-job/cancel', 'https://comfy.example.test/queue', 'https://comfy.example.test/history/old-job']);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('没有取消扩展时，仍在队列或已有结果的任务不能冒充取消成功', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    for (const state of ['running', 'pending', 'complete']) {
+      globalThis.fetch = async input => {
+        const path = String(input);
+        if (path.endsWith('/cancel')) return new Response(null, { status: 404 });
+        if (path.endsWith('/queue')) return Response.json({ queue_running: state === 'running' ? [[0, 'job-1', {}, {}]] : [], queue_pending: state === 'pending' ? [[0, 'job-1', {}, {}]] : [] });
+        if (path.endsWith('/history/job-1')) return Response.json({ 'job-1': { status: { completed: true }, outputs: {} } });
+        throw new Error(`Unexpected request: ${path}`);
+      };
+      assert.equal(await createComfyClient().cancel?.({ baseUrl: 'https://comfy.example.test', promptId: 'job-1' }), false);
+    }
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('取消核对遇到不可用或无效的队列、历史时保留未知状态', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    for (const failure of ['queue-http', 'queue-shape', 'queue-row', 'history-http', 'history-shape']) {
+      globalThis.fetch = async input => {
+        const path = String(input);
+        if (path.endsWith('/cancel')) return new Response(null, { status: 404 });
+        if (path.endsWith('/queue')) {
+          if (failure === 'queue-http') return new Response(null, { status: 503 });
+          if (failure === 'queue-shape') return Response.json({});
+          if (failure === 'queue-row') return Response.json({ queue_running: [{}], queue_pending: [] });
+          return Response.json({ queue_running: [], queue_pending: [] });
+        }
+        if (path.endsWith('/history/job-1')) return failure === 'history-http' ? new Response(null, { status: 503 }) : Response.json([]);
+        throw new Error(`Unexpected request: ${path}`);
+      };
+      await assert.rejects(createComfyClient().cancel!({ baseUrl: 'https://comfy.example.test', promptId: 'job-1' }));
+    }
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test('拒绝导入后改写的图或借JSON路径改线，不向云端提交', async () => {
   const graph = { '1': { class_type: 'Text', inputs: { text: 'original' } },
     '2': { class_type: 'Sampler', inputs: { text: ['1', 0], seed: 123 } } };
