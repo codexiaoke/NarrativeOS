@@ -1,9 +1,8 @@
 import { createConfiguration } from './configuration/create-configuration.js';
 import type { ConfigurationStore } from '../ports/configuration.js';
-import type { ApplicationConfig, GenerationServerCatalog } from '@narrativeos/contracts/configuration';
+import type { GenerationServerCatalog } from '@narrativeos/contracts/configuration';
 import { serverCatalog } from '../domain/production/server-catalog.js';
 import { createDecisions } from './decisions/create-decisions.js';
-import type { DecisionProvider } from '../ports/decision-provider.js';
 import { BusinessError } from '@narrativeos/contracts/common';
 import type { ProjectCreateInput, ProjectCreateOutput, ProjectListInput, ProjectListOutput, ProjectOpenInput } from '@narrativeos/contracts/projects';
 import type { Persistence } from '../ports/persistence.js';
@@ -26,14 +25,9 @@ export type { ExecutionContext } from './execution-context.js';
 
 export function createApplication(ports: { persistence: Persistence; system: System; ontology?: Ontology; mediaFiles?: MediaFiles;
   videoFiles?: VideoFiles; referenceMediaFiles?: ReferenceMediaFiles; filmRenderer?: FilmRenderer; comfy?: ComfyClient; getComfyUrl?: () => Promise<string>; getComfyServers?: () => Promise<GenerationServerCatalog>;
-  decisionProvider?: DecisionProvider; getDecisionProvider?: (configuration?: ApplicationConfig['jev']) => Promise<DecisionProvider>; configuration?: ConfigurationStore }) {
+  configuration?: ConfigurationStore }) {
   const { persistence, system } = ports;
-  const decisionProvider: DecisionProvider = ports.decisionProvider ?? {
-    identity: 'not-configured',
-    async evaluate() { return { status: 'unavailable', reason: 'not_configured', retryable: false, elapsedMs: 0, attempts: 0 }; },
-  };
-  const getDecisionProvider = ports.getDecisionProvider ?? (async () => decisionProvider);
-  const decisions = createDecisions({ persistence, system, getDecisionProvider });
+  const decisions = createDecisions({ persistence });
   const ontology = ports.ontology ? structuredClone(validateOntology(ports.ontology)) : undefined;
   const media = ports.mediaFiles ? createMedia({ persistence, system, files: ports.mediaFiles }) : undefined;
   const studio = ports.mediaFiles ? createStudio({ persistence, system, files: ports.mediaFiles }) : undefined;
@@ -44,9 +38,9 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
       getComfyServers: ports.getComfyServers ?? (async () => { if (ports.configuration) { const current = await ports.configuration.read(); return serverCatalog(current.config.comfyui, current.revision); }
         const apiUrl = await ports.getComfyUrl!(); return serverCatalog({ apiUrl }, system.fingerprint(apiUrl)); }) }) : undefined;
   return {
-    configuration: ports.configuration ? createConfiguration({ configuration: ports.configuration, getDecisionProvider }) : undefined,
+    configuration: ports.configuration ? createConfiguration({ configuration: ports.configuration }) : undefined,
     ...decisions,
-    ...createContent({ persistence, system, ...(ontology ? { ontology } : {}), decisionEvaluate: decisions.decisionEvaluate }),
+    ...createContent({ persistence, system, ...(ontology ? { ontology } : {}) }),
     media, studio,
     library: ports.mediaFiles && media && studio ? createLibrary({ persistence, system, files: ports.mediaFiles, media, studio,
       ...(production ? { readProduction: (scopeRef, ctx) => production.productionRead({ scopeRef }, ctx) } : {}) }) : undefined,

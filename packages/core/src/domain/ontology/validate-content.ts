@@ -86,7 +86,6 @@ export function validateContent(snapshot: ContentSnapshot): void {
     if (claim.narrativeScope.sceneRef) entity(claim.narrativeScope.sceneRef, ['Scene']);
     if (claim.narrativeScope.eventRef) entity(claim.narrativeScope.eventRef, ['Event']);
     for (const ref of claim.evidenceRefs) entity(ref, ['Source', 'UserDecision'], 'Claim.evidenceRefs');
-    if (claim.status === 'adopted' && !claim.evidenceRefs.length) invalid('采用断言需要来源，不能把无依据推断标记为已确定。');
   }
   // These two ontology relations express distinct strict orders. Only adopted
   // world assertions in the same explicit scope can establish a hard cycle.
@@ -120,7 +119,8 @@ export function reviewRefs(snapshot: ContentSnapshot): string[] {
   for (const entity of snapshot.entities) {
     const payload = entity.payload;
     if (payload.entityType !== 'UserDecision' && !(payload.entityType === 'OpenQuestion' && payload.data.status !== 'open')) continue;
-    if (entity.pendingReview || !entity.confirmation || entity.confirmation.evidenceVersions.some(e => entities.get(e.entityRef) !== e.recordRevision)) stale.add(entity.entityRef);
+    const dependencies = entity.contextVersions ?? entity.confirmation?.evidenceVersions ?? entity.pendingReview?.evidenceVersions ?? [];
+    if (dependencies.some(e => entities.get(e.entityRef) !== e.recordRevision)) stale.add(entity.entityRef);
   }
   // A changed source also invalidates resolutions and claims relying on its decision.
   for (const entity of snapshot.entities) if (entity.payload.entityType === 'OpenQuestion' && entity.payload.data.status === 'resolved' && stale.has(entity.payload.data.decisionRef!)) stale.add(entity.entityRef);

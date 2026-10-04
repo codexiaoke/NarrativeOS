@@ -6,8 +6,9 @@ import { join, resolve } from 'node:path';
 import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
 import { system } from '@narrativeos/adapters/system';
 import { createApplication, type ExecutionContext } from '@narrativeos/core/application';
-import type { DecisionProvider, ProviderEvaluation } from '@narrativeos/core/ports';
-import { BusinessError } from '@narrativeos/contracts/common';
+import { DecisionOutputSchema, type DecisionRecord, type ProviderEvaluation } from '@narrativeos/contracts/decisions';
+import { createCapabilities } from '@narrativeos/core/capabilities';
+import { BusinessError, Value } from '@narrativeos/contracts/common';
 const ctx: ExecutionContext = { clientId: 'codex-probe', permissions: ['read', 'write'], allowedProjectRefs: null };
 const answer: ProviderEvaluation = { status: 'answered', model: 'test', answer: { choice: 'discuss', probabilities: { discuss: 1 }, confidence: 1 }, elapsedMs: 1, attempts: 1, usage: { inputTokens: 12, outputTokens: 5 } };
 function fixture(t: { after(fn: () => void): void }) {
@@ -16,62 +17,17 @@ function fixture(t: { after(fn: () => void): void }) {
   t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
   return db;
 }
-test('记录跨应用实例可读取；相同输入复用，不同规则输入重新判断', async t => {
-  const db = fixture(t); let calls = 0;
-  const provider: DecisionProvider = { identity: 'test', async evaluate() { calls++; return answer; } };
-  const app = createApplication({ persistence: db, system, decisionProvider: provider });
-  const project = app.projectCreate({ name: '共创', idempotencyKey: 'one' }, ctx);
-  const input = { scopeRef: project.scope.scopeRef, expectedRevision: project.scope.revision, request: { scenario: 'intent' as const, message: '先聊聊人物。' } };
-  const first = await app.decisionEvaluate(input, ctx);
-  const app2 = createApplication({ persistence: db, system, decisionProvider: provider });
-  const second = await app2.decisionEvaluate(input, { ...ctx, clientId: 'workbuddy-probe' });
-  assert.equal(first.record.decisionRef, second.record.decisionRef); assert.equal(second.reused, true); assert.equal(calls, 1);
-  assert.deepEqual(app2.decisionRead({ scopeRef: input.scopeRef, decisionRef: first.record.decisionRef }, ctx).record, first.record);
-  await app2.decisionEvaluate({ ...input, request: { scenario: 'intent', message: '聊另一件事。' } }, ctx);
-  assert.equal(calls, 2);
-  assert.throws(() => app.decisionRead({ scopeRef: input.scopeRef, decisionRef: first.record.decisionRef }, { ...ctx, allowedProjectRefs: [] }), e => e instanceof BusinessError && e.detail.code === 'FORBIDDEN');
-});
-test('判断网络期间可写入；并发相同请求合并，完成后版本变化不会通过', async t => {
-  const db = fixture(t); let finish!: (answer: ProviderEvaluation) => void; let calls = 0; let revision: string | undefined;
-  const provider: DecisionProvider = { identity: 'slow', async evaluate() { calls++; return new Promise(resolve => { finish = resolve; }); } };
-  const projects = { ...db.read.projects, openScope(ref: string) { const value = db.read.projects.openScope(ref); return value && revision ? { ...value, scope: { ...value.scope, revision } } : value; } };
-  const app = createApplication({ persistence: { ...db, read: { ...db.read, projects } }, system, decisionProvider: provider });
-  const project = app.projectCreate({ name: '版本', idempotencyKey: 'one' }, ctx);
-  const input = { scopeRef: project.scope.scopeRef, expectedRevision: project.scope.revision, request: { scenario: 'intent' as const, message: '先聊聊。' } };
-  const pending1 = app.decisionEvaluate(input, ctx); const pending2 = app.decisionEvaluate(input, ctx);
-  await Promise.resolve();
-  app.projectCreate({ name: '网络期间正常创建', idempotencyKey: 'two' }, ctx);
-  revision = 'new-revision-fixture'; finish(answer);
-  const results = await Promise.allSettled([pending1, pending2]);
-  assert.equal(calls, 1);
-  assert.ok(results.every(result => result.status === 'rejected' && result.reason instanceof BusinessError && result.reason.detail.code === 'REVISION_CONFLICT'));
-});
-test('未配置会保存明确不可用记录；不阻断项目读写，也不缓存为可复用通过', async t => {
-  const db = fixture(t);
-  const app = createApplication({ persistence: db, system });
-  const project = app.projectCreate({ name: '无凭证', idempotencyKey: 'one' }, ctx);
-  const input = { scopeRef: project.scope.scopeRef, expectedRevision: project.scope.revision, request: { scenario: 'intent' as const, message: '聊聊。' } };
-  const first = await app.decisionEvaluate(input, ctx); const second = await app.decisionEvaluate(input, ctx);
-  assert.equal(first.record.status, 'unavailable'); assert.notEqual(first.record.decisionRef, second.record.decisionRef);
-  assert.equal(app.projectList({}, ctx).projects.length, 1);
-});
-test('短句来源核对允许只读连接，不保存判断，并在版本变化或低置信度时不放行', async t => {
-  const db = fixture(t);
-  const seen: string[] = [];
-  let next: ProviderEvaluation = { status: 'answered', model: 'test', answer: { choice: 'supported', probabilities: { supported: 1 }, confidence: 1 }, elapsedMs: 1, attempts: 1, usage: { inputTokens: 12, outputTokens: 5 } };
-  const provider: DecisionProvider = { identity: 'research-test', async evaluate(input) { seen.push(input.state); return next; } };
-  const app = createApplication({ persistence: db, system, decisionProvider: provider });
-  const project = app.projectCreate({ name: '资料核对', idempotencyKey: 'one' }, ctx);
-  const reader: ExecutionContext = { clientId: 'read-only', permissions: ['read'], allowedProjectRefs: [project.project.projectRef] };
-  const input = { scopeRef: project.scope.scopeRef, expectedRevision: project.scope.revision, claim: '该日当地下午停航。', sourceExcerpt: '该日当地航运通告：下午停航。' };
-  assert.deepEqual(await app.researchClaimCheck(input, reader), { revision: input.expectedRevision, verdict: 'supported', reason: 'direct_support' });
-  assert.equal(seen.length, 1);
-  assert.ok(!seen[0]!.includes('projectRef'));
-  next = { ...next, answer: { choice: 'supported', probabilities: { supported: 0.77, insufficient: 0.23 }, confidence: 0.77 } };
-  assert.deepEqual(await app.researchClaimCheck(input, reader), { revision: input.expectedRevision, verdict: 'needs_review', reason: 'low_confidence' });
-  next = { ...next, answer: { choice: 'insufficient', probabilities: { insufficient: 1 }, confidence: 1 } };
-  assert.deepEqual(await app.researchClaimCheck(input, reader), { revision: input.expectedRevision, verdict: 'needs_review', reason: 'not_in_excerpt' });
-  assert.equal(app.projectOpen({ projectRef: project.project.projectRef }, reader).scope.revision, project.scope.revision);
-  await assert.rejects(app.researchClaimCheck({ ...input, expectedRevision: 'stale' }, reader), e => e instanceof BusinessError && e.detail.code === 'REVISION_CONFLICT');
-  await assert.rejects(app.researchClaimCheck(input, { ...reader, allowedProjectRefs: [] }), e => e instanceof BusinessError && e.detail.code === 'FORBIDDEN');
+test('历史判断跨应用读取且始终标记为历史；权限隔离，不再提供判断工具', t => {
+  const db = fixture(t); const app = createApplication({ persistence: db, system });
+  const project = app.projectCreate({ name: '历史共创', idempotencyKey: 'one' }, ctx);
+  const record: DecisionRecord = { decisionRef: 'decision_old', scopeRef: project.scope.scopeRef, sourceRevision: project.scope.revision, request: { scenario: 'intent', message: '聊聊人物。' }, profileVersion: 'legacy-v1', createdAt: system.now(), status: 'decided', provider: answer };
+  db.transaction(tx => tx.decisions.save({ record, fingerprint: 'legacy', providerIdentity: 'retired', clientId: ctx.clientId }));
+  const input = { scopeRef: project.scope.scopeRef, decisionRef: record.decisionRef };
+  const app2 = createApplication({ persistence: db, system }); const result = app2.decisionRead(input, ctx);
+  assert.ok(Value.Check(DecisionOutputSchema, result)); assert.equal(result.historical, true); assert.deepEqual(result.record, record);
+  assert.throws(() => app.decisionRead(input, { ...ctx, allowedProjectRefs: [] }), e => e instanceof BusinessError && e.detail.code === 'FORBIDDEN');
+  const other = app.projectCreate({ name: '其他作品', idempotencyKey: 'two' }, ctx);
+  assert.throws(() => app.decisionRead({ ...input, scopeRef: other.scope.scopeRef }, ctx), e => e instanceof BusinessError && e.detail.code === 'NOT_FOUND');
+  const names = createCapabilities(app).map(c => c.name);
+  for (const name of ['decision_evaluate', 'research_claim_check', 'continuity_pair_check']) assert.ok(!names.includes(name));
 });

@@ -6,4 +6,4 @@
 
 WorkBuddy 5.6.2 实际界面的「连接器 → 自定义连接器 → 添加 MCP」显示配置路径 `~/.workbuddy/mcp.json`。导出的 mcp.json 可合并其 `mcpServers.narrativeos`；保留其他服务。2026-09-22 的两项技能曾通过本机界面导入，MCP 当时显示 9/9 工具启用；该记录不等于本次五项技能的模型行为验收。详见 docs/research/clients-installed-2026-09-22.md。
 
-格式依据：[连接器规范](https://open.workbuddy.cn/docs/connector)、[技能规范](https://open.workbuddy.cn/docs/skill)。Node 由安装器记录绝对路径，未声明由 WorkBuddy 自动下载运行时；不需要用户另填 Jev 密钥。
+格式依据：[连接器规范](https://open.workbuddy.cn/docs/connector)、[技能规范](https://open.workbuddy.cn/docs/skill)。Node 由安装器记录绝对路径，未声明由 WorkBuddy 自动下载运行时；内容判断使用用户当前客户端的 LLM，软件不另配置判断模型。

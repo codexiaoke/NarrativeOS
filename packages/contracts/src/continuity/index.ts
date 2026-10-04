@@ -8,9 +8,7 @@ export const ContinuityReportInputSchema = Type.Object({ scopeRef: ReferenceSche
 const assertion = Type.Object({ claimRef: ReferenceSchema, recordRevision: ReferenceSchema, claim: ClaimInputSchema,
   episodeRefs: Type.Array(ReferenceSchema, { maxItems: 1000 }),
 }, { additionalProperties: false });
-const verdict = Type.Union((['locally_compatible', 'compatible', 'perspective_difference', 'temporal_difference', 'conflict', 'needs_review', 'unavailable', 'unchecked', 'stale'] as const).map(value => Type.Literal(value)));
-export const ContinuityPairSchema = Type.Object({ first: assertion, second: assertion, verdict,
-  method: Type.Union([Type.Literal('local'), Type.Literal('jev'), Type.Literal('none')]), message: Type.String(), decisionRef: Type.Optional(ReferenceSchema),
+export const ContinuityPairSchema = Type.Object({ first: assertion, second: assertion, reviewState: Type.Union([Type.Literal('context_changed'), Type.Literal('unreviewed')]), message: Type.String(),
 }, { additionalProperties: false });
 export const ContinuityReportOutputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema,
   coverage: Type.Object({ scenes: Type.Integer({ minimum: 0 }), scenesWithAssertions: Type.Integer({ minimum: 0 }), scenesWithoutAssertions: Type.Integer({ minimum: 0 }),
@@ -19,10 +17,6 @@ export const ContinuityReportOutputSchema = Type.Object({ scopeRef: ReferenceSch
   pairCount: Type.Integer({ minimum: 0, maximum: 10000 }), pairsTruncated: Type.Boolean(),
   references: Type.Array(ReferenceSummarySchema, { maxItems: 1000 }), nextCursor: Type.Union([Type.String(), Type.Null()]),
 }, { additionalProperties: false });
-export const ContinuityPairCheckInputSchema = Type.Object({ scopeRef: ReferenceSchema, expectedRevision: ReferenceSchema, firstClaimRef: ReferenceSchema, secondClaimRef: ReferenceSchema }, { additionalProperties: false });
-export const ContinuityPairCheckOutputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema, pair: ContinuityPairSchema }, { additionalProperties: false });
 export type ContinuityReportInput = Static<typeof ContinuityReportInputSchema>;
 export type ContinuityReportOutput = Static<typeof ContinuityReportOutputSchema>;
 export type ContinuityPair = Static<typeof ContinuityPairSchema>;
-export type ContinuityPairCheckInput = Static<typeof ContinuityPairCheckInputSchema>;
-export type ContinuityPairCheckOutput = Static<typeof ContinuityPairCheckOutputSchema>;

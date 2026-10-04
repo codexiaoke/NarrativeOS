@@ -43,7 +43,11 @@ test('client bundles preserve launch arguments, resource provenance and shared s
       const manifest = JSON.parse(await readFile(join(destination, 'narrativeos-resources.json'), 'utf8'));
       for (const [file, digest] of Object.entries(manifest.files)) assert.equal(createHash('sha256').update(await readFile(join(destination, file))).digest('hex'), digest);
       assert.equal(manifest.releaseVersion, '0.1.0-dev.1');
-      assert.equal(manifest.resourceVersion, '0.6.0');
+      assert.equal(manifest.resourceVersion, '0.7.0');
+      assert.equal(manifest.contractVersion, '0.5.0');
+      assert.ok(!Object.keys(manifest.files).some(file => file.includes('continuity_pair_check')));
+      const shared = await readFile(join(destination, 'skills/co-creation/references/common.md'), 'utf8');
+      assert.ok(!/decision_evaluate|research_claim_check|continuity_pair_check/.test(shared));
       const h3Guide = 'skills/video-prompting/references/minimax-h3.md';
       assert.equal(await readFile(join(destination, h3Guide), 'utf8'), await readFile(h3Guide, 'utf8'));
       assert.ok(manifest.files[h3Guide]);

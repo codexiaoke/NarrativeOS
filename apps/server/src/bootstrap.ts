@@ -7,7 +7,6 @@ import { IdentitySchema, ActiveReleaseSchema, UpgradeJournalSchema } from '@narr
 import { join, dirname, resolve } from 'node:path';
 import { readFile, rm, access } from 'node:fs/promises';
 import { createConfigurationStore } from '@narrativeos/adapters/files';
-import { createJevProvider } from '@narrativeos/adapters/jev';
 import type { ApplicationConfig } from '@narrativeos/contracts/configuration';
 import { createApplication } from '@narrativeos/core/application';
 import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
@@ -22,11 +21,7 @@ export function bootstrap(options: { databasePath: string; migrationsDirectory: 
     referenceMediaFiles: createReferenceMediaFiles(join(dirname(options.databasePath), 'references')),
     filmRenderer: createFilmRenderer({ root: join(dirname(options.databasePath), 'films'), videoRoot: join(dirname(options.databasePath), 'video'), imageRoot: join(dirname(options.databasePath), 'media'), referenceRoot: join(dirname(options.databasePath), 'references'), fontPath: options.fontPath ?? resolve('packaging/fonts/NotoSansSC-Regular.otf') }),
     getComfyUrl: async () => configuration ? (await configuration.read()).config.comfyui?.apiUrl ?? '' : options.config?.comfyui?.apiUrl ?? '',
-    ...(ontology ? { ontology } : {}), ...(configuration ? {
-    configuration,
-    // A connection check pins the exact snapshot it reports; business decisions use current settings.
-    getDecisionProvider: async (snapshot?: ApplicationConfig['jev']) => createJevProvider(snapshot ?? (await configuration.read()).config.jev),
-  } : {}), ...(options.config ? { decisionProvider: createJevProvider(options.config.jev) } : {}) });
+    ...(ontology ? { ontology } : {}), ...(configuration ? { configuration } : {}) });
   const server = createServer({ ...options, ...(options.accountPath ? { accounts: createAccountStore(options.accountPath) } : {}), application });
   let timer: ReturnType<typeof setInterval> | undefined;
   const advancing = new Map<string, Promise<void>>();

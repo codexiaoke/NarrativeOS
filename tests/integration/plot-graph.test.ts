@@ -17,7 +17,7 @@ test('事件与剧情线的显式关联形成可追溯影响链，修改、撤�
   const db = createSqlitePersistence(options);
   t.after(() => { db.close(); rmSync(directory, { recursive: true, force: true }); });
   let calls = 0;
-  const app = createApplication({ persistence: db, system, ontology, decisionProvider: { identity: 'unused', async evaluate() { calls++; throw new Error('No semantic call for structural references'); } } });
+  const app = createApplication({ persistence: db, system, ontology });
   const { scope } = app.projectCreate({ name: '关联测试', idempotencyKey: 'project' }, ctx);
   const read = () => app.contentRead({ scopeRef: scope.scopeRef, limit: 20 }, ctx);
   const commit = (operations: ChangesCommitInput['operations']) => app.changesCommit({ scopeRef: scope.scopeRef, expectedRevision: read().revision, operations, summary: '保存明确关联', idempotencyKey: system.newRef('op') }, ctx);

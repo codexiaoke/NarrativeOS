@@ -14,10 +14,9 @@ test('统一配置首次创建为私密文件；重复初始化保留用户配�
   await ensureApplicationConfig(path);
   const config = await readApplicationConfig(path);
   assert.equal(config.server.port, 43123);
-  assert.equal(config.jev.apiKey, '');
+  assert.equal(config.schemaVersion, 2); assert.ok(!('jev' in config));
   if (process.platform !== 'win32') assert.equal((await stat(path)).mode & 0o777, 0o600);
   config.server.port = 43210;
-  config.jev.apiKey = 'test-only-secret';
   await writeFile(path, JSON.stringify(config));
   await ensureApplicationConfig(path);
   assert.deepEqual(await readApplicationConfig(path), config);
@@ -28,9 +27,9 @@ test('无效配置拒绝加载且诊断不泄露凭证，也不覆盖原文件',
   const base = await readApplicationConfig(path);
   const badValues = [
     '{"jev":{"apiKey":"test-only-secret"},',
-    JSON.stringify({ ...base, schemaVersion: 2, jev: { ...base.jev, apiKey: 'test-only-secret' } }),
-    JSON.stringify({ ...base, jev: { ...base.jev, apiUrl: 'https://test-only-secret@example.com/api' } }),
-    JSON.stringify({ ...base, jev: { ...base.jev, enabled: false } }),
+    JSON.stringify({ ...base, schemaVersion: 3, jev: { apiKey: 'test-only-secret' } }),
+    JSON.stringify({ ...base, jev: { apiUrl: 'https://test-only-secret@example.com/api' } }),
+    JSON.stringify({ ...base, jev: { enabled: false } }),
   ];
   for (const value of badValues) {
     await writeFile(path, value);

@@ -2,13 +2,13 @@ import { VersionsListInputSchema, VersionsListOutputSchema, VersionsCompareInput
 import { inputError } from './input-error.js';
 import { BusinessError, Value, type Static, type TObject } from '@narrativeos/contracts/common';
 import { ProjectCreateInputSchema, ProjectCreateOutputSchema, ProjectListInputSchema, ProjectListOutputSchema, ProjectOpenInputSchema, ProjectOpenSchema } from '@narrativeos/contracts/projects';
-import { DecisionEvaluateInputSchema, DecisionReadInputSchema, DecisionOutputSchema, ResearchClaimCheckInputSchema, ResearchClaimCheckOutputSchema } from '@narrativeos/contracts/decisions';
+import { DecisionReadInputSchema, DecisionOutputSchema } from '@narrativeos/contracts/decisions';
 import type { Application, ExecutionContext } from '../create-application.js';
 import { authorize } from '../access/authorize.js';
 import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadInputSchema, ContentReadOutputSchema, ImpactInputSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
 import { GraphReadInputSchema, GraphReadOutputSchema } from '@narrativeos/contracts/changes';
 import { ScriptOutlineInputSchema, ScriptOutlineOutputSchema } from '@narrativeos/contracts/script';
-import { ContinuityReportInputSchema, ContinuityReportOutputSchema, ContinuityPairCheckInputSchema, ContinuityPairCheckOutputSchema } from '@narrativeos/contracts/continuity';
+import { ContinuityReportInputSchema, ContinuityReportOutputSchema } from '@narrativeos/contracts/continuity';
 import { OntologyUpgradePreviewInputSchema, OntologyUpgradePreviewOutputSchema } from '@narrativeos/contracts/ontology';
 import { AssetLibraryReadInputSchema, AssetLibraryReadOutputSchema, AssetLibraryReuseObjectSchema, AssetLibraryReuseOutputSchema } from '@narrativeos/contracts/library';
 import { MediaReadInputSchema, MediaReadOutputSchema, LookSaveInputSchema, RequirementSaveInputSchema,
@@ -67,10 +67,8 @@ export function createCapabilities(application: Application): readonly Capabilit
       define({ name: 'asset_library_read', path: '/api/assets/library/read', description: '检索当前连接可读取的所有作品素材，包括人物、场景、道具、分镜图、音视频参考及生成视频。支持类型、作品和文字筛选；分页固定目录版本，目录变化须重新读取。返回候选、采用及复核状态，不进行语义检索或自动采用。', inputSchema: AssetLibraryReadInputSchema, outputSchema: AssetLibraryReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: library.assetLibraryRead }),
       define({ name: 'asset_library_reuse', path: '/api/assets/library/reuse', description: '将有读取权限的来源图片复用为目标作品指定用途的新候选，保存来源作品、状态版本与说明。人物须匹配图片用途，场景、道具、分镜须匹配设计类型；来源与目标需要有效版本且不待复核。targetKind=character 时填 requirementRef、expectedMediaRevision；studio 时填 subjectRef、expectedStudioRevision；两组字段不可混用。不自动采用。', inputSchema: AssetLibraryReuseObjectSchema, outputSchema: AssetLibraryReuseOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: library.assetLibraryReuse }),
     ] : []),
-    define({ name: 'continuity_report_read', path: '/api/script/continuity/read', description: '按版本、分集或关联对象读取显式断言的连续性报告：覆盖数量、来源失效、待检查断言对和有效 Jev 结论。读取不调用模型；分页固定版本与筛选范围，最多枚举10000对，超出须缩小范围。不代表未关联正文或整剧质量已通过。',
+    define({ name: 'continuity_report_read', path: '/api/script/continuity/read', description: '读取固定版本中的相关显式断言、分集范围、来源引用与覆盖情况，供客户端 LLM 审读。reviewState 仅表示关联版本是否变化，不表示内容通过、相容或冲突。未覆盖的正文需要按需读取；支持分页与范围筛选。',
       inputSchema: ContinuityReportInputSchema, outputSchema: ContinuityReportOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.continuityReportRead }),
-    define({ name: 'continuity_pair_check', path: '/api/script/continuity/check', description: '选择报告中的两条相关显式断言进行有限连续性检查。服务读取真实内容、两条版本及本体；来源过期需先复核，确定性规则可判的本地完成，其余调用配置的 Jev 并保存记录。仅检查，不自动修改或采用设定。',
-      inputSchema: ContinuityPairCheckInputSchema, outputSchema: ContinuityPairCheckOutputSchema, permission: 'write', readOnly: false, idempotent: false, external: true, run: application.continuityPairCheck }),
     define({ name: 'script_outline_read', path: '/api/script/outline', description: '按集数分页读取分集目录、外部客户端已存概要、场次数和未分集数量。翻页固定 revision；用 context_read.episodeRef 读取一集的场次，relatedToRef 读取人物或故事线的显式关联，query 逐字检索正文。不自动生成摘要，不把集内顺序当作故事时间。',
       inputSchema: ScriptOutlineInputSchema, outputSchema: ScriptOutlineOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.scriptOutlineRead }),
     define({ name: 'ontology_upgrade_preview', path: '/api/ontology/upgrade/preview', description: '只读查看当前作品能否采用服务已安装的新版本体及新增类型、关系。实际升级通过 changes_commit 的独立 ontology_upgrade 操作显式提交，形成新修订；不修改旧快照。',
@@ -164,7 +162,7 @@ export function createCapabilities(application: Application): readonly Capabilit
       inputSchema: VersionsCompareInputSchema, outputSchema: VersionsCompareOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.versionsCompare }),
     define({ name: 'graph_query', path: '/api/graph/query', description: '分页读取图谱断言，或按 entityRef 读取其关系与来源引用。context_read 的 claimsTruncated=true 时使用本工具继续读取。翻页沿用 revision 和 nextCursor；reviewRefs 中的断言来源已变化，需重新核对。',
       inputSchema: GraphReadInputSchema, outputSchema: GraphReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.graphRead }),
-    define({ name: 'changes_commit', path: '/api/changes/commit', description: '原子保存增量。只改故事简介时，若目标文字在 StoryPlan.premise，使用 operations:[{action:"entity_update",entityRef:"读取到的引用",changes:{entityType:"StoryPlan",data:{premise:"修改后的完整简介"}}}]；changes 包装不能省略。还需 scopeRef、expectedRevision、idempotencyKey、summary。草稿可不完整；引用使用读取结果的稳定 ID，新对象使用 new:名称 临时引用。常规编辑用 entity_update 的 changes 只提交改变字段；entity_replace 使用 payload 替换整个对象。结构化场次以 blocks 保存行动与对白，局部改段落用 scene_edit；复用当前场次的 blockRef，新段落用 new:名称。场次显式引用同步图谱，结构关联不能直接改写。expectedRevision 来自 context_read；同一次重试复用 idempotencyKey。后端先校验来源、本体、图谱和版本；逐字、独立、明确的讨论范围或“我决定……”原话可由本地规则确认，不调用 Jev。仍需文本核对的改写决定、待定问题结论和采用断言由后端按当前已实现的有限场景调用 Jev；不必为每轮讨论预先调用 decision_evaluate。指代需要通过 contextRefs 引用对话来源。新决定核对不确定或不可用时仍可保存为待核对，问题答案可保存但保持未关闭；返回成功和新 revision 只表示已入库，reviewRefs 指出尚未正式确认的内容。正式采用断言仍须通过依据与连续性检查，不能把待核对决定当作已确认依据；冲突或时间/认知不明时保留待定，显式修订原断言可调整已定设定。不检查未关联正文的全剧连续性。请求被拒绝或提交失败时本次正文变更不入库。恢复整份旧稿时仅提交一个 restore_revision 操作，revision 来自 versions_list；形成新版本并重新校验决定和采用断言，不删除历史。恢复须有用户明确选择。不自动创作、不推进阶段。',
+    define({ name: 'changes_commit', path: '/api/changes/commit', description: '原子保存客户端 LLM 编写的故事、决定、未知项和显式图谱关系。客户端结合用户原话与上下文决定内容和采用状态；软件不做语义分类或创作质量放行。保留稳定引用、对象类型、来源版本、事务、幂等与权限校验。用户决定必须引用真实用户原话来源；AI 创作来源可以用于虚构设定，不冒充用户原话。草稿可不完整；版本冲突先重新读取。恢复旧稿是新修订，保留历史并重绑关联版本。',
       inputSchema: ChangesCommitInputSchema, outputSchema: ChangesCommitOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: application.changesCommit }),
     define({ name: 'context_read', path: '/api/context/read', description: '读取同一分支的正文、已确定方向、未知项、来源及相关图谱断言，返回本体、版本及本页关联对象的同版本名称摘要。不把无关联正文当成完整图谱；coverage 显示覆盖范围。reviewRefs 中的决定、问题和断言缺少有效检查或依据已变化，暂不能当作当前正式确认；原话清楚且已保存时，不因此要求用户重复表态。对普通用户只说明作品状态及实际缺项，不展示内部字段或评分。limit 可省略使用默认分页；填写时必须为 1 至 20。翻页时同时沿用 revision 和 nextCursor，避免混合版本。',
       inputSchema: ContentReadInputSchema, outputSchema: ContentReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.contentRead }),
@@ -176,11 +174,7 @@ export function createCapabilities(application: Application): readonly Capabilit
       inputSchema: ProjectListInputSchema, outputSchema: ProjectListOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.projectList }),
     define({ name: 'project_open', path: '/api/projects/open', description: '用 project_list 或创建结果中的 projectRef 打开项目，得到后续操作的 scopeRef 和 revision。不改变其他客户端的当前项目。',
       inputSchema: ProjectOpenInputSchema, outputSchema: ProjectOpenSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.projectOpen }),
-    define({ name: 'research_claim_check', path: '/api/research/claim-check', description: '仅当一个会影响本轮创作判断的现实结论与已打开原文之间仍有短句支持关系的疑问时，核对一条 claim 与对应 sourceExcerpt。claim 应是准备告诉用户的完整结论原句，包含普遍性、因果和结果限定；不能只核对窄的资料事实，再在答复中扩大结论。先用本体、图谱、已存事实和资料明确的地点、日期、对象、条件直接判断；不需为每条普通答复调用。此工具不搜索、打开或认证网页，不确认虚构故事的未定地点/日期匹配外部案例；仅测试提供的摘录能否直接支持整句结论。supported 才表示本次 Jev 文本核对通过；needs_review 时缩小结论或保留条件，unavailable 时不要当作通过。只读讨论可用：不写作品、来源或判断记录，也不推进创作阶段；会把所填短句发给已配置的 Jev。',
-      inputSchema: ResearchClaimCheckInputSchema, outputSchema: ResearchClaimCheckOutputSchema, permission: 'read', readOnly: true, idempotent: false, external: true, run: application.researchClaimCheck }),
-    define({ name: 'decision_evaluate', path: '/api/decisions/evaluate', description: '仅在本体、图谱和确定性规则无法裁定，且当前动作确实需要 Jev 能处理的有限文本判断时调用；已明确的选择、精确读取和普通讨论无需预先调用。支持的场景包括意图、当前步骤的信息充分性/调研需求、证据支持、反馈分类、用户确认、显式断言对的连续性。连续性比较使用有类型的断言、引用名称和本体谓词含义，结果只覆盖这一对；正式采用由共享写入服务重新选取相关对检查。scopeRef/revision 来自 project_open。判断不构成授权，不写正文；uncertain 要核对已有上下文或补充信息，unavailable 要修复配置。会发送所填文本和项目基本信息到已配置 Jev，并保存判断记录。',
-      inputSchema: DecisionEvaluateInputSchema, outputSchema: DecisionOutputSchema, permission: 'write', readOnly: false, idempotent: false, external: true, run: application.decisionEvaluate }),
-    define({ name: 'decision_read', path: '/api/decisions/read', description: '读取同一 scopeRef 内的判断记录。decisionRef 可来自单独判断或已保存记录的检查引用。isCurrent 表示判断仍针对当前版本或仍绑定未变化的当前依据；即使为 true，uncertain/unavailable 也没有通过。false 表示不能沿用旧判断。sourceRevision 是发起判断时的并发基线，正式保存产生新修订后不可只凭版本号断定检查已过期。若原话和选择已经保存且清楚，低置信度只说明供应商尚未确认，重复要求用户说同一句话不能修复；仅真实缺少会改变结论的内容时追问。需要正式采用时可用已存原话重新核对。面向普通用户不展示置信度、版本号或内部字段。',
+    define({ name: 'decision_read', path: '/api/decisions/read', description: '只读访问同一作品范围的历史判断记录，输出 historical=true。记录仅供追溯，不代表对当前内容的批准；软件不再生成或复用语义判断。',
       inputSchema: DecisionReadInputSchema, outputSchema: DecisionOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.decisionRead }),
   ].sort((a, b) => a.name.localeCompare(b.name));
 }

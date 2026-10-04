@@ -17,9 +17,7 @@ const configPath = join(directory, 'config.json'); await ensureApplicationConfig
 const token = randomBytes(32).toString('hex');
 const ctx: ExecutionContext = { clientId: 'reader-ui-fixture', permissions: ['read', 'write', 'admin'], allowedProjectRefs: null };
 const db = createSqlitePersistence({ databasePath, migrationsDirectory });
-const app = createApplication({ persistence: db, system, ontology: loadOntology(ontologyPath), decisionProvider: { identity: 'reader-fixture-only', async evaluate() {
-  return { status: 'answered', model: 'ui-fixture-not-real-jev', answer: { choice: 'confirmed', probabilities: { confirmed: 1 }, confidence: 1 }, usage: { inputTokens: 0, outputTokens: 0 }, elapsedMs: 0, attempts: 0 };
-} } });
+const app = createApplication({ persistence: db, system, ontology: loadOntology(ontologyPath) });
 const project = app.projectCreate({ name: '关店之后 · 阅读验收', idempotencyKey: 'reader' }, ctx);
 const empty = app.projectCreate({ name: '尚未开始 · 空白验收', idempotencyKey: 'empty' }, ctx);
 const operations: ChangesCommitInput['operations'] = [

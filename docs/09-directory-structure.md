@@ -120,7 +120,7 @@ apps/web/
 │   │   ├── production/        # 工作流、执行方案与任务进度
 │   │   ├── review/            # 反馈与复核
 │   │   ├── sequences/         # 有序片段与预览
-│   │   └── settings/          # 客户端、Jev、生成连接器与存储配置
+│   │   └── settings/          # 客户端、生成连接器与存储配置
 │   ├── components/
 │   │   ├── ui/                # shadcn/ui 基础组件
 │   │   └── media/             # 可复用图片 / 视频查看器
@@ -204,7 +204,7 @@ packages/contracts/
 │   ├── production/            # workflows/、plans/、jobs/、grants/
 │   ├── review/
 │   ├── sequences/
-│   ├── decisions/             # 有限判断与结果；不含 Jev HTTP 格式
+│   ├── decisions/             # 历史判断解码；不提供推理入口
 │   ├── capabilities/          # 应用能力目录与检索结果
 │   ├── configuration/         # 管理接口、脱敏配置与就绪状态
 │   └── events/                # 可订阅事件封装、游标和已注册事件载荷
@@ -268,7 +268,7 @@ packages/core/src/
 │   ├── prompts/                # 图片 / 视频提示词保存、读取与差异
 │   ├── changes/                # 跨对象变更集的校验与提交
 │   ├── context/                # 上下文、图谱查询和修改影响
-│   ├── capabilities/           # 注册能力检索及 Jev 有限推荐
+│   ├── capabilities/           # 固定业务能力注册
 │   ├── assets/                 # 素材需求、导入、关联、采用与缺项
 │   ├── workflows/              # 检查与登记实际工作流映射
 │   ├── generation-plans/       # 组合提示词、参考、工作流与执行参数
@@ -276,7 +276,7 @@ packages/core/src/
 │   ├── events/                 # outbox 领取 / 确认、事件游标与补读
 │   ├── review/                 # 记录反馈、解决问题与局部返修
 │   ├── sequences/              # 镜头序列、片段采用和预览数据
-│   ├── decisions/              # Jev 语义判断、规则与未决处理
+│   ├── decisions/              # 历史判断只读访问
 │   └── configuration/          # 配置生效范围、版本和权限
 └── ports/
     ├── persistence.ts          # 工作单元及同一事务的仓储集合
@@ -317,11 +317,9 @@ packages/core/src/ports/repositories/
 
 对象唯一归属：Character 在 characters，Look 在 art，Asset 在 assets，Shot 在 directing，StoryboardFrame 在 storyboards，图片 / 视频提示词在 prompts，执行方案及任务规则在 production。版本 / 分支属于 projects，断言与来源属于 knowledge。其他模块引用这些对象，不各自重建一份。
 
-### Jev 场景定义的位置
+### 历史判断记录的位置
 
-`domain/decisions/profiles/` 保存版本化、与供应商无关的有限问题定义，例如 `intent.ts`、`information-sufficiency.ts`、`evidence-support.ts`、`workflow-fit.ts`、`prompt-fidelity.ts`、`feedback-routing.ts`。定义包含候选含义、所需证据、允许的结果和不确定出口；经评测的参数由版本化配置引用。
-
-`application/decisions/` 先按本体和图谱规则判定是否需要外部语义检查，再组装适合 Jev 的有限文本证据、缓存有效判断并记录采用；Jev 的 HTTP 报文、认证和返回值翻译在 adapters。用户作出的 Decision、本地规则结果与 Jev 判断记录分开。详情按 [07](07-configuration-and-jev.md)；本地可判动作不依赖 Jev 配置，一期不自动用 LLM 代判。
+`application/decisions/` 仅提供历史判断的只读访问，输出明确标记为历史。供应商适配器、判断规则、概率门槛和推理端口已删除；数据库解码契约保留以读取旧数据。内容语义由外部客户端 LLM 处理，当前设计按 [07](07-configuration-and-jev.md)。
 
 ### 能力目录与工具注册的位置
 
@@ -569,3 +567,5 @@ cli               → contracts
 随后按一个可验收业务用例贯通契约、核心、存储与两个入口，再扩展本体 / 图谱事务、媒体导入、持久任务与用户工作流。目录树是完整归属规划，首批不创建所有空业务模块。
 
 网页先接相同接口和服务状态，UI 另行设计。`pnpm dev`、构建与上述检查脚本随工程建立后实现；当前文件与目录规划不表示已有可运行软件。
+
+2026-10-04：本文件中未修订的 Jev 供应商目录与调用建议仅为旧设计，不是当前实现要求；当前源码已删除 `adapters/jev`、`domain/decisions` 和 `ports/decision-provider`。

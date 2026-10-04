@@ -142,9 +142,9 @@ export function ProjectReader({ project, view }: { project: ProjectOpen; view: '
 type ReferenceRenderer = (ref: string, label?: string, revision?: string) => ReactNode;
 function EntityCard({ entity, stale, reference }: { entity: EntityRecord; stale: boolean; reference: ReferenceRenderer }) {
   const payload = entity.payload;
-  const checkedSource = (ref: string) => entity.confirmation?.evidenceVersions.find(e => e.entityRef === ref)?.recordRevision;
+  const checkedSource = (ref: string) => (entity.contextVersions ?? entity.confirmation?.evidenceVersions)?.find(e => e.entityRef === ref)?.recordRevision;
   return <article className="story-entry" data-kind={payload.entityType}><header className="story-entry-heading"><p className="story-entry-kind">{entityLabels[payload.entityType]}</p><h2 className="story-entry-title">{entityTitle(entity)}</h2></header><div className="story-entry-body space-y-3 break-words">
-    {stale && <p role="status" className="text-sm font-medium text-amber-300">{entity.pendingReview ? ({ uncertain: '已保存，意思仍待核对。', unavailable: '已保存，核对暂时无法完成。', not_confirmed: '已保存的描述与原话可能不一致，请对照原话。', decision_pending: '已保存，所依据的选择仍待核对。' })[entity.pendingReview.reason] : '需要重新核对 · 请对照最新用户原话，暂不作为已确认方向继续推进。'}</p>}
+    {stale && <p role="status" className="text-sm font-medium text-amber-300">关联来源已变化，请在 AI 客户端结合原话审读。</p>}
     {payload.entityType === 'StoryPlan' && <><Text label="一句话故事" value={payload.data.premise} /><Text label="故事概要" value={payload.data.synopsis} /></>}
     {payload.entityType === 'Episode' && <><p className="text-sm">第{payload.data.number}集</p><Text label="本集概要" value={payload.data.synopsis} /></>}
     {payload.entityType === 'Character' && <><Text label="人物设定" value={payload.data.description} /><Text label="想要什么" value={payload.data.motivation} /></>}

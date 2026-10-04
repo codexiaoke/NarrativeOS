@@ -7,7 +7,6 @@
     "./sqlite": "./src/sqlite/index.ts",
     "./system": "./src/system/index.ts",
     "./files": "./src/files/index.ts",
-    "./jev": "./src/jev/index.ts",
     "./comfyui": "./src/comfyui/index.ts",
     "./rendering": "./src/rendering/index.ts"
   },

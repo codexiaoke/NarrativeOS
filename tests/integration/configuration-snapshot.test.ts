@@ -1,42 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultApplicationConfig, type ApplicationConfig } from '@narrativeos/contracts/configuration';
-import type { ConfigurationStore } from '@narrativeos/core/ports';
-import { createApplication } from '@narrativeos/core/application';
-import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
-import { system } from '@narrativeos/adapters/system';
-import { resolve } from 'node:path';
+import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createConfigurationStore } from '@narrativeos/adapters/files';
+import { defaultApplicationConfig } from '@narrativeos/contracts/configuration';
 
-for (const restoreOriginal of [false, true]) {
-  test(`连接检测使用所标记版本的配置；并发修改${restoreOriginal ? '后改回原值' : '后保留新值'}`, async t => {
-    const persistence = createSqlitePersistence({ databasePath: ':memory:', migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations') });
-    t.after(() => persistence.close());
-    const first = { config: defaultApplicationConfig(), revision: 'revision-a' };
-    const second = { config: { ...first.config, jev: { ...first.config.jev, model: 'another-model' } }, revision: 'revision-b' };
-    let current = first;
-    const store: ConfigurationStore = {
-      async read() { return structuredClone(current); },
-      async replace() { throw new Error('The check must not write configuration.'); },
-    };
-    const application = createApplication({
-      persistence, system, configuration: store,
-      async getDecisionProvider(configuration?: ApplicationConfig['jev']) {
-        // Another admin saves after the initial snapshot, before provider creation.
-        current = second;
-        const used = configuration ?? (await store.read()).config.jev;
-        return {
-          identity: used.model,
-          async evaluate() {
-            if (restoreOriginal) current = first;
-            return { status: 'answered' as const, model: used.model, answer: { choice: 'two', probabilities: { two: 1, other: 0 }, confidence: 1 }, usage: { inputTokens: 0, outputTokens: 0 }, elapsedMs: 0, attempts: 1 };
-          },
-        };
-      },
-    });
-    const result = await application.configuration!.configurationCheck({ clientId: 'admin', permissions: ['admin'], allowedProjectRefs: null });
-    assert.equal(result.checkedRevision, first.revision);
-    assert.equal(result.result.status, 'answered');
-    if (result.result.status === 'answered') assert.equal(result.result.model, first.config.jev.model);
-    assert.equal(result.isCurrent, restoreOriginal);
-  });
-}
+test('旧配置仅迁移技术设置，废弃凭证不被验证或返回；保存后删除废弃字段', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'narrativeos-config-migrate-')); t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'config.json'); const base = defaultApplicationConfig();
+  await writeFile(path, JSON.stringify({ ...base, schemaVersion: 1, jev: { apiKey: 'retired-secret', apiUrl: 'bad-provider-url', model: null } }), { mode: 0o600 });
+  const store = createConfigurationStore(path); const first = await store.read();
+  assert.deepEqual(first.config, base); assert.ok(!JSON.stringify(first).includes('retired-secret'));
+  await store.replace(first.revision, first.config);
+  const raw = JSON.parse(await readFile(path, 'utf8')); assert.equal(raw.schemaVersion, 2); assert.ok(!('jev' in raw));
+  await assert.rejects(store.replace('obsolete', base), /配置已被其他窗口修改/);
+});

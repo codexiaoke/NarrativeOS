@@ -5,14 +5,11 @@ import { ChangesCommitInputSchema, ContentReadInputSchema, ImpactInputSchema, En
   type ChangesCommitInput, type ChangesCommitOutput, type ContentSnapshot, type ContentReadInput, type ContentReadOutput,
   type ImpactInput, type ImpactOutput, type EntityPayload, type ClaimInput, type ClaimRecord } from '@narrativeos/contracts/changes';
 import { OntologyUpgradePreviewInputSchema, type Ontology, type OntologyUpgradePreviewInput, type OntologyUpgradePreviewOutput } from '@narrativeos/contracts/ontology';
-import type { DecisionEvaluateInput, DecisionOutput } from '@narrativeos/contracts/decisions';
 import type { Persistence, UnitOfWork } from '../../ports/persistence.js';
 import type { System } from '../../ports/system.js';
 import type { ExecutionContext } from '../execution-context.js';
 import { authorize } from '../access/authorize.js';
 import { validateContent, validateOntology, relatedClaims, reviewRefs } from '../../domain/ontology/validate-content.js';
-import { checkConfirmations } from './check-confirmations.js';
-import { checkContinuity } from './check-continuity.js';
 import { normalizeScene, editScene } from '../../domain/script/scene.js';
 import { referenceSummaries } from '../../domain/ontology/references.js';
 import { reconcileSceneClaims } from '../../domain/script/scene-claims.js';
@@ -26,8 +23,7 @@ function check(schema: TSchema, input: unknown) { if (!Value.Check(schema, input
 function revision(actual: string, expected: string) {
   if (actual !== expected) throw new BusinessError({ code: 'REVISION_CONFLICT', currentRevision: actual, message: '作品已更新，请先读取最新内容，再合并本次修改。', retryable: false });
 }
-export function createContent(ports: { persistence: Persistence; system: System; ontology?: Ontology;
-  decisionEvaluate(input: DecisionEvaluateInput, ctx: ExecutionContext): Promise<DecisionOutput> }) {
+export function createContent(ports: { persistence: Persistence; system: System; ontology?: Ontology; }) {
   const { persistence, system } = ports;
   const ontology = ports.ontology ? structuredClone(validateOntology(ports.ontology)) : undefined;
   function open(scopeRef: string, ctx: ExecutionContext, permission: 'read' | 'write') {
@@ -44,7 +40,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
     return { scopeRef, revision: version, ontology: structuredClone(ontology), entities: [], claims: [] };
   }
   return {
-    ...createContinuity({ persistence, system, decisionEvaluate: ports.decisionEvaluate,
+    ...createContinuity({ system,
       readSnapshot(scopeRef, version, ctx, permission) { const project = open(scopeRef, ctx, permission); return snapshot(scopeRef, version ?? project.scope.revision); } }),
     ...createScriptReaders((scopeRef, version, ctx) => { const project = open(scopeRef, ctx, 'read'); return snapshot(scopeRef, version ?? project.scope.revision); }),
     ontologyUpgradePreview(input: OntologyUpgradePreviewInput, ctx: ExecutionContext): OntologyUpgradePreviewOutput {
@@ -148,8 +144,6 @@ export function createContent(ports: { persistence: Persistence; system: System;
         for (const entity of next.entities) { entity.recordRevision = next.revision; entity.clientId = ctx.clientId; delete entity.confirmation; delete entity.pendingReview; }
         for (const claim of next.claims) {
           claim.recordRevision = next.revision; claim.clientId = ctx.clientId; claim.decisionRefs = [];
-          // Restored adoption keeps its historical evidence versions, so it remains
-          // visible as needing review until a later explicit adoption passes again.
         }
       }
       for (const op of input.operations) {
@@ -188,56 +182,31 @@ export function createContent(ports: { persistence: Persistence; system: System;
       reconcileSceneClaims(next, changed, () => system.newRef('claim'), ctx.clientId);
       reconcilePlotClaims(next, changed, () => system.newRef('claim'), ctx.clientId);
       validateContent(next);
-      await checkConfirmations(next, changed, request => ports.decisionEvaluate({ scopeRef: input.scopeRef, expectedRevision: input.expectedRevision, request }, ctx), { restore: !!restored, previous: initial });
       const entities = new Map(next.entities.map(e => [e.entityRef, e]));
-      const stale = new Set(reviewRefs(next));
-      for (const entity of next.entities) entity.coverage = relatedClaims(next.claims, new Set([entity.entityRef])).some(c => c.claim.status !== 'rejected') ? 'partial' : 'unlinked';
-      for (const record of changedClaims) {
+      const versions = (refs: Iterable<string>) => [...new Set(refs)].map(entityRef => ({ entityRef, recordRevision: entities.get(entityRef)!.recordRevision }));
+      for (const entity of next.entities) {
+        entity.coverage = relatedClaims(next.claims, new Set([entity.entityRef])).some(c => c.claim.status !== 'rejected') ? 'partial' : 'unlinked';
+        if (!changed.has(entity.entityRef)) continue;
+        delete entity.confirmation; delete entity.pendingReview;
+        const payload = entity.payload;
+        if (payload.entityType === 'UserDecision') entity.contextVersions = versions([payload.data.sourceRef, ...(payload.data.contextRefs ?? [])]);
+        if (payload.entityType === 'OpenQuestion' && payload.data.decisionRef) entity.contextVersions = versions([payload.data.decisionRef]);
+        else if (payload.entityType === 'OpenQuestion') delete entity.contextVersions;
+      }
+      for (const record of restored ? next.claims : changedClaims) {
         const claim = record.claim;
-        // Record both evidence and assertion endpoints: editing either requires renewed review.
         const dependencies = new Set([claim.subjectRef, ...claim.evidenceRefs]);
         if (claim.object.kind === 'reference') dependencies.add(claim.object.entityRef);
         for (const ref of [claim.perspective.characterRef, claim.narrativeScope.sceneRef, claim.narrativeScope.eventRef]) if (ref) dependencies.add(ref);
-        const excerpts: string[] = [];
         for (const ref of claim.evidenceRefs) {
-          const evidence = entities.get(ref)!;
-          const payload = evidence.payload;
+          const payload = entities.get(ref)!.payload;
           if (payload.entityType === 'UserDecision') {
-            if (claim.status === 'adopted' && stale.has(ref)) throw new BusinessError({ code: 'SEMANTIC_REVIEW_REQUIRED', message: '采用依据中的用户决定需要重新核对，请按最新原话更新决定后再采用。', retryable: false });
             dependencies.add(payload.data.sourceRef);
             for (const contextRef of payload.data.contextRefs ?? []) dependencies.add(contextRef);
-            const source = entities.get(payload.data.sourceRef)!;
-            const context = (payload.data.contextRefs ?? []).map(contextRef => {
-              const payload = entities.get(contextRef)!.payload;
-              return payload.entityType === 'Source' ? payload.data.excerpt : '';
-            });
-            if (source.payload.entityType === 'Source') excerpts.push(JSON.stringify({ kind: 'user', original: source.payload.data.excerpt, recordedDecision: payload.data.text, context }));
-          } else if (payload.entityType === 'Source') {
-            if (claim.status === 'adopted' && payload.data.kind === 'inference') invalid('推断不能作为采用断言的依据；请保留为待定，或补充用户原话与资料来源。');
-            excerpts.push(JSON.stringify({ kind: payload.data.kind, excerpt: payload.data.excerpt, url: payload.data.url, locator: payload.data.locator }));
           }
         }
-        record.evidenceVersions = [...dependencies].map(entityRef => ({ entityRef, recordRevision: entities.get(entityRef)!.recordRevision }));
-        if (claim.status !== 'adopted') continue;
-        const sourceExcerpt = excerpts.join('\n');
-        if (sourceExcerpt.length > 48000) invalid('本条断言的资料过长，请为它保存更精确的原文摘录。');
-        const label = (ref: string) => {
-          const payload = entities.get(ref)!.payload;
-          const data = payload.data;
-          return { entityType: payload.entityType, label: 'name' in data ? data.name : 'title' in data ? data.title : data.question };
-        };
-        const assertion = JSON.stringify({ assertion: claim.text, subject: label(claim.subjectRef), predicate: claim.predicate,
-          predicateMeaning: next.ontology.predicates.find(p => p.name === claim.predicate)!.description,
-          object: claim.object.kind === 'text' ? claim.object.value : label(claim.object.entityRef),
-          perspective: { kind: claim.perspective.kind, character: claim.perspective.characterRef ? label(claim.perspective.characterRef) : undefined },
-          narrativeScope: { scene: claim.narrativeScope.sceneRef ? label(claim.narrativeScope.sceneRef) : undefined, event: claim.narrativeScope.eventRef ? label(claim.narrativeScope.eventRef) : undefined, timeLabel: claim.narrativeScope.timeLabel } });
-        if (assertion.length > 12000) invalid('断言上下文过长，请拆分为具体事实。');
-        const judgment = await ports.decisionEvaluate({ scopeRef: input.scopeRef, expectedRevision: input.expectedRevision, request: { scenario: 'evidence_support', claim: assertion, sourceExcerpt } }, ctx);
-        record.decisionRefs = [judgment.record.decisionRef];
-        if (judgment.record.status === 'unavailable') throw new BusinessError({ code: 'DECISION_UNAVAILABLE', message: '资料检查暂时无法完成。这次采用尚未保存，可以先保存为待定，或修复判断服务后重试。', retryable: judgment.record.provider.status === 'unavailable' && judgment.record.provider.retryable, decisionRef: judgment.record.decisionRef });
-        if (judgment.record.status !== 'decided' || judgment.record.provider.status !== 'answered' || judgment.record.provider.answer.choice !== 'supported') throw new BusinessError({ code: 'SEMANTIC_REVIEW_REQUIRED', message: '现有来源还不能支持这条完整断言。请核对表述、人物认知与发生范围，或补充资料后再采用。', retryable: false, decisionRef: judgment.record.decisionRef });
+        record.evidenceVersions = versions(dependencies);
       }
-      await checkContinuity(next, changedClaims, request => ports.decisionEvaluate({ scopeRef: input.scopeRef, expectedRevision: input.expectedRevision, request }, ctx));
       return persistence.transaction(tx => {
         const repeated = replay(tx); if (repeated) return repeated;
         const latest = tx.projects.openScope(input.scopeRef) ?? missing();

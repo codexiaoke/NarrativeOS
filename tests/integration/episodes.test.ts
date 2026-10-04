@@ -49,9 +49,7 @@ test('旧作品显式采用已安装本体，升级幂等且不改正文、旧�
   const f = fixture(t, true);
   await f.app.changesCommit(f.input([create('new:scene', { entityType: 'Scene', data: { title: '旧稿', body: '门仍开着。' } })]), ctx);
   const before = f.read();
-  const app = createApplication({ persistence: f.db, system, ontology, decisionProvider: {
-    identity: 'must-not-call', async evaluate() { throw new Error('Additive upgrade must not invoke a model.'); },
-  } });
+  const app = createApplication({ persistence: f.db, system, ontology });
   const preview = app.ontologyUpgradePreview({ scopeRef: f.scopeRef, expectedRevision: before.revision }, reader);
   assert.ok(Value.Check(OntologyUpgradePreviewOutputSchema, preview));
   assert.equal(preview.canUpgrade, true); assert.deepEqual(preview.addedEntities, ['Episode']);

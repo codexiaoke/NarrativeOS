@@ -10,13 +10,11 @@ import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { defaultApplicationConfig } from '@narrativeos/contracts/configuration';
 import { IdentitySchema, ActiveReleaseSchema } from '@narrativeos/contracts/runtime';
-import { readPrivateJson, applicationConfigPath, readApplicationConfig } from '@narrativeos/adapters/files';
+import { readPrivateJson } from '@narrativeos/adapters/files';
 import { Value } from '@narrativeos/contracts/common';
 import { ProjectCreateOutputSchema } from '@narrativeos/contracts/projects';
 import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadOutputSchema, EntityPayloadSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
 import { VersionsListOutputSchema, VersionsCompareOutputSchema } from '@narrativeos/contracts/versions';
-import { DecisionOutputSchema, ResearchClaimCheckOutputSchema } from '@narrativeos/contracts/decisions';
-const withJev = process.argv.includes('--with-jev');
 const codexOnly = process.argv.includes('--codex-only');
 const clientNames = codexOnly ? ['codex'] : ['codex', 'workbuddy'];
 const manifest = JSON.parse(await readFile('dist/package/package.json', 'utf8')) as { version: string };
@@ -27,7 +25,6 @@ const env = { ...process.env, npm_config_cache: cache, npm_config_ignore_scripts
 const launcher = join(root, 'program', 'bin', 'launcher.mjs');
 const configPath = join(root, 'config', 'config.json');
 const checks: string[] = [];
-let liveContinuity: { model: string; decisionRef: string; conflictRejected: boolean; originalContentPreserved: boolean } | undefined;
 const started = Date.now();
 async function command(executable: string, args: string[]) {
   return new Promise<string>((done, reject) => {
@@ -45,10 +42,6 @@ async function availablePort() {
 try {
   await mkdir(join(root, 'config'), { recursive: true, mode: 0o700 });
   const config = defaultApplicationConfig(); config.server.port = await availablePort();
-  if (withJev) {
-    config.jev = (await readApplicationConfig(applicationConfigPath())).jev;
-    if (!config.jev.apiKey) throw new Error('--with-jev 需要应用统一配置中已有有效凭证。');
-  }
   await writeFile(configPath, JSON.stringify(config), { mode: 0o600 }); const originalConfig = await readFile(configPath, 'utf8');
   const members = (await command('tar', ['-tzf', archive])).trim().split('\n');
   assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/fonts\/(NotoSansSC-Regular\.otf|OFL\.txt|README\.md)|resources\/migrations\/[^/]+\.sql|resources\/(skills\/((co-creation|storycraft|creative-research|revision-review|visual-assets|shot-planning|video-prompting)\/SKILL\.md|video-prompting\/references\/minimax-h3\.md|_shared\/(common|decisions|graph|research|persistence|reference-assets|video-production)\.md)|integrations\/(codex\/(integration\.json|README\.md|templates\/plugin\.json)|workbuddy\/(integration\.json|README\.md|templates\/(connector-meta\.json|icon\.svg))))|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.(1|2)\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name)));
@@ -124,9 +117,9 @@ try {
       await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name], cwd: scratch }));
       clients.push(client);
       const tools = (await client.listTools()).tools;
-      assert.equal(tools.length, 58);
+      assert.equal(tools.length, 55);
       for (const requiredTool of ['asset_context_read', 'character_look_save', 'asset_requirement_save', 'image_prompt_save', 'asset_import', 'asset_adopt',
-        'film_readiness', 'film_export_read', 'film_export_submit', 'film_export_cancel', 'film_export_retry', 'video_batch_submit', 'video_batch_cancel', 'task_read', 'generation_server_read', 'studio_read', 'image_preview', 'shot_save', 'video_prompt_save', 'workflow_register', 'workflow_check', 'script_outline_read', 'ontology_upgrade_preview', 'continuity_report_read', 'continuity_pair_check', 'asset_library_read', 'asset_library_reuse', 'voice_identity_read', 'voice_identity_save', 'reference_media_reuse', 'video_plan_save', 'video_job_submit', 'sequence_save']) {
+        'film_readiness', 'film_export_read', 'film_export_submit', 'film_export_cancel', 'film_export_retry', 'video_batch_submit', 'video_batch_cancel', 'task_read', 'generation_server_read', 'studio_read', 'image_preview', 'shot_save', 'video_prompt_save', 'workflow_register', 'workflow_check', 'script_outline_read', 'ontology_upgrade_preview', 'continuity_report_read', 'asset_library_read', 'asset_library_reuse', 'voice_identity_read', 'voice_identity_save', 'reference_media_reuse', 'video_plan_save', 'video_job_submit', 'sequence_save']) {
         assert.ok(tools.some(tool => tool.name === requiredTool), `${name} missing ${requiredTool}`);
       }
       const production = await client.callTool({ name: 'production_read', arguments: { scopeRef: created.scope.scopeRef } });
@@ -151,12 +144,9 @@ try {
       assert.ok(JSON.stringify(listed.structuredContent).includes('发行包持久化验收'));
       const resumed = await client.callTool({ name: 'context_read', arguments: { scopeRef: created.scope.scopeRef } });
       assert.deepEqual(resumed.structuredContent, content);
-      const checked = await client.callTool({ name: 'research_claim_check', arguments: { scopeRef: created.scope.scopeRef,
-        expectedRevision: content.revision, claim: '明天店铺会开门。', sourceExcerpt: '女儿问：“明天还来吗？”' } });
-      assert.ok(Value.Check(ResearchClaimCheckOutputSchema, checked.structuredContent));
-      if (!withJev) assert.deepEqual(checked.structuredContent, { revision: content.revision, verdict: 'unavailable', reason: 'provider_unavailable' });
     }
-    checks.push('packaged read-only research claim check is available to selected client identities without changing project revision');
+    checks.push('retired inference tools are absent from packaged discovery');
+    for (const client of clients) { const catalog = await client.listTools(); for (const name of ['decision_evaluate', 'research_claim_check', 'continuity_pair_check']) assert.ok(!catalog.tools.some(t => t.name === name)); }
     const reader = clients[codexOnly ? 0 : 1]!;
     const scene = content.entities.find(e => e.payload.entityType === 'Scene')!;
     assert.ok(scene.payload.entityType === 'Scene');
@@ -212,11 +202,11 @@ try {
     await command(process.execPath, [launcher, 'stop']); await command(process.execPath, [launcher, 'start']);
     assert.deepEqual(await request('/api/impact/assess', impactInput), impact.structuredContent);
     checks.push('installed MCP and HTTP distinguish direct evidence review from dependency propagation and preserve results after restart');
-    if (!withJev) {
+    {
       const project = await request('/api/projects/create', { name: '发行包待核对保存验收', idempotencyKey: 'pending-review-project' });
       assert.ok(Value.Check(ProjectCreateOutputSchema, project));
       const scopeRef = project.scope.scopeRef;
-      const pending = await clients[0]!.callTool({ name: 'changes_commit', arguments: { scopeRef, expectedRevision: project.scope.revision, idempotencyKey: 'save-without-jev', summary: '保存原话和暂未核对的决定', operations: [
+      const pending = await clients[0]!.callTool({ name: 'changes_commit', arguments: { scopeRef, expectedRevision: project.scope.revision, idempotencyKey: 'save-client-decision', summary: '保存原话和暂未核对的决定', operations: [
         { action: 'entity_create', localRef: 'new:words', payload: { entityType: 'Source', data: { title: '用户原话', kind: 'user', excerpt: '钥匙先留在柜台。' } } },
         { action: 'entity_create', localRef: 'new:decision', payload: { entityType: 'UserDecision', data: { title: '钥匙去向', text: '钥匙留在柜台。', sourceRef: 'new:words' } } },
         { action: 'entity_create', localRef: 'new:question', payload: { entityType: 'OpenQuestion', data: { question: '钥匙最后放哪？', status: 'resolved', resolution: '留在柜台。', decisionRef: 'new:decision' } } },
@@ -226,14 +216,12 @@ try {
       assert.ok(Value.Check(ContentReadOutputSchema, read.structuredContent));
       const choice = read.structuredContent.entities.find(e => e.payload.entityType === 'UserDecision')!;
       const question = read.structuredContent.entities.find(e => e.payload.entityType === 'OpenQuestion')!;
-      assert.equal(choice.pendingReview?.reason, 'unavailable');
-      assert.ok(question.payload.entityType === 'OpenQuestion'); assert.equal(question.payload.data.status, 'pending');
-      assert.deepEqual(new Set(read.structuredContent.reviewRefs), new Set([choice.entityRef, question.entityRef]));
-      const judgment = await reader.callTool({ name: 'decision_read', arguments: { scopeRef, decisionRef: choice.pendingReview!.decisionRef } });
-      assert.ok(Value.Check(DecisionOutputSchema, judgment.structuredContent)); assert.equal(judgment.structuredContent.record.status, 'unavailable');
+      assert.equal(choice.pendingReview, undefined); assert.equal(choice.confirmation, undefined);
+      assert.ok(question.payload.entityType === 'OpenQuestion'); assert.equal(question.payload.data.status, 'resolved');
+      assert.deepEqual(read.structuredContent.reviewRefs, []);
       await command(process.execPath, [launcher, 'stop']); await command(process.execPath, [launcher, 'start']);
       assert.deepEqual(await request('/api/context/read', { scopeRef }), read.structuredContent);
-      checks.push('packaged pending decision and answer survive restart and stdio read shows review reason');
+      checks.push('client-authored decision and resolved answer survive packaged restart');
 
       const directProject = await request('/api/projects/create', { name: '发行包本地决定验收', idempotencyKey: 'local-decision-project' });
       assert.ok(Value.Check(ProjectCreateOutputSchema, directProject));
@@ -247,42 +235,13 @@ try {
       const directRead = await reader.callTool({ name: 'context_read', arguments: { scopeRef: directScope } });
       assert.ok(Value.Check(ContentReadOutputSchema, directRead.structuredContent));
       const directChoice = directRead.structuredContent.entities.find(e => e.payload.entityType === 'UserDecision')!;
-      assert.ok(directChoice.confirmation && 'ruleId' in directChoice.confirmation);
-      assert.equal(directChoice.confirmation.ruleId, 'literal_explicit_decision@1');
+      assert.equal(directChoice.confirmation, undefined); assert.equal(directChoice.contextVersions?.length, 1);
       assert.deepEqual(directRead.structuredContent.reviewRefs, []);
       await command(process.execPath, [launcher, 'stop']); await command(process.execPath, [launcher, 'start']);
       assert.deepEqual(await request('/api/context/read', { scopeRef: directScope }), directRead.structuredContent);
-      checks.push('installed service confirms verbatim explicit decision locally without Jev and preserves it after restart');
+      checks.push('installed service preserves client-authored decisions without software semantic classification');
     }
-    if (withJev) {
-      const project = await request('/api/projects/create', { name: '发行包真实连续性合成测试', idempotencyKey: 'live-continuity' });
-      assert.ok(Value.Check(ProjectCreateOutputSchema, project));
-      const scopeRef = project.scope.scopeRef;
-      const claim = (subjectRef: string, evidenceRef: string, text: string) => ({ subjectRef, predicate: 'state', object: { kind: 'text', value: text }, text, perspective: { kind: 'world' }, narrativeScope: { timeLabel: '当天晚上九点' }, evidenceRefs: [evidenceRef], status: 'adopted' });
-      const original = await clients[0]!.callTool({ name: 'changes_commit', arguments: { scopeRef, expectedRevision: project.scope.revision, idempotencyKey: 'original-fact', summary: '保存合成设定', operations: [
-        { action: 'entity_create', localRef: 'new:father', payload: { entityType: 'Character', data: { name: '父亲' } } },
-        { action: 'entity_create', localRef: 'new:source', payload: { entityType: 'Source', data: { title: '合成用户原话', kind: 'user', excerpt: '在这个虚构故事里，当天晚上九点，父亲在店里。' } } },
-        { action: 'claim_create', localRef: 'new:fact', claim: claim('new:father', 'new:source', '当天晚上九点，父亲在店里。') },
-      ] } });
-      assert.ok(Value.Check(ChangesCommitOutputSchema, original.structuredContent));
-      const before = await request('/api/context/read', { scopeRef });
-      const father = original.structuredContent.created.find(r => r.localRef === 'new:father')!.ref;
-      const rejected = await reader.callTool({ name: 'changes_commit', arguments: { scopeRef, expectedRevision: original.structuredContent.revision, idempotencyKey: 'conflicting-fact', summary: '应被拒绝的合成矛盾', operations: [
-        { action: 'entity_create', localRef: 'new:source', payload: { entityType: 'Source', data: { title: '另一条合成用户原话', kind: 'user', excerpt: '在这个虚构故事里，当天晚上九点，父亲在家里。' } } },
-        { action: 'claim_create', localRef: 'new:fact', claim: claim(father, 'new:source', '当天晚上九点，父亲在家里。') },
-      ] } });
-      assert.equal(rejected.isError, true);
-      const block = rejected.content as { type: string; text?: string }[];
-      const error = JSON.parse(block.find(item => item.type === 'text')!.text!).error as { code: string; decisionRef: string };
-      assert.equal(error.code, 'SEMANTIC_REVIEW_REQUIRED');
-      const decision = await reader.callTool({ name: 'decision_read', arguments: { scopeRef, decisionRef: error.decisionRef } });
-      assert.ok(Value.Check(DecisionOutputSchema, decision.structuredContent)); const record = decision.structuredContent.record;
-      assert.equal(record.request.scenario, 'continuity'); assert.equal(record.status, 'decided');
-      assert.ok(record.provider.status === 'answered'); assert.equal(record.provider.answer.choice, 'conflict');
-      assert.deepEqual(await request('/api/context/read', { scopeRef }), before);
-      liveContinuity = { model: record.provider.model, decisionRef: record.decisionRef, conflictRejected: true, originalContentPreserved: true };
-      checks.push('installed stdio write enforces real Jev continuity without changing the original');
-    }
+
   } finally { await Promise.all(clients.map(client => client.close())); }
   assert.ok(JSON.parse(await command(process.execPath, [launcher, 'status'])).running);
   checks.push('stdio client reads shared data; bridge closure leaves service running');
@@ -300,7 +259,7 @@ try {
   assert.equal(projectsResponse.status, 200);
   assert.ok((await projectsResponse.json() as { projects: unknown[] }).projects.length > 0);
   checks.push('first-run password setup, stable open URL, login and works list survive restart');
-  const evidence = { checkedAt: new Date().toISOString(), version: manifest.version, platform: process.platform, architecture: process.arch, node: process.version, elapsedMs: Date.now() - started, checks, ...(liveContinuity ? { liveContinuity } : {}), actualClientAppsTested: false, publicRegistryTested: false };
+  const evidence = { checkedAt: new Date().toISOString(), version: manifest.version, platform: process.platform, architecture: process.arch, node: process.version, elapsedMs: Date.now() - started, checks,  actualClientAppsTested: false, publicRegistryTested: false };
   await mkdir('.narrativeos/evidence', { recursive: true }); await writeFile('.narrativeos/evidence/install.json', JSON.stringify(evidence, null, 2) + '\n');
   console.log(JSON.stringify(evidence, null, 2));
 } finally {
