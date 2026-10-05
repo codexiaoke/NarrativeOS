@@ -22,10 +22,12 @@ import { createTasks } from './production/create-tasks.js';
 import type { ComfyClient, VideoFiles, ReferenceMediaFiles } from '../ports/production.js';
 import type { MediaFiles } from '../ports/media.js';
 import type { FilmRenderer } from '../ports/film-renderer.js';
+import type { MediaInspector } from '../ports/media-inspector.js';
+import { createInspections } from './production/create-inspections.js';
 export type { ExecutionContext } from './execution-context.js';
 
 export function createApplication(ports: { persistence: Persistence; system: System; ontology?: Ontology; mediaFiles?: MediaFiles;
-  videoFiles?: VideoFiles; referenceMediaFiles?: ReferenceMediaFiles; filmRenderer?: FilmRenderer; comfy?: ComfyClient; getComfyUrl?: () => Promise<string>; getComfyServers?: () => Promise<GenerationServerCatalog>;
+  videoFiles?: VideoFiles; referenceMediaFiles?: ReferenceMediaFiles; filmRenderer?: FilmRenderer; mediaInspector?: MediaInspector; comfy?: ComfyClient; getComfyUrl?: () => Promise<string>; getComfyServers?: () => Promise<GenerationServerCatalog>;
   configuration?: ConfigurationStore }) {
   const { persistence, system } = ports;
   const decisions = createDecisions({ persistence });
@@ -48,6 +50,7 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
     library: ports.mediaFiles && media && studio ? createLibrary({ persistence, system, files: ports.mediaFiles, media, studio,
       ...(production ? { readProduction: (scopeRef, ctx) => production.productionRead({ scopeRef }, ctx) } : {}) }) : undefined,
     production,
+    inspections: ports.mediaInspector ? createInspections({ persistence, inspector: ports.mediaInspector }) : undefined,
     ...createTasks({ persistence, system, ...(production ? { readProduction: (scopeRef, ctx) => production.productionRead({ scopeRef }, ctx) } : {}) }),
     projectCreate(input: ProjectCreateInput, ctx: ExecutionContext): ProjectCreateOutput {
       authorize(ctx, 'write');

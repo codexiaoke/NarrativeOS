@@ -24,8 +24,9 @@ export function createMcpServer(capabilities: readonly Capability[], context: Ex
     try {
       const output = await capability.invoke(request.params.arguments ?? {}, context);
       if (capability.readBinary) {
-        const binary = await capability.readBinary(request.params.arguments ?? {}, context);
-        return { content: [{ type: 'image' as const, data: Buffer.from(binary.bytes).toString('base64'), mimeType: binary.mimeType },
+        const binary = await capability.readBinary(request.params.arguments ?? {}, context, output);
+        const contents = (Array.isArray(binary) ? binary : [binary]).map(item => ({ type: item.mimeType.startsWith('audio/') ? 'audio' as const : 'image' as const, data: Buffer.from(item.bytes).toString('base64'), mimeType: item.mimeType }));
+        return { content: [...contents,
           { type: 'text' as const, text: JSON.stringify(output) }], structuredContent: output };
       }
       return { content: [{ type: 'text' as const, text: JSON.stringify(output) }], structuredContent: output };

@@ -27,15 +27,17 @@ import { GenerationServerReadInputSchema, GenerationServerCatalogSchema } from '
 import { TaskReadInputSchema, TaskReadOutputSchema } from '@narrativeos/contracts/tasks';
 import { VideoBatchSubmitInputSchema, VideoBatchCancelInputSchema } from '@narrativeos/contracts/production';
 import { FilmReadinessInputSchema, FilmReadinessOutputSchema, FilmExportSubmitInputSchema, FilmExportCancelInputSchema, FilmExportRetryInputSchema, FilmExportReadInputSchema, FilmExportReadOutputSchema } from '@narrativeos/contracts/films';
+import { VideoInspectInputSchema, VideoInspectOutputSchema } from '@narrativeos/contracts/production/inspection';
+export interface BinaryContent { bytes: Uint8Array; mimeType: string }
 export interface Capability {
   name: string; path: string; description: string; inputSchema: TObject; outputSchema: TObject;
   permission: 'read' | 'write'; readOnly: boolean; idempotent: boolean; external: boolean;
   invoke(input: unknown, context: ExecutionContext): Promise<Record<string, unknown>>;
-  readBinary?: (input: unknown, context: ExecutionContext) => Promise<{ bytes: Uint8Array; mimeType: string }>;
+  readBinary?: (input: unknown, context: ExecutionContext, output: Record<string, unknown>) => Promise<BinaryContent | BinaryContent[]>;
 }
 function define<I extends TObject, O extends TObject>(definition: Omit<Capability, 'invoke' | 'inputSchema' | 'outputSchema' | 'readBinary'> & {
   inputSchema: I; outputSchema: O; run(input: Static<I>, context: ExecutionContext): Static<O> | Promise<Static<O>>;
-  readBinary?: (input: Static<I>, context: ExecutionContext) => Promise<{ bytes: Uint8Array; mimeType: string }>;
+  readBinary?: (input: Static<I>, context: ExecutionContext, output: Static<O>) => Promise<BinaryContent | BinaryContent[]>;
 }): Capability {
   const { run, readBinary, ...metadata } = definition;
   return { ...metadata, async invoke(input, ctx) {
@@ -44,10 +46,10 @@ function define<I extends TObject, O extends TObject>(definition: Omit<Capabilit
     const output = await run(input, ctx);
     if (!Value.Check(metadata.outputSchema, output)) throw new BusinessError({ code: 'INTERNAL_ERROR', message: '服务返回格式异常，请稍后重试。', retryable: true });
     return output as Record<string, unknown>;
-  }, ...(readBinary ? { async readBinary(input: unknown, ctx: ExecutionContext) {
+  }, ...(readBinary ? { async readBinary(input: unknown, ctx: ExecutionContext, output: Record<string, unknown>) {
     authorize(ctx, metadata.permission);
     if (!Value.Check(metadata.inputSchema, input)) throw new BusinessError({ code: 'INVALID_INPUT', message: inputError(metadata.inputSchema, input), retryable: false });
-    return readBinary(input as Static<I>, ctx);
+    return readBinary(input as Static<I>, ctx, output as Static<O>);
   } } : {}) };
 }
 export function createCapabilities(application: Application): readonly Capability[] {
@@ -57,6 +59,8 @@ export function createCapabilities(application: Application): readonly Capabilit
   const library = application.library;
   const films = production?.films;
   return [
+    ...(application.inspections ? [define({ name: 'video_inspect', path: '/api/production/video/inspect', description: '读取已保存视频的实际时长、帧率及原声音轨，按 frameTimes 提取最多8帧；可选 audio 指定起点和最多30秒原音。空 frameTimes 可先只查元数据。不生成、不调速、不替换声音。MCP 返回对应图片与 WAV 音频；宿主不支持听音频时说明限制，不能凭元数据声称听过。HTTP 返回同一元数据，文件经鉴权 /api/production/inspection/:inspectionRef/:sha256?scopeRef=...&jobRef=... 读取。缓存可重建，结论由客户端审看后保存。', inputSchema: VideoInspectInputSchema, outputSchema: VideoInspectOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.inspections.videoInspect,
+      readBinary: async (input, ctx, output) => Promise.all(output.artifacts.map(row => application.inspections!.inspectionFileRead(input.scopeRef, input.jobRef, output.inspectionRef, row.sha256, ctx))) })] : []),
     define({ name: 'novel_source_import', path: '/api/novels/import', description: '原样导入已取得的小说纯文本，保存导入批次、容量片段顺序和原文位置，原子返回来源引用。单次最多一百万字符；不划分剧情、不生成剧本、不抓取网址。', inputSchema: NovelSourceImportInputSchema, outputSchema: NovelSourceImportOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: application.novelSourceImport }),
     ...(films ? [
       define({ name: 'film_readiness', path: '/api/films/readiness', description: '检查本机成片渲染工具与中文字幕字体；返回实际工具版本。不代表素材质量或导出已通过。', inputSchema: FilmReadinessInputSchema, outputSchema: FilmReadinessOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: films.filmReadiness }),

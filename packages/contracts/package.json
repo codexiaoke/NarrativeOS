@@ -24,6 +24,7 @@
     "./tasks": "./src/tasks/index.ts",
     "./studio": "./src/studio/index.ts",
     "./production": "./src/production/index.ts",
+    "./production/inspection": "./src/production/inspection.ts",
     "./sequences": "./src/sequences/index.ts",
     "./films": "./src/films/index.ts",
     "./series": "./src/series/index.ts",

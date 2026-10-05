@@ -1,7 +1,7 @@
 import { BusinessError } from '@narrativeos/contracts/common';
 import { initializeRuntime, acquireRuntimeLock, readPrivateJson, atomicJson, createAccountStore, createMediaFiles, createVideoFiles, createReferenceMediaFiles } from '@narrativeos/adapters/files';
 import { createComfyClient } from '@narrativeos/adapters/comfyui';
-import { createFilmRenderer } from '@narrativeos/adapters/rendering';
+import { createFilmRenderer, createMediaInspector } from '@narrativeos/adapters/rendering';
 import { readApplicationConfig, loadOntology } from '@narrativeos/adapters/files';
 import { IdentitySchema, ActiveReleaseSchema, UpgradeJournalSchema } from '@narrativeos/contracts/runtime';
 import { join, dirname, resolve } from 'node:path';
@@ -19,6 +19,7 @@ export function bootstrap(options: { databasePath: string; migrationsDirectory: 
   const application = createApplication({ persistence, system, mediaFiles: createMediaFiles(join(dirname(options.databasePath), 'media')),
     videoFiles: createVideoFiles(join(dirname(options.databasePath), 'video')), comfy: createComfyClient(),
     referenceMediaFiles: createReferenceMediaFiles(join(dirname(options.databasePath), 'references')),
+    mediaInspector: createMediaInspector({ root: join(dirname(options.databasePath), 'inspections'), videoRoot: join(dirname(options.databasePath), 'video') }),
     filmRenderer: createFilmRenderer({ root: join(dirname(options.databasePath), 'films'), videoRoot: join(dirname(options.databasePath), 'video'), imageRoot: join(dirname(options.databasePath), 'media'), referenceRoot: join(dirname(options.databasePath), 'references'), fontPath: options.fontPath ?? resolve('packaging/fonts/NotoSansSC-Regular.otf') }),
     getComfyUrl: async () => configuration ? (await configuration.read()).config.comfyui?.apiUrl ?? '' : options.config?.comfyui?.apiUrl ?? '',
     ...(ontology ? { ontology } : {}), ...(configuration ? { configuration } : {}) });

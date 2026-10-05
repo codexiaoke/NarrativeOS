@@ -118,6 +118,11 @@ export function createServer(options: { application: Application; credentials: r
   }
   app.get('/health', async () => ({ status: 'ok', instanceId: options.instanceId, pid: process.pid, version: options.version ?? 'development', maintenance: await options.isMaintaining?.() ?? false }));
   const capabilities = createCapabilities(options.application);
+  app.get<{ Params: { inspectionRef: string; sha256: string }; Querystring: { scopeRef: string; jobRef: string } }>('/api/production/inspection/:inspectionRef/:sha256', async (request, reply) => {
+    if (!options.application.inspections || !request.query.scopeRef || !request.query.jobRef) throw denied('FORBIDDEN', '无法读取声画审看材料。');
+    const file = await options.application.inspections.inspectionFileRead(request.query.scopeRef, request.query.jobRef, request.params.inspectionRef, request.params.sha256, contexts.get(request)!);
+    return reply.type(file.mimeType).header('content-length', file.bytes.length).send(file.bytes);
+  });
   app.get<{ Params: { exportRef: string }; Querystring: { scopeRef: string; download?: string } }>('/api/films/files/:exportRef', async (request, reply) => {
     const films = options.application.production?.films;
     if (!films || !request.query.scopeRef) throw denied('FORBIDDEN', '无法读取这份成片。');
