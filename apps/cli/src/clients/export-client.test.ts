@@ -10,7 +10,7 @@ import { FilmExportSubmitInputSchema } from '@narrativeos/contracts/films';
 import { VideoPlanSaveInputSchema } from '@narrativeos/contracts/production';
 import { TaskReadInputSchema } from '@narrativeos/contracts/tasks';
 
-const skillNames = ['co-creation', 'storycraft', 'creative-research', 'revision-review', 'visual-assets', 'shot-planning', 'video-prompting', 'fantasy-drama', 'revenge-drama', 'family-drama', 'period-power-drama', 'serial-creation', 'romance-drama', 'suspense-drama', 'comedy-drama', 'novel-adaptation', 'plot-development'];
+const skillNames = ['co-creation', 'storycraft', 'creative-research', 'revision-review', 'visual-assets', 'shot-planning', 'video-prompting', 'fantasy-drama', 'revenge-drama', 'family-drama', 'period-power-drama', 'serial-creation', 'romance-drama', 'suspense-drama', 'comedy-drama', 'novel-adaptation', 'plot-development', 'literary-drama'];
 
 async function checkPortableReferences(root: string, directory = root): Promise<void> {
   for (const file of await readdir(directory, { withFileTypes: true })) {
@@ -43,7 +43,7 @@ test('client bundles preserve launch arguments, resource provenance and shared s
       const manifest = JSON.parse(await readFile(join(destination, 'narrativeos-resources.json'), 'utf8'));
       for (const [file, digest] of Object.entries(manifest.files)) assert.equal(createHash('sha256').update(await readFile(join(destination, file))).digest('hex'), digest);
       assert.equal(manifest.releaseVersion, '0.1.0-dev.1');
-      assert.equal(manifest.resourceVersion, '0.11.0');
+      assert.equal(manifest.resourceVersion, '0.12.0');
       assert.equal(manifest.contractVersion, '0.7.0');
       const metadataFile = client === 'codex' ? '.codex-plugin/plugin.json' : 'connector-meta.json';
       assert.equal(JSON.parse(await readFile(join(destination, metadataFile), 'utf8')).version, client === 'codex' ? input.releaseVersion : manifest.resourceVersion);
@@ -56,9 +56,11 @@ test('client bundles preserve launch arguments, resource provenance and shared s
       assert.ok(!Object.keys(manifest.files).some(file => file.includes('continuity_pair_check')));
       const shared = await readFile(join(destination, 'skills/co-creation/references/common.md'), 'utf8');
       assert.ok(!/decision_evaluate|research_claim_check|continuity_pair_check/.test(shared));
-      const h3Guide = 'skills/video-prompting/references/minimax-h3.md';
-      assert.equal(await readFile(join(destination, h3Guide), 'utf8'), await readFile(h3Guide, 'utf8'));
-      assert.ok(manifest.files[h3Guide]);
+      for (const reference of ['skills/video-prompting/references/minimax-h3.md', 'skills/romance-drama/references/relationship-scenes.md',
+        'skills/family-drama/references/family-scenes.md', 'skills/literary-drama/references/perception-scenes.md', 'skills/fantasy-drama/references/payoff-scenes.md']) {
+        assert.equal(await readFile(join(destination, reference), 'utf8'), await readFile(reference, 'utf8'));
+        assert.ok(manifest.files[reference]);
+      }
       assert.deepEqual((await readdir(join(destination, 'skills'))).sort(), [...skillNames].sort());
       // Consumer installs have no repository: each reference must be complete
       // and identical to the server's contract, including required fields.

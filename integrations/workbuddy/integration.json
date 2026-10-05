@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "client": "workbuddy",
-  "resourceVersion": "0.11.0",
+  "resourceVersion": "0.12.0",
   "contractVersion": "0.7.0",
   "skills": [
     "co-creation",
@@ -20,7 +20,8 @@
     "suspense-drama",
     "comedy-drama",
     "novel-adaptation",
-    "plot-development"
+    "plot-development",
+    "literary-drama"
   ],
   "transport": "stdio",
   "skillMetadata": {
@@ -54,7 +55,7 @@
     },
     "fantasy-drama": {
       "display_name": "NarrativeOS 玄幻与系统短剧",
-      "description_en": "Develop or revise fantasy and system-driven short dramas through character choices, ability limits, consequences and visible evidence."
+      "description_en": "Develop or revise fantasy and system-driven short dramas through visible ability payoffs, character action and contrast, without mandatory punishment or system betrayal."
     },
     "revenge-drama": {
       "display_name": "NarrativeOS 都市复仇与逆袭",
@@ -62,7 +63,7 @@
     },
     "family-drama": {
       "display_name": "NarrativeOS 家庭现实与亲情",
-      "description_en": "Develop or revise family and intergenerational short dramas through everyday interests, care responsibilities and relationship changes."
+      "description_en": "Develop or revise family, intergenerational and domestic comedy scenes through everyday choices, care responsibilities, dignity and relationship changes."
     },
     "period-power-drama": {
       "display_name": "NarrativeOS 古代权谋短剧",
@@ -74,7 +75,7 @@
     },
     "romance-drama": {
       "display_name": "NarrativeOS 恋爱与情感关系",
-      "description_en": "Develop or revise relationship-driven short dramas through attraction, trust, boundaries and consequential choices."
+      "description_en": "Develop or revise romance, marriage and intimate relationship scenes through attraction, reciprocal responses, trust, boundaries and consequential choices."
     },
     "suspense-drama": {
       "display_name": "NarrativeOS 悬疑与惊悚",
@@ -91,6 +92,10 @@
     "plot-development": {
       "display_name": "NarrativeOS 剧情研发",
       "description_en": "Develop and compare story directions, character conflicts and consequences, preserving proposals separately from adopted scripts."
+    },
+    "literary-drama": {
+      "display_name": "NarrativeOS 文艺与作者表达",
+      "description_en": "Develop or revise poetic, slice-of-life, arthouse and experimental screen stories through point of view, perception, concrete details, sound and ambiguity; combine with genre methods without imposing slow pacing or tragedy."
     }
   }
 }
