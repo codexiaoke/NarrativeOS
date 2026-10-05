@@ -62,7 +62,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
   function prompt(state: ProductionState, ref: string) { return latest(state.prompts.filter(item => item.promptRef === ref)) ?? missing(); }
   function workflow(state: ProductionState, ref: string) { return latest(state.workflows.filter(item => item.workflowRef === ref)) ?? missing(); }
   function plan(state: ProductionState, ref: string) { return latest(state.plans.filter(item => item.planRef === ref)) ?? missing(); }
-  function sequence(state: ProductionState, ref: string) { return latest((state.sequences ?? []).filter(item => item.sequenceRef === ref)) ?? missing(); }
+  function sequence(state: ProductionState, ref: string) { return latest(state.sequences.filter(item => item.sequenceRef === ref)) ?? missing(); }
   function shotSpaceChanged(state: ProductionState, selectedShot: ProductionState['shots'][number], narrative: ContentSnapshot) {
     if (!selectedShot.spatialLayoutRef) return false;
     const layout = latest((state.spatialLayouts ?? []).filter(item => item.layoutRef === selectedShot.spatialLayoutRef));
@@ -242,7 +242,6 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       }
       const { narrative } = scope(input.scopeRef, ctx, 'write', tx);
       const state = structuredClone(tx.production.read(input.scopeRef) ?? empty(input.scopeRef));
-      state.sequences ??= [];
       if (state.revision !== input.expectedProductionRevision) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '制作记录已更新，请重新读取再操作。', retryable: false, currentRevision: state.revision });
       const changed = change(state, narrative, tx);
       state.revision = system.newRef('production_rev'); tx.production.save(state, input.expectedProductionRevision);
@@ -333,7 +332,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       if (!Value.Check(ProductionReadInputSchema, input)) invalid('制作记录读取参数无效。');
       const { narrative, project } = scope(input.scopeRef, ctx, 'read');
       const state = persistence.read.production.read(input.scopeRef) ?? empty(input.scopeRef);
-      const sequences = state.sequences ?? [];
+      const sequences = state.sequences;
       const currentShots = [...new Set(state.shots.map(item => item.shotRef))].map(ref => shot(state, ref));
       const currentPlans = [...new Set(state.plans.map(item => item.planRef))].map(ref => plan(state, ref));
       const currentSequences = [...new Set(sequences.map(item => item.sequenceRef))].map(ref => sequence(state, ref));

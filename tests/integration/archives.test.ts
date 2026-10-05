@@ -84,12 +84,12 @@ test('恢复中断阻止启动，显式恢复保留提交后数据并回退未�
   await atomicJson(join(f.root,'run','restore.json'), { version: 1, phase: 'committed', recoveryId, stageName });
   assert.equal((await recoverArchiveRestore(f.root)).restored, true); await access(join(f.root,'data','narrativeos.sqlite'));
 });
-test('早期未保存序列的制作记录可完整备份恢复；无效序列仍拒绝且历史值不改写', async t => {
+test('只接受当前制作契约；不补写旧记录缺少的序列或接受无效序列', async t => {
   const f = await fixture(t), path = join(f.root,'data','narrativeos.sqlite');
   const legacy = { scopeRef: f.scopeRef, revision: 'production:legacy', shots: [], prompts: [], workflows: [], plans: [], jobs: [] };
   let db = new DatabaseSync(path);
   db.prepare('INSERT INTO production_states(scope_ref,revision,state_json) VALUES(?,?,?)').run(f.scopeRef, legacy.revision, JSON.stringify(legacy)); db.close();
-  const output = join(f.directory,'legacy'); await createArchive(f.root, output); await inspectArchive(output); await restoreArchive(f.root, output);
+  await assert.rejects(createArchive(f.root, join(f.directory,'legacy')), /production_states/);
   db = new DatabaseSync(path);
   assert.deepEqual(JSON.parse((db.prepare('SELECT state_json FROM production_states WHERE scope_ref=?').get(f.scopeRef) as { state_json: string }).state_json), legacy);
   db.prepare('UPDATE production_states SET state_json=? WHERE scope_ref=?').run(JSON.stringify({ ...legacy, sequences: null }), f.scopeRef); db.close();

@@ -45,12 +45,6 @@ export async function readApplicationConfig(path: string): Promise<ApplicationCo
   let parsed: unknown;
   try { parsed = JSON.parse(text); }
   catch { throw new ConfigurationError('应用配置不是有效 JSON，请检查逗号、引号和括号。'); }
-  // Version 1 is accepted only to drop the retired service configuration.
-  // Do not validate, expose, or use its former credential and provider settings.
-  if (parsed && typeof parsed === 'object' && 'schemaVersion' in parsed && parsed.schemaVersion === 1) {
-    const { jev: _retired, ...legacy } = parsed as Record<string, unknown>;
-    parsed = { ...legacy, schemaVersion: 2 };
-  }
   if (!Value.Check(ApplicationConfigSchema, parsed)) throw new ConfigurationError('应用配置字段、类型或版本不正确，请对照 config.example.json 检查。');
   for (const address of [parsed.comfyui?.apiUrl, ...(parsed.comfyui?.servers ?? []).map(row => row.apiUrl)].filter(Boolean)) {
     try {

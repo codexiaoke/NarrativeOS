@@ -26,6 +26,8 @@ test('无效配置拒绝加载且诊断不泄露凭证，也不覆盖原文件',
   await ensureApplicationConfig(path);
   const base = await readApplicationConfig(path);
   const badValues = [
+    JSON.stringify({ ...base, schemaVersion: 1 }),
+    JSON.stringify({ ...base, schemaVersion: 1, jev: { enabled: false } }),
     '{"jev":{"apiKey":"test-only-secret"},',
     JSON.stringify({ ...base, schemaVersion: 3, jev: { apiKey: 'test-only-secret' } }),
     JSON.stringify({ ...base, jev: { apiUrl: 'https://test-only-secret@example.com/api' } }),
