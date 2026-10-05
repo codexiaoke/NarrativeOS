@@ -1,7 +1,7 @@
 {
   "name": "narrativeos",
   "version": "0.1.0",
-  "description": "渐进共创、故事写作、主动调研、视觉资产、镜头规划与有声视频提示，用 NarrativeOS 保存作品和关联。",
+  "description": "长期 IP、连续剧共创、故事写作与分题材创作，用 NarrativeOS 保存作品、版本和关联。",
   "author": {
     "name": "NarrativeOS"
   },
@@ -10,7 +10,7 @@
   "interface": {
     "displayName": "NarrativeOS",
     "shortDescription": "故事共创、镜头与有声视频制作",
-    "longDescription": "按需使用七项项目与制作技能，以及玄幻与系统、都市复仇与逆袭、家庭现实、古代权谋四项专用短剧技能。创作由当前客户端模型结合题材完成，本地服务保存版本、本体关联、媒体候选、剪辑方案、生成任务和待定问题。",
+    "longDescription": "按需使用项目与制作、长期 IP 与连续剧技能，以及玄幻系统、都市复仇、家庭现实、古代权谋、恋爱、悬疑和独立喜剧专用技能。创作由外部客户端 LLM 完成，本机软件组织版本、人物状态、伏笔、素材、剪辑和生成任务。",
     "developerName": "NarrativeOS",
     "category": "Productivity",
     "capabilities": [

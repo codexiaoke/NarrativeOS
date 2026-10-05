@@ -31,10 +31,14 @@ export async function buildClientBundle(input: { resources: string; destination:
     const mcp = { mcpServers: { narrativeos: { command: input.nodePath, args: [input.launcher, 'mcp', '--stdio', '--client', input.client] } } };
     if (input.client === 'codex') {
       await mkdir(join(input.destination, '.codex-plugin'));
-      await cp(join(source, 'templates', 'plugin.json'), join(input.destination, '.codex-plugin', 'plugin.json'));
+      const plugin = JSON.parse(await readFile(join(source, 'templates', 'plugin.json'), 'utf8'));
+      // Installed plugin caches are versioned. A release must not keep the
+      // template version and accidentally reuse an older skill bundle.
+      await json(join(input.destination, '.codex-plugin', 'plugin.json'), { ...plugin, version: input.releaseVersion });
       await json(join(input.destination, '.mcp.json'), mcp);
     } else {
-      await cp(join(source, 'templates', 'connector-meta.json'), join(input.destination, 'connector-meta.json'));
+      const connector = JSON.parse(await readFile(join(source, 'templates', 'connector-meta.json'), 'utf8'));
+      await json(join(input.destination, 'connector-meta.json'), { ...connector, version: integration.resourceVersion });
       await cp(join(source, 'templates', 'icon.svg'), join(input.destination, 'icon.svg'));
       await json(join(input.destination, 'mcp.json'), mcp);
     }

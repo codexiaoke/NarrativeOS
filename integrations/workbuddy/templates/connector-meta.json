@@ -6,7 +6,7 @@
   "description_en": "Co-create stories and shots, manage image candidates and sound-aware video plans, and continue across clients.",
   "source": "narrativeos",
   "type": "mcp",
-  "version": "0.8.0",
+  "version": "0.10.0",
   "examples_zh": [
     "继续上次的故事，先看看还有什么没决定。"
   ],

@@ -45,6 +45,14 @@ test('client bundles preserve launch arguments, resource provenance and shared s
       assert.equal(manifest.releaseVersion, '0.1.0-dev.1');
       assert.equal(manifest.resourceVersion, '0.10.0');
       assert.equal(manifest.contractVersion, '0.6.0');
+      const metadataFile = client === 'codex' ? '.codex-plugin/plugin.json' : 'connector-meta.json';
+      assert.equal(JSON.parse(await readFile(join(destination, metadataFile), 'utf8')).version, client === 'codex' ? input.releaseVersion : manifest.resourceVersion);
+      if (client === 'codex') {
+        const next = join(scratch, 'next-codex');
+        await buildClientBundle({ ...input, destination: next, releaseVersion: '0.1.0-dev.2' });
+        assert.equal(JSON.parse(await readFile(join(next, metadataFile), 'utf8')).version, '0.1.0-dev.2');
+        assert.notEqual(JSON.parse(await readFile(join(next, 'narrativeos-resources.json'), 'utf8')).files[metadataFile], manifest.files[metadataFile]);
+      }
       assert.ok(!Object.keys(manifest.files).some(file => file.includes('continuity_pair_check')));
       const shared = await readFile(join(destination, 'skills/co-creation/references/common.md'), 'utf8');
       assert.ok(!/decision_evaluate|research_claim_check|continuity_pair_check/.test(shared));
