@@ -36,7 +36,7 @@ test('真实抽帧、原声音频、重建缓存、MCP声画及HTTP权限一致�
   }
   const audioRow = result.artifacts[2]!, audio = await inspector.file(result.inspectionRef, audioRow.sha256); await writeFile(join(root, 'excerpt.wav'), audio.bytes);
   const info = JSON.parse((await command(ffprobe, ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', join(root, 'excerpt.wav')])).toString());
-  assert.ok(Math.abs(Number(info.format.duration) - 0.6) < 0.002); assert.equal(info.streams[0].sample_rate, '24000');
+  assert.ok(Math.abs(Number(info.format.duration) - 0.6) < 0.002); assert.equal(info.streams[0].sample_rate, '48000');
   assert.deepEqual(await createMediaInspector(options).inspect(source.sha256, selection), result);
   await writeFile(join(options.root, 'objects', audioRow.sha256.slice(0, 2), audioRow.sha256), Buffer.from('tampered'));
   await assert.rejects(inspector.file(result.inspectionRef, audioRow.sha256), BusinessError);

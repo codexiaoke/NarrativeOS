@@ -75,10 +75,10 @@ export function createMediaInspector(options: { root: string; videoRoot: string;
         }
         if (normalized.audio) {
           const audio = normalized.audio, target = join(work, 'audio.wav');
-          await run(binary, ['-v', 'error', '-nostdin', '-protocol_whitelist', 'file,pipe', '-i', source, '-ss', String(audio.startSeconds), '-t', String(audio.durationSeconds), '-map', '0:a:0', '-vn', '-ac', '2', '-ar', '24000', '-c:a', 'pcm_s16le', '-threads', '1', '-y', target]);
+          await run(binary, ['-v', 'error', '-nostdin', '-protocol_whitelist', 'file,pipe', '-i', source, '-ss', String(audio.startSeconds), '-t', String(audio.durationSeconds), '-map', '0:a:0', '-vn', '-ac', '2', '-ar', '48000', '-c:a', 'pcm_s16le', '-threads', '1', '-y', target]);
           await save(target, audio.startSeconds, 'audio/wav', audio.durationSeconds);
         }
-        if (!Value.Check(InspectionResultSchema, result)) fail('声画提取结果无效。');
+        if (!Value.Check(InspectionResultSchema, result) || result.artifacts.reduce((sum, row) => sum + row.sizeBytes, 0) > 12 * 1024 * 1024) fail('声画提取结果无效或总大小超过12MB，请减少本次帧数或试听长度。');
         await mkdir(receipts, { recursive: true, mode: 0o700 }); const temporary = receiptPath(inspectionRef) + '.' + randomUUID();
         await writeFile(temporary, JSON.stringify(result), { mode: 0o600, flag: 'wx' }); await rename(temporary, receiptPath(inspectionRef)); return result;
       } finally { await rm(work, { recursive: true, force: true }); }
