@@ -59,7 +59,7 @@ try {
     const destination = join(root, 'program', 'releases', 'isolated-cached-release');
     await cp(dirname(dirname(dirname(source.packageDirectory))), destination, { recursive: true });
     await initializeRuntime(root);
-    const packageDirectory = join(destination, 'node_modules', '@narrativeos', 'cli');
+    const packageDirectory = await realpath(join(destination, 'node_modules', '@narrativeos', 'cli'));
     await writeFile(join(root, 'program', 'active.json'), JSON.stringify({ ...source, packageDirectory, nodePath: process.execPath }), { mode: 0o600 });
     await mkdir(join(root, 'program', 'bin'), { recursive: true });
     await copyFile(join(packageDirectory, 'dist', 'launcher.mjs'), launcher); await chmod(launcher, 0o700);
