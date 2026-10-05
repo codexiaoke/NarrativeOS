@@ -26,6 +26,20 @@ await latest.changesCommit({ scopeRef: source.scope.scopeRef, expectedRevision: 
   { action: 'entity_create', localRef: 'new:hero', payload: { entityType: 'Character', data: { name: '原作人物', description: '共享人物的原始设定。' } } },
   { action: 'entity_create', localRef: 'new:bible', payload: { entityType: 'IPBible', data: { title: '宗门原作设定', worldRules: '口头命令驱动变化。', canonRefs: ['new:hero'] } } },
 ] }, ctx);
+if (process.argv.includes('--overview')) {
+  const scopeRef = project.scope.scopeRef;
+  const current = latest.contentRead({ scopeRef }, ctx);
+  await latest.changesCommit({ scopeRef, expectedRevision: current.revision, idempotencyKey: 'upgrade-overview', summary: '启用测试系列', operations: [{ action: 'ontology_upgrade', namespace: 'narrativeos.filmmaking', version: '0.3.0' }] }, ctx);
+  const state = latest.contentRead({ scopeRef }, ctx), characterRef = state.entities.find(row => row.payload.entityType === 'Character')!.entityRef, episodeRef = state.entities.find(row => row.payload.entityType === 'Episode')!.entityRef;
+  await latest.changesCommit({ scopeRef, expectedRevision: state.revision, idempotencyKey: 'overview-fixture', summary: '总览测试记录', operations: [
+    { action: 'entity_create', localRef: 'new:season', payload: { entityType: 'Season', data: { title: '饭堂风波', number: 1, progression: '从被当杂役到谈条件。', ending: '身世留下未知。' } } },
+    { action: 'entity_update', entityRef: episodeRef, changes: { entityType: 'Episode', data: { seasonRef: 'new:season', opening: '少主夺走她的饭。', change: '口头命令让少主跪下。', ending: '老祖叫她祖宗。' } } },
+    ...Array.from({ length: 21 }, (_, i) => ({ action: 'entity_create' as const, localRef: `new:ep-${i + 2}`, payload: { entityType: 'Episode' as const, data: { title: `测试集${i + 2}`, number: i + 2, seasonRef: 'new:season' } } })),
+    { action: 'entity_create', localRef: 'new:early', payload: { entityType: 'CharacterState', data: { title: '还不知道身世', characterRef, episodeRef: 'new:ep-2', knowledge: '不知道身世，也不知道老祖认得她。', goals: '吃饱饭。', timeLabel: '回忆中的饭堂' } } },
+    { action: 'entity_create', localRef: 'new:later', payload: { entityType: 'CharacterState', data: { title: '老祖叫她祖宗之后', characterRef, episodeRef, previousStateRef: 'new:early', knowledge: '知道老祖认识她；身世仍未知。', goals: '拿回饭。' } } },
+    { action: 'entity_create', localRef: 'new:thread', payload: { entityType: 'StoryThread', data: { title: '为何被叫祖宗', kind: 'mystery', status: 'active', milestones: [{ phase: 'plant', episodeRef, description: '老祖下跪。' }, { phase: 'reveal', episodeRef: 'new:ep-2', description: '展示信物，只揭示一部分。' }] } } },
+  ] }, ctx);
+}
 db.close();
 const accountPath = join(directory, 'account.json'); await createAccountStore(accountPath).create('series-ui-probe-2026');
 const configPath = join(directory, 'config.json'); await writeFile(configPath, JSON.stringify(defaultApplicationConfig()), { mode: 0o600 });

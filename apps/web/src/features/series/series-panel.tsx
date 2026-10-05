@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { api, ApiError } from '@/lib/api-client';
 import { seriesLabels, SeriesRecord, phases, threadKinds, threadStatuses } from './series-record';
 import { editorPayload, newEditor, type Editor, type SeriesType } from './editor-model';
+import { SeriesOverview } from './series-overview';
 const selectClass = 'mt-1 w-full rounded-md border bg-background p-2 text-sm';
 const title = (row: EntityRecord) => 'title' in row.payload.data ? row.payload.data.title : 'name' in row.payload.data ? row.payload.data.name : row.payload.data.question;
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : '操作暂时无法完成。';
@@ -70,6 +71,7 @@ export function SeriesPanel({ scopeRef, revision, ontologyVersion, selectedType,
     {ontologyVersion !== '0.3.0' && <Button size="sm" disabled={locked} onClick={() => void upgrade()}>启用长期 IP 与连续剧</Button>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {pending && !busy && <div className="space-y-2"><p className="text-sm">保存结果尚未确认；重试会核对同一次请求。</p><Button size="sm" onClick={() => void write(pending.operations, pending.summary)}>重试保存</Button></div>}
+    {loaded && <SeriesOverview rows={rows} names={names} reviewRefs={stale} onRead={ref => onRead(ref, revision)} />}
     <div className="flex flex-wrap gap-2" aria-label="系列内容类型">{Object.entries(seriesLabels).map(([type, label]) => <Button key={type} size="sm" variant={filter === type ? 'default' : 'outline'} onClick={() => setFilter(type as SeriesType)}>{label} · {rows.filter(row => row.payload.entityType === type).length}</Button>)}</div>
     {ontologyVersion === '0.3.0' && <Button size="sm" disabled={locked || !loaded} onClick={() => setEditor(newEditor(filter))}>添加{seriesLabels[filter]}</Button>}
     {!loaded && <p role="status" className="text-sm">正在读取系列上下文…</p>}
