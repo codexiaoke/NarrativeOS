@@ -46,7 +46,7 @@ export const ScriptOutlineInputSchema = Type.Object({ scopeRef: ReferenceSchema,
 }, { additionalProperties: false });
 export const ScriptOutlineOutputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema,
   episodes: Type.Array(Type.Object({ episodeRef: ReferenceSchema, recordRevision: ReferenceSchema,
-    ...EpisodeDataSchema.properties, sceneCount: Type.Integer({ minimum: 0 }), orderedSceneCount: Type.Integer({ minimum: 0 }),
+    ...EpisodeDataSchema.properties, seasonTitle: Type.Optional(Type.String()), sceneCount: Type.Integer({ minimum: 0 }), orderedSceneCount: Type.Integer({ minimum: 0 }),
   }, { additionalProperties: false }), { maxItems: 20 }),
   total: Type.Integer({ minimum: 0 }), unassignedSceneCount: Type.Integer({ minimum: 0 }),
   nextCursor: Type.Union([ReferenceSchema, Type.Null()]),

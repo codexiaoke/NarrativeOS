@@ -4,6 +4,8 @@ import { StudioAssets } from './studio-assets';
 import { AssetLibrary } from './asset-library';
 import { VoiceIdentities } from './voice-identities';
 import { ProductionPanel } from './production-panel';
+import { SeriesPanel, SeriesRecord, SharedBibleReader, type SeriesType } from '../series';
+import type { IPBibleData } from '@narrativeos/contracts/series';
 import { ScriptPanel, ContinuityPanel } from '../script';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ContentReadOutputSchema, GraphReadOutputSchema, type ContentReadOutput, type GraphReadOutput, type EntityRecord, type ClaimRecord } from '@narrativeos/contracts/changes';
@@ -16,7 +18,7 @@ import { Dialog } from 'radix-ui';
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : '暂时无法读取作品，请稍后重试。';
 const statusLabels = { draft: '草稿', proposed: '待确认', adopted: '已采用', rejected: '已否决' };
 const perspectiveLabels = { world: '作品事实', belief: '人物认知', hypothesis: '假设', rumor: '传闻', dream: '梦境' };
-const readingOrder = ['StoryPlan', 'Episode', 'Scene', 'Character', 'Location', 'Plotline', 'Event', 'OpenQuestion', 'UserDecision', 'CreativeIntent', 'Source'];
+const readingOrder = ['IPBible', 'Season', 'StoryPlan', 'Episode', 'Scene', 'Character', 'Location', 'Plotline', 'Event', 'OpenQuestion', 'UserDecision', 'CreativeIntent', 'Source'];
 const readingRank = (type: string) => { const rank = readingOrder.indexOf(type); return rank < 0 ? readingOrder.length : rank; };
 type Selection = { ref: string; revision: string };
 export function ProjectReader({ project, view }: { project: ProjectOpen; view: 'reading' | 'assets' | 'production' }) {
@@ -27,6 +29,7 @@ export function ProjectReader({ project, view }: { project: ProjectOpen; view: '
   const [selection, setSelection] = useState<Selection>();
   const [assetCharacterRef, setAssetCharacterRef] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
+  const [seriesSelection, setSeriesSelection] = useState<{ scopeRef: string; type: SeriesType }>();
   const [scriptSelection, setScriptSelection] = useState<{ scopeRef: string; ref: string }>();
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -95,6 +98,7 @@ export function ProjectReader({ project, view }: { project: ProjectOpen; view: '
       {view === 'reading' && <>
       <p className="reader-updated text-xs text-muted-foreground">读取于 {updatedAt} · 已保存版本</p>
       {!!content.reviewRefs.length && <p role="status" className="status-warning">有 {content.reviewRefs.length} 项记录需要重新核对。</p>}
+      <SeriesPanel key={`series:${scopeRef}`} scopeRef={scopeRef} revision={content.revision} ontologyVersion={content.ontology.version} selectedType={seriesSelection?.scopeRef === scopeRef ? seriesSelection.type : 'IPBible'} onSelectType={type => setSeriesSelection({ scopeRef, type })} onChanged={() => setRefreshKey(key => key + 1)} onRead={openRef} />
       <ScriptPanel key={scopeRef} scopeRef={scopeRef} revision={content.revision} ontologyVersion={content.ontology.version}
         selected={scriptSelection?.scopeRef === scopeRef ? scriptSelection.ref : 'unassigned'} onSelectEpisode={ref => setScriptSelection({ scopeRef, ref })}
         onChanged={() => setRefreshKey(key => key + 1)} onReadScene={(ref, revision) => openRef(ref, revision)} />
@@ -142,11 +146,13 @@ export function ProjectReader({ project, view }: { project: ProjectOpen; view: '
 type ReferenceRenderer = (ref: string, label?: string, revision?: string) => ReactNode;
 function EntityCard({ entity, stale, reference }: { entity: EntityRecord; stale: boolean; reference: ReferenceRenderer }) {
   const payload = entity.payload;
+  const [shared, setShared] = useState<NonNullable<IPBibleData['sharedBible']>>();
   const checkedSource = (ref: string) => (entity.contextVersions ?? entity.confirmation?.evidenceVersions)?.find(e => e.entityRef === ref)?.recordRevision;
   return <article className="story-entry" data-kind={payload.entityType}><header className="story-entry-heading"><p className="story-entry-kind">{entityLabels[payload.entityType]}</p><h2 className="story-entry-title">{entityTitle(entity)}</h2></header><div className="story-entry-body space-y-3 break-words">
     {stale && <p role="status" className="text-sm font-medium text-amber-300">关联来源已变化，请在 AI 客户端结合原话审读。</p>}
     {payload.entityType === 'StoryPlan' && <><Text label="一句话故事" value={payload.data.premise} /><Text label="故事概要" value={payload.data.synopsis} /></>}
-    {payload.entityType === 'Episode' && <><p className="text-sm">第{payload.data.number}集</p><Text label="本集概要" value={payload.data.synopsis} /></>}
+    {['IPBible', 'Season', 'Episode', 'CharacterState', 'StoryThread'].includes(payload.entityType) && <SeriesRecord record={entity} reference={reference} onShared={setShared} />}
+    {shared && <SharedBibleReader link={shared} onClose={() => setShared(undefined)} />}
     {payload.entityType === 'Character' && <><Text label="人物设定" value={payload.data.description} /><Text label="想要什么" value={payload.data.motivation} /></>}
     {(payload.entityType === 'Location' || payload.entityType === 'Plotline' || payload.entityType === 'Event') && <Text value={payload.data.description} />}
     {payload.entityType === 'Event' && <>{payload.data.locationRef && <p className="text-sm">地点：{reference(payload.data.locationRef)}</p>}{payload.data.plotlineRef && <p className="text-sm">剧情线：{reference(payload.data.plotlineRef)}</p>}<Text label="时间" value={payload.data.timeLabel} /></>}

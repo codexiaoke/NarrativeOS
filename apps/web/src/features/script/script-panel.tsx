@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { api, ApiError } from '@/lib/api-client';
 
-type Editor = { episodeRef?: string; number: string; title: string; synopsis: string };
+type Editor = { original?: ScriptOutlineOutput['episodes'][number]; episodeRef?: string; number: string; title: string; synopsis: string };
 type Assignment = { scene: EntityRecord; episodeRef: string; order: string };
 const message = (error: unknown) => error instanceof Error ? error.message : '操作暂时无法完成。';
 const selectClass = 'rounded-md border bg-background px-3 py-2 text-sm';
@@ -70,7 +70,9 @@ export function ScriptPanel({ scopeRef, revision, ontologyVersion, selected, onS
     if (!editor) return;
     const number = Number(editor.number);
     if (!Number.isInteger(number) || number < 1 || number > 10000 || !editor.title.trim()) { setError('请填写有效集数和本集标题。'); return; }
-    const data = { number, title: editor.title.trim(), ...(editor.synopsis.trim() ? { synopsis: editor.synopsis.trim() } : {}) };
+    const previous = editor.original;
+    const preserved = previous ? { ...(previous.seasonRef ? { seasonRef: previous.seasonRef } : {}), ...(previous.opening ? { opening: previous.opening } : {}), ...(previous.change ? { change: previous.change } : {}), ...(previous.ending ? { ending: previous.ending } : {}), ...(previous.contextRefs ? { contextRefs: previous.contextRefs } : {}) } : {};
+    const data = { ...preserved, number, title: editor.title.trim(), ...(editor.synopsis.trim() ? { synopsis: editor.synopsis.trim() } : {}) };
     // Replacement lets an explicitly cleared synopsis stay cleared.
     void write([editor.episodeRef ? { action: 'entity_replace', entityRef: editor.episodeRef, payload: { entityType: 'Episode', data } }
       : { action: 'entity_create', localRef: 'new:episode', payload: { entityType: 'Episode', data } }], editor.episodeRef ? '修改分集信息' : '添加分集');
@@ -95,9 +97,9 @@ export function ScriptPanel({ scopeRef, revision, ontologyVersion, selected, onS
   const selectedEpisode = outline?.episodes.find(row => row.episodeRef === selected);
   return <section aria-label="分集与场次" className="space-y-4 rounded-lg border p-4">
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-medium">分集与场次</h2>
-      {ontologyVersion === '0.2.0' && <Button size="sm" variant="outline" disabled={locked} onClick={() => setEditor({ number: '', title: '', synopsis: '' })}>添加分集</Button>}</div>
+      {ontologyVersion !== '0.1.0' && <Button size="sm" variant="outline" disabled={locked} onClick={() => setEditor({ number: '', title: '', synopsis: '' })}>添加分集</Button>}</div>
     {ontologyVersion === '0.1.0' && <div className="space-y-2"><p className="text-sm text-muted-foreground">{preview?.message ?? '正在检查分集能力…'}</p>
-      {preview?.canUpgrade && <Button size="sm" disabled={locked} onClick={() => void write([{ action: 'ontology_upgrade', namespace: 'narrativeos.filmmaking', version: '0.2.0' }], '启用分集本体')}>启用分集</Button>}</div>}
+      {preview?.canUpgrade && <Button size="sm" disabled={locked} onClick={() => void write([{ action: 'ontology_upgrade', namespace: 'narrativeos.filmmaking', version: preview.availableVersion === '0.3.0' ? '0.3.0' : '0.2.0' }], '启用分集本体')}>启用分集</Button>}</div>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {pending && !busy && <div className="space-y-2"><p className="text-sm">保存结果尚未确认。重试会核对同一次保存，不会创建新的请求。</p>
       <Button size="sm" onClick={() => void write(pending.operations, pending.summary)}>重试保存</Button></div>}
@@ -111,10 +113,10 @@ export function ScriptPanel({ scopeRef, revision, ontologyVersion, selected, onS
     </form>}
     {outline && <>
       <div className="flex flex-wrap gap-2" aria-label="分集目录"><Button size="sm" variant={selected === 'unassigned' ? 'default' : 'outline'} onClick={() => { onSelectEpisode('unassigned'); setSearch(''); setQuery(''); }}>未分集 · {outline.unassignedSceneCount}</Button>
-        {outline.episodes.map(row => <Button key={row.episodeRef} size="sm" variant={selected === row.episodeRef ? 'default' : 'outline'} onClick={() => { onSelectEpisode(row.episodeRef); setSearch(''); setQuery(''); }}>第{row.number}集 · {row.title} · {row.sceneCount}场</Button>)}</div>
+        {outline.episodes.map(row => <Button key={row.episodeRef} size="sm" variant={selected === row.episodeRef ? 'default' : 'outline'} onClick={() => { onSelectEpisode(row.episodeRef); setSearch(''); setQuery(''); }}>{row.seasonTitle && `${row.seasonTitle} · `}第{row.number}集 · {row.title} · {row.sceneCount}场</Button>)}</div>
       {outline.nextCursor && <Button size="sm" variant="outline" disabled={busy} onClick={() => void more('episodes')}>继续加载分集</Button>}
       {selectedEpisode && <div className="space-y-2"><p className="whitespace-pre-wrap text-sm">{selectedEpisode.synopsis ?? '本集概要尚未填写。'}</p>
-        <Button size="sm" variant="outline" disabled={locked} onClick={() => setEditor({ episodeRef: selectedEpisode.episodeRef, number: String(selectedEpisode.number), title: selectedEpisode.title, synopsis: selectedEpisode.synopsis ?? '' })}>编辑分集信息</Button></div>}
+        <Button size="sm" variant="outline" disabled={locked} onClick={() => setEditor({ original: selectedEpisode, episodeRef: selectedEpisode.episodeRef, number: String(selectedEpisode.number), title: selectedEpisode.title, synopsis: selectedEpisode.synopsis ?? '' })}>编辑分集信息</Button></div>}
       <form className="flex gap-2" onSubmit={event => { event.preventDefault(); setSearch(query.trim()); }}><Input aria-label="检索本集正文" placeholder="检索这组场次的正文" maxLength={200} value={query} onChange={event => setQuery(event.target.value)} /><Button type="submit" size="sm">检索</Button></form>
       {scenes && <><p className="text-xs text-muted-foreground">已读取{scenes.entities.length} / {scenes.total}场。播放顺序与故事发生时间分别记录。</p>
         <ol className="space-y-3">{scenes.entities.map((row, index) => row.payload.entityType === 'Scene' && <li key={row.entityRef} className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3">
@@ -130,7 +132,7 @@ export function ScriptPanel({ scopeRef, revision, ontologyVersion, selected, onS
     {assignment && <form className="space-y-3 rounded-md border p-3" onSubmit={event => { event.preventDefault(); saveAssignment(); }}>
       <p className="text-sm font-medium">调整“{assignment.scene.payload.entityType === 'Scene' ? assignment.scene.payload.data.title : ''}”</p>
       <label className="block text-sm">所属分集 <select aria-label="所属分集" className={selectClass} value={assignment.episodeRef} disabled={locked} onChange={event => setAssignment({ ...assignment, episodeRef: event.target.value })}>
-        <option value="unassigned">未分集</option>{outline?.episodes.map(row => <option key={row.episodeRef} value={row.episodeRef}>第{row.number}集 · {row.title}</option>)}</select></label>
+        <option value="unassigned">未分集</option>{outline?.episodes.map(row => <option key={row.episodeRef} value={row.episodeRef}>{row.seasonTitle && `${row.seasonTitle} · `}第{row.number}集 · {row.title}</option>)}</select></label>
       {outline?.nextCursor && <p className="text-xs text-muted-foreground">下拉框显示已加载分集；在目录继续加载后可选择其他集。</p>}
       {assignment.episodeRef !== 'unassigned' && <label className="block text-sm">集内场次顺序（可留空）<Input aria-label="集内场次顺序" type="number" min="1" max="10000" value={assignment.order} disabled={locked} onChange={event => setAssignment({ ...assignment, order: event.target.value })} /></label>}
       <div className="flex gap-2"><Button size="sm" type="submit" disabled={locked}>保存场次归属</Button><Button size="sm" type="button" variant="outline" disabled={locked} onClick={() => setAssignment(undefined)}>收起</Button></div>

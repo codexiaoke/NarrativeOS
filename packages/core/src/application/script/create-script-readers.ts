@@ -21,8 +21,10 @@ export function createScriptReaders(readSnapshot: (scopeRef: string, revision: s
         unassignedSceneCount: scenes.filter(row => row.payload.entityType === 'Scene' && !row.payload.data.episodeRef).length,
         episodes: page.map(row => {
           if (row.payload.entityType !== 'Episode') throw new Error('Unexpected episode record.');
+          const seasonRef = row.payload.data.seasonRef;
+          const season = state.entities.find(season => season.entityRef === seasonRef);
           const members = scenes.filter(scene => scene.payload.entityType === 'Scene' && scene.payload.data.episodeRef === row.entityRef);
-          return { episodeRef: row.entityRef, recordRevision: row.recordRevision, ...row.payload.data, sceneCount: members.length,
+          return { episodeRef: row.entityRef, recordRevision: row.recordRevision, ...row.payload.data, ...(season?.payload.entityType === 'Season' ? { seasonTitle: season.payload.data.title } : {}), sceneCount: members.length,
             orderedSceneCount: members.filter(scene => scene.payload.entityType === 'Scene' && scene.payload.data.orderInEpisode != null).length };
         }), nextCursor: start + page.length < episodes.length ? page.at(-1)!.entityRef : null };
     },
