@@ -11,6 +11,7 @@ import { BatchPanel } from './batch-panel';
 import { jobTiming, durationText } from './job-timing';
 import { PlanPacing } from './plan-pacing';
 import { VideoInspection } from './video-inspection';
+import { VideoRevisions } from './video-revisions';
 
 const latest = <T extends { version: number }>(rows: readonly T[]) => rows.reduce<T | undefined>((a, b) => !a || b.version > a.version ? b : a, undefined);
 const message = (error: unknown) => error instanceof Error ? error.message : '操作暂时无法完成。';
@@ -108,6 +109,7 @@ export function ProductionPanel({ scopeRef }: { scopeRef: string }) {
   const currentView = viewMode === 'shots' && !shots.length ? 'all' : viewMode;
   return <section aria-label="镜头与视频生成" className="production-section space-y-4">
     <div className="production-section-heading"><div><h3>镜头与视频</h3><p className="text-sm text-muted-foreground">使用用户导入的 API 工作流，按剧情选择片长，每次最长15秒；相邻镜头可合为一次生成。任务在后台继续。</p></div><Button variant="outline" onClick={() => setRefresh(value => value + 1)}>刷新进度</Button></div>
+    {data && <VideoRevisions scopeRef={scopeRef} data={data} onChanged={() => setRefresh(value => value + 1)} />}
     {error && <p role="alert" className="rounded-lg border border-rose-400/30 p-3 text-sm text-rose-300">{error}</p>}
     {pendingJob && !busy && <div className="space-y-2"><p className="text-sm">上次任务操作的结果尚未确认，重试会核对同一次请求。</p><Button size="sm" onClick={() => void writeJob(pendingJob)}>核对并重试任务操作</Button></div>}
     <label className="block text-sm">本次算力服务器<select aria-label="生成算力服务器" className="mt-1 w-full rounded-md border bg-background p-2" value={serverRef} disabled={locked} onChange={event => setServerRef(event.target.value)}><option value="">{servers?.defaultServerRef ? `默认：${servers.servers.find(row => row.serverRef === servers.defaultServerRef)?.name}` : '请选择已配置服务器'}</option>{servers?.servers.map(row => <option key={row.serverRef} value={row.serverRef} disabled={!row.enabled}>{row.name} · 容量{row.maxConcurrent}{row.enabled ? '' : ' · 已停用'}</option>)}</select>{!selectedServer && <span className="mt-1 block text-xs text-muted-foreground">在设置中添加或启用算力服务器后选择。</span>}</label>

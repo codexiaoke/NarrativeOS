@@ -37,6 +37,7 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
   const production = ports.mediaFiles && ports.videoFiles && ports.comfy && ports.getComfyUrl
     ? createProduction({ persistence, system, imageFiles: ports.mediaFiles, videoFiles: ports.videoFiles,
       ...(ports.filmRenderer ? { filmRenderer: ports.filmRenderer } : {}),
+      ...(ports.mediaInspector ? { mediaInspector: ports.mediaInspector } : {}),
       ...(ports.referenceMediaFiles ? { referenceMediaFiles: ports.referenceMediaFiles } : {}), comfy: ports.comfy, getComfyUrl: ports.getComfyUrl,
       getComfyServers: ports.getComfyServers ?? (async () => { if (ports.configuration) { const current = await ports.configuration.read(); return serverCatalog(current.config.comfyui, current.revision); }
         const apiUrl = await ports.getComfyUrl!(); return serverCatalog({ apiUrl }, system.fingerprint(apiUrl)); }) }) : undefined;

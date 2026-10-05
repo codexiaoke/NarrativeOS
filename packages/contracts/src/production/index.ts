@@ -4,6 +4,7 @@ import { SequencePostSchema, SequencePostInputSchema, SequenceSoundCueSchema } f
 export { SequenceSoundCueSchema } from '../sequences/index.js';
 import { FilmExportRecordSchema, FilmExportSummarySchema } from '../films/index.js';
 import { VideoPacingSchema, VideoPacingSummarySchema } from './pacing.js';
+import { VideoRevisionRecordSchema, VideoRevisionReviewRecordSchema } from './reviews.js';
 export { VideoPacingSchema, VideoPacingSummarySchema, type VideoPacing, type VideoPacingSummary } from './pacing.js';
 
 const NodeId = Type.String({ minLength: 1, maxLength: 128 });
@@ -186,6 +187,8 @@ export const ProductionStateSchema = Type.Object({ scopeRef: ReferenceSchema, re
   spatialLayouts: Type.Optional(Type.Array(SpatialLayoutRecordSchema)),
   videoFeedbacks: Type.Optional(Type.Array(VideoFeedbackRecordSchema)),
   videoAdoptions: Type.Optional(Type.Array(VideoAdoptionRecordSchema)),
+  videoRevisions: Type.Optional(Type.Array(VideoRevisionRecordSchema)),
+  videoRevisionReviews: Type.Optional(Type.Array(VideoRevisionReviewRecordSchema)),
 }, { additionalProperties: false });
 export type ProductionState = Static<typeof ProductionStateSchema>;
 export type VideoJobRecord = Static<typeof VideoJobRecordSchema>;

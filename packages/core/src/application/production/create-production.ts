@@ -34,6 +34,8 @@ import { requestVideoCancellation } from '../../domain/production/job-cancellati
 import type { GenerationServerCatalog } from '@narrativeos/contracts/configuration';
 import { schedulableVideoJobs } from '../../domain/production/job-scheduling.js';
 import { describeVideoPacing, validateVideoPacing } from '../../domain/production/pacing.js';
+import type { MediaInspector } from '../../ports/media-inspector.js';
+import { createVideoReviews } from './create-video-reviews.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '没有找到这项制作记录，请重新读取作品。', retryable: false }); };
@@ -41,7 +43,7 @@ const empty = (scopeRef: string): ProductionState => ({ scopeRef, revision: 'pro
 const latest = <T extends { version: number }>(rows: T[]) => rows.reduce<T | undefined>((a, b) => !a || b.version > a.version ? b : a, undefined);
 type Port = { nodeId: string; inputName: string; jsonPath?: (string | number)[] };
 
-export function createProduction(ports: { persistence: Persistence; system: System; imageFiles: MediaFiles; videoFiles: VideoFiles; filmRenderer?: FilmRenderer;
+export function createProduction(ports: { persistence: Persistence; system: System; imageFiles: MediaFiles; videoFiles: VideoFiles; filmRenderer?: FilmRenderer; mediaInspector?: MediaInspector;
   referenceMediaFiles?: ReferenceMediaFiles; comfy: ComfyClient; getComfyUrl(): Promise<string>; getComfyServers(): Promise<GenerationServerCatalog> }) {
   const { persistence, system, imageFiles, videoFiles, referenceMediaFiles, comfy } = ports;
   function scope(scopeRef: string, ctx: ExecutionContext, permission: 'read' | 'write', tx = persistence.read) {
@@ -328,6 +330,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       generatedNeedsReview(state, ref, version, narrative) { const row = latest(state.plans.filter(item => item.planRef === ref)); return !row || row.version !== version || planReasons(state, row, narrative, false).length > 0; },
       readNarrative(scopeRef, ctx) { return scope(scopeRef, ctx, 'read').narrative; } }),
     ...createBatches({ system, write, getServers: ports.getComfyServers, replay: replayWrite, executablePlan, authorizeWrite(scopeRef, ctx) { scope(scopeRef, ctx, 'write'); } }),
+    ...createVideoReviews({ system, write, replay: replayWrite, ...(ports.mediaInspector ? { inspector: ports.mediaInspector } : {}) }),
     productionRead(input: { scopeRef: string }, ctx: ExecutionContext): ProductionReadOutput {
       if (!Value.Check(ProductionReadInputSchema, input)) invalid('制作记录读取参数无效。');
       const { narrative, project } = scope(input.scopeRef, ctx, 'read');
@@ -337,7 +340,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       const currentPlans = [...new Set(state.plans.map(item => item.planRef))].map(ref => plan(state, ref));
       const currentSequences = [...new Set(sequences.map(item => item.sequenceRef))].map(ref => sequence(state, ref));
       return { ...state, filmExports: filmSummaries(state, system.fingerprint), sequences, batches: state.batches ?? [], referenceMedia: state.referenceMedia ?? [], spatialLayouts: state.spatialLayouts ?? [],
-        videoFeedbacks: state.videoFeedbacks ?? [], videoAdoptions: state.videoAdoptions ?? [],
+        videoFeedbacks: state.videoFeedbacks ?? [], videoAdoptions: state.videoAdoptions ?? [], videoRevisions: state.videoRevisions ?? [], videoRevisionReviews: state.videoRevisionReviews ?? [],
         workflows: state.workflows.map(({ graph: _graph, sourceDefinition: _sourceDefinition, ...summary }) => summary),
         narrativeRevision: project.scope.revision,
         shotReviews: currentShots.map(row => ({ ref: row.shotRef, reasons: shotSpaceChanged(state, row, narrative) ? ['space_changed'] : [] })).filter(row => row.reasons.length),
