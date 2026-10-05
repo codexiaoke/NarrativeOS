@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "client": "codex",
-  "resourceVersion": "0.13.0",
-  "contractVersion": "0.7.0",
+  "resourceVersion": "0.14.0",
+  "contractVersion": "0.8.0",
   "skills": [
     "co-creation",
     "storycraft",
@@ -21,7 +21,10 @@
     "comedy-drama",
     "novel-adaptation",
     "plot-development",
-    "literary-drama"
+    "literary-drama",
+    "art-direction",
+    "voice-performance",
+    "video-review"
   ],
   "transport": "stdio"
 }

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "client": "workbuddy",
-  "resourceVersion": "0.13.0",
-  "contractVersion": "0.7.0",
+  "resourceVersion": "0.14.0",
+  "contractVersion": "0.8.0",
   "skills": [
     "co-creation",
     "storycraft",
@@ -21,7 +21,10 @@
     "comedy-drama",
     "novel-adaptation",
     "plot-development",
-    "literary-drama"
+    "literary-drama",
+    "art-direction",
+    "voice-performance",
+    "video-review"
   ],
   "transport": "stdio",
   "skillMetadata": {
@@ -96,6 +99,18 @@
     "literary-drama": {
       "display_name": "NarrativeOS 文艺与作者表达",
       "description_en": "Develop or revise poetic, slice-of-life, arthouse and experimental screen stories through point of view, perception, concrete details, sound and ambiguity; combine with genre methods without imposing slow pacing or tragedy."
+    },
+    "art-direction": {
+      "display_name": "NarrativeOS 视觉美术指导",
+      "description_en": "Develop consistent visual art direction across character, setting and prop assets; review identity, materials, lighting and actual images without enforcing a universal style."
+    },
+    "voice-performance": {
+      "display_name": "NarrativeOS 声音与对白表演",
+      "description_en": "Develop voice identity, dialogue performance and sound perspective for actual scenes; review original audiovisual candidates without replacing native H3 sound."
+    },
+    "video-review": {
+      "display_name": "NarrativeOS 视频审看与返修复查",
+      "description_en": "Inspect saved video frames and original sound, record observable feedback, link fixes to exact plan versions and review specific candidates without automatic generation or adoption."
     }
   }
 }

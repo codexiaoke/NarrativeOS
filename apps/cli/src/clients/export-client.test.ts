@@ -8,9 +8,12 @@ import { buildClientBundle } from './export-client.js';
 import { EntityPayloadSchema, ClaimInputSchema, ChangesCommitInputSchema } from '@narrativeos/contracts/changes';
 import { FilmExportSubmitInputSchema } from '@narrativeos/contracts/films';
 import { VideoPlanSaveInputSchema } from '@narrativeos/contracts/production';
+import { VideoInspectInputSchema } from '@narrativeos/contracts/production/inspection';
+import { VideoRevisionSaveInputSchema, VideoRevisionReviewSaveInputSchema } from '@narrativeos/contracts/production/reviews';
+import { AssetSemanticsSaveInputSchema, AssetSemanticSearchInputSchema } from '@narrativeos/contracts/library/semantics';
 import { TaskReadInputSchema } from '@narrativeos/contracts/tasks';
 
-const skillNames = ['co-creation', 'storycraft', 'creative-research', 'revision-review', 'visual-assets', 'shot-planning', 'video-prompting', 'fantasy-drama', 'revenge-drama', 'family-drama', 'period-power-drama', 'serial-creation', 'romance-drama', 'suspense-drama', 'comedy-drama', 'novel-adaptation', 'plot-development', 'literary-drama'];
+const skillNames = ['co-creation', 'storycraft', 'creative-research', 'revision-review', 'visual-assets', 'shot-planning', 'video-prompting', 'fantasy-drama', 'revenge-drama', 'family-drama', 'period-power-drama', 'serial-creation', 'romance-drama', 'suspense-drama', 'comedy-drama', 'novel-adaptation', 'plot-development', 'literary-drama', 'art-direction', 'voice-performance', 'video-review'];
 
 async function checkPortableReferences(root: string, directory = root): Promise<void> {
   for (const file of await readdir(directory, { withFileTypes: true })) {
@@ -43,8 +46,8 @@ test('client bundles preserve launch arguments, resource provenance and shared s
       const manifest = JSON.parse(await readFile(join(destination, 'narrativeos-resources.json'), 'utf8'));
       for (const [file, digest] of Object.entries(manifest.files)) assert.equal(createHash('sha256').update(await readFile(join(destination, file))).digest('hex'), digest);
       assert.equal(manifest.releaseVersion, '0.1.0-dev.1');
-      assert.equal(manifest.resourceVersion, '0.13.0');
-      assert.equal(manifest.contractVersion, '0.7.0');
+      assert.equal(manifest.resourceVersion, '0.14.0');
+      assert.equal(manifest.contractVersion, '0.8.0');
       const metadataFile = client === 'codex' ? '.codex-plugin/plugin.json' : 'connector-meta.json';
       assert.equal(JSON.parse(await readFile(join(destination, metadataFile), 'utf8')).version, client === 'codex' ? input.releaseVersion : manifest.resourceVersion);
       if (client === 'codex') {
@@ -58,7 +61,7 @@ test('client bundles preserve launch arguments, resource provenance and shared s
       assert.ok(!/decision_evaluate|research_claim_check|continuity_pair_check/.test(shared));
       for (const reference of ['skills/video-prompting/references/minimax-h3.md', 'skills/video-prompting/references/h3-writing-playbook.md',
         'skills/video-prompting/references/h3-examples.md', 'skills/romance-drama/references/relationship-scenes.md',
-        'skills/family-drama/references/family-scenes.md', 'skills/literary-drama/references/perception-scenes.md', 'skills/fantasy-drama/references/payoff-scenes.md']) {
+        'skills/family-drama/references/family-scenes.md', 'skills/literary-drama/references/perception-scenes.md', 'skills/fantasy-drama/references/payoff-scenes.md', 'skills/art-direction/references/visual-design.md', 'skills/voice-performance/references/dialogue-and-sound.md', 'skills/voice-performance/references/h3-voice.md']) {
         assert.equal(await readFile(join(destination, reference), 'utf8'), await readFile(reference, 'utf8'));
         assert.ok(manifest.files[reference]);
       }
@@ -73,7 +76,7 @@ test('client bundles preserve launch arguments, resource provenance and shared s
           assert.ok(manifest.files[file]);
         }
         assert.deepEqual(JSON.parse(await readFile(join(skillDirectory, 'references/contracts/claim.json'), 'utf8')), JSON.parse(JSON.stringify(ClaimInputSchema)));
-        for (const [tool, schema] of Object.entries({ film_export_submit: FilmExportSubmitInputSchema, video_plan_save: VideoPlanSaveInputSchema, task_read: TaskReadInputSchema })) {
+        for (const [tool, schema] of Object.entries({ film_export_submit: FilmExportSubmitInputSchema, video_plan_save: VideoPlanSaveInputSchema, task_read: TaskReadInputSchema, video_inspect: VideoInspectInputSchema, video_revision_save: VideoRevisionSaveInputSchema, video_revision_review_save: VideoRevisionReviewSaveInputSchema, asset_semantics_save: AssetSemanticsSaveInputSchema, asset_library_search: AssetSemanticSearchInputSchema })) {
           const path = `skills/${name}/references/contracts/tools/${tool}.json`, text = await readFile(join(destination, path), 'utf8');
           assert.deepEqual(JSON.parse(text), JSON.parse(JSON.stringify(schema))); assert.ok(manifest.files[path]); assert.ok(text.length < 30000);
         }

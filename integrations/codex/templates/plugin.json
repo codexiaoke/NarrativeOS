@@ -10,7 +10,7 @@
   "interface": {
     "displayName": "NarrativeOS",
     "shortDescription": "故事共创、镜头与有声视频制作",
-    "longDescription": "按需使用项目与制作、长期 IP、小说改编、剧情研发及玄幻、复仇、家庭、权谋、情感、悬疑、喜剧和文艺技能。视频提示词包含 MiniMax H3 的参考、多镜头、原生声音与具体返修指导。创作由外部客户端 LLM 完成，本机软件保存版本、人物状态、伏笔、素材、剪辑和生成任务。",
+    "longDescription": "按需使用项目与制作、长期 IP、小说改编、剧情研发及玄幻、复仇、家庭、权谋、情感、悬疑、喜剧和文艺技能。视频提示词包含 MiniMax H3 的参考、多镜头、原生声音与具体返修指导。创作由外部客户端 LLM 完成，本机软件保存版本、人物状态、伏笔、素材、剪辑和生成任务。 另提供视觉美术、声音表演和真实视频返修复查指导；素材描述与检索意图由外部客户端完成。",
     "developerName": "NarrativeOS",
     "category": "Productivity",
     "capabilities": [

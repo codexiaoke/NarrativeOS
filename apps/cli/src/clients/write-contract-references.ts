@@ -10,6 +10,10 @@ import { GenerationServerReadInputSchema } from '@narrativeos/contracts/configur
 import { FilmReadinessInputSchema, FilmExportReadInputSchema, FilmExportSubmitInputSchema, FilmExportCancelInputSchema, FilmExportRetryInputSchema } from '@narrativeos/contracts/films';
 import { ProductionReadInputSchema, WorkflowRegisterInputSchema, WorkflowCheckInputSchema, VideoPlanSaveInputSchema, ReferenceMediaImportInputSchema,
   ReferenceMediaReuseInputSchema, VoiceIdentityReadInputSchema, VoiceIdentitySaveInputSchema, VideoBatchSubmitInputSchema, VideoBatchCancelInputSchema, SequenceSaveInputSchema } from '@narrativeos/contracts/production';
+import { VideoFeedbackSaveInputSchema, VideoAdoptInputSchema } from '@narrativeos/contracts/production';
+import { VideoInspectInputSchema } from '@narrativeos/contracts/production/inspection';
+import { VideoRevisionSaveInputSchema, VideoRevisionReviewSaveInputSchema } from '@narrativeos/contracts/production/reviews';
+import { AssetSemanticsReadInputSchema, AssetSemanticsSaveInputSchema, AssetSemanticSearchInputSchema } from '@narrativeos/contracts/library/semantics';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -37,11 +41,14 @@ export async function writeContractReferences(skillDirectory: string): Promise<v
   }
   const toolSchemas = { novel_source_import: NovelSourceImportInputSchema, series_context_read: SeriesContextInputSchema, context_read: ContentReadInputSchema, script_outline_read: ScriptOutlineInputSchema, continuity_report_read: ContinuityReportInputSchema,
     ontology_upgrade_preview: OntologyUpgradePreviewInputSchema, asset_library_read: AssetLibraryReadInputSchema, asset_library_reuse: AssetLibraryReuseObjectSchema,
+    asset_semantics_read: AssetSemanticsReadInputSchema, asset_semantics_save: AssetSemanticsSaveInputSchema, asset_library_search: AssetSemanticSearchInputSchema,
     production_read: ProductionReadInputSchema, generation_server_read: GenerationServerReadInputSchema, task_read: TaskReadInputSchema,
     workflow_register: WorkflowRegisterInputSchema, workflow_check: WorkflowCheckInputSchema, video_plan_save: VideoPlanSaveInputSchema,
     reference_media_import: ReferenceMediaImportInputSchema, reference_media_reuse: ReferenceMediaReuseInputSchema,
     voice_identity_read: VoiceIdentityReadInputSchema, voice_identity_save: VoiceIdentitySaveInputSchema,
     video_batch_submit: VideoBatchSubmitInputSchema, video_batch_cancel: VideoBatchCancelInputSchema, sequence_save: SequenceSaveInputSchema,
+    video_inspect: VideoInspectInputSchema, video_feedback_save: VideoFeedbackSaveInputSchema, video_adopt: VideoAdoptInputSchema,
+    video_revision_save: VideoRevisionSaveInputSchema, video_revision_review_save: VideoRevisionReviewSaveInputSchema,
     film_readiness: FilmReadinessInputSchema, film_export_read: FilmExportReadInputSchema, film_export_submit: FilmExportSubmitInputSchema,
     film_export_cancel: FilmExportCancelInputSchema, film_export_retry: FilmExportRetryInputSchema };
   const toolsDirectory = join(directory, 'tools'); await mkdir(toolsDirectory); const tools: string[] = [];

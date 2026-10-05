@@ -17,6 +17,8 @@ description: 为 NarrativeOS 人物、场景、道具和分镜讨论设计与具
 
 ## 生成、导入与比较
 
+按意义找已有素材时读 [语义索引与检索](../_shared/asset-retrieval.md)。先看真实文件再保存可观察描述；客户端理解用户意图并检索，不把相似度当质量通过。需要跨人物、场景、道具的统一美术选择时读取当前美术方案，保持用户画风；单个候选的采用仍按其具体用途处理。
+
 复用已有作品素材先用 `asset_library_read` 搜索可读取目录。图片按目标真实用途通过 `asset_library_reuse` 保存新候选及来源说明，不自动采用；待复核来源先在来源作品核对。音视频用 `reference_media_reuse` 导入为参考；生成视频须引用具体已完成任务及文件，参考仅支持16MB以内 MP4，大文件或其他格式先由外部工具处理，不能静默改原视频。复用后仍要按当前任务明确选择工作流槽位。
 
 场景、道具和分镜走 `visual_subject_save` → `visual_prompt_save` → 客户端生成 → `visual_import`，查看原图用 `image_preview(kind=studio)`，用户认可后用 `visual_adopt`；版本变化的旧图用 `visual_review` 记录复核。先核对 `studio_read` 的真实引用与版本，不能误用人物资产接口。场景生成提示词按软件素材规范明确四宫格、无人和共享空间。以下人物资产流程只用于人物。
