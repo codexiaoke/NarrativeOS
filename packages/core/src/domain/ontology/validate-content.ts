@@ -3,6 +3,7 @@ import { OntologySchema, type Ontology } from '@narrativeos/contracts/ontology';
 import type { ContentSnapshot, EntityRecord, ClaimRecord } from '@narrativeos/contracts/changes';
 import { SceneDataSchema, EpisodeDataSchema } from '@narrativeos/contracts/script';
 import { seriesReferences, seriesTypes } from '../series/references.js';
+import { developmentReferences, developmentTypes } from '../development/references.js';
 import { sceneCharacters } from '../script/scene.js';
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 export function validateOntology(value: unknown): Ontology {
@@ -29,12 +30,12 @@ export function validateContent(snapshot: ContentSnapshot): void {
     if (!ontology.entities.includes(e.payload.entityType)) invalid('实体类型未被当前本体注册。');
     if (e.payload.entityType === 'Episode') {
       if (!Value.Check(EpisodeDataSchema, e.payload.data)) invalid('分集信息不符合格式要求。');
-      if (ontology.version !== '0.3.0' && ['seasonRef', 'opening', 'change', 'ending', 'contextRefs'].some(key => Object.hasOwn(e.payload.data, key))) invalid('分季和系列创作字段需要先显式启用新版创作本体。');
+      if (!ontology.entities.includes('Season') && ['seasonRef', 'opening', 'change', 'ending', 'contextRefs'].some(key => Object.hasOwn(e.payload.data, key))) invalid('分季和系列创作字段需要先显式启用新版创作本体。');
       const number = JSON.stringify([e.payload.data.seasonRef ?? null, e.payload.data.number]);
       if (episodeNumbers.has(number)) invalid('同一季度（或未分季组）中的集数不能重复，请在同一次保存中调整集数。');
       episodeNumbers.add(number);
     }
-    for (const ref of seriesReferences(e.payload)) entity(ref.ref, ref.types);
+    for (const ref of [...seriesReferences(e.payload), ...developmentReferences(e.payload)]) entity(ref.ref, ref.types);
     if (e.payload.entityType === 'Season') {
       const key = JSON.stringify([e.payload.data.ipBibleRef ?? null, e.payload.data.number]);
       if (seasonNumbers.has(key)) invalid('同一 IP 中的季度编号不能重复。');
@@ -94,7 +95,7 @@ export function validateContent(snapshot: ContentSnapshot): void {
   }
   for (const record of snapshot.claims) {
     if (record.origin?.kind === 'scene_structure') entity(record.origin.sceneRef, ['Scene']);
-    if (record.origin?.kind === 'entity_structure') entity(record.origin.entityRef, ['Event', 'Plotline', ...seriesTypes]);
+    if (record.origin?.kind === 'entity_structure') entity(record.origin.entityRef, ['Event', 'Plotline', ...seriesTypes, ...developmentTypes]);
     const claim = record.claim;
     const rule = ontology.predicates.find(p => p.name === claim.predicate);
     if (!rule) return invalid(`当前本体未注册谓词：${claim.predicate}`);
@@ -147,7 +148,7 @@ export function reviewRefs(snapshot: ContentSnapshot): string[] {
   const stale = new Set<string>();
   for (const entity of snapshot.entities) {
     const payload = entity.payload;
-    if (!seriesTypes.some(type => type === payload.entityType) && payload.entityType !== 'UserDecision' && !(payload.entityType === 'OpenQuestion' && payload.data.status !== 'open')) continue;
+    if (!seriesTypes.some(type => type === payload.entityType) && !developmentTypes.some(type => type === payload.entityType) && payload.entityType !== 'UserDecision' && !(payload.entityType === 'OpenQuestion' && payload.data.status !== 'open')) continue;
     const dependencies = entity.contextVersions ?? entity.confirmation?.evidenceVersions ?? entity.pendingReview?.evidenceVersions ?? [];
     if (dependencies.some(e => entities.get(e.entityRef) !== e.recordRevision)) stale.add(entity.entityRef);
   }

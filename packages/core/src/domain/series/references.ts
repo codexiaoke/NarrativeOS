@@ -1,4 +1,5 @@
 import type { EntityPayload } from '@narrativeos/contracts/changes';
+import { developmentReferences } from '../development/references.js';
 export const seriesTypes = ['IPBible', 'Season', 'Episode', 'CharacterState', 'StoryThread'] as const;
 export type SeriesReference = { ref: string; types?: readonly string[] | undefined; predicate?: string | undefined };
 // Only explicit structured fields; prose is never interpreted as a reference.
@@ -55,7 +56,7 @@ export function resolveSeriesReferences(payload: EntityPayload, resolve: (ref: s
 }
 
 export function contextReferences(payload: EntityPayload): string[] {
-  const refs = seriesReferences(payload).map(link => link.ref);
+  const refs = [...seriesReferences(payload), ...developmentReferences(payload)].map(link => link.ref);
   if (payload.entityType === 'UserDecision') refs.push(payload.data.sourceRef, ...(payload.data.contextRefs ?? []));
   if (payload.entityType === 'OpenQuestion' && payload.data.decisionRef) refs.push(payload.data.decisionRef);
   if (payload.entityType === 'Scene') {

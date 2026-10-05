@@ -1,7 +1,7 @@
 import type { ContentSnapshot, ClaimRecord } from '@narrativeos/contracts/changes';
 import { seriesReferences, seriesTypes } from './references.js';
 export function reconcileSeriesClaims(snapshot: ContentSnapshot, changed: Set<string>, newRef: () => string, clientId: string): void {
-  if (snapshot.ontology.version !== '0.3.0') return;
+  if (!snapshot.ontology.entities.includes('Season')) return;
   const entities = new Map(snapshot.entities.map(row => [row.entityRef, row]));
   for (const row of snapshot.entities) {
     if (!changed.has(row.entityRef) || !seriesTypes.some(type => type === row.payload.entityType)) continue;

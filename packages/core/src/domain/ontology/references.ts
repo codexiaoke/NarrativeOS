@@ -1,5 +1,6 @@
 import type { EntityRecord, ClaimRecord, ReferenceSummary } from '@narrativeos/contracts/changes';
 import { seriesReferences } from '../series/references.js';
+import { developmentReferences } from '../development/references.js';
 import { sceneCharacters } from '../script/scene.js';
 
 // Only summaries of explicitly referenced records in this response, from the same snapshot.
@@ -7,7 +8,7 @@ export function referenceSummaries(all: readonly EntityRecord[], rows: readonly 
   const refs = new Set<string>();
   for (const row of rows) {
     const payload = row.payload;
-    for (const link of seriesReferences(payload)) refs.add(link.ref);
+    for (const link of [...seriesReferences(payload), ...developmentReferences(payload)]) refs.add(link.ref);
     if (payload.entityType === 'Scene') {
       for (const ref of sceneCharacters(payload.data)) refs.add(ref);
       for (const ref of payload.data.eventRefs ?? []) refs.add(ref);

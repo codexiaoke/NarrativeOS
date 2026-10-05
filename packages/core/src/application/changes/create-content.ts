@@ -19,6 +19,8 @@ import { reconcilePlotClaims } from '../../domain/plot/plot-claims.js';
 import { createContinuity } from '../script/create-continuity.js';
 import { createSeriesReaders } from '../series/create-series-readers.js';
 import { resolveSeriesReferences, seriesReferences, seriesTypes } from '../../domain/series/references.js';
+import { developmentReferences, developmentTypes, resolveDevelopmentReferences } from '../../domain/development/references.js';
+import { reconcileDevelopmentClaims } from '../../domain/development/development-claims.js';
 import { reconcileSeriesClaims } from '../../domain/series/series-claims.js';
 function invalid(message: string): never { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); }
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '未找到当前项目中的对象或版本，请重新读取项目。', retryable: false }); };
@@ -128,6 +130,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
           if (payload.data.characterRefs) payload.data.characterRefs = payload.data.characterRefs.map(resolveRef);
         }
         resolveSeriesReferences(payload, resolveRef);
+        resolveDevelopmentReferences(payload, resolveRef);
         return payload;
       }
       function claimRefs(value: ClaimInput): ClaimInput {
@@ -193,6 +196,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
       reconcileSceneClaims(next, changed, () => system.newRef('claim'), ctx.clientId);
       reconcilePlotClaims(next, changed, () => system.newRef('claim'), ctx.clientId);
       reconcileSeriesClaims(next, changed, () => system.newRef('claim'), ctx.clientId);
+      reconcileDevelopmentClaims(next, changed, () => system.newRef('claim'), ctx.clientId);
       validateContent(next);
       const entities = new Map(next.entities.map(e => [e.entityRef, e]));
       const versions = (refs: Iterable<string>) => [...new Set(refs)].map(entityRef => ({ entityRef, recordRevision: entities.get(entityRef)!.recordRevision }));
@@ -201,7 +205,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
         if (!changed.has(entity.entityRef)) continue;
         delete entity.confirmation; delete entity.pendingReview;
         const payload = entity.payload;
-        if (seriesTypes.some(type => type === payload.entityType)) entity.contextVersions = versions(seriesReferences(payload).map(link => link.ref));
+        if (seriesTypes.some(type => type === payload.entityType) || developmentTypes.some(type => type === payload.entityType)) entity.contextVersions = versions([...seriesReferences(payload), ...developmentReferences(payload)].map(link => link.ref));
         if (payload.entityType === 'UserDecision') entity.contextVersions = versions([payload.data.sourceRef, ...(payload.data.contextRefs ?? [])]);
         if (payload.entityType === 'OpenQuestion' && payload.data.decisionRef) entity.contextVersions = versions([payload.data.decisionRef]);
         else if (payload.entityType === 'OpenQuestion') delete entity.contextVersions;
