@@ -28,7 +28,10 @@ export async function writeContractReferences(skillDirectory: string): Promise<v
   const operations: string[] = [];
   for (const schema of ChangesCommitInputSchema.properties.operations.items.anyOf) {
     const action = schema.properties.action.const;
-    await writeFile(join(operationsDirectory, `${action}.json`), JSON.stringify(schema, null, 2) + '\n');
+    const readable = JSON.stringify(schema, null, 2);
+    // Preserve the complete actual Schema while keeping large union operations
+    // below the client's observed single-file display boundary.
+    await writeFile(join(operationsDirectory, `${action}.json`), (readable.length < 30000 ? readable : JSON.stringify(schema)) + '\n');
     operations.push(`- ${action}：[完整操作参数](contracts/operations/${action}.json)`);
   }
   const toolSchemas = { series_context_read: SeriesContextInputSchema, context_read: ContentReadInputSchema, script_outline_read: ScriptOutlineInputSchema, continuity_report_read: ContinuityReportInputSchema,

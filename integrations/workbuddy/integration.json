@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "client": "workbuddy",
-  "resourceVersion": "0.8.0",
-  "contractVersion": "0.5.0",
+  "resourceVersion": "0.9.0",
+  "contractVersion": "0.6.0",
   "skills": [
     "co-creation",
     "storycraft",
@@ -14,7 +14,8 @@
     "fantasy-drama",
     "revenge-drama",
     "family-drama",
-    "period-power-drama"
+    "period-power-drama",
+    "serial-creation"
   ],
   "transport": "stdio",
   "skillMetadata": {
@@ -61,6 +62,10 @@
     "period-power-drama": {
       "display_name": "NarrativeOS 古代权谋短剧",
       "description_en": "Develop or revise historical power-struggle short dramas through authority, interests, evidence and the consequences of schemes."
+    },
+    "serial-creation": {
+      "display_name": "NarrativeOS 长期 IP 与连续剧",
+      "description_en": "Plan and continue long-running IP and serial stories using versioned bibles, seasons, explicit character states and story-thread milestones without a universal genre template."
     }
   }
 }

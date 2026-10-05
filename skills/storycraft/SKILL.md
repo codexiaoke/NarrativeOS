@@ -31,3 +31,5 @@ description: 为 NarrativeOS 作品执行具体写作、评稿和局部返修，
 获准写入时读 [提交与恢复](../_shared/persistence.md)。Scene.blocks 使用 `scene_edit` 修改目标 blockRef；Scene.body 使用 `entity_update` 提交完整新 body 并保留未改文字。字段细节查 [契约参考](references/contracts.md)。保存新的用户决定或问题答案时再读 [决定与未知项](../_shared/decisions.md)。
 
 回复给出本轮稿件或改动及必要理由；依实际工具结果说明保存情况。保留用户暂缓的选择，完成后无需固定追加下一步问题。本技能可独立使用；只有需要另行展开方向讨论、调研或旧稿恢复时才组合其他技能。
+
+长期 IP、季度设计或连续多集接续需要明确维护系列设定、人物阶段状态与线索兑现时，按当前可用的 `serial-creation` 技能展开；不把单集扩写自动升级为整季创作。
