@@ -2,6 +2,7 @@ import { Type, ReferenceSchema } from '../common/index.js';
 export const SourceDataSchema = Type.Object({
   title: Type.String({ minLength: 1, maxLength: 200 }), kind: Type.Union([Type.Literal('web'), Type.Literal('user'), Type.Literal('inference'), Type.Literal('document')]),
   excerpt: Type.String({ minLength: 1, maxLength: 16000 }), url: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
+  document: Type.Optional(Type.Object({ importRef: ReferenceSchema, part: Type.Integer({ minimum: 1, maximum: 64 }), totalParts: Type.Integer({ minimum: 1, maximum: 64 }) }, { additionalProperties: false, description: '原文导入批次和容量片段顺序，不表示章节或剧情结构。' })),
   locator: Type.Optional(Type.String({ minLength: 1, maxLength: 1000 })), accessedAt: Type.Optional(Type.String({ minLength: 1, maxLength: 40 })),
 }, { additionalProperties: false });
 export const IntentDataSchema = Type.Object({ title: Type.String({ minLength: 1, maxLength: 200 }), text: Type.String({ minLength: 1, maxLength: 8000 }) }, { additionalProperties: false });

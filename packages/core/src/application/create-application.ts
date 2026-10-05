@@ -1,3 +1,4 @@
+import { createNovelImport } from './development/create-novel-import.js';
 import { createConfiguration } from './configuration/create-configuration.js';
 import type { ConfigurationStore } from '../ports/configuration.js';
 import type { GenerationServerCatalog } from '@narrativeos/contracts/configuration';
@@ -37,10 +38,12 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
       ...(ports.referenceMediaFiles ? { referenceMediaFiles: ports.referenceMediaFiles } : {}), comfy: ports.comfy, getComfyUrl: ports.getComfyUrl,
       getComfyServers: ports.getComfyServers ?? (async () => { if (ports.configuration) { const current = await ports.configuration.read(); return serverCatalog(current.config.comfyui, current.revision); }
         const apiUrl = await ports.getComfyUrl!(); return serverCatalog({ apiUrl }, system.fingerprint(apiUrl)); }) }) : undefined;
+  const content = createContent({ persistence, system, ...(ontology ? { ontology } : {}) });
   return {
+    ...createNovelImport(content.changesCommit, system),
     configuration: ports.configuration ? createConfiguration({ configuration: ports.configuration }) : undefined,
     ...decisions,
-    ...createContent({ persistence, system, ...(ontology ? { ontology } : {}) }),
+    ...content,
     media, studio,
     library: ports.mediaFiles && media && studio ? createLibrary({ persistence, system, files: ports.mediaFiles, media, studio,
       ...(production ? { readProduction: (scopeRef, ctx) => production.productionRead({ scopeRef }, ctx) } : {}) }) : undefined,

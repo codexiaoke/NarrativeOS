@@ -19,6 +19,7 @@ export function validateContent(snapshot: ContentSnapshot): void {
   const blockRefs = new Set<string>();
   const episodeNumbers = new Set<string>();
   const seasonNumbers = new Set<string>();
+  const documentParts = new Set<string>();
   const scenePositions = new Set<string>();
   if (entities.size !== snapshot.entities.length || new Set(snapshot.claims.map(c => c.claimRef)).size !== snapshot.claims.length) invalid('对象引用重复。');
   function entity(ref: string, types?: readonly string[], field = '关联对象'): EntityRecord {
@@ -77,6 +78,11 @@ export function validateContent(snapshot: ContentSnapshot): void {
         if (scenePositions.has(position)) invalid('同一集中的场次顺序不能重复，请在同一次保存中调整顺序。');
         scenePositions.add(position);
       }
+    }
+    if (e.payload.entityType === 'Source' && e.payload.data.document) {
+      const doc = e.payload.data.document; const key = JSON.stringify([doc.importRef, doc.part]);
+      if (e.payload.data.kind !== 'document' || doc.part > doc.totalParts || documentParts.has(key)) invalid('导入原文的批次、片段编号或类型不一致。');
+      documentParts.add(key);
     }
     if (e.payload.entityType === 'Source' && e.payload.data.kind === 'web') {
       if (!e.payload.data.url || !e.payload.data.accessedAt || !e.payload.data.locator) invalid('外部资料需要 URL、读取时间与原文定位；可先保存为尚未取得的待定问题。');

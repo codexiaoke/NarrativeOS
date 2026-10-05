@@ -78,3 +78,24 @@ test('错类型、跨作品原文、导入文本冒充用户原话和越权都�
   await assert.rejects(f.app.changesCommit(f.input([create('locked', { entityType: 'DevelopmentProposal', data: { title: '越权' } })]), { ...ctx, permissions: ['read'] }), e => e instanceof BusinessError && e.detail.code === 'FORBIDDEN');
   assert.deepEqual(f.read(), before);
 });
+test('正式原文导入共享服务支持完整分段、顺序、幂等重试与权限', async t => {
+  const f = fixture(t);
+  const text = '第一章\n ' + '字'.repeat(15994) + '😀后文\n\n第二章\n ' + '乙'.repeat(19000) + '\n';
+  const input = { scopeRef: f.scopeRef, expectedRevision: f.read().revision, idempotencyKey: 'novel-import', title: '完整原文', text, locator: '章节文件.txt' };
+  const { createCapabilities } = await import('@narrativeos/core/capabilities');
+  const capability = createCapabilities(f.app).find(row => row.name === 'novel_source_import')!;
+  assert.equal(capability.path, '/api/novels/import'); assert.equal(capability.readOnly, false);
+  const saved = await f.app.novelSourceImport(input, ctx);
+  assert.deepEqual(await capability.invoke(input, ctx), { ...saved, replayed: true });
+  const sources = f.read().entities.map(row => { assert.ok(row.payload.entityType === 'Source'); return row.payload.data; }).sort((a, b) => a.document!.part - b.document!.part);
+  assert.equal(sources.map(row => row.excerpt).join(''), text);
+  assert.deepEqual(sources.map(row => row.document!.part), [1, 2, 3]);
+  assert.ok(sources.every(row => row.document!.totalParts === 3 && row.document!.importRef === sources[0]!.document!.importRef && row.kind === 'document' && row.excerpt.length <= 16000));
+  assert.ok(!sources.some(row => /[\uD800-\uDBFF]$/u.test(row.excerpt) || /^[\uDC00-\uDFFF]/u.test(row.excerpt)));
+  const before = f.read();
+  await assert.rejects(f.app.novelSourceImport({ ...input, text: text + '修改' }, ctx), e => e instanceof BusinessError && e.detail.code === 'IDEMPOTENCY_CONFLICT');
+  await assert.rejects(capability.invoke(input, { ...ctx, permissions: ['read'] }), e => e instanceof BusinessError && e.detail.code === 'FORBIDDEN');
+  await assert.rejects(f.app.novelSourceImport({ ...input, idempotencyKey: 'large', text: '字'.repeat(1_000_001) }, ctx));
+  await assert.rejects(f.app.novelSourceImport({ ...input, idempotencyKey: 'blank', text: ' \n ' }, ctx));
+  assert.deepEqual(f.read(), before);
+});

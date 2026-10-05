@@ -1,3 +1,4 @@
+import { NovelSourceImportInputSchema, NovelSourceImportOutputSchema } from '@narrativeos/contracts/development/import';
 import { VersionsListInputSchema, VersionsListOutputSchema, VersionsCompareInputSchema, VersionsCompareOutputSchema } from '@narrativeos/contracts/versions';
 import { inputError } from './input-error.js';
 import { BusinessError, Value, type Static, type TObject } from '@narrativeos/contracts/common';
@@ -56,6 +57,7 @@ export function createCapabilities(application: Application): readonly Capabilit
   const library = application.library;
   const films = production?.films;
   return [
+    define({ name: 'novel_source_import', path: '/api/novels/import', description: '原样导入已取得的小说纯文本，保存导入批次、容量片段顺序和原文位置，原子返回来源引用。单次最多一百万字符；不划分剧情、不生成剧本、不抓取网址。', inputSchema: NovelSourceImportInputSchema, outputSchema: NovelSourceImportOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: application.novelSourceImport }),
     ...(films ? [
       define({ name: 'film_readiness', path: '/api/films/readiness', description: '检查本机成片渲染工具与中文字幕字体；返回实际工具版本。不代表素材质量或导出已通过。', inputSchema: FilmReadinessInputSchema, outputSchema: FilmReadinessOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: films.filmReadiness }),
       define({ name: 'film_export_read', path: '/api/films/read', description: '读取指定作品的后台成片导出状态、实际成片信息和旧剪辑版本复核提示；读取不开始导出。', inputSchema: FilmExportReadInputSchema, outputSchema: FilmExportReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: films.filmExportRead }),
