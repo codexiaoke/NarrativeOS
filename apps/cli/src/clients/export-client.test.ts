@@ -43,7 +43,7 @@ test('client bundles preserve launch arguments, resource provenance and shared s
       const manifest = JSON.parse(await readFile(join(destination, 'narrativeos-resources.json'), 'utf8'));
       for (const [file, digest] of Object.entries(manifest.files)) assert.equal(createHash('sha256').update(await readFile(join(destination, file))).digest('hex'), digest);
       assert.equal(manifest.releaseVersion, '0.1.0-dev.1');
-      assert.equal(manifest.resourceVersion, '0.12.0');
+      assert.equal(manifest.resourceVersion, '0.13.0');
       assert.equal(manifest.contractVersion, '0.7.0');
       const metadataFile = client === 'codex' ? '.codex-plugin/plugin.json' : 'connector-meta.json';
       assert.equal(JSON.parse(await readFile(join(destination, metadataFile), 'utf8')).version, client === 'codex' ? input.releaseVersion : manifest.resourceVersion);
@@ -56,7 +56,8 @@ test('client bundles preserve launch arguments, resource provenance and shared s
       assert.ok(!Object.keys(manifest.files).some(file => file.includes('continuity_pair_check')));
       const shared = await readFile(join(destination, 'skills/co-creation/references/common.md'), 'utf8');
       assert.ok(!/decision_evaluate|research_claim_check|continuity_pair_check/.test(shared));
-      for (const reference of ['skills/video-prompting/references/minimax-h3.md', 'skills/romance-drama/references/relationship-scenes.md',
+      for (const reference of ['skills/video-prompting/references/minimax-h3.md', 'skills/video-prompting/references/h3-writing-playbook.md',
+        'skills/video-prompting/references/h3-examples.md', 'skills/romance-drama/references/relationship-scenes.md',
         'skills/family-drama/references/family-scenes.md', 'skills/literary-drama/references/perception-scenes.md', 'skills/fantasy-drama/references/payoff-scenes.md']) {
         assert.equal(await readFile(join(destination, reference), 'utf8'), await readFile(reference, 'utf8'));
         assert.ok(manifest.files[reference]);

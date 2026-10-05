@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "client": "workbuddy",
-  "resourceVersion": "0.12.0",
+  "resourceVersion": "0.13.0",
   "contractVersion": "0.7.0",
   "skills": [
     "co-creation",
@@ -51,7 +51,7 @@
     },
     "video-prompting": {
       "display_name": "NarrativeOS 视频提示词",
-      "description_en": "Write or revise single-shot or multi-shot video prompts following the actual workflow and official model guidance, including H3 reference modes and native sound; exact screen text stays in post-production."
+      "description_en": "Write or revise video prompts for the actual workflow, especially MiniMax H3 section structure, reference labels, dialogue, voice, action completion and visual texture, with genre-specific examples and native sound guidance."
     },
     "fantasy-drama": {
       "display_name": "NarrativeOS 玄幻与系统短剧",
