@@ -16,7 +16,12 @@ function checkDatabase(db: Database.Database) {
     ['content_snapshots', ContentSnapshotSchema, 'snapshot_json'], ['media_states', MediaStateSchema, 'state_json'],
     ['studio_states', StudioStateSchema, 'state_json'], ['production_states', ProductionStateSchema, 'state_json'],
   ] as const) for (const row of db.prepare(`SELECT ${column} AS value FROM ${table}`).all() as { value: string }[]) {
-    if (!Value.Check(schema, JSON.parse(row.value))) throw new Error(`作品包中的 ${table} 数据不符合当前契约。`);
+    const saved = JSON.parse(row.value);
+    // The existing production reader treats pre-sequence records as an empty
+    // sequence list. Validate that exact compatibility case without rewriting
+    // persisted records or accepting an invalid/null sequence value.
+    const value = table === 'production_states' && saved && typeof saved === 'object' && !Object.hasOwn(saved, 'sequences') ? { ...saved, sequences: [] } : saved;
+    if (!Value.Check(schema, value)) throw new Error(`作品包中的 ${table} 数据不符合当前契约。`);
   }
 }
 export function archiveDatabaseInfo(path: string) {

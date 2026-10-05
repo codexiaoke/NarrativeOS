@@ -4,6 +4,7 @@ import { mkdtemp, rm, readFile, writeFile, mkdir, rename, symlink, access } from
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { initializeRuntime, createMediaFiles, loadOntology, atomicJson } from '@narrativeos/adapters/files';
 import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
 import { createApplication, type ExecutionContext } from '@narrativeos/core/application';
@@ -79,4 +80,15 @@ test('恢复中断阻止启动，显式恢复保留提交后数据并回退未�
   await assert.rejects(access(join(f.root,'data','uncommitted')));
   await atomicJson(join(f.root,'run','restore.json'), { version: 1, phase: 'committed', recoveryId, stageName });
   assert.equal((await recoverArchiveRestore(f.root)).restored, true); await access(join(f.root,'data','narrativeos.sqlite'));
+});
+test('早期未保存序列的制作记录可完整备份恢复；无效序列仍拒绝且历史值不改写', async t => {
+  const f = await fixture(t), path = join(f.root,'data','narrativeos.sqlite');
+  const legacy = { scopeRef: f.scopeRef, revision: 'production:legacy', shots: [], prompts: [], workflows: [], plans: [], jobs: [] };
+  let db = new DatabaseSync(path);
+  db.prepare('INSERT INTO production_states(scope_ref,revision,state_json) VALUES(?,?,?)').run(f.scopeRef, legacy.revision, JSON.stringify(legacy)); db.close();
+  const output = join(f.directory,'legacy'); await createArchive(f.root, output); await inspectArchive(output); await restoreArchive(f.root, output);
+  db = new DatabaseSync(path);
+  assert.deepEqual(JSON.parse((db.prepare('SELECT state_json FROM production_states WHERE scope_ref=?').get(f.scopeRef) as { state_json: string }).state_json), legacy);
+  db.prepare('UPDATE production_states SET state_json=? WHERE scope_ref=?').run(JSON.stringify({ ...legacy, sequences: null }), f.scopeRef); db.close();
+  await assert.rejects(createArchive(f.root, join(f.directory,'invalid')), /production_states/);
 });
