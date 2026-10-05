@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import { ContentSnapshotSchema } from '@narrativeos/contracts/changes';
 import { MediaStateSchema } from '@narrativeos/contracts/media';
 import { StudioStateSchema } from '@narrativeos/contracts/studio';
-import { ProductionStateSchema } from '@narrativeos/contracts/production';
+import { ProductionStateSchema, type ProductionState } from '@narrativeos/contracts/production';
 import { Value } from '@narrativeos/contracts/common';
 
 const tables = ['projects', 'branches', 'revisions', 'content_snapshots', 'current_claims', 'decision_records', 'media_states', 'studio_states', 'production_states', 'operations', 'outbox'] as const;
@@ -30,20 +30,23 @@ export function archiveDatabaseInfo(path: string) {
     checkDatabase(db);
     const projects = db.prepare('SELECT project_ref AS projectRef,name FROM projects ORDER BY project_ref').all() as { projectRef: string; name: string }[];
     const hashes = new Set<string>(); let activeTasks = 0;
-    const collect = (value: unknown): void => {
-      if (Array.isArray(value)) { for (const item of value) collect(item); return; }
-      if (!value || typeof value !== 'object') return;
-      for (const [key, item] of Object.entries(value)) {
-        if (key === 'sha256' && typeof item === 'string' && /^[a-f0-9]{64}$/.test(item)) hashes.add(item);
-        else collect(item);
-      }
-    };
+    const collect = (file: { sha256: string } | undefined) => { if (file) hashes.add(file.sha256); };
     for (const table of ['media_states', 'studio_states', 'production_states']) for (const row of db.prepare(`SELECT state_json FROM ${table}`).all() as { state_json: string }[]) {
-      const state = JSON.parse(row.state_json); collect(state);
+      const state = JSON.parse(row.state_json);
       if (table === 'production_states') {
-        activeTasks += (state.jobs ?? []).filter((job: { status: string }) => !terminal.has(job.status)).length;
-        activeTasks += (state.filmExports ?? []).filter((job: { status: string }) => !terminal.has(job.status)).length;
-      }
+        const production = state as ProductionState;
+        // Only declared media fields refer to local files. Arbitrary workflow
+        // input/metadata JSON must not be interpreted as archive dependencies.
+        for (const file of production.referenceMedia ?? []) collect(file);
+        for (const plan of production.plans) { plan.references.forEach(collect); plan.mediaReferences?.forEach(collect); }
+        for (const job of production.jobs) collect(job.output);
+        for (const film of production.filmExports ?? []) {
+          collect(film.artifact); film.spec.audioFiles.forEach(collect);
+          for (const entry of film.spec.entries) if (entry.kind === 'video') collect(entry);
+        }
+        activeTasks += production.jobs.filter(job => !terminal.has(job.status)).length;
+        activeTasks += (production.filmExports ?? []).filter(job => !terminal.has(job.status)).length;
+      } else (state.assets as { sha256: string }[]).forEach(collect);
     }
     return { projects, hashes, activeTasks };
   } finally { db.close(); }

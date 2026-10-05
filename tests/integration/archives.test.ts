@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { initializeRuntime, createMediaFiles, loadOntology, atomicJson } from '@narrativeos/adapters/files';
+import { initializeRuntime, createMediaFiles, createVideoFiles, loadOntology, atomicJson } from '@narrativeos/adapters/files';
 import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
 import { createApplication, type ExecutionContext } from '@narrativeos/core/application';
 import { system } from '@narrativeos/adapters/system';
@@ -68,6 +68,9 @@ test('损坏、路径穿越、符号链接均在写入目标前拒绝', async t 
   await writeFile(path, png); const bad = { ...created.manifest, files: [...created.manifest.files, { ...file, path: '../outside' }] };
   await atomicJson(join(output,'manifest.json'), bad); await assert.rejects(inspectArchive(output), /路径/);
   await atomicJson(join(output,'manifest.json'), created.manifest); await rm(path); await symlink(join(f.root,file.path), path); await assert.rejects(inspectArchive(output), /符号链接/);
+  const alias = join(f.directory,'media-alias'); await symlink(join(f.root,'data','media'), alias);
+  await assert.rejects(createArchive(f.root, join(alias,'hidden-output')), /不能位于运行文件或素材目录/);
+  await assert.rejects(access(join(alias,'hidden-output')));
 });
 test('恢复中断阻止启动，显式恢复保留提交后数据并回退未提交的数据切换', async t => {
   const f = await fixture(t), recoveryId = randomUUID(), recovery = join(f.root,'recovery',recoveryId), stageName = 'restore-test';
@@ -91,4 +94,15 @@ test('早期未保存序列的制作记录可完整备份恢复；无效序列�
   assert.deepEqual(JSON.parse((db.prepare('SELECT state_json FROM production_states WHERE scope_ref=?').get(f.scopeRef) as { state_json: string }).state_json), legacy);
   db.prepare('UPDATE production_states SET state_json=? WHERE scope_ref=?').run(JSON.stringify({ ...legacy, sequences: null }), f.scopeRef); db.close();
   await assert.rejects(createArchive(f.root, join(f.directory,'invalid')), /production_states/);
+});
+test('用户工作流中的任意 sha256 参数按原文保留，不作为素材依赖或跨作品导出依据', async t => {
+  const f = await fixture(t), db = createSqlitePersistence({ databasePath: join(f.root,'data','narrativeos.sqlite'), migrationsDirectory });
+  const unexpected = async () => { throw new Error('归档测试不应调用外部生成服务。'); };
+  const app = createApplication({ persistence: db, system, ontology, mediaFiles: createMediaFiles(join(f.root,'data','media')), videoFiles: createVideoFiles(join(f.root,'data','video')), comfy: { submit: unexpected, inspect: unexpected, reconcile: unexpected, cancel: unexpected, collect: unexpected }, getComfyUrl: unexpected }), fake = 'd'.repeat(64);
+  const graph = { '1': { class_type: 'Text', inputs: { text: '', sha256: fake } }, '2': { class_type: 'SaveVideo', inputs: {} } };
+  app.production!.workflowRegister({ scopeRef: f.scopeRef, expectedProductionRevision: 'production:empty', idempotencyKey: 'raw-hash', name: '原文校验输入', fileName: 'user-api.json', apiJson: JSON.stringify(graph), promptPort: { nodeId: '1', inputName: 'text' }, imageSlots: [], outputNodeId: '2', source: { kind: 'user', note: '隔离工作流原文' } }, ctx); db.close();
+  const output = join(f.directory,'raw-workflow'); await createArchive(f.root, output, f.project.project.projectRef);
+  const checked = await inspectArchive(output); assert.ok(!checked.manifest.files.some(file => file.path.endsWith(fake)));
+  const copy = createSqlitePersistence({ databasePath: join(output,'data','narrativeos.sqlite'), migrationsDirectory });
+  assert.deepEqual(copy.read.production.read(f.scopeRef)!.workflows[0]!.graph, graph); copy.close();
 });

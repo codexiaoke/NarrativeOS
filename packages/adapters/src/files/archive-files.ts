@@ -1,7 +1,7 @@
 import { constants, createReadStream } from 'node:fs';
 import { copyFile, mkdir, lstat, readdir, readFile, rename, rm, realpath, chmod, rmdir } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
-import { dirname, join, resolve, relative } from 'node:path';
+import { dirname, basename, join, resolve, relative } from 'node:path';
 import { Value } from '@narrativeos/contracts/common';
 import { ArchiveManifestSchema, type ArchiveManifest } from '@narrativeos/contracts/archives';
 import { readApplicationConfig } from './configuration.js';
@@ -28,7 +28,7 @@ async function enumerate(root: string, prefix: string): Promise<string[]> {
   return paths;
 }
 export async function writeArchiveFiles(input: { root: string; destination: string; databasePath: string; kind: ArchiveManifest['kind']; projects: ArchiveManifest['projects']; activeTasks: number; hashes: Set<string> }): Promise<ArchiveManifest> {
-  const root = await realpath(input.root), destination = resolve(input.destination);
+  const root = await realpath(input.root), destination = await resolvedDestination(input.destination);
   if (!relative(root, destination) || ['data/media','data/video','data/references','data/films','config','program','run'].some(folder => { const rel = relative(join(root, folder), destination); return !rel || (!rel.startsWith('..') && !rel.startsWith('/')); })) throw new Error('备份输出目录不能位于运行文件或素材目录中。');
   const temporary = `${destination}.${randomUUID()}.partial`;
   await mkdir(dirname(destination), { recursive: true, mode: 0o700 }); await mkdir(destination, { mode: 0o700 });
@@ -50,6 +50,15 @@ export async function writeArchiveFiles(input: { root: string; destination: stri
     const manifest: ArchiveManifest = { format: 'narrativeos-archive', version: 1, archiveRef: `archive_${randomUUID()}`, kind: input.kind, createdAt: new Date().toISOString(), projects: input.projects, activeTasks: input.activeTasks, files };
     await atomicJson(join(temporary, 'manifest.json'), manifest); await rmdir(destination); await rename(temporary, destination); return manifest;
   } catch (error) { await rm(temporary, { recursive: true, force: true }); await rmdir(destination).catch(() => {}); throw error; }
+}
+// Resolve even a not-yet-created destination through its existing ancestors,
+// so an output alias cannot bypass protected runtime/media directory checks.
+async function resolvedDestination(path: string) {
+  let parent = dirname(resolve(path)), suffix = basename(resolve(path));
+  for (;;) {
+    try { return join(await realpath(parent), suffix); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; suffix = join(basename(parent), suffix); parent = dirname(parent); }
+  }
 }
 export async function verifyArchiveFiles(sourceInput: string) {
   const source = await realpath(sourceInput), manifestPath = join(source, 'manifest.json');
