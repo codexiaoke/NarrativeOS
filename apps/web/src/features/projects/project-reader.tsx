@@ -1,3 +1,5 @@
+import { DevelopmentPanel } from '../development/development-panel';
+import { DevelopmentRecord } from '../development/development-record';
 import { VersionReader } from './version-reader';
 import { CharacterAssets } from './character-assets';
 import { StudioAssets } from './studio-assets';
@@ -18,11 +20,12 @@ import { Dialog } from 'radix-ui';
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : '暂时无法读取作品，请稍后重试。';
 const statusLabels = { draft: '草稿', proposed: '待确认', adopted: '已采用', rejected: '已否决' };
 const perspectiveLabels = { world: '作品事实', belief: '人物认知', hypothesis: '假设', rumor: '传闻', dream: '梦境' };
-const readingOrder = ['IPBible', 'Season', 'StoryPlan', 'Episode', 'Scene', 'Character', 'Location', 'Plotline', 'Event', 'OpenQuestion', 'UserDecision', 'CreativeIntent', 'Source'];
+const readingOrder = ['AdaptationPlan', 'DevelopmentProposal', 'IPBible', 'Season', 'StoryPlan', 'Episode', 'Scene', 'Character', 'Location', 'Plotline', 'Event', 'OpenQuestion', 'UserDecision', 'CreativeIntent', 'Source'];
 const readingRank = (type: string) => { const rank = readingOrder.indexOf(type); return rank < 0 ? readingOrder.length : rank; };
 type Selection = { ref: string; revision: string };
 export function ProjectReader({ project, view }: { project: ProjectOpen; view: 'reading' | 'assets' | 'production' }) {
   const [content, setContent] = useState<ContentReadOutput>();
+  const [developmentVersion, setDevelopmentVersion] = useState<{ revision: string; ontologyVersion: string }>();
   const [graph, setGraph] = useState<GraphReadOutput>();
   const [filter, setFilter] = useState('all');
   const [assetKind, setAssetKind] = useState('all');
@@ -47,7 +50,7 @@ export function ProjectReader({ project, view }: { project: ProjectOpen; view: '
         api('/api/graph/query', { scopeRef, revision }, GraphReadOutputSchema, current.signal),
       ]);
       if (current.signal.aborted) return;
-      setContent(data); setGraph(claims); setUpdatedAt(new Date().toLocaleTimeString('zh-CN'));
+      setContent(data); setGraph(claims); setDevelopmentVersion({ revision: data.revision, ontologyVersion: data.ontology.version }); setUpdatedAt(new Date().toLocaleTimeString('zh-CN'));
     })().catch(e => { if (!current.signal.aborted) setError(errorMessage(e)); }).finally(() => { if (!current.signal.aborted) setBusy(false); });
     return () => { current.abort(); };
   }, [project.project.projectRef, project.scope.branchRef, scopeRef, refreshKey]);
@@ -94,6 +97,7 @@ export function ProjectReader({ project, view }: { project: ProjectOpen; view: '
     <div className="view-heading"><h1>{view === 'reading' ? project.project.name : view === 'assets' ? '素材' : '制作'}</h1><Button variant="outline" disabled={busy} onClick={() => setRefreshKey(k => k + 1)}>刷新</Button></div>
     {error && <div role="alert" className="status-error">{error}<Button variant="ghost" onClick={() => setRefreshKey(k => k + 1)}>重试</Button></div>}
     {busy && <p role="status" className="text-sm text-muted-foreground">正在读取…</p>}
+    {view === 'reading' && developmentVersion && <DevelopmentPanel key={`development:${scopeRef}`} scopeRef={scopeRef} revision={developmentVersion.revision} ontologyVersion={developmentVersion.ontologyVersion} onChanged={() => setRefreshKey(key => key + 1)} onRead={openRef} />}
     {content && graph && <>
       {view === 'reading' && <>
       <p className="reader-updated text-xs text-muted-foreground">读取于 {updatedAt} · 已保存版本</p>
@@ -150,6 +154,7 @@ function EntityCard({ entity, stale, reference }: { entity: EntityRecord; stale:
   const checkedSource = (ref: string) => (entity.contextVersions ?? entity.confirmation?.evidenceVersions)?.find(e => e.entityRef === ref)?.recordRevision;
   return <article className="story-entry" data-kind={payload.entityType}><header className="story-entry-heading"><p className="story-entry-kind">{entityLabels[payload.entityType]}</p><h2 className="story-entry-title">{entityTitle(entity)}</h2></header><div className="story-entry-body space-y-3 break-words">
     {stale && <p role="status" className="text-sm font-medium text-amber-300">关联来源已变化，请在 AI 客户端结合原话审读。</p>}
+    <DevelopmentRecord record={entity} reference={reference} />
     {payload.entityType === 'StoryPlan' && <><Text label="一句话故事" value={payload.data.premise} /><Text label="故事概要" value={payload.data.synopsis} /></>}
     {['IPBible', 'Season', 'Episode', 'CharacterState', 'StoryThread'].includes(payload.entityType) && <SeriesRecord record={entity} reference={reference} onShared={setShared} />}
     {shared && <SharedBibleReader link={shared} onClose={() => setShared(undefined)} />}
@@ -173,7 +178,7 @@ function EntityCard({ entity, stale, reference }: { entity: EntityRecord; stale:
     {payload.entityType === 'CreativeIntent' && <Text value={payload.data.text} />}
     {payload.entityType === 'UserDecision' && <><Text value={payload.data.text} /><p className="text-sm">原话依据：{reference(payload.data.sourceRef)}{checkedSource(payload.data.sourceRef) && <> · {reference(payload.data.sourceRef, '查看确认时原话', checkedSource(payload.data.sourceRef))}</>}</p>{payload.data.contextRefs?.map(ref => <p key={ref} className="text-sm">对话上下文：{reference(ref)}{checkedSource(ref) && <> · {reference(ref, '查看确认时上下文', checkedSource(ref))}</>}</p>)}<p className="text-xs text-muted-foreground">{stale ? '这条决定尚无有效的原话核对结果。' : '已核对这条决定与所记录的用户原话是否一致。'}</p></>}
     {payload.entityType === 'OpenQuestion' && <><p className="text-sm">{payload.data.status === 'open' ? '还未决定' : payload.data.status === 'pending' || stale ? '已有答案，待核对' : '已记录结论'}</p>{payload.data.options?.length ? <ul className="list-disc space-y-1 pl-5">{payload.data.options.map((option, index) => <li key={index}>{option}</li>)}</ul> : null}<Text label={payload.data.status === 'resolved' && !stale ? '结论' : '待核对的答案'} value={payload.data.resolution} />{payload.data.decisionRef && <p className="text-sm">依据：{reference(payload.data.decisionRef)}</p>}</>}
-    {payload.entityType === 'Source' && <><p className="text-sm text-muted-foreground">{({ web: '外部资料', user: '用户原话', inference: '推断 · 未经证实' })[payload.data.kind]}</p><blockquote className="whitespace-pre-wrap border-l-2 pl-4 leading-7">{payload.data.excerpt}</blockquote><Text label="原文位置" value={payload.data.locator} />{sourceLink(payload.data.url) && <a className="block break-all text-sm underline" href={sourceLink(payload.data.url)} target="_blank" rel="noopener noreferrer">打开原始资料</a>}{payload.data.accessedAt && <p className="text-xs text-muted-foreground">读取于 {payload.data.accessedAt}</p>}</>}
+    {payload.entityType === 'Source' && <><p className="text-sm text-muted-foreground">{({ web: '外部资料', user: '用户原话', inference: '推断 · 未经证实', document: '导入原文' })[payload.data.kind]}</p><blockquote className="whitespace-pre-wrap border-l-2 pl-4 leading-7">{payload.data.excerpt}</blockquote><Text label="原文位置" value={payload.data.locator} />{sourceLink(payload.data.url) && <a className="block break-all text-sm underline" href={sourceLink(payload.data.url)} target="_blank" rel="noopener noreferrer">打开原始资料</a>}{payload.data.accessedAt && <p className="text-xs text-muted-foreground">读取于 {payload.data.accessedAt}</p>}</>}
     {!['Source', 'UserDecision', 'OpenQuestion', 'CreativeIntent'].includes(payload.entityType) && <p className="story-entry-meta text-xs text-muted-foreground">{entity.coverage === 'unlinked' ? '相关事实待补充' : '已关联事实'}</p>}
   </div></article>;
 }

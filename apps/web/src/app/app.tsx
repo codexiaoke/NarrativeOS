@@ -99,7 +99,7 @@ export function App() {
       <div className="project-grid">{projects.map(item => <button type="button" key={item.projectRef} className="project-tile" aria-label={`查看${item.name}`} disabled={busy} onClick={() => void run(() => openProject(item.projectRef))}><span className="project-tile-arrow" aria-hidden="true">↗</span><span className="project-tile-copy"><span className="project-tile-title">{item.name}</span><time className="project-tile-date" dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleDateString('zh-CN')}</time></span></button>)}</div>
       {nextCursor && <Button variant="outline" disabled={busy} onClick={() => void run(async () => { const more = await api('/api/projects/list', { after: nextCursor }, ProjectListOutputSchema); setProjects(old => [...old, ...more.projects]); setNextCursor(more.nextCursor); })}>加载更多</Button>}
     </section>}
-    {ready && project && projectPage && <ProjectReader key={project.project.projectRef} project={project} view={page} />}
+    {ready && project && projectPage && <ProjectReader key={`${project.project.projectRef}:${project.scope.scopeRef}`} project={project} view={page} />}
     {ready && page === 'tasks' && <TaskCenter />}
     </main></div>
   </div>;

@@ -99,7 +99,7 @@ export function ScriptPanel({ scopeRef, revision, ontologyVersion, selected, onS
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-medium">分集与场次</h2>
       {ontologyVersion !== '0.1.0' && <Button size="sm" variant="outline" disabled={locked} onClick={() => setEditor({ number: '', title: '', synopsis: '' })}>添加分集</Button>}</div>
     {ontologyVersion === '0.1.0' && <div className="space-y-2"><p className="text-sm text-muted-foreground">{preview?.message ?? '正在检查分集能力…'}</p>
-      {preview?.canUpgrade && <Button size="sm" disabled={locked} onClick={() => void write([{ action: 'ontology_upgrade', namespace: 'narrativeos.filmmaking', version: preview.availableVersion === '0.3.0' ? '0.3.0' : '0.2.0' }], '启用分集本体')}>启用分集</Button>}</div>}
+      {preview?.canUpgrade && <Button size="sm" disabled={locked} onClick={() => void write([{ action: 'ontology_upgrade', namespace: 'narrativeos.filmmaking', version: preview.availableVersion === '0.4.0' ? '0.4.0' : preview.availableVersion === '0.3.0' ? '0.3.0' : '0.2.0' }], '启用分集本体')}>启用分集</Button>}</div>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {pending && !busy && <div className="space-y-2"><p className="text-sm">保存结果尚未确认。重试会核对同一次保存，不会创建新的请求。</p>
       <Button size="sm" onClick={() => void write(pending.operations, pending.summary)}>重试保存</Button></div>}

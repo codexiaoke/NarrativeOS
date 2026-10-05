@@ -52,8 +52,8 @@ export function SeriesPanel({ scopeRef, revision, ontologyVersion, selectedType,
   async function upgrade() {
     setBusy(true); setError('');
     try { const preview = await api('/api/ontology/upgrade/preview', { scopeRef, expectedRevision: revision }, OntologyUpgradePreviewOutputSchema); setBusy(false);
-      if (!preview.canUpgrade || preview.availableVersion !== '0.3.0') throw new Error('当前服务尚未提供长期 IP 能力，请先更新服务。');
-      await write([{ action: 'ontology_upgrade', namespace: 'narrativeos.filmmaking', version: '0.3.0' }], '启用长期 IP 与连续剧本体');
+      if (!preview.canUpgrade || !['0.3.0', '0.4.0'].includes(preview.availableVersion ?? '')) throw new Error('当前服务尚未提供长期 IP 能力，请先更新服务。');
+      await write([{ action: 'ontology_upgrade', namespace: 'narrativeos.filmmaking', version: preview.availableVersion === '0.4.0' ? '0.4.0' : '0.3.0' }], '启用长期 IP 与连续剧本体');
     } catch (error) { setError(errorMessage(error)); setBusy(false); }
   }
   async function moreOptions() {
@@ -68,15 +68,15 @@ export function SeriesPanel({ scopeRef, revision, ontologyVersion, selectedType,
   }
   return <details className="reader-disclosure" open><summary className="cursor-pointer font-medium">长期 IP 与连续剧</summary><div className="mt-4 space-y-4">
     <p className="text-sm text-muted-foreground">保存系列设定、季度发展、人物变化与待兑现的线索。剧情由你和创作客户端决定；留空内容可以之后继续讨论。</p>
-    {ontologyVersion !== '0.3.0' && <Button size="sm" disabled={locked} onClick={() => void upgrade()}>启用长期 IP 与连续剧</Button>}
+    {!['0.3.0', '0.4.0'].includes(ontologyVersion) && <Button size="sm" disabled={locked} onClick={() => void upgrade()}>启用长期 IP 与连续剧</Button>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {pending && !busy && <div className="space-y-2"><p className="text-sm">保存结果尚未确认；重试会核对同一次请求。</p><Button size="sm" onClick={() => void write(pending.operations, pending.summary)}>重试保存</Button></div>}
     {loaded && <SeriesOverview rows={rows} names={names} reviewRefs={stale} onRead={ref => onRead(ref, revision)} />}
     <div className="flex flex-wrap gap-2" aria-label="系列内容类型">{Object.entries(seriesLabels).map(([type, label]) => <Button key={type} size="sm" variant={filter === type ? 'default' : 'outline'} onClick={() => setFilter(type as SeriesType)}>{label} · {rows.filter(row => row.payload.entityType === type).length}</Button>)}</div>
-    {ontologyVersion === '0.3.0' && <Button size="sm" disabled={locked || !loaded} onClick={() => setEditor(newEditor(filter))}>添加{seriesLabels[filter]}</Button>}
+    {['0.3.0', '0.4.0'].includes(ontologyVersion) && <Button size="sm" disabled={locked || !loaded} onClick={() => setEditor(newEditor(filter))}>添加{seriesLabels[filter]}</Button>}
     {!loaded && <p role="status" className="text-sm">正在读取系列上下文…</p>}
     {rows.filter(row => row.payload.entityType === filter).map(row => <article key={row.entityRef} className="space-y-3 rounded-md border p-3">
-      <div className="flex items-start justify-between gap-3"><h3 className="font-medium">{title(row)}</h3><Button size="sm" variant="outline" disabled={locked || ontologyVersion !== '0.3.0'} onClick={() => setEditor(newEditor(filter, row))}>编辑{seriesLabels[filter]}</Button></div>
+      <div className="flex items-start justify-between gap-3"><h3 className="font-medium">{title(row)}</h3><Button size="sm" variant="outline" disabled={locked || !['0.3.0', '0.4.0'].includes(ontologyVersion)} onClick={() => setEditor(newEditor(filter, row))}>编辑{seriesLabels[filter]}</Button></div>
       {stale.includes(row.entityRef) && <p className="text-sm text-amber-300">关联设定或来源已变化，请结合原文审读。</p>}
       <SeriesRecord record={row} reference={reference} onShared={setShared} />
     </article>)}
