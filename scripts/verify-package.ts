@@ -44,7 +44,7 @@ try {
   const config = defaultApplicationConfig(); config.server.port = await availablePort();
   await writeFile(configPath, JSON.stringify(config), { mode: 0o600 }); const originalConfig = await readFile(configPath, 'utf8');
   const members = (await command('tar', ['-tzf', archive])).trim().split('\n');
-  assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/fonts\/(NotoSansSC-Regular\.otf|OFL\.txt|README\.md)|resources\/migrations\/[^/]+\.sql|resources\/(skills\/((co-creation|storycraft|creative-research|revision-review|visual-assets|shot-planning|video-prompting|fantasy-drama|revenge-drama|family-drama|period-power-drama)\/SKILL\.md|video-prompting\/references\/minimax-h3\.md|_shared\/(common|decisions|graph|research|persistence|reference-assets|video-production|creative-routing|short-drama-craft)\.md)|integrations\/(codex\/(integration\.json|README\.md|templates\/plugin\.json)|workbuddy\/(integration\.json|README\.md|templates\/(connector-meta\.json|icon\.svg))))|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.(1|2)\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name)));
+  assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/fonts\/(NotoSansSC-Regular\.otf|OFL\.txt|README\.md)|resources\/migrations\/[^/]+\.sql|resources\/(skills\/((co-creation|storycraft|creative-research|revision-review|visual-assets|shot-planning|video-prompting|fantasy-drama|revenge-drama|family-drama|period-power-drama|serial-creation|romance-drama|suspense-drama|comedy-drama)\/SKILL\.md|video-prompting\/references\/minimax-h3\.md|_shared\/(common|decisions|graph|research|persistence|reference-assets|video-production|creative-routing|short-drama-craft)\.md)|integrations\/(codex\/(integration\.json|README\.md|templates\/plugin\.json)|workbuddy\/(integration\.json|README\.md|templates\/(connector-meta\.json|icon\.svg))))|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.(1|2|3)\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name)));
   assert.ok(members.includes('package/resources/ontologies/filmmaking/versions/0.1.0/manifest.json'));
   assert.ok(members.includes('package/resources/skills/video-prompting/references/minimax-h3.md'));
   assert.ok(members.includes('package/resources/migrations/20261003000100-continuity-pairs.sql'));
@@ -78,7 +78,7 @@ try {
   assert.deepEqual(replay, { ...created, replayed: true }); checks.push('project and idempotency survive service restart');
   const content = await request('/api/context/read', { scopeRef: created.scope.scopeRef });
   assert.ok(Value.Check(ContentReadOutputSchema, content));
-  assert.equal(content.revision, draft.revision); assert.equal(content.total, 2); assert.equal(content.ontology.version, '0.2.0');
+  assert.equal(content.revision, draft.revision); assert.equal(content.total, 2); assert.equal(content.ontology.version, '0.3.0');
   checks.push('packaged ontology validates scene and open question; immutable content survives restart');
   await command(process.execPath, [launcher, 'setup']);
   assert.equal(await readFile(configPath, 'utf8'), originalConfig); assert.deepEqual(await readPrivateJson(join(root, 'config', 'instance.json'), IdentitySchema), identity); checks.push('repeated setup preserves configuration and credentials');
@@ -89,7 +89,7 @@ try {
     const mcp = JSON.parse(await readFile(exported.mcpConfig, 'utf8'));
     assert.equal(mcp.mcpServers.narrativeos.command, active.nodePath);
     assert.deepEqual(mcp.mcpServers.narrativeos.args, [await realpath(launcher), 'mcp', '--stdio', '--client', client]);
-    for (const skill of ['co-creation', 'storycraft', 'creative-research', 'revision-review', 'visual-assets', 'shot-planning', 'video-prompting', 'fantasy-drama', 'revenge-drama', 'family-drama', 'period-power-drama']) {
+    for (const skill of ['co-creation', 'storycraft', 'creative-research', 'revision-review', 'visual-assets', 'shot-planning', 'video-prompting', 'fantasy-drama', 'revenge-drama', 'family-drama', 'period-power-drama', 'serial-creation', 'romance-drama', 'suspense-drama', 'comedy-drama']) {
       const directory = join(destination, 'skills', skill);
       assert.ok((await readFile(join(directory, 'SKILL.md'), 'utf8')).includes('NarrativeOS'));
       assert.ok(await readFile(join(directory, 'references/common.md'), 'utf8'));
@@ -117,8 +117,8 @@ try {
       await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name], cwd: scratch }));
       clients.push(client);
       const tools = (await client.listTools()).tools;
-      assert.equal(tools.length, 55);
-      for (const requiredTool of ['asset_context_read', 'character_look_save', 'asset_requirement_save', 'image_prompt_save', 'asset_import', 'asset_adopt',
+      assert.equal(tools.length, 56);
+      for (const requiredTool of ['series_context_read', 'asset_context_read', 'character_look_save', 'asset_requirement_save', 'image_prompt_save', 'asset_import', 'asset_adopt',
         'film_readiness', 'film_export_read', 'film_export_submit', 'film_export_cancel', 'film_export_retry', 'video_batch_submit', 'video_batch_cancel', 'task_read', 'generation_server_read', 'studio_read', 'image_preview', 'shot_save', 'video_prompt_save', 'workflow_register', 'workflow_check', 'script_outline_read', 'ontology_upgrade_preview', 'continuity_report_read', 'asset_library_read', 'asset_library_reuse', 'voice_identity_read', 'voice_identity_save', 'reference_media_reuse', 'video_plan_save', 'video_job_submit', 'sequence_save']) {
         assert.ok(tools.some(tool => tool.name === requiredTool), `${name} missing ${requiredTool}`);
       }
