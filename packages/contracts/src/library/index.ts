@@ -7,10 +7,12 @@ export const AssetLibraryReadInputSchema = Type.Object({ projectRef: Type.Option
   after: Type.Optional(ReferenceSchema), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 20 })),
 }, { additionalProperties: false });
 export const LibraryAssetSchema = Type.Object({ projectRef: ReferenceSchema, projectName: Type.String(), scopeRef: ReferenceSchema,
+  sha256: Type.String({ pattern: '^[a-f0-9]{64}$' }), basisFingerprint: ReferenceSchema,
   sourceStateRevision: ReferenceSchema, collection: Type.Union((['character', 'studio', 'reference', 'generated'] as const).map(value => Type.Literal(value))),
   kind, candidateRef: ReferenceSchema, assetRef: ReferenceSchema, title: Type.String(), purpose: Type.String(),
   mimeType: Type.String(), sizeBytes: Type.Integer({ minimum: 1 }), width: Type.Optional(Type.Integer({ minimum: 1 })), height: Type.Optional(Type.Integer({ minimum: 1 })),
   adopted: Type.Boolean(), needsReview: Type.Boolean(), createdAt: Type.String(),
+  semantics: Type.Optional(Type.Object({ indexRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }), description: Type.String(), concepts: Type.Array(Type.String()), stale: Type.Boolean(), hasEmbedding: Type.Boolean() }, { additionalProperties: false })),
 }, { additionalProperties: false });
 export const AssetLibraryReadOutputSchema = Type.Object({ catalogVersion: ReferenceSchema, assets: Type.Array(LibraryAssetSchema, { maxItems: 20 }),
   total: Type.Integer({ minimum: 0 }), nextCursor: Type.Union([ReferenceSchema, Type.Null()]),

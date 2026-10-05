@@ -8,6 +8,7 @@ import type { Project, ProjectOpen } from '@narrativeos/contracts/projects';
 import type { MediaState } from '@narrativeos/contracts/media';
 import type { StudioState } from '@narrativeos/contracts/studio';
 import type { ProductionState } from '@narrativeos/contracts/production';
+import type { LibraryState } from '@narrativeos/contracts/library/semantics';
 import { BusinessError } from '@narrativeos/contracts/common';
 
 export function createSqlitePersistence(options: { databasePath: string; migrationsDirectory: string }): Persistence {
@@ -115,6 +116,19 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
           .map(row => ({ scopeRef: row.scope_ref, jobRef: row.job_ref }));
       },
     },
+    library: {
+      read(scopeRef) {
+        const row = db.prepare('SELECT state_json FROM library_states WHERE scope_ref=?').get(scopeRef) as { state_json: string } | undefined;
+        return row ? JSON.parse(row.state_json) as LibraryState : undefined;
+      },
+      save(state, expectedRevision) {
+        if (expectedRevision === 'library:empty') {
+          if (db.prepare('SELECT 1 FROM library_states WHERE scope_ref=?').get(state.scopeRef)) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '素材索引已变化，请重新读取。', retryable: false });
+          db.prepare('INSERT INTO library_states(scope_ref,revision,state_json) VALUES(?,?,?)').run(state.scopeRef, state.revision, JSON.stringify(state)); return;
+        }
+        if (db.prepare('UPDATE library_states SET revision=?,state_json=? WHERE scope_ref=? AND revision=?').run(state.revision, JSON.stringify(state), state.scopeRef, expectedRevision).changes !== 1) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '素材索引已变化，请重新读取。', retryable: false });
+      },
+    },
     decisions: {
       continuityPair(scopeRef, firstRef, secondRef) {
         const rows = db.prepare(`SELECT data_json FROM decision_records WHERE scope_ref=? AND json_extract(data_json,'$.record.request.scenario')='continuity'
@@ -155,7 +169,7 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
     },
   };
   return {
-    read: { projects, decisions: tx.decisions, content: tx.content, media: tx.media, studio: tx.studio, production: tx.production },
+    read: { projects, decisions: tx.decisions, content: tx.content, media: tx.media, studio: tx.studio, production: tx.production, library: tx.library },
     transaction(work) {
       return db.transaction(() => {
         const result = work(tx);

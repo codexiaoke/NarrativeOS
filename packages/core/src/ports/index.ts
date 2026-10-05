@@ -9,3 +9,4 @@ export type { StudioRepository } from './studio.js';
 export type { ProductionRepository, VideoFiles, ReferenceMediaFiles, ComfyClient } from './production.js';
 export type { FilmRenderer } from './film-renderer.js';
 export type { MediaInspector } from './media-inspector.js';
+export type { LibraryRepository } from './library.js';

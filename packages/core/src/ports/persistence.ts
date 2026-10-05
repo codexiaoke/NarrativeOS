@@ -8,10 +8,12 @@ import type { MediaRepository } from './media.js';
 import type { StudioRepository } from './studio.js';
 import type { ProductionRepository } from './production.js';
 import type { ProductionWriteOutput } from '@narrativeos/contracts/production';
+import type { AssetSemanticsWriteOutput } from '@narrativeos/contracts/library/semantics';
+import type { LibraryRepository } from './library.js';
 
 export interface OperationRecord {
   clientId: string; action: string; scopeRef: string; key: string;
-  fingerprint: string; result: ProjectCreateOutput | ChangesCommitOutput | MediaWriteOutput | StudioWriteOutput | ProductionWriteOutput;
+  fingerprint: string; result: ProjectCreateOutput | ChangesCommitOutput | MediaWriteOutput | StudioWriteOutput | ProductionWriteOutput | AssetSemanticsWriteOutput;
 }
 export interface ProjectRepository {
   listScopes(input: { allowedProjectRefs: readonly string[] | null }): ProjectOpen[];
@@ -33,6 +35,7 @@ export interface UnitOfWork {
   media: MediaRepository;
   studio: StudioRepository;
   production: ProductionRepository;
+  library: LibraryRepository;
   decisions: DecisionRepository;
   operations: {
     find(input: Pick<OperationRecord, 'clientId' | 'action' | 'scopeRef' | 'key'>): OperationRecord | undefined;
@@ -41,7 +44,7 @@ export interface UnitOfWork {
   appendProjectCreated(value: ProjectOpen, clientId: string): void;
 }
 export interface Persistence {
-  read: Pick<UnitOfWork, 'projects' | 'decisions' | 'content' | 'media' | 'studio' | 'production'>;
+  read: Pick<UnitOfWork, 'projects' | 'decisions' | 'content' | 'media' | 'studio' | 'production' | 'library'>;
   transaction<T>(work: (tx: UnitOfWork) => T): T;
   close(): void;
 }
