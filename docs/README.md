@@ -26,6 +26,7 @@
 | [17 小说改编与剧情研发](17-adaptation-and-development.md) | 原文导入、改编对应、研发候选、题材技能与验收边界 |
 | [客户端调研依据](research/mcp-client-evidence.md) | 官方能力与实际待测项的边界 |
 | [TypeTale 功能对标调研](research/typetale-capability-gap-study-2026-09-24.md) | 官方功能依据、当前制作缺口与 Agent 交互下的补齐建议；尚非实施承诺 |
+| [中国微短剧创作质量调研](research/china-microdrama-quality-research-2026-10-05.md) | 市场背景、编导访谈与专业教学资料、题材适用范围及技能深化建议；尚非创作质量验收 |
 
 ## 文档之间的关系
 
