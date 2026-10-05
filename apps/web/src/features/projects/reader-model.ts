@@ -1,5 +1,5 @@
 import type { EntityRecord } from '@narrativeos/contracts/changes';
-export const entityLabels = { StoryPlan: '故事方向', Character: '人物', Location: '地点', Plotline: '故事线', Event: '剧情事件', Scene: '场次', Episode: '分集', Source: '来源', CreativeIntent: '创作意图', UserDecision: '用户决定', OpenQuestion: '待定问题' };
+export const entityLabels = { IPBible: 'IP 设定', Season: '季度规划', CharacterState: '人物阶段状态', StoryThread: '伏笔与承诺线', StoryPlan: '故事方向', Character: '人物', Location: '地点', Plotline: '故事线', Event: '剧情事件', Scene: '场次', Episode: '分集', Source: '来源', CreativeIntent: '创作意图', UserDecision: '用户决定', OpenQuestion: '待定问题' };
 export function entityTitle(entity: EntityRecord): string {
   const data = entity.payload.data;
   return 'title' in data ? data.title : 'name' in data ? data.name : data.question;

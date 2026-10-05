@@ -7,6 +7,7 @@ import type { Application, ExecutionContext } from '../create-application.js';
 import { authorize } from '../access/authorize.js';
 import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadInputSchema, ContentReadOutputSchema, ImpactInputSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
 import { GraphReadInputSchema, GraphReadOutputSchema } from '@narrativeos/contracts/changes';
+import { SeriesContextInputSchema, SeriesContextOutputSchema } from '@narrativeos/contracts/series/read';
 import { ScriptOutlineInputSchema, ScriptOutlineOutputSchema } from '@narrativeos/contracts/script';
 import { ContinuityReportInputSchema, ContinuityReportOutputSchema } from '@narrativeos/contracts/continuity';
 import { OntologyUpgradePreviewInputSchema, OntologyUpgradePreviewOutputSchema } from '@narrativeos/contracts/ontology';
@@ -69,6 +70,7 @@ export function createCapabilities(application: Application): readonly Capabilit
     ] : []),
     define({ name: 'continuity_report_read', path: '/api/script/continuity/read', description: '读取固定版本中的相关显式断言、分集范围、来源引用与覆盖情况，供客户端 LLM 审读。reviewState 仅表示关联版本是否变化，不表示内容通过、相容或冲突。未覆盖的正文需要按需读取；支持分页与范围筛选。',
       inputSchema: ContinuityReportInputSchema, outputSchema: ContinuityReportOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.continuityReportRead }),
+    define({ name: 'series_context_read', path: '/api/series/context', description: '按固定版本组织 IP、季度、分集、人物状态、伏笔与明确上下文引用。focusRef 限定创作范围，includeRefs 补充客户端指定记录；分页保持相同筛选及 revision。共享 IP 在 sharedBible 中给出有权限来源的固定版本，另按其 scopeRef/revision/focusRef 读取，不自动同步。报告不推断人物当前状态、不编写剧情、不判断语义正确。', inputSchema: SeriesContextInputSchema, outputSchema: SeriesContextOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.seriesContextRead }),
     define({ name: 'script_outline_read', path: '/api/script/outline', description: '按集数分页读取分集目录、外部客户端已存概要、场次数和未分集数量。翻页固定 revision；用 context_read.episodeRef 读取一集的场次，relatedToRef 读取人物或故事线的显式关联，query 逐字检索正文。不自动生成摘要，不把集内顺序当作故事时间。',
       inputSchema: ScriptOutlineInputSchema, outputSchema: ScriptOutlineOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.scriptOutlineRead }),
     define({ name: 'ontology_upgrade_preview', path: '/api/ontology/upgrade/preview', description: '只读查看当前作品能否采用服务已安装的新版本体及新增类型、关系。实际升级通过 changes_commit 的独立 ontology_upgrade 操作显式提交，形成新修订；不修改旧快照。',

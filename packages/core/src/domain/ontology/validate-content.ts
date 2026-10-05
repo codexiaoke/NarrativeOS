@@ -2,6 +2,7 @@ import { BusinessError, Value } from '@narrativeos/contracts/common';
 import { OntologySchema, type Ontology } from '@narrativeos/contracts/ontology';
 import type { ContentSnapshot, EntityRecord, ClaimRecord } from '@narrativeos/contracts/changes';
 import { SceneDataSchema, EpisodeDataSchema } from '@narrativeos/contracts/script';
+import { seriesReferences, seriesTypes } from '../series/references.js';
 import { sceneCharacters } from '../script/scene.js';
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 export function validateOntology(value: unknown): Ontology {
@@ -15,7 +16,8 @@ export function validateContent(snapshot: ContentSnapshot): void {
   if (snapshot.entities.length > 1000 || snapshot.claims.length > 4000) invalid('当前实例超过首轮单分支容量，请拆分项目。');
   const entities = new Map(snapshot.entities.map(e => [e.entityRef, e]));
   const blockRefs = new Set<string>();
-  const episodeNumbers = new Set<number>();
+  const episodeNumbers = new Set<string>();
+  const seasonNumbers = new Set<string>();
   const scenePositions = new Set<string>();
   if (entities.size !== snapshot.entities.length || new Set(snapshot.claims.map(c => c.claimRef)).size !== snapshot.claims.length) invalid('对象引用重复。');
   function entity(ref: string, types?: readonly string[], field = '关联对象'): EntityRecord {
@@ -27,8 +29,25 @@ export function validateContent(snapshot: ContentSnapshot): void {
     if (!ontology.entities.includes(e.payload.entityType)) invalid('实体类型未被当前本体注册。');
     if (e.payload.entityType === 'Episode') {
       if (!Value.Check(EpisodeDataSchema, e.payload.data)) invalid('分集信息不符合格式要求。');
-      if (episodeNumbers.has(e.payload.data.number)) invalid('同一作品中的集数不能重复，请在同一次保存中调整集数。');
-      episodeNumbers.add(e.payload.data.number);
+      const number = JSON.stringify([e.payload.data.seasonRef ?? null, e.payload.data.number]);
+      if (episodeNumbers.has(number)) invalid('同一季度（或未分季组）中的集数不能重复，请在同一次保存中调整集数。');
+      episodeNumbers.add(number);
+    }
+    for (const ref of seriesReferences(e.payload)) entity(ref.ref, ref.types);
+    if (e.payload.entityType === 'Season') {
+      const key = JSON.stringify([e.payload.data.ipBibleRef ?? null, e.payload.data.number]);
+      if (seasonNumbers.has(key)) invalid('同一 IP 中的季度编号不能重复。');
+      seasonNumbers.add(key);
+    }
+    if (e.payload.entityType === 'CharacterState' && e.payload.data.previousStateRef) {
+      const previous = entity(e.payload.data.previousStateRef, ['CharacterState']);
+      if (previous.payload.entityType === 'CharacterState' && previous.payload.data.characterRef !== e.payload.data.characterRef) invalid('前一人物状态必须属于同一人物。');
+    }
+    if (e.payload.entityType === 'StoryThread') for (const milestone of e.payload.data.milestones ?? []) {
+      if (milestone.sceneRef) {
+        const scene = entity(milestone.sceneRef, ['Scene']);
+        if (scene.payload.entityType === 'Scene' && scene.payload.data.episodeRef !== milestone.episodeRef) invalid('伏笔节点引用的场次必须明确属于该集。');
+      }
     }
     if (e.payload.entityType === 'Event') {
       if (e.payload.data.locationRef) entity(e.payload.data.locationRef, ['Location']);
@@ -74,7 +93,7 @@ export function validateContent(snapshot: ContentSnapshot): void {
   }
   for (const record of snapshot.claims) {
     if (record.origin?.kind === 'scene_structure') entity(record.origin.sceneRef, ['Scene']);
-    if (record.origin?.kind === 'entity_structure') entity(record.origin.entityRef, ['Event', 'Plotline']);
+    if (record.origin?.kind === 'entity_structure') entity(record.origin.entityRef, ['Event', 'Plotline', ...seriesTypes]);
     const claim = record.claim;
     const rule = ontology.predicates.find(p => p.name === claim.predicate);
     if (!rule) return invalid(`当前本体未注册谓词：${claim.predicate}`);
@@ -86,6 +105,15 @@ export function validateContent(snapshot: ContentSnapshot): void {
     if (claim.narrativeScope.sceneRef) entity(claim.narrativeScope.sceneRef, ['Scene']);
     if (claim.narrativeScope.eventRef) entity(claim.narrativeScope.eventRef, ['Event']);
     for (const ref of claim.evidenceRefs) entity(ref, ['Source', 'UserDecision'], 'Claim.evidenceRefs');
+  }
+  // Explicit predecessor links are references, not a heuristic about episode order.
+  for (const row of snapshot.entities) if (row.payload.entityType === 'CharacterState') {
+    const visited = new Set<string>([row.entityRef]); let ref = row.payload.data.previousStateRef;
+    while (ref) {
+      if (visited.has(ref)) invalid('人物状态的前后引用形成循环。');
+      visited.add(ref); const previous = entities.get(ref)!;
+      ref = previous.payload.entityType === 'CharacterState' ? previous.payload.data.previousStateRef : undefined;
+    }
   }
   // These two ontology relations express distinct strict orders. Only adopted
   // world assertions in the same explicit scope can establish a hard cycle.
@@ -118,7 +146,7 @@ export function reviewRefs(snapshot: ContentSnapshot): string[] {
   const stale = new Set<string>();
   for (const entity of snapshot.entities) {
     const payload = entity.payload;
-    if (payload.entityType !== 'UserDecision' && !(payload.entityType === 'OpenQuestion' && payload.data.status !== 'open')) continue;
+    if (!seriesTypes.some(type => type === payload.entityType) && payload.entityType !== 'UserDecision' && !(payload.entityType === 'OpenQuestion' && payload.data.status !== 'open')) continue;
     const dependencies = entity.contextVersions ?? entity.confirmation?.evidenceVersions ?? entity.pendingReview?.evidenceVersions ?? [];
     if (dependencies.some(e => entities.get(e.entityRef) !== e.recordRevision)) stale.add(entity.entityRef);
   }

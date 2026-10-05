@@ -2,6 +2,11 @@ import { Type, ReferenceSchema, LocalRefSchema, type Static } from '../common/in
 const References = Type.Array(ReferenceSchema, { maxItems: 20, uniqueItems: true });
 export const EpisodeDataSchema = Type.Object({
   number: Type.Integer({ minimum: 1, maximum: 10000 }), title: Type.String({ minLength: 1, maxLength: 200 }),
+  seasonRef: Type.Optional(Type.Union([ReferenceSchema, Type.Null()])),
+  opening: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
+  change: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
+  ending: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
+  contextRefs: Type.Optional(Type.Array(ReferenceSchema, { maxItems: 40, uniqueItems: true })),
   synopsis: Type.Optional(Type.String({ minLength: 1, maxLength: 12000, description: '用户或外部客户端提供的本集概要，不由软件自动生成。' })),
 }, { additionalProperties: false });
 const action = { kind: Type.Literal('action'), text: Type.String({ minLength: 1, maxLength: 8000 }), characterRefs: Type.Optional(References) };
@@ -36,6 +41,7 @@ export type SceneData = Static<typeof SceneDataSchema>;
 export type SceneBlock = Static<typeof SceneBlockSchema>;
 export type SceneEditOperation = Static<typeof SceneEditOperationSchema>;
 export const ScriptOutlineInputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: Type.Optional(ReferenceSchema),
+  seasonRef: Type.Optional(Type.Union([ReferenceSchema, Type.Null()])),
   after: Type.Optional(ReferenceSchema), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 20 })),
 }, { additionalProperties: false });
 export const ScriptOutlineOutputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema,

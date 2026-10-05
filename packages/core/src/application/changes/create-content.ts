@@ -17,6 +17,9 @@ import { assertAdditiveUpgrade } from '../../domain/ontology/upgrade.js';
 import { createScriptReaders } from '../script/create-script-readers.js';
 import { reconcilePlotClaims } from '../../domain/plot/plot-claims.js';
 import { createContinuity } from '../script/create-continuity.js';
+import { createSeriesReaders } from '../series/create-series-readers.js';
+import { resolveSeriesReferences, seriesReferences, seriesTypes } from '../../domain/series/references.js';
+import { reconcileSeriesClaims } from '../../domain/series/series-claims.js';
 function invalid(message: string): never { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); }
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '未找到当前项目中的对象或版本，请重新读取项目。', retryable: false }); };
 function check(schema: TSchema, input: unknown) { if (!Value.Check(schema, input)) invalid('参数不符合业务契约。'); }
@@ -42,6 +45,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
   return {
     ...createContinuity({ system,
       readSnapshot(scopeRef, version, ctx, permission) { const project = open(scopeRef, ctx, permission); return snapshot(scopeRef, version ?? project.scope.revision); } }),
+    ...createSeriesReaders((scopeRef, version, ctx) => { const project = open(scopeRef, ctx, 'read'); return snapshot(scopeRef, version ?? project.scope.revision); }),
     ...createScriptReaders((scopeRef, version, ctx) => { const project = open(scopeRef, ctx, 'read'); return snapshot(scopeRef, version ?? project.scope.revision); }),
     ontologyUpgradePreview(input: OntologyUpgradePreviewInput, ctx: ExecutionContext): OntologyUpgradePreviewOutput {
       check(OntologyUpgradePreviewInputSchema, input);
@@ -53,7 +57,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
       }
       return { revision: state.revision, namespace: state.ontology.namespace, currentVersion: state.ontology.version,
         ...(ontology ? { availableVersion: ontology.version } : {}), canUpgrade,
-        message: canUpgrade ? '可启用分集能力；现有正文和图谱保持不变，升级会形成新的保存版本。' : ontology?.version === state.ontology.version ? '当前作品已使用服务安装的本体版本。' : '当前没有可直接采用的本体升级，请检查服务版本。',
+        message: canUpgrade ? '可启用新增创作能力；现有正文和图谱保持不变，升级会形成新的保存版本。' : ontology?.version === state.ontology.version ? '当前作品已使用服务安装的本体版本。' : '当前没有可直接采用的本体升级，请检查服务版本。',
         addedEntities: canUpgrade ? ontology!.entities.filter(type => !state.ontology.entities.includes(type)) : [],
         addedPredicates: canUpgrade ? ontology!.predicates.filter(row => !state.ontology.predicates.some(old => old.name === row.name)).map(row => row.name) : [] };
     },
@@ -123,6 +127,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
         if (payload.entityType === 'Event' || payload.entityType === 'Plotline') {
           if (payload.data.characterRefs) payload.data.characterRefs = payload.data.characterRefs.map(resolveRef);
         }
+        resolveSeriesReferences(payload, resolveRef);
         return payload;
       }
       function claimRefs(value: ClaimInput): ClaimInput {
@@ -179,8 +184,15 @@ export function createContent(ports: { persistence: Persistence; system: System;
         }
       }
       validateContent(next);
+      for (const row of next.entities) if (changed.has(row.entityRef) && row.payload.entityType === 'IPBible' && row.payload.data.sharedBible) {
+        const link = row.payload.data.sharedBible;
+        if (link.scopeRef === input.scopeRef) invalid('共享 IP 请引用另一作品；本作品直接引用已有设定。');
+        open(link.scopeRef, ctx, 'read');
+        if (!snapshot(link.scopeRef, link.revision).entities.some(entity => entity.entityRef === link.entityRef && entity.payload.entityType === 'IPBible')) invalid('共享 IP 的指定版本中没有这份设定。');
+      }
       reconcileSceneClaims(next, changed, () => system.newRef('claim'), ctx.clientId);
       reconcilePlotClaims(next, changed, () => system.newRef('claim'), ctx.clientId);
+      reconcileSeriesClaims(next, changed, () => system.newRef('claim'), ctx.clientId);
       validateContent(next);
       const entities = new Map(next.entities.map(e => [e.entityRef, e]));
       const versions = (refs: Iterable<string>) => [...new Set(refs)].map(entityRef => ({ entityRef, recordRevision: entities.get(entityRef)!.recordRevision }));
@@ -189,6 +201,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
         if (!changed.has(entity.entityRef)) continue;
         delete entity.confirmation; delete entity.pendingReview;
         const payload = entity.payload;
+        if (seriesTypes.some(type => type === payload.entityType)) entity.contextVersions = versions(seriesReferences(payload).map(link => link.ref));
         if (payload.entityType === 'UserDecision') entity.contextVersions = versions([payload.data.sourceRef, ...(payload.data.contextRefs ?? [])]);
         if (payload.entityType === 'OpenQuestion' && payload.data.decisionRef) entity.contextVersions = versions([payload.data.decisionRef]);
         else if (payload.entityType === 'OpenQuestion') delete entity.contextVersions;

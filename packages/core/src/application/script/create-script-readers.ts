@@ -9,8 +9,10 @@ export function createScriptReaders(readSnapshot: (scopeRef: string, revision: s
       if (!Value.Check(ScriptOutlineInputSchema, input)) throw new BusinessError({ code: 'INVALID_INPUT', message: '分集读取参数不符合契约。', retryable: false });
       if (input.after && !input.revision) throw new BusinessError({ code: 'INVALID_INPUT', message: '分集翻页请沿用首次读取的版本。', retryable: false });
       const state = readSnapshot(input.scopeRef, input.revision, ctx);
-      const episodes = state.entities.filter(row => row.payload.entityType === 'Episode')
-        .sort((a, b) => (a.payload.entityType === 'Episode' ? a.payload.data.number : 0) - (b.payload.entityType === 'Episode' ? b.payload.data.number : 0));
+      if (input.seasonRef && !state.entities.some(row => row.entityRef === input.seasonRef && row.payload.entityType === 'Season')) throw new BusinessError({ code: 'NOT_FOUND', message: '没有这个季度。', retryable: false });
+      const seasonOrder = new Map(state.entities.filter(row => row.payload.entityType === 'Season').map(row => [row.entityRef, row.payload.entityType === 'Season' ? row.payload.data.number : 0]));
+      const episodes = state.entities.filter(row => row.payload.entityType === 'Episode' && (input.seasonRef === undefined || (row.payload.entityType === 'Episode' && (row.payload.data.seasonRef ?? null) === input.seasonRef)))
+        .sort((a, b) => (seasonOrder.get(a.payload.entityType === 'Episode' ? a.payload.data.seasonRef ?? '' : '') ?? 0) - (seasonOrder.get(b.payload.entityType === 'Episode' ? b.payload.data.seasonRef ?? '' : '') ?? 0) || (a.payload.entityType === 'Episode' ? a.payload.data.number : 0) - (b.payload.entityType === 'Episode' ? b.payload.data.number : 0));
       const start = input.after ? episodes.findIndex(row => row.entityRef === input.after) + 1 : 0;
       if (input.after && !start) throw new BusinessError({ code: 'NOT_FOUND', message: '分集游标不属于这个版本，请重新读取分集目录。', retryable: false });
       const scenes = state.entities.filter(row => row.payload.entityType === 'Scene');

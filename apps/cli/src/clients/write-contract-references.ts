@@ -1,4 +1,5 @@
 import { EntityPayloadSchema, ClaimInputSchema, ChangesCommitInputSchema, ContentReadInputSchema } from '@narrativeos/contracts/changes';
+import { SeriesContextInputSchema } from '@narrativeos/contracts/series/read';
 import { ScriptOutlineInputSchema } from '@narrativeos/contracts/script';
 import { ContinuityReportInputSchema } from '@narrativeos/contracts/continuity';
 import { AssetLibraryReadInputSchema, AssetLibraryReuseObjectSchema } from '@narrativeos/contracts/library';
@@ -30,7 +31,7 @@ export async function writeContractReferences(skillDirectory: string): Promise<v
     await writeFile(join(operationsDirectory, `${action}.json`), JSON.stringify(schema, null, 2) + '\n');
     operations.push(`- ${action}：[完整操作参数](contracts/operations/${action}.json)`);
   }
-  const toolSchemas = { context_read: ContentReadInputSchema, script_outline_read: ScriptOutlineInputSchema, continuity_report_read: ContinuityReportInputSchema,
+  const toolSchemas = { series_context_read: SeriesContextInputSchema, context_read: ContentReadInputSchema, script_outline_read: ScriptOutlineInputSchema, continuity_report_read: ContinuityReportInputSchema,
     ontology_upgrade_preview: OntologyUpgradePreviewInputSchema, asset_library_read: AssetLibraryReadInputSchema, asset_library_reuse: AssetLibraryReuseObjectSchema,
     production_read: ProductionReadInputSchema, generation_server_read: GenerationServerReadInputSchema, task_read: TaskReadInputSchema,
     workflow_register: WorkflowRegisterInputSchema, workflow_check: WorkflowCheckInputSchema, video_plan_save: VideoPlanSaveInputSchema,
