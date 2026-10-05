@@ -1,20 +1,23 @@
 import { ProductionReadOutputSchema, ProductionWriteOutputSchema, WorkflowCheckOutputSchema } from '@narrativeos/contracts/production';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { mkdtemp, mkdir, readFile, writeFile, rm, realpath } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm, realpath, cp, copyFile, chmod } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, dirname } from 'node:path';
 import assert from 'node:assert/strict';
 import { defaultApplicationConfig } from '@narrativeos/contracts/configuration';
 import { IdentitySchema, ActiveReleaseSchema } from '@narrativeos/contracts/runtime';
-import { readPrivateJson } from '@narrativeos/adapters/files';
+import { readPrivateJson, initializeRuntime } from '@narrativeos/adapters/files';
 import { Value } from '@narrativeos/contracts/common';
 import { ProjectCreateOutputSchema } from '@narrativeos/contracts/projects';
 import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadOutputSchema, EntityPayloadSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
 import { VersionsListOutputSchema, VersionsCompareOutputSchema } from '@narrativeos/contracts/versions';
+const reuseIndex = process.argv.indexOf('--reuse-installed-root');
+const reuseRoot = reuseIndex >= 0 ? process.argv[reuseIndex + 1] : undefined;
+if (reuseIndex >= 0 && !reuseRoot) throw new Error('--reuse-installed-root requires an instance root');
 const codexOnly = process.argv.includes('--codex-only');
 const clientNames = codexOnly ? ['codex'] : ['codex', 'workbuddy'];
 const manifest = JSON.parse(await readFile('dist/package/package.json', 'utf8')) as { version: string };
@@ -50,8 +53,23 @@ try {
   assert.ok(members.includes('package/resources/migrations/20261003000100-continuity-pairs.sql'));
   assert.ok(members.includes('package/resources/fonts/NotoSansSC-Regular.otf'));
   checks.push('archive contains only explicit release whitelist');
-  console.log('正在仓库外用隔离 npm 缓存安装；已禁用安装脚本及 C/C++ 编译器。');
-  await command('npm', ['exec', '--yes', '--package', archive, '--', 'narrativeos', 'setup', '--package', archive, '--root', root]); checks.push('outside-repository npx install with scripts disabled and compilers unavailable');
+  if (reuseRoot) {
+    const source = await readPrivateJson(join(reuseRoot, 'program', 'active.json'), ActiveReleaseSchema);
+    assert.equal(source.version, manifest.version, 'Reuse only this exact installed release');
+    const destination = join(root, 'program', 'releases', 'isolated-cached-release');
+    await cp(dirname(dirname(dirname(source.packageDirectory))), destination, { recursive: true });
+    await initializeRuntime(root);
+    const packageDirectory = join(destination, 'node_modules', '@narrativeos', 'cli');
+    await writeFile(join(root, 'program', 'active.json'), JSON.stringify({ ...source, packageDirectory, nodePath: process.execPath }), { mode: 0o600 });
+    await mkdir(join(root, 'program', 'bin'), { recursive: true });
+    await copyFile(join(packageDirectory, 'dist', 'launcher.mjs'), launcher); await chmod(launcher, 0o700);
+    await command(process.execPath, [join(packageDirectory, 'dist', 'cli.mjs'), 'setup', '--root', root]);
+    checks.push('isolated exact installed package reuse; fresh FFmpeg download is not tested in this mode');
+  } else {
+    console.log('正在仓库外用隔离 npm 缓存安装；已禁用安装脚本及 C/C++ 编译器。');
+    await command('npm', ['exec', '--yes', '--package', archive, '--', 'narrativeos', 'setup', '--package', archive, '--root', root]);
+    checks.push('outside-repository npx install with scripts disabled and compilers unavailable');
+  }
   const active = await readPrivateJson(join(root, 'program', 'active.json'), ActiveReleaseSchema);
   assert.ok(active.packageDirectory.startsWith(join(await realpath(root), 'program', 'releases')));
   const identity = await readPrivateJson(join(root, 'config', 'instance.json'), IdentitySchema);
@@ -285,7 +303,7 @@ try {
   assert.equal(projectsResponse.status, 200);
   assert.ok((await projectsResponse.json() as { projects: unknown[] }).projects.length > 0);
   checks.push('first-run password setup, stable open URL, login and works list survive restart');
-  const evidence = { checkedAt: new Date().toISOString(), version: manifest.version, platform: process.platform, architecture: process.arch, node: process.version, elapsedMs: Date.now() - started, checks,  actualClientAppsTested: false, publicRegistryTested: false };
+  const evidence = { installationMode: reuseRoot ? 'isolated_exact_installed_package' : 'fresh_registry_install', freshRendererDownloadTested: !reuseRoot, checkedAt: new Date().toISOString(), version: manifest.version, platform: process.platform, architecture: process.arch, node: process.version, elapsedMs: Date.now() - started, checks,  actualClientAppsTested: false, publicRegistryTested: false };
   await mkdir('.narrativeos/evidence', { recursive: true }); await writeFile('.narrativeos/evidence/install.json', JSON.stringify(evidence, null, 2) + '\n');
   console.log(JSON.stringify(evidence, null, 2));
 } finally {
