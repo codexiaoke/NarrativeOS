@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "client": "workbuddy",
-  "resourceVersion": "0.10.0",
-  "contractVersion": "0.6.0",
+  "resourceVersion": "0.11.0",
+  "contractVersion": "0.7.0",
   "skills": [
     "co-creation",
     "storycraft",
@@ -18,7 +18,9 @@
     "serial-creation",
     "romance-drama",
     "suspense-drama",
-    "comedy-drama"
+    "comedy-drama",
+    "novel-adaptation",
+    "plot-development"
   ],
   "transport": "stdio",
   "skillMetadata": {
@@ -81,6 +83,14 @@
     "comedy-drama": {
       "display_name": "NarrativeOS 独立喜剧与荒诞",
       "description_en": "Develop or revise comic and absurd short dramas through sincere character goals, misinterpretations, comic actions and consequences."
+    },
+    "novel-adaptation": {
+      "display_name": "NarrativeOS 小说改编",
+      "description_en": "Adapt novels or supplied chapters into scripts with explicit source coverage, creative changes and source-to-scene mappings."
+    },
+    "plot-development": {
+      "display_name": "NarrativeOS 剧情研发",
+      "description_en": "Develop and compare story directions, character conflicts and consequences, preserving proposals separately from adopted scripts."
     }
   }
 }

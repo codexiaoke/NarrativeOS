@@ -33,3 +33,5 @@ description: 在 NarrativeOS 中探索故事方向、讨论人物与剧情选择
 若同时可用，`storycraft` 补充具体写作与返修，`creative-research` 处理需要展开的资料核查，`revision-review` 处理修改影响与旧稿比较。只组合当前需要的能力，不把四项依次执行。
 
 长期 IP、季度设计或连续多集接续需要明确维护系列设定、人物阶段状态与线索兑现时，按当前可用的 `serial-creation` 技能展开；不把单集扩写自动升级为整季创作。
+
+明确要求剧情研发、比较故事机制或重做发展方向时组合 plot-development；已有小说转剧本时组合 novel-adaptation。一般创作讨论不必启动完整研发流程。
