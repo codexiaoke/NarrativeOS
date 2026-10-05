@@ -14,6 +14,7 @@ import { ProjectCreateOutputSchema, ProjectOpenSchema } from '@narrativeos/contr
 import { ChangesCommitOutputSchema, ContentReadOutputSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
 import { ImagePreviewOutputSchema } from '@narrativeos/contracts/media';
 import { StudioReadOutputSchema, StudioWriteOutputSchema } from '@narrativeos/contracts/studio';
+import { SeriesContextOutputSchema } from '@narrativeos/contracts/series/read';
 import { ScriptOutlineOutputSchema } from '@narrativeos/contracts/script';
 import { ContinuityReportOutputSchema } from '@narrativeos/contracts/continuity';
 import { AssetLibraryReadOutputSchema } from '@narrativeos/contracts/library';
@@ -108,6 +109,10 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   assert.equal(upgrade.structuredContent.canUpgrade, false);
   const upgradeHttp = await fetch(address + '/api/ontology/upgrade/preview', { method: 'POST', headers: { authorization: 'Bearer reader-token', 'content-type': 'application/json' }, body: JSON.stringify(upgradeInput) });
   assert.deepEqual(await upgradeHttp.json(), upgrade.structuredContent);
+  const serial = await reader.callTool({ name: 'series_context_read', arguments: { scopeRef: record.scope.scopeRef } });
+  assert.ok(Value.Check(SeriesContextOutputSchema, serial.structuredContent));
+  const serialHttp = await fetch(address + '/api/series/context', { method: 'POST', headers: { authorization: 'Bearer reader-token', 'content-type': 'application/json' }, body: JSON.stringify({ scopeRef: record.scope.scopeRef }) });
+  assert.deepEqual(await serialHttp.json(), serial.structuredContent);
   const scene = context.structuredContent.entities.find(e => e.payload.entityType === 'Scene')!;
   assert.ok(scene.payload.entityType === 'Scene');
   const impactInput = { scopeRef: record.scope.scopeRef, entityRef: scene.entityRef };

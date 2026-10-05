@@ -1,7 +1,7 @@
 import { BusinessError, Value } from '@narrativeos/contracts/common';
 import type { ContentSnapshot, EntityRecord } from '@narrativeos/contracts/changes';
 import { SeriesContextInputSchema, type SeriesContextInput, type SeriesContextOutput } from '@narrativeos/contracts/series/read';
-import { seriesReferences, seriesTypes } from '../../domain/series/references.js';
+import { contextReferences, seriesTypes } from '../../domain/series/references.js';
 import { referenceSummaries } from '../../domain/ontology/references.js';
 import { relatedClaims, reviewRefs } from '../../domain/ontology/validate-content.js';
 import type { ExecutionContext } from '../execution-context.js';
@@ -32,8 +32,8 @@ export function createSeriesReaders(read: (scopeRef: string, revision: string | 
     for (const ref of input.includeRefs ?? []) { if (!entities.has(ref)) missing(); selected.add(ref); }
     // Follow explicit dependencies only. Never expand back out through a shared parent.
     const queue = [...selected];
-    for (let index = 0; index < queue.length; index++) for (const link of seriesReferences(entities.get(queue[index]!)!.payload)) {
-      if (!selected.has(link.ref)) { selected.add(link.ref); queue.push(link.ref); }
+    for (let index = 0; index < queue.length; index++) for (const ref of contextReferences(entities.get(queue[index]!)!.payload)) {
+      if (!selected.has(ref)) { selected.add(ref); queue.push(ref); }
     }
     const rows = [...selected].map(ref => entities.get(ref)!).sort((a, b) => a.entityRef.localeCompare(b.entityRef));
     const start = input.after ? rows.findIndex(row => row.entityRef === input.after) + 1 : 0;

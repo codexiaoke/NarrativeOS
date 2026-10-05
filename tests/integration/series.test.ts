@@ -115,3 +115,18 @@ test('续作引用固定 IP 版本，权限不能借共享链接扩大，HTTP/MC
   await assert.rejects(capability.invoke({ scopeRef: f.scopeRef, autoContinue: true }, ctx), code('INVALID_INPUT'));
   await assert.rejects(capability.invoke({ scopeRef: f.scopeRef }, limited), code('FORBIDDEN'));
 });
+
+test('补充正文上下文读取明确角色、地点与用户决定原话，不推断额外故事', async t => {
+  const f = fixture(t); const ref = await seed(f);
+  const result = await f.app.changesCommit(f.input([
+    create('user', { entityType: 'Source', data: { title: '用户要求', kind: 'user', excerpt: '采用已有世界设定。' } }),
+    create('decision', { entityType: 'UserDecision', data: { title: '世界方向', text: '采用已有世界设定。', sourceRef: 'new:user' } }),
+    create('place', { entityType: 'Location', data: { name: '饭堂' } }),
+    create('scene', { entityType: 'Scene', data: { title: '场次', episodeRef: ref('ep1'), locationRef: 'new:place', blocks: [{ blockRef: 'new:line', kind: 'dialogue', speakerRef: ref('hero'), text: '先添饭。' }] } }),
+  ]), ctx);
+  const get = (name: string) => result.created.find(row => row.localRef === 'new:' + name)!.ref;
+  const context = f.app.seriesContextRead({ scopeRef: f.scopeRef, focusRef: ref('ep1'), includeRefs: [get('scene'), get('decision')] }, ctx);
+  for (const name of ['scene', 'decision', 'user', 'place']) assert.ok(context.entities.some(row => row.entityRef === get(name)));
+  assert.ok(context.entities.some(row => row.entityRef === ref('hero')));
+  assert.ok(!context.entities.some(row => row.entityRef === ref('state2')));
+});

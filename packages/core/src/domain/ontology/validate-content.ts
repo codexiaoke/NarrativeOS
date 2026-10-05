@@ -29,6 +29,7 @@ export function validateContent(snapshot: ContentSnapshot): void {
     if (!ontology.entities.includes(e.payload.entityType)) invalid('实体类型未被当前本体注册。');
     if (e.payload.entityType === 'Episode') {
       if (!Value.Check(EpisodeDataSchema, e.payload.data)) invalid('分集信息不符合格式要求。');
+      if (ontology.version !== '0.3.0' && ['seasonRef', 'opening', 'change', 'ending', 'contextRefs'].some(key => Object.hasOwn(e.payload.data, key))) invalid('分季和系列创作字段需要先显式启用新版创作本体。');
       const number = JSON.stringify([e.payload.data.seasonRef ?? null, e.payload.data.number]);
       if (episodeNumbers.has(number)) invalid('同一季度（或未分季组）中的集数不能重复，请在同一次保存中调整集数。');
       episodeNumbers.add(number);

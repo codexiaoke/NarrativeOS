@@ -53,3 +53,24 @@ export function resolveSeriesReferences(payload: EntityPayload, resolve: (ref: s
   }
   if ('sourceRefs' in payload.data && payload.data.sourceRefs) payload.data.sourceRefs = payload.data.sourceRefs.map(resolve);
 }
+
+export function contextReferences(payload: EntityPayload): string[] {
+  const refs = seriesReferences(payload).map(link => link.ref);
+  if (payload.entityType === 'UserDecision') refs.push(payload.data.sourceRef, ...(payload.data.contextRefs ?? []));
+  if (payload.entityType === 'OpenQuestion' && payload.data.decisionRef) refs.push(payload.data.decisionRef);
+  if (payload.entityType === 'Scene') {
+    refs.push(...(payload.data.characterRefs ?? []), ...(payload.data.eventRefs ?? []));
+    if (payload.data.locationRef) refs.push(payload.data.locationRef);
+    if (payload.data.episodeRef) refs.push(payload.data.episodeRef);
+    for (const block of payload.data.blocks ?? []) {
+      if (block.kind === 'dialogue' && block.speakerRef) refs.push(block.speakerRef);
+      if (block.kind === 'action') refs.push(...(block.characterRefs ?? []));
+    }
+  }
+  if (payload.entityType === 'Event' || payload.entityType === 'Plotline') refs.push(...(payload.data.characterRefs ?? []));
+  if (payload.entityType === 'Event') {
+    if (payload.data.locationRef) refs.push(payload.data.locationRef);
+    if (payload.data.plotlineRef) refs.push(payload.data.plotlineRef);
+  }
+  return [...new Set(refs)];
+}
