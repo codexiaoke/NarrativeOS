@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "client": "codex",
-  "resourceVersion": "0.9.0",
+  "resourceVersion": "0.10.0",
   "contractVersion": "0.6.0",
   "skills": [
     "co-creation",
@@ -15,7 +15,10 @@
     "revenge-drama",
     "family-drama",
     "period-power-drama",
-    "serial-creation"
+    "serial-creation",
+    "romance-drama",
+    "suspense-drama",
+    "comedy-drama"
   ],
   "transport": "stdio"
 }

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "client": "workbuddy",
-  "resourceVersion": "0.9.0",
+  "resourceVersion": "0.10.0",
   "contractVersion": "0.6.0",
   "skills": [
     "co-creation",
@@ -15,7 +15,10 @@
     "revenge-drama",
     "family-drama",
     "period-power-drama",
-    "serial-creation"
+    "serial-creation",
+    "romance-drama",
+    "suspense-drama",
+    "comedy-drama"
   ],
   "transport": "stdio",
   "skillMetadata": {
@@ -66,6 +69,18 @@
     "serial-creation": {
       "display_name": "NarrativeOS 长期 IP 与连续剧",
       "description_en": "Plan and continue long-running IP and serial stories using versioned bibles, seasons, explicit character states and story-thread milestones without a universal genre template."
+    },
+    "romance-drama": {
+      "display_name": "NarrativeOS 恋爱与情感关系",
+      "description_en": "Develop or revise relationship-driven short dramas through attraction, trust, boundaries and consequential choices."
+    },
+    "suspense-drama": {
+      "display_name": "NarrativeOS 悬疑与惊悚",
+      "description_en": "Develop or revise mystery and thriller short dramas through evidence, knowledge differences, investigative actions and revelations."
+    },
+    "comedy-drama": {
+      "display_name": "NarrativeOS 独立喜剧与荒诞",
+      "description_en": "Develop or revise comic and absurd short dramas through sincere character goals, misinterpretations, comic actions and consequences."
     }
   }
 }
