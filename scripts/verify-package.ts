@@ -145,6 +145,32 @@ try {
       const resumed = await client.callTool({ name: 'context_read', arguments: { scopeRef: created.scope.scopeRef } });
       assert.deepEqual(resumed.structuredContent, content);
     }
+    for (const [index, client] of clients.entries()) {
+      const project = await client.callTool({ name: 'project_create', arguments: { name: '发行小说改编验收-' + index, idempotencyKey: 'adapt-project-' + index } });
+      assert.ok(Value.Check(ProjectCreateOutputSchema, project.structuredContent));
+      const scopeRef = project.structuredContent.scope.scopeRef;
+      const novelInput = { scopeRef, expectedRevision: project.structuredContent.scope.revision, idempotencyKey: 'novel-' + index, title: '第一章', text: '她抱着牌位。师父推门进来。', locator: '第一章第一段' };
+      const imported = await client.callTool({ name: 'novel_source_import', arguments: novelInput });
+      assert.ok(Value.Check(ChangesCommitOutputSchema, imported.structuredContent));
+      const repeated = await client.callTool({ name: 'novel_source_import', arguments: novelInput });
+      assert.deepEqual(repeated.structuredContent, { ...imported.structuredContent, replayed: true });
+      const sourceRef = imported.structuredContent.created[0]!.ref;
+      const saved = await client.callTool({ name: 'changes_commit', arguments: { scopeRef, expectedRevision: imported.structuredContent.revision, idempotencyKey: 'adapt-' + index, summary: '保存改编与候选', operations: [
+        { action: 'entity_create', localRef: 'new:scene', payload: { entityType: 'Scene', data: { title: '门口', body: '她抱着牌位。师父伸手拿走牌位。' } } },
+        { action: 'entity_create', localRef: 'new:adapt', payload: { entityType: 'AdaptationPlan', data: { title: '首章改编', sourceRefs: [sourceRef], mappings: [{ sourceRef, targetRefs: ['new:scene'], approach: '外显反差。' }] } } },
+        { action: 'entity_create', localRef: 'new:idea', payload: { entityType: 'DevelopmentProposal', data: { title: '装死躲债', status: 'proposed', contextRefs: ['new:adapt'], resultRefs: ['new:scene'] } } },
+      ] } });
+      assert.ok(Value.Check(ChangesCommitOutputSchema, saved.structuredContent));
+      const crossRead = await clients[(index + 1) % clients.length]!.callTool({ name: 'context_read', arguments: { scopeRef } });
+      assert.ok(Value.Check(ContentReadOutputSchema, crossRead.structuredContent));
+      assert.equal(crossRead.structuredContent.ontology.version, '0.4.0');
+      assert.equal(crossRead.structuredContent.entities.length, 4);
+      const source = crossRead.structuredContent.entities.find(row => row.entityRef === sourceRef)!;
+      assert.ok(source.payload.entityType === 'Source'); assert.equal(source.payload.data.excerpt, novelInput.text); assert.equal(source.payload.data.document?.part, 1);
+      const idea = crossRead.structuredContent.entities.find(row => row.payload.entityType === 'DevelopmentProposal')!;
+      assert.ok(idea.payload.entityType === 'DevelopmentProposal'); assert.equal(idea.payload.data.status, 'proposed');
+      checks.push('packaged novel import retry, adaptation mapping and separate plot proposal shared across clients ' + index);
+    }
     checks.push('retired inference tools are absent from packaged discovery');
     for (const client of clients) { const catalog = await client.listTools(); for (const name of ['decision_evaluate', 'research_claim_check', 'continuity_pair_check']) assert.ok(!catalog.tools.some(t => t.name === name)); }
     const reader = clients[codexOnly ? 0 : 1]!;
