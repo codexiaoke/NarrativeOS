@@ -32,6 +32,8 @@ export async function startInstance(root: string, release?: ActiveRelease): Prom
 // Internal lifecycle entry: caller already owns the start lock (upgrade/recovery).
 export async function startInstanceLocked(root: string, release?: ActiveRelease): Promise<ServiceState> {
   const paths = runtimePaths(root);
+  try { await access(paths.restore); throw new Error('上次恢复尚未完成，请运行 restore --recover。'); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
   const running = await runningState(root);
   if (running) return running;
   const active = release ?? await readActive(root);

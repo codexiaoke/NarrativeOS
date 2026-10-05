@@ -49,6 +49,8 @@ export async function serveInstalled(root: string, packageDirectory: string) {
   const release = await acquireRuntimeLock(join(paths.run, 'service'));
   let server: ReturnType<typeof bootstrap> | undefined;
   try {
+    try { await access(paths.restore); throw new Error('实例数据恢复尚未完成。'); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     const identity = await readPrivateJson(paths.identity, IdentitySchema);
     const config = await readApplicationConfig(paths.config);
     const manifest = JSON.parse(await readFile(join(packageDirectory, 'package.json'), 'utf8')) as { version: string };

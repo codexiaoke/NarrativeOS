@@ -15,3 +15,6 @@ export const UpgradeJournalSchema = Type.Object({ schemaVersion: Type.Literal(1)
   databaseHash: Type.Optional(Type.String({ pattern: '^[a-f0-9]{64}$' })),
 }, { additionalProperties: false });
 export type UpgradeJournal = Static<typeof UpgradeJournalSchema>;
+export const RestoreJournalSchema = Type.Object({ version: Type.Literal(1), phase: Type.Union([Type.Literal('prepared'), Type.Literal('committed')]),
+  recoveryId: Type.String({ pattern: '^[a-f0-9-]{36}$' }), stageName: Type.String({ pattern: '^restore-[a-zA-Z0-9]+$' }),
+}, { additionalProperties: false });

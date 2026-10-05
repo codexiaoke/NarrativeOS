@@ -27,7 +27,8 @@
     "./sequences": "./src/sequences/index.ts",
     "./films": "./src/films/index.ts",
     "./series": "./src/series/index.ts",
-    "./series/read": "./src/series/read.ts"
+    "./series/read": "./src/series/read.ts",
+    "./archives": "./src/archives/index.ts"
   },
   "dependencies": {
     "@sinclair/typebox": "0.34.52"

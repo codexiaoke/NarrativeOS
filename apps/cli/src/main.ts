@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { defaultProductRoot, runtimePaths } from '@narrativeos/adapters/files';
 import { setup } from './commands/setup.js';
 import { upgrade } from './commands/upgrade.js';
+import { createArchive, inspectArchive, restoreArchive, importProjectArchive, recoverArchiveRestore } from './commands/archive.js';
 import { startInstance, stopInstance, runningState, readActive } from './runtime/instance.js';
 import { ensureLoginAgent, loginAgentStatus, unloadLoginAgent } from './runtime/login-agent.js';
 async function webUrl(root: string): Promise<string> {
@@ -22,7 +23,7 @@ async function openWeb(root: string, printOnly: boolean): Promise<void> {
 }
 if (Number(process.versions.node.split('.')[0]) !== 24) { console.error('NarrativeOS 当前需要 Node.js 24。'); process.exit(1); }
 try {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: 'string' }, package: { type: 'string' }, 'print-url': { type: 'boolean' }, stdio: { type: 'boolean' }, client: { type: 'string' }, output: { type: 'string' }, recover: { type: 'boolean' } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: 'string' }, package: { type: 'string' }, 'print-url': { type: 'boolean' }, stdio: { type: 'boolean' }, client: { type: 'string' }, output: { type: 'string' }, input: { type: 'string' }, project: { type: 'string' }, recover: { type: 'boolean' } } });
   const root = resolve(values.root ?? defaultProductRoot());
   const command = positionals[0] ?? 'help';
   switch (command) {
@@ -32,6 +33,15 @@ try {
       break;
     }
     case 'upgrade': console.log(JSON.stringify(await upgrade(root, values.package, values.recover), null, 2)); break;
+    case 'backup': case 'project-export': {
+      if (!values.output || (command === 'project-export' && !values.project)) throw new Error('请指定 --output 新目录；作品导出还需要 --project。');
+      console.log(JSON.stringify(await createArchive(root, resolve(values.output), command === 'project-export' ? values.project : undefined), null, 2)); break;
+    }
+    case 'archive-inspect': case 'restore': case 'project-import': {
+      if (command === 'restore' && values.recover) { console.log(JSON.stringify(await recoverArchiveRestore(root), null, 2)); break; }
+      if (!values.input) throw new Error('请指定 --input 备份或作品包目录。');
+      console.log(JSON.stringify(command === 'archive-inspect' ? (await inspectArchive(resolve(values.input))).manifest : command === 'restore' ? await restoreArchive(root, resolve(values.input)) : await importProjectArchive(root, resolve(values.input)), null, 2)); break;
+    }
     case 'start': {
       const state = await startInstance(root);
       await ensureLoginAgent(root);
@@ -55,6 +65,6 @@ try {
       await runStdioBridge(root, values.client as 'codex' | 'workbuddy'); break;
     }
     case 'open': await openWeb(root, !!values['print-url']); break;
-    default: console.log('NarrativeOS：setup | upgrade [--recover] | start | stop | status | doctor | open | connect --client codex|workbuddy | mcp --stdio --client codex\n可用 --root 指定独立实例目录；本地安装使用 setup --package <tgz>，从新版发行包执行 upgrade --package <tgz>。'); if (command !== 'help') process.exitCode = 1;
+    default: console.log('NarrativeOS：setup | upgrade [--recover] | start | stop | status | doctor | open | backup --output <新目录> | archive-inspect --input <目录> | restore --input <目录> [--recover] | project-export --project <作品> --output <新目录> | project-import --input <目录> | connect --client codex|workbuddy | mcp --stdio --client codex\n可用 --root 指定独立实例目录；本地安装使用 setup --package <tgz>，从新版发行包执行 upgrade --package <tgz>。'); if (command !== 'help') process.exitCode = 1;
   }
 } catch (error) { console.error(error instanceof Error ? error.message : '操作失败，请运行 doctor。'); process.exitCode = 1; }
