@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "client": "workbuddy",
-  "resourceVersion": "0.14.0",
+  "resourceVersion": "0.15.0",
   "contractVersion": "0.8.0",
   "skills": [
     "co-creation",
@@ -30,7 +30,7 @@
   "skillMetadata": {
     "co-creation": {
       "display_name": "NarrativeOS 渐进共创",
-      "description_en": "Explore story directions, discuss choices and resume saved NarrativeOS conversations without completing the whole story at once."
+      "description_en": "Discuss story outlines and consequential creative choices with concrete options, then continue within user-selected or explicitly delegated scope."
     },
     "storycraft": {
       "display_name": "NarrativeOS 故事与场次",
