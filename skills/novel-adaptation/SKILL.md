@@ -38,3 +38,5 @@ description: 为 NarrativeOS 将已有小说、章节或文学原文改编成剧
 遵循 [提交与恢复](../_shared/persistence.md) 与 [图谱约定](../_shared/graph.md)。保存后检查来源版本和明确依赖；原文或设定变化时通过 `impact_assess` 找相关方案及结果，再审读实际正文。映射存在不代表忠实度、戏剧性或整书覆盖已验收。
 
 长期改编需要连续多集、人物阶段或伏笔接续时组合 serial-creation；原创分支需要研发时组合 plot-development。具体剧本返修使用 storycraft；分镜与实际视频分别使用 shot-planning 和 video-prompting。本技能不自动启动算力或制作媒体。
+
+需要检验重要改编取舍时读 [关键场面试写](../_shared/development-trials.md)，先比较原文功能与实际新场面；具体问题、取舍和新版检查沿 [审读与复查](../_shared/creative-review.md) 保存。不用试写默认采用重大原著改动。

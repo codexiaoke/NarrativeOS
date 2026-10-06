@@ -29,6 +29,8 @@ description: 为 NarrativeOS 研发原创或改编作品的剧情方向、人物
 
 需要将方向落成试写时，针对当前瓶颈试一段有行为、回应或具体感知的场面；比较它与原方案让观众实际看到什么。不要只交“更有张力、更感人、更高级”的形容词。专业依据可读 [编导资料](../_shared/professional-craft.md)，案例方法不能当成普遍成功公式。
 
+深化方向或检验大纲时读 [关键场面试写](../_shared/development-trials.md)；需要保存具体问题与新版比较时读 [审读与复查](../_shared/creative-review.md)。
+
 ## 候选、选择与正式剧情
 
 授权保存时通过 `changes_commit`，字段见 [契约参考](references/contracts.md)，遵循 [提交与恢复](../_shared/persistence.md)：

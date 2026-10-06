@@ -27,6 +27,8 @@ description: 为 NarrativeOS 的长期 IP、连续剧、分季作品与续作维
 - **CharacterState**：本轮时点的人物处境、所知、目标和关系；episodeRef/timeLabel 提供定位，previousStateRef 只连接明确接续的同一人物状态。倒叙、平行叙事中不能按集号猜“最新状态”。角色不知情不等于作者不知情。
 - **StoryThread**：记录尚待发展的伏笔、谜团、关系、冲突或承诺；milestones 分别标出实际铺垫、推进、揭示和兑现所在的集及可选场次/事件。揭示一部分不必宣布整条线解决；planned/active/resolved/dropped 来自客户端的实际判断，不由软件状态自动决定。
 
+检查后续吸引力与重复时读 [连续剧质量](../_shared/serial-quality.md)，代表场面试写读 [方向检验](../_shared/development-trials.md)，保存具体意见和返修读 [审读与复查](../_shared/creative-review.md)。
+
 ## 规划和续写
 
 季级规划从当前作品的持续矛盾出发，安排人物选择如何使处境改变。判断后续是否只在替换更强的反派重复上一集；需要变化时让行动目标、关系、代价或观众理解发生作品所需的变化，而不是机械增加反转数。
