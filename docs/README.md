@@ -31,6 +31,7 @@
 | [TypeTale 功能对标调研](research/typetale-capability-gap-study-2026-09-24.md) | 官方功能依据、当前制作缺口与 Agent 交互下的补齐建议；尚非实施承诺 |
 | [中国微短剧创作质量调研](research/china-microdrama-quality-research-2026-10-05.md) | 市场背景、编导访谈与专业教学资料、题材适用范围及技能深化建议；尚非创作质量验收 |
 | [故事剧本与分镜的专业研发调研](research/story-script-storyboard-quality-research-2026-10-06.md) | 故事研发、场次审读、调度与分镜、声音预演及按问题返修的方法与实施建议 |
+| [社区与个人创作者经验](research/community-creator-quality-research-2026-10-06.md) | 中文创作手记、编剧与分镜社区讨论、实际修改自述及适用边界 |
 
 ## 文档之间的关系
 
