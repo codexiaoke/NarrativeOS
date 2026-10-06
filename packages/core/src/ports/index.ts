@@ -10,3 +10,5 @@ export type { ProductionRepository, VideoFiles, ReferenceMediaFiles, ComfyClient
 export type { FilmRenderer } from './film-renderer.js';
 export type { MediaInspector } from './media-inspector.js';
 export type { LibraryRepository } from './library.js';
+
+export type { CreativeReviewRepository } from './reviews.js';

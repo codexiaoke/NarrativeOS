@@ -1,3 +1,4 @@
+import { CreativeReviewPanel } from '../review/creative-review-panel';
 import { DevelopmentPanel } from '../development/development-panel';
 import { DevelopmentRecord } from '../development/development-record';
 import { VersionReader } from './version-reader';
@@ -98,6 +99,7 @@ export function ProjectReader({ project, view }: { project: ProjectOpen; view: '
     {error && <div role="alert" className="status-error">{error}<Button variant="ghost" onClick={() => setRefreshKey(k => k + 1)}>重试</Button></div>}
     {busy && <p role="status" className="text-sm text-muted-foreground">正在读取…</p>}
     {view === 'reading' && developmentVersion && <DevelopmentPanel key={`development:${scopeRef}`} scopeRef={scopeRef} revision={developmentVersion.revision} ontologyVersion={developmentVersion.ontologyVersion} onChanged={() => setRefreshKey(key => key + 1)} onRead={openRef} />}
+    {content && view !== 'assets' && <CreativeReviewPanel scopeRef={scopeRef} content={content} onRead={openRef} />}
     {content && graph && <>
       {view === 'reading' && <>
       <p className="reader-updated text-xs text-muted-foreground">读取于 {updatedAt} · 已保存版本</p>

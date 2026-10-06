@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "client": "codex",
   "resourceVersion": "0.15.0",
-  "contractVersion": "0.8.0",
+  "contractVersion": "0.9.0",
   "skills": [
     "co-creation",
     "storycraft",

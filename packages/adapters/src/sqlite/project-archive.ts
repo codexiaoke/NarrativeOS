@@ -1,3 +1,4 @@
+import { CreativeReviewStateSchema } from '@narrativeos/contracts/reviews';
 import Database from 'better-sqlite3';
 import { ContentSnapshotSchema } from '@narrativeos/contracts/changes';
 import { MediaStateSchema } from '@narrativeos/contracts/media';
@@ -6,7 +7,7 @@ import { ProductionStateSchema, type ProductionState } from '@narrativeos/contra
 import { Value } from '@narrativeos/contracts/common';
 import { LibraryStateSchema } from '@narrativeos/contracts/library/semantics';
 
-const tables = ['projects', 'branches', 'revisions', 'content_snapshots', 'current_claims', 'decision_records', 'media_states', 'studio_states', 'production_states', 'library_states', 'operations', 'outbox'] as const;
+const tables = ['projects', 'branches', 'revisions', 'content_snapshots', 'current_claims', 'decision_records', 'media_states', 'studio_states', 'production_states', 'library_states', 'creative_review_states', 'operations', 'outbox'] as const;
 const terminal = new Set(['succeeded', 'failed', 'cancelled']);
 type Row = Record<string, string | number | null>;
 function open(path: string) { const db = new Database(path, { readonly: true, fileMustExist: true }); db.pragma('trusted_schema = OFF'); return db; }
@@ -17,6 +18,7 @@ function checkDatabase(db: Database.Database) {
     ['content_snapshots', ContentSnapshotSchema, 'snapshot_json'], ['media_states', MediaStateSchema, 'state_json'],
     ['studio_states', StudioStateSchema, 'state_json'], ['production_states', ProductionStateSchema, 'state_json'],
     ['library_states', LibraryStateSchema, 'state_json'],
+    ['creative_review_states', CreativeReviewStateSchema, 'state_json'],
   ] as const) for (const row of db.prepare(`SELECT ${column} AS value FROM ${table}`).all() as { value: string }[]) {
     if (!Value.Check(schema, JSON.parse(row.value))) throw new Error(`作品包中的 ${table} 数据不符合当前契约。`);
   }
@@ -55,7 +57,7 @@ export function selectArchiveProject(path: string, projectRef: string) {
     if (!db.prepare('SELECT 1 FROM projects WHERE project_ref=?').get(projectRef)) throw new Error('没有找到要导出的作品。');
     db.pragma('foreign_keys = OFF');
     db.transaction(() => {
-      for (const table of ['decision_records','current_claims','content_snapshots','media_states','studio_states','production_states','library_states','operations','outbox']) db.prepare(`DELETE FROM ${table} WHERE scope_ref NOT IN (SELECT scope_ref FROM branches WHERE project_ref=?)`).run(projectRef);
+      for (const table of ['decision_records','current_claims','content_snapshots','media_states','studio_states','production_states','library_states', 'creative_review_states','operations','outbox']) db.prepare(`DELETE FROM ${table} WHERE scope_ref NOT IN (SELECT scope_ref FROM branches WHERE project_ref=?)`).run(projectRef);
       db.prepare('DELETE FROM revisions WHERE branch_ref NOT IN (SELECT branch_ref FROM branches WHERE project_ref=?)').run(projectRef);
       db.prepare('DELETE FROM branches WHERE project_ref<>?').run(projectRef);
       db.prepare('DELETE FROM projects WHERE project_ref<>?').run(projectRef);

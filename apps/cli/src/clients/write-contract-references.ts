@@ -1,3 +1,4 @@
+import { CreativeReviewReadInputSchema, CreativeReviewSaveInputSchema, CreativeReviewDecisionSaveInputSchema, CreativeRevisionSaveInputSchema, CreativeRecheckSaveInputSchema } from '@narrativeos/contracts/reviews';
 import { NovelSourceImportInputSchema } from '@narrativeos/contracts/development/import';
 import { EntityPayloadSchema, ClaimInputSchema, ChangesCommitInputSchema, ContentReadInputSchema } from '@narrativeos/contracts/changes';
 import { SeriesContextInputSchema } from '@narrativeos/contracts/series/read';
@@ -39,7 +40,7 @@ export async function writeContractReferences(skillDirectory: string): Promise<v
     await writeFile(join(operationsDirectory, `${action}.json`), (readable.length < 30000 ? readable : JSON.stringify(schema)) + '\n');
     operations.push(`- ${action}：[完整操作参数](contracts/operations/${action}.json)`);
   }
-  const toolSchemas = { novel_source_import: NovelSourceImportInputSchema, series_context_read: SeriesContextInputSchema, context_read: ContentReadInputSchema, script_outline_read: ScriptOutlineInputSchema, continuity_report_read: ContinuityReportInputSchema,
+  const toolSchemas = { creative_review_read: CreativeReviewReadInputSchema, creative_review_save: CreativeReviewSaveInputSchema, creative_review_decision_save: CreativeReviewDecisionSaveInputSchema, creative_revision_save: CreativeRevisionSaveInputSchema, creative_recheck_save: CreativeRecheckSaveInputSchema, novel_source_import: NovelSourceImportInputSchema, series_context_read: SeriesContextInputSchema, context_read: ContentReadInputSchema, script_outline_read: ScriptOutlineInputSchema, continuity_report_read: ContinuityReportInputSchema,
     ontology_upgrade_preview: OntologyUpgradePreviewInputSchema, asset_library_read: AssetLibraryReadInputSchema, asset_library_reuse: AssetLibraryReuseObjectSchema,
     asset_semantics_read: AssetSemanticsReadInputSchema, asset_semantics_save: AssetSemanticsSaveInputSchema, asset_library_search: AssetSemanticSearchInputSchema,
     production_read: ProductionReadInputSchema, generation_server_read: GenerationServerReadInputSchema, task_read: TaskReadInputSchema,

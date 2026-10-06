@@ -1,3 +1,5 @@
+import type { CreativeReviewRepository } from './reviews.js';
+import type { CreativeReviewWriteOutput } from '@narrativeos/contracts/reviews';
 import type { ContentRepository } from './content.js';
 import type { ChangesCommitOutput } from '@narrativeos/contracts/changes';
 import type { DecisionRecord } from '@narrativeos/contracts/decisions';
@@ -13,7 +15,7 @@ import type { LibraryRepository } from './library.js';
 
 export interface OperationRecord {
   clientId: string; action: string; scopeRef: string; key: string;
-  fingerprint: string; result: ProjectCreateOutput | ChangesCommitOutput | MediaWriteOutput | StudioWriteOutput | ProductionWriteOutput | AssetSemanticsWriteOutput;
+  fingerprint: string; result: ProjectCreateOutput | ChangesCommitOutput | MediaWriteOutput | StudioWriteOutput | ProductionWriteOutput | AssetSemanticsWriteOutput | CreativeReviewWriteOutput;
 }
 export interface ProjectRepository {
   listScopes(input: { allowedProjectRefs: readonly string[] | null }): ProjectOpen[];
@@ -36,6 +38,7 @@ export interface UnitOfWork {
   studio: StudioRepository;
   production: ProductionRepository;
   library: LibraryRepository;
+  reviews: CreativeReviewRepository;
   decisions: DecisionRepository;
   operations: {
     find(input: Pick<OperationRecord, 'clientId' | 'action' | 'scopeRef' | 'key'>): OperationRecord | undefined;
@@ -44,7 +47,7 @@ export interface UnitOfWork {
   appendProjectCreated(value: ProjectOpen, clientId: string): void;
 }
 export interface Persistence {
-  read: Pick<UnitOfWork, 'projects' | 'decisions' | 'content' | 'media' | 'studio' | 'production' | 'library'>;
+  read: Pick<UnitOfWork, 'projects' | 'decisions' | 'content' | 'media' | 'studio' | 'production' | 'library' | 'reviews'>;
   transaction<T>(work: (tx: UnitOfWork) => T): T;
   close(): void;
 }

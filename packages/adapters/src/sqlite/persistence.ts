@@ -1,3 +1,4 @@
+import type { CreativeReviewState } from '@narrativeos/contracts/reviews';
 import { createContentRepository } from './content-repository.js';
 import Database from 'better-sqlite3';
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
@@ -129,6 +130,19 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
         if (db.prepare('UPDATE library_states SET revision=?,state_json=? WHERE scope_ref=? AND revision=?').run(state.revision, JSON.stringify(state), state.scopeRef, expectedRevision).changes !== 1) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '素材索引已变化，请重新读取。', retryable: false });
       },
     },
+    reviews: {
+      read(scopeRef) {
+        const row = db.prepare('SELECT state_json FROM creative_review_states WHERE scope_ref=?').get(scopeRef) as { state_json: string } | undefined;
+        return row ? JSON.parse(row.state_json) as CreativeReviewState : undefined;
+      },
+      save(state, expectedRevision) {
+        if (expectedRevision === 'review:empty') {
+          if (db.prepare('SELECT 1 FROM creative_review_states WHERE scope_ref=?').get(state.scopeRef)) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '审读记录已变化，请重新读取。', retryable: false });
+          db.prepare('INSERT INTO creative_review_states(scope_ref,revision,state_json) VALUES(?,?,?)').run(state.scopeRef, state.revision, JSON.stringify(state)); return;
+        }
+        if (db.prepare('UPDATE creative_review_states SET revision=?,state_json=? WHERE scope_ref=? AND revision=?').run(state.revision, JSON.stringify(state), state.scopeRef, expectedRevision).changes !== 1) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '审读记录已变化，请重新读取。', retryable: false });
+      },
+    },
     decisions: {
       continuityPair(scopeRef, firstRef, secondRef) {
         const rows = db.prepare(`SELECT data_json FROM decision_records WHERE scope_ref=? AND json_extract(data_json,'$.record.request.scenario')='continuity'
@@ -169,7 +183,7 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
     },
   };
   return {
-    read: { projects, decisions: tx.decisions, content: tx.content, media: tx.media, studio: tx.studio, production: tx.production, library: tx.library },
+    read: { projects, decisions: tx.decisions, content: tx.content, media: tx.media, studio: tx.studio, production: tx.production, library: tx.library, reviews: tx.reviews },
     transaction(work) {
       return db.transaction(() => {
         const result = work(tx);

@@ -33,7 +33,8 @@
     "./series/read": "./src/series/read.ts",
     "./archives": "./src/archives/index.ts",
     "./development": "./src/development/index.ts",
-    "./development/import": "./src/development/import.ts"
+    "./development/import": "./src/development/import.ts",
+    "./reviews": "./src/reviews/index.ts"
   },
   "dependencies": {
     "@sinclair/typebox": "0.34.52"
