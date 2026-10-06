@@ -39,3 +39,17 @@ export const SequencePostSchema = Type.Object({ ...PostBase,
 }, { additionalProperties: false });
 export type SequencePostInput = Static<typeof SequencePostInputSchema>;
 export type SequencePost = Static<typeof SequencePostSchema>;
+export const PreviewImageInputSchema = Type.Object({ source: Type.Union([Type.Literal('character'), Type.Literal('studio')]), assetRef: ReferenceSchema }, { additionalProperties: false });
+export const PreviewImageSchema = Type.Object({ ...PreviewImageInputSchema.properties, sha256: Type.String({ pattern: '^[a-f0-9]{64}$' }),
+  mimeType: Type.Union([Type.Literal('image/png'), Type.Literal('image/jpeg'), Type.Literal('image/webp')]),
+}, { additionalProperties: false });
+export const RehearsalAudioInputSchema = Type.Object({ ...AudioOverlaySchema.properties, gain: Type.Number({ minimum: 0, maximum: 1 }),
+  purpose: Type.Union([Type.Literal('trial_dialogue'), Type.Literal('effect'), Type.Literal('ambience'), Type.Literal('music')]),
+}, { additionalProperties: false });
+export const SequenceRehearsalInputSchema = Type.Object({ timingBasis: Type.Union([Type.Literal('estimated'), Type.Literal('trial_audio')]),
+  note: Type.String({ minLength: 1, maxLength: 2000 }), audioClips: Type.Array(RehearsalAudioInputSchema, { maxItems: 32 }),
+}, { additionalProperties: false });
+export const SequenceRehearsalSchema = Type.Object({ ...SequenceRehearsalInputSchema.properties,
+  audioClips: Type.Array(Type.Object({ ...RehearsalAudioInputSchema.properties, sha256: Type.String({ pattern: '^[a-f0-9]{64}$' }) }, { additionalProperties: false }), { maxItems: 32 }),
+}, { additionalProperties: false });
+export type SequenceRehearsalInput = Static<typeof SequenceRehearsalInputSchema>;

@@ -194,6 +194,21 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     { ...postProduction, graphics: [{ ...postProduction.graphics[0]!, assetRef: 'other-project-image' }] },
   ]) assert.throws(() => production.sequenceSave({ ...postInput, expectedProductionRevision: postRevision, idempotencyKey: system.newRef('invalid'), postProduction: invalidPost }, ctx), errorCode('INVALID_INPUT'));
   assert.equal(read().revision, postRevision, '无效后期素材与时间不能留下半份剪辑方案');
+  const rehearsalInput = { scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'rehearsal', title: '生成前声画预演', entries: [{ kind: 'shot' as const, shotRef: shot.ref, sourceInSeconds: 0, durationSeconds: 2, previewImage: { source: 'character' as const, assetRef: graphicAsset.assetRef } }], soundCues: [], source: ai,
+    rehearsal: { timingBasis: 'trial_audio' as const, note: '隔离测试音频，只核对技术绑定，不是实际对白试读', audioClips: [{ audioRef: 'trial-one', assetRef: audioReference.ref, purpose: 'trial_dialogue' as const, atSeconds: 0, sourceInSeconds: 0, durationSeconds: 1, gain: 1 }] } };
+  const rehearsal = production.sequenceSave(rehearsalInput, ctx), rehearsalRow = read().sequences.find(row => row.sequenceRef === rehearsal.ref)!;
+  assert.equal(rehearsalRow.entries[0]!.kind, 'shot'); if (rehearsalRow.entries[0]!.kind === 'shot') assert.equal(rehearsalRow.entries[0]!.previewImage!.sha256, graphicAsset.sha256);
+  assert.equal(rehearsalRow.rehearsal!.audioClips[0]!.sha256, read().referenceMedia![0]!.sha256);
+  assert.equal(rehearsalRow.postProduction, undefined, '试读音频不混入正式成片音轨');
+  assert.deepEqual(production.sequenceSave(rehearsalInput, ctx), { ...rehearsal, replayed: true });
+  for (const invalidRehearsal of [
+    { ...rehearsalInput.rehearsal, audioClips: [] },
+    { ...rehearsalInput.rehearsal, audioClips: [{ ...rehearsalInput.rehearsal.audioClips[0]!, assetRef: 'other-project-audio' }] },
+    { ...rehearsalInput.rehearsal, audioClips: [{ ...rehearsalInput.rehearsal.audioClips[0]!, durationSeconds: 3 }] },
+  ]) assert.throws(() => production.sequenceSave({ ...rehearsalInput, expectedProductionRevision: read().revision, idempotencyKey: system.newRef('invalid'), rehearsal: invalidRehearsal }, ctx), errorCode('INVALID_INPUT'));
+  assert.throws(() => production.sequenceSave({ ...rehearsalInput, expectedProductionRevision: read().revision, idempotencyKey: 'missing-preview', entries: [{ ...rehearsalInput.entries[0]!, previewImage: { source: 'studio', assetRef: 'missing' } }] }, ctx), errorCode('INVALID_INPUT'));
+  production.sequenceSave({ ...rehearsalInput, expectedProductionRevision: read().revision, idempotencyKey: 'remove-rehearsal', sequenceRef: rehearsal.ref, rehearsal: null }, ctx);
+  assert.equal(read().sequences.filter(row => row.sequenceRef === rehearsal.ref).at(-1)!.rehearsal, undefined);
   const timeline = JSON.stringify({ totalFrames: 146, frameRate: 24, output: { audioMode: 'generate' }, segments: [
     { start: 0, length: 73, prompt: 'first', refs: [{ imageFile: 'first.png' }], refAudios: [{ fileName: 'old.wav' }] },
     { start: 73, length: 73, prompt: 'second', negativePrompt: 'old negative', refs: [{ imageFile: 'second.png' }], refAudios: [] },

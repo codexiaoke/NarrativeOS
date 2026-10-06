@@ -1,5 +1,5 @@
 import { BusinessError } from '@narrativeos/contracts/common';
-import type { SequencePostInput, SequencePost } from '@narrativeos/contracts/sequences';
+import type { SequencePostInput, SequencePost, SequenceRehearsalInput } from '@narrativeos/contracts/sequences';
 import type { ProductionState } from '@narrativeos/contracts/production';
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 export function compileSequencePost(input: SequencePostInput, total: number, state: ProductionState,
@@ -15,4 +15,17 @@ export function compileSequencePost(input: SequencePostInput, total: number, sta
     if (!state.referenceMedia?.some(row => row.assetRef === item.assetRef && row.kind === 'audio')) invalid('后期音轨须选择本作品已导入的真实音频。');
   }
   return { ...structuredClone(input), graphics: input.graphics.map(row => row.kind === 'text' ? { ...row } : { ...row, ...image(row.source, row.assetRef) }) };
+}
+
+export function compileSequenceRehearsal(input: SequenceRehearsalInput, total: number, state: ProductionState) {
+  if (!input.note.trim()) invalid('请说明预演素材与估时依据。');
+  if (input.timingBasis === 'trial_audio' && !input.audioClips.some(row => row.purpose === 'trial_dialogue')) invalid('对白试读依据须关联实际试读音频。');
+  const refs = new Set<string>();
+  return { ...input, audioClips: input.audioClips.map(row => {
+    if (refs.has(row.audioRef)) invalid('预演音频片段引用重复。'); refs.add(row.audioRef);
+    if (row.atSeconds + row.durationSeconds > total + 0.000001) invalid('预演音频超出时间轴。');
+    const asset = state.referenceMedia?.find(item => item.assetRef === row.assetRef && item.kind === 'audio');
+    if (!asset) return invalid('预演须使用本作品实际导入的音频。');
+    return { ...row, sha256: asset.sha256 };
+  }) };
 }

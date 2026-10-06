@@ -26,7 +26,7 @@ import { studioCandidateReviewReasons } from '../../domain/studio/candidate-revi
 import { voiceNeedsReview } from '../../domain/media/voice-review.js';
 import { createVoices } from './create-voices.js';
 import { createBatches } from './create-batches.js';
-import { compileSequencePost } from './sequence-post.js';
+import { compileSequencePost, compileSequenceRehearsal } from './sequence-post.js';
 import { createFilms, filmSummaries } from './create-films.js';
 import type { FilmRenderer } from '../../ports/film-renderer.js';
 import { selectGenerationServer } from '../../domain/production/server-catalog.js';
@@ -207,11 +207,17 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       if (currentShot.version !== entry.shotVersion) reasons.push('shot_changed');
       try { if (sceneBlocks(narrative, currentShot.sceneRef, currentShot.blockRefs).fingerprint !== currentShot.narrativeFingerprint) reasons.push('script_changed'); }
       catch (error) { if (error instanceof BusinessError) reasons.push('script_changed'); else throw error; }
+      if (entry.previewImage) {
+        try { if (sequenceImage(state, narrative, entry.previewImage.source, entry.previewImage.assetRef).sha256 !== entry.previewImage.sha256) reasons.push('preview_image_changed'); }
+        catch (error) { if (error instanceof BusinessError) reasons.push('preview_image_changed'); else throw error; }
+      }
       if (entry.jobRef) {
         const job = state.jobs.find(item => item.jobRef === entry.jobRef);
         if (!job || job.status !== 'succeeded' || !job.output) reasons.push('video_missing');
       }
     }
+    for (const clip of row.rehearsal?.audioClips ?? [])
+      if (!state.referenceMedia?.some(asset => asset.assetRef === clip.assetRef && asset.kind === 'audio' && asset.sha256 === clip.sha256)) reasons.push('rehearsal_audio_changed');
     for (const overlay of row.postProduction?.audioOverlays ?? [])
       if (!state.referenceMedia?.some(asset => asset.assetRef === overlay.assetRef && asset.kind === 'audio')) reasons.push('audio_missing');
     for (const graphic of row.postProduction?.graphics ?? []) if (graphic.kind === 'image') {
@@ -432,6 +438,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
               !selectedPlan.nativeTimeline?.some(segment => segment.shotRef === entry.shotRef)) invalid('视频素材不属于所选镜头。');
           }
           return { entryRef, kind: 'shot', shotRef: entry.shotRef, shotVersion: selectedShot.version,
+            ...(entry.previewImage ? { previewImage: { ...entry.previewImage, ...sequenceImage(state, narrative, entry.previewImage.source, entry.previewImage.assetRef) } } : {}),
             ...(entry.jobRef ? { jobRef: entry.jobRef } : {}), sourceInSeconds: entry.sourceInSeconds,
             durationSeconds: entry.durationSeconds };
         });
@@ -451,7 +458,9 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         const sequenceRef = previous?.sequenceRef ?? system.newRef('sequence'), version = (previous?.version ?? 0) + 1;
         const postInput = input.postProduction ?? previous?.postProduction;
         const postProduction = postInput ? compileSequencePost(postInput, total, state, (source, assetRef) => sequenceImage(state, narrative, source, assetRef)) : undefined;
-        state.sequences.push({ sequenceRef, version, title: input.title, entries, soundCues, ...(postProduction ? { postProduction } : {}), source: input.source, createdAt: system.now() });
+        const rehearsalInput = input.rehearsal === undefined ? previous?.rehearsal : input.rehearsal;
+        const rehearsal = rehearsalInput ? compileSequenceRehearsal(rehearsalInput, total, state) : undefined;
+        state.sequences.push({ sequenceRef, version, title: input.title, entries, soundCues, ...(rehearsal ? { rehearsal } : {}), ...(postProduction ? { postProduction } : {}), source: input.source, createdAt: system.now() });
         return { ref: sequenceRef, version };
       });
     },

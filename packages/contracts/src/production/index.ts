@@ -1,6 +1,6 @@
 import { Type, ReferenceSchema, IdempotencyKeySchema, type Static } from '../common/index.js';
 import { CreativeSourceSchema, ImageSourceSchema } from '../media/index.js';
-import { SequencePostSchema, SequencePostInputSchema, SequenceSoundCueSchema } from '../sequences/index.js';
+import { SequencePostSchema, SequencePostInputSchema, SequenceSoundCueSchema, PreviewImageInputSchema, PreviewImageSchema, SequenceRehearsalInputSchema, SequenceRehearsalSchema } from '../sequences/index.js';
 export { SequenceSoundCueSchema } from '../sequences/index.js';
 import { FilmExportRecordSchema, FilmExportSummarySchema } from '../films/index.js';
 import { VideoPacingSchema, VideoPacingSummarySchema } from './pacing.js';
@@ -159,6 +159,7 @@ export const VideoAdoptionRecordSchema = Type.Object({ adoptionRef: ReferenceSch
   note: Type.String({ minLength: 1, maxLength: 2000 }), clientId: ReferenceSchema, createdAt: Type.String(),
 }, { additionalProperties: false });
 const SequenceClipSchema = Type.Object({ entryRef: ReferenceSchema, kind: Type.Literal('shot'), shotRef: ReferenceSchema,
+  previewImage: Type.Optional(PreviewImageSchema),
   shotVersion: Type.Integer({ minimum: 1 }), jobRef: Type.Optional(ReferenceSchema),
   sourceInSeconds: Type.Number({ minimum: 0, maximum: 600 }), durationSeconds: Type.Number({ exclusiveMinimum: 0, maximum: 60 }),
 }, { additionalProperties: false });
@@ -170,6 +171,7 @@ export const SequenceRecordSchema = Type.Object({ sequenceRef: ReferenceSchema, 
   title: Type.String({ minLength: 1, maxLength: 200 }), entries: Type.Array(SequenceEntrySchema, { minItems: 1, maxItems: 80 }),
   soundCues: Type.Array(SequenceSoundCueSchema, { maxItems: 100 }),
   postProduction: Type.Optional(SequencePostSchema),
+  rehearsal: Type.Optional(SequenceRehearsalSchema),
   source: CreativeSourceSchema, createdAt: Type.String(),
 }, { additionalProperties: false });
 export type SequenceRecord = Static<typeof SequenceRecordSchema>;
@@ -288,6 +290,7 @@ export const VideoAdoptInputSchema = Type.Object({ ...WriteBase, jobRef: Referen
   note: VideoAdoptionRecordSchema.properties.note,
 }, { additionalProperties: false });
 const SequenceClipInputSchema = Type.Object({ entryRef: Type.Optional(ReferenceSchema), kind: Type.Literal('shot'), shotRef: ReferenceSchema,
+  previewImage: Type.Optional(PreviewImageInputSchema),
   jobRef: Type.Optional(ReferenceSchema), sourceInSeconds: Type.Number({ minimum: 0, maximum: 600 }),
   durationSeconds: SequenceClipSchema.properties.durationSeconds,
 }, { additionalProperties: false });
@@ -301,6 +304,7 @@ export const SequenceSaveInputSchema = Type.Object({ ...WriteBase, sequenceRef: 
     cueRef: Type.Optional(ReferenceSchema) }, { additionalProperties: false }), { maxItems: 100 }),
   source: CreativeSourceSchema,
   postProduction: Type.Optional(SequencePostInputSchema),
+  rehearsal: Type.Optional(Type.Union([SequenceRehearsalInputSchema, Type.Null()])),
 }, { additionalProperties: false });
 export const ProductionWriteOutputSchema = Type.Object({ revision: ReferenceSchema, ref: ReferenceSchema,
   version: Type.Optional(Type.Integer({ minimum: 1 })), replayed: Type.Boolean(),

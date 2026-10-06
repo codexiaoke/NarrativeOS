@@ -1,3 +1,4 @@
+import { CreativeReviewWriteOutputSchema } from '@narrativeos/contracts/reviews';
 import { ProductionReadOutputSchema, ProductionWriteOutputSchema, WorkflowCheckOutputSchema } from '@narrativeos/contracts/production';
 import { VersionsListOutputSchema, VersionsCompareOutputSchema } from '@narrativeos/contracts/versions';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -73,7 +74,7 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   assert.deepEqual(await sameContent.json(), context.structuredContent);
   const reviewedScene = context.structuredContent.entities.find(row => row.payload.entityType === 'Scene')!;
   const reviewArgs = { scopeRef: record.scope.scopeRef, expectedReviewRevision: 'review:empty', idempotencyKey: 'mcp-review', target: { kind: 'entity', ref: reviewedScene.entityRef, contentRevision: context.structuredContent.revision }, goal: '协议测试', coverage: '隔离场次', issues: [{ observation: '测试观察', basis: '测试依据' }], source: { kind: 'ai', note: '协议用例，不是实际质量意见' } };
-  const reviewSaved = await reconnected.callTool({ name: 'creative_review_save', arguments: reviewArgs }); assert.equal(reviewSaved.isError, undefined);
+  const reviewSaved = await reconnected.callTool({ name: 'creative_review_save', arguments: reviewArgs }); assert.equal(reviewSaved.isError, undefined); assert.ok(Value.Check(CreativeReviewWriteOutputSchema, reviewSaved.structuredContent));
   const reviewHttp = await fetch(address + '/api/reviews/save', { method: 'POST', headers: { authorization: 'Bearer writer-token', 'content-type': 'application/json' }, body: JSON.stringify(reviewArgs) });
   const reviewBody = await reviewHttp.json() as Record<string, unknown>; assert.equal(reviewBody.replayed, true); assert.equal(reviewBody.ref, reviewSaved.structuredContent?.ref);
 
