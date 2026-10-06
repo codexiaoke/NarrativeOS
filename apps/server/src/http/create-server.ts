@@ -151,8 +151,14 @@ export function createServer(options: { application: Application; credentials: r
   app.get<{ Params: { assetRef: string }; Querystring: { scopeRef: string } }>('/api/production/reference/:assetRef', async (request, reply) => {
     if (!options.application.production || !request.query.scopeRef) throw denied('FORBIDDEN', '无法读取这份参考素材。');
     const { asset, bytes } = await options.application.production.referenceMediaFileRead(request.query.scopeRef, request.params.assetRef, contexts.get(request)!);
-    reply.type(asset.mimeType).header('content-length', bytes.length);
-    return reply.send(bytes);
+    const range = byteRange(request.headers.range, bytes.length);
+    reply.type(asset.mimeType).header('accept-ranges', 'bytes');
+    if (range === 'invalid') { reply.code(416).header('content-range', `bytes */${bytes.length}`); return reply.send(); }
+    if (range) {
+      reply.code(206).header('content-range', `bytes ${range.start}-${range.end}/${bytes.length}`).header('content-length', range.end - range.start + 1);
+      return reply.send(bytes.subarray(range.start, range.end + 1));
+    }
+    return reply.header('content-length', bytes.length).send(bytes);
   });
   app.get<{ Params: { jobRef: string }; Querystring: { scopeRef: string } }>('/api/production/video/:jobRef', async (request, reply) => {
     if (!options.application.production || !request.query.scopeRef) throw denied('FORBIDDEN', '无法读取这段视频。');

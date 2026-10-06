@@ -52,7 +52,7 @@ export function SequencePreview({ sequence, scopeRef, shots, reviewReasons }: {
     if (!node || !located || entry?.kind !== 'shot' || !entry.jobRef) return;
     const target = entry.sourceInSeconds + located.localSeconds;
     if (Math.abs(node.currentTime - target) > 0.25) node.currentTime = target;
-    if (playing) void node.play().catch(() => setPlaying(false));
+    if (playing) void node.play().catch(error => { if (!(error instanceof DOMException && error.name === 'AbortError')) setPlaying(false); });
     else node.pause();
   }, [entry?.entryRef, entry?.kind === 'shot' ? entry.jobRef : undefined, playing]);
 
@@ -76,7 +76,7 @@ export function SequencePreview({ sequence, scopeRef, shots, reviewReasons }: {
             setMediaError('这段视频长度不足，素材入点和使用时长需要调整。'); setPlaying(false);
           } else {
             source.currentTime = entry.sourceInSeconds + (located?.localSeconds ?? 0);
-            if (playing) void source.play().catch(() => setPlaying(false));
+            if (playing) void source.play().catch(error => { if (!(error instanceof DOMException && error.name === 'AbortError')) setPlaying(false); });
           }
         }} onEnded={event => {
           if (entry.sourceInSeconds + entry.durationSeconds > event.currentTarget.duration + 0.05) {

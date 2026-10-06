@@ -13,7 +13,7 @@ export function RehearsalAudio({ clip, scopeRef, position, playing, onError, onN
     if (!active) { node.pause(); return; }
     const desired = clip.sourceInSeconds + position - clip.atSeconds;
     if (Math.abs(node.currentTime - desired) > 0.2) node.currentTime = desired;
-    if (playing && node.paused) void node.play().catch(() => error.current('浏览器未能播放预演音频，请重新点击播放。'));
+    if (playing && node.paused) void node.play().catch(reason => { if (!(reason instanceof DOMException && reason.name === 'AbortError')) error.current('浏览器未能播放预演音频，请重新点击播放。'); });
     else if (!playing && !node.paused) node.pause();
   }, [active, playing, position, clip.gain, clip.sourceInSeconds, clip.atSeconds]);
   return <audio ref={node => { audio.current = node; onNode(node); }} preload="auto" className="hidden" aria-label="同步预演音频"
