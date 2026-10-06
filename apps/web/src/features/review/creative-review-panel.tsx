@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CreativeReviewReadOutputSchema, CreativeReviewWriteOutputSchema, type CreativeReviewReadOutput, type CreativeReviewTarget } from '@narrativeos/contracts/reviews';
 import { ProductionReadOutputSchema } from '@narrativeos/contracts/production';
-import { type ContentReadOutput } from '@narrativeos/contracts/changes';
+import { ContentReadOutputSchema, type ContentReadOutput } from '@narrativeos/contracts/changes';
 import { api, ApiError } from '../../lib/api-client';
 import { Button } from '@/components/ui/button';
 type Target = { label: string; target: CreativeReviewTarget };
@@ -33,8 +33,18 @@ export function CreativeReviewPanel({ scopeRef, content, onRead }: { scopeRef: s
   }
   async function write(path: string, fields: Record<string, unknown>) {
     if (!page) return; setBusy(true); setError('');
-    const request = pending ?? { path, input: { scopeRef, expectedReviewRevision: page.revision, idempotencyKey: crypto.randomUUID(), source: { kind: 'user', note: '用户在网页填写的审读、取舍或复查' }, ...fields } }; setPending(request);
-    try { await api(request.path, request.input, CreativeReviewWriteOutputSchema); setPending(undefined); setIssue(undefined); setRevisionRef(''); setRefresh(value => value + 1); }
+    try {
+      let request = pending;
+      if (!request) {
+        const target = fields.target as CreativeReviewTarget | undefined;
+        // The client may have edited the script while this reading page stayed open.
+        const current = path === '/api/reviews/revision/save' && target?.kind === 'entity'
+          ? await api('/api/context/read', { scopeRef, entityRef: target.ref }, ContentReadOutputSchema) : undefined;
+        request = { path, input: { scopeRef, expectedReviewRevision: page.revision, idempotencyKey: crypto.randomUUID(), source: { kind: 'user', note: '用户在网页填写的审读、取舍或复查' }, ...fields,
+          ...(current && target ? { target: { ...target, contentRevision: current.revision } } : {}) } }; setPending(request);
+      }
+      await api(request.path, request.input, CreativeReviewWriteOutputSchema); setPending(undefined); setIssue(undefined); setRevisionRef(''); setRefresh(value => value + 1);
+    }
     catch (error) { if (error instanceof ApiError && error.status >= 400 && error.status < 500) { setPending(undefined); setRefresh(value => value + 1); } setError(error instanceof Error ? error.message : '保存结果尚未确认，请核对重试。'); }
     finally { setBusy(false); }
   }
