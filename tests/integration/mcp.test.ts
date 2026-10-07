@@ -1,4 +1,6 @@
-import { ImagePrepareOutputSchema } from '@narrativeos/contracts/media';
+import { ConnectedContentReadOutputSchema } from '@narrativeos/contracts/changes';
+import { ConnectedStudioReadOutputSchema } from '@narrativeos/contracts/studio';
+import { ConnectedMediaReadOutputSchema, ImagePrepareOutputSchema } from '@narrativeos/contracts/media';
 import { CreativeReviewWriteOutputSchema } from '@narrativeos/contracts/reviews';
 import { ProductionReadOutputSchema, ProductionWriteOutputSchema, WorkflowCheckOutputSchema } from '@narrativeos/contracts/production';
 import { VersionsListOutputSchema, VersionsCompareOutputSchema } from '@narrativeos/contracts/versions';
@@ -37,7 +39,7 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   t.after(async () => { await server.close(); await rm(directory, { recursive: true, force: true }); });
   async function connect(token: string) {
     const client = new Client({ name: 'acceptance-probe', version: '1' });
-    const transport = new StreamableHTTPClientTransport(new URL(address + '/mcp'), { requestInit: { headers: { authorization: `Bearer ${token}` } } });
+    const transport = new StreamableHTTPClientTransport(new URL(address + '/mcp'), { requestInit: { headers: { authorization: `Bearer ${token}`, 'x-narrativeos-read-format': 'compact-v1' } } });
     await client.connect(transport as unknown as Transport); t.after(async () => { await client.close(); }); return client;
   }
   const writer = await connect('writer-token');
@@ -203,6 +205,23 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   assert.ok(Value.Check(ImagePrepareOutputSchema, prepared.structuredContent));
   const prepareHttp = await fetch(address + '/api/assets/prepare', { method: 'POST', headers: { authorization: 'Bearer writer-token', 'content-type': 'application/json' }, body: JSON.stringify(preparation) });
   assert.deepEqual(await prepareHttp.json(), { ...prepared.structuredContent, replayed: true });
+  // Model a bridge that is still running with pre-upgrade output validators.
+  const connected = new Client({ name: 'already-connected', version: '0.1.0' });
+  await connected.connect(new StreamableHTTPClientTransport(new URL(address + '/mcp'), { requestInit: { headers: { authorization: 'Bearer reader-token' } } }) as unknown as Transport);
+  try {
+    await connected.listTools();
+    for (const name of ['context_read', 'series_context_read']) {
+      const result = await connected.callTool({ name, arguments: { scopeRef: record.scope.scopeRef } });
+      assert.ok(Value.Check(ConnectedContentReadOutputSchema, result.structuredContent));
+      assert.equal('claimsTotal' in result.structuredContent, false);
+      assert.ok(result.structuredContent.ontology.predicates.length > 0);
+    }
+    const legacyMedia = await connected.callTool({ name: 'asset_context_read', arguments: { scopeRef: record.scope.scopeRef, characterRef: preparation.characterRef } });
+    assert.ok(Value.Check(ConnectedMediaReadOutputSchema, legacyMedia.structuredContent));
+    assert.equal(legacyMedia.structuredContent.prompts.length, 1);
+    const legacyStudio = await connected.callTool({ name: 'studio_read', arguments: { scopeRef: record.scope.scopeRef } });
+    assert.ok(Value.Check(ConnectedStudioReadOutputSchema, legacyStudio.structuredContent));
+  } finally { await connected.close(); }
   const unauthenticated = await fetch(address + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
   assert.equal(unauthenticated.status, 401);
 });

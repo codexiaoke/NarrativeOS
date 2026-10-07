@@ -3,11 +3,13 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { Capability } from '@narrativeos/core/capabilities';
 import type { ExecutionContext } from '@narrativeos/core/application';
+import { connectedCapabilities } from './connected-capabilities.js';
 import { createMcpServer } from './create-mcp-server.js';
 
 export function registerMcpHttp(app: FastifyInstance, capabilities: readonly Capability[], contextFor: (request: FastifyRequest) => ExecutionContext) {
   app.post('/mcp', async (request, reply) => {
-    const server = createMcpServer(capabilities, contextFor(request));
+    const selected = request.headers['x-narrativeos-read-format'] === 'compact-v1' ? capabilities : connectedCapabilities(capabilities);
+    const server = createMcpServer(selected, contextFor(request));
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
     // SDK 1.30 transport callback accessors use explicit undefined; its own Transport interface uses optional properties.
     await server.connect(transport as unknown as Transport);

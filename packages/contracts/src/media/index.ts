@@ -120,6 +120,7 @@ export const MediaReadOutputSchema = Type.Object({ ...MediaStateSchema.propertie
   historyIncluded: Type.Boolean(), promptsIncluded: Type.Boolean(), promptCount: Type.Integer({ minimum: 0 }),
   requirementReviews: Type.Array(ReviewItemSchema), promptReviews: Type.Array(ReviewItemSchema), candidateReviews: Type.Array(ReviewItemSchema),
 }, { additionalProperties: false });
+export const ConnectedMediaReadOutputSchema = Type.Omit(MediaReadOutputSchema, ['historyIncluded', 'promptsIncluded', 'promptCount']);
 export type MediaReadOutput = Static<typeof MediaReadOutputSchema>;
 export type LookSaveInput = Static<typeof LookSaveInputSchema>;
 export type RequirementSaveInput = Static<typeof RequirementSaveInputSchema>;

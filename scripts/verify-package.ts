@@ -1,3 +1,4 @@
+import { ImagePrepareOutputSchema, MediaReadOutputSchema } from '@narrativeos/contracts/media';
 import { ProductionReadOutputSchema, ProductionWriteOutputSchema, WorkflowCheckOutputSchema } from '@narrativeos/contracts/production';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -137,8 +138,8 @@ try {
       await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name], cwd: scratch }));
       clients.push(client);
       const tools = (await client.listTools()).tools;
-      assert.equal(tools.length, 68);
-      for (const requiredTool of ['video_inspect', 'video_revision_save', 'video_revision_review_save', 'asset_semantics_read', 'asset_semantics_save', 'asset_library_search', 'novel_source_import', 'series_context_read', 'asset_context_read', 'character_look_save', 'asset_requirement_save', 'image_prompt_save', 'asset_import', 'asset_adopt',
+      assert.equal(tools.length, 69);
+      for (const requiredTool of ['image_prepare', 'video_inspect', 'video_revision_save', 'video_revision_review_save', 'asset_semantics_read', 'asset_semantics_save', 'asset_library_search', 'novel_source_import', 'series_context_read', 'asset_context_read', 'character_look_save', 'asset_requirement_save', 'image_prompt_save', 'asset_import', 'asset_adopt',
         'film_readiness', 'film_export_read', 'film_export_submit', 'film_export_cancel', 'film_export_retry', 'video_batch_submit', 'video_batch_cancel', 'task_read', 'generation_server_read', 'studio_read', 'image_preview', 'shot_save', 'video_prompt_save', 'workflow_register', 'workflow_check', 'script_outline_read', 'ontology_upgrade_preview', 'continuity_report_read', 'asset_library_read', 'asset_library_reuse', 'voice_identity_read', 'voice_identity_save', 'reference_media_reuse', 'video_plan_save', 'video_job_submit', 'sequence_save']) {
         assert.ok(tools.some(tool => tool.name === requiredTool), `${name} missing ${requiredTool}`);
       }
@@ -190,6 +191,27 @@ try {
       const idea = crossRead.structuredContent.entities.find(row => row.payload.entityType === 'DevelopmentProposal')!;
       assert.ok(idea.payload.entityType === 'DevelopmentProposal'); assert.equal(idea.payload.data.status, 'proposed');
       checks.push('packaged novel import retry, adaptation mapping and separate plot proposal shared across clients ' + index);
+      const person = await client.callTool({ name: 'changes_commit', arguments: { scopeRef, expectedRevision: saved.structuredContent.revision,
+        idempotencyKey: 'prepare-person', summary: '图片组合保存验收', operations: [
+          { action: 'entity_create', localRef: 'new:person', payload: { entityType: 'Character', data: { name: '图片验收人物' } } },
+        ] } });
+      assert.ok(Value.Check(ChangesCommitOutputSchema, person.structuredContent));
+      const characterRef = person.structuredContent.created[0]!.ref;
+      const args = { scopeRef, characterRef, expectedMediaRevision: 'media:empty', idempotencyKey: 'prepare-image',
+        look: { mode: 'save', name: '蓝衣', description: '蓝色服装。' }, requirement: { purpose: 'full_body', brief: '完整全身三视图。' },
+        prompt: { framing: 'head_to_toe', focus: '身份服装', text: '蓝色服装同一人物的正侧背全身图。' }, source: { kind: 'ai', note: '安装包协议验收' } };
+      const prepared = await client.callTool({ name: 'image_prepare', arguments: args });
+      assert.ok(Value.Check(ImagePrepareOutputSchema, prepared.structuredContent));
+      assert.deepEqual((await client.callTool({ name: 'image_prepare', arguments: args })).structuredContent, { ...prepared.structuredContent, replayed: true });
+      const compact = await clients[(index + 1) % clients.length]!.callTool({ name: 'asset_context_read', arguments: { scopeRef, characterRef } });
+      assert.ok(Value.Check(MediaReadOutputSchema, compact.structuredContent));
+      assert.equal(compact.structuredContent.promptsIncluded, false); assert.equal(compact.structuredContent.promptCount, 1);
+      assert.equal(compact.structuredContent.prompts.length, 0); assert.equal(compact.structuredContent.requirements.length, 1);
+      const full = await client.callTool({ name: 'asset_context_read', arguments: { scopeRef, characterRef, detail: 'full' } });
+      assert.ok(Value.Check(MediaReadOutputSchema, full.structuredContent));
+      assert.equal(full.structuredContent.prompts[0]!.promptRef, prepared.structuredContent.prepared.promptRef);
+      checks.push('packaged atomic image preparation replay and compact/full asset reads shared across clients ' + index);
+
     }
     checks.push('retired inference tools are absent from packaged discovery');
     for (const client of clients) { const catalog = await client.listTools(); for (const name of ['decision_evaluate', 'research_claim_check', 'continuity_pair_check']) assert.ok(!catalog.tools.some(t => t.name === name)); }

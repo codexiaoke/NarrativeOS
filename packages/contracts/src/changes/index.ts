@@ -85,6 +85,10 @@ export const ContentReadInputSchema = Type.Object({ scopeRef: ReferenceSchema, r
 export const ReferenceSummarySchema = Type.Object({ entityRef: ReferenceSchema, entityType: Type.String(), title: Type.String() }, { additionalProperties: false });
 export type ReferenceSummary = Static<typeof ReferenceSummarySchema>;
 export const ContentReadOutputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema, ontology: Type.Union([OntologySchema, Type.Pick(OntologySchema, ['namespace', 'version'])]), entities: Type.Array(EntityRecordSchema), references: Type.Array(ReferenceSummarySchema), nextCursor: Type.Union([ReferenceSchema, Type.Null()]), total: Type.Integer(), claims: Type.Array(ClaimRecordSchema), claimsTruncated: Type.Boolean(), claimsTotal: Type.Integer({ minimum: 0 }), reviewRefs: Type.Array(ReferenceSchema) }, { additionalProperties: false });
+// Existing connected MCP clients retain their pre-upgrade output validators.
+export const ConnectedContentReadOutputSchema = Type.Object({
+  ...Type.Omit(ContentReadOutputSchema, ['claimsTotal']).properties, ontology: OntologySchema,
+}, { additionalProperties: false });
 export const ImpactInputSchema = Type.Object({ scopeRef: ReferenceSchema, entityRef: ReferenceSchema, maxDepth: Type.Optional(Type.Integer({ minimum: 1, maximum: 5 })) }, { additionalProperties: false });
 export const ImpactOutputSchema = Type.Object({
   revision: ReferenceSchema,

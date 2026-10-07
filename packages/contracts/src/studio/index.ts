@@ -48,6 +48,7 @@ export const StudioReadOutputSchema = Type.Object({ ...StudioStateSchema.propert
   subjectReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(ReviewReasonSchema) }, { additionalProperties: false })),
   candidateReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(ReviewReasonSchema) }, { additionalProperties: false })),
 }, { additionalProperties: false });
+export const ConnectedStudioReadOutputSchema = Type.Omit(StudioReadOutputSchema, ['historyIncluded', 'promptsIncluded', 'promptCount']);
 export type StudioReadOutput = Static<typeof StudioReadOutputSchema>;
 const WriteBase = { scopeRef: ReferenceSchema, expectedStudioRevision: ReferenceSchema, idempotencyKey: IdempotencyKeySchema };
 export const VisualSubjectSaveInputSchema = Type.Object({ ...WriteBase, subjectRef: Type.Optional(ReferenceSchema),

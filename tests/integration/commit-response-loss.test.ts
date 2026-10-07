@@ -74,7 +74,7 @@ test('提交落库后响应丢失且进程被强制终止；重启后 MCP 对账
   const restarted = await start();
   async function connect(token: string) {
     const client = new Client({ name: 'response-loss-probe', version: '1' }); clients.push(client);
-    await client.connect(new StreamableHTTPClientTransport(new URL(restarted.address + '/mcp'), { requestInit: { headers: { authorization: `Bearer ${token}` } } }) as unknown as Transport);
+    await client.connect(new StreamableHTTPClientTransport(new URL(restarted.address + '/mcp'), { requestInit: { headers: { authorization: `Bearer ${token}`, 'x-narrativeos-read-format': 'compact-v1' } } }) as unknown as Transport);
     return client;
   }
   const writer = await connect('test-writer'); const reader = await connect('test-reader');
