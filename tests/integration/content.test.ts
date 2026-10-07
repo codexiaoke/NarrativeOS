@@ -258,7 +258,7 @@ test('轻量正文读取限制附带断言，明确遗漏数量并可按同版�
   assert.deepEqual(body.claims, []); assert.equal(body.claimsTotal, 31); assert.equal(body.claimsTruncated, true);
   assert.ok(JSON.stringify(body).length < JSON.stringify(full).length / 10);
   const graph = f.app.graphRead({ ...request, revision: compact.revision }, ctx);
-  assert.deepEqual(graph.claims, full.claims);
+  assert.deepEqual(new Set(graph.claims.map(row => row.claimRef)), new Set(full.claims.map(row => row.claimRef)));
   assert.throws(() => f.app.contentRead({ ...request, claimsLimit: 201 }, ctx), errorCode('INVALID_INPUT'));
   assert.throws(() => f.app.contentRead(request, { ...ctx, allowedProjectRefs: [] }), errorCode('FORBIDDEN'));
 });

@@ -261,7 +261,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
       if (input.after && !sorted.some(e => e.entityRef === input.after)) return missing();
       const start = input.after ? sorted.findIndex(e => e.entityRef === input.after) + 1 : 0;
       const rows = sorted.slice(start, start + (input.limit ?? 20));
-      const claims = relatedClaims(state.claims, new Set(rows.map(e => e.entityRef))).sort((a, b) => a.claimRef.localeCompare(b.claimRef));
+      const claims = relatedClaims(state.claims, new Set(rows.map(e => e.entityRef)));
       const full = input.detail === 'full';
       const pageClaims = claims.slice(0, input.claimsLimit ?? (full ? 200 : 10));
       const visible = new Set([...rows.map(row => row.entityRef), ...pageClaims.map(row => row.claimRef)]);
