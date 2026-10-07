@@ -1,7 +1,7 @@
 import { BusinessError, Value } from '@narrativeos/contracts/common';
 import { AssetAdoptInputSchema, AssetImportInputSchema, AssetReviewInputSchema, ImagePromptSaveInputSchema, LookSaveInputSchema,
   MediaReadInputSchema, RequirementSaveInputSchema, type AssetAdoptInput, type AssetImportInput, type AssetReviewInput,
-  type ImagePromptSaveInput, type LookSaveInput, type MediaReadOutput, type MediaState, type MediaWriteOutput,
+  type ImagePromptSaveInput, type LookSaveInput, type MediaReadInput, type MediaReadOutput, type MediaState, type MediaWriteOutput,
   type RequirementSaveInput } from '@narrativeos/contracts/media';
 import type { ContentSnapshot } from '@narrativeos/contracts/changes';
 import type { AssetLibraryReuseInput, ReusableImage } from '@narrativeos/contracts/library';
@@ -10,6 +10,7 @@ import type { MediaFiles } from '../../ports/media.js';
 import type { System } from '../../ports/system.js';
 import type { ExecutionContext } from '../execution-context.js';
 import { authorize } from '../access/authorize.js';
+import { latestRecords } from '../../domain/media/read-selection.js';
 import { candidateReviewReasons } from '../../domain/media/candidate-review.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
@@ -89,24 +90,39 @@ export function createMedia(ports: { persistence: Persistence; system: System; f
         return { ref: candidateRef };
       });
     },
-    mediaRead(input: { scopeRef: string; characterRef: string }, ctx: ExecutionContext): MediaReadOutput {
+    mediaRead(input: MediaReadInput, ctx: ExecutionContext): MediaReadOutput {
       if (!Value.Check(MediaReadInputSchema, input)) invalid('人物资产读取参数无效。');
       const { narrative, project } = scope(input.scopeRef, ctx, 'read');
       character(narrative, input.characterRef);
       const state = persistence.read.media.read(input.scopeRef) ?? empty(input.scopeRef);
-      const looks = state.looks.filter(row => row.characterRef === input.characterRef);
-      const requirements = state.requirements.filter(row => row.characterRef === input.characterRef);
-      const requirementRefs = new Set(requirements.map(row => row.requirementRef));
-      const prompts = state.prompts.filter(row => requirementRefs.has(row.requirementRef));
-      const candidates = state.candidates.filter(row => requirementRefs.has(row.requirementRef));
+      const full = input.detail === 'full', includePrompts = input.includePrompts ?? full;
+      const selectedCandidate = input.candidateRef ? state.candidates.find(row => row.candidateRef === input.candidateRef) ?? missing() : undefined;
+      const selectedNeed = input.requirementRef ? requirement(state, input.requirementRef) : selectedCandidate ? requirement(state, selectedCandidate.requirementRef) : undefined;
+      const selectedLook = input.lookRef ? look(state, input.lookRef) : selectedNeed ? look(state, selectedNeed.lookRef) : undefined;
+      if ((selectedCandidate && selectedCandidate.characterRef !== input.characterRef)
+        || (selectedNeed && selectedNeed.characterRef !== input.characterRef) || (selectedLook && selectedLook.characterRef !== input.characterRef)
+        || (selectedCandidate && selectedNeed && selectedCandidate.requirementRef !== selectedNeed.requirementRef)
+        || (selectedNeed && selectedLook && selectedNeed.lookRef !== selectedLook.lookRef)) return missing();
+      const allLooks = state.looks.filter(row => row.characterRef === input.characterRef && (!selectedLook || row.lookRef === selectedLook.lookRef));
+      const allNeeds = state.requirements.filter(row => row.characterRef === input.characterRef
+        && (!selectedLook || row.lookRef === selectedLook.lookRef) && (!selectedNeed || row.requirementRef === selectedNeed.requirementRef));
+      const requirementRefs = new Set(allNeeds.map(row => row.requirementRef));
+      const allPrompts = state.prompts.filter(row => requirementRefs.has(row.requirementRef));
+      const candidates = state.candidates.filter(row => requirementRefs.has(row.requirementRef) && (!selectedCandidate || row.candidateRef === selectedCandidate.candidateRef));
       const candidateRefs = new Set(candidates.map(row => row.candidateRef));
       const assetRefs = new Set(candidates.map(row => row.assetRef));
+      const adoptions = state.adoptions.filter(row => requirementRefs.has(row.requirementRef));
+      const reviews = (state.reviews ?? []).filter(row => candidateRefs.has(row.candidateRef));
       return { scopeRef: input.scopeRef, revision: state.revision, narrativeRevision: project.scope.revision,
-        looks, requirements, prompts, candidates, reviews: (state.reviews ?? []).filter(row => candidateRefs.has(row.candidateRef)),
+        historyIncluded: full, promptsIncluded: includePrompts, promptCount: new Set(allPrompts.map(row => row.promptRef)).size,
+        looks: full ? allLooks : latestRecords(allLooks, row => row.lookRef),
+        requirements: full ? allNeeds : latestRecords(allNeeds, row => row.requirementRef),
+        prompts: includePrompts ? (full ? allPrompts : latestRecords(allPrompts, row => row.promptRef)) : [],
+        candidates, reviews: full ? reviews : latestRecords(reviews, row => row.candidateRef),
         assets: state.assets.filter(row => assetRefs.has(row.assetRef)),
-        adoptions: state.adoptions.filter(row => requirementRefs.has(row.requirementRef)),
+        adoptions: full ? adoptions : latestRecords(adoptions, row => row.requirementRef),
         requirementReviews: [...requirementRefs].map(ref => ({ ref, reasons: requirementReasons(state, ref, narrative) })).filter(row => row.reasons.length),
-        promptReviews: [...new Set(prompts.map(row => row.promptRef))].map(ref => ({ ref, reasons: promptReasons(state, ref, narrative) })).filter(row => row.reasons.length),
+        promptReviews: [...new Set(allPrompts.map(row => row.promptRef))].map(ref => ({ ref, reasons: promptReasons(state, ref, narrative) })).filter(row => row.reasons.length),
         candidateReviews: candidates.map(row => ({ ref: row.candidateRef, reasons: candidateReasons(state, row.candidateRef, narrative) })).filter(row => row.reasons.length),
       };
     },

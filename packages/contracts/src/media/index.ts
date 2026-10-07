@@ -80,7 +80,12 @@ export const AssetReviewInputSchema = Type.Object({ ...WriteBase, candidateRef: 
   note: Type.String({ minLength: 1, maxLength: 2000 }),
 }, { additionalProperties: false });
 export const MediaWriteOutputSchema = Type.Object({ revision: ReferenceSchema, ref: ReferenceSchema, version: Type.Optional(Type.Integer({ minimum: 1 })), replayed: Type.Boolean() }, { additionalProperties: false });
-export const MediaReadInputSchema = Type.Object({ scopeRef: ReferenceSchema, characterRef: ReferenceSchema }, { additionalProperties: false });
+export const MediaReadInputSchema = Type.Object({ scopeRef: ReferenceSchema, characterRef: ReferenceSchema,
+  lookRef: Type.Optional(ReferenceSchema), requirementRef: Type.Optional(ReferenceSchema), candidateRef: Type.Optional(ReferenceSchema),
+  detail: Type.Optional(Type.Union([Type.Literal('current'), Type.Literal('full')], { description: '默认 current 只读最新造型、需求及采用；full 展开历史版本。' })),
+  includePrompts: Type.Optional(Type.Boolean({ description: '默认不附提示词正文；detail=full 默认附带。' })),
+}, { additionalProperties: false });
+export type MediaReadInput = Static<typeof MediaReadInputSchema>;
 export const ImagePreviewInputSchema = Type.Object({ scopeRef: ReferenceSchema, assetRef: ReferenceSchema,
   kind: Type.Union([Type.Literal('character'), Type.Literal('studio')]),
 }, { additionalProperties: false });
@@ -93,6 +98,7 @@ export const ReviewItemSchema = Type.Object({ ref: ReferenceSchema, reasons: Typ
   Type.Literal('character_changed'), Type.Literal('look_changed'), Type.Literal('requirement_changed'), Type.Literal('prompt_changed'),
 ])) }, { additionalProperties: false });
 export const MediaReadOutputSchema = Type.Object({ ...MediaStateSchema.properties, narrativeRevision: ReferenceSchema,
+  historyIncluded: Type.Boolean(), promptsIncluded: Type.Boolean(), promptCount: Type.Integer({ minimum: 0 }),
   requirementReviews: Type.Array(ReviewItemSchema), promptReviews: Type.Array(ReviewItemSchema), candidateReviews: Type.Array(ReviewItemSchema),
 }, { additionalProperties: false });
 export type MediaReadOutput = Static<typeof MediaReadOutputSchema>;

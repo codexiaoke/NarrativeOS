@@ -34,7 +34,7 @@ export function CharacterAssets({ scopeRef, characterRef, characterName }: { sco
   useEffect(() => {
     const controller = new AbortController();
     setData(undefined); setError(''); setFileChoice(undefined); setCompare([]); setReviewChoice(undefined);
-    void api('/api/assets/context', { scopeRef, characterRef }, MediaReadOutputSchema, controller.signal)
+    void api('/api/assets/context', { scopeRef, characterRef, detail: 'full' }, MediaReadOutputSchema, controller.signal)
       .then(value => { if (!controller.signal.aborted) setData(value); })
       .catch(e => { if (!controller.signal.aborted) setError(message(e)); });
     return () => controller.abort();

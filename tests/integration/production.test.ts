@@ -50,7 +50,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   const scene = app.contentRead({ scopeRef, entityRef: sceneRef }, ctx).entities[0]!;
   const blockRef = (scene.payload.data as { blocks: { blockRef: string }[] }).blocks[0]!.blockRef;
   const pacing = (durationSeconds: number) => ({ beats: [{ kind: 'action' as const, blockRef, startSeconds: 0, durationSeconds, description: '推工具包到椅子下，松手并转身看门。' }] });
-  const mediaRead = () => media.mediaRead({ scopeRef, characterRef: personRef }, ctx);
+  const mediaRead = () => media.mediaRead({ scopeRef, characterRef: personRef, detail: 'full' }, ctx);
   const look = media.lookSave({ scopeRef, expectedMediaRevision: mediaRead().revision, idempotencyKey: 'look', characterRef: personRef,
     name: '婚礼', description: '深蓝色礼服。', source: ai }, ctx);
   const need = media.requirementSave({ scopeRef, expectedMediaRevision: mediaRead().revision, idempotencyKey: 'need', lookRef: look.ref,
@@ -60,7 +60,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   const characterImage = await media.assetImport({ scopeRef, expectedMediaRevision: mediaRead().revision, idempotencyKey: 'person-image',
     requirementRef: need.ref, promptRef: imagePrompt.ref, declaredMimeType: 'image/png', dataBase64: png.toString('base64'),
     source: { kind: 'client_generated', client: 'Codex' } }, ctx);
-  const studioRead = () => studio.studioRead({ scopeRef }, ctx);
+  const studioRead = () => studio.studioRead({ scopeRef, detail: 'full' }, ctx);
   const subject = studio.visualSubjectSave({ scopeRef, expectedStudioRevision: studioRead().revision, idempotencyKey: 'storyboard',
     kind: 'storyboard', anchorRef: sceneRef, blockRef, name: '第一镜', description: '将工具包推到椅子底下。', source: ai }, ctx);
   const visualPrompt = studio.visualPromptSave({ scopeRef, expectedStudioRevision: studioRead().revision, idempotencyKey: 'visual-prompt',
@@ -376,7 +376,7 @@ test('原生多镜头复用单提示入口：覆盖时长、跨镜头参考、�
     sceneRef, blockRefs: [blocks[i]!.blockRef], title: i ? '访客' : '门', action: i ? '访客走进房间。' : '门把手转动。',
     camera: '固定镜头', durationSeconds: i ? 10 : 5, characterRefs: i ? [personRef] : [], visualSubjectRefs: [], source: ai });
   const first = production.shotSave(shotInput(0), ctx), second = production.shotSave(shotInput(1), ctx);
-  const mr = () => media.mediaRead({ scopeRef, characterRef: personRef }, ctx);
+  const mr = () => media.mediaRead({ scopeRef, characterRef: personRef, detail: 'full' }, ctx);
   const look = media.lookSave({ scopeRef, expectedMediaRevision: mr().revision, idempotencyKey: 'look', characterRef: personRef, name: '日常', description: '灰衣', source: ai }, ctx);
   const need = media.requirementSave({ scopeRef, expectedMediaRevision: mr().revision, idempotencyKey: 'need', lookRef: look.ref, purpose: 'full_body', brief: '访客三视图', source: ai }, ctx);
   const pic = await media.assetImport({ scopeRef, expectedMediaRevision: mr().revision, idempotencyKey: 'pic', requirementRef: need.ref,

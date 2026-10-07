@@ -174,7 +174,7 @@ test('正文关系摘要截断后仍能分页读完图谱，项目固定自己�
     const count = Math.min(50, 205 - offset);
     await f.app.changesCommit(f.input(Array.from({ length: count }, (_, index) => ({ action: 'claim_create' as const, localRef: `new:fact_${index}`, claim: { ...assertion(person.entityRef, [], 'draft'), text: `待核对断言 ${offset + index}` } }))), ctx);
   }
-  const content = f.read(); assert.equal(content.claimsTruncated, true); assert.equal(content.claims.length, 200);
+  const content = f.app.contentRead({ scopeRef: f.project.scope.scopeRef, detail: 'full' }, ctx); assert.equal(content.claimsTruncated, true); assert.equal(content.claims.length, 200);
   const found: string[] = []; let after: string | undefined;
   do {
     const page = f.app.graphRead({ scopeRef: f.project.scope.scopeRef, revision: content.revision, limit: 100, ...(after ? { after } : {}) }, other);
@@ -184,7 +184,7 @@ test('正文关系摘要截断后仍能分页读完图谱，项目固定自己�
   const changedOntology = structuredClone(ontology);
   changedOntology.predicates.find(p => p.name === 'state')!.description = '新声明尚未迁移';
   const newApp = createApplication({ persistence: f.db, system, ontology: changedOntology });
-  assert.deepEqual(newApp.contentRead({ scopeRef: f.project.scope.scopeRef }, other).ontology, ontology);
+  assert.deepEqual(newApp.contentRead({ scopeRef: f.project.scope.scopeRef, detail: 'full' }, other).ontology, ontology);
 });
 test('按稳定引用读取当前对象和当时来源，拒绝跨项目及不存在的引用', async t => {
   const f = fixture(t);
@@ -241,4 +241,24 @@ test('虚构设定可由客户端采用，矛盾表述留给 LLM 审读；不能
   await f.app.changesCommit(f.input(operations), ctx);
   assert.equal(f.read().claims.length, 2); assert.ok(f.read().claims.every(c => c.claim.status === 'adopted' && c.decisionRefs.length === 0));
   await assert.rejects(f.app.changesCommit({ ...f.input([]), operations: [{ ...operations[0]!, passed: true }] } as unknown as ChangesCommitInput, ctx), errorCode('INVALID_INPUT'));
+});
+
+
+test('轻量正文读取限制附带断言，明确遗漏数量并可按同版图谱取回', async t => {
+  const f = fixture(t);
+  await f.app.changesCommit(f.input(evidenceOperations()), ctx);
+  const shop = find(f.read(), 'Location').entityRef, source = find(f.read(), 'Source').entityRef;
+  await f.app.changesCommit(f.input(Array.from({ length: 30 }, (_, i) => ({ action: 'claim_create' as const,
+    localRef: `new:extra${i}`, claim: { ...assertion(shop, [source]), text: `营业资料第${i}条`, object: { kind: 'text' as const, value: `第${i}条` } } }))), ctx);
+  const request = { scopeRef: f.project.scope.scopeRef, entityRef: shop };
+  const compact = f.app.contentRead(request, ctx), full = f.app.contentRead({ ...request, detail: 'full' }, ctx);
+  assert.equal(compact.claims.length, 10); assert.equal(compact.claimsTotal, 31); assert.equal(compact.claimsTruncated, true);
+  assert.deepEqual(compact.entities, full.entities); assert.equal('predicates' in compact.ontology, false);
+  const body = f.app.contentRead({ ...request, claimsLimit: 0 }, ctx);
+  assert.deepEqual(body.claims, []); assert.equal(body.claimsTotal, 31); assert.equal(body.claimsTruncated, true);
+  assert.ok(JSON.stringify(body).length < JSON.stringify(full).length / 10);
+  const graph = f.app.graphRead({ ...request, revision: compact.revision }, ctx);
+  assert.deepEqual(graph.claims, full.claims);
+  assert.throws(() => f.app.contentRead({ ...request, claimsLimit: 201 }, ctx), errorCode('INVALID_INPUT'));
+  assert.throws(() => f.app.contentRead(request, { ...ctx, allowedProjectRefs: [] }), errorCode('FORBIDDEN'));
 });

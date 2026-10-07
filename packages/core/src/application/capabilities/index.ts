@@ -132,7 +132,7 @@ export function createCapabilities(application: Application): readonly Capabilit
         inputSchema: VideoAdoptInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.videoAdopt }),
     ] : []),
     ...(studio ? [
-      define({ name: 'studio_read', path: '/api/studio/read', description: '读取道具、场景、分镜图的设计、提示词、真实候选、采用记录和版本复核状态。先读取现有项目与场次，避免重复建资产。',
+      define({ name: 'studio_read', path: '/api/studio/read', description: '读取场景、道具、分镜资产及写入基线。默认最新设计和采用；subjectRef/candidateRef 定位，includePrompts=true 读提示词，detail=full 展开历史。省略提示词不代表不存在，参见 promptCount。',
         inputSchema: StudioReadInputSchema, outputSchema: StudioReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: studio.studioRead }),
       define({ name: 'visual_subject_save', path: '/api/studio/subject/save', description: '保存道具、场景或分镜图设计。道具关联场次及可选段落，场景关联地点，分镜图关联场次和具体段落；修订复用 subjectRef。AI 提案须标明来源，不视为用户采用。',
         inputSchema: VisualSubjectSaveInputSchema, outputSchema: StudioWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: studio.visualSubjectSave }),
@@ -146,7 +146,7 @@ export function createCapabilities(application: Application): readonly Capabilit
         inputSchema: VisualReviewInputSchema, outputSchema: StudioWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: studio.visualReview }),
     ] : []),
     ...(media ? [
-      define({ name: 'asset_context_read', path: '/api/assets/context', description: '读取一位已保存人物的造型、不同用途的图片需求、提示词、真实图片候选、采用记录及需复核原因。revision 是媒体写入基线；人物正文版本另列。用户说“这张可以”时先用候选 ref 定位图片。',
+      define({ name: 'asset_context_read', path: '/api/assets/context', description: '读取人物资产及写入基线。默认最新造型、需求、采用及候选；可按 lookRef/requirementRef/candidateRef 定位，includePrompts=true 读取提示词，detail=full 展开历史。省略提示词不代表没有提示词，参见 promptCount。',
         inputSchema: MediaReadInputSchema, outputSchema: MediaReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: media.mediaRead }),
       define({ name: 'character_look_save', path: '/api/assets/look/save', description: '为当前人物保存或修订一套具体造型。首次不传 lookRef；修订复用 lookRef 并形成新版本。内容须来自用户或明确标为 AI 提案，不自动采用旧图。',
         inputSchema: LookSaveInputSchema, outputSchema: MediaWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: media.lookSave }),
@@ -186,7 +186,7 @@ export function createCapabilities(application: Application): readonly Capabilit
       inputSchema: GraphReadInputSchema, outputSchema: GraphReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.graphRead }),
     define({ name: 'changes_commit', path: '/api/changes/commit', description: '原子保存客户端 LLM 编写的故事、决定、未知项和显式图谱关系。客户端结合用户原话与上下文决定内容和采用状态；软件不做语义分类或创作质量放行。保留稳定引用、对象类型、来源版本、事务、幂等与权限校验。用户决定必须引用真实用户原话来源；AI 创作来源可以用于虚构设定，不冒充用户原话。草稿可不完整；版本冲突先重新读取。恢复旧稿是新修订，保留历史并重绑关联版本。',
       inputSchema: ChangesCommitInputSchema, outputSchema: ChangesCommitOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: application.changesCommit }),
-    define({ name: 'context_read', path: '/api/context/read', description: '读取同一分支的正文、已确定方向、未知项、来源及相关图谱断言，返回本体、版本及本页关联对象的同版本名称摘要。不把无关联正文当成完整图谱；coverage 显示覆盖范围。reviewRefs 中的决定、问题和断言缺少有效检查或依据已变化，暂不能当作当前正式确认；原话清楚且已保存时，不因此要求用户重复表态。对普通用户只说明作品状态及实际缺项，不展示内部字段或评分。limit 可省略使用默认分页；填写时必须为 1 至 20。翻页时同时沿用 revision 和 nextCursor，避免混合版本。',
+    define({ name: 'context_read', path: '/api/context/read', description: '读取指定正文及版本。默认附最多10条关联断言和本体标识；只读正文可设 claimsLimit=0，完整本体用 detail=full。claimsTotal/claimsTruncated 明确覆盖，更多关系用 graph_query 按同一 revision 分页。复用已读引用与写入回执，limit 为1–20。',
       inputSchema: ContentReadInputSchema, outputSchema: ContentReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.contentRead }),
     define({ name: 'impact_assess', path: '/api/impact/assess', description: '查询修改影响：affected 仅沿本体明确声明的依赖关系传播，包含草稿依赖；evidenceAffected 另列直接引用该对象为依据、需要复核的非拒绝断言。证据引用不自动让主语或后续对象失效，两类结果都不改变事实。truncated 表示依赖遍历有截断；evidenceTruncated 表示直接引用超过200条，可用 graph_query 按相同 entityRef 和返回 revision 分页读取，再按 evidenceRefs 核对。不能因 affected 为空就忽略证据引用。',
       inputSchema: ImpactInputSchema, outputSchema: ImpactOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.impactAssess }),

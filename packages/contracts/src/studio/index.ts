@@ -33,12 +33,18 @@ export const StudioStateSchema = Type.Object({ scopeRef: ReferenceSchema, revisi
   adoptions: Type.Array(VisualAdoptionSchema), reviews: Type.Array(VisualReviewSchema),
 }, { additionalProperties: false });
 export type StudioState = Static<typeof StudioStateSchema>;
-export const StudioReadInputSchema = Type.Object({ scopeRef: ReferenceSchema }, { additionalProperties: false });
+export const StudioReadInputSchema = Type.Object({ scopeRef: ReferenceSchema,
+  subjectRef: Type.Optional(ReferenceSchema), candidateRef: Type.Optional(ReferenceSchema),
+  detail: Type.Optional(Type.Union([Type.Literal('current'), Type.Literal('full')], { description: '默认 current 返回最新设计及采用；full 展开历史。' })),
+  includePrompts: Type.Optional(Type.Boolean({ description: '默认不附提示词正文；detail=full 默认附带。' })),
+}, { additionalProperties: false });
+export type StudioReadInput = Static<typeof StudioReadInputSchema>;
 const ReviewReasonSchema = Type.Union([
   Type.Literal('source_changed'), Type.Literal('design_changed'), Type.Literal('prompt_changed'),
 ]);
 export const StudioReadOutputSchema = Type.Object({ ...StudioStateSchema.properties,
   narrativeRevision: ReferenceSchema,
+  historyIncluded: Type.Boolean(), promptsIncluded: Type.Boolean(), promptCount: Type.Integer({ minimum: 0 }),
   subjectReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(ReviewReasonSchema) }, { additionalProperties: false })),
   candidateReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(ReviewReasonSchema) }, { additionalProperties: false })),
 }, { additionalProperties: false });

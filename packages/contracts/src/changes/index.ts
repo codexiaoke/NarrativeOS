@@ -79,10 +79,12 @@ export const ContentReadInputSchema = Type.Object({ scopeRef: ReferenceSchema, r
   episodeRef: Type.Optional(Type.Union([ReferenceSchema, Type.Null()], { description: '只读本集场次；null 只读未分集场次。' })),
   relatedToRef: Type.Optional(ReferenceSchema), entityTypes: Type.Optional(Type.Array(EntityTypeSchema, { minItems: 1, maxItems: 17, uniqueItems: true })),
   query: Type.Optional(Type.String({ minLength: 1, maxLength: 200, description: '已存正文的逐字检索，不作语义补写。' })),
+  detail: Type.Optional(Type.Union([Type.Literal('compact'), Type.Literal('full')], { description: '默认 compact 只返回本体标识及本页复核引用；full 包含完整本体。' })),
+  claimsLimit: Type.Optional(Type.Integer({ minimum: 0, maximum: 200, description: '附带关联断言数量：默认 compact 为 10、full 为 200；只读正文可设 0。完整关系用 graph_query 按同一 revision 分页。' })),
 }, { additionalProperties: false });
 export const ReferenceSummarySchema = Type.Object({ entityRef: ReferenceSchema, entityType: Type.String(), title: Type.String() }, { additionalProperties: false });
 export type ReferenceSummary = Static<typeof ReferenceSummarySchema>;
-export const ContentReadOutputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema, ontology: OntologySchema, entities: Type.Array(EntityRecordSchema), references: Type.Array(ReferenceSummarySchema), nextCursor: Type.Union([ReferenceSchema, Type.Null()]), total: Type.Integer(), claims: Type.Array(ClaimRecordSchema), claimsTruncated: Type.Boolean(), reviewRefs: Type.Array(ReferenceSchema) }, { additionalProperties: false });
+export const ContentReadOutputSchema = Type.Object({ scopeRef: ReferenceSchema, revision: ReferenceSchema, ontology: Type.Union([OntologySchema, Type.Pick(OntologySchema, ['namespace', 'version'])]), entities: Type.Array(EntityRecordSchema), references: Type.Array(ReferenceSummarySchema), nextCursor: Type.Union([ReferenceSchema, Type.Null()]), total: Type.Integer(), claims: Type.Array(ClaimRecordSchema), claimsTruncated: Type.Boolean(), claimsTotal: Type.Integer({ minimum: 0 }), reviewRefs: Type.Array(ReferenceSchema) }, { additionalProperties: false });
 export const ImpactInputSchema = Type.Object({ scopeRef: ReferenceSchema, entityRef: ReferenceSchema, maxDepth: Type.Optional(Type.Integer({ minimum: 1, maximum: 5 })) }, { additionalProperties: false });
 export const ImpactOutputSchema = Type.Object({
   revision: ReferenceSchema,

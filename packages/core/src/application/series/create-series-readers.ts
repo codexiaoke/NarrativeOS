@@ -42,6 +42,6 @@ export function createSeriesReaders(read: (scopeRef: string, revision: string | 
     const claims = relatedClaims(state.claims, new Set(page.map(row => row.entityRef)));
     return { scopeRef: state.scopeRef, revision: state.revision, ontology: state.ontology, entities: page, total: rows.length,
       nextCursor: start + page.length < rows.length ? page.at(-1)!.entityRef : null,
-      references: referenceSummaries(state.entities, page, claims.slice(0, 200)), claims: claims.slice(0, 200), claimsTruncated: claims.length > 200, reviewRefs: reviewRefs(state) };
+      references: referenceSummaries(state.entities, page, claims.slice(0, 200)), claims: claims.slice(0, 200), claimsTruncated: claims.length > 200, claimsTotal: claims.length, reviewRefs: reviewRefs(state) };
   } };
 }

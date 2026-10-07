@@ -29,7 +29,7 @@ export function StudioAssets({ scopeRef, kindFilter }: { scopeRef: string; kindF
   const [reviewChoice, setReviewChoice] = useState<{ candidateRef: string; note: string }>();
   useEffect(() => {
     const controller = new AbortController(); setData(undefined); setError(''); setReviewChoice(undefined);
-    void api('/api/studio/read', { scopeRef }, StudioReadOutputSchema, controller.signal)
+    void api('/api/studio/read', { scopeRef, detail: 'full' }, StudioReadOutputSchema, controller.signal)
       .then(value => { if (!controller.signal.aborted) setData(value); })
       .catch(e => { if (!controller.signal.aborted) setError(message(e)); });
     return () => controller.abort();

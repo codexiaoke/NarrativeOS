@@ -32,7 +32,7 @@ test('道具、场景和分镜图关联剧本，候选图片可读取且上游�
   const sceneRef = saved.created.find(row => row.localRef === 'new:opening')!.ref;
   const scene = app.contentRead({ scopeRef }, ctx).entities.find(row => row.entityRef === sceneRef)!;
   const blockRef = (scene.payload.data as { blocks: { blockRef: string }[] }).blocks[0]!.blockRef;
-  const read = () => studio.studioRead({ scopeRef }, ctx);
+  const read = () => studio.studioRead({ scopeRef, detail: 'full' }, ctx);
   const ai = { kind: 'ai' as const, note: 'Codex 根据已保存剧本提出。' };
   const specs = [
     { kind: 'prop' as const, anchorRef: sceneRef, blockRef, name: '工具包', description: '蓝色工具包，有提手。' },
@@ -68,4 +68,10 @@ test('道具、场景和分镜图关联剧本，候选图片可读取且上游�
   const adopted = studio.visualAdopt({ scopeRef, expectedStudioRevision: read().revision, idempotencyKey: 'adopt',
     subjectRef: subjects[2]!.ref, candidateRef: imported.ref }, ctx);
   assert.equal(read().adoptions.at(-1)?.adoptionRef, adopted.ref);
+  const focused = studio.studioRead({ scopeRef, candidateRef: imported.ref }, ctx);
+  assert.deepEqual(focused.subjects.map(row => row.subjectRef), [subjects[2]!.ref]);
+  assert.equal(focused.promptsIncluded, false); assert.equal(focused.promptCount, 1); assert.deepEqual(focused.prompts, []);
+  assert.deepEqual(focused.candidateReviews, []); assert.equal(focused.adoptions[0]?.adoptionRef, adopted.ref);
+  assert.equal(studio.studioRead({ scopeRef, subjectRef: subjects[2]!.ref, includePrompts: true }, ctx).prompts[0]?.promptRef, p.ref);
+  assert.throws(() => studio.studioRead({ scopeRef, subjectRef: subjects[0]!.ref, candidateRef: imported.ref }, ctx), errorCode('NOT_FOUND'));
 });

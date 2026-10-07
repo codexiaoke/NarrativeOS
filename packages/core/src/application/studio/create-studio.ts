@@ -3,7 +3,7 @@ import type { ContentSnapshot } from '@narrativeos/contracts/changes';
 import type { AssetLibraryReuseInput, ReusableImage } from '@narrativeos/contracts/library';
 import type { SceneData } from '@narrativeos/contracts/script';
 import { StudioReadInputSchema, VisualAdoptInputSchema, VisualImportInputSchema, VisualPromptSaveInputSchema,
-  VisualReviewInputSchema, VisualSubjectSaveInputSchema, type StudioReadOutput, type StudioState,
+  VisualReviewInputSchema, VisualSubjectSaveInputSchema, type StudioReadInput, type StudioReadOutput, type StudioState,
   type StudioWriteOutput, type VisualAdoptInput, type VisualImportInput, type VisualPromptSaveInput,
   type VisualReviewInput, type VisualSubjectSaveInput } from '@narrativeos/contracts/studio';
 import type { MediaFiles } from '../../ports/media.js';
@@ -11,6 +11,7 @@ import type { Persistence, UnitOfWork } from '../../ports/persistence.js';
 import type { System } from '../../ports/system.js';
 import type { ExecutionContext } from '../execution-context.js';
 import { authorize } from '../access/authorize.js';
+import { latestRecords } from '../../domain/media/read-selection.js';
 import { studioCandidateReviewReasons, type StudioReviewReason } from '../../domain/studio/candidate-review.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
@@ -90,16 +91,31 @@ export function createStudio(ports: { persistence: Persistence; system: System; 
         return { ref: candidateRef };
       });
     },
-    studioRead(input: { scopeRef: string }, ctx: ExecutionContext): StudioReadOutput {
+    studioRead(input: StudioReadInput, ctx: ExecutionContext): StudioReadOutput {
       if (!Value.Check(StudioReadInputSchema, input)) invalid('视觉资产读取参数无效。');
       const { narrative, project } = scope(input.scopeRef, ctx, 'read');
       const state = persistence.read.studio.read(input.scopeRef) ?? empty(input.scopeRef);
-      const subjectReviews = [...new Set(state.subjects.map(row => row.subjectRef))].map(ref => {
+      const full = input.detail === 'full', includePrompts = input.includePrompts ?? full;
+      const selectedCandidate = input.candidateRef ? candidate(state, input.candidateRef) : undefined;
+      const selectedSubject = input.subjectRef ? subject(state, input.subjectRef) : selectedCandidate ? subject(state, selectedCandidate.subjectRef) : undefined;
+      if (selectedCandidate && selectedSubject && selectedCandidate.subjectRef !== selectedSubject.subjectRef) return missing();
+      const subjects = state.subjects.filter(row => !selectedSubject || row.subjectRef === selectedSubject.subjectRef);
+      const subjectRefs = new Set(subjects.map(row => row.subjectRef));
+      const prompts = state.prompts.filter(row => subjectRefs.has(row.subjectRef));
+      const candidates = state.candidates.filter(row => subjectRefs.has(row.subjectRef) && (!selectedCandidate || row.candidateRef === selectedCandidate.candidateRef));
+      const candidateRefs = new Set(candidates.map(row => row.candidateRef)), assetRefs = new Set(candidates.map(row => row.assetRef));
+      const adoptions = state.adoptions.filter(row => subjectRefs.has(row.subjectRef)), reviews = state.reviews.filter(row => candidateRefs.has(row.candidateRef));
+      const subjectReviews = [...subjectRefs].map(ref => {
         const row = subject(state, ref);
         return { ref, reasons: row.anchorFingerprint !== liveFingerprint(narrative, row) ? ['source_changed' as const] : [] };
       }).filter(row => row.reasons.length);
-      return { ...state, narrativeRevision: project.scope.revision, subjectReviews,
-        candidateReviews: state.candidates.map(row => ({ ref: row.candidateRef, reasons: reasons(state, row.candidateRef, narrative) })).filter(row => row.reasons.length) };
+      return { scopeRef: state.scopeRef, revision: state.revision, narrativeRevision: project.scope.revision,
+        historyIncluded: full, promptsIncluded: includePrompts, promptCount: new Set(prompts.map(row => row.promptRef)).size,
+        subjects: full ? subjects : latestRecords(subjects, row => row.subjectRef),
+        prompts: includePrompts ? (full ? prompts : latestRecords(prompts, row => row.promptRef)) : [],
+        candidates, assets: state.assets.filter(row => assetRefs.has(row.assetRef)),
+        adoptions: full ? adoptions : latestRecords(adoptions, row => row.subjectRef), reviews: full ? reviews : latestRecords(reviews, row => row.candidateRef),
+        subjectReviews, candidateReviews: candidates.map(row => ({ ref: row.candidateRef, reasons: reasons(state, row.candidateRef, narrative) })).filter(row => row.reasons.length) };
     },
     visualSubjectSave(input: VisualSubjectSaveInput, ctx: ExecutionContext): StudioWriteOutput {
       if (!Value.Check(VisualSubjectSaveInputSchema, input)) invalid('视觉设计参数无效。');

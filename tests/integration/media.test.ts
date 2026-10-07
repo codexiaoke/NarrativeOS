@@ -26,7 +26,7 @@ test('人物造型、用途提示词、真实候选、采用和上游改动复�
   const created = await app.changesCommit({ scopeRef, expectedRevision: project.scope.revision, idempotencyKey: 'character', summary: '保存人物',
     operations: [{ action: 'entity_create', localRef: 'new:robot', payload: { entityType: 'Character', data: { name: '小礼', description: '受邀参加婚礼的服务机器人。' } } }] }, ctx);
   const characterRef = created.created[0]!.ref;
-  const read = () => media.mediaRead({ scopeRef, characterRef }, other);
+  const read = () => media.mediaRead({ scopeRef, characterRef, detail: 'full' }, other);
   const look = media.lookSave({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: 'look', characterRef,
     name: '婚礼宾客', description: '银白色机身、蓝色短礼服，胸前别一朵小花。', source }, ctx);
   assert.equal(look.version, 1);
@@ -79,6 +79,18 @@ test('人物造型、用途提示词、真实候选、采用和上游改动复�
   assert.equal(read().reviews?.at(-1)?.reviewRef, review.ref);
   assert.equal(read().candidateReviews.some(row => row.ref === imported.ref), false);
   assert.equal(read().candidateReviews.some(row => row.ref === alternative.ref), true);
+  const focused = media.mediaRead({ scopeRef, characterRef, candidateRef: imported.ref }, ctx);
+  assert.equal(focused.historyIncluded, false); assert.equal(focused.promptsIncluded, false);
+  assert.equal(focused.promptCount, 1); assert.deepEqual(focused.prompts, []);
+  assert.deepEqual(focused.candidates.map(row => row.candidateRef), [imported.ref]);
+  assert.deepEqual(focused.requirements.map(row => row.requirementRef), [face.ref]);
+  assert.equal(focused.candidateReviews.length, 0);
+  assert.deepEqual(media.mediaRead({ scopeRef, characterRef, candidateRef: alternative.ref }, ctx).candidateReviews[0]?.reasons, ['character_changed']);
+  assert.equal(media.mediaRead({ scopeRef, characterRef, requirementRef: face.ref, includePrompts: true }, ctx).prompts[0]?.text, read().prompts[0]?.text);
+  assert.throws(() => media.mediaRead({ scopeRef, characterRef, candidateRef: imported.ref, requirementRef: body.ref }, ctx), errorCode('NOT_FOUND'));
+  assert.equal(media.mediaRead({ scopeRef, characterRef }, ctx).adoptions.length, 1);
+  assert.ok(JSON.stringify(focused).length < JSON.stringify(read()).length / 2);
+
   media.assetAdopt({ scopeRef, expectedMediaRevision: read().revision, idempotencyKey: 'readopt-first', requirementRef: face.ref, candidateRef: imported.ref }, ctx);
   assert.equal(read().adoptions.at(-1)?.candidateRef, imported.ref);
   const changedAgain = app.projectOpen({ projectRef: project.project.projectRef }, ctx).scope.revision;

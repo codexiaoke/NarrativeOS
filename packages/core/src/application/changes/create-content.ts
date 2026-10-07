@@ -261,10 +261,15 @@ export function createContent(ports: { persistence: Persistence; system: System;
       if (input.after && !sorted.some(e => e.entityRef === input.after)) return missing();
       const start = input.after ? sorted.findIndex(e => e.entityRef === input.after) + 1 : 0;
       const rows = sorted.slice(start, start + (input.limit ?? 20));
-      const claims = relatedClaims(state.claims, new Set(rows.map(e => e.entityRef)));
-      return { scopeRef: state.scopeRef, revision: state.revision, ontology: state.ontology, entities: rows,
+      const claims = relatedClaims(state.claims, new Set(rows.map(e => e.entityRef))).sort((a, b) => a.claimRef.localeCompare(b.claimRef));
+      const full = input.detail === 'full';
+      const pageClaims = claims.slice(0, input.claimsLimit ?? (full ? 200 : 10));
+      const visible = new Set([...rows.map(row => row.entityRef), ...pageClaims.map(row => row.claimRef)]);
+      return { scopeRef: state.scopeRef, revision: state.revision,
+        ontology: full ? state.ontology : { namespace: state.ontology.namespace, version: state.ontology.version }, entities: rows,
         nextCursor: start + rows.length < sorted.length ? rows.at(-1)!.entityRef : null, total: sorted.length,
-        references: referenceSummaries(state.entities, rows, claims.slice(0, 200)), claims: claims.slice(0, 200), claimsTruncated: claims.length > 200, reviewRefs: reviewRefs(state) };
+        references: referenceSummaries(state.entities, rows, pageClaims), claims: pageClaims, claimsTotal: claims.length,
+        claimsTruncated: claims.length > pageClaims.length, reviewRefs: reviewRefs(state).filter(ref => full || visible.has(ref)) };
     },
     graphRead(input: GraphReadInput, ctx: ExecutionContext): GraphReadOutput {
       check(GraphReadInputSchema, input);
