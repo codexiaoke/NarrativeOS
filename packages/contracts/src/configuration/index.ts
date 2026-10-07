@@ -1,3 +1,4 @@
+import { AutoDLPrivateConfigSchema } from './autodl.js';
 import { Type, type Static } from '../common/index.js';
 
 export const GenerationServerSchema = Type.Object({ serverRef: Type.String({ minLength: 1, maxLength: 128 }),
@@ -23,6 +24,7 @@ export const ApplicationConfigSchema = Type.Object({
     port: Type.Integer({ minimum: 1024, maximum: 65535 }),
   }, { additionalProperties: false }),
   comfyui: Type.Optional(ComfyConfigurationSchema),
+  autodl: Type.Optional(AutoDLPrivateConfigSchema),
 }, { additionalProperties: false });
 export type ApplicationConfig = Static<typeof ApplicationConfigSchema>;
 

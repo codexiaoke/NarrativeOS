@@ -21,6 +21,12 @@ export function createConfiguration(ports: { configuration: ConfigurationStore }
       const comfyui = { ...(prior.config.comfyui ?? { apiUrl: '' }), ...input.changes.comfyui };
       if (comfyui.defaultServerRef === null) delete comfyui.defaultServerRef;
       serverCatalog(comfyui as ApplicationConfig['comfyui'], prior.revision);
+      if (prior.config.autodl?.serverRef) {
+        const ref = prior.config.autodl.serverRef;
+        const before = serverCatalog(prior.config.comfyui, prior.revision).servers.find(row => row.serverRef === ref);
+        const after = serverCatalog(comfyui as ApplicationConfig['comfyui'], prior.revision).servers.find(row => row.serverRef === ref);
+        if (!after || before?.apiUrl !== after.apiUrl) throw new BusinessError({ code: 'INVALID_INPUT', message: '请先解除 AutoDL 实例绑定，再移除服务器或更换地址。', retryable: false });
+      }
       const saved = await ports.configuration.replace(input.expectedRevision, { ...prior.config,
         comfyui: comfyui as NonNullable<ApplicationConfig['comfyui']> });
       return publicSnapshot(saved.config, saved.revision);

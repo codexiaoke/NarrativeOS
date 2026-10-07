@@ -44,6 +44,7 @@ const latest = <T extends { version: number }>(rows: T[]) => rows.reduce<T | und
 type Port = { nodeId: string; inputName: string; jsonPath?: (string | number)[] };
 
 export function createProduction(ports: { persistence: Persistence; system: System; imageFiles: MediaFiles; videoFiles: VideoFiles; filmRenderer?: FilmRenderer; mediaInspector?: MediaInspector;
+  withSubmissionGate?(apiUrl: string, submit: () => Promise<void>): Promise<void>;
   referenceMediaFiles?: ReferenceMediaFiles; comfy: ComfyClient; getComfyUrl(): Promise<string>; getComfyServers(): Promise<GenerationServerCatalog> }) {
   const { persistence, system, imageFiles, videoFiles, referenceMediaFiles, comfy } = ports;
   function scope(scopeRef: string, ctx: ExecutionContext, permission: 'read' | 'write', tx = persistence.read) {
@@ -810,6 +811,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
     async advanceJob(scopeRef: string, jobRef: string) {
       const { job, selectedPlan, selectedWorkflow, selectedPrompt, selectedShotPrompts } = stateForJob(scopeRef, jobRef);
       if (job.status === 'queued') {
+        const submit = async () => {
         if (!claimJob(scopeRef, jobRef)) return;
         try {
           generationSeconds(selectedWorkflow, selectedPlan.generationDuration);
@@ -836,6 +838,8 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
             row.stage = workflowCheckFailed ? error.message : error instanceof BusinessError ? error.detail.message : uncertain ? '正在核对云端任务' : '云端提交失败';
             if (!uncertain) row.errorCode = workflowCheckFailed ? 'workflow_check_failed' : error instanceof BusinessError ? 'execution_policy_failed' : 'submission_failed'; });
         }
+        };
+        if (ports.withSubmissionGate) await ports.withSubmissionGate(job.providerUrl, submit); else await submit();
         return;
       }
       if (job.cancelRequestedAt && job.providerPromptId && !job.cancelAttemptedAt && job.status !== 'collecting') {

@@ -1,0 +1,51 @@
+import { request as httpsRequest } from 'node:https';
+import { BusinessError } from '@narrativeos/contracts/common';
+import type { AutoDLClient } from '@narrativeos/core/ports';
+import type { AutoDLInstance } from '@narrativeos/contracts/configuration/autodl';
+
+// Fixed origin; no redirects, caller-supplied URL, upstream diagnostics or credentials in results.
+const origin = 'https://www.autodl.art';
+const prefix = '/api/v1/adl_dev/dev/instance/pro/';
+type Transport = (path: string, method: 'GET' | 'POST', token: string, body: Record<string, unknown>) => Promise<unknown>;
+const unavailable = () => new BusinessError({ code: 'INTERNAL_ERROR', message: 'AutoDL 请求未能确认，请检查网络和 Token 后刷新实例状态；不要把未确认的操作当作成功。', retryable: true });
+const object = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+const text = (value: unknown) => typeof value === 'string' ? value.slice(0, 300) : '';
+const request: Transport = async (path, method, token, body) => new Promise((resolve, reject) => {
+  const bytes = Buffer.from(JSON.stringify(body));
+  // The documented status endpoint uses a GET JSON body, which fetch disallows.
+  const req = httpsRequest(new URL(prefix + path, origin), { method, headers: { Authorization: token, 'Content-Type': 'application/json', 'Content-Length': bytes.length }, timeout: 12000 }, res => {
+    const chunks: Buffer[] = []; let length = 0;
+    res.on('data', (chunk: Buffer) => { length += chunk.length; if (length > 1024 * 1024) { res.destroy(); reject(unavailable()); } else chunks.push(chunk); });
+    res.on('error', () => reject(unavailable()));
+    res.on('end', () => {
+      if (res.statusCode === 401 || res.statusCode === 403) { reject(new BusinessError({ code: 'INVALID_INPUT', message: 'AutoDL Token 无效或没有实例访问权限，请在设置中更新。', retryable: false })); return; }
+      if (res.statusCode !== 200) { reject(unavailable()); return; }
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(unavailable()); }
+    });
+  });
+  req.on('timeout', () => req.destroy()); req.on('error', () => reject(unavailable())); req.end(bytes);
+});
+export function createAutoDLClient(transport: Transport = request): AutoDLClient {
+  async function call(path: string, method: 'GET' | 'POST', token: string, body: Record<string, unknown>) {
+    if (!token || /[\r\n]/.test(token)) throw new BusinessError({ code: 'INVALID_INPUT', message: '请先在网页设置中填写 AutoDL Token。', retryable: false });
+    const response = object(await transport(path, method, token, body));
+    if (response?.code !== 'Success') throw unavailable();
+    return response.data;
+  }
+  return {
+    async list(token, page) {
+      const data = object(await call('list', 'POST', token, { page_index: page, page_size: 20 }));
+      if (!Array.isArray(data?.list) || typeof data.max_page !== 'number' || !Number.isInteger(data.max_page) || data.max_page < 0) throw unavailable();
+      const instances: AutoDLInstance[] = data.list.map(value => {
+        const row = object(value); if (!row || typeof row.uuid !== 'string' || !/^pro-[A-Za-z0-9-]+$/.test(row.uuid) || typeof row.status !== 'string') throw unavailable();
+        const started = object(row.started_at);
+        return { instanceUuid: row.uuid, name: text(row.name), status: text(row.status), region: text(row.region_name), gpu: text(row.gpu_spec_uuid),
+          application: text(object(row.cg_application_info)?.application_name), chargeType: text(row.charge_type),
+          startedAt: started?.Valid === true && typeof started.Time === 'string' ? started.Time : null };
+      });
+      return { instances, page, totalPages: data.max_page };
+    },
+    async status(token, instanceUuid) { const data = await call('status', 'GET', token, { instance_uuid: instanceUuid }); if (typeof data !== 'string' || !data) throw unavailable(); return data.slice(0, 100); },
+    async power(token, instanceUuid, action) { await call(action === 'start' ? 'power_on' : 'power_off', 'POST', token, { instance_uuid: instanceUuid, ...(action === 'start' ? { payload: 'gpu' } : {}) }); },
+  };
+}

@@ -1,3 +1,4 @@
+import { AutoDLReadInputSchema, AutoDLSettingsOutputSchema, AutoDLPowerInputSchema, AutoDLPowerOutputSchema } from '@narrativeos/contracts/configuration/autodl';
 import { CreativeReviewReadInputSchema, CreativeReviewReadOutputSchema, CreativeReviewSaveInputSchema, CreativeReviewDecisionSaveInputSchema, CreativeRevisionSaveInputSchema, CreativeRecheckSaveInputSchema, CreativeReviewWriteOutputSchema } from '@narrativeos/contracts/reviews';
 import { NovelSourceImportInputSchema, NovelSourceImportOutputSchema } from '@narrativeos/contracts/development/import';
 import { VersionsListInputSchema, VersionsListOutputSchema, VersionsCompareInputSchema, VersionsCompareOutputSchema } from '@narrativeos/contracts/versions';
@@ -63,6 +64,10 @@ export function createCapabilities(application: Application): readonly Capabilit
   const library = application.library;
   const films = production?.films;
   return [
+    ...(application.autodl ? [
+      define({ name: 'compute_status', path: '/api/autodl/status', description: '检查网页已绑定的 AutoDL 实例状态与空闲关机监控，不开机、不计费、不返回 Token；实例运行不等于 ComfyUI 已就绪。', inputSchema: AutoDLReadInputSchema, outputSchema: AutoDLSettingsOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: true, run: (_input, ctx) => application.autodl!.refresh(ctx) }),
+      define({ name: 'compute_power', path: '/api/autodl/power', description: '对网页已绑定的 AutoDL 实例开机或关机。start 开始计费，仅在用户授权使用算力、生成准备完成后调用；stop 检查本机任务和远端队列。回执只表示请求已发送，随后用 compute_status 核对；未知状态不盲目重发。不创建或释放实例。', inputSchema: AutoDLPowerInputSchema, outputSchema: AutoDLPowerOutputSchema, permission: 'write', readOnly: false, idempotent: false, external: true, run: application.autodl.power }),
+    ] : []),
     define({ name: 'creative_review_read', path: '/api/reviews/read', description: '分页读取故事、剧本、镜头与剪辑的审读意见、取舍、返修和复查。current只表示稿件版本仍一致，不代表质量通过；翻页沿用catalogVersion与nextCursor。', inputSchema: CreativeReviewReadInputSchema, outputSchema: CreativeReviewReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.creativeReviewRead }),
     define({ name: 'creative_review_save', path: '/api/reviews/save', description: '保存客户端或用户对准确稿件版本的具体观察、依据、建议和审读范围。可引用场次blockRef及原文excerpt；不改稿、不评分、不采用。', inputSchema: CreativeReviewSaveInputSchema, outputSchema: CreativeReviewWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: application.creativeReviewSave }),
     define({ name: 'creative_review_decision_save', path: '/api/reviews/decision/save', description: '记录对审读意见的接受、暂缓或拒绝及理由，保留分歧。记录不改正文，不代表修改完成或质量通过，来源不能冒充用户。', inputSchema: CreativeReviewDecisionSaveInputSchema, outputSchema: CreativeReviewWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: application.creativeReviewDecisionSave }),

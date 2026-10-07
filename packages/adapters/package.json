@@ -8,7 +8,8 @@
     "./system": "./src/system/index.ts",
     "./files": "./src/files/index.ts",
     "./comfyui": "./src/comfyui/index.ts",
-    "./rendering": "./src/rendering/index.ts"
+    "./rendering": "./src/rendering/index.ts",
+    "./autodl": "./src/autodl/index.ts"
   },
   "dependencies": {
     "@ffprobe-installer/ffprobe": "2.1.2",

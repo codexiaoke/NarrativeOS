@@ -1,3 +1,4 @@
+import { AutoDLSettings } from '../features/configuration/autodl-settings';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ConfigurationOutputSchema, type ConfigurationOutput } from '@narrativeos/contracts/configuration';
 import { ProjectListOutputSchema, ProjectOpenSchema, type Project, type ProjectOpen } from '@narrativeos/contracts/projects';
@@ -44,7 +45,9 @@ export function App() {
   async function loadAfterLogin() {
     setError('');
     await refresh();
-    const projectRef = new URLSearchParams(location.search).get('project');
+    const settingsPage = new URLSearchParams(location.search).get('page') === 'settings';
+    if (settingsPage) setPage('settings');
+    const projectRef = settingsPage ? null : new URLSearchParams(location.search).get('project');
     if (projectRef) try { setProject(await api('/api/projects/open', { projectRef }, ProjectOpenSchema)); setPage('reading'); } catch (e) { setError(message(e)); }
     setReady(true); setAuthMode('ready');
   }
@@ -92,7 +95,7 @@ export function App() {
         </CardContent>
         <CardFooter className="mt-6 flex flex-wrap gap-2"><Button type="submit" disabled={busy}>{busy ? '正在处理…' : '保存配置'}</Button><Button type="button" variant="ghost" disabled={busy} onClick={() => void run(refresh)}>重新读取</Button></CardFooter>
       </form>
-    </Card><ServerSettings configuration={configuration} onSaved={setConfiguration} /></div>}
+    </Card><ServerSettings configuration={configuration} onSaved={setConfiguration} /><AutoDLSettings configuration={configuration} onChanged={refresh} /></div>}
     {ready && page === 'projects' && <section className="view-enter space-y-5" aria-label="作品列表">
       <div className="view-heading"><h1>作品</h1><Button variant="outline" disabled={busy} onClick={() => void run(refresh)}>刷新</Button></div>
       {!projects.length && <div className="empty-state"><p>还没有作品。</p><p className="mt-2 text-sm text-muted-foreground">在 AI 客户端开始创作后，作品会显示在这里。</p></div>}

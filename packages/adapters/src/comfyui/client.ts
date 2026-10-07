@@ -54,6 +54,13 @@ async function request(url: URL, init?: RequestInit, timeout = 30000) {
 }
 export function createComfyClient(): ComfyClient {
   return {
+    async queueEmpty({ baseUrl }) {
+      const response = await request(endpoint(baseUrl, 'queue'));
+      if (!response.ok) throw new Error('ComfyUI queue unavailable');
+      const data = object(await json(response));
+      if (!data || !Array.isArray(data.queue_running) || !Array.isArray(data.queue_pending)) throw new Error('ComfyUI queue invalid');
+      return data.queue_running.length === 0 && data.queue_pending.length === 0;
+    },
     async checkWorkflow({ baseUrl, graph }) {
       const response = await request(endpoint(baseUrl, 'object_info'), undefined, 10000);
       if (!response.ok) throw new Error('ComfyUI node metadata unavailable');

@@ -12,3 +12,5 @@ export type { MediaInspector } from './media-inspector.js';
 export type { LibraryRepository } from './library.js';
 
 export type { CreativeReviewRepository } from './reviews.js';
+
+export type { AutoDLClient } from './autodl.js';

@@ -29,6 +29,7 @@
 | [20 声画质量与素材检索](20-media-quality-and-retrieval.md) | 实际声画提取、返修复查关联、外部语义索引、美术与声音技能及验证边界 |
 | [21 与用户渐进共创](21-progressive-co-creation.md) | 大纲与重要选择讨论、具体选项、授权范围和决定记录的技能提示约定 |
 | [22 故事、剧本与分镜质量研发](22-creative-quality-development.md) | 准确版本审读返修、临时分镜与真实音频预演、分赛道技能及验证边界 |
+| [23 AutoDL 算力接入与费用控制](23-autodl-compute-control.md) | 网页 Token、实例绑定、按需开机与安全空闲关机；真实 API 待验收 |
 | [客户端调研依据](research/mcp-client-evidence.md) | 官方能力与实际待测项的边界 |
 | [TypeTale 功能对标调研](research/typetale-capability-gap-study-2026-09-24.md) | 官方功能依据、当前制作缺口与 Agent 交互下的补齐建议；尚非实施承诺 |
 | [中国微短剧创作质量调研](research/china-microdrama-quality-research-2026-10-05.md) | 市场背景、编导访谈与专业教学资料、题材适用范围及技能深化建议；尚非创作质量验收 |

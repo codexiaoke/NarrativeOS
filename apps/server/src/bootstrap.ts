@@ -1,3 +1,4 @@
+import { createAutoDLClient } from '@narrativeos/adapters/autodl';
 import { BusinessError } from '@narrativeos/contracts/common';
 import { initializeRuntime, acquireRuntimeLock, readPrivateJson, atomicJson, createAccountStore, createMediaFiles, createVideoFiles, createReferenceMediaFiles } from '@narrativeos/adapters/files';
 import { createComfyClient } from '@narrativeos/adapters/comfyui';
@@ -17,7 +18,7 @@ export function bootstrap(options: { databasePath: string; migrationsDirectory: 
   const persistence = createSqlitePersistence(options);
   const configuration = options.configPath ? createConfigurationStore(options.configPath) : undefined;
   const application = createApplication({ persistence, system, mediaFiles: createMediaFiles(join(dirname(options.databasePath), 'media')),
-    videoFiles: createVideoFiles(join(dirname(options.databasePath), 'video')), comfy: createComfyClient(),
+    autodl: createAutoDLClient(), videoFiles: createVideoFiles(join(dirname(options.databasePath), 'video')), comfy: createComfyClient(),
     referenceMediaFiles: createReferenceMediaFiles(join(dirname(options.databasePath), 'references')),
     mediaInspector: createMediaInspector({ root: join(dirname(options.databasePath), 'inspections'), videoRoot: join(dirname(options.databasePath), 'video') }),
     filmRenderer: createFilmRenderer({ root: join(dirname(options.databasePath), 'films'), videoRoot: join(dirname(options.databasePath), 'video'), imageRoot: join(dirname(options.databasePath), 'media'), referenceRoot: join(dirname(options.databasePath), 'references'), fontPath: options.fontPath ?? resolve('packaging/fonts/NotoSansSC-Regular.otf') }),
@@ -28,7 +29,13 @@ export function bootstrap(options: { databasePath: string; migrationsDirectory: 
   const advancing = new Map<string, Promise<void>>();
   let nextJob = 0;
   let rendering: Promise<void> | undefined;
+  let monitoring: Promise<void> | undefined;
+  let nextMonitorAt = 0;
   const advance = () => {
+    if (application.autodl && !monitoring && Date.now() >= nextMonitorAt) {
+      nextMonitorAt = Date.now() + 30000;
+      monitoring = application.autodl.tick().catch(() => {}).finally(() => { monitoring = undefined; });
+    }
     if (!rendering && application.production?.films) { const pending = application.production.films.pendingExports()[0];
       if (pending) rendering = application.production.films.advanceExport(pending.scopeRef, pending.exportRef).catch(error => { server.log.error({ error }, 'Film worker step failed'); }).finally(() => { rendering = undefined; }); }
     if (!application.production || advancing.size >= 8) return;
@@ -41,7 +48,7 @@ export function bootstrap(options: { databasePath: string; migrationsDirectory: 
     }
   };
   server.addHook('onListen', async () => { timer = setInterval(advance, 3000); timer.unref(); advance(); });
-  server.addHook('onClose', async () => { if (timer) clearInterval(timer); application.production?.films?.stopExports(); await Promise.all([...advancing.values(), ...(rendering ? [rendering] : [])]); persistence.close(); });
+  server.addHook('onClose', async () => { if (timer) clearInterval(timer); application.production?.films?.stopExports(); await Promise.all([...advancing.values(), ...(rendering ? [rendering] : []), ...(monitoring ? [monitoring] : [])]); persistence.close(); });
   return server;
 }
 

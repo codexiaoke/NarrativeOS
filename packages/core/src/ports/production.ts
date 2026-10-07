@@ -17,6 +17,7 @@ export interface ReferenceMediaFiles {
   read(sha256: string): Promise<Buffer>;
 }
 export interface ComfyClient {
+  queueEmpty?(input: { baseUrl: string }): Promise<boolean>;
   checkWorkflow?(input: { baseUrl: string; graph: WorkflowGraph }): Promise<WorkflowCompatibility>;
   submit(input: { baseUrl: string; jobRef: string; workflow: WorkflowRecord; graph: WorkflowGraph;
     prompt: string; globalPrompt?: string; negativePrompt?: string; generationDuration?: number;
