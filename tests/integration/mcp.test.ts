@@ -1,3 +1,4 @@
+import { ImagePrepareOutputSchema } from '@narrativeos/contracts/media';
 import { CreativeReviewWriteOutputSchema } from '@narrativeos/contracts/reviews';
 import { ProductionReadOutputSchema, ProductionWriteOutputSchema, WorkflowCheckOutputSchema } from '@narrativeos/contracts/production';
 import { VersionsListOutputSchema, VersionsCompareOutputSchema } from '@narrativeos/contracts/versions';
@@ -41,7 +42,7 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   }
   const writer = await connect('writer-token');
   const initial = await writer.listTools();
-  assert.deepEqual(initial.tools.map(t => t.name), ['asset_adopt', 'asset_context_read', 'asset_import', 'asset_library_read', 'asset_library_reuse', 'asset_library_search', 'asset_requirement_save', 'asset_review', 'asset_semantics_read', 'asset_semantics_save', 'changes_commit', 'character_look_save', 'context_read', 'continuity_report_read', 'creative_recheck_save', 'creative_review_decision_save', 'creative_review_read', 'creative_review_save', 'creative_revision_save', 'decision_read', 'film_export_cancel', 'film_export_read', 'film_export_retry', 'film_export_submit', 'film_readiness', 'generation_server_read', 'graph_query', 'image_preview', 'image_prompt_save', 'impact_assess', 'novel_source_import', 'ontology_upgrade_preview', 'production_read', 'project_create', 'project_list', 'project_open', 'reference_media_import', 'reference_media_reuse', 'script_outline_read', 'sequence_save', 'series_context_read', 'shot_save', 'spatial_layout_save', 'studio_read', 'task_read', 'versions_compare', 'versions_list', 'video_adopt', 'video_batch_cancel', 'video_batch_submit', 'video_feedback_save', 'video_inspect', 'video_job_cancel', 'video_job_retry', 'video_job_submit', 'video_plan_save', 'video_prompt_save', 'video_revision_review_save', 'video_revision_save', 'visual_adopt', 'visual_import', 'visual_prompt_save', 'visual_review', 'visual_subject_save', 'voice_identity_read', 'voice_identity_save', 'workflow_check', 'workflow_register']);
+  assert.deepEqual(initial.tools.map(t => t.name), ['asset_adopt', 'asset_context_read', 'asset_import', 'asset_library_read', 'asset_library_reuse', 'asset_library_search', 'asset_requirement_save', 'asset_review', 'asset_semantics_read', 'asset_semantics_save', 'changes_commit', 'character_look_save', 'context_read', 'continuity_report_read', 'creative_recheck_save', 'creative_review_decision_save', 'creative_review_read', 'creative_review_save', 'creative_revision_save', 'decision_read', 'film_export_cancel', 'film_export_read', 'film_export_retry', 'film_export_submit', 'film_readiness', 'generation_server_read', 'graph_query', 'image_prepare', 'image_preview', 'image_prompt_save', 'impact_assess', 'novel_source_import', 'ontology_upgrade_preview', 'production_read', 'project_create', 'project_list', 'project_open', 'reference_media_import', 'reference_media_reuse', 'script_outline_read', 'sequence_save', 'series_context_read', 'shot_save', 'spatial_layout_save', 'studio_read', 'task_read', 'versions_compare', 'versions_list', 'video_adopt', 'video_batch_cancel', 'video_batch_submit', 'video_feedback_save', 'video_inspect', 'video_job_cancel', 'video_job_retry', 'video_job_submit', 'video_plan_save', 'video_prompt_save', 'video_revision_review_save', 'video_revision_save', 'visual_adopt', 'visual_import', 'visual_prompt_save', 'visual_review', 'visual_subject_save', 'voice_identity_read', 'voice_identity_save', 'workflow_check', 'workflow_register']);
   for (const tool of initial.tools) { assert.equal(tool.inputSchema.type, 'object'); assert.equal(tool.inputSchema.additionalProperties, false); assert.equal(tool.outputSchema?.type, 'object'); }
   const created = await writer.callTool({ name: 'project_create', arguments: { name: 'MCP 共创', idempotencyKey: 'one' } });
   assert.ok(Value.Check(ProjectCreateOutputSchema, created.structuredContent));
@@ -189,6 +190,19 @@ test('真实 HTTP MCP 初始化、工具发现、重连、跨身份读取与权�
   assert.ok(Value.Check(ChangesCommitOutputSchema, restored.structuredContent));
   assert.notEqual(restored.structuredContent.revision, committed.structuredContent.revision);
   assert.deepEqual((await reconnected.listTools()).tools, initial.tools);
+  const personSaved = await reconnected.callTool({ name: 'changes_commit', arguments: { scopeRef: record.scope.scopeRef,
+    expectedRevision: restored.structuredContent.revision, idempotencyKey: 'prepare-person', summary: '图片协议人物', operations: [
+      { action: 'entity_create', localRef: 'new:person', payload: { entityType: 'Character', data: { name: '林宁' } } },
+    ] } });
+  assert.ok(Value.Check(ChangesCommitOutputSchema, personSaved.structuredContent));
+  const preparation = { scopeRef: record.scope.scopeRef, characterRef: personSaved.structuredContent.created[0]!.ref,
+    expectedMediaRevision: 'media:empty', idempotencyKey: 'prepare-image', look: { mode: 'save', name: '校服', description: '蓝灰校服' },
+    requirement: { purpose: 'full_body', brief: '全身三视图' }, prompt: { framing: 'head_to_toe', focus: '装造', text: '蓝灰校服的正侧背三视图' },
+    source: { kind: 'ai', note: '协议测试' } };
+  const prepared = await reconnected.callTool({ name: 'image_prepare', arguments: preparation });
+  assert.ok(Value.Check(ImagePrepareOutputSchema, prepared.structuredContent));
+  const prepareHttp = await fetch(address + '/api/assets/prepare', { method: 'POST', headers: { authorization: 'Bearer writer-token', 'content-type': 'application/json' }, body: JSON.stringify(preparation) });
+  assert.deepEqual(await prepareHttp.json(), { ...prepared.structuredContent, replayed: true });
   const unauthenticated = await fetch(address + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
   assert.equal(unauthenticated.status, 401);
 });

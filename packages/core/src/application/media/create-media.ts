@@ -1,6 +1,6 @@
 import { BusinessError, Value } from '@narrativeos/contracts/common';
 import { AssetAdoptInputSchema, AssetImportInputSchema, AssetReviewInputSchema, ImagePromptSaveInputSchema, LookSaveInputSchema,
-  MediaReadInputSchema, RequirementSaveInputSchema, type AssetAdoptInput, type AssetImportInput, type AssetReviewInput,
+  MediaReadInputSchema, RequirementSaveInputSchema, ImagePrepareInputSchema, type ImagePrepareInput, type ImagePrepareOutput, type AssetAdoptInput, type AssetImportInput, type AssetReviewInput,
   type ImagePromptSaveInput, type LookSaveInput, type MediaReadInput, type MediaReadOutput, type MediaState, type MediaWriteOutput,
   type RequirementSaveInput } from '@narrativeos/contracts/media';
 import type { ContentSnapshot } from '@narrativeos/contracts/changes';
@@ -20,6 +20,7 @@ const newest = <T extends { version: number }>(records: readonly T[]): T | undef
 const look = (state: MediaState, ref: string) => newest(state.looks.filter(row => row.lookRef === ref)) ?? missing();
 const requirement = (state: MediaState, ref: string) => newest(state.requirements.filter(row => row.requirementRef === ref)) ?? missing();
 const prompt = (state: MediaState, ref: string) => newest(state.prompts.filter(row => row.promptRef === ref)) ?? missing();
+type MediaChange = { ref: string; version?: number; prepared?: ImagePrepareOutput['prepared'] };
 type ReviewReason = 'character_changed' | 'look_changed' | 'requirement_changed' | 'prompt_changed';
 function distinct(reasons: ReviewReason[]): ReviewReason[] { return [...new Set(reasons)]; }
 
@@ -56,7 +57,7 @@ export function createMedia(ports: { persistence: Persistence; system: System; f
       ...(row.promptRef ? { promptVersion: prompt(state, row.promptRef).version } : {}) }, state.reviews ?? []);
   }
   function write<I extends { scopeRef: string; expectedMediaRevision: string; idempotencyKey: string }>(action: string, input: I, ctx: ExecutionContext,
-    change: (state: MediaState, narrative: ContentSnapshot) => { ref: string; version?: number }): MediaWriteOutput {
+    change: (state: MediaState, narrative: ContentSnapshot) => MediaChange): MediaWriteOutput & Pick<MediaChange, 'prepared'> {
     scope(input.scopeRef, ctx, 'write');
     const operation = { clientId: ctx.clientId, action, scopeRef: input.scopeRef, key: input.idempotencyKey };
     const fingerprint = system.fingerprint(input);
@@ -73,10 +74,46 @@ export function createMedia(ports: { persistence: Persistence; system: System; f
       const changed = change(state, narrative);
       state.revision = system.newRef('media_rev');
       tx.media.save(state, input.expectedMediaRevision);
-      const result: MediaWriteOutput = { revision: state.revision, ref: changed.ref, ...(changed.version ? { version: changed.version } : {}), replayed: false };
+      const result = { revision: state.revision, ...changed, replayed: false };
       tx.operations.save({ ...operation, fingerprint, result });
       return result;
     });
+  }
+  function saveLook(state: MediaState, narrative: ContentSnapshot, input: LookSaveInput) {
+    const person = character(narrative, input.characterRef);
+    const previous = input.lookRef ? look(state, input.lookRef) : undefined;
+    if (previous && previous.characterRef !== input.characterRef) invalid('不能把另一位人物的造型改到这里。');
+    const ref = previous?.lookRef ?? system.newRef('look'), version = (previous?.version ?? 0) + 1;
+    state.looks.push({ lookRef: ref, version, characterRef: input.characterRef, characterRevision: person.recordRevision,
+      name: input.name, description: input.description, source: input.source, createdAt: system.now() });
+    return { ref, version };
+  }
+  function saveRequirement(state: MediaState, narrative: ContentSnapshot, input: RequirementSaveInput) {
+    const currentLook = look(state, input.lookRef), person = character(narrative, currentLook.characterRef);
+    const previous = input.requirementRef ? requirement(state, input.requirementRef) : undefined;
+    if (previous && (previous.lookRef !== input.lookRef || previous.purpose !== input.purpose)) invalid('已有图片需求不能变更所属造型或用途，请新增一项。');
+    const ref = previous?.requirementRef ?? system.newRef('requirement'), version = (previous?.version ?? 0) + 1;
+    state.requirements.push({ requirementRef: ref, version, characterRef: currentLook.characterRef, characterRevision: person.recordRevision,
+      lookRef: currentLook.lookRef, lookVersion: currentLook.version, purpose: input.purpose, brief: input.brief, source: input.source, createdAt: system.now() });
+    return { ref, version };
+  }
+  function savePrompt(state: MediaState, narrative: ContentSnapshot, input: ImagePromptSaveInput) {
+    const need = requirement(state, input.requirementRef), currentLook = look(state, need.lookRef), person = character(narrative, need.characterRef);
+    if (requirementReasons(state, need.requirementRef, narrative).length) invalid('人物或造型已变化，请先复核图片需求。');
+    const framings = {
+      face_closeup: ['head_and_shoulders'], full_body: ['head_to_toe'], side_profile: ['head_and_shoulders'],
+      expression: ['head_and_shoulders', 'detail_crop'], outfit: ['head_and_shoulders', 'head_to_toe', 'detail_crop'],
+      action_pose: ['head_to_toe'],
+    } as const;
+    if (!framings[need.purpose].some(framing => framing === input.framing)) invalid('画面范围须与图片用途一致。');
+    const previous = input.promptRef ? prompt(state, input.promptRef) : undefined;
+    if (previous && previous.requirementRef !== need.requirementRef) invalid('不能把提示词改到另一项图片需求。');
+    for (const other of state.prompts) if (other.lookRef === need.lookRef && other.purpose !== need.purpose && other.text.trim() === input.text.trim()) invalid('不同图片用途不能使用完全相同的提示词。');
+    const ref = previous?.promptRef ?? system.newRef('image_prompt'), version = (previous?.version ?? 0) + 1;
+    state.prompts.push({ promptRef: ref, version, requirementRef: need.requirementRef, requirementVersion: need.version,
+      lookRef: currentLook.lookRef, lookVersion: currentLook.version, characterRef: need.characterRef, characterRevision: person.recordRevision,
+      purpose: need.purpose, framing: input.framing, focus: input.focus, text: input.text, source: input.source, createdAt: system.now() });
+    return { ref, version };
   }
   return {
     importStoredAsset(input: Extract<AssetLibraryReuseInput, { targetKind: 'character' }>, asset: ReusableImage, ctx: ExecutionContext): MediaWriteOutput {
@@ -126,50 +163,35 @@ export function createMedia(ports: { persistence: Persistence; system: System; f
         candidateReviews: candidates.map(row => ({ ref: row.candidateRef, reasons: candidateReasons(state, row.candidateRef, narrative) })).filter(row => row.reasons.length),
       };
     },
+    imagePrepare(input: ImagePrepareInput, ctx: ExecutionContext): ImagePrepareOutput {
+      if (!Value.Check(ImagePrepareInputSchema, input)) invalid('图片准备参数无效。');
+      const result = write('image_prepare', input, ctx, (state, narrative) => {
+        const person = character(narrative, input.characterRef);
+        let selected: { ref: string; version: number };
+        if (input.look.mode === 'reuse') {
+          const current = look(state, input.look.lookRef);
+          if (current.characterRef !== person.entityRef) invalid('不能复用另一位人物的造型。');
+          selected = { ref: current.lookRef, version: current.version };
+        } else selected = saveLook(state, narrative, { ...input, ...input.look });
+        const need = saveRequirement(state, narrative, { ...input, ...input.requirement, lookRef: selected.ref });
+        const savedPrompt = savePrompt(state, narrative, { ...input, ...input.prompt, requirementRef: need.ref });
+        return { ref: savedPrompt.ref, prepared: { lookRef: selected.ref, lookVersion: selected.version,
+          requirementRef: need.ref, requirementVersion: need.version, promptRef: savedPrompt.ref, promptVersion: savedPrompt.version } };
+      });
+      if (!result.prepared) throw new Error('Missing image preparation receipt.');
+      return { revision: result.revision, ref: result.ref, replayed: result.replayed, prepared: result.prepared };
+    },
     lookSave(input: LookSaveInput, ctx: ExecutionContext): MediaWriteOutput {
       if (!Value.Check(LookSaveInputSchema, input)) invalid('人物造型参数无效。');
-      return write('look_save', input, ctx, (state, narrative) => {
-        const person = character(narrative, input.characterRef);
-        const previous = input.lookRef ? look(state, input.lookRef) : undefined;
-        if (previous && previous.characterRef !== input.characterRef) invalid('不能把另一位人物的造型改到这里。');
-        const ref = previous?.lookRef ?? system.newRef('look'), version = (previous?.version ?? 0) + 1;
-        state.looks.push({ lookRef: ref, version, characterRef: input.characterRef, characterRevision: person.recordRevision,
-          name: input.name, description: input.description, source: input.source, createdAt: system.now() });
-        return { ref, version };
-      });
+      return write('look_save', input, ctx, (state, narrative) => saveLook(state, narrative, input));
     },
     requirementSave(input: RequirementSaveInput, ctx: ExecutionContext): MediaWriteOutput {
       if (!Value.Check(RequirementSaveInputSchema, input)) invalid('图片需求参数无效。');
-      return write('asset_requirement_save', input, ctx, (state, narrative) => {
-        const currentLook = look(state, input.lookRef), person = character(narrative, currentLook.characterRef);
-        const previous = input.requirementRef ? requirement(state, input.requirementRef) : undefined;
-        if (previous && (previous.lookRef !== input.lookRef || previous.purpose !== input.purpose)) invalid('已有图片需求不能变更所属造型或用途，请新增一项。');
-        const ref = previous?.requirementRef ?? system.newRef('requirement'), version = (previous?.version ?? 0) + 1;
-        state.requirements.push({ requirementRef: ref, version, characterRef: currentLook.characterRef, characterRevision: person.recordRevision,
-          lookRef: currentLook.lookRef, lookVersion: currentLook.version, purpose: input.purpose, brief: input.brief, source: input.source, createdAt: system.now() });
-        return { ref, version };
-      });
+      return write('asset_requirement_save', input, ctx, (state, narrative) => saveRequirement(state, narrative, input));
     },
     imagePromptSave(input: ImagePromptSaveInput, ctx: ExecutionContext): MediaWriteOutput {
       if (!Value.Check(ImagePromptSaveInputSchema, input)) invalid('图片提示词参数无效。');
-      return write('image_prompt_save', input, ctx, (state, narrative) => {
-        const need = requirement(state, input.requirementRef), currentLook = look(state, need.lookRef), person = character(narrative, need.characterRef);
-        if (requirementReasons(state, need.requirementRef, narrative).length) invalid('人物或造型已变化，请先复核图片需求。');
-        const framings = {
-          face_closeup: ['head_and_shoulders'], full_body: ['head_to_toe'], side_profile: ['head_and_shoulders'],
-          expression: ['head_and_shoulders', 'detail_crop'], outfit: ['head_and_shoulders', 'head_to_toe', 'detail_crop'],
-          action_pose: ['head_to_toe'],
-        } as const;
-        if (!framings[need.purpose].some(framing => framing === input.framing)) invalid('画面范围须与图片用途一致。');
-        const previous = input.promptRef ? prompt(state, input.promptRef) : undefined;
-        if (previous && previous.requirementRef !== need.requirementRef) invalid('不能把提示词改到另一项图片需求。');
-        for (const other of state.prompts) if (other.lookRef === need.lookRef && other.purpose !== need.purpose && other.text.trim() === input.text.trim()) invalid('不同图片用途不能使用完全相同的提示词。');
-        const ref = previous?.promptRef ?? system.newRef('image_prompt'), version = (previous?.version ?? 0) + 1;
-        state.prompts.push({ promptRef: ref, version, requirementRef: need.requirementRef, requirementVersion: need.version,
-          lookRef: currentLook.lookRef, lookVersion: currentLook.version, characterRef: need.characterRef, characterRevision: person.recordRevision,
-          purpose: need.purpose, framing: input.framing, focus: input.focus, text: input.text, source: input.source, createdAt: system.now() });
-        return { ref, version };
-      });
+      return write('image_prompt_save', input, ctx, (state, narrative) => savePrompt(state, narrative, input));
     },
     async assetImport(input: AssetImportInput, ctx: ExecutionContext): Promise<MediaWriteOutput> {
       if (!Value.Check(AssetImportInputSchema, input)) invalid('图片导入参数无效。');

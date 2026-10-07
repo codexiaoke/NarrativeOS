@@ -16,7 +16,7 @@ import { OntologyUpgradePreviewInputSchema, OntologyUpgradePreviewOutputSchema }
 import { AssetLibraryReadInputSchema, AssetLibraryReadOutputSchema, AssetLibraryReuseObjectSchema, AssetLibraryReuseOutputSchema } from '@narrativeos/contracts/library';
 import { MediaReadInputSchema, MediaReadOutputSchema, LookSaveInputSchema, RequirementSaveInputSchema,
   ImagePromptSaveInputSchema, AssetImportInputSchema, AssetAdoptInputSchema, AssetReviewInputSchema, MediaWriteOutputSchema,
-  ImagePreviewInputSchema, ImagePreviewOutputSchema } from '@narrativeos/contracts/media';
+  ImagePrepareInputSchema, ImagePrepareOutputSchema, ImagePreviewInputSchema, ImagePreviewOutputSchema } from '@narrativeos/contracts/media';
 import { StudioReadInputSchema, StudioReadOutputSchema, VisualSubjectSaveInputSchema, VisualPromptSaveInputSchema,
   VisualImportInputSchema, VisualAdoptInputSchema, VisualReviewInputSchema, StudioWriteOutputSchema } from '@narrativeos/contracts/studio';
 import { ProductionReadInputSchema, ProductionReadOutputSchema, ShotSaveInputSchema, SpatialLayoutSaveInputSchema, VideoPromptSaveInputSchema,
@@ -148,6 +148,8 @@ export function createCapabilities(application: Application): readonly Capabilit
     ...(media ? [
       define({ name: 'asset_context_read', path: '/api/assets/context', description: '读取人物资产及写入基线。默认最新造型、需求、采用及候选；可按 lookRef/requirementRef/candidateRef 定位，includePrompts=true 读取提示词，detail=full 展开历史。省略提示词不代表没有提示词，参见 promptCount。',
         inputSchema: MediaReadInputSchema, outputSchema: MediaReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: media.mediaRead }),
+      define({ name: 'image_prepare', path: '/api/assets/prepare', description: '一次原子保存人物图片所需的造型、用途和提示词，共用来源说明。look.mode=reuse 复用已存造型，save 新建或修订；prepared 返回导入所需 requirementRef/promptRef，revision 可直接用于下一次写入。不生成图片、不采用候选。',
+        inputSchema: ImagePrepareInputSchema, outputSchema: ImagePrepareOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: media.imagePrepare }),
       define({ name: 'character_look_save', path: '/api/assets/look/save', description: '为当前人物保存或修订一套具体造型。首次不传 lookRef；修订复用 lookRef 并形成新版本。内容须来自用户或明确标为 AI 提案，不自动采用旧图。',
         inputSchema: LookSaveInputSchema, outputSchema: MediaWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: media.lookSave }),
       define({ name: 'asset_requirement_save', path: '/api/assets/requirement/save', description: '为某造型按当前制作需要保存具体图片用途：脸部、全身、侧脸、表情、服装或动作姿态；不要求凑齐固定套数。修订复用 requirementRef，关联的旧提示词和候选会显示待复核。',

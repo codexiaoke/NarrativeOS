@@ -4,7 +4,7 @@ import type { ContentRepository } from './content.js';
 import type { ChangesCommitOutput } from '@narrativeos/contracts/changes';
 import type { DecisionRecord } from '@narrativeos/contracts/decisions';
 import type { Project, ProjectOpen, ProjectCreateOutput } from '@narrativeos/contracts/projects';
-import type { MediaWriteOutput } from '@narrativeos/contracts/media';
+import type { MediaWriteOutput, ImagePrepareOutput } from '@narrativeos/contracts/media';
 import type { StudioWriteOutput } from '@narrativeos/contracts/studio';
 import type { MediaRepository } from './media.js';
 import type { StudioRepository } from './studio.js';
@@ -15,7 +15,7 @@ import type { LibraryRepository } from './library.js';
 
 export interface OperationRecord {
   clientId: string; action: string; scopeRef: string; key: string;
-  fingerprint: string; result: ProjectCreateOutput | ChangesCommitOutput | MediaWriteOutput | StudioWriteOutput | ProductionWriteOutput | AssetSemanticsWriteOutput | CreativeReviewWriteOutput;
+  fingerprint: string; result: ProjectCreateOutput | ChangesCommitOutput | MediaWriteOutput | ImagePrepareOutput | StudioWriteOutput | ProductionWriteOutput | AssetSemanticsWriteOutput | CreativeReviewWriteOutput;
 }
 export interface ProjectRepository {
   listScopes(input: { allowedProjectRefs: readonly string[] | null }): ProjectOpen[];

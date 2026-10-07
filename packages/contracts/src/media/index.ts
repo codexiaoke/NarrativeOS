@@ -71,6 +71,25 @@ export const ImagePromptSaveInputSchema = Type.Object({ ...WriteBase, requiremen
   framing: ImageFramingSchema, focus: Type.String({ minLength: 1, maxLength: 2000 }),
   text: Type.String({ minLength: 1, maxLength: 8000 }), source: CreativeSourceSchema,
 }, { additionalProperties: false });
+export const ImagePrepareInputSchema = Type.Object({ ...WriteBase, characterRef: ReferenceSchema,
+  look: Type.Union([
+    Type.Object({ mode: Type.Literal('reuse'), lookRef: ReferenceSchema }, { additionalProperties: false }),
+    Type.Object({ mode: Type.Literal('save'), lookRef: Type.Optional(ReferenceSchema), name: LookSaveInputSchema.properties.name,
+      description: LookSaveInputSchema.properties.description }, { additionalProperties: false }),
+  ]),
+  requirement: Type.Object({ requirementRef: Type.Optional(ReferenceSchema), purpose: ImagePurposeSchema,
+    brief: RequirementSaveInputSchema.properties.brief }, { additionalProperties: false }),
+  prompt: Type.Object({ promptRef: Type.Optional(ReferenceSchema), framing: ImageFramingSchema,
+    focus: ImagePromptSaveInputSchema.properties.focus, text: ImagePromptSaveInputSchema.properties.text }, { additionalProperties: false }),
+  source: CreativeSourceSchema,
+}, { additionalProperties: false });
+export const ImagePrepareOutputSchema = Type.Object({ revision: ReferenceSchema, ref: ReferenceSchema, replayed: Type.Boolean(),
+  prepared: Type.Object({ lookRef: ReferenceSchema, lookVersion: Type.Integer({ minimum: 1 }),
+    requirementRef: ReferenceSchema, requirementVersion: Type.Integer({ minimum: 1 }),
+    promptRef: ReferenceSchema, promptVersion: Type.Integer({ minimum: 1 }) }, { additionalProperties: false }),
+}, { additionalProperties: false });
+export type ImagePrepareInput = Static<typeof ImagePrepareInputSchema>;
+export type ImagePrepareOutput = Static<typeof ImagePrepareOutputSchema>;
 export const AssetImportInputSchema = Type.Object({ ...WriteBase, requirementRef: ReferenceSchema, promptRef: Type.Optional(ReferenceSchema),
   declaredMimeType: Type.Union([Type.Literal('image/png'), Type.Literal('image/jpeg'), Type.Literal('image/webp')]),
   dataBase64: Type.String({ minLength: 1, maxLength: 22_000_000 }), source: ImageSourceSchema,
