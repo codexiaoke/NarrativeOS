@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "client": "codex",
-  "resourceVersion": "0.16.1",
-  "contractVersion": "0.9.0",
+  "resourceVersion": "0.17.0",
+  "contractVersion": "0.10.0",
   "skills": [
     "co-creation",
     "storycraft",

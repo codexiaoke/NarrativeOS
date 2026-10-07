@@ -16,7 +16,7 @@
 
 已有项目用 `project_list` / `project_open` 定位，再 `context_read` 读取相关记录；已获得准确项目引用时直接复用，不重复列表。只在用户明确创建新作品时 `project_create`，名字可以暂定。不从工作区导出物推测“之前保存的作品”，除非用户指定该文件。
 
-复用返回的 scopeRef、对象引用和 revision。分页固定同一版本，只补齐当前任务需要的记录；未见到不代表不存在。对象不在本页时按 entityRef 读取，图谱摘要截断时用 `graph_query`。
+复用返回的 scopeRef、对象引用、正文和写入回执；资料未变时不重复加载技能、工具说明或全部历史。缺少哪项才读取哪项。只取正文可用 `context_read` 的 entityRef 与 claimsLimit=0；默认附带少量断言，claimsTotal/claimsTruncated 表明覆盖，需要更多关系时用 `graph_query`。完整本体定义仅在需要时用 detail=full。分页固定同一版本，未见到或未展开不代表不存在。
 
 长期 IP、季度规划、人物阶段状态与伏笔先用 `series_context_read` 按本轮范围读取；共享设定按 `sharedBible` 明确的来源作品和保存版本另读，不自动同步、不混用引用。
 

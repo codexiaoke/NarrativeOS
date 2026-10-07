@@ -158,13 +158,13 @@ export function createCapabilities(application: Application): readonly Capabilit
         inputSchema: ImagePromptSaveInputSchema, outputSchema: MediaWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: media.imagePromptSave }),
       define({ name: 'asset_import', path: '/api/assets/import', description: '导入真实 PNG/JPEG/WebP 图片字节并生成候选。客户端内置生成结果须关联实际使用的 promptRef；未知模型参数保持空。可通过同名 HTTP API 从本机文件编码上传，避免把整张图放进聊天上下文。导入不等于采用。',
         inputSchema: AssetImportInputSchema, outputSchema: MediaWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: media.assetImport }),
-      define({ name: 'asset_adopt', path: '/api/assets/adopt', description: '用户明确选中某张候选图时，按 requirementRef 和 candidateRef 采用这一用途的具体文件版本。先 asset_context_read 核对候选；人物、造型、需求或提示词改变后的旧候选需要先复核，不能静默采用。',
+      define({ name: 'asset_adopt', path: '/api/assets/adopt', description: '用户明确选中某张候选图时，按 requirementRef 和 candidateRef 采用这一用途的具体文件版本。复用已知候选和最新写入回执；缺少引用或基线时按候选读取。上游变化的旧候选须先复核。',
         inputSchema: AssetAdoptInputSchema, outputSchema: MediaWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: media.assetAdopt }),
       define({ name: 'asset_review', path: '/api/assets/review', description: '用户核对旧候选仍符合当前人物、造型和图片用途后，记录候选在当前版本组合下的人工复核及理由。仅复核，不自动采用；设定再次变化仍需重看。',
         inputSchema: AssetReviewInputSchema, outputSchema: MediaWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: media.assetReview }),
     ] : []),
     ...(media && studio ? [
-      define({ name: 'image_preview', path: '/api/images/preview', description: '查看已保存的人物或道具、场景、分镜图候选原图。先从 asset_context_read 或 studio_read 取得 assetRef，kind 选 character 或 studio；MCP 返回可直接查看的图片内容及尺寸，不采用候选。',
+      define({ name: 'image_preview', path: '/api/images/preview', description: '查看已保存的人物或道具、场景、分镜图候选原图。复用已知 assetRef，缺少时从 asset_context_read 或 studio_read 定位；kind 选 character 或 studio。返回原图及尺寸，不采用候选。',
         inputSchema: ImagePreviewInputSchema, outputSchema: ImagePreviewOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false,
         run: async (input, ctx) => {
           const { asset } = input.kind === 'character'

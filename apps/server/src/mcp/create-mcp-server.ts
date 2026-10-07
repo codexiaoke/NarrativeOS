@@ -8,7 +8,7 @@ export function createMcpServer(capabilities: readonly Capability[], context: Ex
   // Low-level SDK registration preserves the canonical TypeBox JSON Schemas without a second Zod contract.
   const server = new Server({ name: 'NarrativeOS', version: '0.1.0' }, {
     capabilities: { tools: {} },
-    instructions: '与用户渐进共创，每次推进一个明确步骤。复用已确定方向，主动调研需要查证的事实。NarrativeOS 存储作品和判断；创作由宿主模型完成。工具成功不表示用户已确认后续全部流程。',
+    instructions: '创作由客户端模型完成；重要方向按用户授权讨论决定，复用已确认内容。工具成功仅表示相应业务动作完成。',
   });
   const available = visibleCapabilities(capabilities, context);
   server.setRequestHandler(ListToolsRequestSchema, async request => {

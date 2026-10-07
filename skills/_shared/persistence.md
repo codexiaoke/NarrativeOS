@@ -10,7 +10,7 @@
 - 增量：`{action: "entity_update", entityRef: "读取返回的引用", changes: {entityType: "Character", data: {motivation: "本轮确认的动机"}}}`。增量放 changes，不能写成 patch/payload；不提交的字段保留。
 - 全量：只有确实需要完整替换时用 entity_replace，payload 包含所有需要保留的内容。Scene 的 body 与 blocks 互斥，格式转换需显式替换。
 - 场次局部编辑：一个 Scene 用一个 scene_edit，edits 合并本轮段落改动。update 修改目标 blockRef，insert 使用 localRef 和 block；afterBlockRef=null 表示开头、省略表示末尾。段落引用不可跨场次。移动、删除和整段替换按实际操作 Schema。
-- 问题结论：entity_update 的 changes.data 包含 status=resolved、resolution、decisionRef；保存后读取真实状态，pending 不能报成已关闭。
+- 问题结论：entity_update 的 changes.data 包含 status=resolved、resolution、decisionRef；成功后按本次保存的状态说明结果，不追加例行全量回读。
 - 图谱：claim_create 新增，claim_replace 全断言替换。先读旧记录并保留未改部分；draft/proposed 仍须满足引用类型，adopted 的依据与检查由后端验证。
 - 整份恢复：单独提交 `operations: [{action: "restore_revision", revision: "已选历史版本"}]`，expectedRevision 为当前版本；局部找回仍使用局部编辑。
 
@@ -23,4 +23,4 @@
 
 ## 核对结果
 
-依返回结果及必要回读说明实际保存范围。reviewRefs 仅提示关联版本变化，由当前客户端 LLM 审读后决定是否修改。pendingReview 和 confirmation 仅为旧记录保留，不用于新内容判断。版本恢复形成新修订并重绑关联版本，不自动改动已保存的决定、问题与采用状态。失败的变更不能报为成功，草稿入库不等于用户采用、正式确认或文学质量通过。
+成功写入回执及已提交内容足以说明保存范围，返回的新 revision 可直接接续写入。只有结果未知、版本冲突、引用不清或需要查看未返回字段时才回读，并限定到目标对象。reviewRefs 仅提示关联版本变化，由当前客户端 LLM 审读后决定是否修改。pendingReview 和 confirmation 仅为旧记录保留，不用于新内容判断。版本恢复形成新修订并重绑关联版本，不自动改动已保存的决定、问题与采用状态。失败的变更不能报为成功，草稿入库不等于用户采用、正式确认或文学质量通过。
