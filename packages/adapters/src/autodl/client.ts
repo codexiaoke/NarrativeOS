@@ -11,9 +11,8 @@ const unavailable = () => new BusinessError({ code: 'INTERNAL_ERROR', message: '
 const object = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 const text = (value: unknown) => typeof value === 'string' ? value.slice(0, 300) : '';
 const request: Transport = async (path, method, token, body) => new Promise((resolve, reject) => {
-  const bytes = Buffer.from(JSON.stringify(body));
-  // The documented status endpoint uses a GET JSON body, which fetch disallows.
-  const req = httpsRequest(new URL(prefix + path, origin), { method, headers: { Authorization: token, 'Content-Type': 'application/json', 'Content-Length': bytes.length }, timeout: 12000 }, res => {
+  const bytes = method === 'POST' ? Buffer.from(JSON.stringify(body)) : undefined;
+  const req = httpsRequest(new URL(prefix + path, origin), { method, headers: { Authorization: token, ...(bytes ? { 'Content-Type': 'application/json', 'Content-Length': bytes.length } : {}) }, timeout: 12000 }, res => {
     const chunks: Buffer[] = []; let length = 0;
     res.on('data', (chunk: Buffer) => { length += chunk.length; if (length > 1024 * 1024) { res.destroy(); reject(unavailable()); } else chunks.push(chunk); });
     res.on('error', () => reject(unavailable()));
@@ -45,7 +44,8 @@ export function createAutoDLClient(transport: Transport = request): AutoDLClient
       });
       return { instances, page, totalPages: data.max_page };
     },
-    async status(token, instanceUuid) { const data = await call('status', 'GET', token, { instance_uuid: instanceUuid }); if (typeof data !== 'string' || !data) throw unavailable(); return data.slice(0, 100); },
+    // The live API requires query parameters, despite its documentation showing a GET body.
+    async status(token, instanceUuid) { const data = await call(`status?${new URLSearchParams({ instance_uuid: instanceUuid })}`, 'GET', token, {}); if (typeof data !== 'string' || !data) throw unavailable(); return data.slice(0, 100); },
     async power(token, instanceUuid, action) { await call(action === 'start' ? 'power_on' : 'power_off', 'POST', token, { instance_uuid: instanceUuid, ...(action === 'start' ? { payload: 'gpu' } : {}) }); },
   };
 }
