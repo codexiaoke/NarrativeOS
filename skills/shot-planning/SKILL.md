@@ -25,7 +25,7 @@ description: 为 NarrativeOS 短片或场次设计剧情节拍、分镜、剪辑
 
 有必要落库且用户已授权制作镜头时，`shot_save` 只保存当前剧本场次所支持的单个镜头动作和摄影意图，引用真实人物与场景/道具/分镜图；不要把一整场多个切点塞进一个 `shot_save`。床头、门、镜子、人物朝向等会影响跨镜头连续性的空间事实，先按当前地点用 `spatial_layout_save` 保存明确的固定事实，再让相关镜头以 `spatialLayoutRef` 绑定当前版本；地点或布局改变后复核镜头，不把旧布局继续当定案。`durationSeconds` 记录成片镜头意图，不能保证工作流按此长度生成。用 `sequence_save` 保存镜头顺序、已生成素材入点、目标使用时长与声音线索；没有素材的镜头保留为待制作占位。该方案可在网页预演；需要准确文字和后期音轨时，用 postProduction 保存定时字幕、文字卡、正式图片与已导入音频。声音线索只记录设计，不生成音频。通过 film_readiness 检查本机环境后，film_export_submit 保存后台 MP4 或 OTIO 工程导出；用 film_export_read / task_read 核对结果并实际查看声画。占位镜头可保存，导出须有真实素材。OTIO 中字幕和图文是透明图片轨，附 SRT 与原文，不是剪辑软件原生标题。用户要求一次任务多镜头生成时，先区分两种真实能力：模型单次采样接收完整多镜头提示时，保留各单镜头，用 `video_plan_save.nativeTimeline` 记录每镜的 `shotRef`、`startSeconds` 和 `durationSeconds`，从零连续覆盖 `generationDuration`，完整提示绑定首镜头；真正的导演台则按时间线槽位绑定 `shotPrompts`。两者不能混用，也不能为原生提示伪造导演台节点。时间线是创作意图与来源记录，不保证模型精确执行切点；成片必须实看。不能把本机剪辑预演当作云端一次生成结果。
 
-人物与物件调度、镜头连接和生成前预演读 [调度与声画预演](../_shared/director-staging.md)。现有 sequence_save 可为未生成镜头绑定 previewImage，并单独安排 rehearsal 的实际试读音轨；估时与真实试读范围分别说明。分镜问题与新版复查读 [审读记录](../_shared/creative-review.md)。
+处理人物看书、操作道具、机位反打或跨段跳位时，先明确谁看得到哪一面、摄影机相对位置以及相邻镜头的真实起止状态，不以增加“电影感”描述替代。人物与物件调度、镜头连接和生成前预演读 [调度与声画预演](../_shared/director-staging.md)。现有 sequence_save 可为未生成镜头绑定 previewImage，并单独安排 rehearsal 的实际试读音轨；估时与真实试读范围分别说明。分镜问题与新版复查读 [审读记录](../_shared/creative-review.md)。
 
 ## 预演与反馈
 

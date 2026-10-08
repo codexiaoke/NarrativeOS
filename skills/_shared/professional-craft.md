@@ -27,3 +27,14 @@
 [湖北省文联／省影协青云训练营报道，2026-05-19](https://www.hbwy.org.cn/c/2026/05/19/141051.shtml)：周新霞、袁媛等课程介绍涉及剪辑思维、信息取舍、电影气质和创作表达。这里使用的是公开课程报道，并非完整讲义。
 
 迁移时比较入场、出场、视点和声音的选择；省略与沉默都应联系具体观看目的，不用统一剪辑公式。专业经验指导提案，实际 AI 动作、对白、声音和切点仍需分别验收。
+
+
+## 连续性、场记与声画剪辑
+
+以下公开资料于 2026-10-08 核对。来源要点与 NarrativeOS 的具体应用分开；空间草图、阅读本子的例子和生成顺序是本项目的应用推导，不是来源原句。
+
+- [Tom Barrance：Continuity — Shoot and Edit so your Movie Makes Sense](https://learnaboutfilm.com/film-language/sequence/)：电影教育者的直接教学资料，介绍动作接切、空间建立、轴线、视线匹配、主观镜头与连续声音。应用于判断相邻镜头能否被理解为同一行动与空间；不把轴线或机位角度变成软件强制阈值。
+- [ScreenSkills：Script supervisor skills](https://www.screenskills.com/skills-checklists/scripted-film-and-tv/script-supervisor-department/script-supervisor-skills/)：行业岗位能力清单，强调排练计时、镜头覆盖、动作与情绪连续性，以及对白、道具和视线的记录。应用于区分计划状态与实拍状态、保存跨镜头所需事实；“已记录”不表示画面已符合记录。
+- [Adobe：Perform J cuts and L cuts](https://helpx.adobe.com/in/premiere/desktop/edit-projects/trim-clips/perform-j-cuts-and-l-cuts.html)：官方剪辑文档。J cut 让后镜声音先进入，L cut 让前镜声音延续到后镜画面。用于让观看对象与说话人不必同步切换；这是剪辑方法，不证明当前生成模型或导出器已经实现独立音画入出点。
+
+实践入口见 [调度与预演](director-staging.md)。专业方法由外部客户端结合作品运用，不新增内置导演、自动语义判定或统一节奏评分。
