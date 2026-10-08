@@ -16,6 +16,10 @@ export interface ReferenceMediaFiles {
     sha256: string; mimeType: Static<typeof ReferenceMediaRecordSchema>['mimeType']; sizeBytes: number }>;
   read(sha256: string): Promise<Buffer>;
 }
+export interface OutputArtifactFiles {
+  put(bytes: Buffer, filename: string, expected?: { sha256: string; sizeBytes: number }): Promise<{ sha256: string; sizeBytes: number; mimeType: string }>;
+  read(sha256: string): Promise<Buffer>;
+}
 export interface ComfyClient {
   queueEmpty?(input: { baseUrl: string }): Promise<boolean>;
   checkWorkflow?(input: { baseUrl: string; graph: WorkflowGraph }): Promise<WorkflowCompatibility>;
@@ -26,8 +30,8 @@ export interface ComfyClient {
     mediaReferences?: { slotId: string; sha256: string; kind: 'audio' | 'video'; mimeType: 'audio/wav' | 'audio/mpeg' | 'video/mp4' }[];
     readReferenceMedia?(sha256: string): Promise<Buffer>;
     readImage(sha256: string): Promise<Buffer> }): Promise<{ promptId: string }>;
-  inspect(input: { baseUrl: string; promptId: string; outputNodeId: string }): Promise<
-    { status: 'running' } | { status: 'failed'; code: string } | { status: 'complete'; filename: string; subfolder: string; type: string }
+  inspect(input: { baseUrl: string; promptId: string; outputNodeId: string; outputPackNodeId?: string }): Promise<
+    { status: 'running' } | { status: 'failed'; code: string } | { status: 'complete'; filename: string; subfolder: string; type: string; pack?: { filename: string; subfolder: string; type: string } }
   >;
   reconcile(input: { baseUrl: string; jobRef: string; outputNodeId: string }): Promise<{ promptId: string } | undefined>;
   cancel?(input: { baseUrl: string; promptId: string }): Promise<boolean>;

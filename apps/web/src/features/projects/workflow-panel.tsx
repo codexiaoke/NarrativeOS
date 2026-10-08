@@ -84,6 +84,7 @@ export function WorkflowPanel({ scopeRef, data, onChanged, serverRef, serverUrl 
         {file && <>
           <div className="grid gap-3 md:grid-cols-2"><div className="space-y-1"><Label htmlFor="workflow-name">工作流名称</Label><Input id="workflow-name" value={draft.name} maxLength={200} onChange={event => change('name', event.target.value)} required /></div>
             <label className="space-y-1 text-sm"><span>视频输出节点</span><select aria-label="视频输出节点" value={draft.output} className={control} onChange={event => change('output', event.target.value)} required><option value="">选择保存视频的节点</option>{Object.entries(file.graph).map(([id, node]) => <option key={id} value={id}>{typeof node._meta?.title === 'string' ? node._meta.title : node.class_type}（节点 {id}）</option>)}</select></label>
+            <label className="space-y-1 text-sm"><span>附加输出资料</span><select aria-label="附加输出资料" value={draft.outputPack} className={control} onChange={event => change('outputPack', event.target.value)}><option value="">仅保存视频</option>{Object.entries(file.graph).filter(([, node]) => node.class_type === 'NarrativeOSOutputPack').map(([id]) => <option key={id} value={id}>保存画面、原声与生成资料（节点 {id}）</option>)}</select></label>
             <PortSelect label="主提示词输入" fields={fields} value={draft.prompt} onChange={value => change('prompt', value)} />
             <PortSelect label="负面提示词输入（可不选）" fields={fields} value={draft.negative} onChange={value => change('negative', value)} />
           </div>

@@ -160,6 +160,12 @@ export function createServer(options: { application: Application; credentials: r
     }
     return reply.header('content-length', bytes.length).send(bytes);
   });
+  app.get<{ Params: { jobRef: string; filename: string }; Querystring: { scopeRef: string } }>('/api/production/output/:jobRef/:filename', async (request, reply) => {
+    if (!options.application.production) throw new Error('Production unavailable');
+    const { file, bytes } = await options.application.production.outputArtifactRead(request.query.scopeRef, request.params.jobRef, request.params.filename, contexts.get(request)!);
+    return reply.header('content-type', file.mimeType).header('x-content-type-options', 'nosniff')
+      .header('content-disposition', `attachment; filename="${file.filename}"`).send(bytes);
+  });
   app.get<{ Params: { jobRef: string }; Querystring: { scopeRef: string } }>('/api/production/video/:jobRef', async (request, reply) => {
     if (!options.application.production || !request.query.scopeRef) throw denied('FORBIDDEN', '无法读取这段视频。');
     const { file, bytes } = await options.application.production.videoFileRead(request.query.scopeRef, request.params.jobRef, contexts.get(request)!);

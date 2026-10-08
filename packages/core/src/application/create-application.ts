@@ -30,7 +30,7 @@ import { createInspections } from './production/create-inspections.js';
 export type { ExecutionContext } from './execution-context.js';
 
 export function createApplication(ports: { persistence: Persistence; system: System; ontology?: Ontology; mediaFiles?: MediaFiles;
-  videoFiles?: VideoFiles; referenceMediaFiles?: ReferenceMediaFiles; filmRenderer?: FilmRenderer; mediaInspector?: MediaInspector; comfy?: ComfyClient; getComfyUrl?: () => Promise<string>; getComfyServers?: () => Promise<GenerationServerCatalog>;
+  outputArtifactFiles?: import('../ports/production.js').OutputArtifactFiles; videoFiles?: VideoFiles; referenceMediaFiles?: ReferenceMediaFiles; filmRenderer?: FilmRenderer; mediaInspector?: MediaInspector; comfy?: ComfyClient; getComfyUrl?: () => Promise<string>; getComfyServers?: () => Promise<GenerationServerCatalog>;
   configuration?: ConfigurationStore; autodl?: AutoDLClient }) {
   const { persistence, system } = ports;
   const decisions = createDecisions({ persistence });
@@ -40,7 +40,7 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
   const autodl = ports.configuration && ports.autodl && ports.comfy ? createAutoDL({ configuration: ports.configuration, provider: ports.autodl, comfy: ports.comfy, now: system.now,
     pendingJobs: () => persistence.read.production.pending().flatMap(row => { const job = persistence.read.production.read(row.scopeRef)?.jobs.find(item => item.jobRef === row.jobRef); return job ? [job] : []; }) }) : undefined;
   const production = ports.mediaFiles && ports.videoFiles && ports.comfy && ports.getComfyUrl
-    ? createProduction({ persistence, system, ...(autodl ? { withSubmissionGate: autodl.withSubmissionGate } : {}), imageFiles: ports.mediaFiles, videoFiles: ports.videoFiles,
+    ? createProduction({ persistence, system, ...(autodl ? { withSubmissionGate: autodl.withSubmissionGate } : {}), imageFiles: ports.mediaFiles, videoFiles: ports.videoFiles, ...(ports.outputArtifactFiles ? { outputArtifactFiles: ports.outputArtifactFiles } : {}),
       ...(ports.filmRenderer ? { filmRenderer: ports.filmRenderer } : {}),
       ...(ports.mediaInspector ? { mediaInspector: ports.mediaInspector } : {}),
       ...(ports.referenceMediaFiles ? { referenceMediaFiles: ports.referenceMediaFiles } : {}), comfy: ports.comfy, getComfyUrl: ports.getComfyUrl,

@@ -38,7 +38,7 @@ export function archiveDatabaseInfo(path: string) {
         // input/metadata JSON must not be interpreted as archive dependencies.
         for (const file of production.referenceMedia ?? []) collect(file);
         for (const plan of production.plans) { plan.references.forEach(collect); plan.mediaReferences?.forEach(collect); }
-        for (const job of production.jobs) collect(job.output);
+        for (const job of production.jobs) { collect(job.output); job.outputArtifacts?.forEach(collect); }
         for (const film of production.filmExports ?? []) {
           collect(film.artifact); film.spec.audioFiles.forEach(collect);
           for (const entry of film.spec.entries) if (entry.kind === 'video') collect(entry);

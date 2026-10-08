@@ -6,3 +6,5 @@ export { createMediaFiles } from './media.js';
 export { createVideoFiles } from './video.js';
 export { createReferenceMediaFiles } from './reference-media.js';
 export { writeArchiveFiles, verifyArchiveFiles, copyArchiveData } from './archive-files.js';
+
+export { createOutputArtifactFiles } from './output-artifacts.js';

@@ -24,6 +24,7 @@ import { authorize } from '../access/authorize.js';
 import { candidateReviewReasons } from '../../domain/media/candidate-review.js';
 import { studioCandidateReviewReasons } from '../../domain/studio/candidate-review.js';
 import { voiceNeedsReview } from '../../domain/media/voice-review.js';
+import { collectOutputPack } from './output-pack.js';
 import { createVoices } from './create-voices.js';
 import { createBatches } from './create-batches.js';
 import { compileSequencePost, compileSequenceRehearsal } from './sequence-post.js';
@@ -43,7 +44,7 @@ const empty = (scopeRef: string): ProductionState => ({ scopeRef, revision: 'pro
 const latest = <T extends { version: number }>(rows: T[]) => rows.reduce<T | undefined>((a, b) => !a || b.version > a.version ? b : a, undefined);
 type Port = { nodeId: string; inputName: string; jsonPath?: (string | number)[] };
 
-export function createProduction(ports: { persistence: Persistence; system: System; imageFiles: MediaFiles; videoFiles: VideoFiles; filmRenderer?: FilmRenderer; mediaInspector?: MediaInspector;
+export function createProduction(ports: { outputArtifactFiles?: import('../../ports/production.js').OutputArtifactFiles; persistence: Persistence; system: System; imageFiles: MediaFiles; videoFiles: VideoFiles; filmRenderer?: FilmRenderer; mediaInspector?: MediaInspector;
   withSubmissionGate?(apiUrl: string, submit: () => Promise<void>): Promise<void>;
   referenceMediaFiles?: ReferenceMediaFiles; comfy: ComfyClient; getComfyUrl(): Promise<string>; getComfyServers(): Promise<GenerationServerCatalog> }) {
   const { persistence, system, imageFiles, videoFiles, referenceMediaFiles, comfy } = ports;
@@ -553,6 +554,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
         if (input.durationControl?.unit === 'frames' && !input.frameRatePort)
           invalid('按帧控制时长须映射原图的帧率，不能猜测片长。');
         if (!graph[input.outputNodeId]) invalid('工作流输出节点不存在。');
+        if (input.outputPackNodeId && graph[input.outputPackNodeId]?.class_type !== 'NarrativeOSOutputPack') invalid('输出归档节点不受支持或不存在。');
         const slotIds = new Set<string>();
         for (const slot of input.imageSlots) {
           if (slotIds.has(slot.slotId)) invalid('参考图槽位重复。');
@@ -590,7 +592,7 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
           ...(input.promptMirrors ? { promptMirrors: input.promptMirrors } : {}),
           ...(input.negativePort ? { negativePort: input.negativePort } : {}),
           ...(input.negativeMirrors ? { negativeMirrors: input.negativeMirrors } : {}),
-          imageSlots: input.imageSlots, outputNodeId: input.outputNodeId,
+          imageSlots: input.imageSlots, outputNodeId: input.outputNodeId, ...(input.outputPackNodeId ? { outputPackNodeId: input.outputPackNodeId } : {}),
           ...(input.referenceMediaSlots ? { referenceMediaSlots: input.referenceMediaSlots } : {}),
           ...(input.shotPromptSlots ? { shotPromptSlots: input.shotPromptSlots } : {}),
           ...(input.frameRatePort ? { frameRatePort: input.frameRatePort } : {}),
@@ -802,6 +804,12 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       if (job.status !== 'succeeded' || !job.output) missing();
       return { file: job.output!, bytes: await videoFiles.read(job.output!.sha256) };
     },
+    async outputArtifactRead(scopeRef: string, jobRef: string, filename: string, ctx: ExecutionContext) {
+      scope(scopeRef, ctx, 'read');
+      const job = persistence.read.production.read(scopeRef)?.jobs.find(item => item.jobRef === jobRef) ?? missing();
+      const file = job.outputArtifacts?.find(item => item.filename === filename) ?? missing();
+      return { file, bytes: await (ports.outputArtifactFiles ?? missing()).read(file.sha256) };
+    },
     async referenceMediaFileRead(scopeRef: string, assetRef: string, ctx: ExecutionContext) {
       scope(scopeRef, ctx, 'read');
       const asset = persistence.read.production.read(scopeRef)?.referenceMedia?.find(item => item.assetRef === assetRef) ?? missing();
@@ -859,18 +867,21 @@ export function createProduction(ports: { persistence: Persistence; system: Syst
       }
       if (job.status === 'running') {
         if (!job.providerPromptId) { updateJob(scopeRef, jobRef, row => { row.status = 'reconciling'; row.stage = '正在核对云端任务'; }); return; }
-        const result = await comfy.inspect({ baseUrl: job.providerUrl, promptId: job.providerPromptId, outputNodeId: selectedWorkflow.outputNodeId }).catch(() => ({ status: 'running' as const }));
+        const result = await comfy.inspect({ baseUrl: job.providerUrl, promptId: job.providerPromptId, outputNodeId: selectedWorkflow.outputNodeId, ...(selectedWorkflow.outputPackNodeId ? { outputPackNodeId: selectedWorkflow.outputPackNodeId } : {}) }).catch(() => ({ status: 'running' as const }));
         if (result.status === 'failed') updateJob(scopeRef, jobRef, row => { row.status = 'failed'; row.errorCode = result.code; row.stage = '云端生成失败'; });
-        if (result.status === 'complete') updateJob(scopeRef, jobRef, row => { row.status = 'collecting'; row.remoteOutput = { filename: result.filename, subfolder: result.subfolder, type: result.type }; row.stage = '正在保存视频'; });
+        if (result.status === 'complete') updateJob(scopeRef, jobRef, row => { row.status = 'collecting'; row.remoteOutput = { filename: result.filename, subfolder: result.subfolder, type: result.type }; if (result.pack) row.remotePack = result.pack; row.stage = result.pack ? '正在保存视频与输出资料' : '正在保存视频'; });
         return;
       }
       if (job.status === 'collecting' && job.remoteOutput) {
         try {
           const bytes = await comfy.collect({ baseUrl: job.providerUrl, ...job.remoteOutput });
           const stored = await videoFiles.put(bytes);
+          const outputArtifacts = job.remotePack ? await collectOutputPack(comfy, ports.outputArtifactFiles ?? invalid('输出资料存储未配置。'), job.providerUrl, job.remotePack) : undefined;
+          if (selectedWorkflow.outputPackNodeId && !outputArtifacts) invalid('缺少输出资料清单。');
           updateJob(scopeRef, jobRef, row => { row.status = 'succeeded'; row.output = { assetRef: system.newRef('video_asset'), ...stored, createdAt: system.now() };
+            if (outputArtifacts) row.outputArtifacts = outputArtifacts; delete row.errorCode;
             row.stage = row.cancelRequestedAt ? '取消未生效，视频已保存为候选' : '视频已生成，等待查看和选择'; });
-        } catch { /* Keep the persisted remote output so a later worker tick can retry collection. */ }
+        } catch { updateJob(scopeRef, jobRef, row => { row.errorCode = 'collection_pending'; row.stage = '输出资料尚未完整保存，正在重试回收'; }); }
       }
     },
     pendingJobs() { return persistence.read.production.pending(); },

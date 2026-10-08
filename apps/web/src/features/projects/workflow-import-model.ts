@@ -44,17 +44,17 @@ export type ReferenceDraft = { id: string; label: string; type: 'character' | 'p
 export type ShotSlotDraft = { id: string; label: string; field: string; mirrors: string[]; negative: string; negativeMirrors: string[]; start: string; length: string };
 export type MappingDraft = { name: string; workflowRef?: string; prompt: string; promptMirrors: string[]; global: string; negative: string; negativeMirrors: string[];
   durationMode: 'fixed' | 'seconds' | 'frames'; duration: string; minimum: string; maximum: string; integer: boolean;
-  fps: string; frames: string; output: string; references: ReferenceDraft[]; shots: ShotSlotDraft[]; join: string; separator: string };
+  fps: string; frames: string; output: string; outputPack: string; references: ReferenceDraft[]; shots: ShotSlotDraft[]; join: string; separator: string };
 export function emptyMapping(name = ''): MappingDraft {
   return { name, prompt: '', promptMirrors: [], global: '', negative: '', negativeMirrors: [], durationMode: 'fixed', duration: '',
-    minimum: '1', maximum: '15', integer: false, fps: '', frames: '', output: '', references: [], shots: [], join: '', separator: '|' };
+    minimum: '1', maximum: '15', integer: false, fps: '', frames: '', output: '', outputPack: '', references: [], shots: [], join: '', separator: '|' };
 }
 export function mappingFromSaved(saved: ProductionReadOutput['workflows'][number]): MappingDraft {
   return { ...emptyMapping(saved.name), workflowRef: saved.workflowRef, prompt: portKey(saved.promptPort), promptMirrors: saved.promptMirrors?.map(portKey) ?? [],
     global: portKey(saved.globalPromptPort), negative: portKey(saved.negativePort), negativeMirrors: saved.negativeMirrors?.map(portKey) ?? [],
     durationMode: saved.durationControl?.unit ?? 'fixed', duration: portKey(saved.durationControl?.port),
     minimum: String(saved.durationControl?.minimum ?? 1), maximum: String(saved.durationControl?.maximum ?? 15), integer: saved.durationControl?.integer ?? false,
-    fps: portKey(saved.frameRatePort), frames: portKey(saved.totalFramesPort), output: saved.outputNodeId,
+    fps: portKey(saved.frameRatePort), frames: portKey(saved.totalFramesPort), output: saved.outputNodeId, outputPack: saved.outputPackNodeId ?? '',
     references: [...saved.imageSlots.map(slot => ({ ...slot, type: slot.role })), ...(saved.referenceMediaSlots ?? []).map(slot => ({ ...slot, type: slot.kind }))]
       .map(slot => ({ id: slot.slotId, label: slot.label, type: slot.type, field: portKey(slot.port), mirrors: slot.mirrorPorts?.map(portKey) ?? [], optional: slot.optional ?? false, shotSlotId: slot.shotSlotId ?? '' })),
     shots: (saved.shotPromptSlots ?? []).map(slot => ({ id: slot.slotId, label: slot.label, field: portKey(slot.port), mirrors: slot.mirrorPorts?.map(portKey) ?? [],
@@ -87,5 +87,5 @@ export function buildWorkflowRegistration(file: WorkflowFile, draft: MappingDraf
     ...(draft.shots.length ? { shotPromptSlots: draft.shots.map(row => ({ slotId: row.id, label: row.label.trim(), port: port(row.field), ...mirrors(row.mirrors),
       ...(row.negative ? { negativePort: port(row.negative) } : {}), ...(row.negativeMirrors.length ? { negativeMirrors: row.negativeMirrors.map(port) } : {}), startFramesPort: port(row.start), lengthFramesPort: port(row.length) })) } : {}),
     ...(draft.join ? { shotPromptJoin: { port: port(draft.join), separator: draft.separator } } : {}),
-    outputNodeId: draft.output, source: { kind: 'user', note: '网页导入用户 API 文件并确认输入映射' } };
+    outputNodeId: draft.output, ...(draft.outputPack ? { outputPackNodeId: draft.outputPack } : {}), source: { kind: 'user', note: '网页导入用户 API 文件并确认输入映射' } };
 }

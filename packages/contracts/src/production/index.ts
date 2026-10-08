@@ -1,3 +1,4 @@
+export { OutputPackManifestSchema, type OutputPackManifest } from './output-pack.js';
 import { Type, ReferenceSchema, IdempotencyKeySchema, type Static } from '../common/index.js';
 import { CreativeSourceSchema, ImageSourceSchema } from '../media/index.js';
 import { SequencePostSchema, SequencePostInputSchema, SequenceSoundCueSchema, PreviewImageInputSchema, PreviewImageSchema, SequenceRehearsalInputSchema, SequenceRehearsalSchema } from '../sequences/index.js';
@@ -69,7 +70,7 @@ export const WorkflowRecordSchema = Type.Object({ workflowRef: ReferenceSchema, 
   shotPromptSlots: Type.Optional(Type.Array(ShotPromptSlotSchema, { minItems: 2, maxItems: 32 })),
   shotPromptJoin: Type.Optional(ShotPromptJoinSchema),
   frameRatePort: Type.Optional(WorkflowPortSchema), totalFramesPort: Type.Optional(WorkflowPortSchema),
-  outputNodeId: NodeId, source: CreativeSourceSchema, createdAt: Type.String(),
+  outputNodeId: NodeId, outputPackNodeId: Type.Optional(NodeId), source: CreativeSourceSchema, createdAt: Type.String(),
 }, { additionalProperties: false });
 export const ShotRecordSchema = Type.Object({ shotRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
   sceneRef: ReferenceSchema, blockRefs: Type.Array(ReferenceSchema, { minItems: 1, maxItems: 20, uniqueItems: true }),
@@ -139,6 +140,10 @@ export const VideoJobRecordSchema = Type.Object({ jobRef: ReferenceSchema, planR
   serverMaxConcurrent: Type.Optional(Type.Integer({ minimum: 1, maximum: 8 })),
   batchRef: Type.Optional(ReferenceSchema),
   remoteOutput: Type.Optional(Type.Object({ filename: ReferenceSchema, subfolder: Type.String(), type: Type.String() }, { additionalProperties: false })),
+  remotePack: Type.Optional(Type.Object({ filename: ReferenceSchema, subfolder: Type.String(), type: Type.String() }, { additionalProperties: false })),
+  outputArtifacts: Type.Optional(Type.Array(Type.Object({ filename: Type.String({ pattern: '^[a-zA-Z0-9_.-]+$', maxLength: 128 }),
+    sha256: Type.String({ pattern: '^[a-f0-9]{64}$' }), sizeBytes: Type.Integer({ minimum: 1 }), mimeType: Type.String(),
+  }, { additionalProperties: false }), { maxItems: 65 })),
   output: Type.Optional(VideoFileRecordSchema), errorCode: Type.Optional(Type.String()), stage: Type.String(),
   retryOfJobRef: Type.Optional(ReferenceSchema), cancelRequestedAt: Type.Optional(Type.String()),
   cancelAttemptedAt: Type.Optional(Type.String()),
@@ -239,7 +244,7 @@ export const WorkflowRegisterInputSchema = Type.Object({ ...WriteBase, workflowR
   shotPromptSlots: WorkflowRecordSchema.properties.shotPromptSlots,
   shotPromptJoin: WorkflowRecordSchema.properties.shotPromptJoin,
   frameRatePort: WorkflowRecordSchema.properties.frameRatePort, totalFramesPort: WorkflowRecordSchema.properties.totalFramesPort,
-  outputNodeId: NodeId, source: CreativeSourceSchema,
+  outputNodeId: NodeId, outputPackNodeId: Type.Optional(NodeId), source: CreativeSourceSchema,
 }, { additionalProperties: false });
 export const VideoPlanSaveInputSchema = Type.Object({ ...WriteBase, planRef: Type.Optional(ReferenceSchema), shotRef: ReferenceSchema,
   promptRef: ReferenceSchema, workflowRef: ReferenceSchema, references: Type.Array(ReferenceSelectionSchema, { maxItems: 32 }),

@@ -1,10 +1,11 @@
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
-import { createMediaFiles, createVideoFiles, createReferenceMediaFiles, loadOntology } from '@narrativeos/adapters/files';
+import { createMediaFiles, createVideoFiles, createReferenceMediaFiles, createOutputArtifactFiles, loadOntology } from '@narrativeos/adapters/files';
 import { system } from '@narrativeos/adapters/system';
 import { createApplication, type ExecutionContext } from '@narrativeos/core/application';
 import type { ComfyClient } from '@narrativeos/core/ports';
@@ -24,17 +25,21 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
   const calls = { submit: 0, inspect: 0, collect: 0, cancel: 0 };
   let submittedDuration: number | undefined;
-  let uncertain = false;
+  let uncertain = false, corruptArtifact = true;
+  const packId = 'a'.repeat(32);
+  const auxiliary: Record<string, Buffer> = { 'frame-000000.png': png, 'native-audio.wav': wav, 'executed-api.json': Buffer.from('{}') };
+  const manifest = Buffer.from(JSON.stringify({ schemaVersion: 1, status: 'auxiliary_files_saved', packId,
+    files: Object.entries(auxiliary).map(([file, bytes]) => ({ file, sizeBytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') })) }));
   const comfy: ComfyClient = {
     async submit(input) { calls.submit++; submittedDuration = input.generationDuration;
       if (uncertain) throw Object.assign(new Error('response lost'), { uncertain: true }); return { promptId: 'remote-1' }; },
-    async inspect() { calls.inspect++; return { status: 'complete', filename: 'shot.mp4', subfolder: '', type: 'output' }; },
+    async inspect(input) { calls.inspect++; return { status: 'complete', filename: 'shot.mp4', subfolder: '', type: 'output', ...(input.outputPackNodeId ? { pack: { filename: 'manifest.json', subfolder: `narrativeos_packs/${packId}`, type: 'output' } } : {}) }; },
     async reconcile() { return { promptId: 'remote-2' }; },
     async cancel() { calls.cancel++; return true; },
-    async collect() { calls.collect++; return mp4; },
+    async collect(input) { calls.collect++; if (input.filename === 'manifest.json') return manifest; if (input.filename === 'native-audio.wav' && corruptArtifact) return Buffer.from('incomplete'); return auxiliary[input.filename] ?? mp4; },
   };
   const ports = { persistence: db, system, mediaFiles: createMediaFiles(join(dir, 'media')),
-    videoFiles: createVideoFiles(join(dir, 'video')), referenceMediaFiles: createReferenceMediaFiles(join(dir, 'references')),
+    outputArtifactFiles: createOutputArtifactFiles(join(dir, 'video')), videoFiles: createVideoFiles(join(dir, 'video')), referenceMediaFiles: createReferenceMediaFiles(join(dir, 'references')),
     comfy, getComfyUrl: async () => 'https://comfy.example.test',
     ontology: loadOntology(resolve('ontologies/filmmaking/versions/0.1.0/manifest.json')) };
   const app = createApplication(ports), production = app.production!, media = app.media!, studio = app.studio!;
@@ -83,13 +88,13 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   const graph = { '1': { class_type: 'LoadImage', inputs: { image: 'first.png' } },
     '2': { class_type: 'LoadImage', inputs: { image: 'second.png' } },
     '3': { class_type: 'Text', inputs: { text: 'draft' } }, '4': { class_type: 'VideoOutput', inputs: { frames: ['3', 0] } },
-    '5': { class_type: 'INTConstant', inputs: { value: 10 } } };
+    '5': { class_type: 'INTConstant', inputs: { value: 10 } }, '6': { class_type: 'NarrativeOSOutputPack', inputs: {} } };
   const workflow = production.workflowRegister({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'workflow',
     name: '两图测试流', fileName: 'two-images.json', apiJson: JSON.stringify(graph), promptPort: { nodeId: '3', inputName: 'text' },
     durationControl: { port: { nodeId: '5', inputName: 'value' }, unit: 'seconds', minimum: 1, maximum: 10, integer: true }, imageSlots: [
       { slotId: 'person', label: '人物', role: 'character', port: { nodeId: '1', inputName: 'image' } },
       { slotId: 'board', label: '分镜', role: 'storyboard', port: { nodeId: '2', inputName: 'image' } },
-    ], outputNodeId: '4', source: imported }, ctx);
+    ], outputNodeId: '4', outputPackNodeId: '6', source: imported }, ctx);
   const directorGraph = { '12': { class_type: 'MiniMaxH3Director', inputs: {
     global_prompt: 'old', frame_rate: 24, total_frames: 72, timeline_data: JSON.stringify({ global: { prompt: 'old', refs: [{ imageFile: 'old.png' }] } }),
   } }, '20': { class_type: 'SaveVideo', inputs: { video: ['12', 0] } } };
@@ -122,7 +127,16 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   assert.deepEqual(resumed.pendingJobs(), [{ scopeRef, jobRef: submitted.ref }]);
   await resumed.advanceJob(scopeRef, submitted.ref); assert.equal(calls.submit, 1); assert.equal(submittedDuration, 3); assert.equal(read().jobs[0]?.status, 'running');
   await resumed.advanceJob(scopeRef, submitted.ref); assert.equal(read().jobs[0]?.status, 'collecting');
-  await resumed.advanceJob(scopeRef, submitted.ref); assert.equal(read().jobs[0]?.status, 'succeeded');
+  await resumed.advanceJob(scopeRef, submitted.ref); assert.equal(read().jobs[0]?.status, 'collecting');
+  assert.equal(read().jobs[0]?.outputArtifacts, undefined, '不能把部分下载称为保存完成');
+  corruptArtifact = false;
+  await createApplication(ports).production!.advanceJob(scopeRef, submitted.ref);
+  assert.equal(read().jobs[0]?.status, 'succeeded');
+  assert.equal(calls.submit, 1, '恢复回收不重新生成');
+  assert.equal(read().jobs[0]?.outputArtifacts?.length, 4);
+  assert.deepEqual((await resumed.outputArtifactRead(scopeRef, submitted.ref, 'native-audio.wav', ctx)).bytes, wav);
+  await assert.rejects(resumed.outputArtifactRead(scopeRef, submitted.ref, 'native-audio.wav', { ...ctx, allowedProjectRefs: [] }), errorCode('FORBIDDEN'));
+
   assert.deepEqual((await resumed.videoFileRead(scopeRef, submitted.ref, ctx)).bytes, mp4);
   const feedback = production.videoFeedbackSave({ scopeRef, expectedProductionRevision: read().revision,
     idempotencyKey: 'feedback-slow-opening', jobRef: submitted.ref, dimension: 'pacing', atSeconds: 1.2,

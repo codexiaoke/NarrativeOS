@@ -335,3 +335,24 @@ test('拒绝导入后改写的图或借JSON路径改线，不向云端提交', a
     assert.equal(calls, 0); assert.equal(graph['2'].inputs.seed, 123); assert.deepEqual(graph['2'].inputs.text, ['1', 0]);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test('只读取声明的归档节点，拒绝缺失或越界清单地址', async () => {
+  const originalFetch = globalThis.fetch;
+  const pack = { filename: 'manifest.json', subfolder: `narrativeos_packs/${'a'.repeat(32)}`, type: 'output' };
+  const history = { p: { status: { completed: true, status_str: 'success' }, outputs: {
+    video: { gifs: [{ filename: 'result.mp4', subfolder: pack.subfolder, type: 'output' }] },
+    pack: { text: [JSON.stringify(pack)] },
+  } } };
+  globalThis.fetch = async () => Response.json(history);
+  try {
+    const client = createComfyClient();
+    const args = { baseUrl: 'https://comfy.example.test', promptId: 'p', outputNodeId: 'video', outputPackNodeId: 'pack' };
+    const valid = await client.inspect(args); assert.equal(valid.status, 'complete');
+    if (valid.status === 'complete') assert.deepEqual(valid.pack, pack);
+    history.p.outputs.pack.text = [JSON.stringify({ ...pack, subfolder: '../private' })];
+    assert.deepEqual(await client.inspect(args), { status: 'failed', code: 'output_pack_missing' });
+    assert.deepEqual(await client.inspect({ ...args, outputPackNodeId: 'missing' }), { status: 'failed', code: 'output_pack_missing' });
+    const { outputPackNodeId: _pack, ...legacy } = args;
+    assert.equal((await client.inspect(legacy)).status, 'complete');
+  } finally { globalThis.fetch = originalFetch; }
+});

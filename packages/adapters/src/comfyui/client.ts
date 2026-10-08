@@ -147,7 +147,7 @@ export function createComfyClient(): ComfyClient {
       if (typeof result.prompt_id !== 'string' || !result.prompt_id) throw submissionError(true);
       return { promptId: result.prompt_id };
     },
-    async inspect({ baseUrl, promptId, outputNodeId }) {
+    async inspect({ baseUrl, promptId, outputNodeId, outputPackNodeId }) {
       const response = await request(endpoint(baseUrl, `history/${encodeURIComponent(promptId)}`));
       if (!response.ok) throw new Error('ComfyUI history unavailable');
       const history = object((await json(response))[promptId]);
@@ -155,13 +155,24 @@ export function createComfyClient(): ComfyClient {
       const status = object(history.status);
       if (status?.status_str === 'error' || status?.status_str === 'failed') return { status: 'failed', code: 'provider_execution_failed' };
       const outputs = object(history.outputs), node = outputs && object(outputs[outputNodeId]);
+      let pack: { filename: string; subfolder: string; type: string } | undefined;
+      if (outputPackNodeId) {
+        if (status?.completed !== true) return { status: 'running' };
+        try {
+          const texts = object(outputs?.[outputPackNodeId])?.text;
+          const entry = Array.isArray(texts) && typeof texts[0] === 'string' ? JSON.parse(texts[0]) : null;
+          if (entry?.filename !== 'manifest.json' || entry.type !== 'output' || !/^narrativeos_packs\/[a-f0-9]{32}$/.test(entry.subfolder)) throw new Error('Invalid pack');
+          pack = { filename: entry.filename, subfolder: entry.subfolder, type: entry.type };
+        } catch { return { status: 'failed', code: 'output_pack_missing' }; }
+      }
       for (const key of ['videos', 'gifs', 'files', 'images']) {
         const rows = node?.[key];
         if (!Array.isArray(rows)) continue;
         for (const row of rows) {
           const item = object(row);
+          if (pack && typeof item?.filename === 'string' && /\.(?:mp4|webm)$/i.test(item.filename) && (item.subfolder !== pack.subfolder || item.type !== 'output')) return { status: 'failed', code: 'output_pack_video_mismatch' };
           if (typeof item?.filename === 'string' && /\.(?:mp4|webm)$/i.test(item.filename))
-            return { status: 'complete', filename: item.filename,
+            return { status: 'complete', ...(pack ? { pack } : {}), filename: item.filename,
               subfolder: typeof item.subfolder === 'string' ? item.subfolder : '', type: typeof item.type === 'string' ? item.type : 'output' };
         }
       }
