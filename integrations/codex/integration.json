@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "client": "codex",
-  "resourceVersion": "0.20.0",
+  "resourceVersion": "0.21.0",
   "contractVersion": "0.12.0",
   "skills": [
     "co-creation",
@@ -28,7 +28,8 @@
     "scene-direction",
     "cinematography",
     "film-editing",
-    "script-review"
+    "script-review",
+    "sound-design"
   ],
   "transport": "stdio"
 }

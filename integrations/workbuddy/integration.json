@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "client": "workbuddy",
-  "resourceVersion": "0.20.0",
+  "resourceVersion": "0.21.0",
   "contractVersion": "0.12.0",
   "skills": [
     "co-creation",
@@ -28,7 +28,8 @@
     "scene-direction",
     "cinematography",
     "film-editing",
-    "script-review"
+    "script-review",
+    "sound-design"
   ],
   "transport": "stdio",
   "skillMetadata": {
@@ -131,6 +132,10 @@
     "script-review": {
       "display_name": "NarrativeOS 剧本诊断与返修",
       "description_en": "Review exact script versions for scene function, causality, character knowledge, dialogue and performability; trace production feedback upstream and recheck authorized revisions."
+    },
+    "sound-design": {
+      "display_name": "NarrativeOS 声音设计与混音",
+      "description_en": "Design and review ambience, physical sound, music, sound perspective and supported audio arrangements while preserving native H3 audio and reporting actual track limitations."
     }
   }
 }

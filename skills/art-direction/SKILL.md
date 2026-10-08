@@ -9,6 +9,8 @@ description: 为 NarrativeOS 作品建立或返修人物、场景、道具与视
 
 按本次问题读 [美术选择与可执行设计](references/visual-design.md)。美术不是形容词堆叠：把用户期望落实为可见轮廓、比例、材质、颜色、光线和空间关系，说明这些选择如何服务人物表演与作品表达。题材不自动决定画风；文艺可以鲜艳，家庭可以动画，玄幻也不必金光漫天。
 
+准备实际素材或处理跨段差异时读 [资产与表演适用性](../_shared/asset-production.md)。先从剧本拆解关键物件及活动空间，区分固定外观与临时状态；单图好看不代表可握持、可阅读或能连续使用。全片视觉基准归本技能，本镜机位/景深/光影与cinematography协同，不各自更换同一道具规格。
+
 需要保留跨集方向时，可在已有 `DevelopmentProposal` 中记录美术方案、依据、仍待决定项与 `contextRefs`，通过 `changes_commit` 保存；用户确已采用才使用对应采用状态。资产层分别用 `character_look_save`、`asset_requirement_save`、`visual_subject_save` 与相应提示词保存具体设计，不能臆造 `visualStyle` 等不存在的字段，或让一份方案静默重写全部旧图。来源、图谱与恢复沿 [保存约定](../_shared/persistence.md) 处理，参数以 [实际契约](references/contracts.md) 为准。
 
 准备参考与图片用途遵循 [素材规范](../_shared/reference-assets.md)。人物按造型制作独立三视图，场景为同一地点的无人物四宫格，道具独立；需要大脸部近景时另加明确构图，不能只写“多视图”并假设模型会补上。道具既要可辨认，也要能被本场人物按比例握持、接触和使用。
