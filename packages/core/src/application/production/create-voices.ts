@@ -28,8 +28,8 @@ export function createVoices(ports: { persistence: Persistence; system: System; 
       if (!input.sourceJobRef) invalid('请选择生成视频对应的任务。');
       const job = state.jobs.find(row => row.jobRef === input.sourceJobRef && row.output?.assetRef === input.sourceAssetRef) ?? missing();
       if (job.status !== 'succeeded' || !job.output) invalid('生成视频尚未保存完成。');
-      const narrative = tx.content.read(input.sourceScopeRef, origin.scope.revision) ?? missing();
-      if (ports.generatedNeedsReview(state, job.planRef, job.planVersion, narrative)) throw new BusinessError({ code: 'SEMANTIC_REVIEW_REQUIRED', message: '来源视频方案需要复核，请先在来源作品确认。', retryable: false });
+      // A historical candidate can supply a deliberately selected reference.
+      // Reuse does not adopt it or authorize resubmitting its obsolete plan.
       if (job.output!.mimeType !== 'video/mp4' || job.output!.sizeBytes > 16 * 1024 * 1024) invalid('视频参考支持16MB以内的 MP4；请先在外部剪辑并导入，软件不会自动转码来源。');
       return { ...job.output!, mimeType: 'video/mp4', kind: 'video', label: '生成视频参考', source: { kind: 'user_import', note: input.note }, createdAt: job.createdAt } satisfies Static<typeof ReferenceMediaRecordSchema>;
     }
@@ -77,7 +77,12 @@ export function createVoices(ports: { persistence: Persistence; system: System; 
       return write('reference_media_reuse', input, ctx, (state, _, tx) => {
         const verified = source(input, ctx, tx), assetRef = system.newRef('reference_media'); state.referenceMedia ??= [];
         state.referenceMedia.push({ ...verified, assetRef, label: input.label, createdAt: system.now(), reusedFrom: { projectRef: sourceProject.project.projectRef, scopeRef: input.sourceScopeRef,
-          assetRef: input.sourceAssetRef, stateRevision: input.expectedSourceRevision, note: input.note, collection: input.sourceCollection ?? 'reference', ...(input.sourceJobRef ? { jobRef: input.sourceJobRef } : {}) } });
+          assetRef: input.sourceAssetRef, stateRevision: input.expectedSourceRevision, note: input.note, collection: input.sourceCollection ?? 'reference', ...(input.sourceJobRef ? { jobRef: input.sourceJobRef, sourceNeedsReview: (() => {
+            const sourceState = tx.production.read(input.sourceScopeRef) ?? missing();
+            const sourceJob = sourceState.jobs.find(job => job.jobRef === input.sourceJobRef) ?? missing();
+            const sourceNarrative = tx.content.read(input.sourceScopeRef, sourceProject.scope.revision) ?? missing();
+            return ports.generatedNeedsReview(sourceState, sourceJob.planRef, sourceJob.planVersion, sourceNarrative);
+          })() } : {}) } });
         return { ref: assetRef };
       });
     },

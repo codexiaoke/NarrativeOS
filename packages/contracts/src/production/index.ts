@@ -30,6 +30,7 @@ export const ReferenceMediaRecordSchema = Type.Object({ assetRef: ReferenceSchem
   mimeType: ReferenceMediaMimeSchema, sizeBytes: Type.Integer({ minimum: 1 }), source: ImageSourceSchema, createdAt: Type.String(),
   reusedFrom: Type.Optional(Type.Object({ projectRef: ReferenceSchema, scopeRef: ReferenceSchema, assetRef: ReferenceSchema, stateRevision: ReferenceSchema,
     collection: Type.Optional(Type.Union([Type.Literal('reference'), Type.Literal('generated')])), jobRef: Type.Optional(ReferenceSchema),
+    sourceNeedsReview: Type.Optional(Type.Boolean()),
     note: Type.String({ minLength: 1, maxLength: 2000 }),
   }, { additionalProperties: false })),
 }, { additionalProperties: false });

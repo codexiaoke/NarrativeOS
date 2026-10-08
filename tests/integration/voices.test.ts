@@ -71,7 +71,9 @@ test('声音身份与音频复用保留来源及版本，显式槽位绑定校�
   assert.equal(origin.read().referenceMedia!.at(-1)!.reusedFrom!.jobRef, 'generated-transport-sample'); assert.equal(target.read().videoAdoptions!.length, 0);
   await assert.rejects(production.referenceMediaReuse({ ...generatedInput, expectedProductionRevision: origin.read().revision, idempotencyKey: 'missing-job', sourceJobRef: 'wrong' }, ctx), code('NOT_FOUND'));
   production.voiceIdentitySave({ ...save(), voiceRef: voice.ref, label: '阿禾轻声' }, ctx);
-  await assert.rejects(production.referenceMediaReuse({ ...generatedInput, expectedProductionRevision: origin.read().revision, expectedSourceRevision: target.read().revision, idempotencyKey: 'stale-video' }, ctx), code('SEMANTIC_REVIEW_REQUIRED'));
+  const historical = await production.referenceMediaReuse({ ...generatedInput, expectedProductionRevision: origin.read().revision, expectedSourceRevision: target.read().revision, idempotencyKey: 'stale-video', note: '只借用历史视频中可用的构图，不采用旧声音方案。' }, ctx);
+  assert.equal(origin.read().referenceMedia!.find(row => row.assetRef === historical.ref)!.reusedFrom!.sourceNeedsReview, true);
+  assert.equal(target.read().videoAdoptions!.length, 0);
   assert.deepEqual(await production.referenceMediaReuse(generatedInput, ctx), { ...generatedReuse, replayed: true });
   assert.ok(target.read().planReviews.find(row => row.ref === plan.ref)?.reasons.includes('voice_changed'));
   await assert.rejects(production.videoJobSubmit({ scopeRef: target.scopeRef, expectedProductionRevision: target.read().revision, idempotencyKey: 'reject-stale', planRef: plan.ref, expectedPlanVersion: 1 }, ctx), code('INVALID_INPUT'));
