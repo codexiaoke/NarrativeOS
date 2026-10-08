@@ -1,6 +1,25 @@
 import { Value, type Static, type TSchema } from '@narrativeos/contracts/common';
 import { SessionAuthOutputSchema, SessionStateOutputSchema } from '@narrativeos/contracts/configuration';
+import { WEB_ENTRY_HEADER } from '@narrativeos/contracts/runtime';
 let csrf = '';
+export const WEB_UPDATED_MESSAGE = '软件已更新，当前页面仍是旧版。请先保留未保存内容，再刷新网页；刚执行的保存或提交请刷新后核对结果。';
+let webUpdated = false;
+const webUpdateListeners = new Set<(updated: boolean) => void>();
+export function onWebUpdated(listener: (updated: boolean) => void): () => void {
+  webUpdateListeners.add(listener);
+  if (webUpdated) listener(true);
+  return () => { webUpdateListeners.delete(listener); };
+}
+function checkWebEntry(response: Response): void {
+  const current = response.headers.get(WEB_ENTRY_HEADER);
+  const loaded = typeof document === 'undefined' ? undefined : document.querySelector('script[type="module"][src]')?.getAttribute('src');
+  if (!current || !loaded) return;
+  const updated = current !== loaded;
+  if (updated !== webUpdated) {
+    webUpdated = updated;
+    for (const listener of webUpdateListeners) listener(updated);
+  }
+}
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string) { super(message); }
 }
@@ -16,11 +35,14 @@ function expiredSession(): Error {
   return new Error(SESSION_EXPIRED_MESSAGE);
 }
 async function request(path: string, options?: RequestInit): Promise<Response> {
-  try { return await fetch(path, options); }
+  let response: Response;
+  try { response = await fetch(path, options); }
   catch (error) {
     if (error instanceof Error && error.name === 'AbortError') throw error;
     throw new Error('暂时无法连接本机服务，请确认服务正在运行，稍后刷新重试。');
   }
+  checkWebEntry(response);
+  return response;
 }
 async function authenticated(response: Response): Promise<void> {
   if (!response.ok) throw new Error(await responseMessage(response, '登录暂时无法完成。'));
@@ -68,6 +90,9 @@ export async function api<T extends TSchema>(path: string, input: unknown, schem
     const code = detail && 'code' in detail && typeof detail.code === 'string' ? detail.code : undefined;
     throw new ApiError(typeof message === 'string' ? message : '服务暂时无法完成操作。', response.status, code);
   }
-  if (!Value.Check(schema, data)) throw new Error('服务返回格式异常，请刷新后重试。');
+  if (!Value.Check(schema, data)) {
+    console.error('NarrativeOS response contract mismatch', { path, issues: [...Value.Errors(schema, data)].slice(0, 5).map(issue => ({ path: issue.path, message: issue.message })) });
+    throw new Error(webUpdated ? WEB_UPDATED_MESSAGE : '服务返回格式异常，请刷新后重试。');
+  }
   return data;
 }

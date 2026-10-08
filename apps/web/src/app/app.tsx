@@ -2,7 +2,7 @@ import { AutoDLSettings } from '../features/configuration/autodl-settings';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ConfigurationOutputSchema, type ConfigurationOutput } from '@narrativeos/contracts/configuration';
 import { ProjectListOutputSchema, ProjectOpenSchema, type Project, type ProjectOpen } from '@narrativeos/contracts/projects';
-import { accountConfigured, api, initializeSession, logout, onSessionExpired, SESSION_EXPIRED_MESSAGE } from '../lib/api-client';
+import { accountConfigured, api, initializeSession, logout, onSessionExpired, onWebUpdated, SESSION_EXPIRED_MESSAGE, WEB_UPDATED_MESSAGE } from '../lib/api-client';
 import { ProjectReader } from '../features/projects';
 import { ServerSettings } from '../features/configuration/server-settings';
 import { TaskCenter } from '../features/tasks/task-center';
@@ -24,6 +24,8 @@ export function App() {
   const [error, setError] = useState('');
   useEffect(() => { if (authMode !== 'loading' || error) document.getElementById('boot-screen')?.remove(); }, [authMode, error]);
   const [notice, setNotice] = useState('');
+  const [webUpdated, setWebUpdated] = useState(false);
+  useEffect(() => onWebUpdated(setWebUpdated), []);
   const [configuration, setConfiguration] = useState<ConfigurationOutput>();
   const [comfyUrl, setComfyUrl] = useState('');
   const [busy, setBusy] = useState(false);
@@ -84,6 +86,7 @@ export function App() {
     </nav></aside>}
     <div className="shell-body">
     <main className={ready ? 'shell-content' : 'auth-content'}>
+    {webUpdated && <div role="alert" className="status-info mb-5 space-y-2"><p>{WEB_UPDATED_MESSAGE}</p><Button variant="outline" disabled={busy} onClick={() => location.reload()}>刷新网页</Button></div>}
     {error && <div role="alert" className="status-error mb-5">{error}</div>}
     {notice && <p role="status" className="status-info mb-5">{notice}</p>}
     {(authMode === 'login' || authMode === 'setup') && <AuthGate mode={authMode} onAuthenticated={loadAfterLogin} />}

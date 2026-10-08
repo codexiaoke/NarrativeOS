@@ -6,9 +6,11 @@ import { registerConfigurationRoutes } from './routes/configuration.js';
 import Fastify, { type FastifyRequest } from 'fastify';
 import { timingSafeEqual } from 'node:crypto';
 import { Readable } from 'node:stream';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { byteRange } from './media/byte-range.js';
 import { BusinessError, ErrorResponseSchema } from '@narrativeos/contracts/common';
-import { MAX_REQUEST_BYTES } from '@narrativeos/contracts/runtime';
+import { MAX_REQUEST_BYTES, WEB_ENTRY_HEADER } from '@narrativeos/contracts/runtime';
 import { createCapabilities } from '@narrativeos/core/capabilities';
 import { registerMcpHttp } from '../mcp/register-http.js';
 import type { Application, ExecutionContext } from '@narrativeos/core/application';
@@ -17,6 +19,7 @@ export interface ClientCredential { token: string; context: ExecutionContext }
 export function createServer(options: { application: Application; credentials: readonly ClientCredential[]; instanceId: string; accounts?: AccountStore; webDirectory?: string; version?: string; isMaintaining?: () => Promise<boolean> }) {
   const app = Fastify({ logger: false, bodyLimit: MAX_REQUEST_BYTES, ajv: { customOptions: { removeAdditional: false, coerceTypes: false, useDefaults: false } } });
   const sessions = createSessions();
+  const webEntry = options.webDirectory ? readWebEntry(options.webDirectory) : undefined;
   let failedLogins = 0;
   let loginBlockedUntil = 0;
   const contexts = new WeakMap<FastifyRequest, ExecutionContext>();
@@ -58,6 +61,7 @@ export function createServer(options: { application: Application; credentials: r
   });
   const errors = { 400: ErrorResponseSchema, 401: ErrorResponseSchema, 403: ErrorResponseSchema, 404: ErrorResponseSchema, 409: ErrorResponseSchema, 422: ErrorResponseSchema, 500: ErrorResponseSchema, 503: ErrorResponseSchema };
   app.addHook('onSend', async (_request, reply, payload) => {
+    if (webEntry) reply.header(WEB_ENTRY_HEADER, webEntry);
     reply.header('cache-control', 'no-store');
     reply.header('referrer-policy', 'no-referrer');
     reply.header('x-content-type-options', 'nosniff');
@@ -190,6 +194,11 @@ export function createServer(options: { application: Application; credentials: r
   return app;
 }
 function sessionCookie(token: string) { return `narrativeos_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`; }
+function readWebEntry(directory: string): string | undefined {
+  const html = readFileSync(join(directory, 'index.html'), 'utf8');
+  const module = html.match(/<script\b[^>]*\btype=["']module["'][^>]*>/i)?.[0];
+  return module?.match(/\bsrc=["']([^"']+)["']/i)?.[1];
+}
 function equalToken(expected: string, actual: string): boolean {
   const a = Buffer.from(expected); const b = Buffer.from(actual);
   return a.length > 0 && a.length === b.length && timingSafeEqual(a, b);
