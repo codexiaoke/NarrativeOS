@@ -25,7 +25,7 @@ async function checkPortableReferences(root: string, directory = root): Promise<
     for (const match of links) {
       const target = match[1] ?? match[2]!;
       if (/^https?:\/\//.test(target)) continue;
-      const resolved = resolve(dirname(path), target);
+      const resolved = resolve(dirname(path), target.split('#')[0]!);
       const local = relative(root, resolved);
       assert.ok(!isAbsolute(local) && local !== '..' && !local.startsWith('../'), `${path} escapes its skill: ${target}`);
       assert.ok((await stat(resolved)).isFile(), `${path} has a missing reference: ${target}`);
@@ -46,7 +46,8 @@ test('client bundles preserve launch arguments, resource provenance and shared s
       const manifest = JSON.parse(await readFile(join(destination, 'narrativeos-resources.json'), 'utf8'));
       for (const [file, digest] of Object.entries(manifest.files)) assert.equal(createHash('sha256').update(await readFile(join(destination, file))).digest('hex'), digest);
       assert.equal(manifest.releaseVersion, '0.1.0-dev.1');
-      assert.equal(manifest.resourceVersion, '0.18.1');
+      const integration = JSON.parse(await readFile(join('integrations', client, 'integration.json'), 'utf8'));
+      assert.equal(manifest.resourceVersion, integration.resourceVersion);
       assert.equal(manifest.contractVersion, '0.11.0');
       const metadataFile = client === 'codex' ? '.codex-plugin/plugin.json' : 'connector-meta.json';
       assert.equal(JSON.parse(await readFile(join(destination, metadataFile), 'utf8')).version, client === 'codex' ? input.releaseVersion : manifest.resourceVersion);
@@ -141,5 +142,35 @@ test('a failed or symlinked resource bundle is not left as a successful export',
     const destination = join(scratch, 'narrativeos');
     await assert.rejects(buildClientBundle({ resources, destination, client: 'codex', nodePath: '/node', launcher: '/launcher', releaseVersion: '0.1.0' }), /符号链接/);
     await assert.rejects(readFile(join(destination, '.mcp.json')), { code: 'ENOENT' });
+  } finally { await rm(scratch, { recursive: true, force: true }); }
+});
+
+
+test('nested shared guides include cycles once and fail atomically on broken dependencies', async () => {
+  const scratch = await mkdtemp(join(tmpdir(), 'narrativeos-nested-guides-'));
+  try {
+    const resources = join(scratch, 'resources');
+    await mkdir(resources);
+    await cp('integrations', join(resources, 'integrations'), { recursive: true });
+    await cp('skills', join(resources, 'skills'), { recursive: true });
+    const shared = join(resources, 'skills/_shared');
+    await writeFile(join(shared, 'common.md'), '[First](nested-first.md#section)');
+    await writeFile(join(shared, 'nested-first.md'), '[Second](nested-second.md)');
+    await writeFile(join(shared, 'nested-second.md'), '[Cycle](nested-first.md)');
+    const base = { resources, client: 'codex' as const, nodePath: '/node', launcher: '/launcher', releaseVersion: 'test' };
+    const destination = join(scratch, 'good');
+    await buildClientBundle({ ...base, destination });
+    const standalone = join(destination, 'skills/co-creation');
+    await checkPortableReferences(standalone);
+    assert.equal(await readFile(join(standalone, 'references/nested-second.md'), 'utf8'), '[Cycle](nested-first.md)');
+    const manifest = JSON.parse(await readFile(join(destination, 'narrativeos-resources.json'), 'utf8'));
+    assert.equal(manifest.files['skills/co-creation/references/nested-second.md'], createHash('sha256').update('[Cycle](nested-first.md)').digest('hex'));
+    await rm(join(shared, 'nested-second.md'));
+    const broken = join(scratch, 'broken');
+    await assert.rejects(buildClientBundle({ ...base, destination: broken }), { code: 'ENOENT' });
+    await assert.rejects(stat(broken), { code: 'ENOENT' });
+    await symlink(join(shared, 'nested-first.md'), join(shared, 'nested-second.md'));
+    await assert.rejects(buildClientBundle({ ...base, destination: broken }), /符号链接/);
+    await assert.rejects(stat(broken), { code: 'ENOENT' });
   } finally { await rm(scratch, { recursive: true, force: true }); }
 });

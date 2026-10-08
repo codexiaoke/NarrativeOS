@@ -73,7 +73,11 @@ async function materializeSharedReferences(shared: string, target: string) {
     if (!(await lstat(source)).isFile()) throw new Error('共享技能资料必须是普通文件，不允许符号链接。');
     // Each skill remains portable when installed or enabled on its own.
     // A collision is a packaging error, never silently overwrite a local reference.
-    await writeFile(join(target, 'references', file), await readFile(source), { flag: 'wx' });
+    const content = await readFile(source, 'utf8');
+    await writeFile(join(target, 'references', file), content, { flag: 'wx' });
+    // Shared guides may reference other shared guides. The Set is also the
+    // visited set, so cycles are copied once and each standalone skill is complete.
+    for (const match of content.matchAll(/\]\(([a-z][a-z0-9-]*\.md)(?:#[^)]*)?\)/g)) files.add(match[1]!);
   }
   await writeFile(entry, skill.replace(referencePattern, '](references/$1)'));
 }
