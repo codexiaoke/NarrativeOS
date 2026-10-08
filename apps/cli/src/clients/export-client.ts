@@ -65,7 +65,7 @@ export async function buildClientBundle(input: { resources: string; destination:
 async function materializeSharedReferences(shared: string, target: string) {
   const entry = join(target, 'SKILL.md');
   const skill = await readFile(entry, 'utf8');
-  const referencePattern = /\]\(\.\.\/_shared\/([a-z][a-z0-9-]*\.md)\)/g;
+  const referencePattern = /\]\(\.\.\/_shared\/([a-z][a-z0-9-]*\.md)(#[^)]*)?\)/g;
   const files = new Set([...skill.matchAll(referencePattern)].map(match => match[1]!));
   await mkdir(join(target, 'references'), { recursive: true });
   for (const file of files) {
@@ -79,7 +79,7 @@ async function materializeSharedReferences(shared: string, target: string) {
     // visited set, so cycles are copied once and each standalone skill is complete.
     for (const match of content.matchAll(/\]\(([a-z][a-z0-9-]*\.md)(?:#[^)]*)?\)/g)) files.add(match[1]!);
   }
-  await writeFile(entry, skill.replace(referencePattern, '](references/$1)'));
+  await writeFile(entry, skill.replace(referencePattern, (_match, file: string, anchor: string | undefined) => `](references/${file}${anchor ?? ''})`));
 }
 async function copySkill(source: string, destination: string) {
   await mkdir(destination, { recursive: true });

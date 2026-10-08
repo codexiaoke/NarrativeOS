@@ -174,3 +174,25 @@ test('nested shared guides include cycles once and fail atomically on broken dep
     await assert.rejects(stat(broken), { code: 'ENOENT' });
   } finally { await rm(scratch, { recursive: true, force: true }); }
 });
+
+test('section links from a skill entry remain portable in both client bundles', async () => {
+  const scratch = await mkdtemp(join(tmpdir(), 'narrativeos-section-guides-'));
+  try {
+    const resources = join(scratch, 'resources');
+    await mkdir(resources);
+    await cp('integrations', join(resources, 'integrations'), { recursive: true });
+    await cp('skills', join(resources, 'skills'), { recursive: true });
+    const entry = join(resources, 'skills/co-creation/SKILL.md');
+    await writeFile(entry, (await readFile(entry, 'utf8')) + '\n[Focused guidance](../_shared/director-staging.md#声源与切点必须一起设计)\n');
+    for (const client of ['codex', 'workbuddy'] as const) {
+      const destination = join(scratch, client);
+      await buildClientBundle({ resources, destination, client, nodePath: '/node', launcher: '/launcher', releaseVersion: 'test' });
+      const standalone = join(destination, 'skills/co-creation');
+      await checkPortableReferences(standalone);
+      assert.equal(await readFile(join(standalone, 'references/director-staging.md'), 'utf8'), await readFile('skills/_shared/director-staging.md', 'utf8'));
+      const text = await readFile(join(standalone, 'SKILL.md'), 'utf8');
+      assert.ok(text.includes('references/director-staging.md#声源与切点必须一起设计'));
+      assert.ok(!text.includes('../_shared/'));
+    }
+  } finally { await rm(scratch, { recursive: true, force: true }); }
+});
