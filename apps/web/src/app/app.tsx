@@ -12,9 +12,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
+import { isProjectPage, navigationUrl, readNavigation, type Page } from './navigation';
 
 export function App() {
-  const [page, setPage] = useState<'projects' | 'reading' | 'assets' | 'production' | 'tasks' | 'settings'>('projects');
+  const [page, setPage] = useState<Page>('projects');
   const [ready, setReady] = useState(false);
   const [authMode, setAuthMode] = useState<'loading' | 'login' | 'setup' | 'ready'>('loading');
   useEffect(() => {
@@ -47,10 +48,9 @@ export function App() {
   async function loadAfterLogin() {
     setError('');
     await refresh();
-    const settingsPage = new URLSearchParams(location.search).get('page') === 'settings';
-    if (settingsPage) setPage('settings');
-    const projectRef = settingsPage ? null : new URLSearchParams(location.search).get('project');
-    if (projectRef) try { setProject(await api('/api/projects/open', { projectRef }, ProjectOpenSchema)); setPage('reading'); } catch (e) { setError(message(e)); }
+    const navigation = readNavigation(location.search); setPage(navigation.page);
+    if (navigation.projectRef) try { setProject(await api('/api/projects/open', { projectRef: navigation.projectRef }, ProjectOpenSchema)); }
+    catch (e) { setError(message(e)); if (isProjectPage(navigation.page)) setPage('projects'); }
     setReady(true); setAuthMode('ready');
   }
   useEffect(() => { void (async () => {
@@ -60,8 +60,10 @@ export function App() {
   async function openProject(projectRef: string) {
     setProject(undefined);
     const value = await api('/api/projects/open', { projectRef }, ProjectOpenSchema);
-    setProject(value); setPage('reading');
-    const url = new URL(location.href); url.searchParams.set('project', projectRef); history.replaceState(null, '', url.pathname + url.search);
+    setProject(value); navigate('reading', value);
+  }
+  function navigate(target: Page, selectedProject = project) {
+    setPage(target); history.replaceState(null, '', navigationUrl(location.href, target, selectedProject?.project.projectRef));
   }
   async function run(action: () => Promise<void>) { setBusy(true); setError(''); setNotice(''); try { await action(); } catch (e) { setError(message(e)); } finally { setBusy(false); } }
   async function save() {
@@ -69,8 +71,8 @@ export function App() {
     const data = await api('/api/configuration/update', { expectedRevision: configuration.revision, changes: { comfyui: { apiUrl: comfyUrl.trim() } } }, ConfigurationOutputSchema);
     applySettings(data); setNotice('配置已保存。新的视频任务会使用当前 ComfyUI 地址。');
   }
-  const projectPage = page === 'reading' || page === 'assets' || page === 'production';
-  const navItem = (target: typeof page, label: string, icon: ReactNode, disabled = false) => <button type="button" aria-label={label} title={label} aria-current={page === target ? 'page' : undefined} disabled={disabled} className="shell-nav-button" onClick={() => setPage(target)}>{icon}</button>;
+  const projectPage = isProjectPage(page);
+  const navItem = (target: Page, label: string, icon: ReactNode, disabled = false) => <button type="button" aria-label={label} title={label} aria-current={page === target ? 'page' : undefined} disabled={disabled} className="shell-nav-button" onClick={() => navigate(target)}>{icon}</button>;
   return <div className={ready ? 'app-shell' : authMode === 'loading' ? 'auth-shell auth-shell-loading' : 'auth-shell'}>
     {!ready && authMode !== 'loading' && <AuthBackdrop />}
     {ready && <aside className="shell-sidebar"><nav aria-label="主导航" className="shell-nav">
