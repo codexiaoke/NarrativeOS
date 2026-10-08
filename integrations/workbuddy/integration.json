@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "client": "workbuddy",
-  "resourceVersion": "0.19.0",
+  "resourceVersion": "0.20.0",
   "contractVersion": "0.12.0",
   "skills": [
     "co-creation",
@@ -24,7 +24,11 @@
     "literary-drama",
     "art-direction",
     "voice-performance",
-    "video-review"
+    "video-review",
+    "scene-direction",
+    "cinematography",
+    "film-editing",
+    "script-review"
   ],
   "transport": "stdio",
   "skillMetadata": {
@@ -111,6 +115,22 @@
     "video-review": {
       "display_name": "NarrativeOS 视频审看与返修复查",
       "description_en": "Inspect saved video frames and original sound, record observable feedback, link fixes to exact plan versions and review specific candidates without automatic generation or adoption."
+    },
+    "scene-direction": {
+      "display_name": "NarrativeOS 场面导演",
+      "description_en": "Plan scene performance, blocking, action coverage and audiovisual revelations within the established story."
+    },
+    "cinematography": {
+      "display_name": "NarrativeOS 摄影与对焦",
+      "description_en": "Design framing, camera viewpoint, lens perspective, depth of field, focus, movement and shot lighting for established scenes without inventing workflow controls."
+    },
+    "film-editing": {
+      "display_name": "NarrativeOS 剪辑与成片",
+      "description_en": "Select actual footage ranges, shot order and sound-picture transitions, preview and export supported sequences, and verify the resulting edit."
+    },
+    "script-review": {
+      "display_name": "NarrativeOS 剧本诊断与返修",
+      "description_en": "Review exact script versions for scene function, causality, character knowledge, dialogue and performability; trace production feedback upstream and recheck authorized revisions."
     }
   }
 }

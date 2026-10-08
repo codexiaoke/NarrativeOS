@@ -13,7 +13,7 @@ import { VideoRevisionSaveInputSchema, VideoRevisionReviewSaveInputSchema } from
 import { AssetSemanticsSaveInputSchema, AssetSemanticSearchInputSchema } from '@narrativeos/contracts/library/semantics';
 import { TaskReadInputSchema } from '@narrativeos/contracts/tasks';
 
-const skillNames = ['co-creation', 'storycraft', 'creative-research', 'revision-review', 'visual-assets', 'shot-planning', 'video-prompting', 'fantasy-drama', 'revenge-drama', 'family-drama', 'period-power-drama', 'serial-creation', 'romance-drama', 'suspense-drama', 'comedy-drama', 'novel-adaptation', 'plot-development', 'literary-drama', 'art-direction', 'voice-performance', 'video-review'];
+const skillNames = ['co-creation', 'storycraft', 'creative-research', 'revision-review', 'visual-assets', 'shot-planning', 'video-prompting', 'fantasy-drama', 'revenge-drama', 'family-drama', 'period-power-drama', 'serial-creation', 'romance-drama', 'suspense-drama', 'comedy-drama', 'novel-adaptation', 'plot-development', 'literary-drama', 'art-direction', 'voice-performance', 'video-review', 'scene-direction', 'cinematography', 'film-editing', 'script-review'];
 
 async function checkPortableReferences(root: string, directory = root): Promise<void> {
   for (const file of await readdir(directory, { withFileTypes: true })) {
@@ -62,7 +62,7 @@ test('client bundles preserve launch arguments, resource provenance and shared s
       assert.ok(!/decision_evaluate|research_claim_check|continuity_pair_check/.test(shared));
       for (const reference of ['skills/video-prompting/references/minimax-h3.md', 'skills/video-prompting/references/h3-writing-playbook.md',
         'skills/video-prompting/references/h3-examples.md', 'skills/romance-drama/references/relationship-scenes.md',
-        'skills/family-drama/references/family-scenes.md', 'skills/literary-drama/references/perception-scenes.md', 'skills/fantasy-drama/references/payoff-scenes.md', 'skills/art-direction/references/visual-design.md', 'skills/voice-performance/references/dialogue-and-sound.md', 'skills/voice-performance/references/h3-voice.md']) {
+        'skills/family-drama/references/family-scenes.md', 'skills/literary-drama/references/perception-scenes.md', 'skills/fantasy-drama/references/payoff-scenes.md', 'skills/art-direction/references/visual-design.md', 'skills/voice-performance/references/dialogue-and-sound.md', 'skills/voice-performance/references/h3-voice.md', 'skills/cinematography/references/camera-and-focus.md', 'skills/film-editing/references/editing-decisions.md']) {
         assert.equal(await readFile(join(destination, reference), 'utf8'), await readFile(reference, 'utf8'));
         assert.ok(manifest.files[reference]);
       }
