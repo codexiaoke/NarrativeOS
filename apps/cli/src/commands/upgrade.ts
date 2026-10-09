@@ -7,6 +7,7 @@ import { UpgradeJournalSchema, type UpgradeJournal } from '@narrativeos/contract
 import { installRelease } from './setup.js';
 import { readActive, startInstanceLocked, stopInstance } from '../runtime/instance.js';
 import { installLoginAgent } from '../runtime/login-agent.js';
+import { compareReleaseVersions } from '../runtime/release-version.js';
 
 export async function upgrade(rootInput: string, source?: string, recover = false) {
   if (process.platform !== 'darwin') throw new Error('当前更新仅在 macOS 验收。');
@@ -23,7 +24,7 @@ export async function upgrade(rootInput: string, source?: string, recover = fals
       const manifest = JSON.parse(await readFile(join(candidate.packageDirectory, 'package.json'), 'utf8'));
       if (manifest.narrativeosRuntime?.upgradeProtocol !== 1) throw new Error('目标发行包不支持维护期间停写，未停止当前服务。');
       if (candidate.version === previous.version) return { reused: true, version: previous.version };
-      if (Number(candidate.version.split('.').at(-1)) < Number(previous.version.split('.').at(-1))) throw new Error('upgrade 不执行降级；旧版恢复需要明确的数据恢复操作。');
+      if (compareReleaseVersions(candidate.version, previous.version) < 0) throw new Error('upgrade 不执行降级；旧版恢复需要明确的数据恢复操作。');
     }
     // Existing launchers also use this lock, including launchers from before upgrade support.
     const releaseStart = await acquireRuntimeLock(join(paths.run, 'start'));

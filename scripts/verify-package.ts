@@ -1,3 +1,4 @@
+import { packageArchiveName, parseReleaseVersion } from '../apps/cli/src/runtime/release-version.js';
 import { ImagePrepareOutputSchema, MediaReadOutputSchema } from '@narrativeos/contracts/media';
 import { ProductionReadOutputSchema, ProductionWriteOutputSchema, WorkflowCheckOutputSchema, LatentInspectInputSchema,
   LatentInspectOutputSchema, ContinuationSourceReviewSaveInputSchema } from '@narrativeos/contracts/production';
@@ -24,8 +25,8 @@ const reuseRoot = reuseIndex >= 0 ? process.argv[reuseIndex + 1] : undefined;
 if (reuseIndex >= 0 && !reuseRoot) throw new Error('--reuse-installed-root requires an instance root');
 const codexOnly = process.argv.includes('--codex-only');
 const clientNames = codexOnly ? ['codex'] : ['codex', 'workbuddy'];
-const manifest = JSON.parse(await readFile('dist/package/package.json', 'utf8')) as { version: string };
-const archive = resolve(`dist/narrativeos-cli-${manifest.version}.tgz`);
+const manifest = JSON.parse(await readFile('dist/package/package.json', 'utf8')) as { name: string; version: string };
+const archive = resolve(`dist/${packageArchiveName(manifest.name, manifest.version)}`);
 const scratch = await mkdtemp(join(tmpdir(), 'narrativeos-install-'));
 const root = join(scratch, 'instance'); const cache = join(scratch, 'npm-cache');
 const env = { ...process.env, npm_config_cache: cache, npm_config_ignore_scripts: 'true', CC: '/usr/bin/false', CXX: '/usr/bin/false' };
@@ -71,7 +72,7 @@ try {
     const destination = join(root, 'program', 'releases', 'isolated-cached-release');
     await cp(dirname(dirname(dirname(source.packageDirectory))), destination, { recursive: true });
     await initializeRuntime(root);
-    const packageDirectory = await realpath(join(destination, 'node_modules', '@narrativeos', 'cli'));
+    const packageDirectory = await realpath(join(destination, 'node_modules', ...manifest.name.split('/')));
     await writeFile(join(root, 'program', 'active.json'), JSON.stringify({ ...source, packageDirectory, nodePath: process.execPath }), { mode: 0o600 });
     await mkdir(join(root, 'program', 'bin'), { recursive: true });
     await copyFile(join(packageDirectory, 'dist', 'launcher.mjs'), launcher); await chmod(launcher, 0o700);

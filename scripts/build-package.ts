@@ -3,10 +3,17 @@ import { readFile, writeFile, mkdir, rm, cp, readdir, chmod } from 'node:fs/prom
 import { spawn } from 'node:child_process';
 import { resolve, join } from 'node:path';
 import { packageResourceFilter } from './package-resource-filter.js';
+import { parseArgs } from 'node:util';
+import { PUBLIC_PACKAGE_NAME, parseReleaseVersion } from '../apps/cli/src/runtime/release-version.js';
+const { values } = parseArgs({ options: { release: { type: 'boolean' }, version: { type: 'string' } } });
+const manifest = JSON.parse(await readFile('packaging/npm/package.template.json', 'utf8'));
+if (manifest.name !== PUBLIC_PACKAGE_NAME) throw new Error('发行模板包名与安装器不一致。');
+manifest.version = values.version ?? (values.release ? manifest.version : `0.1.0-dev.${Date.now()}`);
+parseReleaseVersion(manifest.version);
+if (!values.release) manifest.private = true;
+else if (manifest.private) throw new Error('正式发行包不能设置 private。');
 const destination = resolve('dist/package');
 await rm(destination, { recursive: true, force: true }); await mkdir(destination, { recursive: true });
-const manifest = JSON.parse(await readFile('packaging/npm/package.template.json', 'utf8'));
-manifest.version = `0.1.0-dev.${Date.now()}`;
 const aliases: Record<string, string> = {};
 for (const parent of ['apps', 'packages']) for (const name of await readdir(parent)) {
   const directory = resolve(parent, name); const pkg = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
@@ -23,7 +30,7 @@ await cp('packaging/npm/README.template.md', join(destination, 'README.md'));
 await run('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'], destination);
 await run('npm', ['shrinkwrap'], destination);
 await run('npm', ['pack', '--ignore-scripts', '--pack-destination', '..'], destination);
-console.log(`本地验收版本 ${manifest.version} 已打包。尚未公开发布。`);
+console.log(`${values.release ? '正式发行候选' : '本地验收版本'} ${manifest.name}@${manifest.version} 已打包。尚未公开发布。`);
 async function run(command: string, args: string[], cwd: string) {
   await new Promise<void>((done, reject) => { const child = spawn(command, args, { cwd, stdio: 'inherit' }); child.once('error', reject); child.once('exit', code => code === 0 ? done() : reject(new Error(`Packaging step failed: ${command} (${code})`))); });
 }

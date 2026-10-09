@@ -1,3 +1,4 @@
+import { packageArchiveName, parseReleaseVersion } from '../apps/cli/src/runtime/release-version.js';
 // Real local tgz installation/update. Fault packages and checkpoint state are isolated test fixtures.
 import { mkdtemp, mkdir, readFile, writeFile, rm, cp, readdir } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
@@ -13,8 +14,8 @@ import { readPrivateJson, runtimePaths, atomicJson, removePrivateFile } from '@n
 import { backupDatabase } from '@narrativeos/adapters/sqlite';
 const priorArchive = process.argv[2] ? resolve(process.argv[2]) : undefined;
 if (!priorArchive) throw new Error('请提供此前已验证的旧版 tgz 路径。');
-const manifest = JSON.parse(await readFile('dist/package/package.json', 'utf8')) as { version: string };
-const archive = resolve(`dist/narrativeos-cli-${manifest.version}.tgz`);
+const manifest = JSON.parse(await readFile('dist/package/package.json', 'utf8')) as { name: string; version: string };
+const archive = resolve(`dist/${packageArchiveName(manifest.name, manifest.version)}`);
 const scratch = await mkdtemp(join(tmpdir(), 'narrativeos-upgrade-'));
 const root = join(scratch, 'instance'); const paths = runtimePaths(root);
 const env = { ...process.env, npm_config_cache: join(scratch, 'npm-cache'), npm_config_ignore_scripts: 'true', CC: '/usr/bin/false', CXX: '/usr/bin/false' };
@@ -66,25 +67,16 @@ try {
 
   // A real failed release writes a schema marker before exiting, forcing database restoration.
   const badDirectory = join(scratch, 'fault-package'); await cp(resolve('dist/package'), badDirectory, { recursive: true });
-  const badVersion = `0.1.0-dev.${Number(manifest.version.split('.').at(-1)) + 1}`;
+  const [major, minor, patch] = parseReleaseVersion(manifest.version).core;
+  const badVersion = `${major}.${minor}.${patch! + 1}`;
   for (const file of ['package.json', 'npm-shrinkwrap.json']) {
     const data = JSON.parse(await readFile(join(badDirectory, file), 'utf8')); data.version = badVersion;
     if (data.packages?.['']) data.packages[''].version = badVersion;
     await writeFile(join(badDirectory, file), JSON.stringify(data, null, 2));
   }
-  // This fixture tests activation rollback, not another network download. Copy the
-  // already verified binary before the unchanged installer checks its version.
-  // The normal release above still installs through the official downloader.
-  const verifiedRenderer = createRequire(join(active.packageDirectory, 'package.json'))('ffmpeg-static') as string;
-  const badCliPath = join(badDirectory, 'dist/cli.mjs');
-  const badCli = await readFile(badCliPath, 'utf8');
-  const rendererCall = '  await installRenderer(installedPackage);';
-  assert.equal(badCli.split(rendererCall).length, 2);
-  const seedRenderer = `  { const fixtureFs = await import('node:fs/promises'); const fixtureModule = await import('node:module'); const fixtureRequire = fixtureModule.createRequire(installedPackage + '/package.json'); await fixtureFs.copyFile(${JSON.stringify(verifiedRenderer)}, fixtureRequire('ffmpeg-static')); }\n`;
-  await writeFile(badCliPath, badCli.replace(rendererCall, seedRenderer + rendererCall));
   await writeFile(join(badDirectory, 'dist/server.mjs'), `import Database from 'better-sqlite3'; import { join } from 'node:path';\nconst root = process.argv[process.argv.indexOf('--root') + 1]; const db = new Database(join(root, 'data/narrativeos.sqlite')); db.exec('CREATE TABLE failed_upgrade_probe (value TEXT)'); db.close(); process.exitCode = 1;\n`);
   await command('npm', ['pack', '--ignore-scripts', '--pack-destination', scratch], badDirectory);
-  const badArchive = join(scratch, `narrativeos-cli-${badVersion}.tgz`);
+  const badArchive = join(scratch, packageArchiveName(manifest.name, badVersion));
   const failure = await fromArchive(badArchive, 'upgrade', [], true); assert.match(failure, /已恢复原版本/);
   assert.equal((await readPrivateJson(paths.active, ActiveReleaseSchema)).version, active.version);
   assert.deepEqual(await request('/api/context/read', { scopeRef: project.scope.scopeRef }), content);
