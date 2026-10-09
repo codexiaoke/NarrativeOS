@@ -76,16 +76,21 @@ def prepare_continuation(positive, source_latent, target_latent, source_end_fram
         raise ValueError('Latent continuation requires the same canvas; no hidden VAE round trip is performed')
     if not isinstance(positive, list) or not positive:
         raise ValueError('Expected nonempty Comfy CONDITIONING')
+    existing_guides = []
     for entry in positive:
         if not isinstance(entry, (list, tuple)) or len(entry) != 2 or not isinstance(entry[1], dict):
             raise ValueError('Invalid CONDITIONING entry')
-    existing = list(positive[0][1].get('minimax_keyframes', []))
-    for guide in existing:
-        position = guide.get('resolved_frame_index') if isinstance(guide, dict) else None
-        if not isinstance(position, (int, float)) or not math.isfinite(position):
-            raise ValueError('Invalid existing H3 guide')
-        if 0 <= position < context_frames:
-            raise ValueError('An existing opening guide conflicts with the selected latent context')
+        guides = entry[1].get('minimax_keyframes', [])
+        if not isinstance(guides, (list, tuple)):
+            raise ValueError('Invalid existing H3 guide list')
+        existing = list(guides)
+        for guide in existing:
+            position = guide.get('resolved_frame_index') if isinstance(guide, dict) else None
+            if type(position) not in (int, float) or not math.isfinite(position):
+                raise ValueError('Invalid existing H3 guide')
+            if 0 <= position < context_frames:
+                raise ValueError('An existing opening guide conflicts with the selected latent context')
+        existing_guides.append(existing)
     start_frame = source_end_frames - context_frames
     audio_start, audio_end = round(start_frame * 40 / 24), round(source_end_frames * 40 / 24)
     video_tail = source_video[:, :, end_tokens - context_tokens:end_tokens].to(target_video).clone()
@@ -93,8 +98,10 @@ def prepare_continuation(positive, source_latent, target_latent, source_end_fram
     if audio_tail.shape[-1] >= target_audio.shape[-1]:
         raise ValueError('Audio context leaves no new target content')
     # All existing references/metadata survive. Only the explicit native guide is appended.
-    existing.append({'resolved_frame_index': 0, 'latent': video_tail, 'audio_latent': audio_tail})
-    guided = node_helpers.conditioning_set_values(positive, {'minimax_keyframes': existing})
+    guided = []
+    for entry, existing in zip(positive, existing_guides):
+        existing.append({'resolved_frame_index': 0, 'latent': video_tail, 'audio_latent': audio_tail})
+        guided.extend(node_helpers.conditioning_set_values([entry], {'minimax_keyframes': existing}))
     video, audio = torch.zeros_like(target_video), torch.zeros_like(target_audio)
     target = {'samples': NestedTensor((video, audio))}
     if strategy != 'guide':

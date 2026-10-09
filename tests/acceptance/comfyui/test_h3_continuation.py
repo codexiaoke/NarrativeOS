@@ -116,6 +116,42 @@ class H3Tests(unittest.TestCase):
         self.assertEqual(report['sourceAudioEnd'], 263)
         self.assertEqual(report['contextAudioTokens'], 36)  # round(end)-round(start), not round(context)
 
+    def test_multiple_conditioning_entries_preserve_their_own_guides_and_metadata(self):
+        first = {'resolved_frame_index': 39, 'latent': torch.ones((1, 24, 2, 2, 2)), 'identity': 'first'}
+        second = {'resolved_frame_index': 56, 'latent': torch.full((1, 24, 2, 2, 2), 2.0), 'identity': 'second'}
+        positive = [
+            [torch.tensor([1.0]), {'minimax_keyframes': [first], 'minimax_refs': [{'identity': 'first'}], 'pooled_output': torch.tensor([3.0])}],
+            [torch.tensor([2.0]), {'minimax_keyframes': [second], 'minimax_refs': [{'identity': 'second'}], 'pooled_output': torch.tensor([4.0])}],
+        ]
+        source_video, source_audio = self.source['samples'].tensors
+        for strategy, strength in (('guide', 0.0), ('masked', 0.0), ('guide_redraw', 0.1)):
+            with self.subTest(strategy=strategy):
+                guided, _, _ = continuation.prepare_continuation(positive, self.source, self.target, 192, 22,
+                                                                 strategy, strength, MODEL)
+                self.assertEqual(len(guided), 2)
+                for index, original_guide in enumerate((first, second)):
+                    guides = guided[index][1]['minimax_keyframes']
+                    self.assertEqual(len(guides), 2)
+                    self.assertIs(guides[0], original_guide)
+                    self.assertTrue(torch.equal(guides[1]['latent'], source_video[:, :, 50:57]))
+                    self.assertTrue(torch.equal(guides[1]['audio_latent'], source_audio[..., 283:320]))
+                    self.assertIs(guided[index][0], positive[index][0])
+                    self.assertIs(guided[index][1]['minimax_refs'], positive[index][1]['minimax_refs'])
+                    self.assertIs(guided[index][1]['pooled_output'], positive[index][1]['pooled_output'])
+                    self.assertEqual(len(positive[index][1]['minimax_keyframes']), 1)
+                self.assertIsNot(guided[0][1]['minimax_keyframes'], guided[1][1]['minimax_keyframes'])
+                self.assertIsNot(guided[0][1]['minimax_keyframes'][1], guided[1][1]['minimax_keyframes'][1])
+
+    def test_later_conditioning_opening_conflicts_and_malformed_guides_are_rejected(self):
+        for guides in ([{'resolved_frame_index': 0}], [{'resolved_frame_index': 21}],
+                       [{'resolved_frame_index': float('nan')}], [{'resolved_frame_index': True}],
+                       [{'latent': torch.zeros(1)}], ['invalid'], None, {'resolved_frame_index': 39}):
+            with self.subTest(guides=guides):
+                positive = [self.positive[0], [torch.tensor([2.0]), {'minimax_keyframes': guides}]]
+                with self.assertRaises(ValueError):
+                    continuation.prepare_continuation(positive, self.source, self.target, 192, 22)
+                self.assertNotIn('minimax_keyframes', self.positive[0][1])
+
     def test_masked_copies_exact_prefix_and_protects_both_streams(self):
         positive, target, _ = self.prepare(strategy='masked', model=MODEL)
         guide = positive[0][1]['minimax_keyframes'][0]
