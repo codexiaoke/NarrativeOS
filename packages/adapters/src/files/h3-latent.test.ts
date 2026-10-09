@@ -58,3 +58,17 @@ test('专用latent文件端口只读内容地址并检测存储篡改与符号�
   await rm(path); const target = join(root, 'outside'); await writeFile(target, bytes); await symlink(target, path);
   await assert.rejects(files.read(sha256));
 });
+test('采样归档的可选AV mask只允许完整形状与0到1数值，不接受半对或越界mask', () => {
+  const sample = archive(), videoMaskBytes = 7 * 2 * 2 * 4, audioMaskBytes = 37 * 4;
+  const start = sample.videoBytes + sample.audioBytes;
+  const header = { ...sample.header,
+    'latent.1.0': { dtype: 'F32', shape: [1, 1, 7, 2, 2], data_offsets: [start, start + videoMaskBytes] },
+    'latent.1.1': { dtype: 'F32', shape: [1, 1, 1, 37], data_offsets: [start + videoMaskBytes, start + videoMaskBytes + audioMaskBytes] } };
+  const payload = Buffer.alloc(start + videoMaskBytes + audioMaskBytes);
+  assert.equal(inspectH3LatentBytes(sample.encode(header, payload)).video.frameCount, 22);
+  payload.writeFloatLE(1.1, start);
+  assert.throws(() => inspectH3LatentBytes(sample.encode(header, payload)), /mask/);
+  payload.writeFloatLE(0, start);
+  const { 'latent.1.0': _videoMask, ...partial } = header;
+  assert.throws(() => inspectH3LatentBytes(sample.encode(partial, payload)));
+});

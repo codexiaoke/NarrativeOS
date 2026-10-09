@@ -1,5 +1,5 @@
 import type { ProductionState } from '@narrativeos/contracts/production';
-import type { WorkflowGraph, WorkflowRecord, WorkflowCompatibility } from '@narrativeos/contracts/production';
+import type { WorkflowGraph, WorkflowRecord, WorkflowCompatibility, H3LatentMetadata } from '@narrativeos/contracts/production';
 import type { ReferenceMediaRecordSchema } from '@narrativeos/contracts/production';
 import type { Static } from '@narrativeos/contracts/common';
 export interface ProductionRepository {
@@ -20,12 +20,7 @@ export interface OutputArtifactFiles {
   put(bytes: Buffer, filename: string, expected?: { sha256: string; sizeBytes: number }): Promise<{ sha256: string; sizeBytes: number; mimeType: string }>;
   read(sha256: string): Promise<Buffer>;
 }
-export interface H3LatentInspection {
-  format: 'narrativeos-h3-av-v1'; sha256: string; sizeBytes: number;
-  video: { dtype: 'F32' | 'F16' | 'BF16'; shape: number[]; frameCount: number; frameRate: 24;
-    durationSeconds: number; width: number; height: number };
-  audio: { dtype: 'F32' | 'F16' | 'BF16'; shape: number[]; latentFrames: number; latentFrameRate: 40; durationSeconds: number };
-}
+export type H3LatentInspection = H3LatentMetadata;
 export interface H3LatentFiles {
   inspect(input: { sha256: string; sizeBytes: number }): Promise<H3LatentInspection>;
   read(sha256: string): Promise<Buffer>;
