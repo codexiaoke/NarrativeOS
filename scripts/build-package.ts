@@ -2,6 +2,7 @@ import { build } from 'esbuild';
 import { readFile, writeFile, mkdir, rm, cp, readdir, chmod } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { resolve, join } from 'node:path';
+import { packageResourceFilter } from './package-resource-filter.js';
 const destination = resolve('dist/package');
 await rm(destination, { recursive: true, force: true }); await mkdir(destination, { recursive: true });
 const manifest = JSON.parse(await readFile('packaging/npm/package.template.json', 'utf8'));
@@ -15,7 +16,8 @@ for (const parent of ['apps', 'packages']) for (const name of await readdir(pare
 await build({ entryPoints: { cli: 'apps/cli/src/main.ts', server: 'apps/server/src/main.ts', launcher: 'apps/cli/src/launcher.ts' }, outdir: join(destination, 'dist'), outExtension: { '.js': '.mjs' }, bundle: true, platform: 'node', format: 'esm', target: 'node24', packages: 'external', alias: aliases, banner: { js: '#!/usr/bin/env node' } });
 await chmod(join(destination, 'dist/cli.mjs'), 0o755);
 const resources = JSON.parse(await readFile('packaging/npm/resources.json', 'utf8')) as { copies: { from: string; to: string }[] };
-for (const item of resources.copies) await cp(item.from, join(destination, item.to), { recursive: true });
+for (const item of resources.copies) await cp(item.from, join(destination, item.to), { recursive: true,
+  filter: source => packageResourceFilter(item.from, source) });
 await writeFile(join(destination, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
 await cp('packaging/npm/README.template.md', join(destination, 'README.md'));
 await run('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'], destination);
