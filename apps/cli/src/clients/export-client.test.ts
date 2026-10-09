@@ -7,7 +7,7 @@ import { dirname, join, resolve, relative, isAbsolute } from 'node:path';
 import { buildClientBundle } from './export-client.js';
 import { EntityPayloadSchema, ClaimInputSchema, ChangesCommitInputSchema } from '@narrativeos/contracts/changes';
 import { FilmExportSubmitInputSchema } from '@narrativeos/contracts/films';
-import { VideoPlanSaveInputSchema } from '@narrativeos/contracts/production';
+import { VideoPlanSaveInputSchema, LatentInspectInputSchema, ContinuationSourceReviewSaveInputSchema } from '@narrativeos/contracts/production';
 import { VideoInspectInputSchema } from '@narrativeos/contracts/production/inspection';
 import { VideoRevisionSaveInputSchema, VideoRevisionReviewSaveInputSchema } from '@narrativeos/contracts/production/reviews';
 import { AssetSemanticsSaveInputSchema, AssetSemanticSearchInputSchema } from '@narrativeos/contracts/library/semantics';
@@ -48,7 +48,7 @@ test('client bundles preserve launch arguments, resource provenance and shared s
       assert.equal(manifest.releaseVersion, '0.1.0-dev.1');
       const integration = JSON.parse(await readFile(join('integrations', client, 'integration.json'), 'utf8'));
       assert.equal(manifest.resourceVersion, integration.resourceVersion);
-      assert.equal(manifest.contractVersion, '0.12.0');
+      assert.equal(manifest.contractVersion, '0.13.0');
       const metadataFile = client === 'codex' ? '.codex-plugin/plugin.json' : 'connector-meta.json';
       assert.equal(JSON.parse(await readFile(join(destination, metadataFile), 'utf8')).version, client === 'codex' ? input.releaseVersion : manifest.resourceVersion);
       if (client === 'codex') {
@@ -77,9 +77,12 @@ test('client bundles preserve launch arguments, resource provenance and shared s
           assert.ok(manifest.files[file]);
         }
         assert.deepEqual(JSON.parse(await readFile(join(skillDirectory, 'references/contracts/claim.json'), 'utf8')), JSON.parse(JSON.stringify(ClaimInputSchema)));
-        for (const [tool, schema] of Object.entries({ film_export_submit: FilmExportSubmitInputSchema, video_plan_save: VideoPlanSaveInputSchema, task_read: TaskReadInputSchema, video_inspect: VideoInspectInputSchema, video_revision_save: VideoRevisionSaveInputSchema, video_revision_review_save: VideoRevisionReviewSaveInputSchema, asset_semantics_save: AssetSemanticsSaveInputSchema, asset_library_search: AssetSemanticSearchInputSchema })) {
+        for (const [tool, schema] of Object.entries({ film_export_submit: FilmExportSubmitInputSchema, video_plan_save: VideoPlanSaveInputSchema, task_read: TaskReadInputSchema, video_inspect: VideoInspectInputSchema, latent_inspect: LatentInspectInputSchema, continuation_source_review_save: ContinuationSourceReviewSaveInputSchema, video_revision_save: VideoRevisionSaveInputSchema, video_revision_review_save: VideoRevisionReviewSaveInputSchema, asset_semantics_save: AssetSemanticsSaveInputSchema, asset_library_search: AssetSemanticSearchInputSchema })) {
           const path = `skills/${name}/references/contracts/tools/${tool}.json`, text = await readFile(join(destination, path), 'utf8');
           assert.deepEqual(JSON.parse(text), JSON.parse(JSON.stringify(schema))); assert.ok(manifest.files[path]); assert.ok(text.length < 30000);
+        }
+        for (const tool of ['latent_inspect', 'continuation_source_review_save']) {
+          assert.ok((await readFile(join(skillDirectory, 'references/contracts.md'), 'utf8')).includes(`tools/${tool}.json`));
         }
         for (const schema of ChangesCommitInputSchema.properties.operations.items.anyOf) {
           const file = `skills/${name}/references/contracts/operations/${schema.properties.action.const}.json`;
@@ -100,6 +103,11 @@ test('client bundles preserve launch arguments, resource provenance and shared s
         const isolated = join(scratch, 'standalone', client, name);
         await cp(skillDirectory, isolated, { recursive: true });
         await checkPortableReferences(isolated);
+      }
+      for (const name of ['shot-planning', 'video-prompting', 'video-review', 'film-editing']) {
+        const reference = `skills/${name}/references/latent-continuation.md`;
+        assert.equal(await readFile(join(destination, reference), 'utf8'), await readFile('skills/_shared/latent-continuation.md', 'utf8'));
+        assert.ok(manifest.files[reference]);
       }
       await writeFile(join(destination, 'user-note'), 'retain');
       await assert.rejects(buildClientBundle(input), { code: 'EEXIST' });

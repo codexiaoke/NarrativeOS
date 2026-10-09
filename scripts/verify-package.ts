@@ -1,5 +1,6 @@
 import { ImagePrepareOutputSchema, MediaReadOutputSchema } from '@narrativeos/contracts/media';
-import { ProductionReadOutputSchema, ProductionWriteOutputSchema, WorkflowCheckOutputSchema } from '@narrativeos/contracts/production';
+import { ProductionReadOutputSchema, ProductionWriteOutputSchema, WorkflowCheckOutputSchema, LatentInspectInputSchema,
+  LatentInspectOutputSchema, ContinuationSourceReviewSaveInputSchema } from '@narrativeos/contracts/production';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { mkdtemp, mkdir, readFile, writeFile, rm, realpath, cp, copyFile, chmod } from 'node:fs/promises';
@@ -16,6 +17,7 @@ import { Value } from '@narrativeos/contracts/common';
 import { ProjectCreateOutputSchema } from '@narrativeos/contracts/projects';
 import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadOutputSchema, EntityPayloadSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
 import { VersionsListOutputSchema, VersionsCompareOutputSchema } from '@narrativeos/contracts/versions';
+import { COMFY_COMPANION_FILES } from './package-resource-filter.js';
 const reuseIndex = process.argv.indexOf('--reuse-installed-root');
 const reuseRoot = reuseIndex >= 0 ? process.argv[reuseIndex + 1] : undefined;
 if (reuseIndex >= 0 && !reuseRoot) throw new Error('--reuse-installed-root requires an instance root');
@@ -48,12 +50,17 @@ try {
   const config = defaultApplicationConfig(); config.server.port = await availablePort();
   await writeFile(configPath, JSON.stringify(config), { mode: 0o600 }); const originalConfig = await readFile(configPath, 'utf8');
   const members = (await command('tar', ['-tzf', archive])).trim().split('\n');
-  assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/fonts\/(NotoSansSC-Regular\.otf|OFL\.txt|README\.md)|resources\/migrations\/[^/]+\.sql|resources\/(skills\/((co-creation|storycraft|creative-research|revision-review|visual-assets|shot-planning|video-prompting|fantasy-drama|revenge-drama|family-drama|period-power-drama|serial-creation|romance-drama|suspense-drama|comedy-drama|novel-adaptation|plot-development|literary-drama|art-direction|voice-performance|video-review|scene-direction|cinematography|film-editing|script-review|sound-design)\/SKILL\.md|video-prompting\/references\/(minimax-h3|h3-writing-playbook|h3-examples)\.md|romance-drama\/references\/relationship-scenes\.md|family-drama\/references\/family-scenes\.md|literary-drama\/references\/perception-scenes\.md|fantasy-drama\/references\/payoff-scenes\.md|art-direction\/references\/visual-design\.md|cinematography\/references\/camera-and-focus\.md|film-editing\/references\/editing-decisions\.md|sound-design\/references\/soundscape-and-mix\.md|voice-performance\/references\/(dialogue-and-sound|h3-voice)\.md|_shared\/(common|decisions|graph|research|persistence|reference-assets|video-production|creative-routing|short-drama-craft|professional-craft|performance-and-editing|asset-retrieval|creative-collaboration|creative-review|development-trials|director-staging|shot-reference-continuity|serial-quality|asset-production|production-roles)\.md)|integrations\/(codex\/(integration\.json|README\.md|templates\/plugin\.json)|workbuddy\/(integration\.json|README\.md|templates\/(connector-meta\.json|icon\.svg))))|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.(1|2|3|4)\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name)));
+  const companionPrefix = 'package/resources/integrations/comfyui/narrativeos-h3-continuation/';
+  const allowedCompanionMember = (name: string) => name.startsWith(companionPrefix) && COMFY_COMPANION_FILES.some(file => name === companionPrefix + file);
+  assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/fonts\/(NotoSansSC-Regular\.otf|OFL\.txt|README\.md)|resources\/migrations\/[^/]+\.sql|resources\/(skills\/((co-creation|storycraft|creative-research|revision-review|visual-assets|shot-planning|video-prompting|fantasy-drama|revenge-drama|family-drama|period-power-drama|serial-creation|romance-drama|suspense-drama|comedy-drama|novel-adaptation|plot-development|literary-drama|art-direction|voice-performance|video-review|scene-direction|cinematography|film-editing|script-review|sound-design)\/SKILL\.md|video-prompting\/references\/(minimax-h3|h3-writing-playbook|h3-examples)\.md|romance-drama\/references\/relationship-scenes\.md|family-drama\/references\/family-scenes\.md|literary-drama\/references\/perception-scenes\.md|fantasy-drama\/references\/payoff-scenes\.md|art-direction\/references\/visual-design\.md|cinematography\/references\/camera-and-focus\.md|film-editing\/references\/editing-decisions\.md|sound-design\/references\/soundscape-and-mix\.md|voice-performance\/references\/(dialogue-and-sound|h3-voice)\.md|_shared\/(common|decisions|graph|research|persistence|reference-assets|video-production|creative-routing|short-drama-craft|professional-craft|performance-and-editing|asset-retrieval|creative-collaboration|creative-review|development-trials|director-staging|shot-reference-continuity|serial-quality|asset-production|production-roles|latent-continuation)\.md)|integrations\/(codex\/(integration\.json|README\.md|templates\/plugin\.json)|workbuddy\/(integration\.json|README\.md|templates\/(connector-meta\.json|icon\.svg))))|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.(1|2|3|4)\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name) || allowedCompanionMember(name)));
   assert.ok(members.includes('package/resources/ontologies/filmmaking/versions/0.1.0/manifest.json'));
   assert.ok(members.includes('package/resources/skills/video-prompting/references/minimax-h3.md'));
   assert.ok(members.includes('package/resources/skills/video-prompting/references/h3-writing-playbook.md'));
   assert.ok(members.includes('package/resources/skills/video-prompting/references/h3-examples.md'));
   assert.ok(members.includes('package/resources/skills/_shared/shot-reference-continuity.md'));
+  assert.ok(members.includes('package/resources/skills/_shared/latent-continuation.md'));
+  assert.deepEqual(members.filter(name => name.startsWith(companionPrefix)).sort(), COMFY_COMPANION_FILES.map(file => companionPrefix + file).sort());
+  assert.ok(!members.some(name => name.includes('/__pycache__/') || /\.(?:pyc|pyo)$/.test(name)));
   assert.ok(members.includes('package/resources/migrations/20261003000100-continuity-pairs.sql'));
   assert.ok(members.includes('package/resources/fonts/NotoSansSC-Regular.otf'));
   checks.push('archive contains only explicit release whitelist');
@@ -121,6 +128,7 @@ try {
     assert.equal(await readFile(join(destination, 'skills/video-prompting/references/minimax-h3.md'), 'utf8'),
       await readFile(join(active.packageDirectory, 'resources/skills/video-prompting/references/minimax-h3.md'), 'utf8'));
     const resources = JSON.parse(await readFile(join(destination, 'narrativeos-resources.json'), 'utf8'));
+    assert.equal(resources.contractVersion, '0.13.0');
     for (const [file, digest] of Object.entries(resources.files)) assert.equal(createHash('sha256').update(await readFile(join(destination, file))).digest('hex'), digest);
     for (const schema of EntityPayloadSchema.anyOf) {
       const file = join(destination, 'skills/co-creation/references/contracts', `${schema.properties.entityType.const}.json`);
@@ -129,6 +137,15 @@ try {
     for (const schema of ChangesCommitInputSchema.properties.operations.items.anyOf) {
       const file = join(destination, 'skills/co-creation/references/contracts/operations', `${schema.properties.action.const}.json`);
       assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), JSON.parse(JSON.stringify(schema)));
+    }
+    for (const [tool, schema] of [['latent_inspect', LatentInspectInputSchema],
+      ['continuation_source_review_save', ContinuationSourceReviewSaveInputSchema]] as const) {
+      assert.deepEqual(JSON.parse(await readFile(join(destination, 'skills/video-prompting/references/contracts/tools', `${tool}.json`), 'utf8')),
+        JSON.parse(JSON.stringify(schema)));
+    }
+    for (const skill of ['shot-planning', 'video-prompting', 'video-review', 'film-editing']) {
+      assert.equal(await readFile(join(destination, 'skills', skill, 'references/latent-continuation.md'), 'utf8'),
+        await readFile(join(active.packageDirectory, 'resources/skills/_shared/latent-continuation.md'), 'utf8'));
     }
   }
   checks.push(`installed release exports ${clientNames.join(', ')} client bundles, shared skills and complete typed operation references without repository access`);
@@ -139,9 +156,17 @@ try {
       await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name], cwd: scratch }));
       clients.push(client);
       const tools = (await client.listTools()).tools;
-      assert.equal(tools.length, 71);
+      assert.equal(tools.length, 73);
+      for (const [toolName, inputSchema, outputSchema] of [
+        ['latent_inspect', LatentInspectInputSchema, LatentInspectOutputSchema],
+        ['continuation_source_review_save', ContinuationSourceReviewSaveInputSchema, ProductionWriteOutputSchema],
+      ] as const) {
+        const tool = tools.find(item => item.name === toolName)!;
+        assert.deepEqual(tool.inputSchema, JSON.parse(JSON.stringify(inputSchema)));
+        assert.deepEqual(tool.outputSchema, JSON.parse(JSON.stringify(outputSchema)));
+      }
       for (const requiredTool of ['compute_status', 'compute_power', 'image_prepare', 'video_inspect', 'video_revision_save', 'video_revision_review_save', 'asset_semantics_read', 'asset_semantics_save', 'asset_library_search', 'novel_source_import', 'series_context_read', 'asset_context_read', 'character_look_save', 'asset_requirement_save', 'image_prompt_save', 'asset_import', 'asset_adopt',
-        'film_readiness', 'film_export_read', 'film_export_submit', 'film_export_cancel', 'film_export_retry', 'video_batch_submit', 'video_batch_cancel', 'task_read', 'generation_server_read', 'studio_read', 'image_preview', 'shot_save', 'video_prompt_save', 'workflow_register', 'workflow_check', 'script_outline_read', 'ontology_upgrade_preview', 'continuity_report_read', 'asset_library_read', 'asset_library_reuse', 'voice_identity_read', 'voice_identity_save', 'reference_media_reuse', 'video_plan_save', 'video_job_submit', 'sequence_save']) {
+        'film_readiness', 'film_export_read', 'film_export_submit', 'film_export_cancel', 'film_export_retry', 'video_batch_submit', 'video_batch_cancel', 'task_read', 'generation_server_read', 'studio_read', 'image_preview', 'shot_save', 'video_prompt_save', 'workflow_register', 'workflow_check', 'script_outline_read', 'ontology_upgrade_preview', 'continuity_report_read', 'asset_library_read', 'asset_library_reuse', 'voice_identity_read', 'voice_identity_save', 'reference_media_reuse', 'video_plan_save', 'video_job_submit', 'sequence_save', 'latent_inspect', 'continuation_source_review_save']) {
         assert.ok(tools.some(tool => tool.name === requiredTool), `${name} missing ${requiredTool}`);
       }
       const production = await client.callTool({ name: 'production_read', arguments: { scopeRef: created.scope.scopeRef } });
