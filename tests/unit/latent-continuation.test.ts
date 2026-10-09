@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ContinuationSelection, WorkflowRecord, VideoPlanRecord, ProductionState } from '@narrativeos/contracts/production';
-import { continuationWindowErrors, continuationSourceDependencies } from '../../packages/core/src/domain/production/continuation.js';
+import { continuationWindowErrors, continuationSourceDependencies, h3NativeWindowError } from '../../packages/core/src/domain/production/continuation.js';
 
 const selection: ContinuationSelection = { slotId: 'av', sourceJobRef: 'source-job', artifactFilename: 'latent.safetensors', sha256: 'a'.repeat(64),
   sourceEndSeconds: 8, contextSeconds: 22 / 24, newContentStartSeconds: 22 / 24, newContentDurationSeconds: 170 / 24, note: 'Explicit decision' };
@@ -12,6 +12,16 @@ const workflow: WorkflowRecord = { workflowRef: 'workflow', version: 1, name: 'U
   latentSlots: [{ slotId: 'av', label: 'AV', format: 'narrativeos-h3-av-v1', port: { nodeId: '1', inputName: 'filename' }, sha256Port: { nodeId: '1', inputName: 'sha256' } }],
   continuationControls: { strategy: 'guide', unit: 'frames', sourceEndPort: { nodeId: '2', inputName: 'source_end_frames' }, contextPort: { nodeId: '2', inputName: 'context_frames' } },
   source: { kind: 'user', note: 'Provided API graph' }, createdAt: '2026-10-09T00:00:00Z' };
+
+test('H3原生窗口不隐式向上吸附，15秒会变为362帧超界而14.375秒是合法345帧', () => {
+  const nativeAlignFrames = (frames: number) => { while (frames % 17 !== 5) frames++; return frames; };
+  // Pinned ComfyUI a4b5a045e56fc334903db8457b728b64e006119c:
+  // comfy_extras/nodes_minimax_h3.py:38-51, align_frame_count / temporal_shape.
+  assert.equal(nativeAlignFrames(15 * 24), 362);
+  assert.ok(362 / 24 > 15);
+  assert.ok(h3NativeWindowError(15)); assert.ok(h3NativeWindowError(362 / 24)); assert.ok(h3NativeWindowError(8.1));
+  assert.equal(h3NativeWindowError(14.375), undefined); assert.equal(h3NativeWindowError(8), undefined);
+});
 
 test('原生H3续接按真实VAE网格校验结束点，其他声明节点不被强行套固定上下文', () => {
   assert.deepEqual(continuationWindowErrors(selection, 8, workflow), []);

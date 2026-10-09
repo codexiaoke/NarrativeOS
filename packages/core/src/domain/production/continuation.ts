@@ -4,6 +4,13 @@ import type { MediaState } from '@narrativeos/contracts/media';
 import type { StudioState } from '@narrativeos/contracts/studio';
 import type { SceneData } from '@narrativeos/contracts/script';
 
+export function h3NativeWindowError(seconds: number): string | undefined {
+  const frames = seconds * 24;
+  if (Math.abs(frames - Math.round(frames)) > 0.00001 || Math.round(frames) < 5 || Math.round(frames) > 345 || (Math.round(frames) - 5) % 17 !== 0)
+    return 'H3原生采样窗口须精确位于24帧每秒的17k+5帧边界；不会自动吸附。十五秒内最大合法窗口为345帧（14.375秒）。';
+  return undefined;
+}
+
 export function continuationWindowErrors(selection: ContinuationSelection, samplingSeconds: number, workflow: WorkflowRecord): string[] {
   const errors: string[] = [];
   if (!workflow.latentSlots?.some(slot => slot.slotId === selection.slotId) || !workflow.continuationControls)

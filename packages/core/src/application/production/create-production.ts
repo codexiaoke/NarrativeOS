@@ -40,7 +40,7 @@ import { schedulableVideoJobs } from '../../domain/production/job-scheduling.js'
 import { describeVideoPacing, validateVideoPacing } from '../../domain/production/pacing.js';
 import type { MediaInspector } from '../../ports/media-inspector.js';
 import { createVideoReviews } from './create-video-reviews.js';
-import { continuationWindowErrors, continuationMetadataErrors, continuationSourceDependencies } from '../../domain/production/continuation.js';
+import { continuationWindowErrors, continuationMetadataErrors, continuationSourceDependencies, h3NativeWindowError } from '../../domain/production/continuation.js';
 import { continuationReportError } from '../../domain/production/continuation-report.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
@@ -136,6 +136,9 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       selectedWorkflow.graphHash !== system.fingerprint(selectedWorkflow.sourceDefinition))
       return invalid('请先由用户提供原始 API 文件并导入；旧工作流保留供回看，不能直接用于新生成。');
     const control = selectedWorkflow.durationControl;
+    const h3Native = selectedWorkflow.latentSlots?.some(slot => slot.format === 'narrativeos-h3-av-v1');
+    if (h3Native && selectedWorkflow.frameRatePort && numericPort(selectedWorkflow.graph, selectedWorkflow.frameRatePort) !== 24)
+      return invalid('H3联合潜空间使用24帧每秒的原生采样时钟；输出重定时帧率不能代替采样时钟。');
     let seconds: number;
     if (control) {
       if (requested === undefined || !Number.isFinite(requested) || requested < control.minimum || requested > control.maximum ||
@@ -143,17 +146,19 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       if (control.unit === 'seconds') seconds = requested;
       else {
         if (!selectedWorkflow.frameRatePort) return invalid('工作流缺少帧率映射，无法核对十五秒上限。');
-        seconds = requested / numericPort(selectedWorkflow.graph, selectedWorkflow.frameRatePort);
+        seconds = requested / (h3Native ? 24 : numericPort(selectedWorkflow.graph, selectedWorkflow.frameRatePort));
       }
     } else {
       if (requested !== undefined) return invalid('这份工作流没有可调时长输入，不能改变原图时长。');
       if (!selectedWorkflow.totalFramesPort || !selectedWorkflow.frameRatePort)
         return invalid('工作流未提供可核对的时长输入或帧数与帧率，请与用户确认 API 图；不能猜测或修改工作流。');
       seconds = numericPort(selectedWorkflow.graph, selectedWorkflow.totalFramesPort) /
-        numericPort(selectedWorkflow.graph, selectedWorkflow.frameRatePort);
+        (h3Native ? 24 : numericPort(selectedWorkflow.graph, selectedWorkflow.frameRatePort));
     }
     if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 15)
       return invalid('单次生成最长十五秒；请按剧情选择合适片长，不补满十五秒，也不自动截断或拆成大量短片。');
+    const nativeError = h3Native ? h3NativeWindowError(seconds) : undefined;
+    if (nativeError) return invalid(nativeError);
     return seconds;
   }
   function planReasons(state: ProductionState, row: ProductionState['plans'][number], narrative: ContentSnapshot, checkExecution = true, visiting = new Set<string>(), allowSourceReview = true): string[] {
@@ -673,11 +678,15 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
         if (input.frameRatePort) {
           const fps = numericPort(graph, input.frameRatePort);
           if (fps <= 0 || fps > 120) invalid('工作流帧率无效。');
+          if (input.latentSlots?.some(slot => slot.format === 'narrativeos-h3-av-v1') && fps !== 24)
+            invalid('H3联合潜空间须声明24帧每秒的原生采样时钟，不能登记输出重定时帧率来核对十五秒上限。');
         }
         if (input.totalFramesPort && (!input.frameRatePort || numericPort(graph, input.totalFramesPort) <= 0))
           invalid('固定帧数需要可读取的正帧率和总帧数。');
         if (input.durationControl?.unit === 'frames' && !input.frameRatePort)
           invalid('按帧控制时长须映射原图的帧率，不能猜测片长。');
+        if (input.latentSlots?.length && !input.durationControl && (!input.totalFramesPort || !input.frameRatePort))
+          invalid('H3潜空间工作流须声明采样时长，或原生总帧数与24帧采样时钟，不能在付费执行后再猜窗口。');
         if (!graph[input.outputNodeId]) invalid('工作流输出节点不存在。');
         if (input.outputPackNodeId && graph[input.outputPackNodeId]?.class_type !== 'NarrativeOSOutputPack') invalid('输出归档节点不受支持或不存在。');
         const slotIds = new Set<string>();

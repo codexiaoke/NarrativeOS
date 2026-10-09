@@ -95,6 +95,39 @@ test('潜变量续接固定来源与原始窗口，所有提交入口实际回�
   const nextWorkflow = register(latentGraph, true);
   const selection = { slotId: 'av', sourceJobRef: sourceJob.ref, artifactFilename: 'latent.safetensors' as const, sha256: hash(latent), sourceEndSeconds: 8,
     contextSeconds: 22 / 24, newContentStartSeconds: 22 / 24, newContentDurationSeconds: 170 / 24, note: '准确源候选末尾，同一翻书动作继续；尚未画面验收。' };
+  const declaredWorkflow = read().workflows.find(row => row.workflowRef === nextWorkflow.ref)!;
+  const clockWorkflow = (fps: number | undefined, unit: 'seconds' | 'frames' | 'fixed', h3 = true) => production.workflowRegister({
+    scopeRef, expectedProductionRevision: read().revision, idempotencyKey: system.newRef('clock_workflow'), name: '采样时钟核对', fileName: 'user-clock.json',
+    apiJson: JSON.stringify({ ...(h3 ? latentGraph : graph), '2': { class_type: 'Duration', inputs: { value: unit === 'seconds' ? 8 : 192 } },
+      ...(fps !== undefined ? { '7': { class_type: 'FrameRate', inputs: { value: fps } } } : {}) }),
+    promptPort: { nodeId: '1', inputName: 'text' }, imageSlots: [], outputNodeId: '3', source: imported,
+    ...(unit !== 'fixed' ? { durationControl: { port: { nodeId: '2', inputName: 'value' }, unit, minimum: 1, maximum: unit === 'frames' ? 480 : 15, integer: unit === 'frames' } }
+      : { totalFramesPort: { nodeId: '2', inputName: 'value' } }),
+    ...(fps !== undefined ? { frameRatePort: { nodeId: '7', inputName: 'value' } } : {}),
+    ...(h3 ? { latentSlots: declaredWorkflow.latentSlots!, continuationControls: declaredWorkflow.continuationControls! } : {}),
+  }, ctx);
+  for (const fps of [32, 120]) for (const unit of ['seconds', 'frames', 'fixed'] as const)
+    assert.throws(() => clockWorkflow(fps, unit), code, 'H3输出重定时不能冒充原生24FPS采样时钟');
+  assert.throws(() => clockWorkflow(undefined, 'frames'), code);
+  assert.throws(() => clockWorkflow(undefined, 'fixed'), code);
+  const nativeFrames = clockWorkflow(24, 'frames');
+  assert.throws(() => production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'native-over-fifteen', shotRef: next.shot.ref,
+    promptRef: next.prompt.ref, workflowRef: nativeFrames.ref, generationDuration: 480, references: [], continuation: selection }, ctx), code);
+  const validFrames = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'native-valid-frame-window', shotRef: next.shot.ref,
+    promptRef: next.prompt.ref, workflowRef: nativeFrames.ref, generationDuration: 345, references: [], continuation: selection }, ctx);
+  assert.equal(read().plans.find(row => row.planRef === validFrames.ref)!.generationDuration, 345);
+  const nativeSeconds = clockWorkflow(24, 'seconds');
+  for (const seconds of [15, 8.1]) assert.throws(() => production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision,
+    idempotencyKey: system.newRef('native_invalid_seconds'), shotRef: next.shot.ref, promptRef: next.prompt.ref, workflowRef: nativeSeconds.ref,
+    generationDuration: seconds, references: [], continuation: selection }, ctx), code);
+  assert.doesNotThrow(() => production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'native-valid-seconds-window', shotRef: next.shot.ref,
+    promptRef: next.prompt.ref, workflowRef: nativeSeconds.ref, generationDuration: 14.375, references: [], continuation: selection }, ctx));
+  const ordinaryFrames = clockWorkflow(32, 'frames', false);
+  assert.doesNotThrow(() => production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'ordinary-output-frame-clock', shotRef: next.shot.ref,
+    promptRef: next.prompt.ref, workflowRef: ordinaryFrames.ref, generationDuration: 480, references: [] }, ctx), '普通API图仍按自己声明的时钟执行');
+  const ordinarySeconds = clockWorkflow(undefined, 'seconds', false);
+  assert.doesNotThrow(() => production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'ordinary-fifteen-seconds', shotRef: next.shot.ref,
+    promptRef: next.prompt.ref, workflowRef: ordinarySeconds.ref, generationDuration: 15, references: [] }, ctx));
   const base: VideoPlanSaveInput = { scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'next-plan', shotRef: next.shot.ref,
     promptRef: next.prompt.ref, workflowRef: nextWorkflow.ref, generationDuration: 8, references: [], continuation: selection,
     connectionIntent: { kind: 'continuous', note: '外部客户端决定同动作延续。' } };
