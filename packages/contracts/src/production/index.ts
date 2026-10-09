@@ -7,6 +7,10 @@ import { FilmExportRecordSchema, FilmExportSummarySchema } from '../films/index.
 import { VideoPacingSchema, VideoPacingSummarySchema } from './pacing.js';
 import { VideoRevisionRecordSchema, VideoRevisionReviewRecordSchema } from './reviews.js';
 export { VideoPacingSchema, VideoPacingSummarySchema, type VideoPacing, type VideoPacingSummary } from './pacing.js';
+import { ContinuationSelectionSchema, ContinuationRecordSchema, ConnectionIntentSchema } from './continuation.js';
+export { H3LatentMetadataSchema, ContinuationSelectionSchema, ContinuationRecordSchema, ConnectionIntentSchema,
+  LatentInspectInputSchema, LatentInspectOutputSchema,
+  type H3LatentMetadata, type ContinuationSelection, type ContinuationRecord, type LatentInspectInput, type LatentInspectOutput } from './continuation.js';
 
 const NodeId = Type.String({ minLength: 1, maxLength: 128 });
 export const WorkflowPortSchema = Type.Object({ nodeId: NodeId, inputName: Type.String({ minLength: 1, maxLength: 128 }),
@@ -57,6 +61,16 @@ export const DurationControlSchema = Type.Object({ port: WorkflowPortSchema,
   minimum: Type.Number({ exclusiveMinimum: 0, maximum: 600 }), maximum: Type.Number({ exclusiveMinimum: 0, maximum: 600 }),
   integer: Type.Boolean(),
 }, { additionalProperties: false });
+export const LatentSlotSchema = Type.Object({ slotId: ReferenceSchema, label: Type.String({ minLength: 1, maxLength: 120 }),
+  format: Type.Literal('narrativeos-h3-av-v1'), port: WorkflowPortSchema, sha256Port: WorkflowPortSchema,
+  mirrorPorts: Type.Optional(Type.Array(WorkflowPortSchema, { maxItems: 32 })), optional: Type.Optional(Type.Boolean()),
+}, { additionalProperties: false });
+export const ContinuationControlsSchema = Type.Object({
+  strategy: ContinuationRecordSchema.properties.strategy,
+  unit: Type.Union([Type.Literal('seconds'), Type.Literal('frames')]),
+  sourceEndPort: WorkflowPortSchema, contextPort: WorkflowPortSchema,
+  strategyPort: Type.Optional(WorkflowPortSchema), redrawPort: Type.Optional(WorkflowPortSchema),
+}, { additionalProperties: false });
 export const WorkflowRecordSchema = Type.Object({ workflowRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
   name: Type.String({ minLength: 1, maxLength: 200 }), graph: WorkflowGraphSchema, graphHash: ReferenceSchema,
   importedFileName: Type.Optional(Type.String({ minLength: 1, maxLength: 255 })),
@@ -68,6 +82,8 @@ export const WorkflowRecordSchema = Type.Object({ workflowRef: ReferenceSchema, 
   durationControl: Type.Optional(DurationControlSchema),
   imageSlots: Type.Array(ImageSlotSchema, { maxItems: 32 }),
   referenceMediaSlots: Type.Optional(Type.Array(ReferenceMediaSlotSchema, { maxItems: 32 })),
+  latentSlots: Type.Optional(Type.Array(LatentSlotSchema, { minItems: 1, maxItems: 1 })),
+  continuationControls: Type.Optional(ContinuationControlsSchema),
   shotPromptSlots: Type.Optional(Type.Array(ShotPromptSlotSchema, { minItems: 2, maxItems: 32 })),
   shotPromptJoin: Type.Optional(ShotPromptJoinSchema),
   frameRatePort: Type.Optional(WorkflowPortSchema), totalFramesPort: Type.Optional(WorkflowPortSchema),
@@ -128,6 +144,7 @@ export const VideoPlanRecordSchema = Type.Object({ planRef: ReferenceSchema, ver
     promptVersion: Type.Integer({ minimum: 1 }), durationSeconds: Type.Number({ exclusiveMinimum: 0, maximum: 600 }),
   }, { additionalProperties: false }), { minItems: 2, maxItems: 32 })),
   generationDuration: Type.Optional(Type.Number({ exclusiveMinimum: 0, maximum: 600 })),
+  continuation: Type.Optional(ContinuationRecordSchema), connectionIntent: Type.Optional(ConnectionIntentSchema),
   pacing: Type.Optional(VideoPacingSchema), createdAt: Type.String(),
 }, { additionalProperties: false });
 export const VideoJobStatusSchema = Type.Union([Type.Literal('queued'), Type.Literal('submitting'), Type.Literal('running'),
@@ -242,6 +259,7 @@ export const WorkflowRegisterInputSchema = Type.Object({ ...WriteBase, workflowR
   durationControl: WorkflowRecordSchema.properties.durationControl,
   imageSlots: WorkflowRecordSchema.properties.imageSlots,
   referenceMediaSlots: WorkflowRecordSchema.properties.referenceMediaSlots,
+  latentSlots: WorkflowRecordSchema.properties.latentSlots, continuationControls: WorkflowRecordSchema.properties.continuationControls,
   shotPromptSlots: WorkflowRecordSchema.properties.shotPromptSlots,
   shotPromptJoin: WorkflowRecordSchema.properties.shotPromptJoin,
   frameRatePort: WorkflowRecordSchema.properties.frameRatePort, totalFramesPort: WorkflowRecordSchema.properties.totalFramesPort,
@@ -254,6 +272,7 @@ export const VideoPlanSaveInputSchema = Type.Object({ ...WriteBase, planRef: Typ
   shotPrompts: Type.Optional(Type.Array(Type.Object({ slotId: ReferenceSchema, shotRef: ReferenceSchema,
     promptRef: ReferenceSchema }, { additionalProperties: false }), { minItems: 2, maxItems: 32 })),
   generationDuration: VideoPlanRecordSchema.properties.generationDuration,
+  continuation: Type.Optional(ContinuationSelectionSchema), connectionIntent: VideoPlanRecordSchema.properties.connectionIntent,
   pacing: VideoPlanRecordSchema.properties.pacing,
 }, { additionalProperties: false });
 export const ReferenceMediaImportInputSchema = Type.Object({ ...WriteBase,

@@ -1,0 +1,60 @@
+import { Type, ReferenceSchema, type Static } from '../common/index.js';
+
+const hash = Type.String({ pattern: '^[a-f0-9]{64}$' });
+const seconds = Type.Number({ minimum: 0, maximum: 600 });
+const positiveSeconds = Type.Number({ exclusiveMinimum: 0, maximum: 15 });
+const dtype = Type.Union([Type.Literal('F32'), Type.Literal('F16'), Type.Literal('BF16')]);
+const shape = (rank: number) => Type.Array(Type.Integer({ minimum: 1, maximum: 1_000_000 }), { minItems: rank, maxItems: rank });
+
+export const H3LatentMetadataSchema = Type.Object({
+  format: Type.Literal('narrativeos-h3-av-v1'), sha256: hash,
+  sizeBytes: Type.Integer({ minimum: 1, maximum: 512 * 1024 * 1024 }),
+  video: Type.Object({ dtype, shape: shape(5), frameCount: Type.Integer({ minimum: 1 }), frameRate: Type.Literal(24),
+    durationSeconds: Type.Number({ exclusiveMinimum: 0 }), width: Type.Integer({ minimum: 1 }), height: Type.Integer({ minimum: 1 }),
+  }, { additionalProperties: false }),
+  audio: Type.Object({ dtype, shape: shape(4), latentFrames: Type.Integer({ minimum: 1 }), latentFrameRate: Type.Literal(40),
+    durationSeconds: Type.Number({ exclusiveMinimum: 0 }),
+  }, { additionalProperties: false }),
+}, { additionalProperties: false });
+export type H3LatentMetadata = Static<typeof H3LatentMetadataSchema>;
+
+export const ContinuationSelectionSchema = Type.Object({
+  slotId: ReferenceSchema, sourceJobRef: ReferenceSchema, artifactFilename: Type.Literal('latent.safetensors'), sha256: hash,
+  sourceEndSeconds: positiveSeconds, contextSeconds: positiveSeconds,
+  newContentStartSeconds: seconds, newContentDurationSeconds: positiveSeconds,
+  redrawStrength: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+  note: Type.String({ minLength: 1, maxLength: 2000 }),
+}, { additionalProperties: false });
+export type ContinuationSelection = Static<typeof ContinuationSelectionSchema>;
+export const ContinuationRecordSchema = Type.Object({
+  ...ContinuationSelectionSchema.properties,
+  strategy: Type.Union([Type.Literal('guide'), Type.Literal('masked'), Type.Literal('guide_redraw')]),
+  sourcePlanRef: ReferenceSchema, sourcePlanVersion: Type.Integer({ minimum: 1 }),
+  sourceWorkflowRef: ReferenceSchema, sourceWorkflowVersion: Type.Integer({ minimum: 1 }), sourceWorkflowGraphHash: ReferenceSchema,
+  sourceVideoSha256: hash, sourceArtifactSizeBytes: Type.Integer({ minimum: 1, maximum: 512 * 1024 * 1024 }),
+  sourceAdoptionJobRef: Type.Optional(ReferenceSchema),
+}, { additionalProperties: false });
+export type ContinuationRecord = Static<typeof ContinuationRecordSchema>;
+
+export const ConnectionIntentSchema = Type.Object({
+  kind: Type.Union([Type.Literal('continuous'), Type.Literal('same_scene_cut'), Type.Literal('new_scene'), Type.Literal('audio_bridge')]),
+  note: Type.String({ minLength: 1, maxLength: 2000 }),
+}, { additionalProperties: false });
+
+export const LatentInspectInputSchema = Type.Object({ scopeRef: ReferenceSchema, jobRef: ReferenceSchema }, { additionalProperties: false });
+export const LatentInspectOutputSchema = Type.Object({
+  scopeRef: ReferenceSchema, jobRef: ReferenceSchema, planRef: ReferenceSchema, planVersion: Type.Integer({ minimum: 1 }),
+  workflowRef: ReferenceSchema, workflowVersion: Type.Integer({ minimum: 1 }), workflowGraphHash: ReferenceSchema,
+  sourceVideoSha256: hash, artifactFilename: Type.Literal('latent.safetensors'),
+  status: Type.Union([Type.Literal('available'), Type.Literal('missing'), Type.Literal('unsupported'), Type.Literal('corrupt')]),
+  message: Type.String({ minLength: 1, maxLength: 1000 }), metadata: Type.Optional(H3LatentMetadataSchema),
+  actualVideo: Type.Optional(Type.Object({ durationSeconds: Type.Number({ exclusiveMinimum: 0 }), frameRate: Type.Number({ minimum: 0 }),
+    width: Type.Integer({ minimum: 1 }), height: Type.Integer({ minimum: 1 }),
+  }, { additionalProperties: false })),
+  executedApiSha256: Type.Optional(hash), sourceNeedsReview: Type.Boolean(),
+  lineage: Type.Array(Type.Object({ jobRef: ReferenceSchema, planRef: ReferenceSchema, planVersion: Type.Integer({ minimum: 1 }),
+    sha256: hash, sourceEndSeconds: positiveSeconds, contextSeconds: positiveSeconds,
+  }, { additionalProperties: false }), { maxItems: 200 }),
+}, { additionalProperties: false });
+export type LatentInspectInput = Static<typeof LatentInspectInputSchema>;
+export type LatentInspectOutput = Static<typeof LatentInspectOutputSchema>;
