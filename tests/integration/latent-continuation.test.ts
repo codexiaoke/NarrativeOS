@@ -146,4 +146,49 @@ test('潜变量续接固定来源与原始窗口，所有提交入口实际回�
   assert.equal(read().jobs.find(row => row.jobRef === queued.ref)!.status, 'failed'); assert.equal(submissions.length, 3, '排队后源变化不能继续调用供应商');
   await assert.rejects(() => production.videoJobRetry({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'unsafe-retry', jobRef: queued.ref }, ctx), code);
   await assert.rejects(() => production.latentInspect({ scopeRef, jobRef: sourceJob.ref }, { ...ctx, allowedProjectRefs: [] }), error => error instanceof BusinessError && error.detail.code === 'FORBIDDEN');
+
+  const staleDraft = production.videoPlanSave({ ...base, expectedProductionRevision: read().revision, idempotencyKey: 'stale-source-draft' }, ctx);
+  assert.ok(read().planReviews.find(row => row.ref === staleDraft.ref)!.reasons.includes('continuation_source_changed'), '旧源可保存草稿，不逼用户生成新源；执行前仍需明确决定');
+  const reviewInput = { scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'reject-old-source', targetPlanRef: nextPlan.ref, expectedPlanVersion: 1,
+    sourceJobRef: sourceJob.ref, artifactSha256: hash(latent), decision: 'reject' as const, note: '客户端复查后决定不在这版下一段中复用此源。', source: ai };
+  assert.throws(() => production.continuationSourceReviewSave({ ...reviewInput, idempotencyKey: 'wrong-review-hash', artifactSha256: '0'.repeat(64) }, ctx), code);
+  assert.throws(() => production.continuationSourceReviewSave({ ...reviewInput, idempotencyKey: 'wrong-review-version', expectedPlanVersion: 2 }, ctx), error => error instanceof BusinessError && error.detail.code === 'REVISION_CONFLICT');
+  assert.throws(() => production.continuationSourceReviewSave(Object.assign({}, reviewInput, { idempotencyKey: 'fake-server-fingerprint', sourceDependencyFingerprint: '0'.repeat(64) }), ctx), code);
+  const rejected = production.continuationSourceReviewSave(reviewInput, ctx);
+  assert.deepEqual(production.continuationSourceReviewSave(reviewInput, ctx), { ...rejected, replayed: true });
+  assert.ok(read().planReviews.find(row => row.ref === nextPlan.ref)!.reasons.includes('continuation_source_review_rejected'));
+  await assert.rejects(() => production.videoJobSubmit(jobInput(), ctx), code);
+  const adoptionsBeforeReview = read().videoAdoptions!.length;
+  const reuse = production.continuationSourceReviewSave({ ...reviewInput, expectedProductionRevision: read().revision, idempotencyKey: 'explicit-reuse-old-source', decision: 'reuse',
+    note: '客户端对照新版源提示与实片，明确保留这条旧源的翻书状态；只用于此目标版本，不宣称全片质量通过。' }, ctx);
+  assert.equal(read().planReviews.some(row => row.ref === nextPlan.ref), false, '准确目标的显式reuse解除来源变化提示');
+  assert.ok(read().planReviews.find(row => row.ref === staleDraft.ref)!.reasons.includes('continuation_source_changed'), '复核不解除别的目标准确绑定');
+  assert.ok(read().planReviews.find(row => row.ref === finalPlan.ref)!.reasons.includes('continuation_source_changed'), '上游reuse不自动放行下游');
+  assert.equal((await production.latentInspect({ scopeRef, jobRef: sourceJob.ref }, ctx)).sourceNeedsReview, true, '复核不把旧源候选全局通过');
+  assert.equal(read().videoAdoptions!.length, adoptionsBeforeReview);
+  const reviewedRecord = read().continuationSourceReviews!.find(row => row.reviewRef === reuse.ref)!;
+  assert.match(reviewedRecord.sourceDependencyFingerprint, /^[a-f0-9]{64}$/);
+  const reviewedRevision = read().revision;
+  await production.latentInspect({ scopeRef, jobRef: sourceJob.ref }, ctx);
+  assert.equal(read().revision, reviewedRevision); assert.equal(read().planReviews.some(row => row.ref === nextPlan.ref), false, '复核记录写入本身与只读inspect不使指纹失效');
+  writeFileSync(latentPath, Buffer.from('corrupted after review'));
+  await assert.rejects(() => production.videoJobSubmit(jobInput(), ctx), code);
+  writeFileSync(latentPath, latent);
+  const reusedJob = await complete(nextPlan.ref, 1);
+  assert.equal(read().jobs.find(row => row.jobRef === reusedJob.ref)!.status, 'succeeded', '明确复核后可复用旧源，不必重新生成源段');
+  assert.equal(read().plans.find(row => row.planRef === nextPlan.ref)!.continuation!.sourceJobRef, sourceJob.ref);
+  shotPrompt('与此源链无关的镜头');
+  production.continuationSourceReviewSave({ ...reviewInput, expectedProductionRevision: read().revision, targetPlanRef: staleDraft.ref,
+    idempotencyKey: 'reject-other-target', note: '客户端只拒绝另一份草稿的准确旧源，不覆盖其他目标。' }, ctx);
+  assert.equal(read().planReviews.some(row => row.ref === nextPlan.ref), false, '无关镜头、其他目标复核和生成结果回收不使本条源指纹失效');
+  production.videoPromptSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'source-repaired-again', promptRef: source.prompt.ref, shotRef: source.shot.ref,
+    positive: '再次修改源镜头的翻书动作说明。', source: ai }, ctx);
+  assert.ok(read().planReviews.find(row => row.ref === nextPlan.ref)!.reasons.includes('continuation_source_review_required'), '相同变化原因再次发生也使服务指纹失效');
+  assert.ok(read().planReviews.find(row => row.ref === staleDraft.ref)!.reasons.includes('continuation_source_review_rejected'), '源再次变化不把客户端明确拒绝自动翻为复用');
+  assert.equal(read().continuationSourceReviews!.find(row => row.reviewRef === reuse.ref)!.decision, 'reuse', '历史判断仅留追溯，不静默改写');
+  await assert.rejects(() => production.videoJobSubmit(jobInput(), ctx), code);
+  const nextVersion = production.videoPlanSave({ ...base, planRef: nextPlan.ref, expectedProductionRevision: read().revision, idempotencyKey: 'next-target-version' }, ctx);
+  assert.equal(nextVersion.version, 2);
+  assert.ok(read().planReviews.find(row => row.ref === nextPlan.ref)!.reasons.includes('continuation_source_changed'), '旧目标版本的reuse不能放行新版');
+  assert.throws(() => production.continuationSourceReviewSave({ ...reviewInput, expectedProductionRevision: read().revision, idempotencyKey: 'stale-target-review' }, ctx), error => error instanceof BusinessError && error.detail.code === 'REVISION_CONFLICT');
 });

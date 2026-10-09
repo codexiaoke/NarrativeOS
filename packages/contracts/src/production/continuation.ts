@@ -1,4 +1,5 @@
-import { Type, ReferenceSchema, type Static } from '../common/index.js';
+import { Type, ReferenceSchema, IdempotencyKeySchema, type Static } from '../common/index.js';
+import { CreativeSourceSchema } from '../media/index.js';
 
 const hash = Type.String({ pattern: '^[a-f0-9]{64}$' });
 const seconds = Type.Number({ minimum: 0, maximum: 600 });
@@ -58,6 +59,22 @@ export const LatentInspectOutputSchema = Type.Object({
 }, { additionalProperties: false });
 export type LatentInspectInput = Static<typeof LatentInspectInputSchema>;
 export type LatentInspectOutput = Static<typeof LatentInspectOutputSchema>;
+
+export const ContinuationSourceReviewRecordSchema = Type.Object({
+  reviewRef: ReferenceSchema, targetPlanRef: ReferenceSchema, targetPlanVersion: Type.Integer({ minimum: 1 }),
+  sourceJobRef: ReferenceSchema, artifactSha256: hash, sourceDependencyFingerprint: hash,
+  decision: Type.Union([Type.Literal('reuse'), Type.Literal('reject')]), note: Type.String({ minLength: 1, maxLength: 2000 }),
+  source: CreativeSourceSchema, clientId: ReferenceSchema, createdAt: Type.String(),
+}, { additionalProperties: false });
+export const ContinuationSourceReviewSaveInputSchema = Type.Object({
+  scopeRef: ReferenceSchema, expectedProductionRevision: ReferenceSchema, idempotencyKey: IdempotencyKeySchema,
+  targetPlanRef: ReferenceSchema, expectedPlanVersion: Type.Integer({ minimum: 1 }),
+  sourceJobRef: ReferenceSchema, artifactSha256: hash,
+  decision: ContinuationSourceReviewRecordSchema.properties.decision, note: ContinuationSourceReviewRecordSchema.properties.note,
+  source: CreativeSourceSchema,
+}, { additionalProperties: false });
+export type ContinuationSourceReviewRecord = Static<typeof ContinuationSourceReviewRecordSchema>;
+export type ContinuationSourceReviewSaveInput = Static<typeof ContinuationSourceReviewSaveInputSchema>;
 
 const unchangedSampling = { schemaVersion: Type.Literal(1), modelModified: Type.Literal(false), samplerModified: Type.Literal(false), qualityAccepted: Type.Literal(false) };
 export const ContinuationRuntimeReportSchema = Type.Union([

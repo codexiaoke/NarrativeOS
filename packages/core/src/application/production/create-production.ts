@@ -13,6 +13,7 @@ import { WorkflowGraphSchema, ProductionReadInputSchema, ShotSaveInputSchema, Vi
   type VideoJobRecord, type WorkflowGraph, type WorkflowRecord,
   WorkflowCheckInputSchema, type WorkflowCheckInput, type WorkflowCheckOutput,
   LatentInspectInputSchema, H3LatentMetadataSchema, type LatentInspectInput, type LatentInspectOutput, type ContinuationRecord, type ContinuationSelection,
+  ContinuationSourceReviewSaveInputSchema, type ContinuationSourceReviewSaveInput,
 } from '@narrativeos/contracts/production';
 import type { MediaState } from '@narrativeos/contracts/media';
 import type { StudioState } from '@narrativeos/contracts/studio';
@@ -38,7 +39,7 @@ import { schedulableVideoJobs } from '../../domain/production/job-scheduling.js'
 import { describeVideoPacing, validateVideoPacing } from '../../domain/production/pacing.js';
 import type { MediaInspector } from '../../ports/media-inspector.js';
 import { createVideoReviews } from './create-video-reviews.js';
-import { continuationWindowErrors, continuationMetadataErrors } from '../../domain/production/continuation.js';
+import { continuationWindowErrors, continuationMetadataErrors, continuationSourceDependencies } from '../../domain/production/continuation.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '没有找到这项制作记录，请重新读取作品。', retryable: false }); };
@@ -153,7 +154,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       return invalid('单次生成最长十五秒；请按剧情选择合适片长，不补满十五秒，也不自动截断或拆成大量短片。');
     return seconds;
   }
-  function planReasons(state: ProductionState, row: ProductionState['plans'][number], narrative: ContentSnapshot, checkExecution = true, visiting = new Set<string>()): string[] {
+  function planReasons(state: ProductionState, row: ProductionState['plans'][number], narrative: ContentSnapshot, checkExecution = true, visiting = new Set<string>(), allowSourceReview = true): string[] {
     const identity = `${row.planRef}:${row.version}`;
     if (visiting.has(identity)) return ['continuation_source_cycle'];
     visiting = new Set(visiting).add(identity);
@@ -214,8 +215,16 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
         reasons.push('continuation_source_missing');
       else {
         const adopted = state.videoAdoptions?.filter(adoption => adoption.planRef === source.sourcePlanRef && adoption.planVersion === source.sourcePlanVersion).at(-1)?.jobRef;
-        if (plan(state, source.sourcePlanRef).version !== source.sourcePlanVersion || adopted !== source.sourceAdoptionJobRef ||
-          planReasons(state, sourcePlan, narrative, false, visiting).length) reasons.push('continuation_source_changed');
+        const changed = plan(state, source.sourcePlanRef).version !== source.sourcePlanVersion || adopted !== source.sourceAdoptionJobRef ||
+          planReasons(state, sourcePlan, narrative, false, visiting, false).length > 0;
+        const review = allowSourceReview ? state.continuationSourceReviews?.filter(review => review.targetPlanRef === row.planRef && review.targetPlanVersion === row.version &&
+          review.sourceJobRef === source.sourceJobRef && review.artifactSha256 === source.sha256).at(-1) : undefined;
+        if (review?.decision === 'reject') reasons.push('continuation_source_review_rejected');
+        else {
+          const accepted = review?.decision === 'reuse' && review.sourceDependencyFingerprint === sourceDependencyFingerprint(state, row, narrative);
+          if (changed && !accepted) reasons.push('continuation_source_changed');
+          if (review?.decision === 'reuse' && !accepted) reasons.push('continuation_source_review_required');
+        }
       }
     }
     return [...new Set(reasons)];
@@ -316,8 +325,6 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     if (sourceJob.status !== 'succeeded' || !sourceJob.output) invalid('请选用已完整保存的源视频候选，不能引用运行中或失败的任务。');
     if (sourceJob.planRef === targetPlanRef) invalid('续接方案不能引用自身计划，请新建独立的下一段方案。');
     const sourcePlan = state.plans.find(plan => plan.planRef === sourceJob.planRef && plan.version === sourceJob.planVersion) ?? missing();
-    if (plan(state, sourcePlan.planRef).version !== sourcePlan.version || planReasons(state, sourcePlan, narrative, false).length)
-      invalid('所选源候选的镜头、提示词或参考已变化，请先复核源段。');
     const sourceWorkflow = state.workflows.find(workflow => workflow.workflowRef === sourcePlan.workflowRef && workflow.version === sourcePlan.workflowVersion) ?? missing();
     const artifact = sourceJob.outputArtifacts?.find(file => file.filename === selection.artifactFilename) ?? invalid('所选任务没有保存潜变量归档，不能把MP4参考当作latent续接。');
     if (artifact.sha256 !== selection.sha256) invalid('潜变量哈希与准确源任务不一致，请重新读取归档。');
@@ -326,6 +333,10 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       sourceWorkflowRef: sourceWorkflow.workflowRef, sourceWorkflowVersion: sourceWorkflow.version, sourceWorkflowGraphHash: sourceWorkflow.graphHash,
       sourceVideoSha256: sourceJob.output!.sha256, sourceArtifactSizeBytes: artifact.sizeBytes,
       ...(adopted ? { sourceAdoptionJobRef: adopted } : {}) };
+  }
+  function sourceDependencyFingerprint(state: ProductionState, selected: ProductionState['plans'][number], narrative: ContentSnapshot) {
+    return system.fingerprint(continuationSourceDependencies(state, selected, narrative,
+      persistence.read.media.read(state.scopeRef), persistence.read.studio.read(state.scopeRef)));
   }
   async function inspectLatent(state: ProductionState, narrative: ContentSnapshot, sourceJobRef: string): Promise<LatentInspectOutput> {
     const sourceJob = state.jobs.find(job => job.jobRef === sourceJobRef) ?? missing();
@@ -434,6 +445,22 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       const { narrative } = scope(input.scopeRef, ctx, 'read');
       return inspectLatent(persistence.read.production.read(input.scopeRef) ?? missing(), narrative, input.jobRef);
     },
+    continuationSourceReviewSave(input: ContinuationSourceReviewSaveInput, ctx: ExecutionContext): ProductionWriteOutput {
+      if (!Value.Check(ContinuationSourceReviewSaveInputSchema, input) || !input.note.trim()) invalid('请明确复用或拒绝准确续接来源，并保存实际复核说明。');
+      return write('continuation_source_review_save', input, ctx, (state, narrative) => {
+        const selected = plan(state, input.targetPlanRef);
+        if (selected.version !== input.expectedPlanVersion) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '续接方案已有新版，请读取准确版本后复核。', retryable: false });
+        const binding = selected.continuation ?? invalid('目标版本没有潜变量来源绑定。');
+        if (binding.sourceJobRef !== input.sourceJobRef || binding.sha256 !== input.artifactSha256)
+          invalid('复核决定须匹配目标版本已固定的源任务和潜变量哈希，不能替换候选。');
+        continuationSource(state, binding, narrative, selected.planRef);
+        const reviewRef = system.newRef('continuation_source_review');
+        (state.continuationSourceReviews ??= []).push({ reviewRef, targetPlanRef: selected.planRef, targetPlanVersion: selected.version,
+          sourceJobRef: binding.sourceJobRef, artifactSha256: binding.sha256, sourceDependencyFingerprint: sourceDependencyFingerprint(state, selected, narrative),
+          decision: input.decision, note: input.note, source: input.source, clientId: ctx.clientId, createdAt: system.now() });
+        return { ref: reviewRef };
+      });
+    },
     productionRead(input: { scopeRef: string }, ctx: ExecutionContext): ProductionReadOutput {
       if (!Value.Check(ProductionReadInputSchema, input)) invalid('制作记录读取参数无效。');
       const { narrative, project } = scope(input.scopeRef, ctx, 'read');
@@ -443,6 +470,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       const currentPlans = [...new Set(state.plans.map(item => item.planRef))].map(ref => plan(state, ref));
       const currentSequences = [...new Set(sequences.map(item => item.sequenceRef))].map(ref => sequence(state, ref));
       return { ...state, filmExports: filmSummaries(state, system.fingerprint), sequences, batches: state.batches ?? [], referenceMedia: state.referenceMedia ?? [], spatialLayouts: state.spatialLayouts ?? [],
+        continuationSourceReviews: state.continuationSourceReviews ?? [],
         videoFeedbacks: state.videoFeedbacks ?? [], videoAdoptions: state.videoAdoptions ?? [], videoRevisions: state.videoRevisions ?? [], videoRevisionReviews: state.videoRevisionReviews ?? [],
         workflows: state.workflows.map(({ graph: _graph, sourceDefinition: _sourceDefinition, ...summary }) => summary),
         narrativeRevision: project.scope.revision,

@@ -7,9 +7,12 @@ import { FilmExportRecordSchema, FilmExportSummarySchema } from '../films/index.
 import { VideoPacingSchema, VideoPacingSummarySchema } from './pacing.js';
 import { VideoRevisionRecordSchema, VideoRevisionReviewRecordSchema } from './reviews.js';
 export { VideoPacingSchema, VideoPacingSummarySchema, type VideoPacing, type VideoPacingSummary } from './pacing.js';
-import { ContinuationSelectionSchema, ContinuationRecordSchema, ConnectionIntentSchema, ContinuationRuntimeReportSchema } from './continuation.js';
+import { ContinuationSelectionSchema, ContinuationRecordSchema, ConnectionIntentSchema, ContinuationSourceReviewRecordSchema } from './continuation.js';
+import { ContinuationRuntimeReportSchema } from './continuation.js';
 export { H3LatentMetadataSchema, ContinuationSelectionSchema, ContinuationRecordSchema, ConnectionIntentSchema,
   LatentInspectInputSchema, LatentInspectOutputSchema,
+  ContinuationSourceReviewRecordSchema, ContinuationSourceReviewSaveInputSchema,
+  type ContinuationSourceReviewRecord, type ContinuationSourceReviewSaveInput,
   ContinuationRuntimeReportSchema, type ContinuationRuntimeReport,
   type H3LatentMetadata, type ContinuationSelection, type ContinuationRecord, type LatentInspectInput, type LatentInspectOutput } from './continuation.js';
 
@@ -217,6 +220,7 @@ export const ProductionStateSchema = Type.Object({ scopeRef: ReferenceSchema, re
   videoAdoptions: Type.Optional(Type.Array(VideoAdoptionRecordSchema)),
   videoRevisions: Type.Optional(Type.Array(VideoRevisionRecordSchema)),
   videoRevisionReviews: Type.Optional(Type.Array(VideoRevisionReviewRecordSchema)),
+  continuationSourceReviews: Type.Optional(Type.Array(ContinuationSourceReviewRecordSchema)),
 }, { additionalProperties: false });
 export type ProductionState = Static<typeof ProductionStateSchema>;
 export type VideoJobRecord = Static<typeof VideoJobRecordSchema>;
