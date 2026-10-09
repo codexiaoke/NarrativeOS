@@ -1,3 +1,4 @@
+import { GlobalWorkflowWriteOutputSchema, type GlobalWorkflowRegisterInput } from '@narrativeos/contracts/production/workflows';
 import { useRef, useState } from 'react';
 import { ProductionWriteOutputSchema, WorkflowCheckOutputSchema, type ProductionReadOutput, type WorkflowCheckOutput, type WorkflowRegisterInput } from '@narrativeos/contracts/production';
 import { api, ApiError } from '../../lib/api-client';
@@ -18,12 +19,14 @@ function Mirrors({ label, fields, value, onChange }: { label: string; fields: Wo
     {fields.filter(field => typeof field.value === 'string').map(field => <option key={field.key} value={field.key}>{field.nodeLabel} · {field.label}（节点 {field.port.nodeId}）</option>)}
   </select></details>;
 }
-export function WorkflowPanel({ scopeRef, data, onChanged, serverRef, serverUrl }: { scopeRef: string; data: ProductionReadOutput; onChanged(): void; serverRef?: string; serverUrl?: string }) {
+export function WorkflowPanel({ scopeRef, data, onChanged, serverRef, serverUrl, libraryMode = false }: { scopeRef?: string; libraryMode?: boolean; data: Pick<ProductionReadOutput, 'revision' | 'workflows' | 'globalWorkflowRevision' | 'defaultWorkflowRef'>; onChanged(): void; serverRef?: string; serverUrl?: string }) {
   const [open, setOpen] = useState(false), [file, setFile] = useState<WorkflowFile>(), [draft, setDraft] = useState<MappingDraft>(emptyMapping());
   const [editing, setEditing] = useState<ProductionReadOutput['workflows'][number]>();
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
+  const [shareAsDefault, setShareAsDefault] = useState(false);
   const [checks, setChecks] = useState<Record<string, WorkflowCheckOutput>>({});
-  const pending = useRef<{ signature: string; input: WorkflowRegisterInput } | undefined>(undefined);
+  const pending = useRef<{ signature: string; input: WorkflowRegisterInput | GlobalWorkflowRegisterInput } | undefined>(undefined);
+  const pendingLibrary = useRef<{ signature: string; path: string; input: Record<string, unknown> } | undefined>(undefined);
   const change = <K extends keyof MappingDraft>(key: K, value: MappingDraft[K]) => setDraft(old => ({ ...old, [key]: value }));
   const workflows = [...new Set(data.workflows.map(row => row.workflowRef))].map(ref => data.workflows.filter(row => row.workflowRef === ref).reduce((a, b) => b.version > a.version ? b : a));
   const fields = file?.fields ?? [];
@@ -36,15 +39,37 @@ export function WorkflowPanel({ scopeRef, data, onChanged, serverRef, serverUrl 
       setFile(loaded); setDraft(editing ? mappingFromSaved(editing) : emptyMapping(selected.name.replace(/\.json$/i, '')));
     } catch (error) { setError(message(error)); } finally { setBusy(false); }
   }
+  function buildInput(): WorkflowRegisterInput | GlobalWorkflowRegisterInput {
+    const common = buildWorkflowRegistration(file!, draft, scopeRef ?? 'global-workflows', data.revision, crypto.randomUUID());
+    if (libraryMode || editing?.libraryScope === 'global') {
+      const { scopeRef: _scope, expectedProductionRevision: _revision, ...fields } = common;
+      return { ...fields, expectedLibraryRevision: libraryMode ? data.revision : data.globalWorkflowRevision!, setDefault: shareAsDefault };
+    }
+    return common;
+  }
+  async function libraryAction(action: 'publish' | 'default', workflowRef: string | null, version?: number) {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const signature = JSON.stringify({ action, scopeRef, workflowRef, version });
+      const common = { expectedLibraryRevision: libraryMode ? data.revision : data.globalWorkflowRevision!, idempotencyKey: crypto.randomUUID() };
+      const request = pendingLibrary.current?.signature === signature ? pendingLibrary.current : { signature,
+        path: action === 'publish' ? '/api/workflows/global/publish' : '/api/workflows/global/default',
+        input: action === 'publish' ? { ...common, scopeRef, workflowRef, expectedWorkflowVersion: version } : { ...common, workflowRef } };
+      pendingLibrary.current = request;
+      await api(request.path, request.input, GlobalWorkflowWriteOutputSchema); pendingLibrary.current = undefined;
+      setNotice(action === 'publish' ? '已共享到全局库，其他作品可以直接使用。' : '全局默认工作流已更新。已保存的方案和任务保留原版本。'); onChanged();
+    } catch (error) { setError(message(error)); if (error instanceof ApiError && error.status >= 400 && error.status < 500) { pendingLibrary.current = undefined; if (error.code === 'REVISION_CONFLICT') onChanged(); } }
+    finally { setBusy(false); }
+  }
   async function save() {
     if (!file) return;
     setBusy(true); setError(''); setNotice('');
     try {
-      const signature = JSON.stringify({ scopeRef, file: file.apiJson, fileName: file.fileName, draft });
+      const signature = JSON.stringify({ scopeRef, libraryMode, editing: editing?.workflowRef, shareAsDefault, file: file.apiJson, fileName: file.fileName, draft });
       // Reuse the exact request after a lost response; the service replays it without importing twice.
-      const input = pending.current?.signature === signature ? pending.current.input : buildWorkflowRegistration(file, draft, scopeRef, data.revision, crypto.randomUUID());
+      const input = pending.current?.signature === signature ? pending.current.input : buildInput();
       pending.current = { signature, input };
-      await api('/api/production/workflow/register', input, ProductionWriteOutputSchema);
+      await api(libraryMode || editing?.libraryScope === 'global' ? '/api/workflows/global/register' : '/api/production/workflow/register', input, ProductionWriteOutputSchema);
       pending.current = undefined; setOpen(false); setFile(undefined); setEditing(undefined); setNotice('工作流已保存。可检查服务器兼容性，再由创作客户端绑定镜头和素材。'); onChanged();
     } catch (error) {
       if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
@@ -57,19 +82,20 @@ export function WorkflowPanel({ scopeRef, data, onChanged, serverRef, serverUrl 
   async function check(workflow: ProductionReadOutput['workflows'][number]) {
     setBusy(true); setError('');
     try {
-      const result = await api('/api/production/workflow/check', { scopeRef, workflowRef: workflow.workflowRef, expectedWorkflowVersion: workflow.version, ...(serverRef ? { serverRef } : {}) }, WorkflowCheckOutputSchema);
+      const result = await api(libraryMode ? '/api/workflows/global/check' : '/api/production/workflow/check', { ...(libraryMode ? {} : { scopeRef }), workflowRef: workflow.workflowRef, expectedWorkflowVersion: workflow.version, ...(serverRef ? { serverRef } : {}) }, WorkflowCheckOutputSchema);
       setChecks(previous => ({ ...previous, [workflow.workflowRef]: result }));
     } catch (error) { setError(message(error)); } finally { setBusy(false); }
   }
   function begin(workflow?: ProductionReadOutput['workflows'][number]) {
-    setEditing(workflow); setFile(undefined); setDraft(workflow ? mappingFromSaved(workflow) : emptyMapping()); setOpen(true); setError(''); setNotice(''); pending.current = undefined;
+    setShareAsDefault(false); setEditing(workflow); setFile(undefined); setDraft(workflow ? mappingFromSaved(workflow) : emptyMapping()); setOpen(true); setError(''); setNotice(''); pending.current = undefined;
   }
   return <section aria-label="API 工作流" className="shot-entry space-y-4">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h4 className="font-medium">API 工作流</h4><p className="text-sm text-muted-foreground">上传 ComfyUI 导出的 API JSON，选择需要传入内容的现有输入。每次生成最长15秒。</p></div><Button variant="outline" disabled={busy} onClick={() => begin()}>导入工作流</Button></div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h4 className="font-medium">{libraryMode ? '全局视频工作流' : 'API 工作流'}</h4><p className="text-sm text-muted-foreground">上传 ComfyUI 导出的 API JSON，选择需要传入内容的现有输入。每次生成最长15秒。{libraryMode ? '全局项供所有作品共用。' : '全局项与作品项均可选用。'}</p></div><Button variant="outline" disabled={busy} onClick={() => begin()}>导入工作流</Button></div>
+    {data.defaultWorkflowRef && <p className="text-sm text-muted-foreground">全局默认：{workflows.find(row => row.workflowRef === data.defaultWorkflowRef)?.name ?? '已设置'}{libraryMode && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void libraryAction('default', null)}>清除默认</Button>}</p>}
     {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}{notice && <p role="status" className="text-sm text-emerald-300">{notice}</p>}
     {!workflows.length && !open && <p className="text-sm text-muted-foreground">还没有工作流。请先从 ComfyUI 导出 API 格式，再在这里上传。</p>}
     {workflows.map(workflow => { const result = checks[workflow.workflowRef]; const current = result?.checkedWorkflowVersion === workflow.version && result.serverRef === serverRef && result.providerUrl === serverUrl;
-      return <article key={workflow.workflowRef} className="space-y-2 rounded-md border p-3 text-sm"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-medium">{workflow.name} · 第 {workflow.version} 版</p><p className="break-all text-xs text-muted-foreground">{workflow.importedFileName ?? '历史工作流 · 需重新导入原始 API 文件'}</p></div><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy} onClick={() => void check(workflow)}>检查服务器</Button><Button size="sm" variant="outline" disabled={busy} onClick={() => begin(workflow)}>重新映射</Button></div></div>
+      return <article key={workflow.workflowRef} className="space-y-2 rounded-md border p-3 text-sm"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-medium">{workflow.name} · 第 {workflow.version} 版 · {workflow.libraryScope === 'global' ? '全局' : '本作品'}{workflow.workflowRef === data.defaultWorkflowRef ? ' · 默认' : ''}</p><p className="break-all text-xs text-muted-foreground">{workflow.importedFileName ?? '历史工作流 · 需重新导入原始 API 文件'}</p></div><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy} onClick={() => void check(workflow)}>检查服务器</Button><Button size="sm" variant="outline" disabled={busy} onClick={() => begin(workflow)}>重新映射</Button>{workflow.libraryScope === 'global' ? <Button size="sm" variant="outline" disabled={busy || workflow.workflowRef === data.defaultWorkflowRef} onClick={() => void libraryAction('default', workflow.workflowRef)}>设为全局默认</Button> : <Button size="sm" variant="outline" disabled={busy} onClick={() => void libraryAction('publish', workflow.workflowRef, workflow.version)}>共享到全局</Button>}</div></div>
         <p className="text-xs text-muted-foreground">{workflow.imageSlots.length} 个图片输入 · {workflow.referenceMediaSlots?.length ?? 0} 个音视频输入 · {workflow.latentSlots?.length ?? 0} 个潜空间输入 · {workflow.durationControl ? `按${workflow.durationControl.unit === 'seconds' ? '秒' : '帧'}调整片长` : '使用原图固定片长'}</p>
         {workflow.continuationControls && <p className="text-xs text-muted-foreground">原图续接策略：{workflow.continuationControls.strategy === 'guide' ? '尾部引导' : workflow.continuationControls.strategy === 'masked' ? '潜空间遮罩续接' : '引导与重绘'} · 节点能力仍须检查和实测。</p>}
         {!![...workflow.imageSlots, ...(workflow.referenceMediaSlots ?? [])].length && <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">{[...workflow.imageSlots, ...(workflow.referenceMediaSlots ?? [])].map(slot => <li key={slot.slotId}>{slot.label} · {slot.optional ? '可选' : '必填'}</li>)}</ul>}
@@ -78,6 +104,7 @@ export function WorkflowPanel({ scopeRef, data, onChanged, serverRef, serverUrl 
     })}
     {open && <form className="space-y-5 rounded-md border p-4" onSubmit={event => { event.preventDefault(); void save(); }}>
       <fieldset disabled={busy} className="min-w-0 space-y-5">
+        {(libraryMode || editing?.libraryScope === 'global') && <label className="flex gap-2 text-sm"><input type="checkbox" checked={shareAsDefault} onChange={event => setShareAsDefault(event.target.checked)} />保存后设为全局默认工作流</label>}
         <div className="space-y-2"><p className="font-medium">{editing ? `重新映射：${editing.name}` : '导入原始 API 文件'}</p>{editing && <p className="text-xs text-muted-foreground">请上传同一份原始 API 图。不同的图请使用“导入工作流”保存为另一份。</p>}
           <input type="file" accept=".json,application/json" aria-label="选择 API JSON 文件" className="block max-w-full text-sm" onChange={event => void chooseFile(event.target.files?.[0])} />
           {file && <p className="text-xs text-muted-foreground">{file.fileName} · {Object.keys(file.graph).length} 个节点 · {file.fields.length} 个可选输入字段</p>}

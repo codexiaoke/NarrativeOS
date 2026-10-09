@@ -228,10 +228,13 @@ export type VideoJobRecord = Static<typeof VideoJobRecordSchema>;
 export type WorkflowRecord = Static<typeof WorkflowRecordSchema>;
 export type VideoPlanRecord = Static<typeof VideoPlanRecordSchema>;
 export const ProductionReadInputSchema = Type.Object({ scopeRef: ReferenceSchema }, { additionalProperties: false });
-export const WorkflowSummarySchema = Type.Omit(WorkflowRecordSchema, ['graph', 'sourceDefinition']);
+export const WorkflowSummarySchema = Type.Object({ ...Type.Omit(WorkflowRecordSchema, ['graph', 'sourceDefinition']).properties,
+  libraryScope: Type.Optional(Type.Union([Type.Literal('project'), Type.Literal('global')])),
+}, { additionalProperties: false });
 export const ProductionReadOutputSchema = Type.Object({ ...ProductionStateSchema.properties,
   filmExports: Type.Array(FilmExportSummarySchema),
   workflows: Type.Array(WorkflowSummarySchema), narrativeRevision: ReferenceSchema,
+  globalWorkflowRevision: Type.Optional(ReferenceSchema), defaultWorkflowRef: Type.Optional(ReferenceSchema),
   shotReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(Type.String()) }, { additionalProperties: false })),
   planReviews: Type.Array(Type.Object({ ref: ReferenceSchema, reasons: Type.Array(Type.String()) }, { additionalProperties: false })),
   pacingSummaries: Type.Optional(Type.Array(VideoPacingSummarySchema)),
@@ -274,7 +277,7 @@ export const WorkflowRegisterInputSchema = Type.Object({ ...WriteBase, workflowR
   outputNodeId: NodeId, outputPackNodeId: Type.Optional(NodeId), source: CreativeSourceSchema,
 }, { additionalProperties: false });
 export const VideoPlanSaveInputSchema = Type.Object({ ...WriteBase, planRef: Type.Optional(ReferenceSchema), shotRef: ReferenceSchema,
-  promptRef: ReferenceSchema, workflowRef: ReferenceSchema, references: Type.Array(ReferenceSelectionSchema, { maxItems: 32 }),
+  promptRef: ReferenceSchema, workflowRef: Type.Optional(ReferenceSchema), expectedWorkflowVersion: Type.Optional(Type.Integer({ minimum: 1 })), references: Type.Array(ReferenceSelectionSchema, { maxItems: 32 }),
   mediaReferences: Type.Optional(Type.Array(ReferenceMediaSelectionSchema, { maxItems: 32 })),
   nativeTimeline: Type.Optional(Type.Array(NativeTimelineEntrySchema, { minItems: 2, maxItems: 32 })),
   shotPrompts: Type.Optional(Type.Array(Type.Object({ slotId: ReferenceSchema, shotRef: ReferenceSchema,

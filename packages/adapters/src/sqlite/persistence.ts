@@ -8,6 +8,7 @@ import type { Persistence, UnitOfWork, OperationRecord, ProjectRepository, Store
 import type { Project, ProjectOpen } from '@narrativeos/contracts/projects';
 import type { MediaState } from '@narrativeos/contracts/media';
 import type { StudioState } from '@narrativeos/contracts/studio';
+import type { GlobalWorkflowState } from '@narrativeos/contracts/production/workflows';
 import type { ProductionState } from '@narrativeos/contracts/production';
 import type { LibraryState } from '@narrativeos/contracts/library/semantics';
 import { BusinessError } from '@narrativeos/contracts/common';
@@ -94,6 +95,21 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
         const changed = db.prepare('UPDATE studio_states SET revision=?,state_json=? WHERE scope_ref=? AND revision=?')
           .run(state.revision, JSON.stringify(state), state.scopeRef, expectedRevision);
         if (changed.changes !== 1) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '视觉素材已更新，请重新读取。', retryable: false });
+      },
+    },
+    globalWorkflows: {
+      read() {
+        const row = db.prepare('SELECT state_json FROM global_workflow_library WHERE singleton=1').get() as { state_json: string } | undefined;
+        return row ? JSON.parse(row.state_json) as GlobalWorkflowState : undefined;
+      },
+      save(state, expectedRevision) {
+        if (expectedRevision === 'workflows:empty') {
+          if (db.prepare('SELECT revision FROM global_workflow_library WHERE singleton=1').get())
+            throw new BusinessError({ code: 'REVISION_CONFLICT', message: '全局工作流库已更新，请重新读取。', retryable: false });
+          db.prepare('INSERT INTO global_workflow_library(singleton,revision,state_json) VALUES(1,?,?)').run(state.revision, JSON.stringify(state));
+        } else if (db.prepare('UPDATE global_workflow_library SET revision=?,state_json=? WHERE singleton=1 AND revision=?')
+          .run(state.revision, JSON.stringify(state), expectedRevision).changes !== 1)
+          throw new BusinessError({ code: 'REVISION_CONFLICT', message: '全局工作流库已更新，请重新读取。', retryable: false });
       },
     },
     production: {
@@ -183,7 +199,7 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
     },
   };
   return {
-    read: { projects, decisions: tx.decisions, content: tx.content, media: tx.media, studio: tx.studio, production: tx.production, library: tx.library, reviews: tx.reviews },
+    read: { projects, decisions: tx.decisions, content: tx.content, media: tx.media, studio: tx.studio, production: tx.production, globalWorkflows: tx.globalWorkflows, library: tx.library, reviews: tx.reviews },
     transaction(work) {
       return db.transaction(() => {
         const result = work(tx);

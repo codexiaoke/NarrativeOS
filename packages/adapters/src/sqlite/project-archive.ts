@@ -1,3 +1,4 @@
+import { GlobalWorkflowStateSchema } from '@narrativeos/contracts/production/workflows';
 import { CreativeReviewStateSchema } from '@narrativeos/contracts/reviews';
 import Database from 'better-sqlite3';
 import { ContentSnapshotSchema } from '@narrativeos/contracts/changes';
@@ -19,6 +20,7 @@ function checkDatabase(db: Database.Database) {
     ['studio_states', StudioStateSchema, 'state_json'], ['production_states', ProductionStateSchema, 'state_json'],
     ['library_states', LibraryStateSchema, 'state_json'],
     ['creative_review_states', CreativeReviewStateSchema, 'state_json'],
+    ['global_workflow_library', GlobalWorkflowStateSchema, 'state_json'],
   ] as const) for (const row of db.prepare(`SELECT ${column} AS value FROM ${table}`).all() as { value: string }[]) {
     if (!Value.Check(schema, JSON.parse(row.value))) throw new Error(`作品包中的 ${table} 数据不符合当前契约。`);
   }
@@ -61,6 +63,9 @@ export function selectArchiveProject(path: string, projectRef: string) {
       db.prepare('DELETE FROM revisions WHERE branch_ref NOT IN (SELECT branch_ref FROM branches WHERE project_ref=?)').run(projectRef);
       db.prepare('DELETE FROM branches WHERE project_ref<>?').run(projectRef);
       db.prepare('DELETE FROM projects WHERE project_ref<>?').run(projectRef);
+      // Used global workflow versions are frozen in this project's production state.
+      // Instance defaults and unrelated shared entries are not part of a project export.
+      db.prepare('DELETE FROM global_workflow_library').run();
       // Instance operations are deliberately not portable.
       db.prepare("DELETE FROM operations WHERE scope_ref='instance'").run();
     }).immediate();

@@ -35,7 +35,8 @@
     "./development": "./src/development/index.ts",
     "./development/import": "./src/development/import.ts",
     "./reviews": "./src/reviews/index.ts",
-    "./configuration/autodl": "./src/configuration/autodl.ts"
+    "./configuration/autodl": "./src/configuration/autodl.ts",
+    "./production/workflows": "./src/production/workflows.ts"
   },
   "dependencies": {
     "@sinclair/typebox": "0.34.52"

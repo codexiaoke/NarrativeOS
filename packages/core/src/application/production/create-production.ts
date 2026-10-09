@@ -41,6 +41,8 @@ import { describeVideoPacing, validateVideoPacing } from '../../domain/productio
 import type { MediaInspector } from '../../ports/media-inspector.js';
 import { createVideoReviews } from './create-video-reviews.js';
 import { continuationWindowErrors, continuationMetadataErrors, continuationSourceDependencies, h3NativeWindowError } from '../../domain/production/continuation.js';
+import { createGlobalWorkflows, emptyGlobalWorkflows } from './create-global-workflows.js';
+import { registerWorkflowRecord, workflowPort as port, workflowNumericPort as numericPort } from '../../domain/production/workflow-registration.js';
 import { continuationReportError } from '../../domain/production/continuation-report.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
@@ -53,6 +55,21 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
   withSubmissionGate?(apiUrl: string, submit: () => Promise<void>): Promise<void>;
   referenceMediaFiles?: ReferenceMediaFiles; comfy: ComfyClient; getComfyUrl(): Promise<string>; getComfyServers(): Promise<GenerationServerCatalog> }) {
   const { persistence, system, imageFiles, videoFiles, referenceMediaFiles, comfy } = ports;
+  const globalWorkflows = createGlobalWorkflows(ports);
+  function readState(scopeRef: string, tx = persistence.read): ProductionState {
+    const local = tx.production.read(scopeRef) ?? empty(scopeRef);
+    const global = tx.globalWorkflows.read() ?? emptyGlobalWorkflows();
+    const rows = new Map(local.workflows.map(row => [`${row.workflowRef}:${row.version}`, row]));
+    for (const row of global.workflows) rows.set(`${row.workflowRef}:${row.version}`, row);
+    return { ...local, workflows: [...rows.values()] };
+  }
+  function saveState(state: ProductionState, expectedRevision: string, tx: UnitOfWork) {
+    const globalRefs = new Set(tx.globalWorkflows.read()?.workflows.map(row => row.workflowRef) ?? []);
+    // A project's used versions remain self-contained for jobs and project exports.
+    // Unused shared entries stay in the global library rather than being copied into each project.
+    const used = new Set(state.plans.map(row => `${row.workflowRef}:${row.workflowVersion}`));
+    tx.production.save({ ...state, workflows: state.workflows.filter(row => !globalRefs.has(row.workflowRef) || used.has(`${row.workflowRef}:${row.version}`)) }, expectedRevision);
+  }
   function scope(scopeRef: string, ctx: ExecutionContext, permission: 'read' | 'write', tx = persistence.read) {
     const project = tx.projects.openScope(scopeRef) ?? missing();
     authorize(ctx, permission, project.project.projectRef);
@@ -105,30 +122,6 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       } else fingerprint = anchor.recordRevision;
     }
     return studioCandidateReviewReasons(candidate, subject, fingerprint, usedPrompt?.version, studio?.reviews ?? []).length > 0;
-  }
-  function port(graph: WorkflowGraph, target: Port) {
-    const node = graph[target.nodeId] ?? invalid('工作流映射的节点不存在。');
-    if (!(target.inputName in node.inputs)) invalid('工作流映射的输入端口不存在。');
-    let value: unknown = node.inputs[target.inputName];
-    if (target.jsonPath?.length) {
-      if (Array.isArray(value)) invalid('工作流映射不能进入节点连线。');
-      if (typeof value === 'string') {
-        try { value = JSON.parse(value); } catch { invalid('工作流映射的时间线不是有效 JSON。'); }
-      }
-      for (const key of target.jsonPath) {
-        if (typeof key === 'string' && ['__proto__', 'prototype', 'constructor'].includes(key)) invalid('工作流映射包含无效路径。');
-        if (!value || typeof value !== 'object' || !Object.hasOwn(value, key)) invalid('工作流映射的时间线字段不存在。');
-        value = (value as Record<string | number, unknown>)[key];
-      }
-    }
-    if (Array.isArray(value) || (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean')) invalid('工作流映射必须指向可替换的文本或文件名输入，不能覆盖图的连线。');
-    return value;
-  }
-  function numericPort(graph: WorkflowGraph, target: Port) {
-    const value = port(graph, target);
-    if (typeof value !== 'number' && !(typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value)))
-      invalid('时长映射必须指向数值输入。');
-    return Number(value);
   }
   function generationSeconds(selectedWorkflow: WorkflowRecord, requested?: number): number {
     if (!selectedWorkflow.importedFileName || !selectedWorkflow.sourceDefinition ||
@@ -287,10 +280,10 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
         return { ...prior.result, replayed: true };
       }
       const { narrative } = scope(input.scopeRef, ctx, 'write', tx);
-      const state = structuredClone(tx.production.read(input.scopeRef) ?? empty(input.scopeRef));
+      const state = structuredClone(readState(input.scopeRef, tx));
       if (state.revision !== input.expectedProductionRevision) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '制作记录已更新，请重新读取再操作。', retryable: false, currentRevision: state.revision });
       const changed = change(state, narrative, tx);
-      state.revision = system.newRef('production_rev'); tx.production.save(state, input.expectedProductionRevision);
+      state.revision = system.newRef('production_rev'); saveState(state, input.expectedProductionRevision, tx);
       const result: ProductionWriteOutput = { revision: state.revision, ref: changed.ref, ...(changed.version ? { version: changed.version } : {}), replayed: false };
       tx.operations.save({ ...operation, fingerprint, result }); return result;
     });
@@ -389,7 +382,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     }
   }
   async function validatePlanFiles(scopeRef: string, planRef: string, expectedVersion: number) {
-    const state = persistence.read.production.read(scopeRef) ?? missing();
+    const state = readState(scopeRef);
     const project = persistence.read.projects.openScope(scopeRef) ?? missing();
     const narrative = persistence.read.content.read(scopeRef, project.scope.revision) ?? missing();
     const selected = executablePlan(state, narrative, planRef, expectedVersion);
@@ -413,18 +406,18 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
   }
   function updateJob(scopeRef: string, jobRef: string, change: (job: VideoJobRecord) => void, expectedStatus?: VideoJobRecord['status']) {
     return persistence.transaction(tx => {
-      const state = structuredClone(tx.production.read(scopeRef) ?? missing());
+      const state = structuredClone(readState(scopeRef, tx));
       const priorRevision = state.revision, job = state.jobs.find(item => item.jobRef === jobRef) ?? missing();
       if (expectedStatus && job.status !== expectedStatus) return false;
       const previousStatus = job.status;
       change(job); job.updatedAt = system.now();
       if (job.status !== previousStatus) (job.statusHistory ??= []).push({ status: job.status, enteredAt: job.updatedAt });
-      state.revision = system.newRef('production_rev'); tx.production.save(state, priorRevision);
+      state.revision = system.newRef('production_rev'); saveState(state, priorRevision, tx);
       return true;
     });
   }
   function stateForJob(scopeRef: string, jobRef: string) {
-    const state = persistence.read.production.read(scopeRef) ?? missing();
+    const state = readState(scopeRef);
     const job = state.jobs.find(item => item.jobRef === jobRef) ?? missing();
     const selectedPlan = state.plans.find(item => item.planRef === job.planRef && item.version === job.planVersion) ?? missing();
     const selectedWorkflow = state.workflows.find(item => item.workflowRef === selectedPlan.workflowRef && item.version === selectedPlan.workflowVersion) ?? missing();
@@ -450,7 +443,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     async latentInspect(input: LatentInspectInput, ctx: ExecutionContext): Promise<LatentInspectOutput> {
       if (!Value.Check(LatentInspectInputSchema, input)) invalid('潜变量归档读取参数无效。');
       const { narrative } = scope(input.scopeRef, ctx, 'read');
-      return inspectLatent(persistence.read.production.read(input.scopeRef) ?? missing(), narrative, input.jobRef);
+      return inspectLatent(readState(input.scopeRef), narrative, input.jobRef);
     },
     continuationSourceReviewSave(input: ContinuationSourceReviewSaveInput, ctx: ExecutionContext): ProductionWriteOutput {
       if (!Value.Check(ContinuationSourceReviewSaveInputSchema, input) || !input.note.trim()) invalid('请明确复用或拒绝准确续接来源，并保存实际复核说明。');
@@ -468,10 +461,13 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
         return { ref: reviewRef };
       });
     },
+    globalWorkflows,
     productionRead(input: { scopeRef: string }, ctx: ExecutionContext): ProductionReadOutput {
       if (!Value.Check(ProductionReadInputSchema, input)) invalid('制作记录读取参数无效。');
       const { narrative, project } = scope(input.scopeRef, ctx, 'read');
-      const state = persistence.read.production.read(input.scopeRef) ?? empty(input.scopeRef);
+      const state = readState(input.scopeRef);
+      const globalLibrary = persistence.read.globalWorkflows.read() ?? emptyGlobalWorkflows();
+      const globalRefs = new Set(globalLibrary.workflows.map(row => row.workflowRef));
       const sequences = state.sequences;
       const currentShots = [...new Set(state.shots.map(item => item.shotRef))].map(ref => shot(state, ref));
       const currentPlans = [...new Set(state.plans.map(item => item.planRef))].map(ref => plan(state, ref));
@@ -479,7 +475,10 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       return { ...state, filmExports: filmSummaries(state, system.fingerprint), sequences, batches: state.batches ?? [], referenceMedia: state.referenceMedia ?? [], spatialLayouts: state.spatialLayouts ?? [],
         continuationSourceReviews: state.continuationSourceReviews ?? [],
         videoFeedbacks: state.videoFeedbacks ?? [], videoAdoptions: state.videoAdoptions ?? [], videoRevisions: state.videoRevisions ?? [], videoRevisionReviews: state.videoRevisionReviews ?? [],
-        workflows: state.workflows.map(({ graph: _graph, sourceDefinition: _sourceDefinition, ...summary }) => summary),
+        workflows: state.workflows.map(({ graph: _graph, sourceDefinition: _sourceDefinition, ...summary }) => ({ ...summary,
+          libraryScope: globalRefs.has(summary.workflowRef) ? 'global' as const : 'project' as const })),
+        globalWorkflowRevision: globalLibrary.revision,
+        ...(globalLibrary.defaultWorkflowRef ? { defaultWorkflowRef: globalLibrary.defaultWorkflowRef } : {}),
         narrativeRevision: project.scope.revision,
         shotReviews: currentShots.map(row => ({ ref: row.shotRef, reasons: shotSpaceChanged(state, row, narrative) ? ['space_changed'] : [] })).filter(row => row.reasons.length),
         planReviews: currentPlans.map(row => ({ ref: row.planRef, reasons: planReasons(state, row, narrative) })).filter(row => row.reasons.length),
@@ -599,7 +598,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     async workflowCheck(input: WorkflowCheckInput, ctx: ExecutionContext): Promise<WorkflowCheckOutput> {
       if (!Value.Check(WorkflowCheckInputSchema, input)) invalid('工作流检查参数无效。');
       scope(input.scopeRef, ctx, 'read');
-      const state = persistence.read.production.read(input.scopeRef) ?? missing();
+      const state = readState(input.scopeRef);
       const selected = workflow(state, input.workflowRef);
       if (selected.version !== input.expectedWorkflowVersion) invalid('工作流映射已更新，请重新读取后检查。');
       const catalog = await ports.getComfyServers();
@@ -612,176 +611,13 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     },
     workflowRegister(input: WorkflowRegisterInput, ctx: ExecutionContext): ProductionWriteOutput {
       if (!Value.Check(WorkflowRegisterInputSchema, input)) invalid('工作流或映射参数无效。');
-      let parsed: unknown;
-      try { parsed = JSON.parse(input.apiJson); } catch { invalid('请导入有效的 ComfyUI API JSON 文件。'); }
-      if (!Value.Check(WorkflowGraphSchema, parsed)) invalid('请用户导出并提供 API 调用图；不接受普通编辑器图，也不会自动转换或修补。');
-      const graph = parsed as WorkflowGraph;
-      if (input.source.kind !== 'user') invalid('工作流须来自用户提供的 API 文件；没有可用工作流时先与用户确认。');
       return write('workflow_register', input, ctx, state => {
-        if (!Object.keys(graph).length) invalid('工作流不能为空。');
-        const occupied: Port[] = [];
-        const overlaps = (a: Port, b: Port) => {
-          if (a.nodeId !== b.nodeId || a.inputName !== b.inputName) return false;
-          const left = a.jsonPath ?? [], right = b.jsonPath ?? [];
-          return left.slice(0, Math.min(left.length, right.length)).every((part, index) => part === right[index]);
-        };
-        const claim = (target: Port, expected: 'string' | 'number') => {
-          if (occupied.some(other => overlaps(other, target))) invalid('工作流的两个参数不能覆盖同一字段。');
-          occupied.push(target);
-          const value = port(graph, target);
-          if (expected === 'string' && typeof value !== 'string') invalid('提示词或参考图映射必须指向文本字段。');
-          if (expected === 'number' && typeof value !== 'number' && !(typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value)))
-            invalid('时长映射必须指向数值字段。');
-        };
-        claim(input.promptPort, 'string');
-        for (const target of input.promptMirrors ?? []) claim(target, 'string');
-        if (input.globalPromptPort) claim(input.globalPromptPort, 'string');
-        if (input.negativeMirrors?.length && !input.negativePort) invalid('负面提示的镜像字段需要主输入映射。');
-        if (input.negativePort) claim(input.negativePort, 'string');
-        for (const target of input.negativeMirrors ?? []) claim(target, 'string');
-        if (input.durationControl) {
-          const control = input.durationControl, defaultValue = numericPort(graph, control.port);
-          if (control.minimum > control.maximum || defaultValue < control.minimum || defaultValue > control.maximum ||
-            (control.integer && !Number.isInteger(defaultValue)) || (control.unit === 'frames' && !control.integer))
-            invalid('工作流的时长范围与当前数值不一致。');
-          claim(control.port, 'number');
-        }
-        if (input.shotPromptSlots?.length) {
-          if (input.durationControl) invalid('固定多镜头时间线不能同时登记独立可调总时长。');
-          if (!input.frameRatePort || !input.totalFramesPort) invalid('多镜头工作流须映射帧率和总帧数。');
-          const frameRate = numericPort(graph, input.frameRatePort ?? invalid('缺少帧率映射。'));
-          const totalFrames = numericPort(graph, input.totalFramesPort ?? invalid('缺少总帧数映射。'));
-          if (!Number.isInteger(frameRate) || frameRate < 1 || frameRate > 120 || !Number.isInteger(totalFrames)) invalid('多镜头时间线帧率或总帧数无效。');
-          const promptSlotIds = new Set<string>(); let nextFrame = 0;
-          for (const segment of input.shotPromptSlots) {
-            if (promptSlotIds.has(segment.slotId)) invalid('多镜头提示词槽位重复。');
-            promptSlotIds.add(segment.slotId);
-            const start = numericPort(graph, segment.startFramesPort), length = numericPort(graph, segment.lengthFramesPort);
-            if (!Number.isInteger(start) || !Number.isInteger(length) || start !== nextFrame || length < 1 || length / frameRate > 30)
-              invalid('多镜头时间线须从零开始、无重叠连续排列，且单镜不超过三十秒。');
-            nextFrame += length;
-            claim(segment.port, 'string');
-            for (const target of segment.mirrorPorts ?? []) claim(target, 'string');
-            if (segment.negativeMirrors?.length && !segment.negativePort) invalid('镜头负面提示的镜像字段需要主输入映射。');
-            if (segment.negativePort) claim(segment.negativePort, 'string');
-            for (const target of segment.negativeMirrors ?? []) claim(target, 'string');
-          }
-          if (nextFrame !== totalFrames) invalid('多镜头时间线各段帧数与总帧数不一致。');
-          if (input.shotPromptJoin) {
-            claim(input.shotPromptJoin.port, 'string');
-            const joined = port(graph, input.shotPromptJoin.port);
-            if (typeof joined !== 'string' || joined.split(input.shotPromptJoin.separator).length !== input.shotPromptSlots.length)
-              invalid('拼接提示词的段数与时间线镜头数量不一致。');
-          }
-        } else if (input.shotPromptJoin) invalid('拼接提示词须与多镜头槽位一起登记。');
-        // Timing ports are read-only unless the duration control explicitly targets them.
-        if (input.frameRatePort) {
-          const fps = numericPort(graph, input.frameRatePort);
-          if (fps <= 0 || fps > 120) invalid('工作流帧率无效。');
-          if (input.latentSlots?.some(slot => slot.format === 'narrativeos-h3-av-v1') && fps !== 24)
-            invalid('H3联合潜空间须声明24帧每秒的原生采样时钟，不能登记输出重定时帧率来核对十五秒上限。');
-        }
-        if (input.totalFramesPort && (!input.frameRatePort || numericPort(graph, input.totalFramesPort) <= 0))
-          invalid('固定帧数需要可读取的正帧率和总帧数。');
-        if (input.durationControl?.unit === 'frames' && !input.frameRatePort)
-          invalid('按帧控制时长须映射原图的帧率，不能猜测片长。');
-        if (input.latentSlots?.length && !input.durationControl && (!input.totalFramesPort || !input.frameRatePort))
-          invalid('H3潜空间工作流须声明采样时长，或原生总帧数与24帧采样时钟，不能在付费执行后再猜窗口。');
-        if (!graph[input.outputNodeId]) invalid('工作流输出节点不存在。');
-        if (input.outputPackNodeId && graph[input.outputPackNodeId]?.class_type !== 'NarrativeOSOutputPack') invalid('输出归档节点不受支持或不存在。');
-        const slotIds = new Set<string>();
-        for (const slot of input.imageSlots) {
-          if (slotIds.has(slot.slotId)) invalid('参考图槽位重复。');
-          if (slot.shotSlotId && !input.shotPromptSlots?.some(item => item.slotId === slot.shotSlotId)) invalid('参考图关联了不存在的镜头槽位。');
-          slotIds.add(slot.slotId);
-          claim(slot.port, 'string');
-          for (const target of slot.mirrorPorts ?? []) claim(target, 'string');
-          if (slot.optional && [slot.port, ...(slot.mirrorPorts ?? [])].some(target => port(graph, target) !== ''))
-            invalid('可选参考图的原始输入及镜像必须为空；请提供本身支持空参考的 API 图。');
-        }
-        for (const slot of input.referenceMediaSlots ?? []) {
-          if (slotIds.has(slot.slotId)) invalid('参考素材槽位重复。');
-          if (slot.shotSlotId && !input.shotPromptSlots?.some(item => item.slotId === slot.shotSlotId)) invalid('参考素材关联了不存在的镜头槽位。');
-          slotIds.add(slot.slotId);
-          claim(slot.port, 'string');
-          for (const target of slot.mirrorPorts ?? []) claim(target, 'string');
-          if (slot.optional && [slot.port, ...(slot.mirrorPorts ?? [])].some(target => port(graph, target) !== ''))
-            invalid('可选音视频的原始输入及镜像必须为空；请提供本身支持空参考的 API 图。');
-        }
-        for (const slot of input.latentSlots ?? []) {
-          if (slotIds.has(slot.slotId)) invalid('潜变量槽位与其他参考槽位重复。');
-          slotIds.add(slot.slotId);
-          if (graph[slot.port.nodeId]?.class_type !== 'NarrativeOSH3LatentLoader' || slot.port.inputName !== 'filename' || slot.port.jsonPath ||
-            slot.sha256Port.nodeId !== slot.port.nodeId || slot.sha256Port.inputName !== 'sha256' || slot.sha256Port.jsonPath)
-            invalid('H3潜变量必须映射到已存在的安全Loader文件名和SHA256输入，不能替换LATENT连线或任意文件读取节点。');
-          claim(slot.port, 'string'); claim(slot.sha256Port, 'string');
-          for (const target of slot.mirrorPorts ?? []) claim(target, 'string');
-          if (slot.optional && [slot.port, slot.sha256Port, ...(slot.mirrorPorts ?? [])].some(target => port(graph, target) !== ''))
-            invalid('可选潜变量输入及哈希须在用户原图中为空，不能把有默认来源的输入当作跳过。');
-        }
-        if (!!input.latentSlots?.length !== !!input.continuationControls)
-          invalid('潜变量槽位与续接边界映射须一起登记；软件不会自动补续接节点。');
-        if (input.continuationControls) {
-          const controls = input.continuationControls;
-          if (controls.reportNodeId && !graph[controls.reportNodeId]) invalid('声明的续接运行报告节点不存在。');
-          claim(controls.sourceEndPort, 'number'); claim(controls.contextPort, 'number');
-          if ([controls.sourceEndPort, controls.contextPort].some(target => numericPort(graph, target) <= 0 ||
-            (controls.unit === 'frames' && !Number.isInteger(numericPort(graph, target)))))
-            invalid('续接边界映射须指向原图中有效的正秒数或完整帧数。');
-          if (controls.strategyPort) {
-            claim(controls.strategyPort, 'string');
-            if (port(graph, controls.strategyPort) !== controls.strategy) invalid('续接策略声明与原图输入不一致。');
-          }
-          if (controls.strategy === 'guide_redraw') {
-            if (!controls.redrawPort) invalid('引导加重绘需要明确的重绘输入映射。');
-            claim(controls.redrawPort!, 'number');
-            const strength = numericPort(graph, controls.redrawPort!);
-            if (strength <= 0 || strength > 1) invalid('原图软重绘强度须大于零且不超过一。');
-          } else if (controls.redrawPort) invalid('当前续接策略不能声明软重绘输入。');
-          const native = graph[controls.sourceEndPort.nodeId];
-          if (native?.class_type === 'NarrativeOSH3Continuation' || graph[controls.contextPort.nodeId]?.class_type === 'NarrativeOSH3Continuation') {
-            if (native?.class_type !== 'NarrativeOSH3Continuation' || controls.unit !== 'frames' || controls.sourceEndPort.inputName !== 'source_end_frames' ||
-              controls.contextPort.nodeId !== controls.sourceEndPort.nodeId || controls.contextPort.inputName !== 'context_frames' ||
-              controls.sourceEndPort.jsonPath || controls.contextPort.jsonPath || native.inputs.strategy !== controls.strategy)
-              invalid('原生H3续接的帧边界和策略声明须对应同一原图节点，不能改变或猜测实际输入。');
-            if (controls.strategyPort && (controls.strategyPort.nodeId !== controls.sourceEndPort.nodeId || controls.strategyPort.inputName !== 'strategy' || controls.strategyPort.jsonPath))
-              invalid('原生H3策略映射必须对应续接节点本身。');
-            if (controls.strategy === 'guide_redraw' && (controls.redrawPort?.nodeId !== controls.sourceEndPort.nodeId || controls.redrawPort.inputName !== 'redraw_strength' || controls.redrawPort.jsonPath))
-              invalid('原生H3软重绘映射必须对应续接节点本身。');
-            if (controls.strategy !== 'guide_redraw' && native!.inputs.redraw_strength !== undefined && native!.inputs.redraw_strength !== 0)
-              invalid('原生H3引导或硬保护策略的原图重绘强度须为零，不能把软重绘当硬锁。');
-          }
-        }
-        const readOnlyTiming = [input.frameRatePort, input.totalFramesPort,
-          ...(input.shotPromptSlots ?? []).flatMap(slot => [slot.startFramesPort, slot.lengthFramesPort])].filter((value): value is Port => !!value);
-        for (const target of readOnlyTiming) {
-          for (const writable of occupied) {
-            if (overlaps(writable, target) && !(input.durationControl?.unit === 'frames' &&
-              writable === input.durationControl.port && target === input.totalFramesPort))
-              invalid('提示词、参考或时长映射不能覆盖只读时间线参数。');
-          }
-        }
+        if (input.workflowRef && persistence.read.globalWorkflows.read()?.workflows.some(row => row.workflowRef === input.workflowRef))
+          invalid('全局工作流请在全局库重新映射，不能通过作品接口修改。');
         const previous = input.workflowRef ? workflow(state, input.workflowRef) : undefined;
-        if (previous && previous.graphHash !== system.fingerprint(graph))
-          invalid('已导入的 API 图不可修改；请用户提供新的 API 文件并作为另一份工作流导入。');
-        const workflowRef = previous?.workflowRef ?? system.newRef('workflow'), version = (previous?.version ?? 0) + 1;
-        state.workflows.push({ workflowRef, version, name: input.name, graph, graphHash: system.fingerprint(graph),
-          promptPort: input.promptPort, ...(input.globalPromptPort ? { globalPromptPort: input.globalPromptPort } : {}),
-          ...(input.promptMirrors ? { promptMirrors: input.promptMirrors } : {}),
-          ...(input.negativePort ? { negativePort: input.negativePort } : {}),
-          ...(input.negativeMirrors ? { negativeMirrors: input.negativeMirrors } : {}),
-          imageSlots: input.imageSlots, outputNodeId: input.outputNodeId, ...(input.outputPackNodeId ? { outputPackNodeId: input.outputPackNodeId } : {}),
-          ...(input.referenceMediaSlots ? { referenceMediaSlots: input.referenceMediaSlots } : {}),
-          ...(input.latentSlots ? { latentSlots: input.latentSlots } : {}),
-          ...(input.continuationControls ? { continuationControls: input.continuationControls } : {}),
-          ...(input.shotPromptSlots ? { shotPromptSlots: input.shotPromptSlots } : {}),
-          ...(input.frameRatePort ? { frameRatePort: input.frameRatePort } : {}),
-          ...(input.totalFramesPort ? { totalFramesPort: input.totalFramesPort } : {}),
-          ...(input.shotPromptJoin ? { shotPromptJoin: input.shotPromptJoin } : {}),
-          ...(input.durationControl ? { durationControl: input.durationControl } : {}),
-          importedFileName: input.fileName, sourceDefinition: structuredClone(graph), sourceHash: system.fingerprint(input.apiJson),
-          source: input.source, createdAt: system.now() });
-        return { ref: workflowRef, version };
+        const record = registerWorkflowRecord(input, system, previous);
+        state.workflows.push(record);
+        return { ref: record.workflowRef, version: record.version };
       });
     },
     async referenceMediaImport(input: ReferenceMediaImportInput, ctx: ExecutionContext): Promise<ProductionWriteOutput> {
@@ -803,7 +639,8 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     videoPlanSave(input: VideoPlanSaveInput, ctx: ExecutionContext): ProductionWriteOutput {
       if (!Value.Check(VideoPlanSaveInputSchema, input)) invalid('视频执行方案参数无效。');
       return write('video_plan_save', input, ctx, (state, narrative, tx) => {
-        const selectedShot = shot(state, input.shotRef), selectedPrompt = prompt(state, input.promptRef), selectedWorkflow = workflow(state, input.workflowRef);
+        const selectedShot = shot(state, input.shotRef), selectedPrompt = prompt(state, input.promptRef), selectedWorkflow = workflow(state, input.workflowRef ?? (input.planRef ? plan(state, input.planRef).workflowRef : tx.globalWorkflows.read()?.defaultWorkflowRef) ?? invalid('请先选择作品工作流，或在设置页指定全局默认工作流。'));
+        if (input.expectedWorkflowVersion !== undefined && selectedWorkflow.version !== input.expectedWorkflowVersion) invalid('工作流版本已变化，请重新读取后保存方案。');
         if (selectedPrompt.shotRef !== selectedShot.shotRef || selectedPrompt.shotVersion !== selectedShot.version) invalid('视频提示词与当前镜头版本不一致。');
         if (selectedWorkflow.globalPromptPort && !selectedPrompt.global) invalid('这份工作流还需要全局参考提示词。');
         const samplingSeconds = generationSeconds(selectedWorkflow, input.generationDuration);

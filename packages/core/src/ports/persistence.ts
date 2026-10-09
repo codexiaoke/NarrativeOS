@@ -8,6 +8,7 @@ import type { MediaWriteOutput, ImagePrepareOutput } from '@narrativeos/contract
 import type { StudioWriteOutput } from '@narrativeos/contracts/studio';
 import type { MediaRepository } from './media.js';
 import type { StudioRepository } from './studio.js';
+import type { GlobalWorkflowState } from '@narrativeos/contracts/production/workflows';
 import type { ProductionRepository } from './production.js';
 import type { ProductionWriteOutput } from '@narrativeos/contracts/production';
 import type { AssetSemanticsWriteOutput } from '@narrativeos/contracts/library/semantics';
@@ -37,6 +38,7 @@ export interface UnitOfWork {
   media: MediaRepository;
   studio: StudioRepository;
   production: ProductionRepository;
+  globalWorkflows: { read(): GlobalWorkflowState | undefined; save(state: GlobalWorkflowState, expectedRevision: string): void };
   library: LibraryRepository;
   reviews: CreativeReviewRepository;
   decisions: DecisionRepository;
@@ -47,7 +49,7 @@ export interface UnitOfWork {
   appendProjectCreated(value: ProjectOpen, clientId: string): void;
 }
 export interface Persistence {
-  read: Pick<UnitOfWork, 'projects' | 'decisions' | 'content' | 'media' | 'studio' | 'production' | 'library' | 'reviews'>;
+  read: Pick<UnitOfWork, 'projects' | 'decisions' | 'content' | 'media' | 'studio' | 'production' | 'globalWorkflows' | 'library' | 'reviews'>;
   transaction<T>(work: (tx: UnitOfWork) => T): T;
   close(): void;
 }

@@ -1,6 +1,7 @@
 import { ImagePrepareOutputSchema, MediaReadOutputSchema } from '@narrativeos/contracts/media';
 import { ProductionReadOutputSchema, ProductionWriteOutputSchema, WorkflowCheckOutputSchema, LatentInspectInputSchema,
   LatentInspectOutputSchema, ContinuationSourceReviewSaveInputSchema } from '@narrativeos/contracts/production';
+import { GlobalWorkflowReadOutputSchema, GlobalWorkflowReadInputSchema, GlobalWorkflowRegisterInputSchema, GlobalWorkflowPublishInputSchema, GlobalWorkflowDefaultInputSchema, GlobalWorkflowCheckInputSchema } from '@narrativeos/contracts/production/workflows';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { mkdtemp, mkdir, readFile, writeFile, rm, realpath, cp, copyFile, chmod } from 'node:fs/promises';
@@ -128,7 +129,7 @@ try {
     assert.equal(await readFile(join(destination, 'skills/video-prompting/references/minimax-h3.md'), 'utf8'),
       await readFile(join(active.packageDirectory, 'resources/skills/video-prompting/references/minimax-h3.md'), 'utf8'));
     const resources = JSON.parse(await readFile(join(destination, 'narrativeos-resources.json'), 'utf8'));
-    assert.equal(resources.contractVersion, '0.13.0');
+    assert.equal(resources.contractVersion, '0.14.0');
     for (const [file, digest] of Object.entries(resources.files)) assert.equal(createHash('sha256').update(await readFile(join(destination, file))).digest('hex'), digest);
     for (const schema of EntityPayloadSchema.anyOf) {
       const file = join(destination, 'skills/co-creation/references/contracts', `${schema.properties.entityType.const}.json`);
@@ -139,7 +140,10 @@ try {
       assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), JSON.parse(JSON.stringify(schema)));
     }
     for (const [tool, schema] of [['latent_inspect', LatentInspectInputSchema],
-      ['continuation_source_review_save', ContinuationSourceReviewSaveInputSchema]] as const) {
+      ['continuation_source_review_save', ContinuationSourceReviewSaveInputSchema],
+      ['global_workflow_read', GlobalWorkflowReadInputSchema], ['global_workflow_register', GlobalWorkflowRegisterInputSchema],
+      ['global_workflow_publish', GlobalWorkflowPublishInputSchema], ['global_workflow_default_set', GlobalWorkflowDefaultInputSchema],
+      ['global_workflow_check', GlobalWorkflowCheckInputSchema]] as const) {
       assert.deepEqual(JSON.parse(await readFile(join(destination, 'skills/video-prompting/references/contracts/tools', `${tool}.json`), 'utf8')),
         JSON.parse(JSON.stringify(schema)));
     }
@@ -156,7 +160,7 @@ try {
       await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name], cwd: scratch }));
       clients.push(client);
       const tools = (await client.listTools()).tools;
-      assert.equal(tools.length, 73);
+      assert.equal(tools.length, 78);
       for (const [toolName, inputSchema, outputSchema] of [
         ['latent_inspect', LatentInspectInputSchema, LatentInspectOutputSchema],
         ['continuation_source_review_save', ContinuationSourceReviewSaveInputSchema, ProductionWriteOutputSchema],
@@ -166,7 +170,7 @@ try {
         assert.deepEqual(tool.outputSchema, JSON.parse(JSON.stringify(outputSchema)));
       }
       for (const requiredTool of ['compute_status', 'compute_power', 'image_prepare', 'video_inspect', 'video_revision_save', 'video_revision_review_save', 'asset_semantics_read', 'asset_semantics_save', 'asset_library_search', 'novel_source_import', 'series_context_read', 'asset_context_read', 'character_look_save', 'asset_requirement_save', 'image_prompt_save', 'asset_import', 'asset_adopt',
-        'film_readiness', 'film_export_read', 'film_export_submit', 'film_export_cancel', 'film_export_retry', 'video_batch_submit', 'video_batch_cancel', 'task_read', 'generation_server_read', 'studio_read', 'image_preview', 'shot_save', 'video_prompt_save', 'workflow_register', 'workflow_check', 'script_outline_read', 'ontology_upgrade_preview', 'continuity_report_read', 'asset_library_read', 'asset_library_reuse', 'voice_identity_read', 'voice_identity_save', 'reference_media_reuse', 'video_plan_save', 'video_job_submit', 'sequence_save', 'latent_inspect', 'continuation_source_review_save']) {
+        'film_readiness', 'film_export_read', 'film_export_submit', 'film_export_cancel', 'film_export_retry', 'video_batch_submit', 'video_batch_cancel', 'task_read', 'generation_server_read', 'studio_read', 'image_preview', 'shot_save', 'video_prompt_save', 'workflow_register', 'workflow_check', 'global_workflow_read', 'global_workflow_register', 'global_workflow_publish', 'global_workflow_default_set', 'global_workflow_check', 'script_outline_read', 'ontology_upgrade_preview', 'continuity_report_read', 'asset_library_read', 'asset_library_reuse', 'voice_identity_read', 'voice_identity_save', 'reference_media_reuse', 'video_plan_save', 'video_job_submit', 'sequence_save', 'latent_inspect', 'continuation_source_review_save']) {
         assert.ok(tools.some(tool => tool.name === requiredTool), `${name} missing ${requiredTool}`);
       }
       const production = await client.callTool({ name: 'production_read', arguments: { scopeRef: created.scope.scopeRef } });
@@ -179,6 +183,21 @@ try {
         source: { kind: 'user', note: '隔离验收原始文件' } } });
       assert.ok(Value.Check(ProductionWriteOutputSchema, registered.structuredContent));
       const installedWorkflowRef = registered.structuredContent.ref;
+      const globalBefore = await client.callTool({ name: 'global_workflow_read', arguments: {} });
+      assert.ok(Value.Check(GlobalWorkflowReadOutputSchema, globalBefore.structuredContent));
+      const sharedGlobal = await client.callTool({ name: 'global_workflow_publish', arguments: { scopeRef: created.scope.scopeRef, workflowRef: installedWorkflowRef, expectedWorkflowVersion: 1,
+        expectedLibraryRevision: globalBefore.structuredContent.revision, idempotencyKey: 'installed-global-' + name, setDefault: true } });
+      assert.ok(Value.Check(ProductionWriteOutputSchema, sharedGlobal.structuredContent));
+      const sharedGlobalRef = sharedGlobal.structuredContent.ref;
+      const globalAfter = await client.callTool({ name: 'global_workflow_read', arguments: {} });
+      assert.ok(Value.Check(GlobalWorkflowReadOutputSchema, globalAfter.structuredContent));
+      assert.equal(globalAfter.structuredContent.defaultWorkflowRef, sharedGlobalRef);
+      const sharedProject = await client.callTool({ name: 'project_create', arguments: { name: '全局工作流共用验收 ' + name, idempotencyKey: 'installed-global-project-' + name } });
+      assert.ok(Value.Check(ProjectCreateOutputSchema, sharedProject.structuredContent));
+      const sharedProduction = await client.callTool({ name: 'production_read', arguments: { scopeRef: sharedProject.structuredContent.scope.scopeRef } });
+      assert.ok(Value.Check(ProductionReadOutputSchema, sharedProduction.structuredContent));
+      assert.equal(sharedProduction.structuredContent.defaultWorkflowRef, sharedGlobalRef);
+      assert.ok(sharedProduction.structuredContent.workflows.some(row => row.workflowRef === sharedGlobalRef && row.libraryScope === 'global'));
       const checkedWorkflow = await client.callTool({ name: 'workflow_check', arguments: { scopeRef: created.scope.scopeRef, workflowRef: installedWorkflowRef, expectedWorkflowVersion: 1 } });
       assert.ok(Value.Check(WorkflowCheckOutputSchema, checkedWorkflow.structuredContent));
       assert.equal(checkedWorkflow.structuredContent.status, 'unavailable');
