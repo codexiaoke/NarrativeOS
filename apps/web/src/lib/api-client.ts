@@ -32,7 +32,7 @@ export function onSessionExpired(listener: () => void): () => void {
 function expiredSession(): Error {
   csrf = '';
   for (const listener of sessionExpiredListeners) listener();
-  return new Error(SESSION_EXPIRED_MESSAGE);
+  return new ApiError(SESSION_EXPIRED_MESSAGE, 401, 'UNAUTHENTICATED');
 }
 async function request(path: string, options?: RequestInit): Promise<Response> {
   let response: Response;

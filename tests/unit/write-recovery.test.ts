@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WriteRecovery, writeRecoveryFor } from '../../apps/web/src/lib/write-recovery.js';
-import { ApiError } from '../../apps/web/src/lib/api-client.js';
+import { ApiError, api } from '../../apps/web/src/lib/api-client.js';
+import { Type } from '@narrativeos/contracts/common';
 test('已提交但回执丢失时重用原内容和幂等键，重挂载不丢失请求且不自动重发', async () => {
   type Request = { idempotencyKey: string; expectedRevision: string; data: { note: string } };
   const recovery = writeRecoveryFor<Request>('isolated-test:save'), original = { idempotencyKey: 'one', expectedRevision: 'old', data: { note: '原选择' } };
@@ -19,4 +20,10 @@ test('并发点击不发出第二次请求，明确拒绝释放请求，超时�
   await assert.rejects(recovery.run({ key: 'second' }, async () => { calls++; })); assert.equal(calls, 1); release(); await operation;
   for (const status of [400, 401, 403, 404, 409, 422]) { await assert.rejects(recovery.run({ key: 'rejected' }, async () => { throw new ApiError('rejected', status); })); assert.equal(recovery.snapshot().pending, undefined); }
   for (const status of [408, 500, 503]) { await assert.rejects(recovery.run({ key: 'uncertain' }, async () => { throw new ApiError('unknown result', status); })); assert.deepEqual(recovery.snapshot().pending, { key: 'uncertain' }); }
+});
+test('真实网页登录过期路径保留401身份，核对机制释放明确被拒绝的请求', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 401 }));
+  const recovery = new WriteRecovery<{ idempotencyKey: string }>();
+  await assert.rejects(recovery.run({ idempotencyKey: 'auth-rejection' }, input => api('/api/assets/adopt', input, Type.Object({}))), error => error instanceof ApiError && error.status === 401 && error.code === 'UNAUTHENTICATED');
+  assert.equal(recovery.snapshot().pending, undefined); assert.equal(recovery.snapshot().busy, false);
 });
