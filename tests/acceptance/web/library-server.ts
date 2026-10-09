@@ -15,6 +15,8 @@ const directory = await mkdtemp(join(tmpdir(), 'narrativeos-library-web-'));
 const options = { databasePath: join(directory, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations') };
 const db = createSqlitePersistence(options);
 const withFilms = process.argv.includes('--films');
+const reviewUi = process.argv.includes('--review-ui');
+if (reviewUi && !withFilms) throw new Error('--review-ui requires --films');
 let filmBytes: Buffer | undefined, audioBytes: Buffer | undefined;
 if (withFilms) {
   const ffmpeg = createRequire(resolve('packages/adapters/package.json'))('ffmpeg-static') as string;
@@ -43,22 +45,33 @@ async function seed(name: string) {
   await app.production!.referenceMediaImport({ scopeRef, expectedProductionRevision: app.production!.productionRead({ scopeRef }, ctx).revision, idempotencyKey: name + '-audio', kind: 'audio', label: name + (withFilms ? '本机测试音轨' : '静音传输样本'), declaredMimeType: 'audio/wav', dataBase64: (audioBytes ?? wav).toString('base64'), source: { kind: 'user_import', note: '静音样本，仅验证文件传输与预览。' } }, ctx);
   if (withTasks) {
     const production = app.production!, read = () => production.productionRead({ scopeRef }, ctx), base = () => ({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: system.newRef('op') });
-    const scene = await app.changesCommit({ scopeRef, expectedRevision: app.projectOpen({ projectRef: project.project.projectRef }, ctx).scope.revision, idempotencyKey: name + '-scene', summary: '隔离任务场次', operations: [{ action: 'entity_create', localRef: 'new:scene', payload: { entityType: 'Scene', data: { title: '窗边', blocks: [{ blockRef: 'new:block', kind: 'action', text: '窗帘被风吹起。' }] } } }] }, ctx);
-    const shot = production.shotSave({ ...base(), sceneRef: scene.created.find(row => row.localRef === 'new:scene')!.ref, blockRefs: [scene.created.find(row => row.localRef === 'new:block')!.ref], title: '隔离窗帘测试', action: '窗帘被风吹起。', camera: '固定中景', durationSeconds: 3, characterRefs: [], visualSubjectRefs: [], source }, ctx);
+    const scene = await app.changesCommit({ scopeRef, expectedRevision: app.projectOpen({ projectRef: project.project.projectRef }, ctx).scope.revision, idempotencyKey: name + '-scene', summary: '隔离任务场次', operations: [{ action: 'entity_create', localRef: 'new:scene', payload: { entityType: 'Scene', data: { title: '窗边', ...(reviewUi ? { characterRefs: [characterRef] } : {}), blocks: [{ blockRef: 'new:block', kind: 'action', text: '窗帘被风吹起。' }] } } }] }, ctx);
+    const shot = production.shotSave({ ...base(), sceneRef: scene.created.find(row => row.localRef === 'new:scene')!.ref, blockRefs: [scene.created.find(row => row.localRef === 'new:block')!.ref], title: '隔离窗帘测试', action: '窗帘被风吹起。', camera: '固定中景', durationSeconds: 3, characterRefs: reviewUi ? [characterRef] : [], visualSubjectRefs: [], source }, ctx);
     const prompt = production.videoPromptSave({ ...base(), shotRef: shot.ref, positive: '窗帘被风吹起。', source }, ctx);
-    const graph = { '1': { class_type: 'FixtureText', inputs: { text: '' } }, '2': { class_type: 'FixtureDuration', inputs: { seconds: 3 } }, '3': { class_type: 'FixtureOutput', inputs: {} } };
-    const workflow = production.workflowRegister({ ...base(), name: '隔离人工API样本', fileName: 'fixture-api.json', apiJson: JSON.stringify(graph), promptPort: { nodeId: '1', inputName: 'text' }, imageSlots: [], outputNodeId: '3', durationControl: { port: { nodeId: '2', inputName: 'seconds' }, unit: 'seconds', minimum: 1, maximum: 15, integer: false }, source }, ctx);
-    const plan = production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 3, pacing: { beats: [{ kind: 'action', blockRef: scene.created.find(row => row.localRef === 'new:block')!.ref, startSeconds: 0, durationSeconds: 3, description: '窗帘扬起后露出窗外景色。' }] } }, ctx);
+    const graph = { '1': { class_type: 'FixtureText', inputs: { text: '' } }, '2': { class_type: 'FixtureDuration', inputs: { seconds: 3 } }, '3': { class_type: 'FixtureOutput', inputs: {} },
+      ...(reviewUi ? { '4': { class_type: 'FixtureImage', inputs: { image: 'test.png' } }, '5': { class_type: 'FixtureAudio', inputs: { audio: 'test.wav' } } } : {}) };
+    const workflow = production.workflowRegister({ ...base(), name: '隔离人工API样本', fileName: 'fixture-api.json', apiJson: JSON.stringify(graph), promptPort: { nodeId: '1', inputName: 'text' },
+      imageSlots: reviewUi ? [{ slotId: 'person', label: '人物全身参考', role: 'character', port: { nodeId: '4', inputName: 'image' } }] : [],
+      ...(reviewUi ? { referenceMediaSlots: [{ slotId: 'audio', label: '参考声音', kind: 'audio' as const, port: { nodeId: '5', inputName: 'audio' } }] } : {}),
+      outputNodeId: '3', durationControl: { port: { nodeId: '2', inputName: 'seconds' }, unit: 'seconds', minimum: 1, maximum: 15, integer: false }, source }, ctx);
+    const plan = production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref,
+      references: reviewUi ? [{ slotId: 'person', source: 'character', candidateRef: app.media!.mediaRead({ scopeRef, characterRef }, ctx).candidates[0]!.candidateRef }] : [],
+      ...(reviewUi ? { mediaReferences: [{ slotId: 'audio', assetRef: read().referenceMedia![0]!.assetRef }] } : {}),
+      generationDuration: 3, pacing: { beats: [{ kind: 'action', blockRef: scene.created.find(row => row.localRef === 'new:block')!.ref, startSeconds: 0, durationSeconds: 3, description: '窗帘扬起后露出窗外景色。' }] } }, ctx);
     if (process.argv.includes('--batches')) production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 4, pacing: { beats: [{ kind: 'action', blockRef: scene.created.find(row => row.localRef === 'new:block')!.ref, startSeconds: 0, durationSeconds: 4, description: '窗帘扬起后露出窗外景色。' }] } }, ctx);
     if (process.argv.includes('--pacing')) {
       production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 6 }, ctx);
       production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 6, pacing: { beats: [{ kind: 'action', blockRef: scene.created.find(row => row.localRef === 'new:block')!.ref, startSeconds: 1, durationSeconds: 2, description: '窗帘扬起后露出窗外景色。' }] } }, ctx);
     }
-    for (let index = 0; index < (name === '来源作品' ? 2 : 1); index++) {
+    for (let index = 0; index < (name === '来源作品' || reviewUi ? 2 : 1); index++) {
       const job = await production.videoJobSubmit({ ...base(), planRef: plan.ref, expectedPlanVersion: 1 }, ctx);
       if (withFilms) { await production.advanceJob(scopeRef, job.ref); await production.advanceJob(scopeRef, job.ref); await production.advanceJob(scopeRef, job.ref); }
       else if (name === '来源作品') production.videoJobCancel({ ...base(), jobRef: job.ref }, ctx);
       else await production.advanceJob(scopeRef, job.ref);
+      if (reviewUi && index === 0) {
+        production.videoFeedbackSave({ ...base(), jobRef: job.ref, dimension: 'action', atSeconds: 2, description: '隔离问题：2秒处动作', source }, ctx);
+        production.videoFeedbackSave({ ...base(), jobRef: job.ref, dimension: 'pacing', atSeconds: 9, description: '隔离问题：整片时间误写为片段时间', source }, ctx);
+      }
     }
   }
   return project;

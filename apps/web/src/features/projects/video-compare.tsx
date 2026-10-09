@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import type { ProductionReadOutput } from '@narrativeos/contracts/production';
 import { Button } from '@/components/ui/button';
 import { changedInputs } from './video-compare-inputs';
+import { VideoReviewPlayer } from './video-review-player';
 
 type Job = ProductionReadOutput['jobs'][number];
 type Plan = ProductionReadOutput['plans'][number];
@@ -10,8 +11,8 @@ function planFor(data: ProductionReadOutput, job: Job): Plan | undefined {
   return data.plans.find(item => item.planRef === job.planRef && item.version === job.planVersion);
 }
 
-function VideoSide({ data, job, scopeRef, videoRef }: {
-  data: ProductionReadOutput; job: Job; scopeRef: string; videoRef: React.RefObject<HTMLVideoElement | null>;
+function VideoSide({ data, job, scopeRef, videoRef, muted, label }: {
+  data: ProductionReadOutput; job: Job; scopeRef: string; videoRef: React.RefObject<HTMLVideoElement | null>; muted: boolean; label: string;
 }) {
   const plan = planFor(data, job);
   const workflow = plan && data.workflows.find(item => item.workflowRef === plan.workflowRef && item.version === plan.workflowVersion);
@@ -19,12 +20,9 @@ function VideoSide({ data, job, scopeRef, videoRef }: {
   const adopted = data.videoAdoptions?.filter(item => item.planRef === job.planRef && item.planVersion === job.planVersion).at(-1)?.jobRef === job.jobRef;
   return <div className="min-w-0 space-y-2 rounded-lg border bg-background p-3">
     <p className="font-medium">{new Date(job.createdAt).toLocaleString('zh-CN')} · 方案第 {job.planVersion} 版{adopted ? ' · 已采用' : ''}</p>
-    <video ref={videoRef} controls preload="metadata" className="max-h-[65dvh] w-full rounded-md bg-black"
-      src={`/api/production/video/${encodeURIComponent(job.jobRef)}?scopeRef=${encodeURIComponent(scopeRef)}`} />
+    <VideoReviewPlayer key={job.jobRef} scopeRef={scopeRef} jobRef={job.jobRef} feedbacks={feedback} videoRef={videoRef} muted={muted} label={label} />
     <p className="text-xs text-muted-foreground">{workflow?.name ?? '工作流'} · {plan?.shotPrompts?.length ?? 1} 镜头 · {plan?.references.length ?? 0} 张参考图 · {plan?.mediaReferences?.length ?? 0} 份参考音视频</p>
-    {feedback.length ? <ul className="list-inside list-disc space-y-1 text-xs">{feedback.map(item =>
-      <li key={item.feedbackRef}>{item.atSeconds !== undefined ? `${item.atSeconds} 秒 · ` : ''}{item.description}</li>)}</ul>
-      : <p className="text-xs text-muted-foreground">尚无画面或声音反馈</p>}
+    {!feedback.length && <p className="text-xs text-muted-foreground">尚无画面或声音反馈</p>}
   </div>;
 }
 
@@ -32,6 +30,7 @@ export function VideoCompare({ data, scopeRef }: { data: ProductionReadOutput; s
   const completed = data.jobs.filter(item => item.status === 'succeeded' && item.output);
   const [selectedLeft, setSelectedLeft] = useState('');
   const [selectedRight, setSelectedRight] = useState('');
+  const [audioSide, setAudioSide] = useState('left');
   const left = completed.find(item => item.jobRef === selectedLeft) ?? completed.at(-2);
   const right = completed.find(item => item.jobRef === selectedRight) ?? completed.at(-1);
   const leftVideo = useRef<HTMLVideoElement>(null), rightVideo = useRef<HTMLVideoElement>(null);
@@ -41,6 +40,7 @@ export function VideoCompare({ data, scopeRef }: { data: ProductionReadOutput; s
   function replayBoth() {
     if (!leftVideo.current || !rightVideo.current) return;
     leftVideo.current.pause(); rightVideo.current.pause();
+    leftVideo.current.muted = audioSide !== 'left'; rightVideo.current.muted = audioSide !== 'right';
     leftVideo.current.currentTime = 0; rightVideo.current.currentTime = 0;
     void Promise.allSettled([leftVideo.current.play(), rightVideo.current.play()]);
   }
@@ -50,10 +50,10 @@ export function VideoCompare({ data, scopeRef }: { data: ProductionReadOutput; s
       {completed.map((job, index) => <option key={job.jobRef} value={job.jobRef}>候选 {index + 1} · {new Date(job.createdAt).toLocaleString('zh-CN')}</option>)}
     </select><select aria-label="右侧候选" value={right.jobRef} onChange={event => setSelectedRight(event.target.value)} className="min-w-0 rounded-md border bg-background px-2 py-1 text-sm">
       {completed.map((job, index) => <option key={job.jobRef} value={job.jobRef}>候选 {index + 1} · {new Date(job.createdAt).toLocaleString('zh-CN')}</option>)}
-    </select><Button size="sm" variant="outline" disabled={same} onClick={replayBoth}>从头一起播放</Button></div>
+    </select><label className="text-sm">试听原声<select aria-label="比较时试听的原声" value={audioSide} onChange={event => setAudioSide(event.target.value)} className="ml-2 rounded-md border bg-background px-2 py-1"><option value="left">左侧视频</option><option value="right">右侧视频</option><option value="none">静音看画面</option></select></label><Button size="sm" variant="outline" disabled={same} onClick={replayBoth}>从头一起播放</Button></div>
     {same ? <p role="status" className="text-sm text-amber-800">请选择两条不同的视频。</p> : <>
       <p className="text-xs">输入差异：{changed.length ? changed.join('、') : '已记录的提示词、工作流和参考素材相同'}。随机种子及云端运行环境仍需核对，不能仅凭此视为严格 A/B。</p>
-      <div className="grid gap-3 xl:grid-cols-2"><VideoSide data={data} job={left} scopeRef={scopeRef} videoRef={leftVideo} /><VideoSide data={data} job={right} scopeRef={scopeRef} videoRef={rightVideo} /></div>
+      <div className="grid gap-3 xl:grid-cols-2"><VideoSide data={data} job={left} scopeRef={scopeRef} videoRef={leftVideo} muted={audioSide !== 'left'} label="左侧候选视频" /><VideoSide data={data} job={right} scopeRef={scopeRef} videoRef={rightVideo} muted={audioSide !== 'right'} label="右侧候选视频" /></div>
     </>}
   </section>;
 }
