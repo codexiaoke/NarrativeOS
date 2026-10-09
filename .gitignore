@@ -1,4 +1,4 @@
-# Local legacy archive; committed history is retained on the backup branch.
+# Local legacy archive; committed history is retained in main ancestry.
 /.legacy/
 
 # Dependencies, generated output and local state
