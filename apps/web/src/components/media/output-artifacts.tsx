@@ -4,7 +4,7 @@ export function OutputArtifacts({ job, scopeRef }: { job: Pick<VideoJobRecord, '
   if (!job.outputArtifacts?.length) return null;
   const label = (filename: string) => filename.startsWith('frame-') ? `画面 ${Number(filename.slice(6, 12)) + 1}`
     : filename === 'native-audio.wav' ? '原声音轨' : filename === 'latent.safetensors' ? '联合音画潜空间'
-    : filename === 'executed-api.json' ? '本次执行图' : '文件清单';
+    : filename === 'executed-api.json' ? '本次执行图' : filename === 'continuation-report.json' ? '已归档续接运行报告（history）' : '文件清单';
   return <details className="rounded border p-2 text-sm"><summary>已保存的输出资料（{job.outputArtifacts.length}）</summary>
     <ul className="mt-2 space-y-1">{job.outputArtifacts.map(file => <li key={file.filename}><a className="underline" download
       href={`/api/production/output/${encodeURIComponent(job.jobRef)}/${encodeURIComponent(file.filename)}?scopeRef=${encodeURIComponent(scopeRef)}`}>{label(file.filename)}</a>

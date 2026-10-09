@@ -43,14 +43,14 @@ export type ReferenceDraft = { id: string; label: string; type: 'character' | 'p
   field: string; mirrors: string[]; optional: boolean; shotSlotId: string };
 export type ShotSlotDraft = { id: string; label: string; field: string; mirrors: string[]; negative: string; negativeMirrors: string[]; start: string; length: string };
 export type LatentDraft = { enabled: boolean; id: string; label: string; file: string; sha256: string; mirrors: string[]; optional: boolean;
-  strategy: 'guide' | 'masked' | 'guide_redraw'; unit: 'seconds' | 'frames'; sourceEnd: string; context: string; strategyField: string; redraw: string };
+  strategy: 'guide' | 'masked' | 'guide_redraw'; unit: 'seconds' | 'frames'; sourceEnd: string; context: string; strategyField: string; redraw: string; report: string };
 export type MappingDraft = { name: string; workflowRef?: string; prompt: string; promptMirrors: string[]; global: string; negative: string; negativeMirrors: string[];
   durationMode: 'fixed' | 'seconds' | 'frames'; duration: string; minimum: string; maximum: string; integer: boolean;
   fps: string; frames: string; output: string; outputPack: string; references: ReferenceDraft[]; shots: ShotSlotDraft[]; join: string; separator: string; latent: LatentDraft };
 export function emptyMapping(name = ''): MappingDraft {
   return { name, prompt: '', promptMirrors: [], global: '', negative: '', negativeMirrors: [], durationMode: 'fixed', duration: '',
     minimum: '1', maximum: '15', integer: false, fps: '', frames: '', output: '', outputPack: '', references: [], shots: [], join: '', separator: '|',
-    latent: { enabled: false, id: 'previous-latent', label: '上段潜空间', file: '', sha256: '', mirrors: [], optional: false, strategy: 'guide', unit: 'seconds', sourceEnd: '', context: '', strategyField: '', redraw: '' } };
+    latent: { enabled: false, id: 'previous-latent', label: '上段潜空间', file: '', sha256: '', mirrors: [], optional: false, strategy: 'guide', unit: 'seconds', sourceEnd: '', context: '', strategyField: '', redraw: '', report: '' } };
 }
 export function mappingFromSaved(saved: ProductionReadOutput['workflows'][number]): MappingDraft {
   return { ...emptyMapping(saved.name), workflowRef: saved.workflowRef, prompt: portKey(saved.promptPort), promptMirrors: saved.promptMirrors?.map(portKey) ?? [],
@@ -66,7 +66,7 @@ export function mappingFromSaved(saved: ProductionReadOutput['workflows'][number
     latent: { ...emptyMapping().latent, enabled: !!saved.latentSlots?.length, id: saved.latentSlots?.[0]?.slotId ?? 'previous-latent', label: saved.latentSlots?.[0]?.label ?? '上段潜空间',
       file: portKey(saved.latentSlots?.[0]?.port), sha256: portKey(saved.latentSlots?.[0]?.sha256Port), mirrors: saved.latentSlots?.[0]?.mirrorPorts?.map(portKey) ?? [], optional: saved.latentSlots?.[0]?.optional ?? false,
       strategy: saved.continuationControls?.strategy ?? 'guide', unit: saved.continuationControls?.unit ?? 'seconds', sourceEnd: portKey(saved.continuationControls?.sourceEndPort), context: portKey(saved.continuationControls?.contextPort),
-      strategyField: portKey(saved.continuationControls?.strategyPort), redraw: portKey(saved.continuationControls?.redrawPort) } };
+      strategyField: portKey(saved.continuationControls?.strategyPort), redraw: portKey(saved.continuationControls?.redrawPort), report: saved.continuationControls?.reportNodeId ?? '' } };
 }
 export function buildWorkflowRegistration(file: WorkflowFile, draft: MappingDraft, scopeRef: string, revision: string, key: string): WorkflowRegisterInput {
   const field = (key: string) => file.fields.find(item => item.key === key) ?? (() => { throw new Error('请选择文件中存在的输入字段。'); })();
@@ -92,7 +92,7 @@ export function buildWorkflowRegistration(file: WorkflowFile, draft: MappingDraf
     imageSlots: draft.references.filter(row => row.type !== 'audio' && row.type !== 'video').map(row => ({ ...reference(row), role: row.type as WorkflowRegisterInput['imageSlots'][number]['role'] })),
     ...(draft.references.some(row => row.type === 'audio' || row.type === 'video') ? { referenceMediaSlots: draft.references.filter(row => row.type === 'audio' || row.type === 'video').map(row => ({ ...reference(row), kind: row.type as 'audio' | 'video' })) } : {}),
     ...(draft.latent.enabled ? { latentSlots: [{ slotId: draft.latent.id, label: draft.latent.label.trim(), format: 'narrativeos-h3-av-v1', port: port(draft.latent.file), sha256Port: port(draft.latent.sha256), ...mirrors(draft.latent.mirrors), optional: draft.latent.optional }],
-      continuationControls: { strategy: draft.latent.strategy, unit: draft.latent.unit, sourceEndPort: port(draft.latent.sourceEnd), contextPort: port(draft.latent.context), ...(draft.latent.strategyField ? { strategyPort: port(draft.latent.strategyField) } : {}), ...(draft.latent.redraw ? { redrawPort: port(draft.latent.redraw) } : {}) } } : {}),
+      continuationControls: { strategy: draft.latent.strategy, unit: draft.latent.unit, sourceEndPort: port(draft.latent.sourceEnd), contextPort: port(draft.latent.context), ...(draft.latent.strategyField ? { strategyPort: port(draft.latent.strategyField) } : {}), ...(draft.latent.redraw ? { redrawPort: port(draft.latent.redraw) } : {}), ...(draft.latent.report ? { reportNodeId: draft.latent.report } : {}) } } : {}),
     ...(draft.durationMode !== 'fixed' ? { durationControl: { port: port(draft.duration), unit: draft.durationMode, minimum: number(draft.minimum), maximum: number(draft.maximum), integer: draft.durationMode === 'frames' || draft.integer } } : {}),
     ...(draft.fps ? { frameRatePort: port(draft.fps) } : {}), ...(draft.frames ? { totalFramesPort: port(draft.frames) } : {}),
     ...(draft.shots.length ? { shotPromptSlots: draft.shots.map(row => ({ slotId: row.id, label: row.label.trim(), port: port(row.field), ...mirrors(row.mirrors),

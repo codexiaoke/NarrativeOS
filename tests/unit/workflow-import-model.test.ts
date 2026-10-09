@@ -27,16 +27,19 @@ test('潜空间映射保留原图并往返准确的加载指纹与时间端口�
   const graph = { '1': { class_type: 'Text', inputs: { text: '原提示词' } }, '2': { class_type: 'Timing', inputs: { seconds: 8 } },
     '3': { class_type: 'NarrativeOSH3LatentLoader', inputs: { filename: '', sha256: '' } },
     '4': { class_type: 'UserContinuation', inputs: { source_end: 8, context: 1, strategy: 'guide_redraw', redraw: 0.1 } },
-    '5': { class_type: 'SaveVideo', inputs: { video: ['4', 0] } } };
+    '5': { class_type: 'SaveVideo', inputs: { video: ['4', 0] } },
+    '6': { class_type: 'ExistingModelLoader', inputs: { model_name: 'fixture-int8.safetensors' } },
+    '7': { class_type: 'ExistingSampler', inputs: { sampler_name: 'er_sde', model: ['6', 0] } } };
   const raw = JSON.stringify(graph), file = parseWorkflowFile('continuation.json', raw);
   const field = (nodeId: string, inputName: string) => portKey({ nodeId, inputName });
   const draft = { ...emptyMapping('用户续接图'), prompt: field('1', 'text'), output: '5', durationMode: 'seconds' as const, duration: field('2', 'seconds'),
     latent: { ...emptyMapping().latent, enabled: true, optional: true, strategy: 'guide_redraw' as const, file: field('3', 'filename'), sha256: field('3', 'sha256'),
-      sourceEnd: field('4', 'source_end'), context: field('4', 'context'), strategyField: field('4', 'strategy'), redraw: field('4', 'redraw') } };
+      sourceEnd: field('4', 'source_end'), context: field('4', 'context'), strategyField: field('4', 'strategy'), redraw: field('4', 'redraw'), report: '4' } };
   const input = buildWorkflowRegistration(file, draft, 'scope', 'revision', 'once');
   assert.ok(Value.Check(WorkflowRegisterInputSchema, input)); assert.equal(input.apiJson, raw); assert.deepEqual(file.graph, graph);
   assert.equal(input.latentSlots?.[0]?.format, 'narrativeos-h3-av-v1'); assert.equal(input.latentSlots?.[0]?.sha256Port.inputName, 'sha256');
   assert.equal(input.continuationControls?.strategy, 'guide_redraw');
+  assert.equal(input.continuationControls?.reportNodeId, '4');
   const saved = { ...input, workflowRef: 'workflow', version: 2, graphHash: 'graph-hash', createdAt: '2026-10-09' };
   const restored = mappingFromSaved(saved); assert.deepEqual(restored.latent, draft.latent);
   assert.throws(() => buildWorkflowRegistration(file, { ...draft, latent: { ...draft.latent, sourceEnd: '' } }, 'scope', 'revision', 'x'));
