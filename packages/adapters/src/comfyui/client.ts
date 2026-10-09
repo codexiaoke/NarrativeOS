@@ -1,6 +1,7 @@
 import type { ComfyClient } from '@narrativeos/core/ports';
 import type { WorkflowGraph, WorkflowRecord } from '@narrativeos/contracts/production';
 import { isDeepStrictEqual } from 'node:util';
+import { createHash } from 'node:crypto';
 import { checkWorkflowMetadata } from './workflow-compatibility.js';
 
 type Json = Record<string, unknown>;
@@ -75,6 +76,39 @@ export function createComfyClient(): ComfyClient {
       if (join && input.shotPrompts?.some(item => item.prompt.includes(join.separator)))
         throw submissionError(false);
       const graph = structuredClone(input.graph);
+      // Validate latent bindings before any upload. They are binary state, never image references.
+      if (input.latentReferences?.length && !input.continuation || input.continuation && input.latentReferences?.length !== 1)
+        throw submissionError(false);
+      for (const ref of input.latentReferences ?? []) {
+        const slot = input.workflow.latentSlots?.find(item => item.slotId === ref.slotId);
+        if (!slot || !input.readLatentArtifact || !/^[a-f0-9]{64}$/.test(ref.sha256) ||
+          !Number.isSafeInteger(ref.sizeBytes) || ref.sizeBytes < 10 || ref.sizeBytes > 512 * 1024 * 1024 ||
+          graph[slot.port.nodeId]?.class_type !== 'NarrativeOSH3LatentLoader' ||
+          typeof graphValue(graph, slot.port) !== 'string' || typeof graphValue(graph, slot.sha256Port) !== 'string')
+          throw submissionError(false);
+      }
+      if (input.continuation) {
+        const control = input.workflow.continuationControls, continuation = input.continuation;
+        if (!control || ![continuation.sourceEndSeconds, continuation.contextSeconds, continuation.newContentStartSeconds,
+          continuation.newContentDurationSeconds].every(Number.isFinite) || continuation.contextSeconds <= 0 ||
+          continuation.contextSeconds > continuation.sourceEndSeconds || continuation.newContentDurationSeconds <= 0)
+          throw submissionError(false);
+        const numeric = (target: Target, seconds: number) => {
+          let value = control.unit === 'frames' ? seconds * 24 : seconds;
+          if (control.unit === 'frames' && Math.abs(value - Math.round(value)) > 1e-7) throw submissionError(false);
+          if (control.unit === 'frames') value = Math.round(value);
+          const old = graphValue(graph, target);
+          if (typeof old !== 'number' && !(typeof old === 'string' && /^\d+(?:\.\d+)?$/.test(old))) throw submissionError(false);
+          setGraphValue(graph, target, typeof old === 'string' ? String(value) : value);
+        };
+        numeric(control.sourceEndPort, continuation.sourceEndSeconds); numeric(control.contextPort, continuation.contextSeconds);
+        if (control.strategyPort) setGraphValue(graph, control.strategyPort, control.strategy);
+        if (continuation.redrawStrength !== undefined) {
+          if (!control.redrawPort || !Number.isFinite(continuation.redrawStrength) || continuation.redrawStrength < 0 || continuation.redrawStrength > 1)
+            throw submissionError(false);
+          setGraphValue(graph, control.redrawPort, continuation.redrawStrength);
+        }
+      }
       for (const ref of input.references) {
         const slot = input.workflow.imageSlots.find(item => item.slotId === ref.slotId);
         if (!slot) throw submissionError(false);
@@ -101,6 +135,21 @@ export function createComfyClient(): ComfyClient {
         const result = await json(uploaded), filename = result.name;
         if (typeof filename !== 'string' || !filename) throw submissionError(false);
         setGraphValue(graph, slot.port, filename);
+        for (const target of slot.mirrorPorts ?? []) setGraphValue(graph, target, filename);
+      }
+      for (const ref of input.latentReferences ?? []) {
+        const slot = input.workflow.latentSlots!.find(item => item.slotId === ref.slotId)!;
+        const bytes = await input.readLatentArtifact!(ref.sha256);
+        if (bytes.length !== ref.sizeBytes || createHash('sha256').update(bytes).digest('hex') !== ref.sha256)
+          throw submissionError(false);
+        const uploaded = await request(endpoint(input.baseUrl, 'narrativeos/latent'), { method: 'POST',
+          headers: { 'content-type': 'application/octet-stream', 'x-narrativeos-sha256': ref.sha256 },
+          body: new Blob([new Uint8Array(bytes)], { type: 'application/octet-stream' }) }, 120000);
+        if (!uploaded.ok) throw submissionError(false);
+        const result = await json(uploaded), filename = `narrativeos_latents/${ref.sha256}.safetensors`;
+        if (result.filename !== filename || result.sha256 !== ref.sha256 || result.sizeBytes !== ref.sizeBytes || result.format !== 'narrativeos-h3-av-v1')
+          throw submissionError(false);
+        setGraphValue(graph, slot.port, filename); setGraphValue(graph, slot.sha256Port, ref.sha256);
         for (const target of slot.mirrorPorts ?? []) setGraphValue(graph, target, filename);
       }
       setGraphValue(graph, input.workflow.promptPort, input.prompt);

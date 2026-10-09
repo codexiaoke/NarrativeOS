@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { WorkflowRecord } from '@narrativeos/contracts/production';
 import { createComfyClient } from './client.js';
+import { createHash } from 'node:crypto';
 
 test('可调时长只替换已登记数值端口，并保留原始工作流和音视频连线', async () => {
   const graph: WorkflowRecord['graph'] = {
@@ -354,5 +355,79 @@ test('只读取声明的归档节点，拒绝缺失或越界清单地址', async
     assert.deepEqual(await client.inspect({ ...args, outputPackNodeId: 'missing' }), { status: 'failed', code: 'output_pack_missing' });
     const { outputPackNodeId: _pack, ...legacy } = args;
     assert.equal((await client.inspect(legacy)).status, 'complete');
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+function latentSubmissionFixture() {
+  const videoBytes = 24 * 7 * 2 * 2 * 4, audioBytes = 32 * 2 * 37 * 4;
+  const header = Buffer.from(JSON.stringify({ 'latent.0.0': { dtype: 'F32', shape: [1, 24, 7, 2, 2], data_offsets: [0, videoBytes] },
+    'latent.0.1': { dtype: 'F32', shape: [1, 32, 2, 37], data_offsets: [videoBytes, videoBytes + audioBytes] } }));
+  const prefix = Buffer.alloc(8); prefix.writeBigUInt64LE(BigInt(header.length));
+  const bytes = Buffer.concat([prefix, header, Buffer.alloc(videoBytes + audioBytes)]), sha256 = createHash('sha256').update(bytes).digest('hex');
+  const graph: WorkflowRecord['graph'] = {
+    text: { class_type: 'Text', inputs: { text: 'original' } },
+    loader: { class_type: 'NarrativeOSH3LatentLoader', inputs: { filename: '', sha256: '' } },
+    continuation: { class_type: 'NarrativeOSH3Continuation', inputs: { source_latent: ['loader', 0], source_end_frames: 22,
+      context_frames: 5, strategy: 'guide', redraw_strength: 0, model: ['model', 0] } },
+    model: { class_type: 'Loader', inputs: { checkpoint: 'same-int8.safetensors' } },
+    sampler: { class_type: 'SamplerCustomAdvanced', inputs: { latent: ['continuation', 1], model: ['model', 0], sampler: 'er_sde', sigmas: 'original' } },
+  };
+  const port = (nodeId: string, inputName: string) => ({ nodeId, inputName });
+  const workflow: WorkflowRecord = { workflowRef: 'latent-workflow', version: 1, name: '显式用户续接图', graph,
+    sourceDefinition: structuredClone(graph), graphHash: 'original', imageSlots: [], promptPort: port('text', 'text'),
+    latentSlots: [{ slotId: 'previous-av', label: '上段AV状态', format: 'narrativeos-h3-av-v1', port: port('loader', 'filename'), sha256Port: port('loader', 'sha256') }],
+    continuationControls: { strategy: 'guide_redraw', unit: 'frames', sourceEndPort: port('continuation', 'source_end_frames'),
+      contextPort: port('continuation', 'context_frames'), strategyPort: port('continuation', 'strategy'), redrawPort: port('continuation', 'redraw_strength') },
+    outputNodeId: 'sampler', source: { kind: 'user', note: '用户导出的原图' }, createdAt: '2026-10-09' };
+  const input = { baseUrl: 'https://comfy.example.test', workflow, graph, jobRef: 'job-latent', references: [], prompt: 'New action',
+    latentReferences: [{ slotId: 'previous-av', sha256, sizeBytes: bytes.length }],
+    continuation: { sourceEndSeconds: 22 / 24, contextSeconds: 5 / 24, newContentStartSeconds: 5 / 24, newContentDurationSeconds: 17 / 24, redrawStrength: 0.1 },
+    readLatentArtifact: async () => bytes, readImage: async () => Buffer.alloc(0) };
+  return { input, bytes, sha256 };
+}
+test('潜空间使用专用二进制端口与内容哈希绑定，只更新已声明字段且保留模型和采样链', async () => {
+  const { input, bytes, sha256 } = latentSubmissionFixture(), originalFetch = globalThis.fetch;
+  const requests: string[] = []; let submitted: WorkflowRecord['graph'] | undefined;
+  globalThis.fetch = async (url, init) => {
+    const path = String(url); requests.push(path);
+    if (path.endsWith('/narrativeos/latent')) {
+      assert.equal(new Headers(init?.headers).get('content-type'), 'application/octet-stream');
+      assert.equal(new Headers(init?.headers).get('x-narrativeos-sha256'), sha256);
+      assert.deepEqual(Buffer.from(await (init?.body as Blob).arrayBuffer()), bytes);
+      return Response.json({ filename: `narrativeos_latents/${sha256}.safetensors`, sha256, sizeBytes: bytes.length, format: 'narrativeos-h3-av-v1' });
+    }
+    if (path.endsWith('/prompt')) {
+      submitted = JSON.parse(String(init?.body)).prompt as WorkflowRecord['graph']; return Response.json({ prompt_id: 'latent-job' });
+    }
+    throw new Error(`Unexpected request ${path}`);
+  };
+  try {
+    assert.deepEqual(await createComfyClient().submit(input), { promptId: 'latent-job' });
+    assert.equal(requests.some(path => path.includes('/upload/image')), false);
+    assert.equal(submitted?.loader?.inputs.filename, `narrativeos_latents/${sha256}.safetensors`);
+    assert.equal(submitted?.loader?.inputs.sha256, sha256);
+    assert.equal(submitted?.continuation?.inputs.source_end_frames, 22);
+    assert.equal(submitted?.continuation?.inputs.context_frames, 5);
+    assert.equal(submitted?.continuation?.inputs.strategy, 'guide_redraw');
+    assert.equal(submitted?.continuation?.inputs.redraw_strength, 0.1);
+    assert.deepEqual(submitted?.model, input.graph.model); assert.deepEqual(submitted?.sampler, input.graph.sampler);
+    assert.equal(input.graph.loader?.inputs.filename, ''); assert.equal(input.graph.continuation?.inputs.redraw_strength, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
+test('潜空间绑定缺失、内容篡改、错误回执和路径注入不会提交生成', async () => {
+  const { input, bytes, sha256 } = latentSubmissionFixture(), originalFetch = globalThis.fetch;
+  let submitted = 0;
+  globalThis.fetch = async url => {
+    if (String(url).endsWith('/prompt')) { submitted++; return Response.json({ prompt_id: 'never' }); }
+    return Response.json({ filename: '../private.safetensors', sha256, sizeBytes: bytes.length, format: 'narrativeos-h3-av-v1' });
+  };
+  try {
+    await assert.rejects(createComfyClient().submit({ ...input, readLatentArtifact: async () => Buffer.alloc(bytes.length) }));
+    await assert.rejects(createComfyClient().submit(input));
+    await assert.rejects(createComfyClient().submit({ ...input, latentReferences: [{ slotId: 'wrong', sha256, sizeBytes: bytes.length }] }));
+    await assert.rejects(createComfyClient().submit({ ...input, workflow: { ...input.workflow, latentSlots: undefined } } as unknown as Parameters<ReturnType<typeof createComfyClient>['submit']>[0]));
+    const { continuation: _continuation, ...noContinuation } = input;
+    await assert.rejects(createComfyClient().submit(noContinuation));
+    assert.equal(submitted, 0);
   } finally { globalThis.fetch = originalFetch; }
 });
