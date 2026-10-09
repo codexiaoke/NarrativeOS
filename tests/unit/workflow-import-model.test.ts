@@ -25,7 +25,7 @@ test('网页导入保留文件原文，支持 JSON 内输入且不把连线列�
 
 test('潜空间映射保留原图并往返准确的加载指纹与时间端口，不伪造续接能力', () => {
   const graph = { '1': { class_type: 'Text', inputs: { text: '原提示词' } }, '2': { class_type: 'Timing', inputs: { seconds: 8 } },
-    '3': { class_type: 'NarrativeOSH3LatentLoad', inputs: { filename: '', sha256: '' } },
+    '3': { class_type: 'NarrativeOSH3LatentLoader', inputs: { filename: '', sha256: '' } },
     '4': { class_type: 'UserContinuation', inputs: { source_end: 8, context: 1, strategy: 'guide_redraw', redraw: 0.1 } },
     '5': { class_type: 'SaveVideo', inputs: { video: ['4', 0] } } };
   const raw = JSON.stringify(graph), file = parseWorkflowFile('continuation.json', raw);

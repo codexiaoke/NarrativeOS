@@ -24,7 +24,7 @@ export function BatchPanel({ scopeRef, data, serverRef, blocked, onChanged, onLo
     if (!serverRef || !name.trim() || !selected.length || selectionNeedsReview) return;
     void write({ kind: 'submit', input: { scopeRef, expectedProductionRevision: data.revision, idempotencyKey: crypto.randomUUID(), name: name.trim(), serverRef, items: selected, source: { kind: 'user', note: '网页明确选择生成方案并提交批次。' } } });
   }
-  return <details className="reader-disclosure"><summary className="cursor-pointer font-medium">批量队列 · {data.batches?.length ?? 0}批</summary><div className="mt-4 space-y-4"><p className="text-sm text-muted-foreground">选择已复核的生成方案，整批进入队列；每项保持各自的片长和参考。</p>
+  return <details className="reader-disclosure"><summary className="cursor-pointer font-medium">批量队列 · {data.batches?.length ?? 0}批</summary><div className="mt-4 space-y-4"><p className="text-sm text-muted-foreground">选择已复核的生成方案，整批进入队列；每项保持各自的片长和参考。潜空间续接只绑定已完成的准确源候选；等待上段生成并审片后，再准备下一段。</p>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}{pending && !busy && <div className="space-y-2"><p className="text-sm">上次批次操作的结果尚未确认，重试会核对同一次请求。</p><Button size="sm" disabled={blocked} onClick={() => void write(pending)}>核对并重试批次操作</Button></div>}
     <form className="space-y-3" onSubmit={event => { event.preventDefault(); submit(); }}><Input aria-label="生成批次名称" value={name} maxLength={200} disabled={locked} placeholder="本次批次名称" onChange={event => setName(event.target.value)} />
       <fieldset disabled={locked} className="space-y-2"><legend className="mb-2 text-sm">选择生成方案（最多50项）</legend>{plans.map((plan, index) => {
