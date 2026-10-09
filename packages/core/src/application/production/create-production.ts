@@ -357,7 +357,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     const executedApiSha256 = sourceJob.outputArtifacts?.find(file => file.filename === 'executed-api.json')?.sha256;
     const base = { scopeRef: state.scopeRef, jobRef: sourceJob.jobRef, planRef: sourcePlan.planRef, planVersion: sourcePlan.version,
       workflowRef: sourceWorkflow.workflowRef, workflowVersion: sourceWorkflow.version, workflowGraphHash: sourceWorkflow.graphHash,
-      sourceVideoSha256: sourceJob.output.sha256, artifactFilename: 'latent.safetensors' as const, sourceNeedsReview, lineage,
+      sourceVideoSha256: sourceJob.output.sha256, artifactFilename: 'latent.safetensors' as const, sourceNeedsReview, lineage, lineageTruncated: !!ancestor,
       ...(executedApiSha256 ? { executedApiSha256 } : {}) };
     const artifact = sourceJob.outputArtifacts?.find(file => file.filename === 'latent.safetensors');
     if (!artifact) return { ...base, status: 'missing', message: '这条候选没有latent归档，可继续使用其MP4参考；latent续接需要真实潜变量输出。' };

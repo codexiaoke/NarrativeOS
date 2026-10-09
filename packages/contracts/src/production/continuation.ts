@@ -53,6 +53,7 @@ export const LatentInspectOutputSchema = Type.Object({
     width: Type.Integer({ minimum: 1 }), height: Type.Integer({ minimum: 1 }),
   }, { additionalProperties: false })),
   executedApiSha256: Type.Optional(hash), sourceNeedsReview: Type.Boolean(),
+  lineageTruncated: Type.Optional(Type.Boolean({ description: '来源链展示最多200段；true表示仍有未列出的祖先。技术依赖核对仍覆盖完整可达来源。' })),
   lineage: Type.Array(Type.Object({ jobRef: ReferenceSchema, planRef: ReferenceSchema, planVersion: Type.Integer({ minimum: 1 }),
     sha256: hash, sourceEndSeconds: positiveSeconds, contextSeconds: positiveSeconds,
   }, { additionalProperties: false }), { maxItems: 200 }),

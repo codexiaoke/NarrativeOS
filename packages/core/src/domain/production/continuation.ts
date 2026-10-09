@@ -56,25 +56,27 @@ const latestRows = <T extends { version: number }>(rows: T[], identity: (row: T)
 
 // This deterministic snapshot records the evidence available to the external
 // reviewer. It carries no meaning/quality verdict and no binary media data.
-export function continuationSourceDependencies(state: ProductionState, target: VideoPlanRecord, narrative: ContentSnapshot,
+export function continuationSourceDependencies(state: ProductionState, target: VideoPlanRecord, narrative: Pick<ContentSnapshot, 'entities'>,
   media?: MediaState, studio?: StudioState) {
   const source = target.continuation;
   if (!source) return null;
-  const plans = new Map<string, VideoPlanRecord>(), pending = [source.sourcePlanRef];
-  const exact = state.plans.find(row => row.planRef === source.sourcePlanRef && row.version === source.sourcePlanVersion);
-  if (exact) plans.set(`${exact.planRef}:${exact.version}`, exact);
-  const visited = new Set<string>();
-  while (pending.length && visited.size < 200) {
-    const ref = pending.shift()!;
-    if (visited.has(ref)) continue;
-    visited.add(ref);
-    for (const row of latestRows(state.plans.filter(plan => plan.planRef === ref), row => row.planRef)) plans.set(`${row.planRef}:${row.version}`, row);
-    for (const row of plans.values()) if (row.planRef === ref && row.continuation) {
-      const ancestor = row.continuation;
-      const saved = state.plans.find(plan => plan.planRef === ancestor.sourcePlanRef && plan.version === ancestor.sourcePlanVersion);
-      if (saved) plans.set(`${saved.planRef}:${saved.version}`, saved);
-      pending.push(ancestor.sourcePlanRef);
-    }
+  const exactPlans = new Map(state.plans.map(row => [`${row.planRef}:${row.version}`, row]));
+  const currentPlans = new Map<string, VideoPlanRecord>();
+  for (const row of state.plans) if (!currentPlans.has(row.planRef) || row.version > currentPlans.get(row.planRef)!.version) currentPlans.set(row.planRef, row);
+  const plans = new Map<string, VideoPlanRecord>(), pending: VideoPlanRecord[] = [];
+  const enqueue = (row: VideoPlanRecord | undefined) => {
+    if (!row) return;
+    const identity = `${row.planRef}:${row.version}`;
+    if (plans.has(identity)) return;
+    plans.set(identity, row); pending.push(row);
+  };
+  enqueue(exactPlans.get(`${source.sourcePlanRef}:${source.sourcePlanVersion}`));
+  enqueue(currentPlans.get(source.sourcePlanRef));
+  while (pending.length) {
+    const ancestor = pending.pop()!.continuation;
+    if (!ancestor) continue;
+    enqueue(exactPlans.get(`${ancestor.sourcePlanRef}:${ancestor.sourcePlanVersion}`));
+    enqueue(currentPlans.get(ancestor.sourcePlanRef));
   }
   const planRows = [...plans.values()].sort((left, right) => `${left.planRef}:${left.version}`.localeCompare(`${right.planRef}:${right.version}`));
   const planRefs = new Set(planRows.map(row => row.planRef));

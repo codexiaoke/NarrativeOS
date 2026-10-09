@@ -191,4 +191,40 @@ test('潜变量续接固定来源与原始窗口，所有提交入口实际回�
   assert.equal(nextVersion.version, 2);
   assert.ok(read().planReviews.find(row => row.ref === nextPlan.ref)!.reasons.includes('continuation_source_changed'), '旧目标版本的reuse不能放行新版');
   assert.throws(() => production.continuationSourceReviewSave({ ...reviewInput, expectedProductionRevision: read().revision, idempotencyKey: 'stale-target-review' }, ctx), error => error instanceof BusinessError && error.detail.code === 'REVISION_CONFLICT');
+
+  // Persist isolated recovered-candidate fixtures to exercise the real review
+  // service across 202 segments without submitting 202 external generation jobs.
+  let longTargetRef = '', longJobRef = '', originPlanRef = '';
+  db.transaction(tx => {
+    const state = structuredClone(tx.production.read(scopeRef)!);
+    const priorRevision = state.revision;
+    const originalPlan = state.plans.find(row => row.planRef === sourcePlan.ref && row.version === 1)!;
+    const originalJob = state.jobs.find(row => row.jobRef === sourceJob.ref)!;
+    let previousPlan = { ...originalPlan, planRef: system.newRef('long_plan') };
+    let previousJob = { ...originalJob, jobRef: system.newRef('long_job'), planRef: previousPlan.planRef,
+      output: { ...originalJob.output!, assetRef: system.newRef('long_asset') } };
+    originPlanRef = previousPlan.planRef; state.plans.push(previousPlan); state.jobs.push(previousJob);
+    for (let segment = 1; segment <= 201; segment++) {
+      const previousWorkflow = state.workflows.find(row => row.workflowRef === previousPlan.workflowRef && row.version === previousPlan.workflowVersion)!;
+      previousPlan = { ...record, planRef: system.newRef('long_plan'), continuation: { ...record.continuation!, sourceJobRef: previousJob.jobRef,
+        sourcePlanRef: previousPlan.planRef, sourcePlanVersion: previousPlan.version, sourceWorkflowRef: previousWorkflow.workflowRef,
+        sourceWorkflowVersion: previousWorkflow.version, sourceWorkflowGraphHash: previousWorkflow.graphHash } };
+      previousJob = { ...originalJob, jobRef: system.newRef('long_job'), planRef: previousPlan.planRef,
+        output: { ...originalJob.output!, assetRef: system.newRef('long_asset') } };
+      state.plans.push(previousPlan); state.jobs.push(previousJob);
+    }
+    longTargetRef = previousPlan.planRef; longJobRef = previousJob.jobRef;
+    state.revision = system.newRef('production_rev'); tx.production.save(state, priorRevision);
+  });
+  const longTarget = read().plans.find(row => row.planRef === longTargetRef)!;
+  production.continuationSourceReviewSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'long-review', targetPlanRef: longTargetRef,
+    expectedPlanVersion: 1, sourceJobRef: longTarget.continuation!.sourceJobRef, artifactSha256: longTarget.continuation!.sha256,
+    decision: 'reuse', note: '外部客户端明确复核此目标的准确旧源；长链夹具仅作确定性测试，不代表GPU或画面通过。', source: ai }, ctx);
+  assert.equal(read().planReviews.some(row => row.ref === longTargetRef), false);
+  const longInspection = await production.latentInspect({ scopeRef, jobRef: longJobRef }, ctx);
+  assert.equal(longInspection.lineage.length, 200); assert.equal(longInspection.lineageTruncated, true);
+  assert.equal(Value.Check(LatentInspectOutputSchema, longInspection), true);
+  production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'far-origin-changed', planRef: originPlanRef,
+    shotRef: source.shot.ref, promptRef: source.prompt.ref, workflowRef: workflow.ref, generationDuration: 9, references: [] }, ctx);
+  assert.ok(read().planReviews.find(row => row.ref === longTargetRef)!.reasons.includes('continuation_source_review_required'), '未列出的最远祖先新版本同样使既有reuse失效');
 });
