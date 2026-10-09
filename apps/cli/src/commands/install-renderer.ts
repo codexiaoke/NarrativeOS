@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { readFile, chmod, copyFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { rendererProxyEnvironment, readSystemProxy } from '../runtime/network.js';
 export async function installRenderer(packageDirectory: string, previousPackageDirectory?: string) {
   const manifestPath = join(packageDirectory, 'package.json'), require = createRequire(manifestPath);
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as { dependencies: Record<string, string> };
@@ -9,7 +10,8 @@ export async function installRenderer(packageDirectory: string, previousPackageD
   const installed = JSON.parse(await readFile(staticManifest, 'utf8')) as { version: string };
   if (installed.version !== manifest.dependencies['ffmpeg-static']) throw new Error('渲染工具与发行包固定版本不符，未激活。');
   // Other dependency scripts remain disabled. Only the exact registry-pinned FFmpeg downloader runs.
-  const env = { ...process.env };
+  const hasProxy = process.env.https_proxy || process.env.HTTPS_PROXY || process.env.http_proxy || process.env.HTTP_PROXY;
+  const env = rendererProxyEnvironment(process.env, hasProxy ? undefined : await readSystemProxy());
   for (const key of ['FFMPEG_BIN', 'FFMPEG_BINARY_RELEASE', 'FFMPEG_BINARIES_URL']) delete env[key];
   const binary = join(dirname(staticManifest), 'ffmpeg'), probe = require('@ffprobe-installer/ffprobe') as { path: string };
   if (previousPackageDirectory) {
