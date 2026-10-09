@@ -1,8 +1,9 @@
+import { RELEASE_VERSION_PATTERN } from '@narrativeos/contracts/runtime';
 export const PUBLIC_PACKAGE_NAME = '@codexiaoke/narrativeos';
 
 // SemVer precedence ignores build metadata and orders stable after prereleases.
 export function parseReleaseVersion(value: string) {
-  const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(value);
+  const match = new RegExp(RELEASE_VERSION_PATTERN).exec(value);
   if (!match) throw new Error('发行版本必须是有效的 SemVer，例如 0.1.0 或 0.1.1-beta.1。');
   const core = match.slice(1, 4).map(Number), pre = match[4]?.split('.') ?? [];
   if (core.some(number => !Number.isSafeInteger(number)) || pre.some(part => /^\d+$/.test(part) && part.length > 1 && part.startsWith('0')))
