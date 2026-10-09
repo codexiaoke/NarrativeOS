@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { OutputArtifactFiles } from '@narrativeos/core/ports';
+import { ContinuationRuntimeReportSchema } from '@narrativeos/contracts/production';
+import { Value } from '@narrativeos/contracts/common';
 
 export function createOutputArtifactFiles(root: string): OutputArtifactFiles {
   const path = (hash: string) => {
@@ -16,6 +18,11 @@ export function createOutputArtifactFiles(root: string): OutputArtifactFiles {
       let mimeType: string;
       if (/^frame-\d{6}\.png$/.test(filename) && bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) mimeType = 'image/png';
       else if (filename === 'native-audio.wav' && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WAVE') mimeType = 'audio/wav';
+      else if (filename === 'continuation-report.json') {
+        if (bytes.length > 64 * 1024 || !Value.Check(ContinuationRuntimeReportSchema, JSON.parse(bytes.toString('utf8'))))
+          throw new Error('Invalid continuation report artifact');
+        mimeType = 'application/json';
+      }
       else if (['manifest.json', 'executed-api.json'].includes(filename)) { JSON.parse(bytes.toString('utf8')); mimeType = 'application/json'; }
       else if (filename === 'latent.safetensors' && bytes.length > 8) {
         const size = Number(bytes.readBigUInt64LE());

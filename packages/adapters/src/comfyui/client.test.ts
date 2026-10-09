@@ -447,17 +447,43 @@ test('续接运行报告只读取声明history节点并按typed格式限长校�
     const complete = await client.inspect(args);
     assert.equal(complete.status, 'complete');
     if (complete.status === 'complete') assert.deepEqual(complete.continuationReport, report);
-    assert.deepEqual(await client.inspect({ ...args, continuationReportNodeId: 'absent' }), { status: 'failed', code: 'continuation_report_missing' });
+    const output = { filename: 'window.mp4', subfolder: '', type: 'output' };
+    assert.deepEqual(await client.inspect({ ...args, continuationReportNodeId: 'absent' }), { status: 'failed', code: 'continuation_report_missing', output });
     history.p.outputs.exact.text = [JSON.stringify({ ...report, qualityAccepted: true })];
-    assert.deepEqual(await client.inspect(args), { status: 'failed', code: 'continuation_report_invalid' });
+    assert.deepEqual(await client.inspect(args), { status: 'failed', code: 'continuation_report_invalid', output });
     history.p.outputs.exact.text = ['x'.repeat(64 * 1024 + 1)];
-    assert.deepEqual(await client.inspect(args), { status: 'failed', code: 'continuation_report_missing' });
+    assert.deepEqual(await client.inspect(args), { status: 'failed', code: 'continuation_report_missing', output });
     history.p.outputs.exact.text = ['{not-json}'];
-    assert.deepEqual(await client.inspect(args), { status: 'failed', code: 'continuation_report_invalid' });
+    assert.deepEqual(await client.inspect(args), { status: 'failed', code: 'continuation_report_invalid', output });
     history.p.status.completed = false;
     assert.deepEqual(await client.inspect(args), { status: 'running' });
     history.p.status.completed = true;
     const { continuationReportNodeId: _report, ...legacy } = args;
     assert.equal((await client.inspect(legacy)).status, 'complete');
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('报告失败保留已完成视频与成套输出地址，未完成或缺视频不伪造可回收素材', async () => {
+  const pack = { filename: 'manifest.json', subfolder: `narrativeos_packs/${'f'.repeat(32)}`, type: 'output' };
+  const output = { filename: 'video.mp4', subfolder: pack.subfolder, type: 'output' };
+  const history = { p: { status: { completed: true, status_str: 'success' }, outputs: {
+    video: { images: [output] }, pack: { text: [JSON.stringify(pack)] }, report: { text: ['{invalid}'] },
+  } } };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json(history);
+  try {
+    const client = createComfyClient(), args = { baseUrl: 'https://comfy.example.test', promptId: 'p', outputNodeId: 'video',
+      outputPackNodeId: 'pack', continuationReportNodeId: 'report' };
+    assert.deepEqual(await client.inspect(args), { status: 'failed', code: 'continuation_report_invalid', output: { ...output, pack } });
+    history.p.outputs.report.text = [];
+    assert.deepEqual(await client.inspect(args), { status: 'failed', code: 'continuation_report_missing', output: { ...output, pack } });
+    history.p.status.completed = false;
+    assert.deepEqual(await client.inspect(args), { status: 'running' });
+    history.p.status.completed = true;
+    history.p.outputs.video.images = [];
+    assert.deepEqual(await client.inspect(args), { status: 'failed', code: 'continuation_report_missing' });
+    history.p.outputs.video.images = [output];
+    history.p.status.status_str = 'error';
+    assert.deepEqual(await client.inspect(args), { status: 'failed', code: 'provider_execution_failed' });
   } finally { globalThis.fetch = originalFetch; }
 });

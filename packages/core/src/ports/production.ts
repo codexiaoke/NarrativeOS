@@ -40,7 +40,9 @@ export interface ComfyClient {
     readReferenceMedia?(sha256: string): Promise<Buffer>;
     readImage(sha256: string): Promise<Buffer> }): Promise<{ promptId: string }>;
   inspect(input: { baseUrl: string; promptId: string; outputNodeId: string; outputPackNodeId?: string; continuationReportNodeId?: string }): Promise<
-    { status: 'running' } | { status: 'failed'; code: string } | { status: 'complete'; filename: string; subfolder: string; type: string;
+    { status: 'running' } | { status: 'failed'; code: string;
+      output?: { filename: string; subfolder: string; type: string; pack?: { filename: string; subfolder: string; type: string } } }
+    | { status: 'complete'; filename: string; subfolder: string; type: string;
       pack?: { filename: string; subfolder: string; type: string }; continuationReport?: ContinuationRuntimeReport }
   >;
   reconcile(input: { baseUrl: string; jobRef: string; outputNodeId: string }): Promise<{ promptId: string } | undefined>;

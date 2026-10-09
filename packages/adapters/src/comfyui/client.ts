@@ -207,16 +207,17 @@ export function createComfyClient(): ComfyClient {
       if (status?.status_str === 'error' || status?.status_str === 'failed') return { status: 'failed', code: 'provider_execution_failed' };
       const outputs = object(history.outputs), node = outputs && object(outputs[outputNodeId]);
       let continuationReport: import('@narrativeos/contracts/production').ContinuationRuntimeReport | undefined;
+      let reportFailure: string | undefined;
       if (continuationReportNodeId) {
         if (status?.completed !== true) return { status: 'running' };
         const texts = object(outputs?.[continuationReportNodeId])?.text;
         if (!Array.isArray(texts) || texts.length !== 1 || typeof texts[0] !== 'string' || Buffer.byteLength(texts[0], 'utf8') > 64 * 1024)
-          return { status: 'failed', code: 'continuation_report_missing' };
-        try {
+          reportFailure = 'continuation_report_missing';
+        else try {
           const parsed: unknown = JSON.parse(texts[0]);
           if (!Value.Check(ContinuationRuntimeReportSchema, parsed)) throw new Error('Invalid continuation report');
           continuationReport = parsed;
-        } catch { return { status: 'failed', code: 'continuation_report_invalid' }; }
+        } catch { reportFailure = 'continuation_report_invalid'; }
       }
       let pack: { filename: string; subfolder: string; type: string } | undefined;
       if (outputPackNodeId) {
@@ -234,12 +235,17 @@ export function createComfyClient(): ComfyClient {
         for (const row of rows) {
           const item = object(row);
           if (pack && typeof item?.filename === 'string' && /\.(?:mp4|webm)$/i.test(item.filename) && (item.subfolder !== pack.subfolder || item.type !== 'output')) return { status: 'failed', code: 'output_pack_video_mismatch' };
-          if (typeof item?.filename === 'string' && /\.(?:mp4|webm)$/i.test(item.filename))
-            return { status: 'complete', ...(pack ? { pack } : {}), ...(continuationReport ? { continuationReport } : {}), filename: item.filename,
+          if (typeof item?.filename === 'string' && /\.(?:mp4|webm)$/i.test(item.filename)) {
+            const output = { ...(pack ? { pack } : {}), filename: item.filename,
               subfolder: typeof item.subfolder === 'string' ? item.subfolder : '', type: typeof item.type === 'string' ? item.type : 'output' };
+            // A completed video/pack remains recoverable even when its declared
+            // technical report fails. It must never turn that failure into success.
+            if (reportFailure) return { status: 'failed', code: reportFailure, output };
+            return { status: 'complete', ...output, ...(continuationReport ? { continuationReport } : {}) };
+          }
         }
       }
-      if (status?.completed === true) return { status: 'failed', code: 'video_output_missing' };
+      if (status?.completed === true) return { status: 'failed', code: reportFailure ?? 'video_output_missing' };
       return { status: 'running' };
     },
     async reconcile({ baseUrl, jobRef }) {
