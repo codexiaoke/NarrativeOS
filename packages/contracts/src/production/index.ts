@@ -7,9 +7,10 @@ import { FilmExportRecordSchema, FilmExportSummarySchema } from '../films/index.
 import { VideoPacingSchema, VideoPacingSummarySchema } from './pacing.js';
 import { VideoRevisionRecordSchema, VideoRevisionReviewRecordSchema } from './reviews.js';
 export { VideoPacingSchema, VideoPacingSummarySchema, type VideoPacing, type VideoPacingSummary } from './pacing.js';
-import { ContinuationSelectionSchema, ContinuationRecordSchema, ConnectionIntentSchema } from './continuation.js';
+import { ContinuationSelectionSchema, ContinuationRecordSchema, ConnectionIntentSchema, ContinuationRuntimeReportSchema } from './continuation.js';
 export { H3LatentMetadataSchema, ContinuationSelectionSchema, ContinuationRecordSchema, ConnectionIntentSchema,
   LatentInspectInputSchema, LatentInspectOutputSchema,
+  ContinuationRuntimeReportSchema, type ContinuationRuntimeReport,
   type H3LatentMetadata, type ContinuationSelection, type ContinuationRecord, type LatentInspectInput, type LatentInspectOutput } from './continuation.js';
 
 const NodeId = Type.String({ minLength: 1, maxLength: 128 });
@@ -70,6 +71,7 @@ export const ContinuationControlsSchema = Type.Object({
   unit: Type.Union([Type.Literal('seconds'), Type.Literal('frames')]),
   sourceEndPort: WorkflowPortSchema, contextPort: WorkflowPortSchema,
   strategyPort: Type.Optional(WorkflowPortSchema), redrawPort: Type.Optional(WorkflowPortSchema),
+  reportNodeId: Type.Optional(NodeId),
 }, { additionalProperties: false });
 export const WorkflowRecordSchema = Type.Object({ workflowRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
   name: Type.String({ minLength: 1, maxLength: 200 }), graph: WorkflowGraphSchema, graphHash: ReferenceSchema,
@@ -159,6 +161,7 @@ export const VideoJobRecordSchema = Type.Object({ jobRef: ReferenceSchema, planR
   batchRef: Type.Optional(ReferenceSchema),
   remoteOutput: Type.Optional(Type.Object({ filename: ReferenceSchema, subfolder: Type.String(), type: Type.String() }, { additionalProperties: false })),
   remotePack: Type.Optional(Type.Object({ filename: ReferenceSchema, subfolder: Type.String(), type: Type.String() }, { additionalProperties: false })),
+  remoteContinuationReport: Type.Optional(ContinuationRuntimeReportSchema),
   outputArtifacts: Type.Optional(Type.Array(Type.Object({ filename: Type.String({ pattern: '^[a-zA-Z0-9_.-]+$', maxLength: 128 }),
     sha256: Type.String({ pattern: '^[a-f0-9]{64}$' }), sizeBytes: Type.Integer({ minimum: 1 }), mimeType: Type.String(),
   }, { additionalProperties: false }), { maxItems: 65 })),

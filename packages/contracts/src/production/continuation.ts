@@ -58,3 +58,17 @@ export const LatentInspectOutputSchema = Type.Object({
 }, { additionalProperties: false });
 export type LatentInspectInput = Static<typeof LatentInspectInputSchema>;
 export type LatentInspectOutput = Static<typeof LatentInspectOutputSchema>;
+
+const unchangedSampling = { schemaVersion: Type.Literal(1), modelModified: Type.Literal(false), samplerModified: Type.Literal(false), qualityAccepted: Type.Literal(false) };
+export const ContinuationRuntimeReportSchema = Type.Union([
+  Type.Object({ ...unchangedSampling, strategy: ContinuationRecordSchema.properties.strategy,
+    implementation: Type.Union([Type.Literal('native-guide'), Type.Literal('native-guide-with-static-av-noise-mask')]),
+    sourceEndFrames: Type.Integer({ minimum: 1 }), sourceStartFrames: Type.Integer({ minimum: 0 }),
+    contextFrames: Type.Integer({ minimum: 1 }), contextVideoTokens: Type.Integer({ minimum: 1 }),
+    sourceAudioStart: Type.Integer({ minimum: 0 }), sourceAudioEnd: Type.Integer({ minimum: 1 }), contextAudioTokens: Type.Integer({ minimum: 1 }),
+    targetFrameCount: Type.Integer({ minimum: 1 }), newContentStartSeconds: seconds, newContentDurationSeconds: positiveSeconds,
+    redrawStrength: Type.Number({ minimum: 0, maximum: 1 }), pixelFallbackUsed: Type.Literal(false),
+  }, { additionalProperties: false }),
+  Type.Object({ ...unchangedSampling, strategy: Type.Literal('independent'), sourceStatus: Type.Literal('empty') }, { additionalProperties: false }),
+]);
+export type ContinuationRuntimeReport = Static<typeof ContinuationRuntimeReportSchema>;

@@ -684,6 +684,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
           invalid('潜变量槽位与续接边界映射须一起登记；软件不会自动补续接节点。');
         if (input.continuationControls) {
           const controls = input.continuationControls;
+          if (controls.reportNodeId && !graph[controls.reportNodeId]) invalid('声明的续接运行报告节点不存在。');
           claim(controls.sourceEndPort, 'number'); claim(controls.contextPort, 'number');
           if ([controls.sourceEndPort, controls.contextPort].some(target => numericPort(graph, target) <= 0 ||
             (controls.unit === 'frames' && !Number.isInteger(numericPort(graph, target)))))
