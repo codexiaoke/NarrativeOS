@@ -24,12 +24,14 @@ const reuseIndex = process.argv.indexOf('--reuse-installed-root');
 const reuseRoot = reuseIndex >= 0 ? process.argv[reuseIndex + 1] : undefined;
 if (reuseIndex >= 0 && !reuseRoot) throw new Error('--reuse-installed-root requires an instance root');
 const codexOnly = process.argv.includes('--codex-only');
+const publicRegistry = process.argv.includes('--public-registry');
+if (publicRegistry && reuseRoot) throw new Error('公开注册表验收不能复用已安装目录。');
 const clientNames = codexOnly ? ['codex'] : ['codex', 'workbuddy'];
 const manifest = JSON.parse(await readFile('dist/package/package.json', 'utf8')) as { name: string; version: string };
 const archive = resolve(`dist/${packageArchiveName(manifest.name, manifest.version)}`);
 const scratch = await mkdtemp(join(tmpdir(), 'narrativeos-install-'));
 const root = join(scratch, 'instance'); const cache = join(scratch, 'npm-cache');
-const env = { ...process.env, npm_config_cache: cache, npm_config_ignore_scripts: 'true', CC: '/usr/bin/false', CXX: '/usr/bin/false' };
+const env = { ...process.env, npm_config_registry: 'https://registry.npmjs.org/', ...(publicRegistry ? { npm_config_userconfig: join(scratch, 'anonymous.npmrc') } : {}), npm_config_cache: cache, npm_config_ignore_scripts: 'true', CC: '/usr/bin/false', CXX: '/usr/bin/false' };
 const launcher = join(root, 'program', 'bin', 'launcher.mjs');
 const configPath = join(root, 'config', 'config.json');
 const checks: string[] = [];
@@ -49,6 +51,7 @@ async function availablePort() {
 }
 try {
   await mkdir(join(root, 'config'), { recursive: true, mode: 0o700 });
+  if (publicRegistry) await writeFile(join(scratch, 'anonymous.npmrc'), '', { mode: 0o600 });
   const config = defaultApplicationConfig(); config.server.port = await availablePort();
   await writeFile(configPath, JSON.stringify(config), { mode: 0o600 }); const originalConfig = await readFile(configPath, 'utf8');
   const members = (await command('tar', ['-tzf', archive])).trim().split('\n');
@@ -80,8 +83,8 @@ try {
     checks.push('isolated exact installed package reuse; fresh FFmpeg download is not tested in this mode');
   } else {
     console.log('正在仓库外用隔离 npm 缓存安装；已禁用安装脚本及 C/C++ 编译器。');
-    await command('npm', ['exec', '--yes', '--package', archive, '--', 'narrativeos', 'setup', '--package', archive, '--root', root]);
-    checks.push('outside-repository npx install with scripts disabled and compilers unavailable');
+    await command('npm', ['exec', '--yes', '--package', publicRegistry ? `${manifest.name}@${manifest.version}` : archive, '--', 'narrativeos', 'setup', ...(publicRegistry ? [] : ['--package', archive]), '--root', root]);
+    checks.push(publicRegistry ? 'anonymous public-registry npm exec setup with no local package or repository dependency' : 'outside-repository local-tgz npm exec install with scripts disabled and compilers unavailable');
   }
   const active = await readPrivateJson(join(root, 'program', 'active.json'), ActiveReleaseSchema);
   assert.ok(active.packageDirectory.startsWith(join(await realpath(root), 'program', 'releases')));
@@ -373,7 +376,7 @@ try {
   assert.equal(projectsResponse.status, 200);
   assert.ok((await projectsResponse.json() as { projects: unknown[] }).projects.length > 0);
   checks.push('first-run password setup, stable open URL, login and works list survive restart');
-  const evidence = { installationMode: reuseRoot ? 'isolated_exact_installed_package' : 'fresh_registry_install', freshRendererDownloadTested: !reuseRoot, checkedAt: new Date().toISOString(), version: manifest.version, platform: process.platform, architecture: process.arch, node: process.version, elapsedMs: Date.now() - started, checks,  actualClientAppsTested: false, publicRegistryTested: false };
+  const evidence = { installationMode: reuseRoot ? 'isolated_exact_installed_package' : publicRegistry ? 'anonymous_public_registry_install' : 'fresh_local_tgz_install', freshRendererDownloadTested: !reuseRoot, checkedAt: new Date().toISOString(), version: manifest.version, platform: process.platform, architecture: process.arch, node: process.version, elapsedMs: Date.now() - started, checks,  actualClientAppsTested: false, publicRegistryTested: publicRegistry };
   await mkdir('.narrativeos/evidence', { recursive: true }); await writeFile('.narrativeos/evidence/install.json', JSON.stringify(evidence, null, 2) + '\n');
   console.log(JSON.stringify(evidence, null, 2));
 } finally {
