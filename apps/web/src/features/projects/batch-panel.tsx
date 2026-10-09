@@ -3,20 +3,22 @@ import { ProductionWriteOutputSchema, type ProductionReadOutput, type VideoBatch
 import { api, ApiError } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useWriteRecovery } from '@/lib/use-write-recovery';
+import { isWriteRejection, UNCONFIRMED_WRITE_MESSAGE } from '@/lib/write-recovery';
 type Pending = { kind: 'submit'; input: VideoBatchSubmitInput } | { kind: 'cancel'; input: VideoBatchCancelInput };
 const terminal = (status: string) => ['succeeded', 'failed', 'cancelled'].includes(status);
 export function BatchPanel({ scopeRef, data, serverRef, blocked, onChanged, onLockedChange }: { scopeRef: string; data: ProductionReadOutput; serverRef?: string; blocked: boolean; onChanged(): void; onLockedChange(value: boolean): void }) {
   const [name, setName] = useState(''); const [selected, setSelected] = useState<{ planRef: string; expectedPlanVersion: number }[]>([]);
-  const [busy, setBusy] = useState(false); const [pending, setPending] = useState<Pending>(); const [error, setError] = useState('');
+  const recovery = useWriteRecovery<Pending>(`production-batch:${scopeRef}`);
+  const { busy, pending } = recovery; const [error, setError] = useState('');
   const locked = blocked || busy || !!pending;
   useEffect(() => { onLockedChange(busy || !!pending); return () => onLockedChange(false); }, [busy, pending, onLockedChange]);
   const plans = [...new Set(data.plans.map(row => row.planRef))].map(ref => data.plans.filter(row => row.planRef === ref).at(-1)!);
   const selectionNeedsReview = selected.some(choice => plans.find(row => row.planRef === choice.planRef)?.version !== choice.expectedPlanVersion || !!data.planReviews.find(row => row.ref === choice.planRef)?.reasons.length);
   async function write(operation: Pending) {
-    if (busy || blocked) return; const request = pending ?? operation; setPending(request); setBusy(true); setError('');
-    try { await api(`/api/production/batch/${request.kind}`, request.input, ProductionWriteOutputSchema); setPending(undefined); if (request.kind === 'submit') { setName(''); setSelected([]); } onChanged(); }
-    catch (error) { if (error instanceof ApiError && error.status >= 400 && error.status < 500) { setPending(undefined); if (error.code === 'REVISION_CONFLICT') onChanged(); } setError(error instanceof Error ? error.message : '批次暂时无法保存。'); }
-    finally { setBusy(false); }
+    if (busy || blocked) return; const kind = pending?.kind ?? operation.kind; setError('');
+    try { await recovery.run(operation, request => api(`/api/production/batch/${request.kind}`, request.input, ProductionWriteOutputSchema)); if (kind === 'submit') { setName(''); setSelected([]); } onChanged(); }
+    catch (error) { if (error instanceof ApiError && error.code === 'REVISION_CONFLICT') onChanged(); setError(isWriteRejection(error) ? error instanceof Error ? error.message : '批次暂时无法保存。' : UNCONFIRMED_WRITE_MESSAGE); }
   }
   function submit() {
     if (!serverRef || !name.trim() || !selected.length || selectionNeedsReview) return;

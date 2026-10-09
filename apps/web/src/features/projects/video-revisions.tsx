@@ -3,20 +3,23 @@ import { ProductionWriteOutputSchema, type ProductionReadOutput } from '@narrati
 import type { VideoRevisionSaveInput, VideoRevisionReviewSaveInput } from '@narrativeos/contracts/production/reviews';
 import { api, ApiError } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
+import { useWriteRecovery } from '@/lib/use-write-recovery';
+import { isWriteRejection, UNCONFIRMED_WRITE_MESSAGE } from '@/lib/write-recovery';
+type Operation = { path: string; input: VideoRevisionSaveInput | VideoRevisionReviewSaveInput };
 const statusNames = { resolved: '已解决', persists: '仍存在', uncertain: '无法确认', not_checked: '尚未检查' };
 export function VideoRevisions({ scopeRef, data, onChanged }: { scopeRef: string; data: ProductionReadOutput; onChanged(): void }) {
   const [feedbackRefs, setFeedbackRefs] = useState<string[]>([]), [planRef, setPlanRef] = useState(''), [changes, setChanges] = useState('');
   const [reviewing, setReviewing] = useState(''), [candidate, setCandidate] = useState(''), [feedback, setFeedback] = useState('');
   const [status, setStatus] = useState<keyof typeof statusNames>('uncertain'), [observation, setObservation] = useState('');
-  const [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const [pending, setPending] = useState<{ path: string; input: VideoRevisionSaveInput | VideoRevisionReviewSaveInput }>();
+  const [error, setError] = useState('');
+  const recovery = useWriteRecovery<Operation>(`production-revision:${scopeRef}`);
+  const { busy, pending } = recovery;
   const plans = [...new Set(data.plans.map(row => row.planRef))].map(ref => data.plans.filter(row => row.planRef === ref).at(-1)!);
   const revision = data.videoRevisions?.find(row => row.revisionRef === reviewing), locked = busy || !!pending;
-  async function write(request: NonNullable<typeof pending>) {
-    const operation = pending ?? request; setPending(operation); setBusy(true); setError('');
-    try { await api(operation.path, operation.input, ProductionWriteOutputSchema); setPending(undefined); setFeedbackRefs([]); setChanges(''); setObservation(''); setReviewing(''); onChanged(); }
-    catch (error) { if (error instanceof ApiError && error.status >= 400 && error.status < 500) { setPending(undefined); if (error.code === 'REVISION_CONFLICT') onChanged(); } setError(error instanceof Error ? error.message : '无法保存返修记录。'); }
-    finally { setBusy(false); }
+  async function write(request: Operation) {
+    setError('');
+    try { await recovery.run(request, operation => api(operation.path, operation.input, ProductionWriteOutputSchema)); setFeedbackRefs([]); setChanges(''); setObservation(''); setReviewing(''); onChanged(); }
+    catch (error) { if (error instanceof ApiError && error.code === 'REVISION_CONFLICT') onChanged(); setError(isWriteRejection(error) ? error instanceof Error ? error.message : '无法保存返修记录。' : UNCONFIRMED_WRITE_MESSAGE); }
   }
   const base = () => ({ scopeRef, expectedProductionRevision: data.revision, idempotencyKey: crypto.randomUUID(), source: { kind: 'user' as const, note: '网页记录返修或复查' } });
   return <details className="rounded-md border p-3"><summary className="cursor-pointer font-medium">视频返修与复查</summary><div className="mt-3 space-y-4">
