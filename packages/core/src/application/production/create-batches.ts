@@ -11,12 +11,14 @@ const invalid = (message: string): never => { throw new BusinessError({ code: 'I
 export function createBatches(ports: { system: System; write: ProductionWriter; getServers(): Promise<GenerationServerCatalog>;
   authorizeWrite(scopeRef: string, ctx: ExecutionContext): void;
   replay(action: string, input: { scopeRef: string; idempotencyKey: string }, ctx: ExecutionContext): ProductionWriteOutput | undefined;
+  validatePlanFiles?(scopeRef: string, planRef: string, expectedVersion: number): Promise<void>;
   executablePlan(state: ProductionState, narrative: ContentSnapshot, planRef: string, expectedVersion: number): VideoPlanRecord }) {
   return {
     async videoBatchSubmit(input: VideoBatchSubmitInput, ctx: ExecutionContext): Promise<ProductionWriteOutput> {
       if (!Value.Check(VideoBatchSubmitInputSchema, input) || !input.name.trim()) invalid('请填写批次名称并选择1至50项当前执行方案。');
       ports.authorizeWrite(input.scopeRef, ctx); const replay = ports.replay('video_batch_submit', input, ctx); if (replay) return replay;
       if (new Set(input.items.map(row => row.planRef)).size !== input.items.length) invalid('同一执行方案不能在一批中重复提交。');
+      for (const item of input.items) await ports.validatePlanFiles?.(input.scopeRef, item.planRef, item.expectedPlanVersion);
       const catalog = await ports.getServers(), servers = input.items.map(row => selectGenerationServer(catalog, row.serverRef ?? input.serverRef));
       return ports.write('video_batch_submit', input, ctx, (state, narrative) => {
         const plans = input.items.map(row => ports.executablePlan(state, narrative, row.planRef, row.expectedPlanVersion));

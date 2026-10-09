@@ -12,6 +12,7 @@ import { WorkflowGraphSchema, ProductionReadInputSchema, ShotSaveInputSchema, Vi
   type SequenceSaveInput, type SequenceRecord,
   type VideoJobRecord, type WorkflowGraph, type WorkflowRecord,
   WorkflowCheckInputSchema, type WorkflowCheckInput, type WorkflowCheckOutput,
+  LatentInspectInputSchema, H3LatentMetadataSchema, type LatentInspectInput, type LatentInspectOutput, type ContinuationRecord, type ContinuationSelection,
 } from '@narrativeos/contracts/production';
 import type { MediaState } from '@narrativeos/contracts/media';
 import type { StudioState } from '@narrativeos/contracts/studio';
@@ -37,6 +38,7 @@ import { schedulableVideoJobs } from '../../domain/production/job-scheduling.js'
 import { describeVideoPacing, validateVideoPacing } from '../../domain/production/pacing.js';
 import type { MediaInspector } from '../../ports/media-inspector.js';
 import { createVideoReviews } from './create-video-reviews.js';
+import { continuationWindowErrors, continuationMetadataErrors } from '../../domain/production/continuation.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '没有找到这项制作记录，请重新读取作品。', retryable: false }); };
@@ -44,7 +46,7 @@ const empty = (scopeRef: string): ProductionState => ({ scopeRef, revision: 'pro
 const latest = <T extends { version: number }>(rows: T[]) => rows.reduce<T | undefined>((a, b) => !a || b.version > a.version ? b : a, undefined);
 type Port = { nodeId: string; inputName: string; jsonPath?: (string | number)[] };
 
-export function createProduction(ports: { outputArtifactFiles?: import('../../ports/production.js').OutputArtifactFiles; persistence: Persistence; system: System; imageFiles: MediaFiles; videoFiles: VideoFiles; filmRenderer?: FilmRenderer; mediaInspector?: MediaInspector;
+export function createProduction(ports: { outputArtifactFiles?: import('../../ports/production.js').OutputArtifactFiles; h3LatentFiles?: import('../../ports/production.js').H3LatentFiles; persistence: Persistence; system: System; imageFiles: MediaFiles; videoFiles: VideoFiles; filmRenderer?: FilmRenderer; mediaInspector?: MediaInspector;
   withSubmissionGate?(apiUrl: string, submit: () => Promise<void>): Promise<void>;
   referenceMediaFiles?: ReferenceMediaFiles; comfy: ComfyClient; getComfyUrl(): Promise<string>; getComfyServers(): Promise<GenerationServerCatalog> }) {
   const { persistence, system, imageFiles, videoFiles, referenceMediaFiles, comfy } = ports;
@@ -151,7 +153,10 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       return invalid('单次生成最长十五秒；请按剧情选择合适片长，不补满十五秒，也不自动截断或拆成大量短片。');
     return seconds;
   }
-  function planReasons(state: ProductionState, row: ProductionState['plans'][number], narrative: ContentSnapshot, checkExecution = true): string[] {
+  function planReasons(state: ProductionState, row: ProductionState['plans'][number], narrative: ContentSnapshot, checkExecution = true, visiting = new Set<string>()): string[] {
+    const identity = `${row.planRef}:${row.version}`;
+    if (visiting.has(identity)) return ['continuation_source_cycle'];
+    visiting = new Set(visiting).add(identity);
     const reasons: string[] = [], currentShot = shot(state, row.shotRef), currentPrompt = prompt(state, row.promptRef), currentWorkflow = workflow(state, row.workflowRef);
     try { if (checkExecution) generationSeconds(currentWorkflow, row.generationDuration); }
     catch (error) { if (error instanceof BusinessError) reasons.push('workflow_execution_policy'); else throw error; }
@@ -196,6 +201,21 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       if (ref.voiceRef) {
         const voice = (state.voiceIdentities ?? []).filter(row => row.voiceRef === ref.voiceRef).at(-1);
         if (!voice || voice.version !== ref.voiceVersion || voiceNeedsReview(voice, state, narrative) || !voice.referenceAudioRefs.includes(ref.assetRef)) reasons.push('voice_changed');
+      }
+    }
+    if (row.continuation) {
+      const source = row.continuation, sourceJob = state.jobs.find(job => job.jobRef === source.sourceJobRef);
+      const sourcePlan = state.plans.find(plan => plan.planRef === source.sourcePlanRef && plan.version === source.sourcePlanVersion);
+      const sourceWorkflow = state.workflows.find(workflow => workflow.workflowRef === source.sourceWorkflowRef && workflow.version === source.sourceWorkflowVersion);
+      const artifact = sourceJob?.outputArtifacts?.find(file => file.filename === source.artifactFilename);
+      if (!sourceJob || sourceJob.status !== 'succeeded' || sourceJob.planRef !== source.sourcePlanRef || sourceJob.planVersion !== source.sourcePlanVersion ||
+        sourceJob.output?.sha256 !== source.sourceVideoSha256 || artifact?.sha256 !== source.sha256 || artifact.sizeBytes !== source.sourceArtifactSizeBytes ||
+        !sourceWorkflow || sourceWorkflow.graphHash !== source.sourceWorkflowGraphHash || !sourcePlan)
+        reasons.push('continuation_source_missing');
+      else {
+        const adopted = state.videoAdoptions?.filter(adoption => adoption.planRef === source.sourcePlanRef && adoption.planVersion === source.sourcePlanVersion).at(-1)?.jobRef;
+        if (plan(state, source.sourcePlanRef).version !== source.sourcePlanVersion || adopted !== source.sourceAdoptionJobRef ||
+          planReasons(state, sourcePlan, narrative, false, visiting).length) reasons.push('continuation_source_changed');
       }
     }
     return [...new Set(reasons)];
@@ -291,6 +311,76 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     if (planReasons(state, selected, narrative).length) invalid('镜头、工作流或参考图已变化，请先复核执行方案。');
     return selected;
   }
+  function continuationSource(state: ProductionState, selection: ContinuationSelection, narrative: ContentSnapshot, targetPlanRef?: string): ContinuationRecord {
+    const sourceJob = state.jobs.find(job => job.jobRef === selection.sourceJobRef) ?? missing();
+    if (sourceJob.status !== 'succeeded' || !sourceJob.output) invalid('请选用已完整保存的源视频候选，不能引用运行中或失败的任务。');
+    if (sourceJob.planRef === targetPlanRef) invalid('续接方案不能引用自身计划，请新建独立的下一段方案。');
+    const sourcePlan = state.plans.find(plan => plan.planRef === sourceJob.planRef && plan.version === sourceJob.planVersion) ?? missing();
+    if (plan(state, sourcePlan.planRef).version !== sourcePlan.version || planReasons(state, sourcePlan, narrative, false).length)
+      invalid('所选源候选的镜头、提示词或参考已变化，请先复核源段。');
+    const sourceWorkflow = state.workflows.find(workflow => workflow.workflowRef === sourcePlan.workflowRef && workflow.version === sourcePlan.workflowVersion) ?? missing();
+    const artifact = sourceJob.outputArtifacts?.find(file => file.filename === selection.artifactFilename) ?? invalid('所选任务没有保存潜变量归档，不能把MP4参考当作latent续接。');
+    if (artifact.sha256 !== selection.sha256) invalid('潜变量哈希与准确源任务不一致，请重新读取归档。');
+    const adopted = state.videoAdoptions?.filter(adoption => adoption.planRef === sourcePlan.planRef && adoption.planVersion === sourcePlan.version).at(-1)?.jobRef;
+    return { ...selection, strategy: 'guide', sourcePlanRef: sourcePlan.planRef, sourcePlanVersion: sourcePlan.version,
+      sourceWorkflowRef: sourceWorkflow.workflowRef, sourceWorkflowVersion: sourceWorkflow.version, sourceWorkflowGraphHash: sourceWorkflow.graphHash,
+      sourceVideoSha256: sourceJob.output!.sha256, sourceArtifactSizeBytes: artifact.sizeBytes,
+      ...(adopted ? { sourceAdoptionJobRef: adopted } : {}) };
+  }
+  async function inspectLatent(state: ProductionState, narrative: ContentSnapshot, sourceJobRef: string): Promise<LatentInspectOutput> {
+    const sourceJob = state.jobs.find(job => job.jobRef === sourceJobRef) ?? missing();
+    if (sourceJob.status !== 'succeeded' || !sourceJob.output) return invalid('请先等待源视频与归档完整保存。');
+    const sourcePlan = state.plans.find(plan => plan.planRef === sourceJob.planRef && plan.version === sourceJob.planVersion) ?? missing();
+    const sourceWorkflow = state.workflows.find(workflow => workflow.workflowRef === sourcePlan.workflowRef && workflow.version === sourcePlan.workflowVersion) ?? missing();
+    const sourceNeedsReview = plan(state, sourcePlan.planRef).version !== sourcePlan.version || planReasons(state, sourcePlan, narrative, false).length > 0;
+    const lineage: LatentInspectOutput['lineage'] = [], visited = new Set<string>();
+    let ancestor = sourcePlan.continuation;
+    while (ancestor && lineage.length < 200 && !visited.has(ancestor.sourceJobRef)) {
+      visited.add(ancestor.sourceJobRef);
+      lineage.push({ jobRef: ancestor.sourceJobRef, planRef: ancestor.sourcePlanRef, planVersion: ancestor.sourcePlanVersion,
+        sha256: ancestor.sha256, sourceEndSeconds: ancestor.sourceEndSeconds, contextSeconds: ancestor.contextSeconds });
+      ancestor = state.plans.find(plan => plan.planRef === ancestor!.sourcePlanRef && plan.version === ancestor!.sourcePlanVersion)?.continuation;
+    }
+    const executedApiSha256 = sourceJob.outputArtifacts?.find(file => file.filename === 'executed-api.json')?.sha256;
+    const base = { scopeRef: state.scopeRef, jobRef: sourceJob.jobRef, planRef: sourcePlan.planRef, planVersion: sourcePlan.version,
+      workflowRef: sourceWorkflow.workflowRef, workflowVersion: sourceWorkflow.version, workflowGraphHash: sourceWorkflow.graphHash,
+      sourceVideoSha256: sourceJob.output.sha256, artifactFilename: 'latent.safetensors' as const, sourceNeedsReview, lineage,
+      ...(executedApiSha256 ? { executedApiSha256 } : {}) };
+    const artifact = sourceJob.outputArtifacts?.find(file => file.filename === 'latent.safetensors');
+    if (!artifact) return { ...base, status: 'missing', message: '这条候选没有latent归档，可继续使用其MP4参考；latent续接需要真实潜变量输出。' };
+    if (!ports.h3LatentFiles) return { ...base, status: 'unsupported', message: '当前服务未配置H3潜变量回读，未验证归档可用。' };
+    try {
+      const metadata = await ports.h3LatentFiles.inspect({ sha256: artifact.sha256, sizeBytes: artifact.sizeBytes });
+      if (!Value.Check(H3LatentMetadataSchema, metadata)) return { ...base, status: 'unsupported', message: '归档不是已声明的H3联合AV格式，不能按扩展名猜测内容。' };
+      if (metadata.sha256 !== artifact.sha256 || metadata.sizeBytes !== artifact.sizeBytes)
+        return { ...base, status: 'corrupt', message: '潜变量实际哈希或大小与准确归档记录不符，不能用于续接。' };
+      if (Math.abs(metadata.audio.durationSeconds - metadata.video.durationSeconds) > 1 / 40 + 0.000001)
+        return { ...base, metadata, status: 'unsupported', message: '归档视频与音频潜变量的时钟不匹配，不能用于联合AV续接。' };
+      if (ports.mediaInspector) {
+        const inspectedVideo = await ports.mediaInspector.inspect(sourceJob.output.sha256, { frameTimes: [] });
+        const actualVideo = { durationSeconds: inspectedVideo.durationSeconds, frameRate: inspectedVideo.fps,
+          width: inspectedVideo.width, height: inspectedVideo.height };
+        if (Math.abs(actualVideo.durationSeconds - metadata.video.durationSeconds) > 1 / 24 + 0.000001 ||
+          Math.abs(actualVideo.frameRate - 24) > 0.0001 || actualVideo.width !== metadata.video.width || actualVideo.height !== metadata.video.height)
+          return { ...base, metadata, actualVideo, status: 'unsupported', message: '实际视频的长度、帧率或画布与原始潜变量不一致，无法把视频时间直接当作latent结束点；请核对原始采样输出。' };
+        return { ...base, metadata, actualVideo, status: 'available', message: '归档哈希、联合AV格式与实际视频时间已核对；GPU采样兼容性与接缝质量仍需实测。' };
+      }
+      return { ...base, metadata, status: 'available', message: '归档哈希与联合AV头部已核对；实际视频时间、GPU采样兼容性与接缝质量仍需实测。' };
+    } catch {
+      return { ...base, status: 'corrupt', message: '归档缺失、损坏或不符合安全H3 AV序列化格式，不能提交续接。' };
+    }
+  }
+  async function validatePlanFiles(scopeRef: string, planRef: string, expectedVersion: number) {
+    const state = persistence.read.production.read(scopeRef) ?? missing();
+    const project = persistence.read.projects.openScope(scopeRef) ?? missing();
+    const narrative = persistence.read.content.read(scopeRef, project.scope.revision) ?? missing();
+    const selected = executablePlan(state, narrative, planRef, expectedVersion);
+    if (!selected.continuation) return;
+    const result = await inspectLatent(state, narrative, selected.continuation.sourceJobRef);
+    if (result.status !== 'available' || !result.metadata) return invalid(result.message);
+    const errors = continuationMetadataErrors(selected, result.metadata);
+    if (errors.length) invalid(errors.join(' '));
+  }
   function pendingVideoJobs(tx = persistence.read) {
     return tx.production.pending().flatMap(row => { const job = tx.production.read(row.scopeRef)?.jobs.find(job => job.jobRef === row.jobRef); return job ? [{ ...row, ...job }] : []; });
   }
@@ -337,8 +427,13 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     ...createVoices({ persistence, system, write, videoFiles, ...(referenceMediaFiles ? { files: referenceMediaFiles } : {}),
       generatedNeedsReview(state, ref, version, narrative) { const row = latest(state.plans.filter(item => item.planRef === ref)); return !row || row.version !== version || planReasons(state, row, narrative, false).length > 0; },
       readNarrative(scopeRef, ctx) { return scope(scopeRef, ctx, 'read').narrative; } }),
-    ...createBatches({ system, write, getServers: ports.getComfyServers, replay: replayWrite, executablePlan, authorizeWrite(scopeRef, ctx) { scope(scopeRef, ctx, 'write'); } }),
+    ...createBatches({ system, write, getServers: ports.getComfyServers, replay: replayWrite, executablePlan, validatePlanFiles, authorizeWrite(scopeRef, ctx) { scope(scopeRef, ctx, 'write'); } }),
     ...createVideoReviews({ system, write, replay: replayWrite, ...(ports.mediaInspector ? { inspector: ports.mediaInspector } : {}) }),
+    async latentInspect(input: LatentInspectInput, ctx: ExecutionContext): Promise<LatentInspectOutput> {
+      if (!Value.Check(LatentInspectInputSchema, input)) invalid('潜变量归档读取参数无效。');
+      const { narrative } = scope(input.scopeRef, ctx, 'read');
+      return inspectLatent(persistence.read.production.read(input.scopeRef) ?? missing(), narrative, input.jobRef);
+    },
     productionRead(input: { scopeRef: string }, ctx: ExecutionContext): ProductionReadOutput {
       if (!Value.Check(ProductionReadInputSchema, input)) invalid('制作记录读取参数无效。');
       const { narrative, project } = scope(input.scopeRef, ctx, 'read');
@@ -574,6 +669,49 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
           if (slot.optional && [slot.port, ...(slot.mirrorPorts ?? [])].some(target => port(graph, target) !== ''))
             invalid('可选音视频的原始输入及镜像必须为空；请提供本身支持空参考的 API 图。');
         }
+        for (const slot of input.latentSlots ?? []) {
+          if (slotIds.has(slot.slotId)) invalid('潜变量槽位与其他参考槽位重复。');
+          slotIds.add(slot.slotId);
+          if (graph[slot.port.nodeId]?.class_type !== 'NarrativeOSH3LatentLoader' || slot.port.inputName !== 'filename' || slot.port.jsonPath ||
+            slot.sha256Port.nodeId !== slot.port.nodeId || slot.sha256Port.inputName !== 'sha256' || slot.sha256Port.jsonPath)
+            invalid('H3潜变量必须映射到已存在的安全Loader文件名和SHA256输入，不能替换LATENT连线或任意文件读取节点。');
+          claim(slot.port, 'string'); claim(slot.sha256Port, 'string');
+          for (const target of slot.mirrorPorts ?? []) claim(target, 'string');
+          if (slot.optional && [slot.port, slot.sha256Port, ...(slot.mirrorPorts ?? [])].some(target => port(graph, target) !== ''))
+            invalid('可选潜变量输入及哈希须在用户原图中为空，不能把有默认来源的输入当作跳过。');
+        }
+        if (!!input.latentSlots?.length !== !!input.continuationControls)
+          invalid('潜变量槽位与续接边界映射须一起登记；软件不会自动补续接节点。');
+        if (input.continuationControls) {
+          const controls = input.continuationControls;
+          claim(controls.sourceEndPort, 'number'); claim(controls.contextPort, 'number');
+          if ([controls.sourceEndPort, controls.contextPort].some(target => numericPort(graph, target) <= 0 ||
+            (controls.unit === 'frames' && !Number.isInteger(numericPort(graph, target)))))
+            invalid('续接边界映射须指向原图中有效的正秒数或完整帧数。');
+          if (controls.strategyPort) {
+            claim(controls.strategyPort, 'string');
+            if (port(graph, controls.strategyPort) !== controls.strategy) invalid('续接策略声明与原图输入不一致。');
+          }
+          if (controls.strategy === 'guide_redraw') {
+            if (!controls.redrawPort) invalid('引导加重绘需要明确的重绘输入映射。');
+            claim(controls.redrawPort!, 'number');
+            const strength = numericPort(graph, controls.redrawPort!);
+            if (strength <= 0 || strength > 1) invalid('原图软重绘强度须大于零且不超过一。');
+          } else if (controls.redrawPort) invalid('当前续接策略不能声明软重绘输入。');
+          const native = graph[controls.sourceEndPort.nodeId];
+          if (native?.class_type === 'NarrativeOSH3Continuation' || graph[controls.contextPort.nodeId]?.class_type === 'NarrativeOSH3Continuation') {
+            if (native?.class_type !== 'NarrativeOSH3Continuation' || controls.unit !== 'frames' || controls.sourceEndPort.inputName !== 'source_end_frames' ||
+              controls.contextPort.nodeId !== controls.sourceEndPort.nodeId || controls.contextPort.inputName !== 'context_frames' ||
+              controls.sourceEndPort.jsonPath || controls.contextPort.jsonPath || native.inputs.strategy !== controls.strategy)
+              invalid('原生H3续接的帧边界和策略声明须对应同一原图节点，不能改变或猜测实际输入。');
+            if (controls.strategyPort && (controls.strategyPort.nodeId !== controls.sourceEndPort.nodeId || controls.strategyPort.inputName !== 'strategy' || controls.strategyPort.jsonPath))
+              invalid('原生H3策略映射必须对应续接节点本身。');
+            if (controls.strategy === 'guide_redraw' && (controls.redrawPort?.nodeId !== controls.sourceEndPort.nodeId || controls.redrawPort.inputName !== 'redraw_strength' || controls.redrawPort.jsonPath))
+              invalid('原生H3软重绘映射必须对应续接节点本身。');
+            if (controls.strategy !== 'guide_redraw' && native!.inputs.redraw_strength !== undefined && native!.inputs.redraw_strength !== 0)
+              invalid('原生H3引导或硬保护策略的原图重绘强度须为零，不能把软重绘当硬锁。');
+          }
+        }
         const readOnlyTiming = [input.frameRatePort, input.totalFramesPort,
           ...(input.shotPromptSlots ?? []).flatMap(slot => [slot.startFramesPort, slot.lengthFramesPort])].filter((value): value is Port => !!value);
         for (const target of readOnlyTiming) {
@@ -594,6 +732,8 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
           ...(input.negativeMirrors ? { negativeMirrors: input.negativeMirrors } : {}),
           imageSlots: input.imageSlots, outputNodeId: input.outputNodeId, ...(input.outputPackNodeId ? { outputPackNodeId: input.outputPackNodeId } : {}),
           ...(input.referenceMediaSlots ? { referenceMediaSlots: input.referenceMediaSlots } : {}),
+          ...(input.latentSlots ? { latentSlots: input.latentSlots } : {}),
+          ...(input.continuationControls ? { continuationControls: input.continuationControls } : {}),
           ...(input.shotPromptSlots ? { shotPromptSlots: input.shotPromptSlots } : {}),
           ...(input.frameRatePort ? { frameRatePort: input.frameRatePort } : {}),
           ...(input.totalFramesPort ? { totalFramesPort: input.totalFramesPort } : {}),
@@ -626,7 +766,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
         const selectedShot = shot(state, input.shotRef), selectedPrompt = prompt(state, input.promptRef), selectedWorkflow = workflow(state, input.workflowRef);
         if (selectedPrompt.shotRef !== selectedShot.shotRef || selectedPrompt.shotVersion !== selectedShot.version) invalid('视频提示词与当前镜头版本不一致。');
         if (selectedWorkflow.globalPromptPort && !selectedPrompt.global) invalid('这份工作流还需要全局参考提示词。');
-        generationSeconds(selectedWorkflow, input.generationDuration);
+        const samplingSeconds = generationSeconds(selectedWorkflow, input.generationDuration);
         const durationControl = selectedWorkflow.durationControl;
         if (sceneBlocks(narrative, selectedShot.sceneRef, selectedShot.blockRefs).fingerprint !== selectedShot.narrativeFingerprint) invalid('剧本已变化，请先复核镜头。');
         if (shotSpaceChanged(state, selectedShot, narrative)) invalid('房间布局已变化，请先复核镜头。');
@@ -711,6 +851,13 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
         });
         const previous = input.planRef ? plan(state, input.planRef) : undefined;
         if (previous && previous.shotRef !== selectedShot.shotRef) invalid('执行方案不能转移到其他镜头。');
+        if (!input.continuation && selectedWorkflow.latentSlots?.some(slot => !slot.optional)) invalid('这份续接工作流需要准确的潜变量来源绑定。');
+        let continuation: ContinuationRecord | undefined;
+        if (input.continuation) {
+          const errors = continuationWindowErrors(input.continuation, samplingSeconds, selectedWorkflow);
+          if (errors.length) invalid(errors.join(' '));
+          continuation = { ...continuationSource(state, input.continuation, narrative, input.planRef), strategy: selectedWorkflow.continuationControls!.strategy };
+        }
         const planRef = previous?.planRef ?? system.newRef('video_plan'), version = (previous?.version ?? 0) + 1;
         const savedPlan: ProductionState['plans'][number] = { planRef, version, shotRef: selectedShot.shotRef, shotVersion: selectedShot.version,
           narrativeFingerprint: selectedShot.narrativeFingerprint, promptRef: selectedPrompt.promptRef, promptVersion: selectedPrompt.version,
@@ -719,6 +866,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
           ...(shotPrompts ? { shotPrompts } : {}),
           ...(nativeTimeline ? { nativeTimeline } : {}),
           ...(input.generationDuration !== undefined ? { generationDuration: input.generationDuration } : {}),
+          ...(continuation ? { continuation } : {}), ...(input.connectionIntent ? { connectionIntent: input.connectionIntent } : {}),
           ...(input.pacing ? { pacing: input.pacing } : {}), createdAt: system.now() };
         if (savedPlan.pacing) {
           const errors = validateVideoPacing(savedPlan.pacing, pacingSummary(state, savedPlan)?.generationSeconds, pacingBlocks(state, narrative, savedPlan));
@@ -732,6 +880,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       if (!Value.Check(VideoJobSubmitInputSchema, input)) invalid('视频任务参数无效。');
       scope(input.scopeRef, ctx, 'write');
       const replay = replayWrite('video_job_submit', input, ctx); if (replay) return replay;
+      await validatePlanFiles(input.scopeRef, input.planRef, input.expectedPlanVersion);
       const server = await selectedServer(input.serverRef); const providerUrl = server.apiUrl.trim();
       return write('video_job_submit', input, ctx, (state, narrative) => {
         const selectedPlan = executablePlan(state, narrative, input.planRef, input.expectedPlanVersion);
@@ -755,6 +904,8 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       if (!Value.Check(VideoJobRetryInputSchema, input)) invalid('重试任务参数无效。');
       scope(input.scopeRef, ctx, 'write');
       const replay = replayWrite('video_job_retry', input, ctx); if (replay) return replay;
+      const retryJob = persistence.read.production.read(input.scopeRef)?.jobs.find(job => job.jobRef === input.jobRef) ?? missing();
+      await validatePlanFiles(input.scopeRef, retryJob.planRef, retryJob.planVersion);
       const server = await selectedServer(input.serverRef); const providerUrl = server.apiUrl.trim();
       return write('video_job_retry', input, ctx, (state, narrative) => {
         const prior = state.jobs.find(item => item.jobRef === input.jobRef) ?? missing();
@@ -823,6 +974,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
         if (!claimJob(scopeRef, jobRef)) return;
         try {
           generationSeconds(selectedWorkflow, selectedPlan.generationDuration);
+          if (selectedPlan.continuation) await validatePlanFiles(scopeRef, selectedPlan.planRef, selectedPlan.version);
           if (comfy.checkWorkflow) {
             const check = await comfy.checkWorkflow({ baseUrl: job.providerUrl, graph: selectedWorkflow.graph })
               .catch(() => ({ status: 'unavailable', message: '暂时无法读取服务器节点清单，请检查连接后重试。', issues: [] }));
@@ -837,6 +989,9 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
             references: selectedPlan.references,
             ...(selectedPlan.mediaReferences ? { mediaReferences: selectedPlan.mediaReferences,
               readReferenceMedia: (hash: string) => referenceMediaFiles?.read(hash) ?? invalid('参考音视频存储不可用。') } : {}),
+            ...(selectedPlan.continuation ? { continuation: selectedPlan.continuation,
+              latentReferences: [{ slotId: selectedPlan.continuation.slotId, sha256: selectedPlan.continuation.sha256, sizeBytes: selectedPlan.continuation.sourceArtifactSizeBytes }],
+              readLatentArtifact: (hash: string) => ports.h3LatentFiles?.read(hash) ?? invalid('潜变量归档回读不可用。') } : {}),
             readImage: hash => imageFiles.read(hash) });
           updateJob(scopeRef, jobRef, row => { row.providerPromptId = result.promptId; row.status = 'running'; row.stage = '云端已接收，正在生成'; });
         } catch (error) {
