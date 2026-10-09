@@ -8,3 +8,4 @@ export { createReferenceMediaFiles } from './reference-media.js';
 export { writeArchiveFiles, verifyArchiveFiles, copyArchiveData } from './archive-files.js';
 
 export { createOutputArtifactFiles } from './output-artifacts.js';
+export { createH3LatentFiles } from './h3-latent.js';
