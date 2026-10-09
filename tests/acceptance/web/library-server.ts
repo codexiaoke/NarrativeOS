@@ -78,6 +78,16 @@ const accountPath = join(directory, 'account.json'); await createAccountStore(ac
 const configPath = join(directory, 'config.json'); const config = defaultApplicationConfig(); if (withTasks) config.comfyui = { apiUrl: 'http://127.0.0.1:1' }; await writeFile(configPath, JSON.stringify(config), { mode: 0o600 });
 const server = bootstrap({ ...options, ontologyPath: resolve('ontologies/filmmaking/versions/0.2.0/manifest.json'), accountPath, configPath,
   webDirectory: resolve('apps/web/dist'), instanceId: 'library-browser-fixture', credentials: [{ token: 'fixture-only', context: ctx }] });
+if (process.argv.includes('--response-loss')) {
+  const paths = new Set(['/api/assets/adopt', '/api/studio/adopt', '/api/production/video/feedback', '/api/production/video/adopt', '/api/production/reference/import']);
+  const dropped = new Set<string>();
+  server.addHook('onSend', async (request, reply, payload) => {
+    if (!paths.has(request.url) || reply.statusCode !== 200 || typeof payload !== 'string') return payload;
+    const result = JSON.parse(payload), first = !dropped.has(request.url); dropped.add(request.url);
+    console.log(JSON.stringify({ path: request.url, idempotencyKey: (request.body as { idempotencyKey: string }).idempotencyKey, replayed: result.replayed, responseDropped: first }));
+    return first ? '{"acknowledgement":"deliberately lost in isolated fixture"}' : payload;
+  });
+}
 const origin = await server.listen({ host: '127.0.0.1', port: 0 });
 console.log(JSON.stringify({ url: `${origin}/?project=${target.project.projectRef}`, directory, scopeRef: target.scope.scopeRef }));
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, async () => { await server.close(); await rm(directory, { recursive: true, force: true }); });

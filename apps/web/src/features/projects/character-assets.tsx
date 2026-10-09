@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Dialog } from 'radix-ui';
-import { MediaReadOutputSchema, MediaWriteOutputSchema, type MediaReadOutput } from '@narrativeos/contracts/media';
+import { MediaReadOutputSchema, MediaWriteOutputSchema, type MediaReadOutput, type AssetImportInput, type AssetAdoptInput, type AssetReviewInput } from '@narrativeos/contracts/media';
 import { api } from '../../lib/api-client';
 import { Button } from '@/components/ui/button';
 import { ImageFilePicker } from '@/components/ui/image-file-picker';
+import { useWriteRecovery } from '@/lib/use-write-recovery';
+import { isWriteRejection, UNCONFIRMED_WRITE_MESSAGE } from '@/lib/write-recovery';
+type Pending = { path: '/api/assets/import'; input: AssetImportInput } | { path: '/api/assets/adopt'; input: AssetAdoptInput } | { path: '/api/assets/review'; input: AssetReviewInput };
 
 const purposeName = { face_closeup: '脸部近景', full_body: '全身参考', side_profile: '侧脸参考', expression: '表情参考',
   outfit: '服装细节', action_pose: '动作姿态' };
@@ -25,7 +28,9 @@ export function CharacterAssets({ scopeRef, characterRef, characterName }: { sco
   const [data, setData] = useState<MediaReadOutput>();
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const recovery = useWriteRecovery<Pending>(`character-assets:${scopeRef}:${characterRef}`);
+  const busy = preparing || recovery.busy, locked = busy || !!recovery.pending;
   const [fileChoice, setFileChoice] = useState<{ requirementRef: string; file: File }>();
   const [compare, setCompare] = useState<string[]>([]);
   const [viewer, setViewer] = useState<string[]>([]);
@@ -39,11 +44,10 @@ export function CharacterAssets({ scopeRef, characterRef, characterName }: { sco
       .catch(e => { if (!controller.signal.aborted) setError(message(e)); });
     return () => controller.abort();
   }, [scopeRef, characterRef, refresh]);
-  async function act(work: () => Promise<unknown>) {
-    setBusy(true); setError('');
-    try { await work(); setRefresh(value => value + 1); }
-    catch (e) { setError(message(e)); }
-    finally { setBusy(false); }
+  async function write(operation: Pending) {
+    setError('');
+    try { await recovery.run(operation, request => api(request.path, request.input, MediaWriteOutputSchema)); setRefresh(value => value + 1); }
+    catch (e) { setError(isWriteRejection(e) ? message(e) : UNCONFIRMED_WRITE_MESSAGE); }
   }
   const looks = data ? [...new Set(data.looks.map(item => item.lookRef))].map(ref => latest(data.looks.filter(item => item.lookRef === ref))!) : [];
   const requirements = data ? [...new Set(data.requirements.map(item => item.requirementRef))].map(ref => latest(data.requirements.filter(item => item.requirementRef === ref))!) : [];
@@ -60,14 +64,18 @@ export function CharacterAssets({ scopeRef, characterRef, characterName }: { sco
   };
   const selectCompare = (ref: string) => setCompare(current => current.includes(ref) ? current.filter(item => item !== ref) : [...current.slice(-1), ref]);
   async function upload(requirementRef: string) {
-    if (!data || fileChoice?.requirementRef !== requirementRef) return;
+    if (!data || fileChoice?.requirementRef !== requirementRef || locked) return;
+    setPreparing(true); setError('');
+    try {
     const file = fileChoice.file;
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 16 * 1024 * 1024) throw new Error('请选择 16 MB 以内的 PNG、JPEG 或 WebP 图片。');
-    await api('/api/assets/import', { scopeRef, expectedMediaRevision: data.revision, idempotencyKey: crypto.randomUUID(), requirementRef,
-      declaredMimeType: file.type, dataBase64: await fileBase64(file), source: { kind: 'user_import', note: '网页上传' } }, MediaWriteOutputSchema);
+    await write({ path: '/api/assets/import', input: { scopeRef, expectedMediaRevision: data.revision, idempotencyKey: crypto.randomUUID(), requirementRef,
+      declaredMimeType: file.type as AssetImportInput['declaredMimeType'], dataBase64: await fileBase64(file), source: { kind: 'user_import', note: '网页上传' } } });
+    } catch (e) { setError(message(e)); } finally { setPreparing(false); }
   }
   return <section aria-label={`${characterName}的人物资产`} className="asset-section space-y-4">
-    <div className="asset-section-heading"><div><h3>{characterName} · 人物资产</h3><p className="text-sm text-muted-foreground">查看候选原图，比较后按用途采用。</p></div><div className="flex gap-2"><Button variant="outline" disabled={busy || compare.length !== 2} onClick={() => { setOriginal(false); setViewer(compare); }}>比较已选两张</Button><Button variant="outline" disabled={busy} onClick={() => setRefresh(value => value + 1)}>刷新资产</Button></div></div>
+    {recovery.pending && !busy && <div role="status" className="space-y-2"><p className="text-sm">上次保存的结果尚未确认，重试会核对同一次操作。</p><Button size="sm" onClick={() => void write(recovery.pending!)}>核对并重试素材操作</Button></div>}
+    <div className="asset-section-heading"><div><h3>{characterName} · 人物资产</h3><p className="text-sm text-muted-foreground">查看候选原图，比较后按用途采用。</p></div><div className="flex gap-2"><Button variant="outline" disabled={locked || compare.length !== 2} onClick={() => { setOriginal(false); setViewer(compare); }}>比较已选两张</Button><Button variant="outline" disabled={locked} onClick={() => setRefresh(value => value + 1)}>刷新资产</Button></div></div>
     {error && <p role="alert" className="rounded-lg border border-rose-400/30 p-3 text-sm text-rose-300">{error}</p>}
     {!data && !error && <p role="status">正在读取人物资产…</p>}
     {data && !looks.length && <p className="text-sm text-muted-foreground">尚未保存造型。可以先在 AI 客户端里讨论造型和图片需求。</p>}
@@ -79,7 +87,7 @@ export function CharacterAssets({ scopeRef, characterRef, characterName }: { sco
         return <section key={need.requirementRef} aria-label={`${purposeName[need.purpose]}候选`} className="asset-requirement space-y-3">
           <div><h4 className="font-medium">{purposeName[need.purpose]} · 需求第 {need.version} 版</h4><p className="mt-1 text-sm">{need.brief}</p><p className="mt-1 text-xs text-muted-foreground">来源：{need.source.kind === 'user' ? '用户' : 'AI 提案'} · {need.source.note}</p>{needReview.length > 0 && <p role="status" className="mt-2 text-sm text-amber-300">待复核：{needReview.map(reason => reasonName[reason]).join('、')}</p>}</div>
           {prompt && <details className="rounded-md bg-muted/60 p-3 text-sm"><summary className="cursor-pointer font-medium">图片提示词 · 第 {prompt.version} 版 · {framingName[prompt.framing]}</summary><p className="mt-2 text-muted-foreground">重点：{prompt.focus}</p><p className="mt-2 whitespace-pre-wrap leading-6">{prompt.text}</p><p className="mt-2 text-xs text-muted-foreground">来源：{prompt.source.kind === 'user' ? '用户' : 'AI 提案'} · {prompt.source.note}</p>{data.promptReviews.some(item => item.ref === prompt.promptRef) && <p className="mt-2 text-amber-300">这版提示词需要复核。</p>}</details>}
-          <div className="flex flex-wrap items-center gap-2"><ImageFilePicker label={`选择${purposeName[need.purpose]}图片`} fileName={fileChoice?.requirementRef === need.requirementRef ? fileChoice.file.name : undefined} disabled={busy} onFile={file => setFileChoice(file ? { requirementRef: need.requirementRef, file } : undefined)} /><Button variant="outline" disabled={busy || fileChoice?.requirementRef !== need.requirementRef || !!needReview.length} onClick={() => void act(() => upload(need.requirementRef))}>{busy ? '处理中…' : '导入为候选'}</Button></div>
+          <div className="flex flex-wrap items-center gap-2"><ImageFilePicker label={`选择${purposeName[need.purpose]}图片`} fileName={fileChoice?.requirementRef === need.requirementRef ? fileChoice.file.name : undefined} disabled={locked} onFile={file => setFileChoice(file ? { requirementRef: need.requirementRef, file } : undefined)} /><Button variant="outline" disabled={locked || fileChoice?.requirementRef !== need.requirementRef || !!needReview.length} onClick={() => void upload(need.requirementRef)}>{busy ? '处理中…' : '导入为候选'}</Button></div>
           {!candidates.length && <p className="text-sm text-muted-foreground">还没有图片候选。</p>}
           {!!candidates.length && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{candidates.map(candidate => {
             const asset = assetByRef.get(candidate.assetRef)!;
@@ -94,8 +102,8 @@ export function CharacterAssets({ scopeRef, characterRef, characterName }: { sco
                 {asset.reusedFrom && <p className="text-xs text-muted-foreground">从作品素材复用：{asset.reusedFrom.note} · <a href={`/?project=${encodeURIComponent(asset.reusedFrom.projectRef)}`} target="_blank" rel="noopener noreferrer" className="underline">查看来源作品</a></p>}
                 <p className="text-xs text-muted-foreground">需求第 {candidate.requirementVersion} 版{candidate.promptVersion ? ` · 提示词第 ${candidate.promptVersion} 版` : ''}</p>
                 {reasons.length > 0 && <p className="text-amber-300">{reasons.map(reason => reasonName[reason]).join('、')}</p>}
-                <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => { setOriginal(false); setViewer([candidate.candidateRef]); }}>查看原图</Button><Button size="sm" variant="outline" aria-pressed={compare.includes(candidate.candidateRef)} onClick={() => selectCompare(candidate.candidateRef)}>{compare.includes(candidate.candidateRef) ? '取消对比' : '加入对比'}</Button>{reasons.length > 0 && <Button size="sm" variant="outline" disabled={busy} onClick={() => setReviewChoice({ candidateRef: candidate.candidateRef, note: '' })}>复核这张</Button>}<Button size="sm" disabled={busy || adopted || !!reasons.length} onClick={() => void act(() => api('/api/assets/adopt', { scopeRef, expectedMediaRevision: data.revision, idempotencyKey: crypto.randomUUID(), requirementRef: need.requirementRef, candidateRef: candidate.candidateRef }, MediaWriteOutputSchema))}>{adopted ? '已采用' : '采用这张'}</Button></div>
-                {reviewChoice?.candidateRef === candidate.candidateRef && <div className="space-y-2 rounded-md border p-2"><label className="block text-xs font-medium" htmlFor={`review-${candidate.candidateRef}`}>对照当前设定后，说明为什么这张图仍可使用</label><textarea id={`review-${candidate.candidateRef}`} value={reviewChoice.note} onChange={event => setReviewChoice({ candidateRef: candidate.candidateRef, note: event.target.value })} rows={3} maxLength={2000} className="w-full rounded-md border bg-background p-2 text-sm" /><div className="flex gap-2"><Button size="sm" disabled={busy || !reviewChoice.note.trim()} onClick={() => void act(() => api('/api/assets/review', { scopeRef, expectedMediaRevision: data.revision, idempotencyKey: crypto.randomUUID(), candidateRef: candidate.candidateRef, note: reviewChoice.note.trim() }, MediaWriteOutputSchema))}>确认复核</Button><Button size="sm" variant="outline" onClick={() => setReviewChoice(undefined)}>取消</Button></div></div>}
+                <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => { setOriginal(false); setViewer([candidate.candidateRef]); }}>查看原图</Button><Button size="sm" variant="outline" aria-pressed={compare.includes(candidate.candidateRef)} onClick={() => selectCompare(candidate.candidateRef)}>{compare.includes(candidate.candidateRef) ? '取消对比' : '加入对比'}</Button>{reasons.length > 0 && <Button size="sm" variant="outline" disabled={locked} onClick={() => setReviewChoice({ candidateRef: candidate.candidateRef, note: '' })}>复核这张</Button>}<Button size="sm" disabled={locked || adopted || !!reasons.length} onClick={() => void write({ path: '/api/assets/adopt', input: { scopeRef, expectedMediaRevision: data.revision, idempotencyKey: crypto.randomUUID(), requirementRef: need.requirementRef, candidateRef: candidate.candidateRef } })}>{adopted ? '已采用' : '采用这张'}</Button></div>
+                {reviewChoice?.candidateRef === candidate.candidateRef && <div className="space-y-2 rounded-md border p-2"><label className="block text-xs font-medium" htmlFor={`review-${candidate.candidateRef}`}>对照当前设定后，说明为什么这张图仍可使用</label><textarea id={`review-${candidate.candidateRef}`} disabled={locked} value={reviewChoice.note} onChange={event => setReviewChoice({ candidateRef: candidate.candidateRef, note: event.target.value })} rows={3} maxLength={2000} className="w-full rounded-md border bg-background p-2 text-sm" /><div className="flex gap-2"><Button size="sm" disabled={locked || !reviewChoice.note.trim()} onClick={() => void write({ path: '/api/assets/review', input: { scopeRef, expectedMediaRevision: data.revision, idempotencyKey: crypto.randomUUID(), candidateRef: candidate.candidateRef, note: reviewChoice.note.trim() } })}>确认复核</Button><Button size="sm" variant="outline" onClick={() => setReviewChoice(undefined)}>取消</Button></div></div>}
               </div>
             </article>;
           })}</div>}
