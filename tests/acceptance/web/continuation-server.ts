@@ -61,12 +61,13 @@ async function seedJob(planRef: string, jobRef: string, frames: number, withArch
 }
 const archive = await seedJob(first.ref, 'fixture-source-job', 73);
 await seedJob(first.ref, 'fixture-no-latent-job', 73, false);
+const targetPrompt = production.videoPromptSave({ ...base(), shotRef: shot.ref, positive: 'Independent target prompt for source-dependency review fixture.', source }, ctx);
 const continuationGraph = { ...graph, '4': { class_type: 'NarrativeOSH3LatentLoader', inputs: { filename: '', sha256: '' } }, '5': { class_type: 'NarrativeOSH3Continuation', inputs: { source_end_frames: 73, context_frames: 22, strategy: 'guide', redraw_strength: 0 } } };
 const continuationWorkflow = production.workflowRegister({ ...base(), name: '原图已声明续接（隔离）', fileName: 'synthetic-continuation-api.json', apiJson: JSON.stringify(continuationGraph), promptPort: { nodeId: '1', inputName: 'text' },
   durationControl: { port: { nodeId: '2', inputName: 'seconds' }, unit: 'seconds', minimum: 1, maximum: 15, integer: false }, imageSlots: [], outputNodeId: '3',
   latentSlots: [{ slotId: 'previous-latent', label: '上段音画潜空间', format: 'narrativeos-h3-av-v1', port: { nodeId: '4', inputName: 'filename' }, sha256Port: { nodeId: '4', inputName: 'sha256' } }],
   continuationControls: { strategy: 'guide', unit: 'frames', sourceEndPort: { nodeId: '5', inputName: 'source_end_frames' }, contextPort: { nodeId: '5', inputName: 'context_frames' }, strategyPort: { nodeId: '5', inputName: 'strategy' } }, source }, ctx);
-const next = production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: continuationWorkflow.ref, references: [], generationDuration: 107 / 24,
+const next = production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: targetPrompt.ref, workflowRef: continuationWorkflow.ref, references: [], generationDuration: 107 / 24,
   continuation: { slotId: 'previous-latent', sourceJobRef: 'fixture-source-job', artifactFilename: 'latent.safetensors', sha256: archive.sha256, sourceEndSeconds: 73 / 24, contextSeconds: 22 / 24, newContentStartSeconds: 22 / 24, newContentDurationSeconds: 85 / 24, note: '隔离合成样例，只验收来源、保存与预览；未验证GPU续接。' },
   connectionIntent: { kind: 'continuous', note: '测试同动作延续的保存与范围播放。' } }, ctx);
 await seedJob(next.ref, 'fixture-target-job', 107); db.close();
@@ -75,7 +76,15 @@ const configPath = join(directory, 'config.json'), accountPath = join(directory,
 const server = bootstrap({ ...options, ontologyPath, configPath, accountPath, webDirectory: resolve('apps/web/dist'), instanceId: 'continuation-browser-fixture', credentials: [{ token: 'fixture-only', context: ctx }] });
 let loseNextPlanResponse = false;
 server.addHook('onSend', async (request, _reply, payload) => { if (loseNextPlanResponse && request.url === '/api/production/plan/save') { loseNextPlanResponse = false; return '{"unexpected":"isolated response-loss simulation"}'; } return payload; });
-process.stdin.setEncoding('utf8'); process.stdin.on('data', data => { if (String(data).trim() === 'lose-next-plan-response') { loseNextPlanResponse = true; console.log(JSON.stringify({ isolatedSimulation: 'next committed plan response becomes invalid; exact request must be replayed' })); } });
+process.stdin.setEncoding('utf8'); process.stdin.on('data', async data => {
+  if (String(data).trim() === 'lose-next-plan-response') { loseNextPlanResponse = true; console.log(JSON.stringify({ isolatedSimulation: 'next committed plan response becomes invalid; exact request must be replayed' })); }
+  if (String(data).trim() === 'change-source-prompt') {
+    const headers = { authorization: 'Bearer fixture-only' };
+    const current = (await server.inject({ method: 'POST', url: '/api/production/read', headers, payload: { scopeRef } })).json();
+    const response = await server.inject({ method: 'POST', url: '/api/production/prompt/save', headers, payload: { scopeRef, expectedProductionRevision: current.revision, idempotencyKey: `source-change-${counter++}`, promptRef: prompt.ref, shotRef: shot.ref, positive: 'Changed isolated source prompt; fixed old candidate must be explicitly reviewed.', source } });
+    console.log(JSON.stringify({ isolatedSimulation: 'source prompt dependency changed through typed business API', status: response.statusCode }));
+  }
+});
 const origin = await server.listen({ host: '127.0.0.1', port: 0 });
 console.log(JSON.stringify({ url: `${origin}/?page=production&project=${project.project.projectRef}`, directory, scopeRef, sourceJobRef: 'fixture-source-job', targetJobRef: 'fixture-target-job', syntheticOnly: true, password: 'local-test-only' }));
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, async () => { await server.close(); await rm(directory, { recursive: true, force: true }); process.exit(0); });

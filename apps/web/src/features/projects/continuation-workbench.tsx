@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { LatentInspectOutputSchema, ProductionWriteOutputSchema, type LatentInspectOutput, type ProductionReadOutput, type VideoPlanSaveInput } from '@narrativeos/contracts/production';
 import { api, ApiError } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
@@ -7,6 +7,7 @@ import { useWriteRecovery } from '@/lib/use-write-recovery';
 import { isWriteRejection, UNCONFIRMED_WRITE_MESSAGE } from '@/lib/write-recovery';
 import { connectionNames, continuationCandidates, continuationStrategyNames, existingContinuationInput, inspectedSourceMatches, parseTime, planSaveInput } from './continuation-model';
 import { VideoRangePreview } from './video-range-preview';
+import { ContinuationSourceReview } from './continuation-source-review';
 type Plan = ProductionReadOutput['plans'][number];
 const field = 'w-full rounded border bg-background p-2 text-sm';
 function TimeField({ label, value, change, zero = false, max = 15 }: { label: string; value: string; change(value: string): void; zero?: boolean; max?: number }) {
@@ -22,7 +23,9 @@ export function ContinuationWorkbench({ scopeRef, data, plan, blocked, historica
   const [intent, setIntent] = useState<NonNullable<VideoPlanSaveInput['connectionIntent']>['kind'] | ''>(plan.connectionIntent?.kind ?? ''), [intentNote, setIntentNote] = useState(plan.connectionIntent?.note ?? '');
   const [rawDuration, setRawDuration] = useState(plan.generationDuration !== undefined ? String(plan.generationDuration) : '');
   const [inspection, setInspection] = useState<LatentInspectOutput>(), [reading, setReading] = useState(false), [error, setError] = useState('');
-  const recovery = useWriteRecovery<VideoPlanSaveInput>(`production-continuation:${scopeRef}:${plan.planRef}:${plan.version}`), locked = blocked || recovery.busy || !!recovery.pending;
+  const [sourceReviewLocked, setSourceReviewLocked] = useState(false);
+  const recovery = useWriteRecovery<VideoPlanSaveInput>(`production-continuation:${scopeRef}:${plan.planRef}:${plan.version}`), locked = blocked || recovery.busy || !!recovery.pending || sourceReviewLocked;
+  const sourceReviewLock = useCallback((key: string, value: boolean) => { setSourceReviewLocked(value); onLockedChange(key, value); }, [onLockedChange]);
   const lockKey = `${plan.planRef}:${plan.version}`;
   useEffect(() => { onLockedChange(lockKey, recovery.busy || !!recovery.pending); return () => onLockedChange(lockKey, false); }, [lockKey, recovery.busy, recovery.pending, onLockedChange]);
   useEffect(() => {
@@ -54,12 +57,13 @@ export function ContinuationWorkbench({ scopeRef, data, plan, blocked, historica
       await write(input);
     } catch (error) { setError(error instanceof Error ? error.message : '请核对续接方案。'); }
   }
-  return <details open={opened || !!recovery.pending} className="space-y-3 rounded border bg-background p-2" onToggle={event => setOpened(event.currentTarget.open)}><summary className="cursor-pointer text-xs font-medium">段落连接与潜空间 · {plan.continuation ? '已绑定准确源候选' : '未绑定潜空间'}{plan.connectionIntent ? ` · ${connectionNames[plan.connectionIntent.kind]}` : ''}</summary>
+  return <details open={opened || !!recovery.pending || sourceReviewLocked} className="space-y-3 rounded border bg-background p-2" onToggle={event => setOpened(event.currentTarget.open)}><summary className="cursor-pointer text-xs font-medium">段落连接与潜空间 · {plan.continuation ? '已绑定准确源候选' : '未绑定潜空间'}{plan.connectionIntent ? ` · ${connectionNames[plan.connectionIntent.kind]}` : ''}</summary>
     <div className="mt-3 space-y-3"><p className="text-xs text-muted-foreground">公共人物、场景和道具参考提供视觉基准；上段视频或潜空间提供动态上下文。先审片，再选择准确候选续接，保存方案后另行生成。</p>
       {plan.connectionIntent && <p className="text-xs">连接安排：{connectionNames[plan.connectionIntent.kind]} · {plan.connectionIntent.note}</p>}
       {plan.continuation && <div className="space-y-1 text-xs"><p>执行方式：{continuationStrategyNames[plan.continuation.strategy]} · 源方案第{plan.continuation.sourcePlanVersion}版</p><p>上段所选上下文：原片{(plan.continuation.sourceEndSeconds - plan.continuation.contextSeconds).toFixed(3)}–{plan.continuation.sourceEndSeconds.toFixed(3)}秒 · {plan.continuation.contextSeconds}秒</p><p>本段净新增区间：原片{plan.continuation.newContentStartSeconds}–{plan.continuation.newContentStartSeconds + plan.continuation.newContentDurationSeconds}秒 · {plan.continuation.newContentDurationSeconds}秒</p><p>{plan.continuation.note}</p><details><summary>查看固定来源</summary><p className="break-all">候选：{plan.continuation.sourceJobRef} · 文件指纹：{plan.continuation.sha256}</p><p>原工作流第{plan.continuation.sourceWorkflowVersion}版 · 已保存{(plan.continuation.sourceArtifactSizeBytes / 1048576).toFixed(2)} MB</p></details></div>}
-      {reading && <p role="status" className="text-xs">正在核对源候选归档…</p>}{inspection && <div role="status" className="space-y-1 rounded bg-muted/40 p-2 text-xs"><p>{inspection.message}{inspection.sourceNeedsReview ? ' · 源方案已变化，需复核。' : ''}</p>{inspection.metadata && <p>视频{inspection.metadata.video.frameCount}帧 · {inspection.metadata.video.durationSeconds.toFixed(3)}秒 · {inspection.metadata.video.width}×{inspection.metadata.video.height} · 音频{inspection.metadata.audio.durationSeconds.toFixed(3)}秒</p>}{inspection.lineage.length > 0 && <details><summary>来源链 · {inspection.lineage.length}段</summary>{inspection.lineage.map(row => <p key={row.jobRef} className="break-all">方案第{row.planVersion}版 · 源结束点{row.sourceEndSeconds}秒 · 上下文{row.contextSeconds}秒 · {row.jobRef}</p>)}</details>}</div>}
+      {reading && <p role="status" className="text-xs">正在核对源候选归档…</p>}{inspection && <div role="status" className="space-y-1 rounded bg-muted/40 p-2 text-xs"><p>{inspection.message}{inspection.sourceNeedsReview ? ' · 源方案存在变更；本段是否仍复用见下方来源复核。' : ''}</p>{inspection.metadata && <p>视频{inspection.metadata.video.frameCount}帧 · {inspection.metadata.video.durationSeconds.toFixed(3)}秒 · {inspection.metadata.video.width}×{inspection.metadata.video.height} · 音频{inspection.metadata.audio.durationSeconds.toFixed(3)}秒</p>}{inspection.lineage.length > 0 && <details><summary>来源链 · {inspection.lineage.length}段</summary>{inspection.lineage.map(row => <p key={row.jobRef} className="break-all">方案第{row.planVersion}版 · 源结束点{row.sourceEndSeconds}秒 · 上下文{row.contextSeconds}秒 · {row.jobRef}</p>)}</details>}</div>}
       {plan.continuation && targetJob && <VideoRangePreview scopeRef={scopeRef} jobRef={targetJob.jobRef} start={plan.continuation.newContentStartSeconds} duration={plan.continuation.newContentDurationSeconds} label="本段净新增预览" />}
+      {plan.continuation && <ContinuationSourceReview scopeRef={scopeRef} data={data} plan={plan} inspection={inspection} historical={historical} blocked={blocked || recovery.busy || !!recovery.pending} onChanged={onChanged} onLockedChange={sourceReviewLock} />}
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}{recovery.pending && !recovery.busy && <div role="status" className="space-y-2"><p className="text-xs">上次续接保存的结果尚未确认。原请求保留，核对不会重复新建下一段。</p><Button type="button" size="sm" disabled={blocked} onClick={() => void write(recovery.pending!)}>核对并重试续接保存</Button></div>}
       {!historical && !editing && <Button type="button" size="sm" variant="outline" disabled={locked} onClick={() => setEditing(true)}>安排本段连接</Button>}
       {editing && <form className="space-y-3 rounded border p-3" onSubmit={event => { event.preventDefault(); void save(); }}><fieldset disabled={locked} className="space-y-3">
