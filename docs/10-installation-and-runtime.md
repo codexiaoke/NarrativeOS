@@ -1,22 +1,22 @@
 # 10 一条命令安装与持久运行
 
-本文件定义完整目标行为。已实现本地私有验收包的 setup/start/stop/status/基础 doctor/open、管理员密码网页登录、macOS 默认实例登录启动项、显式 upgrade 与更新中断恢复、stdio 桥；通用 backup/restore 尚未实现。公开 npm 包名尚未确认归属或发布，不能用公开包名示例安装。实际完成范围见 [13 实施记录](13-first-delivery-implementation.md)。开发者目录见 [09](09-directory-structure.md)。
+本文件定义完整目标行为。已实现本地私有验收包的 setup/start/stop/status/基础 doctor/open、管理员密码网页登录、macOS 默认实例登录启动项、显式 upgrade 与更新中断恢复、stdio 桥；完整实例备份恢复与作品迁移已经实现。公开包名使用 @codexiaoke/narrativeos，发布与实际注册表验收见29；尚未完成发布前不能将公开命令标为已可用。实际完成范围见 [13 实施记录](13-first-delivery-implementation.md)。开发者目录见 [09](09-directory-structure.md)。
 
 ## 用户入口
 
 计划使用：
 
 ```bash
-npx @narrativeos/cli@latest setup
+npx @codexiaoke/narrativeos@latest setup
 ```
 
 `npx` 查找并执行包暴露的命令，`setup` 是我们实现的子命令。`npx install xxx` 会把 `install` 当成要执行的程序，不能表达「安装并配置我们的服务」。npm 缺少对应包时会下载到缓存，再运行它。[npm npx 文档](https://docs.npmjs.com/cli/v11/commands/npx/)。
 
-需要省去 npm 自己的下载确认时，可用 `npx --yes @narrativeos/cli@latest setup`。这只控制 npm 确认，不代表用户已授权任意客户端配置覆盖或外部生成。
+需要省去 npm 自己的下载确认时，可用 `npx --yes @codexiaoke/narrativeos@latest setup`。这只控制 npm 确认，不代表用户已授权任意客户端配置覆盖或外部生成。
 
 普通用户需要已安装受支持的 Node.js / npm，不需要 pnpm、Git、源码构建或另装数据库。首版以 Node.js 24 LTS 验证；没有 Node 的机器需要先安装运行时，后续再考虑带运行时的独立安装入口。客户端附带的 Node 只有路径、版本和生命周期都通过验证后才能复用。
 
-一条命令负责安装和启动。选择连接的客户端、导入用户自己的工作流仍是必要步骤；这些信息无法由安装器猜出。Jev 是按需配置的文本判断能力，未配置时仅依赖它的场景标记待设置；服务、配置网页、本体图谱规则和其他不依赖 Jev 的动作继续可用，不能把整个实例误报为未就绪。
+一条命令负责安装和启动。选择连接的客户端、导入用户自己的工作流仍是必要步骤；这些信息无法由安装器猜出。内容判断由外部客户端 LLM 完成，软件不调用 Jev 或内置创作模型。
 
 ## 一个公开 npm 包
 
@@ -28,7 +28,7 @@ npx @narrativeos/cli@latest setup
 
 ```json
 {
-  "name": "@narrativeos/cli",
+  "name": "@codexiaoke/narrativeos",
   "type": "module",
   "bin": {
     "narrativeos": "dist/cli.mjs"
@@ -72,7 +72,7 @@ dist/package/                   # 构建产生的发行暂存目录
 3. 创建独立数据目录、实例标识和访问凭证；已有实例保留原数据与配置。数据库初始化 / 迁移经服务维护入口执行。
 4. 创建稳定启动入口，登记本机实例和程序版本。启动后台服务，做带身份的健康检查，验证连接的是本次实例。
 5. 为用户选定的客户端配置 MCP 和技能。合并前备份，只维护 NarrativeOS 自己的配置项；客户端不支持自动写入时提供可导入配置并明确尚未连接。
-6. 打开本地网页，报告实际地址、数据位置、服务状态、Jev 配置就绪状态及各客户端的连接结果。浏览器未打开不影响服务已经运行的事实。
+6. 打开本地网页，报告实际地址、数据位置、服务状态、各客户端的连接结果。浏览器未打开不影响服务已经运行的事实。
 
 持久安装建议由 npm 在隔离的版本目录安装同一个精确版本，复用其依赖解析；不能只复制 npx 缓存里的一段入口脚本。安装器保留现有可用版本，新版本未通过健康检查前不切换 active 指针。
 

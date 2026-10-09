@@ -36,6 +36,7 @@ export async function buildClientBundle(input: { resources: string; destination:
       // template version and accidentally reuse an older skill bundle.
       await json(join(input.destination, '.codex-plugin', 'plugin.json'), { ...plugin, version: input.releaseVersion });
       await json(join(input.destination, '.mcp.json'), mcp);
+      await cp(join(source, 'README.md'), join(input.destination, 'README.md'));
     } else {
       const connector = JSON.parse(await readFile(join(source, 'templates', 'connector-meta.json'), 'utf8'));
       await json(join(input.destination, 'connector-meta.json'), { ...connector, version: integration.resourceVersion });

@@ -1,31 +1,72 @@
-# NarrativeOS 本地验收包
+# NarrativeOS
 
-这是未公开发布的 macOS / Node 24 验收版本，不能用公开 npm 包名安装。
+NarrativeOS 是本机运行的故事、剧本、素材和视频制作服务。通过 Codex 或 WorkBuddy 共创，网页负责阅读、配置、候选选择与媒体预览。视频连接用户自己的 ComfyUI 服务器，使用用户导入的原始 API 工作流。
 
-从已取得的本地发行包执行：
+当前支持 macOS 和 Node.js 24；尚未发布 Windows/Linux 支持。
 
-```sh
-npx --yes --package /absolute/path/narrativeos-cli.tgz narrativeos setup --package /absolute/path/narrativeos-cli.tgz
-```
+## 安装
 
-安装结果会显示稳定 launcher 的绝对路径。交互式安装会打开首次设置页，在网页上为本机 `admin` 账号设置密码；非交互式安装可运行 `node /absolute/path/launcher.mjs open`。完成后，`open` 和固定本机地址都可进入登录页，默认显示作品列表。用 `node /absolute/path/launcher.mjs status` 查询；其他已实现命令：start、stop、doctor，`connect --client codex|workbuddy [--output <新目录>]` 生成本机接入包，以及客户端用的 `mcp --stdio --client codex` / `workbuddy`。
-
-`--root /absolute/path` 可选择隔离实例目录。重复 setup 保留数据和配置，不静默升级。应用配置为产品根目录的 `config/config.json`；程序、数据、日志分别保存。
-
-显式更新时，从新发行包运行：
+先安装 Node.js 24，然后执行：
 
 ```sh
-npx --yes --package /absolute/path/new-narrativeos-cli.tgz narrativeos upgrade --package /absolute/path/new-narrativeos-cli.tgz
+npx --yes @codexiaoke/narrativeos@latest setup
 ```
 
-更新保留应用配置和客户端凭证，在停止旧服务后备份一致数据库，维护期间不接收业务写入。新版本健康检查通过再激活；激活前失败恢复原数据与版本，激活后恢复不会丢弃后续作品。中断时使用新发行包执行 `upgrade --recover`；已有新版稳定入口也能运行该命令。备份位于 `data/backups/`，不能把它当作包含凭证或媒体的通用导出包。
+交互式安装会打开网页，在首次设置页为本机 admin 账号设置密码。软件安装到用户的持久目录，后台服务不依赖 npx 缓存或终端保持打开。重复 setup 保留已有数据，不静默升级。
 
-默认 macOS 实例通过用户级 LaunchAgent 在登录时启动；服务意外退出后最多约 60 秒重新检查并启动。`stop` 停止本次登录会话的启动项和服务；`start` 重新启用。自定义 `--root` 实例不自动注册启动项。
+```sh
+npx --yes @codexiaoke/narrativeos@latest open
+npx --yes @codexiaoke/narrativeos@latest status
+npx --yes @codexiaoke/narrativeos@latest doctor
+```
 
-当前实现分集与长作品阅读、连续性报告、本体图谱与版本、统一素材检索和跨作品复用、人物声音身份、用户原始 API 工作流导入/输入映射/可选参考、批量队列、多服务器与统一任务中心。剪辑网页支持字幕、图文和真实音轨，本机后台导出 MP4 或携带素材的 OTIO 工程包。精确质量仍须查看实际结果；工程透明文字图层不是剪辑软件原生标题。
+## 导入 Codex 自定义插件
 
-安装保留一般依赖脚本关闭，只运行精确固定版本的 ffmpeg-static 官方下载器并检查 FFmpeg/ffprobe 可执行性；沿用已有系统代理。随包提供 Noto Sans SC 字体和 OFL 许可证。渲染工具下载失败时不激活新版本，原数据保留。
+安装 Codex 后执行：
 
-接入包资源版本0.7.0、契约版本0.5.0，包含按业务动作生成的正式输入字段参考。接入包生成不等于已安装到客户端；更新服务也不自动替换客户端技能副本。实际 AI 客户端、外部模型质量及剪辑软件导入分别验收。尚无公开发布、通用备份恢复或卸载承诺。
+```sh
+npx --yes @codexiaoke/narrativeos@latest connect --client codex --install
+```
 
-内容判断使用用户当前 AI 客户端的 LLM。软件不配置或调用 Jev 等判断服务，历史判断记录只读保留。旧版配置启动时可读取技术设置，下一次保存会移除废弃字段。
+命令生成本机插件，包含 MCP 连接、26 项按需技能和实际契约参数资料；备份并合并个人 marketplace，只更新 NarrativeOS 条目，保留其他插件。随后调用 Codex 官方 CLI 安装，并核对返回版本及安装目录。插件源与 Codex 缓存分别保存，不直接编辑缓存。可在 Codex 插件页确认启用，在新对话中使用；应用未刷新插件列表时按宿主提示刷新或重新打开。
+
+CLI 不在 PATH 时，会尝试已安装桌面应用的 CLI，也可以指定：
+
+```sh
+npx --yes @codexiaoke/narrativeos@latest connect --client codex --install --codex-cli /absolute/path/to/codex
+```
+
+仅导出供手动导入，不修改客户端：
+
+```sh
+npx --yes @codexiaoke/narrativeos@latest connect --client codex --output /absolute/path/to/new-plugin-directory
+```
+
+手动导入方式见导出目录内的接入说明。插件包含本机 Node 和稳定 launcher 的路径，应在安装服务的同一台电脑使用，不包含服务凭证。生成插件目录不等于已安装；只有 --install 完成并核对成功才返回 installed: true。
+
+WorkBuddy 使用 connect --client workbuddy 生成 connector；当前没有 WorkBuddy 自动安装选项。
+
+## 更新与数据
+
+```sh
+npx --yes @codexiaoke/narrativeos@latest upgrade
+npx --yes @codexiaoke/narrativeos@latest connect --client codex --install
+```
+
+更新先下载、检查、备份数据库，再激活新版本；保留配置、凭证、作品和媒体。更新中断使用 upgrade --recover。服务升级后再次执行插件安装命令，同步该版本的插件资源。
+
+默认目录为 ~/Library/Application Support/NarrativeOSService，程序、数据、日志和配置各自保存。--root 可指定隔离实例；隔离实例不会注册用户登录启动项。可用 backup / restore 和 project-export / project-import 备份、恢复或迁移。
+
+默认实例安装用户级 LaunchAgent，在登录后启动；start / stop 管理后台服务。停止本机服务不代表已取消远程任务。首次安装需要联网下载 npm 依赖及固定版本的 FFmpeg 渲染工具，失败时不激活不完整的新版本。
+
+资源版本 0.23.0，契约版本 0.14.0。内容和创作质量由用户与外部客户端 LLM 判断；软件保存正式结果、版本、关联和生成任务。没有内置创作模型或 Jev 判断服务。
+
+## 本地发行包
+
+从已取得的 tgz 文件安装或验收：
+
+```sh
+npx --yes --package /absolute/path/release.tgz narrativeos setup --package /absolute/path/release.tgz
+```
+
+发行包保留 UNLICENSED 版权设置。npm 可下载不代表授予开源许可。
