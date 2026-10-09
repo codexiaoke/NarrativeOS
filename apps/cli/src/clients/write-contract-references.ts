@@ -16,6 +16,7 @@ import { ProductionReadInputSchema, WorkflowRegisterInputSchema, WorkflowCheckIn
   ReferenceMediaReuseInputSchema, VoiceIdentityReadInputSchema, VoiceIdentitySaveInputSchema, VideoBatchSubmitInputSchema, VideoBatchCancelInputSchema, SequenceSaveInputSchema } from '@narrativeos/contracts/production';
 import { VideoFeedbackSaveInputSchema, VideoAdoptInputSchema } from '@narrativeos/contracts/production';
 import { VideoInspectInputSchema } from '@narrativeos/contracts/production/inspection';
+import { LatentInspectInputSchema, ContinuationSourceReviewSaveInputSchema } from '@narrativeos/contracts/production';
 import { VideoRevisionSaveInputSchema, VideoRevisionReviewSaveInputSchema } from '@narrativeos/contracts/production/reviews';
 import { AssetSemanticsReadInputSchema, AssetSemanticsSaveInputSchema, AssetSemanticSearchInputSchema } from '@narrativeos/contracts/library/semantics';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -51,7 +52,7 @@ export async function writeContractReferences(skillDirectory: string): Promise<v
     reference_media_import: ReferenceMediaImportInputSchema, reference_media_reuse: ReferenceMediaReuseInputSchema,
     voice_identity_read: VoiceIdentityReadInputSchema, voice_identity_save: VoiceIdentitySaveInputSchema,
     video_batch_submit: VideoBatchSubmitInputSchema, video_batch_cancel: VideoBatchCancelInputSchema, sequence_save: SequenceSaveInputSchema,
-    video_inspect: VideoInspectInputSchema, video_feedback_save: VideoFeedbackSaveInputSchema, video_adopt: VideoAdoptInputSchema,
+    video_inspect: VideoInspectInputSchema, latent_inspect: LatentInspectInputSchema, continuation_source_review_save: ContinuationSourceReviewSaveInputSchema, video_feedback_save: VideoFeedbackSaveInputSchema, video_adopt: VideoAdoptInputSchema,
     video_revision_save: VideoRevisionSaveInputSchema, video_revision_review_save: VideoRevisionReviewSaveInputSchema,
     film_readiness: FilmReadinessInputSchema, film_export_read: FilmExportReadInputSchema, film_export_submit: FilmExportSubmitInputSchema,
     film_export_cancel: FilmExportCancelInputSchema, film_export_retry: FilmExportRetryInputSchema };

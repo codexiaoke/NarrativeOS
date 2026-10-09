@@ -1,6 +1,6 @@
 import { createAutoDLClient } from '@narrativeos/adapters/autodl';
 import { BusinessError } from '@narrativeos/contracts/common';
-import { initializeRuntime, acquireRuntimeLock, readPrivateJson, atomicJson, createAccountStore, createMediaFiles, createVideoFiles, createOutputArtifactFiles, createReferenceMediaFiles } from '@narrativeos/adapters/files';
+import { initializeRuntime, acquireRuntimeLock, readPrivateJson, atomicJson, createAccountStore, createMediaFiles, createVideoFiles, createOutputArtifactFiles, createReferenceMediaFiles, createH3LatentFiles } from '@narrativeos/adapters/files';
 import { createComfyClient } from '@narrativeos/adapters/comfyui';
 import { createFilmRenderer, createMediaInspector } from '@narrativeos/adapters/rendering';
 import { readApplicationConfig, loadOntology } from '@narrativeos/adapters/files';
@@ -19,6 +19,7 @@ export function bootstrap(options: { databasePath: string; migrationsDirectory: 
   const configuration = options.configPath ? createConfigurationStore(options.configPath) : undefined;
   const application = createApplication({ persistence, system, mediaFiles: createMediaFiles(join(dirname(options.databasePath), 'media')),
     autodl: createAutoDLClient(), videoFiles: createVideoFiles(join(dirname(options.databasePath), 'video')), outputArtifactFiles: createOutputArtifactFiles(join(dirname(options.databasePath), 'video')), comfy: createComfyClient(),
+    h3LatentFiles: createH3LatentFiles(join(dirname(options.databasePath), 'video')),
     referenceMediaFiles: createReferenceMediaFiles(join(dirname(options.databasePath), 'references')),
     mediaInspector: createMediaInspector({ root: join(dirname(options.databasePath), 'inspections'), videoRoot: join(dirname(options.databasePath), 'video') }),
     filmRenderer: createFilmRenderer({ root: join(dirname(options.databasePath), 'films'), videoRoot: join(dirname(options.databasePath), 'video'), imageRoot: join(dirname(options.databasePath), 'media'), referenceRoot: join(dirname(options.databasePath), 'references'), fontPath: options.fontPath ?? resolve('packaging/fonts/NotoSansSC-Regular.otf') }),
