@@ -10,7 +10,7 @@ export function createInspections(ports: { persistence: Persistence; inspector: 
     authorize(ctx, 'read'); const project = ports.persistence.read.projects.openScope(scopeRef) ?? missing();
     authorize(ctx, 'read', project.project.projectRef);
     const selected = ports.persistence.read.production.read(scopeRef)?.jobs.find(row => row.jobRef === jobRef) ?? missing();
-    if (selected.status !== 'succeeded' || !selected.output) return missing(); return selected;
+    if (!selected.output) return missing(); return selected;
   }
   return {
     async videoInspect(input: VideoInspectInput, ctx: ExecutionContext): Promise<VideoInspectOutput> {

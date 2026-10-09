@@ -14,6 +14,7 @@ import { WorkflowGraphSchema, ProductionReadInputSchema, ShotSaveInputSchema, Vi
   WorkflowCheckInputSchema, type WorkflowCheckInput, type WorkflowCheckOutput,
   LatentInspectInputSchema, H3LatentMetadataSchema, type LatentInspectInput, type LatentInspectOutput, type ContinuationRecord, type ContinuationSelection,
   ContinuationSourceReviewSaveInputSchema, type ContinuationSourceReviewSaveInput,
+  ContinuationRuntimeReportSchema,
 } from '@narrativeos/contracts/production';
 import type { MediaState } from '@narrativeos/contracts/media';
 import type { StudioState } from '@narrativeos/contracts/studio';
@@ -40,6 +41,7 @@ import { describeVideoPacing, validateVideoPacing } from '../../domain/productio
 import type { MediaInspector } from '../../ports/media-inspector.js';
 import { createVideoReviews } from './create-video-reviews.js';
 import { continuationWindowErrors, continuationMetadataErrors, continuationSourceDependencies } from '../../domain/production/continuation.js';
+import { continuationReportError } from '../../domain/production/continuation-report.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '没有找到这项制作记录，请重新读取作品。', retryable: false }); };
@@ -981,7 +983,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     async videoFileRead(scopeRef: string, jobRef: string, ctx: ExecutionContext) {
       scope(scopeRef, ctx, 'read');
       const job = persistence.read.production.read(scopeRef)?.jobs.find(item => item.jobRef === jobRef) ?? missing();
-      if (job.status !== 'succeeded' || !job.output) missing();
+      if (!job.output) missing();
       return { file: job.output!, bytes: await videoFiles.read(job.output!.sha256) };
     },
     async outputArtifactRead(scopeRef: string, jobRef: string, filename: string, ctx: ExecutionContext) {
@@ -1051,20 +1053,46 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       }
       if (job.status === 'running') {
         if (!job.providerPromptId) { updateJob(scopeRef, jobRef, row => { row.status = 'reconciling'; row.stage = '正在核对云端任务'; }); return; }
-        const result = await comfy.inspect({ baseUrl: job.providerUrl, promptId: job.providerPromptId, outputNodeId: selectedWorkflow.outputNodeId, ...(selectedWorkflow.outputPackNodeId ? { outputPackNodeId: selectedWorkflow.outputPackNodeId } : {}) }).catch(() => ({ status: 'running' as const }));
-        if (result.status === 'failed') updateJob(scopeRef, jobRef, row => { row.status = 'failed'; row.errorCode = result.code; row.stage = '云端生成失败'; });
-        if (result.status === 'complete') updateJob(scopeRef, jobRef, row => { row.status = 'collecting'; row.remoteOutput = { filename: result.filename, subfolder: result.subfolder, type: result.type }; if (result.pack) row.remotePack = result.pack; row.stage = result.pack ? '正在保存视频与输出资料' : '正在保存视频'; });
+        const result = await comfy.inspect({ baseUrl: job.providerUrl, promptId: job.providerPromptId, outputNodeId: selectedWorkflow.outputNodeId,
+          ...(selectedWorkflow.outputPackNodeId ? { outputPackNodeId: selectedWorkflow.outputPackNodeId } : {}),
+          ...(selectedWorkflow.continuationControls?.reportNodeId ? { continuationReportNodeId: selectedWorkflow.continuationControls.reportNodeId } : {}),
+        }).catch(() => ({ status: 'running' as const }));
+        if (result.status === 'failed') updateJob(scopeRef, jobRef, row => {
+          const reportError = result.code === 'continuation_report_missing' || result.code === 'continuation_report_invalid';
+          row.errorCode = result.code;
+          if (reportError && result.output) {
+            const { pack, ...output } = result.output;
+            row.status = 'collecting'; row.remoteOutput = output;
+            if (pack) row.remotePack = pack;
+            row.remoteContinuationReportError = result.code as 'continuation_report_missing' | 'continuation_report_invalid';
+            row.stage = '续接运行报告异常，正在保存已生成素材供核查';
+          } else { row.status = 'failed'; row.stage = '云端生成失败'; }
+        });
+        if (result.status === 'complete') updateJob(scopeRef, jobRef, row => { row.status = 'collecting'; row.remoteOutput = { filename: result.filename, subfolder: result.subfolder, type: result.type };
+          if (result.pack) row.remotePack = result.pack;
+          const reportError = selectedWorkflow.continuationControls?.reportNodeId
+            ? continuationReportError(result.continuationReport, selectedPlan.continuation, generationSeconds(selectedWorkflow, selectedPlan.generationDuration)) : undefined;
+          if (reportError) row.remoteContinuationReportError = reportError;
+          if (result.continuationReport && Value.Check(ContinuationRuntimeReportSchema, result.continuationReport)) row.remoteContinuationReport = result.continuationReport;
+          row.stage = reportError ? '续接运行报告异常，正在保存已生成素材供核查' : result.pack ? '正在保存视频与输出资料' : '正在保存视频'; });
         return;
       }
       if (job.status === 'collecting' && job.remoteOutput) {
         try {
           const bytes = await comfy.collect({ baseUrl: job.providerUrl, ...job.remoteOutput });
           const stored = await videoFiles.put(bytes);
-          const outputArtifacts = job.remotePack ? await collectOutputPack(comfy, ports.outputArtifactFiles ?? invalid('输出资料存储未配置。'), job.providerUrl, job.remotePack) : undefined;
-          if (selectedWorkflow.outputPackNodeId && !outputArtifacts) invalid('缺少输出资料清单。');
-          updateJob(scopeRef, jobRef, row => { row.status = 'succeeded'; row.output = { assetRef: system.newRef('video_asset'), ...stored, createdAt: system.now() };
-            if (outputArtifacts) row.outputArtifacts = outputArtifacts; delete row.errorCode;
-            row.stage = row.cancelRequestedAt ? '取消未生效，视频已保存为候选' : '视频已生成，等待查看和选择'; });
+          const outputArtifacts = job.remotePack ? await collectOutputPack(comfy, ports.outputArtifactFiles ?? invalid('输出资料存储未配置。'), job.providerUrl, job.remotePack) : [];
+          if (selectedWorkflow.outputPackNodeId && !outputArtifacts.length && !job.remoteContinuationReportError) invalid('缺少输出资料清单。');
+          if (job.remoteContinuationReport) {
+            const report = Buffer.from(JSON.stringify(job.remoteContinuationReport, null, 2) + '\n');
+            const archive = await (ports.outputArtifactFiles ?? invalid('输出资料存储未配置。')).put(report, 'continuation-report.json');
+            outputArtifacts.push({ filename: 'continuation-report.json', ...archive });
+          }
+          updateJob(scopeRef, jobRef, row => { row.status = job.remoteContinuationReportError ? 'failed' : 'succeeded'; row.output = { assetRef: system.newRef('video_asset'), ...stored, createdAt: system.now() };
+            if (outputArtifacts.length) row.outputArtifacts = outputArtifacts;
+            if (job.remoteContinuationReportError) { row.errorCode = job.remoteContinuationReportError; row.stage = '续接运行报告异常；已生成素材已保存，等待核查'; }
+            else { delete row.errorCode; row.stage = row.cancelRequestedAt ? '取消未生效，视频已保存为候选' : '视频已生成，等待查看和选择'; }
+          });
         } catch { updateJob(scopeRef, jobRef, row => { row.errorCode = 'collection_pending'; row.stage = '输出资料尚未完整保存，正在重试回收'; }); }
       }
     },
