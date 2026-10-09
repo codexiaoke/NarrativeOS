@@ -25,7 +25,7 @@ test('续接界面只保存明确选择，fork去除自引用身份并保留公�
 });
 test('源候选按成功输出筛选，更新不自接，检查结果不能跨候选复用', () => {
   const job = (jobRef: string, planRef: string, status = 'succeeded') => ({ jobRef, planRef, planVersion: 1, status, output: { assetRef: 'video', sha256: hash, mimeType: 'video/mp4', sizeBytes: 1, createdAt: '2026-10-09' } });
-  const data = { jobs: [job('own', plan.planRef), job('other', 'source-plan'), job('running', 'source-plan', 'running')] } as unknown as ProductionReadOutput;
+  const data = { jobs: [job('own', plan.planRef), job('other', 'source-plan'), job('running', 'source-plan', 'running'), job('failed-with-video', 'source-plan', 'failed')] } as unknown as ProductionReadOutput;
   assert.deepEqual(continuationCandidates(data, plan, false).map(row => row.jobRef), ['other']);
   assert.deepEqual(continuationCandidates(data, plan, true).map(row => row.jobRef), ['own', 'other']);
   const inspection = { jobRef: 'other', status: 'available', metadata: { sha256: hash } } as LatentInspectOutput;
