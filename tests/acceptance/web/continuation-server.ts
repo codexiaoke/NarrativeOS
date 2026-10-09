@@ -52,9 +52,9 @@ function latent(frames: number) {
   const header = Buffer.from(JSON.stringify({ 'latent.0.0': { dtype: 'F32', shape: [1, 24, temporal, 2, 2], data_offsets: [0, videoBytes] }, 'latent.0.1': { dtype: 'F32', shape: [1, 32, 2, audioFrames], data_offsets: [videoBytes, videoBytes + audioBytes] } }));
   const size = Buffer.alloc(8); size.writeBigUInt64LE(BigInt(header.length)); return Buffer.concat([size, header, Buffer.alloc(videoBytes + audioBytes)]);
 }
-async function seedJob(planRef: string, jobRef: string, frames: number, withArchive = true) {
+async function seedJob(planRef: string, jobRef: string, frames: number, withArchive = true, status: VideoJobRecord['status'] = 'succeeded') {
   const output = await makeVideo(frames), archived = await artifacts.put(latent(frames), 'latent.safetensors');
-  const job: VideoJobRecord = { jobRef, planRef, planVersion: 1, status: 'succeeded', stage: '隔离合成样例，未执行GPU采样', providerUrl: 'http://127.0.0.1:1',
+  const job: VideoJobRecord = { jobRef, planRef, planVersion: 1, status, stage: status === 'failed' ? '隔离失败诊断样例：已保存原片，未验证续接报告' : '隔离合成样例，未执行GPU采样', providerUrl: 'http://127.0.0.1:1',
     output: { assetRef: `synthetic-${frames}`, ...output, createdAt: '2026-10-09T00:00:00Z' }, ...(withArchive ? { outputArtifacts: [{ filename: 'latent.safetensors', ...archived }] } : {}), createdAt: '2026-10-09T00:00:00Z', updatedAt: '2026-10-09T00:01:00Z' };
   db.transaction(tx => { const state = tx.production.read(scopeRef)!; tx.production.save({ ...state, revision: `fixture-seeded-${counter++}`, jobs: [...state.jobs, job] }, state.revision); });
   return archived;
@@ -70,7 +70,8 @@ const continuationWorkflow = production.workflowRegister({ ...base(), name: '原
 const next = production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: targetPrompt.ref, workflowRef: continuationWorkflow.ref, references: [], generationDuration: 107 / 24,
   continuation: { slotId: 'previous-latent', sourceJobRef: 'fixture-source-job', artifactFilename: 'latent.safetensors', sha256: archive.sha256, sourceEndSeconds: 73 / 24, contextSeconds: 22 / 24, newContentStartSeconds: 22 / 24, newContentDurationSeconds: 85 / 24, note: '隔离合成样例，只验收来源、保存与预览；未验证GPU续接。' },
   connectionIntent: { kind: 'continuous', note: '测试同动作延续的保存与范围播放。' } }, ctx);
-await seedJob(next.ref, 'fixture-target-job', 107); db.close();
+await seedJob(next.ref, 'fixture-target-job', 107);
+await seedJob(next.ref, 'fixture-failed-with-video', 107, true, 'failed'); db.close();
 const config = defaultApplicationConfig(); config.comfyui = { apiUrl: 'http://127.0.0.1:1' };
 const configPath = join(directory, 'config.json'), accountPath = join(directory, 'account.json'); await writeFile(configPath, JSON.stringify(config), { mode: 0o600 }); await createAccountStore(accountPath).create('local-test-only');
 const server = bootstrap({ ...options, ontologyPath, configPath, accountPath, webDirectory: resolve('apps/web/dist'), instanceId: 'continuation-browser-fixture', credentials: [{ token: 'fixture-only', context: ctx }] });
