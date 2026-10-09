@@ -1,5 +1,7 @@
 import type { ComfyClient } from '@narrativeos/core/ports';
 import type { WorkflowGraph, WorkflowRecord } from '@narrativeos/contracts/production';
+import { ContinuationRuntimeReportSchema } from '@narrativeos/contracts/production';
+import { Value } from '@narrativeos/contracts/common';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { checkWorkflowMetadata } from './workflow-compatibility.js';
@@ -196,7 +198,7 @@ export function createComfyClient(): ComfyClient {
       if (typeof result.prompt_id !== 'string' || !result.prompt_id) throw submissionError(true);
       return { promptId: result.prompt_id };
     },
-    async inspect({ baseUrl, promptId, outputNodeId, outputPackNodeId }) {
+    async inspect({ baseUrl, promptId, outputNodeId, outputPackNodeId, continuationReportNodeId }) {
       const response = await request(endpoint(baseUrl, `history/${encodeURIComponent(promptId)}`));
       if (!response.ok) throw new Error('ComfyUI history unavailable');
       const history = object((await json(response))[promptId]);
@@ -204,6 +206,18 @@ export function createComfyClient(): ComfyClient {
       const status = object(history.status);
       if (status?.status_str === 'error' || status?.status_str === 'failed') return { status: 'failed', code: 'provider_execution_failed' };
       const outputs = object(history.outputs), node = outputs && object(outputs[outputNodeId]);
+      let continuationReport: import('@narrativeos/contracts/production').ContinuationRuntimeReport | undefined;
+      if (continuationReportNodeId) {
+        if (status?.completed !== true) return { status: 'running' };
+        const texts = object(outputs?.[continuationReportNodeId])?.text;
+        if (!Array.isArray(texts) || texts.length !== 1 || typeof texts[0] !== 'string' || Buffer.byteLength(texts[0], 'utf8') > 64 * 1024)
+          return { status: 'failed', code: 'continuation_report_missing' };
+        try {
+          const parsed: unknown = JSON.parse(texts[0]);
+          if (!Value.Check(ContinuationRuntimeReportSchema, parsed)) throw new Error('Invalid continuation report');
+          continuationReport = parsed;
+        } catch { return { status: 'failed', code: 'continuation_report_invalid' }; }
+      }
       let pack: { filename: string; subfolder: string; type: string } | undefined;
       if (outputPackNodeId) {
         if (status?.completed !== true) return { status: 'running' };
@@ -221,7 +235,7 @@ export function createComfyClient(): ComfyClient {
           const item = object(row);
           if (pack && typeof item?.filename === 'string' && /\.(?:mp4|webm)$/i.test(item.filename) && (item.subfolder !== pack.subfolder || item.type !== 'output')) return { status: 'failed', code: 'output_pack_video_mismatch' };
           if (typeof item?.filename === 'string' && /\.(?:mp4|webm)$/i.test(item.filename))
-            return { status: 'complete', ...(pack ? { pack } : {}), filename: item.filename,
+            return { status: 'complete', ...(pack ? { pack } : {}), ...(continuationReport ? { continuationReport } : {}), filename: item.filename,
               subfolder: typeof item.subfolder === 'string' ? item.subfolder : '', type: typeof item.type === 'string' ? item.type : 'output' };
         }
       }

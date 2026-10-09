@@ -16,6 +16,6 @@
 - `masked`：复制AV上下文到目标前缀，前缀AV mask为0、净新增mask为1；必须传入原MODEL以检测其真实音画mask能力，不改变MODEL。
 - `guide_redraw`：复制AV上下文，前缀mask为用户明确的 `redraw_strength`（大于0且不超过1）；这是**静态AV noise_mask**软重绘，不是AI搅拌手的分段渐变或逐步remask实现。仍需传入原MODEL检测能力。
 
-采样、视频及原声输出保持完整原始窗口，`continuation_report` 明示source/context、新增区间、音频累计边界、策略和未修改模型/采样器。软件预览与剪辑可按新增区间选择，不隐式裁掉归档。归档该report需用户在图中明确声明实际保存节点；只有输出字符串不等于已归档。
+采样、视频及原声输出保持完整原始窗口，`continuation_report` 明示source/context、新增区间、音频累计边界、策略和未修改模型/采样器。软件预览与剪辑可按新增区间选择，不隐式裁掉归档。节点也将同一JSON写入Comfy `/history` 的本节点 `ui.text`；工作流声明 `continuationControls.reportNodeId` 后，软件仅回收该准确节点的限长typed报告，另存本机 `continuation-report.json`，标明来源是history，不改远端原OutputPack清单。未声明报告节点或未回收时，不能把STRING输出冒充已有本机归档。
 
 源码与CPU张量/文件校验能验证切片、mask与文件安全，不能证明云端ComfyUI版本、混合量化模型采样兼容或成片接缝已通过。`qualityAccepted`始终为false，仅表示待实片判断。不得把它当作语义质量评分。

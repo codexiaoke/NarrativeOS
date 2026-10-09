@@ -53,11 +53,14 @@ class NarrativeOSH3Continuation:
                 strategy='guide', redraw_strength=0.0, model=None):
         if source_latent is None:
             # An explicitly empty optional loader is a real bypass, retaining original inputs.
-            return positive, target_latent, json.dumps({'schemaVersion': 1, 'strategy': 'independent', 'sourceStatus': 'empty',
-                                                       'modelModified': False, 'samplerModified': False, 'qualityAccepted': False})
+            report = json.dumps({'schemaVersion': 1, 'strategy': 'independent', 'sourceStatus': 'empty',
+                                 'modelModified': False, 'samplerModified': False, 'qualityAccepted': False})
+            return {'ui': {'text': [report]}, 'result': (positive, target_latent, report)}
         guided, target, report = continuation.prepare_continuation(positive, source_latent, target_latent,
                                                                   source_end_frames, context_frames, strategy, redraw_strength, model)
-        return guided, target, json.dumps(report, ensure_ascii=False)
+        text = json.dumps(report, ensure_ascii=False)
+        # Persist the exact report in Comfy history even if the optional STRING output is not connected.
+        return {'ui': {'text': [text]}, 'result': (guided, target, text)}
 
 
 NODE_CLASS_MAPPINGS = {'NarrativeOSH3LatentLoader': NarrativeOSH3LatentLoader,

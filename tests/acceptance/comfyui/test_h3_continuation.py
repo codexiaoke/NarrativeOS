@@ -198,10 +198,24 @@ class H3Tests(unittest.TestCase):
     def test_empty_optional_loader_and_continuation_are_true_bypass(self):
         source, metadata = nodes.NarrativeOSH3LatentLoader().load('', '')
         self.assertIsNone(source)
-        positive, target, report = nodes.NarrativeOSH3Continuation().prepare(self.positive, source, self.target, 22, 5)
+        response = nodes.NarrativeOSH3Continuation().prepare(self.positive, source, self.target, 22, 5)
+        positive, target, report = response['result']
         self.assertIs(positive, self.positive)
         self.assertIs(target, self.target)
         self.assertEqual(json.loads(report)['strategy'], 'independent')
+        self.assertEqual(response['ui']['text'], [report])
+
+    def test_native_node_emits_exact_typed_report_for_comfy_history(self):
+        response = nodes.NarrativeOSH3Continuation().prepare(self.positive, self.source, self.target, 192, 22,
+                                                           strategy='masked', model=MODEL)
+        positive, target, report = response['result']
+        self.assertEqual(response['ui']['text'], [report])
+        parsed = json.loads(report)
+        self.assertEqual(parsed['sourceAudioStart'], 283)
+        self.assertEqual(parsed['sourceAudioEnd'], 320)
+        self.assertEqual(parsed['strategy'], 'masked')
+        self.assertFalse(parsed['qualityAccepted'])
+        self.assertTrue(torch.equal(positive[0][1]['minimax_keyframes'][0]['latent'], target['samples'].tensors[0][:, :, :7]))
 
     def test_archived_mask_pair_validates_but_is_not_applied_to_next_source(self):
         with tempfile.TemporaryDirectory() as root:

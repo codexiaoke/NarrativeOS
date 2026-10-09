@@ -431,3 +431,33 @@ test('潜空间绑定缺失、内容篡改、错误回执和路径注入不会�
     assert.equal(submitted, 0);
   } finally { globalThis.fetch = originalFetch; }
 });
+test('续接运行报告只读取声明history节点并按typed格式限长校验，其他报告不能替代', async () => {
+  const report = { schemaVersion: 1, strategy: 'guide', implementation: 'native-guide', sourceEndFrames: 192,
+    sourceStartFrames: 170, contextFrames: 22, contextVideoTokens: 7, sourceAudioStart: 283, sourceAudioEnd: 320,
+    contextAudioTokens: 37, targetFrameCount: 73, newContentStartSeconds: 22 / 24, newContentDurationSeconds: 51 / 24,
+    redrawStrength: 0, modelModified: false, samplerModified: false, pixelFallbackUsed: false, qualityAccepted: false };
+  const history = { p: { status: { completed: true, status_str: 'success' }, outputs: {
+    video: { gifs: [{ filename: 'window.mp4', subfolder: '', type: 'output' }] },
+    exact: { text: [JSON.stringify(report)] }, other: { text: [JSON.stringify(report)] },
+  } } };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json(history);
+  try {
+    const client = createComfyClient(), args = { baseUrl: 'https://comfy.example.test', promptId: 'p', outputNodeId: 'video', continuationReportNodeId: 'exact' };
+    const complete = await client.inspect(args);
+    assert.equal(complete.status, 'complete');
+    if (complete.status === 'complete') assert.deepEqual(complete.continuationReport, report);
+    assert.deepEqual(await client.inspect({ ...args, continuationReportNodeId: 'absent' }), { status: 'failed', code: 'continuation_report_missing' });
+    history.p.outputs.exact.text = [JSON.stringify({ ...report, qualityAccepted: true })];
+    assert.deepEqual(await client.inspect(args), { status: 'failed', code: 'continuation_report_invalid' });
+    history.p.outputs.exact.text = ['x'.repeat(64 * 1024 + 1)];
+    assert.deepEqual(await client.inspect(args), { status: 'failed', code: 'continuation_report_missing' });
+    history.p.outputs.exact.text = ['{not-json}'];
+    assert.deepEqual(await client.inspect(args), { status: 'failed', code: 'continuation_report_invalid' });
+    history.p.status.completed = false;
+    assert.deepEqual(await client.inspect(args), { status: 'running' });
+    history.p.status.completed = true;
+    const { continuationReportNodeId: _report, ...legacy } = args;
+    assert.equal((await client.inspect(legacy)).status, 'complete');
+  } finally { globalThis.fetch = originalFetch; }
+});
