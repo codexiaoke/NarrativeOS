@@ -32,6 +32,7 @@
 | [23 AutoDL 算力接入与费用控制](23-autodl-compute-control.md) | 网页 Token、实例绑定、按需开机与安全空闲关机；真实 API 待验收 |
 | [24 现有功能与专业制作完善](24-professional-production-quality.md) | 导演、摄影、剪辑、剧本审读与声音分工，素材适用性、现有功能回归及最终发行证据 |
 | [25 网页返回格式误报与刷新恢复](25-web-response-format-repair.md) | 旧页面与服务版本识别、导航恢复、正式读取与隔离浏览器验证 |
+| [26 素材操作、执行参考与审片完善](26-production-operations-and-review.md) | 回执核对恢复、准确参考预览、问题时间定位、比较原声及运行证据 |
 | [客户端调研依据](research/mcp-client-evidence.md) | 官方能力与实际待测项的边界 |
 | [TypeTale 功能对标调研](research/typetale-capability-gap-study-2026-09-24.md) | 官方功能依据、当前制作缺口与 Agent 交互下的补齐建议；尚非实施承诺 |
 | [中国微短剧创作质量调研](research/china-microdrama-quality-research-2026-10-05.md) | 市场背景、编导访谈与专业教学资料、题材适用范围及技能深化建议；尚非创作质量验收 |
