@@ -71,7 +71,10 @@ const next = production.videoPlanSave({ generationMode: 'latent_continuation', .
   continuation: { slotId: 'previous-latent', sourceJobRef: 'fixture-source-job', artifactFilename: 'latent.safetensors', sha256: archive.sha256, sourceEndSeconds: 73 / 24, contextSeconds: 22 / 24, newContentStartSeconds: 22 / 24, newContentDurationSeconds: 85 / 24, note: '隔离合成样例，只验收来源、保存与预览；未验证GPU续接。' },
   connectionIntent: { kind: 'continuous', note: '测试同动作延续的保存与范围播放。' } }, ctx);
 await seedJob(next.ref, 'fixture-target-job', 107);
-await seedJob(next.ref, 'fixture-failed-with-video', 107, true, 'failed'); db.close();
+await seedJob(next.ref, 'fixture-failed-with-video', 107, true, 'failed');
+const legacy = production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: targetPrompt.ref, workflowRef: original.ref, references: [], generationDuration: 73 / 24 }, ctx);
+const waiting = production.videoPlanSave({ ...base(), generationMode: 'latent_continuation', shotRef: shot.ref, promptRef: targetPrompt.ref, workflowRef: continuationWorkflow.ref, references: [], generationDuration: 107 / 24 }, ctx);
+db.close();
 const config = defaultApplicationConfig(); config.comfyui = { apiUrl: 'http://127.0.0.1:1' };
 const configPath = join(directory, 'config.json'), accountPath = join(directory, 'account.json'); await writeFile(configPath, JSON.stringify(config), { mode: 0o600 }); await createAccountStore(accountPath).create('local-test-only');
 const server = bootstrap({ ...options, ontologyPath, configPath, accountPath, webDirectory: resolve('apps/web/dist'), instanceId: 'continuation-browser-fixture', credentials: [{ token: 'fixture-only', context: ctx }] });
@@ -87,5 +90,5 @@ process.stdin.setEncoding('utf8'); process.stdin.on('data', async data => {
   }
 });
 const origin = await server.listen({ host: '127.0.0.1', port: 0 });
-console.log(JSON.stringify({ url: `${origin}/?page=production&project=${project.project.projectRef}`, directory, scopeRef, sourceJobRef: 'fixture-source-job', targetJobRef: 'fixture-target-job', syntheticOnly: true, password: 'local-test-only' }));
+console.log(JSON.stringify({ url: `${origin}/?page=production&project=${project.project.projectRef}`, directory, scopeRef, sourceJobRef: 'fixture-source-job', targetJobRef: 'fixture-target-job', legacyPlanRef: legacy.ref, waitingPlanRef: waiting.ref, syntheticOnly: true, password: 'local-test-only' }));
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, async () => { await server.close(); await rm(directory, { recursive: true, force: true }); process.exit(0); });

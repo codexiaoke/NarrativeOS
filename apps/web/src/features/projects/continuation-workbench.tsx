@@ -74,7 +74,7 @@ export function ContinuationWorkbench({ scopeRef, data, plan, blocked, historica
         <div className="grid gap-3 sm:grid-cols-2"><label className="space-y-1 text-xs"><span>声画连接方式</span><select aria-label="声画连接方式" className={field} value={intent} onChange={event => setIntent(event.target.value as typeof intent)}><option value="">暂不指定</option>{Object.entries(connectionNames).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
           {workflow?.durationControl && <TimeField label={`原始生成窗口（${workflow.durationControl.unit === 'frames' ? '帧' : '秒'}）`} value={rawDuration} change={setRawDuration} max={workflow.durationControl.maximum} />}</div>
         {!!intent && <textarea aria-label="声画连接说明" value={intentNote} onChange={event => setIntentNote(event.target.value)} className={field} maxLength={2000} placeholder="动作怎样接续、观众何时看见或听见信息？" />}
-        <label className="block space-y-1 text-xs"><span>本段生成方式</span><select aria-label="本段生成方式" className={field} value={generationMode} onChange={event => { setGenerationMode(event.target.value as typeof generationMode); if (event.target.value !== 'latent_continuation') setSourceJobRef(''); }}><option value="">暂未确定（仅保存草稿）</option>{Object.entries(generationModeNames).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+        <label className="block space-y-1 text-xs"><span>本段生成方式</span><select aria-label="本段生成方式" className={field} value={generationMode} onChange={event => { setGenerationMode(event.target.value as typeof generationMode); if (event.target.value !== 'latent_continuation') setSourceJobRef(''); }}><option value="" disabled={!!plan.generationMode}>暂未确定（仅保存草稿）</option>{Object.entries(generationModeNames).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
         {enabled && !sourceJobRef && <p className="text-xs text-muted-foreground">可先保存待绑定来源的续接草稿。上段完整保存并核对来源后，才能生成这一段。</p>}
         {!controls && <p className="text-xs text-muted-foreground">本方案工作流尚未声明潜空间续接入口。可保存连接说明；执行续接须先导入相应原始 API 图，由创作客户端绑定方案。</p>}
         {enabled && controls && <div className="space-y-3"><p className="text-xs">原图策略：{continuationStrategyNames[controls.strategy]}，按已声明端口执行。兼容性、采样执行与实片质量需分别核验。</p>
@@ -85,7 +85,7 @@ export function ContinuationWorkbench({ scopeRef, data, plan, blocked, historica
           <textarea aria-label="源候选与续接用途" className={field} value={note} onChange={event => setNote(event.target.value)} maxLength={2000} placeholder="为什么选这条候选？哪些状态用于承接？" />
           {inspectedSourceMatches(inspection, sourceJobRef) && Number(context) > 0 && Number(sourceEnd) >= Number(context) && <VideoRangePreview scopeRef={scopeRef} jobRef={sourceJobRef} start={Number(sourceEnd) - Number(context)} duration={Number(context)} label={`${sourceTitle} · 所选上下文`} />}
         </div>}
-      </fieldset><div className="flex flex-wrap gap-2"><Button type="submit" size="sm" disabled={locked || reading || (enabled && !inspectedSourceMatches(inspection, sourceJobRef))}>保存连接方案</Button><Button type="button" size="sm" variant="outline" disabled={locked} onClick={() => setEditing(false)}>收起</Button></div></form>}
+      </fieldset><div className="flex flex-wrap gap-2"><Button type="submit" size="sm" disabled={locked || reading || (enabled && !!sourceJobRef && !inspectedSourceMatches(inspection, sourceJobRef))}>保存连接方案</Button><Button type="button" size="sm" variant="outline" disabled={locked} onClick={() => setEditing(false)}>收起</Button></div></form>}
     </div>
   </details>;
 }
