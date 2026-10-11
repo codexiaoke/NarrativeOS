@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "client": "workbuddy",
-  "resourceVersion": "0.24.0",
+  "resourceVersion": "0.24.1",
   "contractVersion": "0.15.0",
   "skills": [
     "co-creation",

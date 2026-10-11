@@ -123,4 +123,15 @@ test('默认按提交列表逐项执行，轮转、跨服务器、直接驱动�
   await production.advanceJob(scopeRef, third); assert.deepEqual(submissions, [first, second, third]);
   await production.advanceJob(scopeRef, third); await production.advanceJob(scopeRef, third);
   assert.ok(read().jobs.every(row => row.status === 'succeeded')); assert.equal(read().jobs.length, 3);
+  const legacyDraft = production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 3 }, ctx);
+  const legacyJobRef = system.newRef('video_job');
+  // Simulate a pre-upgrade accepted job whose frozen plan never declared a mode.
+  db.transaction(tx => { const state = tx.production.read(scopeRef)!; tx.production.save({ ...state, revision: system.newRef('production_rev'), jobs: [...state.jobs,
+    { jobRef: legacyJobRef, planRef: legacyDraft.ref, planVersion: 1, status: 'queued', providerUrl: 'http://a.example.test:8188', stage: '升级前待处理', createdAt: system.now(), updatedAt: system.now() },
+  ] }, state.revision); });
+  await production.advanceJob(scopeRef, legacyJobRef);
+  const rejected = read().jobs.find(row => row.jobRef === legacyJobRef)!;
+  assert.equal(rejected.status, 'failed'); assert.equal(rejected.errorCode, 'execution_policy_failed'); assert.match(rejected.stage, /明确本段/);
+  assert.deepEqual(submissions, [first, second, third], '升级前尚未发出的任务也不能绕过新检查或上传云端');
+  assert.equal(read().plans.find(row => row.planRef === legacyDraft.ref)!.generationMode, undefined, '不替用户改写旧方案的方式');
 });

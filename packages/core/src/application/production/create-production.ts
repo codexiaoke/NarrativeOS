@@ -863,6 +863,8 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
         const submit = async () => {
         if (!claimJob(scopeRef, jobRef)) return;
         try {
+          const modeErrors = generationModeErrors(selectedPlan, selectedWorkflow, true);
+          if (modeErrors.length) invalid(modeErrors.join(' '));
           generationSeconds(selectedWorkflow, selectedPlan.generationDuration);
           if (selectedPlan.continuation) await validatePlanFiles(scopeRef, selectedPlan.planRef, selectedPlan.version, false);
           if (comfy.checkWorkflow) {
