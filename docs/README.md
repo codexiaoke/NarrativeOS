@@ -36,6 +36,7 @@
 | [27 潜空间续接与导演台完善](27-latent-continuation-and-director-workbench.md) | 准确源归档、三策略、来源复核、运行报告、失败素材诊断与分别验收证据 |
 | [28 全局视频工作流](28-global-video-workflows.md) | 全局库、默认选图、作品共享、原图不变、版本冻结与验收边界 |
 | [29 npm 发行与 Codex 插件安装](29-public-npm-and-codex-plugin.md) | 公开包、正式版本升级、自定义插件导入、代理下载与分别验收证据 |
+| [30 AutoDL 推荐应用与预置工作流](30-autodl-recommended-application.md) | 已确认的内测接入方向；待潜空间续接完成后实施 |
 | [H3潜空间续接与搅拌手导演台](research/h3-latent-continuation-and-aimixer-director-2026-10-09.md) | 引导/重绘/mask区别、固定源码、本机AV归档、接入缺口与逐段验证提案 |
 | [客户端调研依据](research/mcp-client-evidence.md) | 官方能力与实际待测项的边界 |
 | [TypeTale 功能对标调研](research/typetale-capability-gap-study-2026-09-24.md) | 官方功能依据、当前制作缺口与 Agent 交互下的补齐建议；尚非实施承诺 |
