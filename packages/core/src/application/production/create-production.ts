@@ -36,7 +36,7 @@ import type { FilmRenderer } from '../../ports/film-renderer.js';
 import { selectGenerationServer } from '../../domain/production/server-catalog.js';
 import { requestVideoCancellation } from '../../domain/production/job-cancellation.js';
 import type { GenerationServerCatalog } from '@narrativeos/contracts/configuration';
-import { schedulableVideoJobs } from '../../domain/production/job-scheduling.js';
+import { dispatchPredecessorPending, schedulableVideoJobs } from '../../domain/production/job-scheduling.js';
 import { describeVideoPacing, validateVideoPacing } from '../../domain/production/pacing.js';
 import type { MediaInspector } from '../../ports/media-inspector.js';
 import { createVideoReviews } from './create-video-reviews.js';
@@ -396,7 +396,13 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     if (errors.length) invalid(errors.join(' '));
   }
   function pendingVideoJobs(tx = persistence.read) {
-    return tx.production.pending().flatMap(row => { const job = tx.production.read(row.scopeRef)?.jobs.find(job => job.jobRef === row.jobRef); return job ? [{ ...row, ...job }] : []; });
+    const scopes = new Map<string, Map<string, VideoJobRecord>>();
+    return tx.production.pending().flatMap(row => {
+      let jobs = scopes.get(row.scopeRef);
+      if (!jobs) { jobs = new Map(tx.production.read(row.scopeRef)?.jobs.map(job => [job.jobRef, job])); scopes.set(row.scopeRef, jobs); }
+      const job = jobs.get(row.jobRef);
+      return job ? [{ ...row, ...job, dispatchBlocked: dispatchPredecessorPending(job, jobs) }] : [];
+    });
   }
   function claimJob(scopeRef: string, jobRef: string) {
     return persistence.transaction(tx => {

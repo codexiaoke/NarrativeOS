@@ -163,6 +163,7 @@ export const VideoJobRecordSchema = Type.Object({ jobRef: ReferenceSchema, planR
   serverRef: Type.Optional(ReferenceSchema), serverName: Type.Optional(Type.String()),
   serverMaxConcurrent: Type.Optional(Type.Integer({ minimum: 1, maximum: 8 })),
   batchRef: Type.Optional(ReferenceSchema),
+  dispatchAfterJobRef: Type.Optional(ReferenceSchema),
   remoteOutput: Type.Optional(Type.Object({ filename: ReferenceSchema, subfolder: Type.String(), type: Type.String() }, { additionalProperties: false })),
   remotePack: Type.Optional(Type.Object({ filename: ReferenceSchema, subfolder: Type.String(), type: Type.String() }, { additionalProperties: false })),
   remoteContinuationReport: Type.Optional(ContinuationRuntimeReportSchema),
@@ -207,6 +208,7 @@ export const SequenceRecordSchema = Type.Object({ sequenceRef: ReferenceSchema, 
 }, { additionalProperties: false });
 export type SequenceRecord = Static<typeof SequenceRecordSchema>;
 export const VideoBatchRecordSchema = Type.Object({ batchRef: ReferenceSchema, name: Type.String({ minLength: 1, maxLength: 200 }),
+  executionOrder: Type.Optional(Type.Union([Type.Literal('ordered'), Type.Literal('unordered')])),
   items: Type.Array(Type.Object({ jobRef: ReferenceSchema, planRef: ReferenceSchema, planVersion: Type.Integer({ minimum: 1 }) }, { additionalProperties: false }), { minItems: 1, maxItems: 50 }),
   source: CreativeSourceSchema, clientId: ReferenceSchema, createdAt: Type.String(),
 }, { additionalProperties: false });
@@ -315,6 +317,7 @@ export const VideoJobSubmitInputSchema = Type.Object({ ...WriteBase, planRef: Re
 export const VideoJobCancelInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema }, { additionalProperties: false });
 export const VideoJobRetryInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema, serverRef: Type.Optional(ReferenceSchema) }, { additionalProperties: false });
 export const VideoBatchSubmitInputSchema = Type.Object({ ...WriteBase, name: Type.String({ minLength: 1, maxLength: 200 }), source: CreativeSourceSchema,
+  executionOrder: VideoBatchRecordSchema.properties.executionOrder,
   serverRef: Type.Optional(ReferenceSchema), items: Type.Array(Type.Object({ planRef: ReferenceSchema, expectedPlanVersion: Type.Integer({ minimum: 1 }), serverRef: Type.Optional(ReferenceSchema) }, { additionalProperties: false }), { minItems: 1, maxItems: 50 }),
 }, { additionalProperties: false });
 export const VideoBatchCancelInputSchema = Type.Object({ ...WriteBase, batchRef: ReferenceSchema }, { additionalProperties: false });

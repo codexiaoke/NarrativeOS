@@ -22,15 +22,17 @@ export function createBatches(ports: { system: System; write: ProductionWriter; 
       const catalog = await ports.getServers(), servers = input.items.map(row => selectGenerationServer(catalog, row.serverRef ?? input.serverRef));
       return ports.write('video_batch_submit', input, ctx, (state, narrative) => {
         const plans = input.items.map(row => ports.executablePlan(state, narrative, row.planRef, row.expectedPlanVersion));
-        const batchRef = ports.system.newRef('video_batch'), now = ports.system.now();
+        const batchRef = ports.system.newRef('video_batch'), now = ports.system.now(), executionOrder = input.executionOrder ?? 'ordered';
+        const jobRefs = plans.map(() => ports.system.newRef('video_job'));
         const items = plans.map((plan, index) => {
-          const server = servers[index]!, jobRef = ports.system.newRef('video_job');
+          const server = servers[index]!, jobRef = jobRefs[index]!;
           state.jobs.push({ jobRef, batchRef, planRef: plan.planRef, planVersion: plan.version, status: 'queued',
+            ...(executionOrder === 'ordered' && index > 0 ? { dispatchAfterJobRef: jobRefs[index - 1]! } : {}),
             providerUrl: server.apiUrl.trim(), serverRef: server.serverRef, serverName: server.name, serverMaxConcurrent: server.maxConcurrent,
             stage: '批次已保存，等待后台处理', createdAt: now, updatedAt: now, statusHistory: [{ status: 'queued', enteredAt: now }] });
           return { jobRef, planRef: plan.planRef, planVersion: plan.version };
         });
-        (state.batches ??= []).push({ batchRef, name: input.name.trim(), items, source: input.source, clientId: ctx.clientId, createdAt: now });
+        (state.batches ??= []).push({ batchRef, name: input.name.trim(), executionOrder, items, source: input.source, clientId: ctx.clientId, createdAt: now });
         return { ref: batchRef };
       });
     },

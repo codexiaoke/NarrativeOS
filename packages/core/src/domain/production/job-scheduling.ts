@@ -1,5 +1,5 @@
 import type { VideoJobRecord } from '@narrativeos/contracts/production';
-export type PendingVideoJob = Pick<VideoJobRecord, 'jobRef' | 'status' | 'providerUrl' | 'serverMaxConcurrent'> & { scopeRef: string };
+export type PendingVideoJob = Pick<VideoJobRecord, 'jobRef' | 'status' | 'providerUrl' | 'serverMaxConcurrent'> & { scopeRef: string; dispatchBlocked?: boolean };
 export const jobKey = (job: Pick<PendingVideoJob, 'scopeRef' | 'jobRef'>) => JSON.stringify([job.scopeRef, job.jobRef]);
 const serverKey = (address: string) => { try { return new URL(address).href.replace(/\/$/, ''); } catch { return address; } };
 /** Uncertain submissions occupy capacity until reconciled; aliases of one URL share capacity. */
@@ -16,10 +16,18 @@ export function schedulableVideoJobs(queue: PendingVideoJob[], inFlight: Readonl
     if (inFlight.has(jobKey(job))) continue;
     const key = serverKey(job.providerUrl);
     if (job.status === 'queued') {
+      if (job.dispatchBlocked) continue;
       if ((occupied.get(key) ?? 0) >= capacities.get(key)!) continue;
       occupied.set(key, (occupied.get(key) ?? 0) + 1);
     }
     selected.push(job);
   }
   return selected;
+}
+
+/** Dispatch order is separate from a latent source: independent clips may proceed after a failed predecessor. */
+export function dispatchPredecessorPending(job: Pick<VideoJobRecord, 'dispatchAfterJobRef'>, jobs: ReadonlyMap<string, Pick<VideoJobRecord, 'status'>>): boolean {
+  if (!job.dispatchAfterJobRef) return false;
+  const predecessor = jobs.get(job.dispatchAfterJobRef);
+  return !predecessor || !['succeeded', 'failed', 'cancelled'].includes(predecessor.status);
 }

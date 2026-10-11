@@ -49,7 +49,7 @@ test('批量提交先核对全部方案并原子落库，逐项固定服务器�
   const invalidInput = { ...base(), name: '整批核对', source, items: [{ ...items[0]! }, { ...items[1]!, expectedPlanVersion: 99 }] };
   await assert.rejects(production.videoBatchSubmit(invalidInput, ctx), code('INVALID_INPUT')); assert.equal(read().jobs.length, 0); assert.equal(read().batches!.length, 0);
   await assert.rejects(production.videoBatchSubmit({ ...base(), name: '重复', source, items: [items[0]!, items[0]!] }, ctx), code('INVALID_INPUT'));
-  const input = { ...base(), name: '窗边两方案', source, items }, batch = await production.videoBatchSubmit(input, ctx);
+  const input = { ...base(), name: '窗边两方案', executionOrder: 'unordered' as const, source, items }, batch = await production.videoBatchSubmit(input, ctx);
   assert.deepEqual(await production.videoBatchSubmit(input, ctx), { ...batch, replayed: true });
   assert.ok(Value.Check(ProductionReadOutputSchema, read())); const record = read().batches![0]!;
   assert.equal(record.items.length, 2); assert.equal(read().jobs.length, 2); assert.equal(submissions.length, 0);
@@ -72,4 +72,55 @@ test('批量提交先核对全部方案并原子落库，逐项固定服务器�
     assert.equal(read().jobs.find(row => row.jobRef === outside.ref)!.status, 'queued');
     assert.equal(read().workflows[0]!.graphHash, system.fingerprint(graph));
   } finally { reopened.close(); }
+});
+
+test('默认按提交列表逐项执行，轮转、跨服务器、直接驱动和数据库重开均不能越过未结束的前项', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'narrativeos-ordered-batch-'));
+  const options = { databasePath: join(directory, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations') };
+  let db = createSqlitePersistence(options); t.after(() => { db.close(); rmSync(directory, { recursive: true, force: true }); });
+  const submissions: string[] = [];
+  const comfy: ComfyClient = { async submit(input) { submissions.push(input.jobRef); return { promptId: input.jobRef }; },
+    async inspect() { return { status: 'complete', filename: 'test.mp4', subfolder: '', type: 'output' }; },
+    async reconcile() { return undefined; }, async collect() { return Buffer.concat([Buffer.from([0, 0, 0, 16]), Buffer.from('ftypisom0000')]); } };
+  const catalog: GenerationServerCatalog = { revision: 'one', defaultServerRef: 'a', servers: [
+    { serverRef: 'a', name: 'A', apiUrl: 'http://a.example.test:8188', enabled: true, maxConcurrent: 8 },
+    { serverRef: 'b', name: 'B', apiUrl: 'http://b.example.test:8188', enabled: true, maxConcurrent: 8 },
+  ] };
+  const application = () => createApplication({ persistence: db, system, ontology: loadOntology(resolve('ontologies/filmmaking/versions/0.2.0/manifest.json')),
+    mediaFiles: createMediaFiles(join(directory, 'media')), videoFiles: createVideoFiles(join(directory, 'video')), comfy,
+    getComfyUrl: async () => '', getComfyServers: async () => catalog });
+  let app = application(), production = app.production!;
+  const project = app.projectCreate({ name: '有序片段', idempotencyKey: 'project' }, ctx), scopeRef = project.scope.scopeRef;
+  const saved = await app.changesCommit({ scopeRef, expectedRevision: project.scope.revision, idempotencyKey: 'scene', summary: '隔离顺序验证', operations: [
+    { action: 'entity_create', localRef: 'new:scene', payload: { entityType: 'Scene', data: { title: '窗边', blocks: [{ blockRef: 'new:block', kind: 'action', text: '窗帘被风吹起。' }] } } },
+  ] }, ctx);
+  const sceneRef = saved.created.find(row => row.localRef === 'new:scene')!.ref, blockRef = saved.created.find(row => row.localRef === 'new:block')!.ref;
+  const read = () => production.productionRead({ scopeRef }, ctx), base = () => ({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: system.newRef('operation') });
+  const shot = production.shotSave({ ...base(), sceneRef, blockRefs: [blockRef], title: '顺序测试', action: '窗帘被风吹起。', camera: '固定机位', durationSeconds: 3, characterRefs: [], visualSubjectRefs: [], source }, ctx);
+  const prompt = production.videoPromptSave({ ...base(), shotRef: shot.ref, positive: '测试片段', source }, ctx);
+  const graph = { '1': { class_type: 'Text', inputs: { text: '' } }, '2': { class_type: 'Output', inputs: {} }, '3': { class_type: 'Duration', inputs: { seconds: 3 } } };
+  const workflow = production.workflowRegister({ ...base(), name: '隔离API', fileName: 'isolated.json', apiJson: JSON.stringify(graph), promptPort: { nodeId: '1', inputName: 'text' }, imageSlots: [], outputNodeId: '2', durationControl: { port: { nodeId: '3', inputName: 'seconds' }, unit: 'seconds', minimum: 1, maximum: 15, integer: false }, source }, ctx);
+  const plans = [0, 1, 2].map(() => production.videoPlanSave({ ...base(), generationMode: 'independent', shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 3 }, ctx));
+  const input = { ...base(), name: '按剧情列表', source, items: plans.map((plan, i) => ({ planRef: plan.ref, expectedPlanVersion: 1, serverRef: i === 1 ? 'b' : 'a' })) };
+  const receipt = await production.videoBatchSubmit(input, ctx), batch = read().batches!.find(row => row.batchRef === receipt.ref)!;
+  const [first, second, third] = batch.items.map(row => row.jobRef) as [string, string, string];
+  assert.equal(batch.executionOrder, 'ordered'); assert.ok(Value.Check(ProductionReadOutputSchema, read()));
+  assert.equal(read().jobs.find(row => row.jobRef === second)!.dispatchAfterJobRef, first);
+  assert.equal(read().jobs.find(row => row.jobRef === third)!.dispatchAfterJobRef, second);
+  for (let offset = 0; offset < 3; offset++) assert.deepEqual(production.schedulableJobs(new Set(), offset).map(row => row.jobRef), [first]);
+  await production.advanceJob(scopeRef, third); await production.advanceJob(scopeRef, second); assert.equal(submissions.length, 0);
+  await production.advanceJob(scopeRef, first);
+  await production.advanceJob(scopeRef, second); assert.deepEqual(submissions, [first]);
+  await production.advanceJob(scopeRef, first); assert.equal(read().jobs.find(row => row.jobRef === first)!.status, 'collecting');
+  await production.advanceJob(scopeRef, second); assert.deepEqual(submissions, [first], '前段结果未回收前不执行后段');
+  await production.advanceJob(scopeRef, first); assert.equal(read().jobs.find(row => row.jobRef === first)!.status, 'succeeded');
+  db.close(); db = createSqlitePersistence(options); app = application(); production = app.production!;
+  assert.deepEqual(await production.videoBatchSubmit(input, ctx), { ...receipt, replayed: true });
+  assert.deepEqual(production.schedulableJobs(new Set(), 100).map(row => row.jobRef), [second]);
+  await production.advanceJob(scopeRef, third); assert.deepEqual(submissions, [first]);
+  for (let step = 0; step < 3; step++) await production.advanceJob(scopeRef, second);
+  assert.deepEqual(submissions, [first, second]);
+  await production.advanceJob(scopeRef, third); assert.deepEqual(submissions, [first, second, third]);
+  await production.advanceJob(scopeRef, third); await production.advanceJob(scopeRef, third);
+  assert.ok(read().jobs.every(row => row.status === 'succeeded')); assert.equal(read().jobs.length, 3);
 });

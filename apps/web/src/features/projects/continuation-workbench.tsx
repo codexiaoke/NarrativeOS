@@ -15,7 +15,7 @@ function TimeField({ label, value, change, zero = false, max = 15 }: { label: st
 }
 export function ContinuationWorkbench({ scopeRef, data, plan, blocked, historical, onChanged, onLockedChange }: { scopeRef: string; data: ProductionReadOutput; plan: Plan; blocked: boolean; historical: boolean; onChanged(): void; onLockedChange(key: string, value: boolean): void }) {
   const saved = existingContinuationInput(plan), workflow = data.workflows.find(row => row.workflowRef === plan.workflowRef && row.version === plan.workflowVersion), controls = workflow?.continuationControls;
-  const [opened, setOpened] = useState(false), [editing, setEditing] = useState(false), [fork, setFork] = useState(!saved);
+  const [opened, setOpened] = useState(false), [editing, setEditing] = useState(false), [fork, setFork] = useState(false);
   const [generationMode, setGenerationMode] = useState<NonNullable<Plan['generationMode']> | ''>(plan.generationMode ?? '');
   const enabled = generationMode === 'latent_continuation';
   const [sourceJobRef, setSourceJobRef] = useState(saved?.sourceJobRef ?? ''), [slotId, setSlotId] = useState(saved?.slotId ?? workflow?.latentSlots?.[0]?.slotId ?? '');
