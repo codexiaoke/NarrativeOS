@@ -2,6 +2,7 @@ import type { ContinuationSelection, LatentInspectOutput, ProductionReadOutput, 
 type Plan = ProductionReadOutput['plans'][number];
 export const connectionNames = { continuous: '同动作延续', same_scene_cut: '同场切镜', new_scene: '换空间', audio_bridge: '声音先入或延续' };
 export const continuationStrategyNames = { guide: '尾部引导', masked: '潜空间遮罩续接', guide_redraw: '引导与重绘' };
+export const generationModeNames = { independent: '独立生成', latent_continuation: '潜空间续接' };
 export function continuationCandidates(data: ProductionReadOutput, plan: Plan, fork: boolean) {
   return data.jobs.filter(job => job.status === 'succeeded' && job.output && (fork || job.planRef !== plan.planRef));
 }
@@ -11,7 +12,7 @@ function selectedContinuation(value: NonNullable<Plan['continuation']>): Continu
     newContentDurationSeconds: value.newContentDurationSeconds, ...(value.redrawStrength !== undefined ? { redrawStrength: value.redrawStrength } : {}), note: value.note };
 }
 export function planSaveInput(scopeRef: string, revision: string, plan: Plan, idempotencyKey: string, fork: boolean,
-  updates: { continuation?: ContinuationSelection; connectionIntent?: VideoPlanSaveInput['connectionIntent']; generationDuration?: number }): VideoPlanSaveInput {
+  updates: { generationMode?: VideoPlanSaveInput['generationMode']; continuation?: ContinuationSelection; connectionIntent?: VideoPlanSaveInput['connectionIntent']; generationDuration?: number }): VideoPlanSaveInput {
   return { scopeRef, expectedProductionRevision: revision, idempotencyKey, ...(!fork ? { planRef: plan.planRef } : {}),
     shotRef: plan.shotRef, promptRef: plan.promptRef, workflowRef: plan.workflowRef,
     references: plan.references.map(({ slotId, source, candidateRef }) => ({ slotId, source, candidateRef })),
@@ -19,6 +20,7 @@ export function planSaveInput(scopeRef: string, revision: string, plan: Plan, id
     ...(plan.nativeTimeline ? { nativeTimeline: plan.nativeTimeline.map(({ shotRef, startSeconds, durationSeconds }) => ({ shotRef, startSeconds, durationSeconds })) } : {}),
     ...(plan.shotPrompts ? { shotPrompts: plan.shotPrompts.map(({ slotId, shotRef, promptRef }) => ({ slotId, shotRef, promptRef })) } : {}),
     ...(plan.pacing ? { pacing: plan.pacing } : {}),
+    ...(updates.generationMode ? { generationMode: updates.generationMode } : {}),
     ...(updates.generationDuration !== undefined ? { generationDuration: updates.generationDuration } : {}),
     ...(updates.continuation ? { continuation: updates.continuation } : {}), ...(updates.connectionIntent ? { connectionIntent: updates.connectionIntent } : {}) };
 }

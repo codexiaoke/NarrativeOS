@@ -149,6 +149,7 @@ export const VideoPlanRecordSchema = Type.Object({ planRef: ReferenceSchema, ver
     promptVersion: Type.Integer({ minimum: 1 }), durationSeconds: Type.Number({ exclusiveMinimum: 0, maximum: 600 }),
   }, { additionalProperties: false }), { minItems: 2, maxItems: 32 })),
   generationDuration: Type.Optional(Type.Number({ exclusiveMinimum: 0, maximum: 600 })),
+  generationMode: Type.Optional(Type.Union([Type.Literal('independent'), Type.Literal('latent_continuation')], { description: '生成前须明确独立生成或潜空间续接；未指定的历史方案与草稿仍可读取，但不能提交新任务。' })),
   continuation: Type.Optional(ContinuationRecordSchema), connectionIntent: Type.Optional(ConnectionIntentSchema),
   pacing: Type.Optional(VideoPacingSchema), createdAt: Type.String(),
 }, { additionalProperties: false });
@@ -283,6 +284,7 @@ export const VideoPlanSaveInputSchema = Type.Object({ ...WriteBase, planRef: Typ
   shotPrompts: Type.Optional(Type.Array(Type.Object({ slotId: ReferenceSchema, shotRef: ReferenceSchema,
     promptRef: ReferenceSchema }, { additionalProperties: false }), { minItems: 2, maxItems: 32 })),
   generationDuration: VideoPlanRecordSchema.properties.generationDuration,
+  generationMode: VideoPlanRecordSchema.properties.generationMode,
   continuation: Type.Optional(ContinuationSelectionSchema), connectionIntent: VideoPlanRecordSchema.properties.connectionIntent,
   pacing: VideoPlanRecordSchema.properties.pacing,
 }, { additionalProperties: false });

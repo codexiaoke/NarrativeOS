@@ -142,12 +142,14 @@ export function ProductionPanel({ scopeRef }: { scopeRef: string }) {
         const review = historical ? undefined : data?.planReviews.find(item => item.ref === plan.planRef);
         const pacing = historical ? undefined : data?.pacingSummaries?.find(item => item.planRef === plan.planRef && item.planVersion === plan.version);
         const jobs = data?.jobs.filter(item => item.planRef === plan.planRef && item.planVersion === plan.version) ?? [];
+        const modeReady = !!plan.generationMode && (plan.generationMode !== 'latent_continuation' || (!!plan.continuation && !!workflow?.latentSlots?.length && !!workflow.continuationControls));
         return <div key={`${plan.planRef}:${plan.version}`} className="shot-plan space-y-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-medium">执行方案第 {plan.version} 版 · {workflow?.name ?? '工作流'}</p><p className="text-xs text-muted-foreground">{historical ? '历史版本 · 仅供回看 · ' : ''}{plan.references.length} 张参考图 · 工作流第 {plan.workflowVersion} 版 · {plan.nativeTimeline?.length
           ? `${plan.nativeTimeline.length} 个镜头 · 原生生成 ${plan.generationDuration} 秒`
           : plan.shotPrompts?.length
           ? `${plan.shotPrompts.length} 镜头同一任务 · 时间线约 ${plan.shotPrompts.reduce((sum, item) => sum + item.durationSeconds, 0).toFixed(1)} 秒`
           : plan.generationDuration !== undefined && workflow?.durationControl
-            ? `生成素材 ${plan.generationDuration} ${workflow.durationControl.unit === 'seconds' ? '秒' : '帧'}` : '生成长度采用工作流默认值'}{plan.shotPrompts ? '' : ` · 成片预计用 ${shot.durationSeconds} 秒`} · {plan.mediaReferences?.length ?? 0} 份参考音视频</p></div><Button size="sm" disabled={locked || !selectedServer || historical || !!review?.reasons.length} onClick={() => void submit(plan.planRef, plan.version)}>{historical ? '历史方案' : busy ? '提交中…' : '生成视频'}</Button></div>
+            ? `生成素材 ${plan.generationDuration} ${workflow.durationControl.unit === 'seconds' ? '秒' : '帧'}` : '生成长度采用工作流默认值'}{plan.shotPrompts ? '' : ` · 成片预计用 ${shot.durationSeconds} 秒`} · {plan.mediaReferences?.length ?? 0} 份参考音视频</p></div><Button size="sm" disabled={locked || !selectedServer || historical || !modeReady || !!review?.reasons.length} onClick={() => void submit(plan.planRef, plan.version)}>{historical ? '历史方案' : busy ? '提交中…' : '生成视频'}</Button></div>
+          {!historical && !modeReady && <p role="status" className="text-xs text-muted-foreground">{!plan.generationMode ? '请在段落连接中确定本段生成方式，再提交生成。' : '续接草稿仍缺真实来源或适用工作流，请先完成绑定。'}</p>}
           {plan.shotPrompts && <ol className="list-inside list-decimal space-y-1 text-xs text-muted-foreground">{plan.shotPrompts.map(segment => <li key={segment.slotId}>{shots.find(item => item.shotRef === segment.shotRef)?.title ?? '镜头'} · 约 {segment.durationSeconds.toFixed(1)} 秒</li>)}</ol>}
           {!historical && <PlanPacing summary={pacing} />}
           {data && <PlanReferences scopeRef={scopeRef} data={data} plan={plan} />}

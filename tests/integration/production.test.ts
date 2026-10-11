@@ -105,7 +105,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
       port: { nodeId: '12', inputName: 'timeline_data', jsonPath: ['global', 'refs', 0, 'imageFile'] } }],
     frameRatePort: { nodeId: '12', inputName: 'frame_rate' }, totalFramesPort: { nodeId: '12', inputName: 'total_frames' },
     outputNodeId: '20', source: imported }, ctx);
-  const directorPlan = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'director-plan', pacing: pacing(3),
+  const directorPlan = production.videoPlanSave({ generationMode: 'independent', scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'director-plan', pacing: pacing(3),
     shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: director.ref,
     references: [{ slotId: 'face', source: 'character', candidateRef: characterImage.ref }] }, ctx);
   assert.equal(read().plans.find(row => row.planRef === directorPlan.ref)?.references.length, 1);
@@ -116,7 +116,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     promptMirrors: [{ nodeId: '12', inputName: 'timeline_data', jsonPath: ['global', 'missing'] }],
     imageSlots: [], outputNodeId: '20', source: imported }, ctx), errorCode('INVALID_INPUT'));
   assert.equal(read().revision, beforeInvalidMapping);
-  const plan = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'plan', pacing: pacing(3),
+  const plan = production.videoPlanSave({ generationMode: 'independent', scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'plan', pacing: pacing(3),
     shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: workflow.ref, generationDuration: 3, references: [
       { slotId: 'person', source: 'character', candidateRef: characterImage.ref },
       { slotId: 'board', source: 'studio', candidateRef: boardImage.ref },
@@ -164,7 +164,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   media.assetReview({ scopeRef, expectedMediaRevision: mediaRead().revision, idempotencyKey: 'person-image-review',
     candidateRef: characterImage.ref, note: '对照新提示词检查旧图，蓝色鞋子可辨认，继续作为人物参考。' }, ctx);
   assert.equal(read().planReviews.some(row => row.ref === plan.ref), false);
-  production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'reviewed-plan', pacing: pacing(3),
+  production.videoPlanSave({ generationMode: 'independent', scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'reviewed-plan', pacing: pacing(3),
     shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: director.ref,
     references: [{ slotId: 'face', source: 'character', candidateRef: characterImage.ref }] }, ctx);
   await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision,
@@ -175,7 +175,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   studio.visualReview({ scopeRef, expectedStudioRevision: studioRead().revision, idempotencyKey: 'board-image-review',
     candidateRef: boardImage.ref, note: '对照更新的分镜图说明，旧图仍能清楚呈现侧身动作。' }, ctx);
   assert.equal(read().planReviews.some(row => row.ref === plan.ref), false);
-  production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'reviewed-board-plan', pacing: pacing(3),
+  production.videoPlanSave({ generationMode: 'independent', scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'reviewed-board-plan', pacing: pacing(3),
     shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: workflow.ref, generationDuration: 3,
     references: [{ slotId: 'person', source: 'character', candidateRef: characterImage.ref },
       { slotId: 'board', source: 'studio', candidateRef: boardImage.ref }] }, ctx);
@@ -246,11 +246,11 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
       { slotId: 'second-image', label: '第二镜人物', role: 'character', shotSlotId: 'second', port: timelinePort(['segments', 1, 'refs', 0, 'imageFile']) },
     ], referenceMediaSlots: [{ slotId: 'knocks', label: '第一镜三下敲门节奏', kind: 'audio', shotSlotId: 'first',
       port: timelinePort(['segments', 0, 'refAudios', 0, 'fileName']) }], outputNodeId: '20', source: imported }, ctx);
-  assert.throws(() => production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'missing-second-shot',
+  assert.throws(() => production.videoPlanSave({ generationMode: 'independent', scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'missing-second-shot',
     shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: twoShotWorkflow.ref,
     references: [{ slotId: 'first-image', source: 'character', candidateRef: characterImage.ref },
       { slotId: 'second-image', source: 'character', candidateRef: characterImage.ref }] }, ctx), errorCode('INVALID_INPUT'));
-  const twoShotPlan = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'two-shot-plan', pacing: pacing(6),
+  const twoShotPlan = production.videoPlanSave({ generationMode: 'independent', scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'two-shot-plan', pacing: pacing(6),
     shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: twoShotWorkflow.ref,
     shotPrompts: [{ slotId: 'first', shotRef: shot.ref, promptRef: videoPrompt.ref },
       { slotId: 'second', shotRef: secondShot.ref, promptRef: secondPrompt.ref }],
@@ -262,7 +262,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   const sharedPrompt = production.videoPromptSave({ scopeRef, expectedProductionRevision: read().revision,
     idempotencyKey: 'shared-director-prompt', shotRef: shot.ref,
     positive: 'The same room, actor and natural sound continue across both shots.', source: ai }, ctx);
-  const separateGlobalPlan = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision,
+  const separateGlobalPlan = production.videoPlanSave({ generationMode: 'independent', scopeRef, expectedProductionRevision: read().revision,
     idempotencyKey: 'separate-global-and-local-prompts', pacing: pacing(6), shotRef: shot.ref, promptRef: sharedPrompt.ref,
     workflowRef: twoShotWorkflow.ref,
     shotPrompts: [{ slotId: 'first', shotRef: shot.ref, promptRef: videoPrompt.ref },
@@ -286,7 +286,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   production.videoPromptSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'second-video-prompt-revised',
     promptRef: secondPrompt.ref, shotRef: secondShot.ref, positive: 'He snaps toward the closed door at the first word.', source: ai }, ctx);
   assert.ok(read().planReviews.find(row => row.ref === twoShotPlan.ref)?.reasons.includes('video_prompt_changed'));
-  const refreshedTwoShotPlan = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision,
+  const refreshedTwoShotPlan = production.videoPlanSave({ generationMode: 'independent', scopeRef, expectedProductionRevision: read().revision,
     idempotencyKey: 'two-shot-plan-with-current-prompt', pacing: pacing(6), planRef: twoShotPlan.ref,
     shotRef: shot.ref, promptRef: videoPrompt.ref, workflowRef: twoShotWorkflow.ref,
     shotPrompts: [{ slotId: 'first', shotRef: shot.ref, promptRef: videoPrompt.ref },
@@ -308,7 +308,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   await resumed.advanceJob(scopeRef, uncertainJob.ref);
   assert.equal(calls.cancel, 1);
   assert.equal(read().jobs.find(item => item.jobRef === uncertainJob.ref)?.status, 'cancelled');
-  const samePlanNewVersion = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision,
+  const samePlanNewVersion = production.videoPlanSave({ generationMode: 'independent', scopeRef, expectedProductionRevision: read().revision,
     idempotencyKey: 'same-plan-new-version', pacing: pacing(3), planRef: plan.ref, shotRef: shot.ref, promptRef: videoPrompt.ref,
     workflowRef: workflow.ref, generationDuration: 3, references: [
       { slotId: 'person', source: 'character', candidateRef: characterImage.ref },
@@ -403,7 +403,7 @@ test('原生多镜头复用单提示入口：覆盖时长、跨镜头参考、�
     promptPort: { nodeId: '1', inputName: 'text' }, durationControl: { port: { nodeId: '2', inputName: 'value' }, unit: 'seconds', minimum: 4, maximum: 15, integer: false },
     imageSlots: [{ slotId: 'person', label: '人物', role: 'character', port: { nodeId: '3', inputName: 'image' } }], outputNodeId: '4', source: imported }, ctx);
   const timeline = [{ shotRef: first.ref, startSeconds: 0, durationSeconds: 5 }, { shotRef: second.ref, startSeconds: 5, durationSeconds: 10 }];
-  const planInput = () => ({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'native-plan', shotRef: first.ref, promptRef: prompt.ref,
+  const planInput = () => ({ generationMode: 'independent' as const, scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'native-plan', shotRef: first.ref, promptRef: prompt.ref,
     workflowRef: workflow.ref, generationDuration: 15, references: [{ slotId: 'person', source: 'character' as const, candidateRef: pic.ref }], nativeTimeline: timeline, pacing: { beats: [
       { kind: 'action' as const, blockRef: blocks[0]!.blockRef, startSeconds: 0, durationSeconds: 5, description: '转动门把手并把门推开。' },
       { kind: 'action' as const, blockRef: blocks[1]!.blockRef, startSeconds: 5, durationSeconds: 10, description: '访客跨入房间后走到目标位置。' },
@@ -505,7 +505,7 @@ test('用户API原图不可改写；片长按剧情选择且秒数、帧数和�
   assert.equal(stored.sourceHash, system.fingerprint(JSON.stringify(graph)));
   const altered = structuredClone(graph); altered['2'].inputs.seed++;
   assert.throws(() => production.workflowRegister({ ...registration(), workflowRef: seconds.ref, apiJson: JSON.stringify(altered), durationControl: control }, ctx), errorCode('INVALID_INPUT'));
-  const plan = (workflowRef: string, generationDuration?: number) => production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref,
+  const plan = (workflowRef: string, generationDuration?: number) => production.videoPlanSave({ generationMode: 'independent', ...base(), shotRef: shot.ref, promptRef: prompt.ref,
     workflowRef, references: [], ...(generationDuration === undefined ? {} : { generationDuration }),
     ...(workflowRef === seconds.ref && generationDuration !== undefined && generationDuration <= 15 ? { pacing: { beats: [{ kind: 'action' as const, blockRef: policyBlockRef, startSeconds: 0, durationSeconds: generationDuration, description: '门从关闭到推开，显露门后空间。' }] } } : {}) }, ctx);
   for (const duration of [6.5, 9, 12, 15]) assert.ok(plan(seconds.ref, duration).ref);
@@ -539,7 +539,7 @@ test('用户API原图不可改写；片长按剧情选择且秒数、帧数和�
   const nonEmpty = structuredClone(referenceGraph); nonEmpty['6'].inputs.audio_copy = 'old.wav';
   assert.throws(() => production.workflowRegister({ ...registration(), apiJson: JSON.stringify(nonEmpty),
     referenceMediaSlots: mediaSlots.map(slot => ({ ...slot, optional: true })) }, ctx), errorCode('INVALID_INPUT'), '镜像不可偷偷沿用旧音频');
-  assert.throws(() => production.videoPlanSave({ ...base(), workflowRef: optional.ref, shotRef: shot.ref, promptRef: prompt.ref,
+  assert.throws(() => production.videoPlanSave({ generationMode: 'independent', ...base(), workflowRef: optional.ref, shotRef: shot.ref, promptRef: prompt.ref,
     references: [], generationDuration: 8, mediaReferences: [{ slotId: 'unknown', assetRef: 'unknown' }] }, ctx), errorCode('INVALID_INPUT'));
   const unknown = production.workflowRegister(registration(), ctx);
   assert.throws(() => plan(unknown.ref), errorCode('INVALID_INPUT'));

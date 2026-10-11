@@ -39,7 +39,7 @@ test('算力服务器固定绑定，跨作品与同地址别名共用容量，�
     const prompt = production.videoPromptSave({ ...base(), shotRef: shot.ref, positive: '窗帘被风吹起。', source }, ctx);
     const graph = { '1': { class_type: 'Text', inputs: { text: '' } }, '2': { class_type: 'Duration', inputs: { seconds: 3 } }, '3': { class_type: 'Output', inputs: {} } };
     const workflow = production.workflowRegister({ ...base(), name: '人工API图', fileName: 'user-api.json', apiJson: JSON.stringify(graph), promptPort: { nodeId: '1', inputName: 'text' }, imageSlots: [], outputNodeId: '3', durationControl: { port: { nodeId: '2', inputName: 'seconds' }, unit: 'seconds', minimum: 1, maximum: 15, integer: false }, source }, ctx);
-    const plan = production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 3, pacing: { beats: [{ kind: 'action', blockRef, startSeconds: 0, durationSeconds: 3, description: '窗帘被风扬起，露出窗后景色。' }] } }, ctx);
+    const plan = production.videoPlanSave({ generationMode: 'independent', ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 3, pacing: { beats: [{ kind: 'action', blockRef, startSeconds: 0, durationSeconds: 3, description: '窗帘被风扬起，露出窗后景色。' }] } }, ctx);
     return { scopeRef, read, base, plan, workflow };
   }
   const first = await seed('第一作品'), second = await seed('第二作品');

@@ -75,7 +75,7 @@ test('潜变量续接固定来源与原始窗口，所有提交入口实际回�
     const prompt = production.videoPromptSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: system.newRef('prompt'), shotRef: shot.ref, positive: name, source: ai }, ctx);
     return { shot, prompt };
   };
-  const source = shotPrompt('上段'), sourcePlan = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'source-plan',
+  const source = shotPrompt('上段'), sourcePlan = production.videoPlanSave({ generationMode: 'independent', scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'source-plan',
     shotRef: source.shot.ref, promptRef: source.prompt.ref, workflowRef: workflow.ref, generationDuration: 8, references: [] }, ctx);
   async function complete(planRef: string, version: number) {
     const job = await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: system.newRef('submit'), planRef, expectedPlanVersion: version }, ctx);
@@ -111,24 +111,24 @@ test('潜变量续接固定来源与原始窗口，所有提交入口实际回�
   assert.throws(() => clockWorkflow(undefined, 'frames'), code);
   assert.throws(() => clockWorkflow(undefined, 'fixed'), code);
   const nativeFrames = clockWorkflow(24, 'frames');
-  assert.throws(() => production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'native-over-fifteen', shotRef: next.shot.ref,
+  assert.throws(() => production.videoPlanSave({ generationMode: 'latent_continuation', scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'native-over-fifteen', shotRef: next.shot.ref,
     promptRef: next.prompt.ref, workflowRef: nativeFrames.ref, generationDuration: 480, references: [], continuation: selection }, ctx), code);
-  const validFrames = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'native-valid-frame-window', shotRef: next.shot.ref,
+  const validFrames = production.videoPlanSave({ generationMode: 'latent_continuation', scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'native-valid-frame-window', shotRef: next.shot.ref,
     promptRef: next.prompt.ref, workflowRef: nativeFrames.ref, generationDuration: 345, references: [], continuation: selection }, ctx);
   assert.equal(read().plans.find(row => row.planRef === validFrames.ref)!.generationDuration, 345);
   const nativeSeconds = clockWorkflow(24, 'seconds');
-  for (const seconds of [15, 8.1]) assert.throws(() => production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision,
+  for (const seconds of [15, 8.1]) assert.throws(() => production.videoPlanSave({ generationMode: 'latent_continuation', scopeRef, expectedProductionRevision: read().revision,
     idempotencyKey: system.newRef('native_invalid_seconds'), shotRef: next.shot.ref, promptRef: next.prompt.ref, workflowRef: nativeSeconds.ref,
     generationDuration: seconds, references: [], continuation: selection }, ctx), code);
-  assert.doesNotThrow(() => production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'native-valid-seconds-window', shotRef: next.shot.ref,
+  assert.doesNotThrow(() => production.videoPlanSave({ generationMode: 'latent_continuation', scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'native-valid-seconds-window', shotRef: next.shot.ref,
     promptRef: next.prompt.ref, workflowRef: nativeSeconds.ref, generationDuration: 14.375, references: [], continuation: selection }, ctx));
   const ordinaryFrames = clockWorkflow(32, 'frames', false);
-  assert.doesNotThrow(() => production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'ordinary-output-frame-clock', shotRef: next.shot.ref,
+  assert.doesNotThrow(() => production.videoPlanSave({ generationMode: 'independent', scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'ordinary-output-frame-clock', shotRef: next.shot.ref,
     promptRef: next.prompt.ref, workflowRef: ordinaryFrames.ref, generationDuration: 480, references: [] }, ctx), '普通API图仍按自己声明的时钟执行');
   const ordinarySeconds = clockWorkflow(undefined, 'seconds', false);
-  assert.doesNotThrow(() => production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'ordinary-fifteen-seconds', shotRef: next.shot.ref,
+  assert.doesNotThrow(() => production.videoPlanSave({ generationMode: 'independent', scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'ordinary-fifteen-seconds', shotRef: next.shot.ref,
     promptRef: next.prompt.ref, workflowRef: ordinarySeconds.ref, generationDuration: 15, references: [] }, ctx));
-  const base: VideoPlanSaveInput = { scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'next-plan', shotRef: next.shot.ref,
+  const base: VideoPlanSaveInput = { generationMode: 'latent_continuation', scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'next-plan', shotRef: next.shot.ref,
     promptRef: next.prompt.ref, workflowRef: nextWorkflow.ref, generationDuration: 8, references: [], continuation: selection,
     connectionIntent: { kind: 'continuous', note: '外部客户端决定同动作延续。' } };
   for (const invalid of [
@@ -138,7 +138,10 @@ test('潜变量续接固定来源与原始窗口，所有提交入口实际回�
   ]) assert.throws(() => production.videoPlanSave({ ...base, idempotencyKey: system.newRef('invalid'), continuation: invalid }, ctx), error => error instanceof BusinessError);
   assert.throws(() => production.videoPlanSave({ ...base, idempotencyKey: 'wrong-workflow', workflowRef: workflow.ref }, ctx), code);
   const { continuation: _continuation, ...withoutContinuation } = base;
-  assert.throws(() => production.videoPlanSave({ ...withoutContinuation, idempotencyKey: 'no-latent' }, ctx), code);
+  const pendingSource = production.videoPlanSave({ ...withoutContinuation, idempotencyKey: 'no-latent' }, ctx);
+  assert.equal(read().plans.find(row => row.planRef === pendingSource.ref)!.generationMode, 'latent_continuation');
+  await assert.rejects(production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'pending-source-submit', planRef: pendingSource.ref, expectedPlanVersion: 1 }, ctx), code);
+  base.expectedProductionRevision = read().revision;
   const nextPlan = production.videoPlanSave(base, ctx);
   assert.deepEqual(production.videoPlanSave(base, ctx), { ...nextPlan, replayed: true });
   const record = read().plans.find(row => row.planRef === nextPlan.ref)!;
@@ -257,7 +260,7 @@ test('潜变量续接固定来源与原始窗口，所有提交入口实际回�
   const longInspection = await production.latentInspect({ scopeRef, jobRef: longJobRef }, ctx);
   assert.equal(longInspection.lineage.length, 200); assert.equal(longInspection.lineageTruncated, true);
   assert.equal(Value.Check(LatentInspectOutputSchema, longInspection), true);
-  production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'far-origin-changed', planRef: originPlanRef,
+  production.videoPlanSave({ generationMode: 'independent', scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'far-origin-changed', planRef: originPlanRef,
     shotRef: source.shot.ref, promptRef: source.prompt.ref, workflowRef: workflow.ref, generationDuration: 9, references: [] }, ctx);
   assert.ok(read().planReviews.find(row => row.ref === longTargetRef)!.reasons.includes('continuation_source_review_required'), '未列出的最远祖先新版本同样使既有reuse失效');
 });

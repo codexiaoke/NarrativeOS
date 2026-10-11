@@ -54,14 +54,14 @@ async function seed(name: string) {
       imageSlots: reviewUi ? [{ slotId: 'person', label: '人物全身参考', role: 'character', port: { nodeId: '4', inputName: 'image' } }] : [],
       ...(reviewUi ? { referenceMediaSlots: [{ slotId: 'audio', label: '参考声音', kind: 'audio' as const, port: { nodeId: '5', inputName: 'audio' } }] } : {}),
       outputNodeId: '3', durationControl: { port: { nodeId: '2', inputName: 'seconds' }, unit: 'seconds', minimum: 1, maximum: 15, integer: false }, source }, ctx);
-    const plan = production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref,
+    const plan = production.videoPlanSave({ generationMode: 'independent', ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref,
       references: reviewUi ? [{ slotId: 'person', source: 'character', candidateRef: app.media!.mediaRead({ scopeRef, characterRef }, ctx).candidates[0]!.candidateRef }] : [],
       ...(reviewUi ? { mediaReferences: [{ slotId: 'audio', assetRef: read().referenceMedia![0]!.assetRef }] } : {}),
       generationDuration: 3, pacing: { beats: [{ kind: 'action', blockRef: scene.created.find(row => row.localRef === 'new:block')!.ref, startSeconds: 0, durationSeconds: 3, description: '窗帘扬起后露出窗外景色。' }] } }, ctx);
-    if (process.argv.includes('--batches')) production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 4, pacing: { beats: [{ kind: 'action', blockRef: scene.created.find(row => row.localRef === 'new:block')!.ref, startSeconds: 0, durationSeconds: 4, description: '窗帘扬起后露出窗外景色。' }] } }, ctx);
+    if (process.argv.includes('--batches')) production.videoPlanSave({ generationMode: 'independent', ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 4, pacing: { beats: [{ kind: 'action', blockRef: scene.created.find(row => row.localRef === 'new:block')!.ref, startSeconds: 0, durationSeconds: 4, description: '窗帘扬起后露出窗外景色。' }] } }, ctx);
     if (process.argv.includes('--pacing')) {
-      production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 6 }, ctx);
-      production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 6, pacing: { beats: [{ kind: 'action', blockRef: scene.created.find(row => row.localRef === 'new:block')!.ref, startSeconds: 1, durationSeconds: 2, description: '窗帘扬起后露出窗外景色。' }] } }, ctx);
+      production.videoPlanSave({ generationMode: 'independent', ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 6 }, ctx);
+      production.videoPlanSave({ generationMode: 'independent', ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 6, pacing: { beats: [{ kind: 'action', blockRef: scene.created.find(row => row.localRef === 'new:block')!.ref, startSeconds: 1, durationSeconds: 2, description: '窗帘扬起后露出窗外景色。' }] } }, ctx);
     }
     for (let index = 0; index < (name === '来源作品' || reviewUi ? 2 : 1); index++) {
       const job = await production.videoJobSubmit({ ...base(), planRef: plan.ref, expectedPlanVersion: 1 }, ctx);

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useWriteRecovery } from '@/lib/use-write-recovery';
 import { isWriteRejection, UNCONFIRMED_WRITE_MESSAGE } from '@/lib/write-recovery';
-import { connectionNames, continuationCandidates, continuationStrategyNames, existingContinuationInput, inspectedSourceMatches, parseTime, planSaveInput } from './continuation-model';
+import { connectionNames, continuationCandidates, continuationStrategyNames, generationModeNames, existingContinuationInput, inspectedSourceMatches, parseTime, planSaveInput } from './continuation-model';
 import { VideoRangePreview } from './video-range-preview';
 import { ContinuationSourceReview } from './continuation-source-review';
 type Plan = ProductionReadOutput['plans'][number];
@@ -15,7 +15,9 @@ function TimeField({ label, value, change, zero = false, max = 15 }: { label: st
 }
 export function ContinuationWorkbench({ scopeRef, data, plan, blocked, historical, onChanged, onLockedChange }: { scopeRef: string; data: ProductionReadOutput; plan: Plan; blocked: boolean; historical: boolean; onChanged(): void; onLockedChange(key: string, value: boolean): void }) {
   const saved = existingContinuationInput(plan), workflow = data.workflows.find(row => row.workflowRef === plan.workflowRef && row.version === plan.workflowVersion), controls = workflow?.continuationControls;
-  const [opened, setOpened] = useState(false), [editing, setEditing] = useState(false), [fork, setFork] = useState(!saved), [enabled, setEnabled] = useState(!!saved);
+  const [opened, setOpened] = useState(false), [editing, setEditing] = useState(false), [fork, setFork] = useState(!saved);
+  const [generationMode, setGenerationMode] = useState<NonNullable<Plan['generationMode']> | ''>(plan.generationMode ?? '');
+  const enabled = generationMode === 'latent_continuation';
   const [sourceJobRef, setSourceJobRef] = useState(saved?.sourceJobRef ?? ''), [slotId, setSlotId] = useState(saved?.slotId ?? workflow?.latentSlots?.[0]?.slotId ?? '');
   const [sourceEnd, setSourceEnd] = useState(saved ? String(saved.sourceEndSeconds) : ''), [context, setContext] = useState(saved ? String(saved.contextSeconds) : '');
   const [newStart, setNewStart] = useState(saved ? String(saved.newContentStartSeconds) : ''), [newDuration, setNewDuration] = useState(saved ? String(saved.newContentDurationSeconds) : '');
@@ -45,19 +47,19 @@ export function ContinuationWorkbench({ scopeRef, data, plan, blocked, historica
   }
   async function save() {
     try {
-      if (enabled && (!controls || !workflow?.latentSlots?.some(row => row.slotId === slotId))) throw new Error('先导入带有明确潜空间入口的原始 API 图并绑定方案。');
-      if (enabled && !inspectedSourceMatches(inspection, sourceJobRef)) throw new Error('请先选择有可用潜空间归档的准确候选。');
+      if (enabled && sourceJobRef && (!controls || !workflow?.latentSlots?.some(row => row.slotId === slotId))) throw new Error('先导入带有明确潜空间入口的原始 API 图并绑定方案。');
+      if (enabled && sourceJobRef && !inspectedSourceMatches(inspection, sourceJobRef)) throw new Error('请先核对所选候选的潜空间归档。');
       if (enabled && !fork && currentSource?.planRef === plan.planRef) throw new Error('本方案的候选不能续接回本方案，请选择“新建下一段方案”。');
-      if (enabled && !note.trim()) throw new Error('请说明所选源候选与续接用途。');
+      if (enabled && sourceJobRef && !note.trim()) throw new Error('请说明所选源候选与续接用途。');
       if (intent && !intentNote.trim()) throw new Error('请说明这一处声画怎样连接。');
       const continuation = enabled && inspectedSourceMatches(inspection, sourceJobRef) ? { slotId, sourceJobRef, artifactFilename: 'latent.safetensors' as const, sha256: inspection.metadata.sha256,
         sourceEndSeconds: parseTime(sourceEnd, '上段结束点'), contextSeconds: parseTime(context, '继承上下文'), newContentStartSeconds: parseTime(newStart, '净新增起点', false), newContentDurationSeconds: parseTime(newDuration, '净新增时长'),
         ...(redraw.trim() ? { redrawStrength: parseTime(redraw, '重绘强度', false) } : {}), note: note.trim() } : undefined;
-      const input = planSaveInput(scopeRef, data.revision, plan, crypto.randomUUID(), fork, { ...(continuation ? { continuation } : {}), ...(intent ? { connectionIntent: { kind: intent, note: intentNote.trim() } } : {}), ...(rawDuration.trim() ? { generationDuration: parseTime(rawDuration, '原始生成窗口') } : {}) });
+      const input = planSaveInput(scopeRef, data.revision, plan, crypto.randomUUID(), fork, { ...(generationMode ? { generationMode } : {}), ...(continuation ? { continuation } : {}), ...(intent ? { connectionIntent: { kind: intent, note: intentNote.trim() } } : {}), ...(rawDuration.trim() ? { generationDuration: parseTime(rawDuration, '原始生成窗口') } : {}) });
       await write(input);
     } catch (error) { setError(error instanceof Error ? error.message : '请核对续接方案。'); }
   }
-  return <details open={opened || !!recovery.pending || sourceReviewLocked} className="space-y-3 rounded border bg-background p-2" onToggle={event => setOpened(event.currentTarget.open)}><summary className="cursor-pointer text-xs font-medium">段落连接与潜空间 · {plan.continuation ? '已绑定准确源候选' : '未绑定潜空间'}{plan.connectionIntent ? ` · ${connectionNames[plan.connectionIntent.kind]}` : ''}</summary>
+  return <details open={opened || !!recovery.pending || sourceReviewLocked} className="space-y-3 rounded border bg-background p-2" onToggle={event => setOpened(event.currentTarget.open)}><summary className="cursor-pointer text-xs font-medium">段落连接与潜空间 · {plan.generationMode ? generationModeNames[plan.generationMode] : '生成方式待确定'} · {plan.continuation ? '已绑定准确源候选' : '未绑定潜空间'}{plan.connectionIntent ? ` · ${connectionNames[plan.connectionIntent.kind]}` : ''}</summary>
     <div className="mt-3 space-y-3"><p className="text-xs text-muted-foreground">公共人物、场景和道具参考提供视觉基准；上段视频或潜空间提供动态上下文。先审片，再选择准确候选续接，保存方案后另行生成。</p>
       {plan.connectionIntent && <p className="text-xs">连接安排：{connectionNames[plan.connectionIntent.kind]} · {plan.connectionIntent.note}</p>}
       {plan.continuation && <div className="space-y-1 text-xs"><p>执行方式：{continuationStrategyNames[plan.continuation.strategy]} · 源方案第{plan.continuation.sourcePlanVersion}版</p><p>上段所选上下文：原片{(plan.continuation.sourceEndSeconds - plan.continuation.contextSeconds).toFixed(3)}–{plan.continuation.sourceEndSeconds.toFixed(3)}秒 · {plan.continuation.contextSeconds}秒</p><p>本段净新增区间：原片{plan.continuation.newContentStartSeconds}–{plan.continuation.newContentStartSeconds + plan.continuation.newContentDurationSeconds}秒 · {plan.continuation.newContentDurationSeconds}秒</p><p>{plan.continuation.note}</p><details><summary>查看固定来源</summary><p className="break-all">候选：{plan.continuation.sourceJobRef} · 文件指纹：{plan.continuation.sha256}</p><p>原工作流第{plan.continuation.sourceWorkflowVersion}版 · 已保存{(plan.continuation.sourceArtifactSizeBytes / 1048576).toFixed(2)} MB</p></details></div>}
@@ -72,7 +74,8 @@ export function ContinuationWorkbench({ scopeRef, data, plan, blocked, historica
         <div className="grid gap-3 sm:grid-cols-2"><label className="space-y-1 text-xs"><span>声画连接方式</span><select aria-label="声画连接方式" className={field} value={intent} onChange={event => setIntent(event.target.value as typeof intent)}><option value="">暂不指定</option>{Object.entries(connectionNames).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
           {workflow?.durationControl && <TimeField label={`原始生成窗口（${workflow.durationControl.unit === 'frames' ? '帧' : '秒'}）`} value={rawDuration} change={setRawDuration} max={workflow.durationControl.maximum} />}</div>
         {!!intent && <textarea aria-label="声画连接说明" value={intentNote} onChange={event => setIntentNote(event.target.value)} className={field} maxLength={2000} placeholder="动作怎样接续、观众何时看见或听见信息？" />}
-        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={enabled} disabled={!controls || !workflow?.latentSlots?.length} onChange={event => setEnabled(event.target.checked)} />从已生成候选的潜空间续接</label>
+        <label className="block space-y-1 text-xs"><span>本段生成方式</span><select aria-label="本段生成方式" className={field} value={generationMode} onChange={event => { setGenerationMode(event.target.value as typeof generationMode); if (event.target.value !== 'latent_continuation') setSourceJobRef(''); }}><option value="">暂未确定（仅保存草稿）</option>{Object.entries(generationModeNames).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+        {enabled && !sourceJobRef && <p className="text-xs text-muted-foreground">可先保存待绑定来源的续接草稿。上段完整保存并核对来源后，才能生成这一段。</p>}
         {!controls && <p className="text-xs text-muted-foreground">本方案工作流尚未声明潜空间续接入口。可保存连接说明；执行续接须先导入相应原始 API 图，由创作客户端绑定方案。</p>}
         {enabled && controls && <div className="space-y-3"><p className="text-xs">原图策略：{continuationStrategyNames[controls.strategy]}，按已声明端口执行。兼容性、采样执行与实片质量需分别核验。</p>
           <label className="block space-y-1 text-xs"><span>准确源候选</span><select aria-label="潜空间源候选" className={field} value={sourceJobRef} onChange={event => { setSourceJobRef(event.target.value); setSourceEnd(''); }}><option value="">选择已生成视频</option>{candidates.map(job => { const source = data.plans.find(row => row.planRef === job.planRef && row.version === job.planVersion), shot = data.shots.find(row => row.shotRef === source?.shotRef && row.version === source?.shotVersion); return <option key={job.jobRef} value={job.jobRef}>{shot?.title ?? '镜头'} · 方案第{job.planVersion}版 · {new Date(job.createdAt).toLocaleString('zh-CN')}{job.outputArtifacts?.some(row => row.filename === 'latent.safetensors') ? ' · 有潜空间归档' : ' · 无潜空间归档'}</option>; })}</select></label>

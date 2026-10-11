@@ -14,7 +14,11 @@ export function BatchPanel({ scopeRef, data, serverRef, blocked, onChanged, onLo
   const locked = blocked || busy || !!pending;
   useEffect(() => { onLockedChange(busy || !!pending); return () => onLockedChange(false); }, [busy, pending, onLockedChange]);
   const plans = [...new Set(data.plans.map(row => row.planRef))].map(ref => data.plans.filter(row => row.planRef === ref).at(-1)!);
-  const selectionNeedsReview = selected.some(choice => plans.find(row => row.planRef === choice.planRef)?.version !== choice.expectedPlanVersion || !!data.planReviews.find(row => row.ref === choice.planRef)?.reasons.length);
+  const modeReady = (plan: ProductionReadOutput['plans'][number]) => {
+    const workflow = data.workflows.find(row => row.workflowRef === plan.workflowRef && row.version === plan.workflowVersion);
+    return !!plan.generationMode && (plan.generationMode !== 'latent_continuation' || (!!plan.continuation && !!workflow?.latentSlots?.length && !!workflow.continuationControls));
+  };
+  const selectionNeedsReview = selected.some(choice => { const plan = plans.find(row => row.planRef === choice.planRef); return !plan || plan.version !== choice.expectedPlanVersion || !modeReady(plan) || !!data.planReviews.find(row => row.ref === choice.planRef)?.reasons.length; });
   async function write(operation: Pending) {
     if (busy || blocked) return; const kind = pending?.kind ?? operation.kind; setError('');
     try { await recovery.run(operation, request => api(`/api/production/batch/${request.kind}`, request.input, ProductionWriteOutputSchema)); if (kind === 'submit') { setName(''); setSelected([]); } onChanged(); }
@@ -29,7 +33,7 @@ export function BatchPanel({ scopeRef, data, serverRef, blocked, onChanged, onLo
     <form className="space-y-3" onSubmit={event => { event.preventDefault(); submit(); }}><Input aria-label="生成批次名称" value={name} maxLength={200} disabled={locked} placeholder="本次批次名称" onChange={event => setName(event.target.value)} />
       <fieldset disabled={locked} className="space-y-2"><legend className="mb-2 text-sm">选择生成方案（最多50项）</legend>{plans.map((plan, index) => {
         const shot = data.shots.find(row => row.shotRef === plan.shotRef && row.version === plan.shotVersion), workflow = data.workflows.find(row => row.workflowRef === plan.workflowRef && row.version === plan.workflowVersion);
-        const choice = selected.find(row => row.planRef === plan.planRef), stale = !!data.planReviews.find(row => row.ref === plan.planRef)?.reasons.length || (choice && choice.expectedPlanVersion !== plan.version);
+        const choice = selected.find(row => row.planRef === plan.planRef), stale = !modeReady(plan) || !!data.planReviews.find(row => row.ref === plan.planRef)?.reasons.length || (choice && choice.expectedPlanVersion !== plan.version);
         const title = `方案${index + 1} · ${shot?.title ?? '镜头'} · 第${plan.version}版 · ${workflow?.name ?? '工作流'}${plan.generationDuration !== undefined ? ` · ${plan.generationDuration}${workflow?.durationControl?.unit === 'frames' ? '帧' : '秒'}` : ''}`;
         return <label key={plan.planRef} className="flex items-start gap-2 text-sm"><input type="checkbox" aria-label={title} checked={!!choice} disabled={!choice && (stale || selected.length >= 50)} onChange={event => { const checked = event.target.checked; setSelected(rows => checked ? [...rows, { planRef: plan.planRef, expectedPlanVersion: plan.version }] : rows.filter(row => row.planRef !== plan.planRef)); }} /><span>{title}{stale && <span className="block text-xs text-amber-300">方案已变化或需要复核，请读取后重新选择。</span>}</span></label>;
       })}{!plans.length && <p className="text-sm text-muted-foreground">先与创作客户端保存并复核生成方案。</p>}</fieldset>

@@ -37,7 +37,7 @@ const prompt = production.videoPromptSave({ ...base(), shotRef: shot.ref, positi
 const graph = { '1': { class_type: 'Text', inputs: { text: 'Synthetic only' } }, '2': { class_type: 'Timing', inputs: { seconds: 73 / 24 } }, '3': { class_type: 'SaveVideo', inputs: { video: ['2', 0] } } };
 const original = production.workflowRegister({ ...base(), name: '普通视频图（无潜空间）', fileName: 'synthetic-original-api.json', apiJson: JSON.stringify(graph), promptPort: { nodeId: '1', inputName: 'text' },
   durationControl: { port: { nodeId: '2', inputName: 'seconds' }, unit: 'seconds', minimum: 1, maximum: 15, integer: false }, imageSlots: [], outputNodeId: '3', source }, ctx);
-const first = production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: original.ref, references: [], generationDuration: 73 / 24 }, ctx);
+const first = production.videoPlanSave({ generationMode: 'independent', ...base(), shotRef: shot.ref, promptRef: prompt.ref, workflowRef: original.ref, references: [], generationDuration: 73 / 24 }, ctx);
 const require = createRequire(resolve('packages/adapters/package.json')), ffmpeg = require('ffmpeg-static') as string;
 async function makeVideo(frames: number) {
   const path = join(directory, `synthetic-${frames}.mp4`);
@@ -67,7 +67,7 @@ const continuationWorkflow = production.workflowRegister({ ...base(), name: '原
   durationControl: { port: { nodeId: '2', inputName: 'seconds' }, unit: 'seconds', minimum: 1, maximum: 15, integer: false }, imageSlots: [], outputNodeId: '3',
   latentSlots: [{ slotId: 'previous-latent', label: '上段音画潜空间', format: 'narrativeos-h3-av-v1', port: { nodeId: '4', inputName: 'filename' }, sha256Port: { nodeId: '4', inputName: 'sha256' } }],
   continuationControls: { strategy: 'guide', unit: 'frames', sourceEndPort: { nodeId: '5', inputName: 'source_end_frames' }, contextPort: { nodeId: '5', inputName: 'context_frames' }, strategyPort: { nodeId: '5', inputName: 'strategy' } }, source }, ctx);
-const next = production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRef: targetPrompt.ref, workflowRef: continuationWorkflow.ref, references: [], generationDuration: 107 / 24,
+const next = production.videoPlanSave({ generationMode: 'latent_continuation', ...base(), shotRef: shot.ref, promptRef: targetPrompt.ref, workflowRef: continuationWorkflow.ref, references: [], generationDuration: 107 / 24,
   continuation: { slotId: 'previous-latent', sourceJobRef: 'fixture-source-job', artifactFilename: 'latent.safetensors', sha256: archive.sha256, sourceEndSeconds: 73 / 24, contextSeconds: 22 / 24, newContentStartSeconds: 22 / 24, newContentDurationSeconds: 85 / 24, note: '隔离合成样例，只验收来源、保存与预览；未验证GPU续接。' },
   connectionIntent: { kind: 'continuous', note: '测试同动作延续的保存与范围播放。' } }, ctx);
 await seedJob(next.ref, 'fixture-target-job', 107);

@@ -44,6 +44,7 @@ import { continuationWindowErrors, continuationMetadataErrors, continuationSourc
 import { createGlobalWorkflows, emptyGlobalWorkflows } from './create-global-workflows.js';
 import { registerWorkflowRecord, workflowPort as port, workflowNumericPort as numericPort } from '../../domain/production/workflow-registration.js';
 import { continuationReportError } from '../../domain/production/continuation-report.js';
+import { generationModeErrors } from '../../domain/production/generation-mode.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '没有找到这项制作记录，请重新读取作品。', retryable: false }); };
@@ -313,9 +314,11 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     });
     return blocks;
   }
-  function executablePlan(state: ProductionState, narrative: ContentSnapshot, planRef: string, expectedVersion: number) {
+  function executablePlan(state: ProductionState, narrative: ContentSnapshot, planRef: string, expectedVersion: number, requireMode = true) {
     const selected = plan(state, planRef);
     if (selected.version !== expectedVersion) invalid('执行方案已有新版，请重新读取并确认后再提交。');
+    const modeErrors = requireMode ? generationModeErrors(selected, workflow(state, selected.workflowRef), true) : [];
+    if (modeErrors.length) invalid(modeErrors.join(' '));
     generationSeconds(workflow(state, selected.workflowRef), selected.generationDuration);
     if (planReasons(state, selected, narrative).length) invalid('镜头、工作流或参考图已变化，请先复核执行方案。');
     return selected;
@@ -381,11 +384,11 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       return { ...base, status: 'corrupt', message: '归档缺失、损坏或不符合安全H3 AV序列化格式，不能提交续接。' };
     }
   }
-  async function validatePlanFiles(scopeRef: string, planRef: string, expectedVersion: number) {
+  async function validatePlanFiles(scopeRef: string, planRef: string, expectedVersion: number, requireMode = true) {
     const state = readState(scopeRef);
     const project = persistence.read.projects.openScope(scopeRef) ?? missing();
     const narrative = persistence.read.content.read(scopeRef, project.scope.revision) ?? missing();
-    const selected = executablePlan(state, narrative, planRef, expectedVersion);
+    const selected = executablePlan(state, narrative, planRef, expectedVersion, requireMode);
     if (!selected.continuation) return;
     const result = await inspectLatent(state, narrative, selected.continuation.sourceJobRef);
     if (result.status !== 'available' || !result.metadata) return invalid(result.message);
@@ -728,7 +731,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
         });
         const previous = input.planRef ? plan(state, input.planRef) : undefined;
         if (previous && previous.shotRef !== selectedShot.shotRef) invalid('执行方案不能转移到其他镜头。');
-        if (!input.continuation && selectedWorkflow.latentSlots?.some(slot => !slot.optional)) invalid('这份续接工作流需要准确的潜变量来源绑定。');
+        if (!input.continuation && input.generationMode !== 'latent_continuation' && selectedWorkflow.latentSlots?.some(slot => !slot.optional)) invalid('这份续接工作流需要准确的潜变量来源绑定。');
         let continuation: ContinuationRecord | undefined;
         if (input.continuation) {
           const errors = continuationWindowErrors(input.continuation, samplingSeconds, selectedWorkflow);
@@ -736,6 +739,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
           continuation = { ...continuationSource(state, input.continuation, narrative, input.planRef), strategy: selectedWorkflow.continuationControls!.strategy };
         }
         const planRef = previous?.planRef ?? system.newRef('video_plan'), version = (previous?.version ?? 0) + 1;
+        const generationMode = input.generationMode ?? previous?.generationMode;
         const savedPlan: ProductionState['plans'][number] = { planRef, version, shotRef: selectedShot.shotRef, shotVersion: selectedShot.version,
           narrativeFingerprint: selectedShot.narrativeFingerprint, promptRef: selectedPrompt.promptRef, promptVersion: selectedPrompt.version,
           workflowRef: selectedWorkflow.workflowRef, workflowVersion: selectedWorkflow.version, references,
@@ -743,8 +747,11 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
           ...(shotPrompts ? { shotPrompts } : {}),
           ...(nativeTimeline ? { nativeTimeline } : {}),
           ...(input.generationDuration !== undefined ? { generationDuration: input.generationDuration } : {}),
+          ...(generationMode ? { generationMode } : {}),
           ...(continuation ? { continuation } : {}), ...(input.connectionIntent ? { connectionIntent: input.connectionIntent } : {}),
           ...(input.pacing ? { pacing: input.pacing } : {}), createdAt: system.now() };
+        const modeErrors = generationModeErrors(savedPlan, selectedWorkflow);
+        if (modeErrors.length) invalid(modeErrors.join(' '));
         if (savedPlan.pacing) {
           const errors = validateVideoPacing(savedPlan.pacing, pacingSummary(state, savedPlan)?.generationSeconds, pacingBlocks(state, narrative, savedPlan));
           if (errors.length) invalid(errors.join(' '));
@@ -851,7 +858,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
         if (!claimJob(scopeRef, jobRef)) return;
         try {
           generationSeconds(selectedWorkflow, selectedPlan.generationDuration);
-          if (selectedPlan.continuation) await validatePlanFiles(scopeRef, selectedPlan.planRef, selectedPlan.version);
+          if (selectedPlan.continuation) await validatePlanFiles(scopeRef, selectedPlan.planRef, selectedPlan.version, false);
           if (comfy.checkWorkflow) {
             const check = await comfy.checkWorkflow({ baseUrl: job.providerUrl, graph: selectedWorkflow.graph })
               .catch(() => ({ status: 'unavailable', message: '暂时无法读取服务器节点清单，请检查连接后重试。', issues: [] }));

@@ -35,7 +35,7 @@ test('秒点仅记录创作安排，缺省或局部标注不阻止单次、批�
   const graph = { '1': { class_type: 'Text', inputs: { text: '' } }, '2': { class_type: 'Duration', inputs: { seconds: 6 } }, '3': { class_type: 'Output', inputs: {} } };
   const workflow = production.workflowRegister({ ...base(), name: '用户原图', fileName: 'user-api.json', apiJson: JSON.stringify(graph), promptPort: { nodeId: '1', inputName: 'text' },
     durationControl: { port: { nodeId: '2', inputName: 'seconds' }, unit: 'seconds', minimum: 1, maximum: 15, integer: false }, imageSlots: [], outputNodeId: '3', source }, ctx);
-  const input = () => ({ ...base(), shotRef: shots[0]!.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 6,
+  const input = () => ({ generationMode: 'independent' as const, ...base(), shotRef: shots[0]!.ref, promptRef: prompt.ref, workflowRef: workflow.ref, references: [], generationDuration: 6,
     nativeTimeline: [{ shotRef: shots[0]!.ref, startSeconds: 0, durationSeconds: 3 }, { shotRef: shots[1]!.ref, startSeconds: 3, durationSeconds: 3 }] });
   const draft = production.videoPlanSave(input(), ctx);
   assert.deepEqual(read().pacingSummaries, []); assert.equal(read().planReviews.length, 0);

@@ -15,11 +15,11 @@ const plan: ProductionReadOutput['plans'][number] = { planRef: 'target-plan', ve
   continuation, connectionIntent: { kind: 'continuous', note: '同一动作继续，保持前段声源。' }, createdAt: '2026-10-09' };
 test('续接界面只保存明确选择，fork去除自引用身份并保留公共参考，记录字段不冒充执行输入', () => {
   const choice = existingContinuationInput(plan)!;
-  const input = planSaveInput('scope', 'revision', plan, 'once', true, { continuation: choice, connectionIntent: plan.connectionIntent!, generationDuration: plan.generationDuration! });
+  const input = planSaveInput('scope', 'revision', plan, 'once', true, { generationMode: 'latent_continuation', continuation: choice, connectionIntent: plan.connectionIntent!, generationDuration: plan.generationDuration! });
   assert.ok(Value.Check(VideoPlanSaveInputSchema, input)); assert.equal(input.planRef, undefined);
   assert.deepEqual(input.references, [{ slotId: 'person', source: 'character', candidateRef: 'chosen-person' }]);
   assert.deepEqual(input.mediaReferences, [{ slotId: 'voice', assetRef: 'reference-audio', voiceRef: 'chosen-voice' }]);
-  assert.equal(input.continuation?.sourceJobRef, 'source-job'); assert.ok(!('strategy' in choice)); assert.ok(!('sourcePlanVersion' in choice));
+  assert.equal(input.generationMode, 'latent_continuation'); assert.equal(input.continuation?.sourceJobRef, 'source-job'); assert.ok(!('strategy' in choice)); assert.ok(!('sourcePlanVersion' in choice));
   const revised = planSaveInput('scope', 'revision', plan, 'next', false, {});
   assert.equal(revised.planRef, 'target-plan'); assert.equal(revised.continuation, undefined); assert.equal(revised.connectionIntent, undefined);
 });

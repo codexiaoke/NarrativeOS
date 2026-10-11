@@ -89,7 +89,7 @@ for (const reportState of ['valid', 'missing', 'invalid', 'mismatch'] as const) 
     return { shot, prompt };
   };
   const firstWorkflow = workflow(false), source = shotPrompt('第一段');
-  const sourcePlan = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'source-plan', shotRef: source.shot.ref,
+  const sourcePlan = production.videoPlanSave({ generationMode: 'independent', scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'source-plan', shotRef: source.shot.ref,
     promptRef: source.prompt.ref, workflowRef: firstWorkflow.ref, generationDuration: 8, references: [] }, ctx);
   const sourceJob = await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'source-submit', planRef: sourcePlan.ref, expectedPlanVersion: 1 }, ctx);
   for (let step = 0; step < 3; step++) await production.advanceJob(scopeRef, sourceJob.ref);
@@ -97,7 +97,7 @@ for (const reportState of ['valid', 'missing', 'invalid', 'mismatch'] as const) 
   const nextWorkflow = workflow(true), next = shotPrompt('第二段');
   const continuation = { slotId: 'av', sourceJobRef: sourceJob.ref, artifactFilename: 'latent.safetensors' as const, sha256: hash(latent), sourceEndSeconds: 8,
     contextSeconds: 22 / 24, newContentStartSeconds: 22 / 24, newContentDurationSeconds: 170 / 24, note: '精确保留原始采样窗口，显式记净新增区间。' };
-  const plan = production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'next-plan', shotRef: next.shot.ref,
+  const plan = production.videoPlanSave({ generationMode: 'latent_continuation', scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'next-plan', shotRef: next.shot.ref,
     promptRef: next.prompt.ref, workflowRef: nextWorkflow.ref, generationDuration: 8, references: [], continuation }, ctx);
   const job = await production.videoJobSubmit({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'next-submit', planRef: plan.ref, expectedPlanVersion: 1 }, ctx);
   await production.advanceJob(scopeRef, job.ref); await production.advanceJob(scopeRef, job.ref);
@@ -139,7 +139,7 @@ for (const reportState of ['valid', 'missing', 'invalid', 'mismatch'] as const) 
       assert.deepEqual(JSON.parse(archived.bytes.toString('utf8')), { ...report, contextFrames: 39 }, '不能丢失实际错误context报告，也不能改写为预期值');
     }
     assert.throws(() => production.videoAdopt({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'failed-adopt', jobRef: job.ref, note: '不能采用报告失败任务。' }, ctx), invalid);
-    assert.throws(() => production.videoPlanSave({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'failed-source', shotRef: next.shot.ref,
+    assert.throws(() => production.videoPlanSave({ generationMode: 'latent_continuation', scopeRef, expectedProductionRevision: read().revision, idempotencyKey: 'failed-source', shotRef: next.shot.ref,
       promptRef: next.prompt.ref, workflowRef: nextWorkflow.ref, generationDuration: 8, references: [], continuation: { ...continuation, sourceJobRef: job.ref } }, ctx), invalid);
   }
 });
