@@ -6,10 +6,15 @@ import type { ComfyClient } from '../../ports/production.js';
 import type { ExecutionContext } from '../execution-context.js';
 import { authorize } from '../access/authorize.js';
 import { serverCatalog } from '../../domain/production/server-catalog.js';
+import { createAutoDLInstances } from './create-autodl-instances.js';
+import type { Persistence } from '../../ports/persistence.js';
+import type { System } from '../../ports/system.js';
+import type { RecommendedWorkflowCatalog } from '../../ports/recommended-workflows.js';
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 const key = (url: string) => new URL(url).href.replace(/\/$/, '');
 const stopped = (status: string) => status === 'stopped' || status === 'shutdown';
 export function createAutoDL(ports: { configuration: ConfigurationStore; provider: AutoDLClient; comfy: ComfyClient;
+  persistence: Persistence; system: System; recommendedWorkflows?: RecommendedWorkflowCatalog;
   pendingJobs(): { providerUrl: string }[]; now(): string }) {
   let monitor: AutoDLSettingsOutput['monitor'] = { checkedAt: null, status: 'unchecked', message: '尚未检查实例。', idleSince: null, pendingJobs: 0 };
   let fingerprint = '';
@@ -18,6 +23,7 @@ export function createAutoDL(ports: { configuration: ConfigurationStore; provide
   // during a stop request, but cannot submit while the instance is stopping or stopped.
   let tail: Promise<unknown> = Promise.resolve();
   function exclusive<T>(operation: () => Promise<T>): Promise<T> { const result = tail.then(operation, operation); tail = result.catch(() => {}); return result; }
+  const instances = createAutoDLInstances({ ...ports, exclusive });
   function globalAccess(ctx: ExecutionContext, permission: 'read' | 'write' | 'admin') {
     authorize(ctx, permission); if (ctx.allowedProjectRefs !== null) throw new BusinessError({ code: 'FORBIDDEN', message: '算力实例管理需要整个本机实例的访问权限。', retryable: false });
   }
@@ -62,10 +68,12 @@ export function createAutoDL(ports: { configuration: ConfigurationStore; provide
   async function publicRead() {
     const s = await snapshot();
     return { revision: s.revision, tokenConfigured: !!s.settings?.token,
-      binding: s.settings?.instanceUuid && s.server ? { instanceUuid: s.settings.instanceUuid, serverRef: s.server.serverRef, serverName: s.server.name, apiUrl: s.server.apiUrl } : null,
+      binding: s.settings?.instanceUuid && s.server ? { instanceUuid: s.settings.instanceUuid, serverRef: s.server.serverRef, serverName: s.server.name, apiUrl: s.server.apiUrl,
+        ...(s.settings.recommendedPreset ? { recommendedPreset: s.settings.recommendedPreset } : {}) } : null,
       idleShutdownMinutes: s.settings?.idleShutdownMinutes ?? null, monitor: { ...monitor, pendingJobs: s.server ? jobs(s.server.apiUrl) : 0 } };
   }
   return {
+    ...instances,
     async settingsRead(ctx: ExecutionContext) { globalAccess(ctx, 'read'); return publicRead(); },
     async settingsSave(input: AutoDLSettingsInput, ctx: ExecutionContext) {
       globalAccess(ctx, 'admin'); if (!Value.Check(AutoDLSettingsInputSchema, input)) invalid('AutoDL 设置字段不正确。');
@@ -79,14 +87,20 @@ export function createAutoDL(ports: { configuration: ConfigurationStore; provide
         const settings = { ...(s.settings ?? { token: '', idleShutdownMinutes: null }),
           ...(input.token ? { token: input.token.trim() } : {}), ...(input.clearToken ? { token: '', idleShutdownMinutes: null } : {}),
           ...(input.idleShutdownMinutes !== undefined ? { idleShutdownMinutes: input.idleShutdownMinutes } : {}) };
-        if (input.clearToken) { delete settings.instanceUuid; delete settings.serverRef; settings.idleShutdownMinutes = null; }
-        if (input.binding === null) { delete settings.instanceUuid; delete settings.serverRef; settings.idleShutdownMinutes = null; }
+        if (input.clearToken) { delete settings.instanceUuid; delete settings.serverRef; delete settings.recommendedPreset; settings.idleShutdownMinutes = null; }
+        if (input.binding === null) { delete settings.instanceUuid; delete settings.serverRef; delete settings.recommendedPreset; settings.idleShutdownMinutes = null; }
         else if (input.binding) {
           const server = serverCatalog(s.config.comfyui, s.revision).servers.find(row => row.serverRef === input.binding!.serverRef);
           if (!server?.enabled) invalid('请选择已保存并启用的 ComfyUI 服务器。');
           if (jobs(server!.apiUrl)) invalid('待绑定的服务器还有未完成任务。');
           if (!settings.token) invalid('请先保存 Token。');
           await ports.provider.status(settings.token, input.binding.instanceUuid);
+          if (input.binding.recommendedPreset) {
+            const selected = input.binding.recommendedPreset;
+            const checked = await instances.applicationCheck({ instanceUuid: input.binding.instanceUuid, presetRef: selected.presetRef, expectedPresetVersion: selected.presetVersion }, ctx);
+            if (checked.status !== 'matched') invalid(checked.message);
+            settings.recommendedPreset = selected;
+          } else delete settings.recommendedPreset;
           settings.instanceUuid = input.binding.instanceUuid; settings.serverRef = input.binding.serverRef;
         }
         if (settings.idleShutdownMinutes !== null && (!settings.token || !settings.instanceUuid || !settings.serverRef)) invalid('启用自动关机前，请先完成 Token 和实例绑定。');
@@ -97,7 +111,11 @@ export function createAutoDL(ports: { configuration: ConfigurationStore; provide
     async instancesRead(page: number, ctx: ExecutionContext) {
       globalAccess(ctx, 'admin'); const s = await snapshot(); if (!s.settings?.token) invalid('请先保存 AutoDL Token。');
       if (!Number.isInteger(page) || page < 1 || page > 10000) invalid('页码不正确。');
-      return ports.provider.list(s.settings!.token, page);
+      const listed = await ports.provider.list(s.settings!.token, page), requests = ports.persistence.read.autodlCreations.list();
+      return { ...listed, instances: listed.instances.map(row => {
+        const owned = requests.find(request => request.providerName === row.name);
+        return owned ? { ...row, name: owned.input.name } : row;
+      }) };
     },
     async refresh(ctx: ExecutionContext) {
       globalAccess(ctx, 'read'); return exclusive(async () => { const s = await snapshot(); const current = await status(s);

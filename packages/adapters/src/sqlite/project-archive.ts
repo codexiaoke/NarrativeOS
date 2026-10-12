@@ -66,6 +66,7 @@ export function selectArchiveProject(path: string, projectRef: string) {
       // Used global workflow versions are frozen in this project's production state.
       // Instance defaults and unrelated shared entries are not part of a project export.
       db.prepare('DELETE FROM global_workflow_library').run();
+      db.prepare('DELETE FROM autodl_creation_requests').run();
       // Instance operations are deliberately not portable.
       db.prepare("DELETE FROM operations WHERE scope_ref='instance'").run();
     }).immediate();

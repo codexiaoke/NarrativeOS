@@ -40,6 +40,8 @@ export function createAutoDLClient(transport: Transport = request): AutoDLClient
         const started = object(row.started_at);
         return { instanceUuid: row.uuid, name: text(row.name), status: text(row.status), region: text(row.region_name), gpu: text(row.gpu_spec_uuid),
           application: text(object(row.cg_application_info)?.application_name), chargeType: text(row.charge_type),
+          ...(text(object(row.cg_application_info)?.application_uuid) ? { applicationUuid: text(object(row.cg_application_info)?.application_uuid) } : {}),
+          ...(text(object(row.cg_application_info)?.current_version) ? { applicationVersion: text(object(row.cg_application_info)?.current_version) } : {}),
           startedAt: started?.Valid === true && typeof started.Time === 'string' ? started.Time : null };
       });
       return { instances, page, totalPages: data.max_page };
@@ -47,5 +49,18 @@ export function createAutoDLClient(transport: Transport = request): AutoDLClient
     // The live API requires query parameters, despite its documentation showing a GET body.
     async status(token, instanceUuid) { const data = await call(`status?${new URLSearchParams({ instance_uuid: instanceUuid })}`, 'GET', token, {}); if (typeof data !== 'string' || !data) throw unavailable(); return data.slice(0, 100); },
     async power(token, instanceUuid, action) { await call(action === 'start' ? 'power_on' : 'power_off', 'POST', token, { instance_uuid: instanceUuid, ...(action === 'start' ? { payload: 'gpu' } : {}) }); },
+    async details(token, instanceUuid) {
+      const data = object(await call(`snapshot?${new URLSearchParams({ instance_uuid: instanceUuid })}`, 'GET', token, {}));
+      if (!data) throw unavailable();
+      const application = object(data.cg_application_info);
+      return { instanceUuid, applicationUuid: text(application?.application_uuid) || null, applicationVersion: text(application?.current_version) || null };
+    },
+    async create(token, input) {
+      const data = await call('create', 'POST', token, { req_gpu_amount: input.gpuAmount, expand_system_disk_by_gb: input.expandSystemDiskGb,
+        gpu_spec_uuid: input.gpuSpec, application_uuid: input.applicationUuid, application_version: input.applicationVersion,
+        instance_name: input.providerName, ...(input.dataCenters.length ? { data_center_list: input.dataCenters } : {}) });
+      if (typeof data !== 'string' || !/^pro-[A-Za-z0-9-]+$/.test(data)) throw unavailable();
+      return data;
+    },
   };
 }

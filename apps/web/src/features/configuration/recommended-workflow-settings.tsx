@@ -4,11 +4,11 @@ import { GlobalWorkflowReadOutputSchema, GlobalWorkflowWriteOutputSchema } from 
 import { api, ApiError } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 
-export function RecommendedWorkflowSettings({ onSelected }: { onSelected(): void }) {
+export function RecommendedWorkflowSettings({ onSelected, onCatalog }: { onSelected(preset: { presetRef: string; presetVersion: string }): void; onCatalog(presets: RecommendedWorkflowReadOutput['presets']): void }) {
   const [data, setData] = useState<RecommendedWorkflowReadOutput>(), [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [error, setError] = useState('');
   const pending = useRef<RecommendedWorkflowSelectInput | undefined>(undefined);
   useEffect(() => { let active = true;
-    void api('/api/workflows/recommended/read', {}, RecommendedWorkflowReadOutputSchema).then(value => { if (active) setData(value); }).catch(e => { if (active) setError(e instanceof Error ? e.message : '读取推荐应用失败。'); });
+    void api('/api/workflows/recommended/read', {}, RecommendedWorkflowReadOutputSchema).then(value => { if (active) { setData(value); onCatalog(value.presets); } }).catch(e => { if (active) setError(e instanceof Error ? e.message : '读取推荐应用失败。'); });
     return () => { active = false; };
   }, []);
   async function select(presetRef: string, expectedPresetVersion: string, setDefault: boolean) {
@@ -23,7 +23,7 @@ export function RecommendedWorkflowSettings({ onSelected }: { onSelected(): void
       const input = pending.current;
       const result = await api('/api/workflows/recommended/select', input, GlobalWorkflowWriteOutputSchema);
       pending.current = undefined;
-      onSelected();
+      onSelected({ presetRef: input.presetRef, presetVersion: input.expectedPresetVersion });
       setMessage(input.setDefault ? `已选择配套工作流并设为全局默认（第 ${result.version} 版）。` : `配套工作流已加入全局库（第 ${result.version} 版）。`);
     } catch (e) {
       if (e instanceof ApiError && e.status < 500) pending.current = undefined;

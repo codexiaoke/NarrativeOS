@@ -15,3 +15,4 @@ export type { CreativeReviewRepository } from './reviews.js';
 
 export type { AutoDLClient } from './autodl.js';
 export type { RecommendedWorkflowBundle, RecommendedWorkflowCatalog } from './recommended-workflows.js';
+export type { AutoDLCreationRepository } from './autodl-creations.js';

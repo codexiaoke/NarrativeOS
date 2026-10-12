@@ -1,5 +1,6 @@
 import type { CreativeReviewState } from '@narrativeos/contracts/reviews';
 import { createContentRepository } from './content-repository.js';
+import { createAutoDLCreationRepository } from './autodl-creations.js';
 import Database from 'better-sqlite3';
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -63,6 +64,7 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
   const tx: UnitOfWork = {
     projects,
     content: createContentRepository(db),
+    autodlCreations: createAutoDLCreationRepository(db),
     media: {
       read(scopeRef) {
         const row = db.prepare('SELECT state_json FROM media_states WHERE scope_ref=?').get(scopeRef) as { state_json: string } | undefined;
@@ -199,7 +201,7 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
     },
   };
   return {
-    read: { projects, decisions: tx.decisions, content: tx.content, media: tx.media, studio: tx.studio, production: tx.production, globalWorkflows: tx.globalWorkflows, library: tx.library, reviews: tx.reviews },
+    read: { projects, decisions: tx.decisions, content: tx.content, media: tx.media, studio: tx.studio, production: tx.production, globalWorkflows: tx.globalWorkflows, library: tx.library, reviews: tx.reviews, autodlCreations: tx.autodlCreations },
     transaction(work) {
       return db.transaction(() => {
         const result = work(tx);

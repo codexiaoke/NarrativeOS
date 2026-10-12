@@ -38,7 +38,7 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
   const ontology = ports.ontology ? structuredClone(validateOntology(ports.ontology)) : undefined;
   const media = ports.mediaFiles ? createMedia({ persistence, system, files: ports.mediaFiles }) : undefined;
   const studio = ports.mediaFiles ? createStudio({ persistence, system, files: ports.mediaFiles }) : undefined;
-  const autodl = ports.configuration && ports.autodl && ports.comfy ? createAutoDL({ configuration: ports.configuration, provider: ports.autodl, comfy: ports.comfy, now: system.now,
+  const autodl = ports.configuration && ports.autodl && ports.comfy ? createAutoDL({ persistence, system, ...(ports.recommendedWorkflows ? { recommendedWorkflows: ports.recommendedWorkflows } : {}), configuration: ports.configuration, provider: ports.autodl, comfy: ports.comfy, now: system.now,
     pendingJobs: () => persistence.read.production.pending().flatMap(row => { const job = persistence.read.production.read(row.scopeRef)?.jobs.find(item => item.jobRef === row.jobRef); return job ? [job] : []; }) }) : undefined;
   const production = ports.mediaFiles && ports.videoFiles && ports.comfy && ports.getComfyUrl
     ? createProduction({ persistence, system, ...(ports.recommendedWorkflows ? { recommendedWorkflows: ports.recommendedWorkflows } : {}), ...(autodl ? { withSubmissionGate: autodl.withSubmissionGate } : {}), imageFiles: ports.mediaFiles, videoFiles: ports.videoFiles, ...(ports.outputArtifactFiles ? { outputArtifactFiles: ports.outputArtifactFiles } : {}),
