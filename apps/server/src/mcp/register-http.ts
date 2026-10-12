@@ -5,10 +5,13 @@ import type { Capability } from '@narrativeos/core/capabilities';
 import type { ExecutionContext } from '@narrativeos/core/application';
 import { connectedCapabilities } from './connected-capabilities.js';
 import { createMcpServer } from './create-mcp-server.js';
+import { continuationQueueCompatibility } from './continuation-queue-compatibility.js';
 
 export function registerMcpHttp(app: FastifyInstance, capabilities: readonly Capability[], contextFor: (request: FastifyRequest) => ExecutionContext) {
   app.post('/mcp', async (request, reply) => {
-    const selected = request.headers['x-narrativeos-read-format'] === 'compact-v1' ? capabilities : connectedCapabilities(capabilities);
+    const format = request.headers['x-narrativeos-read-format'];
+    const readable = format === 'compact-v1' || format === 'compact-v2' ? capabilities : connectedCapabilities(capabilities);
+    const selected = format === 'compact-v2' ? readable : continuationQueueCompatibility(readable);
     const server = createMcpServer(selected, contextFor(request));
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
     // SDK 1.30 transport callback accessors use explicit undefined; its own Transport interface uses optional properties.

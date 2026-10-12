@@ -33,8 +33,9 @@ function fixture(t: TestContext) {
   const manifest = Buffer.from(JSON.stringify({ schemaVersion: 1, status: 'auxiliary_files_saved', packId,
     files: Object.entries(files).map(([file, bytes]) => ({ file, sizeBytes: bytes.length, sha256: hash(bytes) })) }));
   const submissions: Parameters<ComfyClient['submit']>[0][] = [];
-  let failSubmit = false, uncertainSubmit = false;
+  let failSubmit = false, uncertainSubmit = false, serverReady = true;
   const comfy: ComfyClient = {
+    async checkWorkflow() { return { status: serverReady ? 'ready' : 'unavailable', message: serverReady ? 'ready' : '实例未开机', issues: [], truncated: false }; },
     async submit(input) { submissions.push(input); if (input.latentReferences) assert.deepEqual(await input.readLatentArtifact!(input.latentReferences[0]!.sha256), latent);
       if (failSubmit || uncertainSubmit) throw Object.assign(new Error('simulated'), { uncertain: uncertainSubmit }); return { promptId: input.jobRef }; },
     async inspect() { return { status: 'complete', filename: 'shot.mp4', subfolder: '', type: 'output', pack: { filename: 'manifest.json', subfolder: `narrativeos_packs/${packId}`, type: 'output' } }; },
@@ -55,6 +56,7 @@ function fixture(t: TestContext) {
     get app() { return app; }, get production() { return app.production!; }, get db() { return db; },
     restart() { db.close(); db = createSqlitePersistence(options); app = application(); },
     fail() { failSubmit = true; }, uncertain() { uncertainSubmit = true; },
+    setServerReady(value: boolean) { serverReady = value; },
     read() { return app.production!.productionRead({ scopeRef }, ctx); },
     base() { return { scopeRef, expectedProductionRevision: app.production!.productionRead({ scopeRef }, ctx).revision, idempotencyKey: system.newRef('op') }; },
     async prepare() {
@@ -109,7 +111,7 @@ test('真实归档回收后后台绑定明确前项，三段跨重启接续、�
   assert.equal(f.submissions.length,3);assert.ok(f.read().jobs.every(x=>x.status==='succeeded'));
   const resolved=f.read().plans.filter(x=>x.planRef===plans[1]!.ref).at(-1)!;
   assert.equal(resolved.version,2);assert.equal(resolved.continuation!.sourceJobRef,a);assert.equal(resolved.continuation!.sha256,f.sha256);assert.equal(resolved.continuation!.sourceEndSeconds,8);
-  assert.equal(f.submissions[1]!.continuation!.sha256,f.sha256);assert.equal(f.read().batches!.at(-1)!.items[1]!.planVersion,2);
+  assert.equal(f.submissions[1]!.latentReferences![0]!.sha256,f.sha256);assert.equal(f.read().batches!.at(-1)!.items[1]!.planVersion,2);
   const lineage=await f.production.latentInspect({scopeRef:f.scopeRef,jobRef:c},ctx);assert.deepEqual(lineage.lineage.map(x=>x.jobRef),[bRef,a]);
   assert.ok(Value.Check(ProductionReadOutputSchema,f.read()));assert.equal(f.read().videoAdoptions?.length??0,0);
 });
@@ -120,11 +122,18 @@ test('前项失败导致依赖段停止，独立的顺序任务仍保留原行�
   assert.equal(f.submissions.length,1);assert.ok(f.read().jobs.every(x=>x.status==='failed'));assert.equal(f.read().jobs[1]!.errorCode,'continuation_source_failed');
 });
 
-test('取消上段不会让等待来源的后段独立生成，批次取消可以一次结束全部待源任务',async t=>{
+test('取消上段不会让等待来源的后段独立生成',async t=>{
   const f=fixture(t),plans=await f.prepare();const b=await batch(f,plans.map((p,i)=>({planRef:p.ref,expectedPlanVersion:1,...(i?{continuationFrom:dependency(i-1)}:{})})));
   f.production.videoJobCancel({...f.base(),jobRef:b.jobs[0]!},ctx);
   await f.production.advanceJob(f.scopeRef,b.jobs[1]!);await f.production.advanceJob(f.scopeRef,b.jobs[2]!);
   assert.deepEqual(f.read().jobs.map(x=>x.status),['cancelled','failed','failed']);assert.equal(f.submissions.length,0);
+});
+
+test('未开机或ComfyUI暂未就绪时保持持久排队，服务恢复后自动提交，不将启动等待误报生成失败',async t=>{
+  const f=fixture(t),plans=await f.prepare();const b=await batch(f,plans.slice(0,2).map((p,i)=>({planRef:p.ref,expectedPlanVersion:1,...(i?{continuationFrom:dependency(0)}:{})})));
+  f.setServerReady(false);await f.production.advanceJob(f.scopeRef,b.jobs[0]!);f.restart();await f.production.advanceJob(f.scopeRef,b.jobs[0]!);
+  assert.equal(f.read().jobs[0]!.status,'queued');assert.equal(f.submissions.length,0);assert.equal(f.production.pendingJobs().length,2);
+  f.setServerReady(true);await complete(f,b.jobs[0]!);await complete(f,b.jobs[1]!);assert.equal(f.submissions.length,2);assert.ok(f.read().jobs.every(x=>x.status==='succeeded'));
 });
 
 test('unordered也不能越过真实潜空间来源，待源关系不依赖轮转或服务器顺序',async t=>{

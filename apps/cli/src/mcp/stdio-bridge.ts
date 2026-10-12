@@ -11,7 +11,7 @@ export async function runStdioBridge(root: string, clientName: 'codex' | 'workbu
   const state = await startInstance(root);
   const identity = await readPrivateJson(runtimePaths(root).identity, IdentitySchema);
   const remote = new Client({ name: `narrativeos-${clientName}-bridge`, version: '0.1.0' });
-  const transport = new StreamableHTTPClientTransport(new URL(state.address + '/mcp'), { requestInit: { headers: { authorization: `Bearer ${identity.clientTokens[clientName]}`, 'x-narrativeos-read-format': 'compact-v1' } } });
+  const transport = new StreamableHTTPClientTransport(new URL(state.address + '/mcp'), { requestInit: { headers: { authorization: `Bearer ${identity.clientTokens[clientName]}`, 'x-narrativeos-read-format': 'compact-v2' } } });
   await remote.connect(transport as unknown as Transport);
   const server = new Server({ name: 'NarrativeOS', version: '0.1.0' }, { capabilities: { tools: {} }, instructions: remote.getInstructions() ?? '' });
   server.setRequestHandler(ListToolsRequestSchema, request => remote.listTools(request.params));

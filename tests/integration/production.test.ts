@@ -555,8 +555,9 @@ test('用户API原图不可改写；片长按剧情选择且秒数、帧数和�
   comfy.checkWorkflow = async () => { throw new Error('offline'); };
   const offline = await production.videoJobRetry({ ...base(), jobRef: blockedJob.ref }, ctx);
   await production.advanceJob(scopeRef, offline.ref);
-  assert.equal(read().jobs.find(row => row.jobRef === offline.ref)?.errorCode, 'workflow_check_failed');
-  assert.equal(submissions, 0, '连接失败不能当作检查通过');
+  assert.equal(read().jobs.find(row => row.jobRef === offline.ref)?.status, 'queued');
+  assert.equal(read().jobs.find(row => row.jobRef === offline.ref)?.errorCode, undefined);
+  assert.equal(submissions, 0, '连接失败不能当作检查通过；未提交的任务保留队列等服务恢复');
   // Simulate a queued plan written by an earlier release: the worker must not spend on it.
   const oldPlan = plan(seconds.ref, 12);
   const job = await production.videoJobSubmit({ ...base(), planRef: oldPlan.ref, expectedPlanVersion: 1 }, ctx);

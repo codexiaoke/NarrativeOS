@@ -888,15 +888,35 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       const { job, selectedPlan, selectedWorkflow, selectedPrompt, selectedShotPrompts } = stateForJob(scopeRef, jobRef);
       if (job.status === 'queued') {
         const submit = async () => {
+        // No submission has happened yet. A stopped/starting server leaves the
+        // persisted queue intact; only explicit node/model issues fail the job.
+        let readyCheck;
+        try {
+          const errors = generationModeErrors(selectedPlan, selectedWorkflow, true);
+          if (errors.length) invalid(errors.join(' '));
+          generationSeconds(selectedWorkflow, selectedPlan.generationDuration);
+          if (comfy.checkWorkflow) {
+            readyCheck = await comfy.checkWorkflow({ baseUrl: job.providerUrl, graph: selectedWorkflow.graph })
+              .catch(() => ({ status: 'unavailable' as const, message: '服务器暂未就绪', issues: [] }));
+            if (readyCheck.status === 'unavailable') {
+              if (job.stage !== '服务器暂未就绪，任务保留在队列等待开机或恢复')
+                updateJob(scopeRef, jobRef, row => { row.stage = '服务器暂未就绪，任务保留在队列等待开机或恢复'; }, 'queued');
+              return;
+            }
+          }
+        } catch (error) {
+          updateJob(scopeRef, jobRef, row => { row.status = 'failed'; row.errorCode = 'execution_policy_failed';
+            row.stage = error instanceof BusinessError ? error.detail.message : '执行输入未通过核对，任务未提交。'; }, 'queued');
+          return;
+        }
         if (!claimJob(scopeRef, jobRef)) return;
         try {
           const modeErrors = generationModeErrors(selectedPlan, selectedWorkflow, true);
           if (modeErrors.length) invalid(modeErrors.join(' '));
           generationSeconds(selectedWorkflow, selectedPlan.generationDuration);
           if (selectedPlan.continuation) await validatePlanFiles(scopeRef, selectedPlan.planRef, selectedPlan.version, false);
-          if (comfy.checkWorkflow) {
-            const check = await comfy.checkWorkflow({ baseUrl: job.providerUrl, graph: selectedWorkflow.graph })
-              .catch(() => ({ status: 'unavailable', message: '暂时无法读取服务器节点清单，请检查连接后重试。', issues: [] }));
+          if (readyCheck) {
+            const check = readyCheck;
             if (check.status !== 'ready') throw Object.assign(new Error([check.message, ...check.issues.slice(0, 3).map(issue => issue.description)].join(' ')), { workflowCheckFailed: true });
           }
           const result = await comfy.submit({ baseUrl: job.providerUrl, jobRef, workflow: selectedWorkflow,
