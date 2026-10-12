@@ -147,10 +147,10 @@ export function createAutoDL(ports: { configuration: ConfigurationStore; provide
       return exclusive(async () => {
         const s = await snapshot();
         if (s.settings?.instanceUuid && s.server && key(s.server.apiUrl) === key(apiUrl)) {
-          try { if (await status(s) !== 'running' || pendingPower?.action === 'stop') { monitor.message = '生成任务已保留，等待实例开机；不会自动开机计费。'; return; } }
-          catch { monitor.message = '无法确认 AutoDL 状态，生成任务继续等待。'; return; }
+          try { if (await status(s) !== 'running' || pendingPower?.action === 'stop') { monitor.message = '生成任务已保留，等待实例开机；不会自动开机计费。'; return { paused: monitor.message }; } }
+          catch { monitor.message = '无法确认 AutoDL 状态，生成任务继续等待。'; return { paused: monitor.message }; }
           try { if (ports.comfy.queueEmpty) await ports.comfy.queueEmpty({ baseUrl: apiUrl }); }
-          catch { monitor.message = '实例已运行，等待 ComfyUI 服务就绪；任务仍保留在队列。'; return; }
+          catch { monitor.message = '实例已运行，等待 ComfyUI 服务就绪；任务仍保留在队列。'; return { paused: monitor.message }; }
           monitor.idleSince = null;
         }
         await submit();

@@ -10,7 +10,7 @@ const ClipBase = { entryRef: ReferenceSchema, durationSeconds: Type.Number({ exc
 export const FilmSpecSchema = Type.Object({ title: Type.String(), settings: FilmSettingsSchema, format: Type.Optional(FilmFormatSchema),
   soundCues: Type.Optional(Type.Array(SequenceSoundCueSchema, { maxItems: 100 })),
   entries: Type.Array(Type.Union([
-    Type.Object({ ...ClipBase, kind: Type.Literal('black') }, { additionalProperties: false }),
+    Type.Object({ ...ClipBase, kind: Type.Literal('black'), label: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })) }, { additionalProperties: false }),
     Type.Object({ ...ClipBase, kind: Type.Literal('video'), sha256: Hash, mimeType: Type.Union([Type.Literal('video/mp4'), Type.Literal('video/webm')]), sourceInSeconds: Type.Number({ minimum: 0, maximum: 600 }) }, { additionalProperties: false }),
   ]), { minItems: 1, maxItems: 80 }),
   postProduction: Type.Optional(SequencePostSchema), audioFiles: Type.Array(Type.Object({ assetRef: ReferenceSchema, sha256: Hash,
@@ -21,13 +21,24 @@ export const FilmArtifactSchema = Type.Object({ sha256: Hash, mimeType: Type.Uni
   fps: Type.Number({ exclusiveMinimum: 0 }), hasAudio: Type.Boolean(),
 }, { additionalProperties: false });
 export const FilmStatusSchema = Type.Union((['queued', 'rendering', 'succeeded', 'failed', 'cancelled'] as const).map(value => Type.Literal(value)));
+export const FilmPreviewInfoSchema = Type.Object({
+  missingEntries: Type.Array(Type.Object({ entryRef: ReferenceSchema, shotRef: ReferenceSchema, title: Type.String(),
+    reason: Type.Union([Type.Literal('unselected'), Type.Literal('unfinished'), Type.Literal('missing')]),
+    atSeconds: Type.Number({ minimum: 0 }), durationSeconds: Type.Number({ exclusiveMinimum: 0 }),
+  }, { additionalProperties: false }), { maxItems: 80 }),
+  originalSources: Type.Array(Type.Object({ entryRef: ReferenceSchema, shotRef: ReferenceSchema, jobRef: ReferenceSchema,
+    title: Type.String(),
+    sha256: Hash, sourceInSeconds: Type.Number({ minimum: 0 }), durationSeconds: Type.Number({ exclusiveMinimum: 0 }),
+  }, { additionalProperties: false }), { maxItems: 80 }),
+}, { additionalProperties: false });
 export const FilmExportRecordSchema = Type.Object({ exportRef: ReferenceSchema, sequenceRef: ReferenceSchema, sequenceVersion: Type.Integer({ minimum: 1 }),
   sequenceFingerprint: ReferenceSchema, title: Type.String(), format: Type.Optional(FilmFormatSchema), status: FilmStatusSchema, progress: Type.Number({ minimum: 0, maximum: 1 }), stage: Type.String(),
   spec: FilmSpecSchema, artifact: Type.Optional(FilmArtifactSchema), errorCode: Type.Optional(Type.String()),
+  preview: Type.Optional(FilmPreviewInfoSchema),
   attemptRef: Type.Optional(ReferenceSchema), leaseUntil: Type.Optional(Type.String()), cancelRequested: Type.Optional(Type.Boolean()),
   createdAt: Type.String(), updatedAt: Type.String(), clientId: ReferenceSchema,
 }, { additionalProperties: false });
-export const FilmExportSummarySchema = Type.Object({ ...Type.Omit(FilmExportRecordSchema, ['spec', 'sequenceFingerprint', 'attemptRef', 'leaseUntil', 'clientId']).properties,
+export const FilmExportSummarySchema = Type.Object({ ...Type.Omit(FilmExportRecordSchema, ['spec', 'sequenceFingerprint', 'attemptRef', 'leaseUntil', 'clientId', 'preview']).properties,
   needsReview: Type.Boolean(),
 }, { additionalProperties: false });
 const Base = { scopeRef: ReferenceSchema, expectedProductionRevision: ReferenceSchema, idempotencyKey: IdempotencyKeySchema };
@@ -38,6 +49,12 @@ export const FilmExportCancelInputSchema = Type.Object({ ...Base, exportRef: Ref
 export const FilmExportRetryInputSchema = FilmExportCancelInputSchema;
 export const FilmExportReadInputSchema = Type.Object({ scopeRef: ReferenceSchema, sequenceRef: Type.Optional(ReferenceSchema) }, { additionalProperties: false });
 export const FilmExportReadOutputSchema = Type.Object({ revision: ReferenceSchema, exports: Type.Array(FilmExportSummarySchema) }, { additionalProperties: false });
+export const FilmPreviewSubmitInputSchema = Type.Omit(FilmExportSubmitInputSchema, ['format']);
+export type FilmPreviewSubmitInput = Static<typeof FilmPreviewSubmitInputSchema>;
+export const FilmPreviewReadOutputSchema = Type.Object({ revision: ReferenceSchema, previews: Type.Array(Type.Object({
+  ...FilmExportSummarySchema.properties, ...FilmPreviewInfoSchema.properties,
+}, { additionalProperties: false })) }, { additionalProperties: false });
+export type FilmPreviewReadOutput = Static<typeof FilmPreviewReadOutputSchema>;
 export const FilmReadinessInputSchema = Type.Object({}, { additionalProperties: false });
 export const FilmReadinessOutputSchema = Type.Object({ ready: Type.Boolean(), message: Type.String(),
   ffmpegVersion: Type.Optional(Type.String()), ffprobeVersion: Type.Optional(Type.String()),

@@ -131,6 +131,15 @@ export function createFilmRenderer(options: { root: string; videoRoot: string; i
           const index = filters.length, file = `text${index}.txt`; await writeFile(join(directory, file), text, { mode: 0o600 });
           const output = `[text${index}]`; filters.push(`${videoLabel}drawtext=fontfile=font.otf:textfile=${file}:expansion=none:fontsize=${fontSize}:fontcolor=${color.slice(1)}:borderw=2:bordercolor=black:box=1:boxcolor=black@0.45:boxborderw=6:x=${x}:y=${y}:enable='gte(t,${start})*lt(t,${start + duration})'${output}`); videoLabel = output;
         };
+        let entryStart = 0;
+        for (const entry of spec.entries) {
+          if (entry.kind === 'black' && entry.label) {
+            const fontSize = Math.min(28, Math.floor(height / 20)), columns = Math.max(10, Math.floor(width / fontSize) - 4), characters = Array.from(entry.label);
+            const lines: string[] = []; for (let start = 0; start < characters.length; start += columns) lines.push(characters.slice(start, start + columns).join(''));
+            await textFilter(lines.join('\n'), entryStart, entry.durationSeconds, fontSize, '#FFFFFF', '(w-text_w)/2', '(h-text_h)/2');
+          }
+          entryStart += entry.durationSeconds;
+        }
         for (const graphic of post?.graphics ?? []) {
           if (graphic.kind === 'text') await textFilter(graphic.text, graphic.atSeconds, graphic.durationSeconds, graphic.fontSize, graphic.color, `(w-text_w)*${graphic.x}`, `(h-text_h)*${graphic.y}`);
           else {

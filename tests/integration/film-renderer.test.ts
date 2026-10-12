@@ -15,6 +15,17 @@ async function command(path: string, args: string[]): Promise<Buffer> {
   return new Promise((done, reject) => { const child = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'] }), output: Buffer[] = [], errors: Buffer[] = [];
     child.stdout.on('data', bytes => output.push(bytes)); child.stderr.on('data', bytes => errors.push(bytes)); child.once('error', reject); child.once('close', code => code === 0 ? done(Buffer.concat(output)) : reject(new Error(Buffer.concat(errors).toString()))); });
 }
+test('真实FFmpeg讨论预览的缺段文字可见，文字只来自冻结占位，不生成视频或语音', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-preview-label-')); t.after(() => rm(root, { recursive: true, force: true }));
+  const renderer = createFilmRenderer({ root: join(root, 'films'), videoRoot: join(root, 'video'), imageRoot: join(root, 'images'), referenceRoot: join(root, 'references'), fontPath: resolve('packaging/fonts/NotoSansSC-Regular.otf') });
+  const artifact = await renderer.render({ exportRef: 'missing-preview', fingerprint: 'missing-spec', spec: { title: '缺段讨论预览', settings: { width: 320, height: 256, fps: 24, fit: 'contain' },
+    entries: [{ entryRef: 'missing', kind: 'black', durationSeconds: 1, label: '待制作：门口人物走进办公室并关门' }], audioFiles: [] }, isCancelled: () => false, onProgress() {} });
+  const file = await renderer.file(artifact.sha256), parts: Buffer[] = []; for await (const chunk of file.stream) parts.push(Buffer.from(chunk));
+  const path = join(root, 'preview.mp4'); await writeFile(path, Buffer.concat(parts));
+  const frame = await command(ffmpeg, ['-v', 'error', '-ss', '0.5', '-i', path, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1']);
+  assert.equal(frame.length, 320 * 256 * 3); assert.ok(frame.some(value => value > 100), 'caption pixels must be visible against black');
+  assert.ok(Math.abs(artifact.durationSeconds - 1) < 0.05);
+});
 test('真实FFmpeg拼接入点、黑场、中文字幕与图文，混入真实音轨；校验文件、范围读取、取消与结果恢复', async t => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-render-')); t.after(() => rm(root, { recursive: true, force: true }));
   const videoRoot = join(root, 'video'), imageRoot = join(root, 'media'), referenceRoot = join(root, 'references');

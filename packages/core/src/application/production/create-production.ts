@@ -58,7 +58,7 @@ type Port = { nodeId: string; inputName: string; jsonPath?: (string | number)[] 
 
 export function createProduction(ports: { outputArtifactFiles?: import('../../ports/production.js').OutputArtifactFiles; h3LatentFiles?: import('../../ports/production.js').H3LatentFiles; persistence: Persistence; system: System; imageFiles: MediaFiles; videoFiles: VideoFiles; filmRenderer?: FilmRenderer; mediaInspector?: MediaInspector;
   recommendedWorkflows?: RecommendedWorkflowCatalog;
-  withSubmissionGate?(apiUrl: string, submit: () => Promise<void>): Promise<void>;
+  withSubmissionGate?(apiUrl: string, submit: () => Promise<void>): Promise<void | { paused: string }>;
   referenceMediaFiles?: ReferenceMediaFiles; comfy: ComfyClient; getComfyUrl(): Promise<string>; getComfyServers(): Promise<GenerationServerCatalog> }) {
   const { persistence, system, imageFiles, videoFiles, referenceMediaFiles, comfy } = ports;
   const globalWorkflows = createGlobalWorkflows(ports);
@@ -943,7 +943,10 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
             if (!uncertain) row.errorCode = workflowCheckFailed ? 'workflow_check_failed' : error instanceof BusinessError ? 'execution_policy_failed' : 'submission_failed'; });
         }
         };
-        if (ports.withSubmissionGate) await ports.withSubmissionGate(job.providerUrl, submit); else await submit();
+        if (ports.withSubmissionGate) {
+          const gate = await ports.withSubmissionGate(job.providerUrl, submit);
+          if (gate?.paused && job.stage !== gate.paused) updateJob(scopeRef, jobRef, row => { if (row.status === 'queued') row.stage = gate.paused; });
+        } else await submit();
         return;
       }
       if (job.cancelRequestedAt && job.providerPromptId && !job.cancelAttemptedAt && job.status !== 'collecting') {
