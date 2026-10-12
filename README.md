@@ -41,13 +41,19 @@
 
 已确定的方向见[设计决策](docs/decisions.md)，客户端官方资料与待测边界见[调研依据](docs/research/mcp-client-evidence.md)。
 
-## 安装目标
+## 安装
 
-拟议入口：`npx @narrativeos/cli@latest setup`。该名称尚未确认可用或发布，当前不能作为安装命令执行。通用 npx 入口需要受支持的 Node/npm；普通用户不需要 pnpm、源码构建或另装数据库。
+公开 npm 包为 `@codexiaoke/narrativeos`，当前 `latest` 为 `0.1.1-beta.5`。在 macOS 安装 Node.js 24 后执行：
+
+```sh
+npx --yes @codexiaoke/narrativeos@latest setup
+```
+
+普通用户不需要 pnpm、源码构建或另装数据库。首次安装需要联网下载依赖和固定版本的 FFmpeg；下载失败时不激活不完整版本。
 
 安装器负责把完整发行包放进持久程序目录、初始化独立数据目录、启动后台服务，并配置用户选择的客户端。npx 缓存仅用于运行安装入口，后台和作品不依赖缓存或聊天存活。重复 setup 不清空数据，升级通过显式 upgrade 执行，详细行为见[安装与运行设计](docs/10-installation-and-runtime.md)。
 
-安装后的目标体验是打开本地网页，配置 Jev、选择客户端和生成连接器，开始在熟悉的 AI 客户端中创作。无需为 NarrativeOS 额外配置一个故事模型。
+安装后打开本地网页配置生成连接，在用户自己的电脑执行 `npx --yes @codexiaoke/narrativeos@latest connect --client codex`，再按原方式导入输出的本机插件目录；也可追加 `--install` 使用官方 CLI 安装。NarrativeOS 使用外部客户端的模型能力，没有内置故事模型或 Jev 判断服务。
 
 ## 开发约定
 
@@ -77,11 +83,11 @@ pnpm dev:local --root "/path/to/NarrativeOSService"
 
 网页源码修改后自动重新构建，终端显示构建完成后刷新浏览器即可；后端源码修改需按 Ctrl+C 停止后重新运行此命令。切换进程后使用原账号密码重新登录。开发模式运行期间，安装器的定时启动检查会识别同一实例，不覆盖开发进程。退出开发命令后可用原 launcher 的 `start` 恢复安装版；已启用的自动启动也会恢复安装版。开发启动不会修改已安装的发行包或自动启动配置。
 
-应用配置统一使用 macOS 的 `~/Library/Application Support/NarrativeOSService/config/config.json`，首次启动创建模板。可参照 [config.example.json](config.example.json) 填写 `jev.apiKey`，监听设置在 `server` 中；Jev 修改对后续判断生效；修改监听端口仍需重启服务。无需给各客户端分别设置 Jev 环境变量。
+应用配置统一使用 macOS 的 `~/Library/Application Support/NarrativeOSService/config/config.json`，首次启动创建模板。配置可在网页设置页管理，监听设置在 `server` 中；修改监听端口仍需重启服务。
 
-重复 `setup` 保留已有版本。更新使用新 tgz 的 `npx --yes --package <新包绝对路径> narrativeos upgrade --package <新包绝对路径>`；中断恢复使用 `upgrade --recover`。更新期间阻止业务写入，一致数据库备份位于产品目录 `data/backups/`。这不是通用作品导出/恢复命令，也不自动更新外部客户端技能。详见 [安装与更新说明](packaging/npm/README.template.md)。
+重复 `setup` 保留已有版本。此前通过本地 `.tgz` 安装的用户使用 `npx --yes @codexiaoke/narrativeos@latest upgrade`；自定义实例继续传原来的 `--root`。升级后再次生成并导入本机客户端插件，同步技能与参数资料。中断恢复使用 `upgrade --recover`；更新期间阻止业务写入，一致数据库备份位于产品目录 `data/backups/`。详见 [安装与更新说明](packaging/npm/README.template.md)。
 
-开发服务的 MCP 地址为 `http://127.0.0.1:43123/mcp`（端口以配置为准），使用同一连接凭证认证。正式安装提供58个有类型工具，列表由授权和固定能力配置决定。真实 Jev 探针可运行 `pnpm exec tsx scripts/verify-jev.ts`；包含持久化和服务重启的协议探针为 `pnpm exec tsx scripts/verify-mcp-jev.ts`。采用断言的业务探针为 `pnpm exec tsx scripts/verify-content-jev.ts`。这些显式命令会调用已配置的 Jev 并产生用量。
+开发服务的 MCP 地址为 `http://127.0.0.1:43123/mcp`（端口以配置为准），使用同一连接凭证认证。完整能力配置提供87个有类型工具，列表由授权和固定能力配置决定。
 
 ## 本地发行验收
 
@@ -90,10 +96,10 @@ pnpm build:package
 pnpm exec tsx scripts/verify-package.ts
 ```
 
-构建生成 `dist/narrativeos-cli-<version>.tgz`，验收在仓库外使用独立临时实例。安装已有本地包时使用：
+构建生成 `dist/codexiaoke-narrativeos-<version>.tgz`，验收在仓库外使用独立临时实例。安装已有本地包时使用：
 
 ```sh
 npx --yes --package /absolute/path/package.tgz narrativeos setup --package /absolute/path/package.tgz
 ```
 
-安装结果给出稳定 launcher 路径；使用 `node <launcher路径> open` 打开网页，`status` 查询，`stop` 停止，`start` 重新启动。当前仅验证 macOS arm64 / Node 24；Codex 插件和 WorkBuddy 连接器已有实际接入记录。公开 npm 发布不在首轮范围，完整文字共创验收仍在进行，逐项证据与限制见[实施记录](docs/13-first-delivery-implementation.md)。
+安装结果给出稳定 launcher 路径；使用 `node <launcher路径> open` 打开网页，`status` 查询，`stop` 停止，`start` 重新启动。当前仅验证 macOS arm64 / Node 24；Codex 插件和 WorkBuddy 连接器已有实际接入记录。逐项证据与限制见[实施记录](docs/13-first-delivery-implementation.md)。
