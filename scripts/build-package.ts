@@ -26,7 +26,11 @@ const resources = JSON.parse(await readFile('packaging/npm/resources.json', 'utf
 for (const item of resources.copies) await cp(item.from, join(destination, item.to), { recursive: true,
   filter: source => packageResourceFilter(item.from, source) });
 await writeFile(join(destination, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
-await cp('packaging/npm/README.template.md', join(destination, 'README.md'));
+const integration = JSON.parse(await readFile('integrations/codex/integration.json', 'utf8')) as { resourceVersion: string; contractVersion: string; skills: string[] };
+const readme = (await readFile('packaging/npm/README.template.md', 'utf8'))
+  .replaceAll('{{RESOURCE_VERSION}}', integration.resourceVersion).replaceAll('{{CONTRACT_VERSION}}', integration.contractVersion)
+  .replaceAll('{{SKILL_COUNT}}', String(integration.skills.length));
+await writeFile(join(destination, 'README.md'), readme);
 await run('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'], destination);
 await run('npm', ['shrinkwrap'], destination);
 await run('npm', ['pack', '--ignore-scripts', '--pack-destination', '..'], destination);

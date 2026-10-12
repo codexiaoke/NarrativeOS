@@ -20,4 +20,10 @@ CLI 不在 PATH 时会尝试已安装桌面应用路径；也可以传 `--codex-
 
 只需要手动导入时，省略 `--install`，可用 `--output <不存在的新目录>`。将导出目录作为 `source.path` 加入个人 marketplace，按官方本地插件流程导入。命令只生成时仍返回 `installed: false`。资源与契约由唯一源构建，不直接安装仓库里未经生成的技能目录。
 
-官方格式依据：[Package your plugin](https://developers.openai.com/plugins/build/plugins)。资源版本 0.23.0，契约版本 0.14.0。
+## 旧导入用户更新
+
+此前从本地 `.tgz` 安装本机服务的用户，先运行 `npx --yes @codexiaoke/narrativeos@latest upgrade`；自定义实例沿用原 `--root`。再运行 `connect --client codex` 生成当前已安装版本的新插件目录，继续按原方式手动导入；也可以用 `connect --client codex --install` 更新个人插件源及缓存。
+
+服务升级不会自动替换已经导入 Codex 的技能文件和参数资料。导出包应在用户自己的电脑生成，继续使用该电脑的稳定 launcher 和 Node 路径，不分发他人电脑的预配置连接。
+
+官方格式依据：[Package your plugin](https://developers.openai.com/plugins/build/plugins)。资源与契约版本见同目录 `integration.json` 及导出后的 `narrativeos-resources.json`。
