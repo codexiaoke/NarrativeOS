@@ -6,12 +6,14 @@ import type { ExecutionContext } from '@narrativeos/core/application';
 import { connectedCapabilities } from './connected-capabilities.js';
 import { createMcpServer } from './create-mcp-server.js';
 import { continuationQueueCompatibility } from './continuation-queue-compatibility.js';
+import { recommendedWorkflowCompatibility } from './recommended-workflow-compatibility.js';
 
 export function registerMcpHttp(app: FastifyInstance, capabilities: readonly Capability[], contextFor: (request: FastifyRequest) => ExecutionContext) {
   app.post('/mcp', async (request, reply) => {
     const format = request.headers['x-narrativeos-read-format'];
-    const readable = format === 'compact-v1' || format === 'compact-v2' ? capabilities : connectedCapabilities(capabilities);
-    const selected = format === 'compact-v2' ? readable : continuationQueueCompatibility(readable);
+    const readable = ['compact-v1', 'compact-v2', 'compact-v3'].includes(String(format)) ? capabilities : connectedCapabilities(capabilities);
+    const queueCompatible = format === 'compact-v2' || format === 'compact-v3' ? readable : continuationQueueCompatibility(readable);
+    const selected = format === 'compact-v3' ? queueCompatible : recommendedWorkflowCompatibility(queueCompatible);
     const server = createMcpServer(selected, contextFor(request));
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
     // SDK 1.30 transport callback accessors use explicit undefined; its own Transport interface uses optional properties.

@@ -1,0 +1,14 @@
+{
+  "presetRef": "h3-v8-guide",
+  "version": "1.0.0",
+  "name": "H3 V8 七图 · 原生 AV guide 续接",
+  "description": "适配 AutoDL spcwDDc6XW:v9.43，保留原 INT8 模型和采样链。七个真实图片输入，支持空源独立生成、明确 AV guide 续接及成套输出归档。",
+  "application": {
+    "uuid": "spcwDDc6XW",
+    "version": "v9.43"
+  },
+  "apiSha256": "8993df2189d89b61f029f6fcf85b2433bf98e0424232c53ac0f799c6e24bf072",
+  "mappingSha256": "2e8cc0629dce27a401f8cce040e518e4e4d9f154639e4d490cede1db6ffbe529",
+  "graphHash": "855265b50e85edf51b2a131c60da242f1efb506527e1396b9318d264c0723fc7",
+  "validationNote": "2026-10-12 用户确认推荐应用已测试可用，并指定最近经常使用的工作流。正式记录核对为 V8 七图 guide v1，已有独立段及九段自动 AV 续接 GPU 证据；应用适配、技术执行和具体候选声画质量分别记录。"
+}

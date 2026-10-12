@@ -1,0 +1,551 @@
+{
+  "119": {
+    "inputs": {
+      "vae_name": "minimax_h3_video_vae_fp16.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "加载VAE"
+    }
+  },
+  "120": {
+    "inputs": {
+      "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "加载VAE"
+    }
+  },
+  "121": {
+    "inputs": {
+      "samples": [
+        "1306",
+        0
+      ],
+      "vae": [
+        "120",
+        0
+      ]
+    },
+    "class_type": "VAEDecodeAudio",
+    "_meta": {
+      "title": "VAE解码（音频）"
+    }
+  },
+  "128": {
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "type": "minimax",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "加载CLIP"
+    }
+  },
+  "131": {
+    "inputs": {
+      "expression": "max(5, round(a * 24)) + (5 - (max(5, round(a * 24)) % 17)) % 17",
+      "values.a": [
+        "132",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "数学表达式"
+    }
+  },
+  "132": {
+    "inputs": {
+      "value": 10.125
+    },
+    "class_type": "PrimitiveFloat",
+    "_meta": {
+      "title": "Video Duration"
+    }
+  },
+  "136": {
+    "inputs": {
+      "prompt": [
+        "664",
+        0
+      ],
+      "width": [
+        "665",
+        1
+      ],
+      "height": [
+        "665",
+        2
+      ],
+      "length": [
+        "131",
+        1
+      ],
+      "ref_image_size": "max",
+      "clip": [
+        "128",
+        0
+      ],
+      "vae": [
+        "119",
+        0
+      ],
+      "audio_vae": [
+        "120",
+        0
+      ],
+      "ref_images.ref_image_0": [
+        "137",
+        0
+      ],
+      "ref_images.ref_image_1": [
+        "139",
+        0
+      ],
+      "ref_images.ref_image_2": [
+        "144",
+        0
+      ],
+      "ref_images.ref_image_3": [
+        "151",
+        0
+      ],
+      "ref_images.ref_image_4": [
+        "4004",
+        0
+      ],
+      "ref_images.ref_image_5": [
+        "4005",
+        0
+      ],
+      "ref_images.ref_image_6": [
+        "4006",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3ReferenceToVideo",
+    "_meta": {
+      "title": "MiniMax H3 参考生成视频"
+    }
+  },
+  "137": {
+    "inputs": {
+      "image": "Untitled(3).jpg"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "加载图像1"
+    }
+  },
+  "139": {
+    "inputs": {
+      "image": "Untitled(1).jpg"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "加载图像2"
+    }
+  },
+  "142": {
+    "inputs": {
+      "seed": 731242627237534
+    },
+    "class_type": "easy seed",
+    "_meta": {
+      "title": "Click \"Manual Random Seed\" to start Gens!"
+    }
+  },
+  "144": {
+    "inputs": {
+      "image": "Untitled(4).jpg"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "加载图像3"
+    }
+  },
+  "151": {
+    "inputs": {
+      "image": "snowtp.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "加载图像4"
+    }
+  },
+  "620": {
+    "inputs": {
+      "unet_name": "minimax/minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "UNet加载器"
+    }
+  },
+  "664": {
+    "inputs": {
+      "prompt": "subject_definitions:\n<Subject 1> is the blue‑dressed young woman in <Picture 1>, featuring a high black updo with blue floral hairpins, fair skin, red lips, and a blue and gold embroidered bustier top with sheer flowing sleeves.\n<Subject 2> is the black‑robed young man in <Picture 2>, featuring long black hair tied back in a high ponytail with a silver crown, sharp facial features, and a dark black robe with silver embroidery.\n<Subject 3> is the red‑dressed young woman in <Picture 3>, featuring neat black hair with red flower pins, fair skin, wearing a deep red hanfu robe with gold embroidery and a dark waist sash.\n<Subject 4> is the snowy temple environment split into four contiguous panels in <Picture 4>: the top‑left quadrant shows a wide long‑shot full view of the temple with the main entrance centered; the top‑right quadrant shows a medium shot of the temple gate; the bottom‑left quadrant shows the inner courtyard with a tall pagoda; the bottom‑right quadrant shows a high‑angle close‑up of the temple roof eaves and bronze bell.\n\nsummary:\n[reference generation] A 15‑second cinematic sequence following four spatial quadrants in <Picture 4>, where <Subject 1> and <Subject 3> walk through a snowy temple gate, enter the courtyard to meet <Subject 2>, and conclude with a high‑angle roof eaves shot accompanied by a narrator's voiceover.\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - blue and gold outfit, blue floral hairpins, and high black updo are maintained.\n<Subject 2> (appears in [Shot 3]): fully_preserved - black embroidered robe, silver crown, and high ponytail are preserved.\n<Subject 3> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - red hanfu robe, red flower hairpins, and dark sash are maintained.\n<Subject 4> (appears in [Shot 1], [Shot 2], [Shot 3], [Shot 4]): fully_preserved - top‑left view used in [Shot 1], top‑right view used in [Shot 2], bottom‑left view used in [Shot 3], bottom‑right view used in [Shot 4].\n\ndetailed_description:\nCinematic ancient Chinese drama style, high‑definition photography with a cool winter color palette. Soft, diffused lighting over a snow‑covered landscape with smooth, deliberate camera moves.\n[Shot 1] Wide long‑shot of the snowy temple complex in the top‑left quadrant of <Subject 4>. <Subject 1> and <Subject 3> are positioned in the foreground, walking away from the camera toward the distant temple gate; crunching snow footstep sounds trigger synchronously as their feet press down on snow‑covered ground with each step. <Subject 1> wears her blue and gold embroidered outfit, while <Subject 3> wears her deep red hanfu. The camera slowly pushes in. After a brief beat of walking, <Subject 1> (S1) says, <d>[Chinese] 师姐，我们就快要到了</d>.\n[Shot 2] At 00:03.500, medium shot of the ornate temple gate in the top‑right quadrant of <Subject 4>. <Subject 1> and <Subject 3> are on the left side of the frame, walking toward the right; crunching snow footstep sounds continue synchronously with their forward strides. The camera pans slightly to follow their movement. <Subject 3> (S2) says, <d>[Chinese] 是啊，但愿群主起来了</d>.\n[Shot 3] At 00:07.000, medium shot of the inner courtyard in the bottom‑left quadrant of <Subject 4>. <Subject 1> and <Subject 3> enter from the left side of frame, with calm and expectant facial expressions. <Subject 2> enters from the right side of frame, walking toward them, bright joyful expression upon seeing <Subject 1>. <Subject 3> (S2) says, <d>[Chinese] 师弟，群主起来了吗？</d>. <Subject 2> (S3) says, <d>[Chinese] 师姐，你们终于来了，群主在里面等你们好久了</d>.\n[Shot 4] At 00:12.000, high‑angle close‑up of the temple roof eaves in the bottom‑right quadrant of <Subject 4>. A bronze bell and a red lantern are visible. A single pigeon takes flight from the roof. A male narrator (S4) says in an off‑screen voiceover, <d>[Chinese] 故事就从这里开始</d>.\n\noverall_soundscape:\nThe quiet ambiance of a winter day, gentle wind blowing across snow‑covered eaves, and the distinct sound of a single pigeon taking flight into the air. Snow‑crunching footstep sounds are action‑triggered and only occur during character walking motions in [Shot 1] and [Shot 2].\n\nnon_diegetic_music:\nA low, cinematic ambient drone with subtle traditional strings, maintaining a contemplative tone throughout the sequence."
+    },
+    "class_type": "CR Prompt Text",
+    "_meta": {
+      "title": "⚙️ CR Prompt Text"
+    }
+  },
+  "665": {
+    "inputs": {
+      "预设分辨率": "自定义",
+      "横竖对调": false,
+      "批量大小": 1,
+      "自定义宽": 1376,
+      "自定义高": 768,
+      "缩放倍数": "32"
+    },
+    "class_type": "WJILatentPreset",
+    "_meta": {
+      "title": "📐 Latent预设 (Empty Latent Preset)"
+    }
+  },
+  "677": {
+    "inputs": {
+      "max_resolution": 1024,
+      "jpeg_quality": 80,
+      "suppress_default_preview": true,
+      "preview_frames": [
+        "131",
+        1
+      ],
+      "preview_fps": 12,
+      "tiny_vae": "taeh3.safetensors",
+      "model": [
+        "3871",
+        0
+      ]
+    },
+    "class_type": "ModelPreviewOverrideKJ",
+    "_meta": {
+      "title": "Model Preview Override"
+    }
+  },
+  "710": {
+    "inputs": {
+      "lora_name": "minimax/minimax_h3_turbo_v4_step600_ema_pruned_comfyui.safetensors",
+      "strength_model": 0.75,
+      "model": [
+        "748",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "LoRA加载器（仅模型）"
+    }
+  },
+  "725": {
+    "inputs": {
+      "sampler_name": "er_sde"
+    },
+    "class_type": "KSamplerSelect",
+    "_meta": {
+      "title": "K采样器选择"
+    }
+  },
+  "727": {
+    "inputs": {
+      "noise_seed": [
+        "142",
+        0
+      ]
+    },
+    "class_type": "RandomNoise",
+    "_meta": {
+      "title": "随机噪波"
+    }
+  },
+  "729": {
+    "inputs": {
+      "model": [
+        "677",
+        0
+      ],
+      "conditioning": [
+        "7001",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "基本引导器"
+    }
+  },
+  "730": {
+    "inputs": {
+      "noise": [
+        "727",
+        0
+      ],
+      "guider": [
+        "729",
+        0
+      ],
+      "sampler": [
+        "725",
+        0
+      ],
+      "sigmas": [
+        "3864",
+        0
+      ],
+      "latent_image": [
+        "7001",
+        1
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "自定义采样器（高级）"
+    }
+  },
+  "732": {
+    "inputs": {
+      "frame_rate": 24,
+      "loop_count": 0,
+      "filename_prefix": [
+        "4900",
+        2
+      ],
+      "format": "video/h264-mp4",
+      "pix_fmt": "yuv420p",
+      "crf": 16,
+      "save_metadata": false,
+      "trim_to_audio": false,
+      "pingpong": false,
+      "save_output": true,
+      "images": [
+        "4900",
+        0
+      ],
+      "audio": [
+        "4900",
+        1
+      ]
+    },
+    "class_type": "VHS_VideoCombine",
+    "_meta": {
+      "title": "Video Combine 🎥🅥🅗🅢"
+    }
+  },
+  "748": {
+    "inputs": {
+      "attention": "comfy kitchen attention",
+      "model": [
+        "620",
+        0
+      ]
+    },
+    "class_type": "ModelAttentionBackend",
+    "_meta": {
+      "title": "ModelAttentionBackend"
+    }
+  },
+  "1306": {
+    "inputs": {
+      "offload_model": true,
+      "offload_cache": true,
+      "anything": [
+        "730",
+        0
+      ]
+    },
+    "class_type": "VRAMCleanup",
+    "_meta": {
+      "title": "🎈VRAM-Cleanup"
+    }
+  },
+  "1307": {
+    "inputs": {
+      "samples": [
+        "1306",
+        0
+      ],
+      "vae": [
+        "119",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE解码"
+    }
+  },
+  "1314": {
+    "inputs": {
+      "clean_file_cache": true,
+      "clean_processes": true,
+      "clean_dlls": true,
+      "retry_times": 3,
+      "anything": [
+        "1307",
+        0
+      ]
+    },
+    "class_type": "RAMCleanup",
+    "_meta": {
+      "title": "🎈RAM-Cleanup"
+    }
+  },
+  "3862": {
+    "inputs": {
+      "lora_name": "minimax/MinimaxH3真实电影质感V0.1.safetensors",
+      "strength_model": 0.5,
+      "model": [
+        "710",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "LoRA加载器（仅模型）"
+    }
+  },
+  "3864": {
+    "inputs": {
+      "sigmas": "1, 0.988235, 0.972973, 0.952381, 0.923077, 0.878049, 0.8, 0.631579, 0.42, 0.18, 0"
+    },
+    "class_type": "ManualSigmas",
+    "_meta": {
+      "title": "自定义Sigmas"
+    }
+  },
+  "3870": {
+    "inputs": {
+      "reserved": 0.6,
+      "mode": "manual",
+      "seed": 0,
+      "auto_max_reserved": true,
+      "clean_gpu_before": true,
+      "anything": [
+        "3862",
+        0
+      ]
+    },
+    "class_type": "ReservedVRAMSetter",
+    "_meta": {
+      "title": "Set Reserved VRAM(GB) ⚙️"
+    }
+  },
+  "3871": {
+    "inputs": {
+      "num_blocks": 1,
+      "model": [
+        "3870",
+        0
+      ],
+      "conditioning_dependency": [
+        "136",
+        0
+      ]
+    },
+    "class_type": "ZealmanH3ApplyUniBlockSwap",
+    "_meta": {
+      "title": "Zealman H3 UniBlockSwap（条件后）"
+    }
+  },
+  "3877": {
+    "inputs": {
+      "offload_model": true,
+      "offload_cache": true
+    },
+    "class_type": "VRAMCleanup",
+    "_meta": {
+      "title": "🎈VRAM-Cleanup"
+    }
+  },
+  "4004": {
+    "inputs": {
+      "image": "Untitled(3).jpg"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "加载图像1"
+    }
+  },
+  "4005": {
+    "inputs": {
+      "image": "Untitled(3).jpg"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "加载图像1"
+    }
+  },
+  "4006": {
+    "inputs": {
+      "image": "Untitled(3).jpg"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "加载图像1"
+    }
+  },
+  "4900": {
+    "class_type": "NarrativeOSOutputPack",
+    "inputs": {
+      "images": [
+        "1314",
+        0
+      ],
+      "audio": [
+        "121",
+        0
+      ],
+      "samples": [
+        "1306",
+        0
+      ],
+      "fps": 24,
+      "save_latent": true
+    }
+  },
+  "7000": {
+    "class_type": "NarrativeOSH3LatentLoader",
+    "inputs": {
+      "filename": "",
+      "sha256": ""
+    },
+    "_meta": {
+      "title": "NarrativeOS · 明确上段AV归档（空时旁路）"
+    }
+  },
+  "7001": {
+    "class_type": "NarrativeOSH3Continuation",
+    "inputs": {
+      "positive": [
+        "136",
+        0
+      ],
+      "source_latent": [
+        "7000",
+        0
+      ],
+      "target_latent": [
+        "136",
+        1
+      ],
+      "source_end_frames": 192,
+      "context_frames": 22,
+      "strategy": "guide",
+      "redraw_strength": 0,
+      "model": [
+        "677",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "NarrativeOS · 原生AV guide续接与运行报告"
+    }
+  }
+}

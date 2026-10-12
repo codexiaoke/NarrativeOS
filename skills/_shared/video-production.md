@@ -11,6 +11,8 @@
 
 ## 全局与作品工作流
 
+用户也可以明确选择团队发布的推荐应用与配套原始 API 图。`recommended_workflow_read` 只读取固定应用和资源版本；`recommended_workflow_select` 按准确资源版本登记，`setDefault` 显式指定是否设全局默认；文件下载用 `recommended_workflow_file_read`。原图与映射来自受信任的发行资源，回执保留发布版本及指纹，不能把任意上传图声明为团队预置图。已有用户明确选择直接复用，不重复询问；读目录或选择工作流不创建或开机计费，用户自定义原图仍沿用原入口。
+
 全局库可由 `global_workflow_read` 读取、`global_workflow_register` 导入，作品已有原图用 `global_workflow_publish` 共享；默认项由 `global_workflow_default_set` 设置或清除。这些动作复用用户已有委托，保持原图和真实映射，修改全局库需要全局写入权限。用户只提供某作品专用图时，沿用作品的 `workflow_register`，不擅自设成全局默认。
 
 `production_read` 同时返回本作品与全局工作流、库版本和全局默认项。保存新方案时显式 `workflowRef` 优先；省略才使用全局默认，缺少两者先与用户确认。需要锁定刚读取的映射时传 `expectedWorkflowVersion`。更新既有方案未指定工作流时沿用该方案原项；修改默认不会重写旧方案或任务。检查使用所选服务器，不能把全局共用推断为所有服务器均兼容。已使用的版本随作品保存，单作品导出不携带其他全局项或本机默认设置。

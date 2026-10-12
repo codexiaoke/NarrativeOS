@@ -3,7 +3,7 @@ import { GlobalWorkflowReadOutputSchema, type GlobalWorkflowReadOutput } from '@
 import type { ConfigurationOutput } from '@narrativeos/contracts/configuration';
 import { api } from '@/lib/api-client';
 import { WorkflowPanel } from '../projects/workflow-panel';
-export function GlobalWorkflowSettings({ configuration }: { configuration: ConfigurationOutput }) {
+export function GlobalWorkflowSettings({ configuration, refreshKey = 0 }: { configuration: ConfigurationOutput; refreshKey?: number }) {
   const [library, setLibrary] = useState<GlobalWorkflowReadOutput>(), [error, setError] = useState(''), [refresh, setRefresh] = useState(0);
   const comfy = configuration.configuration.comfyui;
   const servers = [...(comfy.servers ?? []).filter(row => row.enabled)];
@@ -13,7 +13,7 @@ export function GlobalWorkflowSettings({ configuration }: { configuration: Confi
   useEffect(() => { let active = true; void api('/api/workflows/global/read', {}, GlobalWorkflowReadOutputSchema)
     .then(value => { if (active) { setLibrary(value); setError(''); } }).catch(e => { if (active) setError(e instanceof Error ? e.message : '读取全局工作流失败。'); });
     return () => { active = false; };
-  }, [refresh]);
+  }, [refresh, refreshKey]);
   return <section id="global-workflows" className="mt-6 space-y-4 rounded-xl border p-5" aria-label="全局视频工作流设置">
     <h2 className="font-medium">全局视频工作流库</h2>
     <p className="text-sm text-muted-foreground">导入一次即可供所有作品使用。新方案未指定工作流时使用全局默认项；作品也可以选择自己的工作流。</p>

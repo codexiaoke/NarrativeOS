@@ -16,6 +16,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }
 import { isProjectPage, navigationUrl, readNavigation, type Page } from './navigation';
 
 export function App() {
+  const [workflowRefresh, setWorkflowRefresh] = useState(0);
   const [page, setPage] = useState<Page>('projects');
   const [ready, setReady] = useState(false);
   const [authMode, setAuthMode] = useState<'loading' | 'login' | 'setup' | 'ready'>('loading');
@@ -101,7 +102,7 @@ export function App() {
         </CardContent>
         <CardFooter className="mt-6 flex flex-wrap gap-2"><Button type="submit" disabled={busy}>{busy ? '正在处理…' : '保存配置'}</Button><Button type="button" variant="ghost" disabled={busy} onClick={() => void run(refresh)}>重新读取</Button></CardFooter>
       </form>
-    </Card><ServerSettings configuration={configuration} onSaved={setConfiguration} /><AutoDLSettings configuration={configuration} onChanged={refresh} /><GlobalWorkflowSettings configuration={configuration} /></div>}
+    </Card><ServerSettings configuration={configuration} onSaved={setConfiguration} /><AutoDLSettings configuration={configuration} onChanged={refresh} onWorkflowSelected={() => setWorkflowRefresh(value => value + 1)} /><GlobalWorkflowSettings configuration={configuration} refreshKey={workflowRefresh} /></div>}
     {ready && page === 'projects' && <section className="view-enter space-y-5" aria-label="作品列表">
       <div className="view-heading"><h1>作品</h1><Button variant="outline" disabled={busy} onClick={() => void run(refresh)}>刷新</Button></div>
       {!projects.length && <div className="empty-state"><p>还没有作品。</p><p className="mt-2 text-sm text-muted-foreground">在 AI 客户端开始创作后，作品会显示在这里。</p></div>}

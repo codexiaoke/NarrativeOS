@@ -4,8 +4,9 @@ import type { ConfigurationOutput } from '@narrativeos/contracts/configuration';
 import { api } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { RecommendedWorkflowSettings } from './recommended-workflow-settings';
 
-export function AutoDLSettings({ configuration, onChanged }: { configuration: ConfigurationOutput; onChanged(): Promise<void> }) {
+export function AutoDLSettings({ configuration, onChanged, onWorkflowSelected }: { configuration: ConfigurationOutput; onChanged(): Promise<void>; onWorkflowSelected(): void }) {
   const [data, setData] = useState<AutoDLSettingsOutput>();
   const [token, setToken] = useState('');
   const [instances, setInstances] = useState<AutoDLListOutput>();
@@ -47,6 +48,7 @@ export function AutoDLSettings({ configuration, onChanged }: { configuration: Co
       <p className="text-xs text-muted-foreground">Token 保存在本机受限配置文件，保存后不回显，也不会交给创作模型。<a className="underline" href="https://www.autodl.com/console/center/settings/token" target="_blank" rel="noreferrer">前往 AutoDL 获取 Token</a></p>
       <div className="flex flex-wrap gap-2"><Button disabled={busy || !data || !token.trim()} type="submit">保存 Token</Button><Button disabled={busy || !data?.tokenConfigured} type="button" variant="outline" onClick={() => void run(() => list())}>测试连接并读取实例</Button><Button disabled={busy || !data?.tokenConfigured} type="button" variant="ghost" onClick={() => void run(() => save({ clearToken: true }))}>清除 Token 并解除绑定</Button></div>
     </form>
+    <RecommendedWorkflowSettings onSelected={onWorkflowSelected} />
     {instances && <div className="space-y-3"><p className="text-sm">连接成功 · 第 {instances.page} / {Math.max(1, instances.totalPages)} 页</p>
       {!instances.instances.length && <p className="text-sm text-muted-foreground">此页没有应用实例。请先在 AutoDL 控制台创建并安装所需应用。</p>}
       {!!instances.instances.length && <p className="text-sm">点击下方卡片选择实例，再保存绑定。选择和保存不会开机计费。</p>}

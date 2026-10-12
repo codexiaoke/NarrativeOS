@@ -48,6 +48,7 @@ import { continuationReportError } from '../../domain/production/continuation-re
 import { generationModeErrors } from '../../domain/production/generation-mode.js';
 import { queuedContinuationErrors } from '../../domain/production/continuation.js';
 import { createContinuationQueue } from './create-continuation-queue.js';
+import type { RecommendedWorkflowCatalog } from '../../ports/recommended-workflows.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '没有找到这项制作记录，请重新读取作品。', retryable: false }); };
@@ -56,6 +57,7 @@ const latest = <T extends { version: number }>(rows: T[]) => rows.reduce<T | und
 type Port = { nodeId: string; inputName: string; jsonPath?: (string | number)[] };
 
 export function createProduction(ports: { outputArtifactFiles?: import('../../ports/production.js').OutputArtifactFiles; h3LatentFiles?: import('../../ports/production.js').H3LatentFiles; persistence: Persistence; system: System; imageFiles: MediaFiles; videoFiles: VideoFiles; filmRenderer?: FilmRenderer; mediaInspector?: MediaInspector;
+  recommendedWorkflows?: RecommendedWorkflowCatalog;
   withSubmissionGate?(apiUrl: string, submit: () => Promise<void>): Promise<void>;
   referenceMediaFiles?: ReferenceMediaFiles; comfy: ComfyClient; getComfyUrl(): Promise<string>; getComfyServers(): Promise<GenerationServerCatalog> }) {
   const { persistence, system, imageFiles, videoFiles, referenceMediaFiles, comfy } = ports;

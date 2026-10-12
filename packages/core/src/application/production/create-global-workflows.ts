@@ -9,9 +9,12 @@ import type { ComfyClient } from '../../ports/production.js';
 import type { ExecutionContext } from '../execution-context.js';
 import { authorize } from '../access/authorize.js';
 import { registerWorkflowRecord } from '../../domain/production/workflow-registration.js';
+import type { RecommendedWorkflowCatalog } from '../../ports/recommended-workflows.js';
+import { RecommendedWorkflowReadInputSchema, RecommendedWorkflowSelectInputSchema, RecommendedWorkflowFileInputSchema,
+  type RecommendedWorkflowSelectInput, type RecommendedWorkflowFileInput, type RecommendedWorkflowReadOutput, type RecommendedWorkflowFileOutput } from '@narrativeos/contracts/production/recommended-workflows';
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 export const emptyGlobalWorkflows = (): GlobalWorkflowState => ({ revision: 'workflows:empty', workflows: [], defaultWorkflowRef: null });
-export function createGlobalWorkflows(ports: { persistence: Persistence; system: System; comfy: ComfyClient; getComfyServers(): Promise<GenerationServerCatalog>; getComfyUrl(): Promise<string> }) {
+export function createGlobalWorkflows(ports: { persistence: Persistence; system: System; comfy: ComfyClient; recommendedWorkflows?: RecommendedWorkflowCatalog; getComfyServers(): Promise<GenerationServerCatalog>; getComfyUrl(): Promise<string> }) {
   const { persistence, system } = ports;
   function access(ctx: ExecutionContext, permission: 'read' | 'write') {
     authorize(ctx, permission);
@@ -40,6 +43,37 @@ export function createGlobalWorkflows(ports: { persistence: Persistence; system:
     });
   }
   return {
+    recommendedRead(input: {}, ctx: ExecutionContext): RecommendedWorkflowReadOutput {
+      access(ctx, 'read'); if (!Value.Check(RecommendedWorkflowReadInputSchema, input)) invalid('推荐工作流读取参数无效。');
+      return { presets: ports.recommendedWorkflows?.list() ?? [] };
+    },
+    recommendedFile(input: RecommendedWorkflowFileInput, ctx: ExecutionContext): RecommendedWorkflowFileOutput {
+      access(ctx, 'read'); if (!Value.Check(RecommendedWorkflowFileInputSchema, input)) invalid('推荐文件读取参数无效。');
+      const bundle = ports.recommendedWorkflows?.get(input.presetRef, input.version) ?? invalid('该推荐资源版本不可用，请重新读取推荐列表。');
+      return { presetRef: input.presetRef, version: input.version, fileName: input.file === 'api' ? 'workflow-api.json' : 'input-mapping.json',
+        sha256: input.file === 'api' ? bundle.manifest.apiSha256 : bundle.manifest.mappingSha256, content: input.file === 'api' ? bundle.apiJson : bundle.mappingJson };
+    },
+    recommendedSelect(input: RecommendedWorkflowSelectInput, ctx: ExecutionContext) {
+      if (!Value.Check(RecommendedWorkflowSelectInputSchema, input)) invalid('推荐工作流选择参数无效。');
+      access(ctx, 'write');
+      const bundle = ports.recommendedWorkflows?.get(input.presetRef, input.expectedPresetVersion) ?? invalid('推荐资源版本不可用，请重新读取后选择。');
+      return write('recommended_workflow_select', input, ctx, state => {
+        const manifest = bundle.manifest;
+        let record = state.workflows.find(row => row.presetSource?.presetRef === manifest.presetRef && row.presetSource.presetVersion === manifest.version &&
+          row.presetSource.apiSha256 === manifest.apiSha256 && row.presetSource.mappingSha256 === manifest.mappingSha256 &&
+          find(state, row.workflowRef).version === row.version);
+        if (!record) {
+          record = registerWorkflowRecord({ ...bundle.mapping, fileName: 'workflow-api.json', apiJson: bundle.apiJson,
+            source: { kind: 'user', note: `用户明确选择团队发布资源 ${manifest.presetRef}@${manifest.version}，适配 ${manifest.application.uuid}:${manifest.application.version}；原图及映射取自该固定发行资源。` } }, system);
+          if (record.graphHash !== manifest.graphHash) invalid('推荐资源原图指纹不一致，未登记。');
+          record.presetSource = { presetRef: manifest.presetRef, presetVersion: manifest.version, applicationUuid: manifest.application.uuid,
+            applicationVersion: manifest.application.version, apiSha256: manifest.apiSha256, mappingSha256: manifest.mappingSha256 };
+          state.workflows.push(record);
+        }
+        if (input.setDefault) state.defaultWorkflowRef = record.workflowRef;
+        return { ref: record.workflowRef, version: record.version };
+      });
+    },
     read(input: {}, ctx: ExecutionContext): GlobalWorkflowReadOutput {
       access(ctx, 'read'); if (!Value.Check(GlobalWorkflowReadInputSchema, input)) invalid('工作流库读取参数无效。');
       const state = persistence.read.globalWorkflows.read() ?? emptyGlobalWorkflows();

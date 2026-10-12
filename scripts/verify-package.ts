@@ -133,7 +133,7 @@ try {
     assert.equal(await readFile(join(destination, 'skills/video-prompting/references/minimax-h3.md'), 'utf8'),
       await readFile(join(active.packageDirectory, 'resources/skills/video-prompting/references/minimax-h3.md'), 'utf8'));
     const resources = JSON.parse(await readFile(join(destination, 'narrativeos-resources.json'), 'utf8'));
-    assert.equal(resources.contractVersion, '0.16.0');
+    assert.equal(resources.contractVersion, '0.17.0');
     for (const [file, digest] of Object.entries(resources.files)) assert.equal(createHash('sha256').update(await readFile(join(destination, file))).digest('hex'), digest);
     for (const schema of EntityPayloadSchema.anyOf) {
       const file = join(destination, 'skills/co-creation/references/contracts', `${schema.properties.entityType.const}.json`);

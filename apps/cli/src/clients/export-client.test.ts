@@ -48,7 +48,7 @@ test('client bundles preserve launch arguments, resource provenance and shared s
       assert.equal(manifest.releaseVersion, '0.1.0-dev.1');
       const integration = JSON.parse(await readFile(join('integrations', client, 'integration.json'), 'utf8'));
       assert.equal(manifest.resourceVersion, integration.resourceVersion);
-      assert.equal(manifest.contractVersion, '0.16.0');
+      assert.equal(manifest.contractVersion, '0.17.0');
       const metadataFile = client === 'codex' ? '.codex-plugin/plugin.json' : 'connector-meta.json';
       assert.equal(JSON.parse(await readFile(join(destination, metadataFile), 'utf8')).version, client === 'codex' ? input.releaseVersion : manifest.resourceVersion);
       if (client === 'codex') {
