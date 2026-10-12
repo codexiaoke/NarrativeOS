@@ -57,7 +57,8 @@ export function createAutoDLClient(transport: Transport = request): AutoDLClient
     },
     async create(token, input) {
       const data = await call('create', 'POST', token, { req_gpu_amount: input.gpuAmount, expand_system_disk_by_gb: input.expandSystemDiskGb,
-        gpu_spec_uuid: input.gpuSpec, application_uuid: input.applicationUuid, application_version: input.applicationVersion,
+        // AutoDL's application UI adds "v" to image_version; the API uses the underlying version.
+        gpu_spec_uuid: input.gpuSpec, application_uuid: input.applicationUuid, application_version: input.applicationVersion.replace(/^v/, ''),
         instance_name: input.providerName, ...(input.dataCenters.length ? { data_center_list: input.dataCenters } : {}) });
       if (typeof data !== 'string' || !/^pro-[A-Za-z0-9-]+$/.test(data)) throw unavailable();
       return data;

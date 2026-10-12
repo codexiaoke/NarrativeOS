@@ -56,14 +56,14 @@ test('响应未知跨重启保留；不唯一或版本不符不认领，不换�
   const row: AutoDLInstance = { instanceUuid: 'pro-found', name: f.calls[0]!.providerName, status: 'running', region: 'fixture', gpu: '5090-p', application: 'H3', applicationUuid: 'spcwDDc6XW', applicationVersion: 'v9.43', startedAt: null, chargeType: 'payg' };
   f.list([{ ...row, applicationVersion: 'v9.42' }]); assert.equal((await f.app.autodl!.creationStatus({ requestRef: pending.requestRef }, admin)).status, 'confirmation_pending');
   f.list([row, { ...row, instanceUuid: 'pro-second' }]); assert.equal((await f.app.autodl!.creationStatus({ requestRef: pending.requestRef }, admin)).status, 'confirmation_pending');
-  f.list([row]); assert.equal((await f.app.autodl!.creationStatus({ requestRef: pending.requestRef }, admin)).instanceUuid, 'pro-found'); assert.equal(f.calls.length, 1);
+  f.list([{ ...row, applicationVersion: '9.43' }]); assert.equal((await f.app.autodl!.creationStatus({ requestRef: pending.requestRef }, admin)).instanceUuid, 'pro-found'); assert.equal(f.calls.length, 1);
 });
 test('推荐绑定要求真实应用版本一致，未知或不同版本只允许保持自定义路径', async t => {
   const f = await fixture(t);
   await f.app.configuration!.configurationUpdate({ expectedRevision: (await f.configuration.read()).revision, changes: { comfyui: { apiUrl: 'http://comfy.test' } } }, admin);
   const binding = { instanceUuid: 'pro-existing', serverRef: 'comfy:legacy', recommendedPreset: { presetRef: 'h3-v8-guide', presetVersion: '1.0.0' } };
   for (const version of ['v9.42', null]) { f.version(version); await assert.rejects(f.app.autodl!.settingsSave({ expectedRevision: (await f.configuration.read()).revision, binding }, admin)); }
-  f.version('v9.43');
+  f.version('9.43');
   const saved = await f.app.autodl!.settingsSave({ expectedRevision: (await f.configuration.read()).revision, binding }, admin);
   assert.deepEqual(saved.binding?.recommendedPreset, binding.recommendedPreset);
   f.version('v9.42');

@@ -20,6 +20,8 @@ import { ProjectCreateOutputSchema } from '@narrativeos/contracts/projects';
 import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadOutputSchema, EntityPayloadSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
 import { VersionsListOutputSchema, VersionsCompareOutputSchema } from '@narrativeos/contracts/versions';
 import { COMFY_COMPANION_FILES } from './package-resource-filter.js';
+import { RecommendedWorkflowReadOutputSchema, RecommendedWorkflowFileOutputSchema } from '@narrativeos/contracts/production/recommended-workflows';
+import { AutoDLCreateReadOutputSchema } from '@narrativeos/contracts/configuration/autodl';
 const reuseIndex = process.argv.indexOf('--reuse-installed-root');
 const reuseRoot = reuseIndex >= 0 ? process.argv[reuseIndex + 1] : undefined;
 if (reuseIndex >= 0 && !reuseRoot) throw new Error('--reuse-installed-root requires an instance root');
@@ -165,7 +167,7 @@ try {
       await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name], cwd: scratch }));
       clients.push(client);
       const tools = (await client.listTools()).tools;
-      assert.equal(tools.length, 78);
+      assert.equal(tools.length, 87);
       for (const [toolName, inputSchema, outputSchema] of [
         ['latent_inspect', LatentInspectInputSchema, LatentInspectOutputSchema],
         ['continuation_source_review_save', ContinuationSourceReviewSaveInputSchema, ProductionWriteOutputSchema],
@@ -175,9 +177,27 @@ try {
         assert.deepEqual(tool.outputSchema, JSON.parse(JSON.stringify(outputSchema)));
       }
       for (const requiredTool of ['compute_status', 'compute_power', 'image_prepare', 'video_inspect', 'video_revision_save', 'video_revision_review_save', 'asset_semantics_read', 'asset_semantics_save', 'asset_library_search', 'novel_source_import', 'series_context_read', 'asset_context_read', 'character_look_save', 'asset_requirement_save', 'image_prompt_save', 'asset_import', 'asset_adopt',
+        'recommended_workflow_read', 'recommended_workflow_select', 'recommended_workflow_file_read', 'compute_application_check', 'compute_instance_create', 'compute_creation_read', 'compute_creation_status', 'film_preview_read', 'film_preview_submit',
         'film_readiness', 'film_export_read', 'film_export_submit', 'film_export_cancel', 'film_export_retry', 'video_batch_submit', 'video_batch_cancel', 'task_read', 'generation_server_read', 'studio_read', 'image_preview', 'shot_save', 'video_prompt_save', 'workflow_register', 'workflow_check', 'global_workflow_read', 'global_workflow_register', 'global_workflow_publish', 'global_workflow_default_set', 'global_workflow_check', 'script_outline_read', 'ontology_upgrade_preview', 'continuity_report_read', 'asset_library_read', 'asset_library_reuse', 'voice_identity_read', 'voice_identity_save', 'reference_media_reuse', 'video_plan_save', 'video_job_submit', 'sequence_save', 'latent_inspect', 'continuation_source_review_save']) {
         assert.ok(tools.some(tool => tool.name === requiredTool), `${name} missing ${requiredTool}`);
       }
+      const recommendations = await client.callTool({ name: 'recommended_workflow_read', arguments: {} });
+      assert.ok(Value.Check(RecommendedWorkflowReadOutputSchema, recommendations.structuredContent));
+      const preset = recommendations.structuredContent.presets.find(row => row.presetRef === 'h3-v8-guide' && row.version === '1.0.0')!;
+      assert.equal(preset.application.uuid, 'spcwDDc6XW'); assert.equal(preset.application.version, 'v9.43');
+      const original = await client.callTool({ name: 'recommended_workflow_file_read', arguments: { presetRef: preset.presetRef, version: preset.version, file: 'api' } });
+      assert.ok(Value.Check(RecommendedWorkflowFileOutputSchema, original.structuredContent));
+      assert.equal(createHash('sha256').update(original.structuredContent.content).digest('hex'), preset.apiSha256);
+      const library = await client.callTool({ name: 'global_workflow_read', arguments: {} });
+      assert.ok(Value.Check(GlobalWorkflowReadOutputSchema, library.structuredContent));
+      const selectInput = { presetRef: preset.presetRef, expectedPresetVersion: preset.version, expectedLibraryRevision: library.structuredContent.revision, idempotencyKey: 'installed-recommendation-' + name, setDefault: false };
+      const selected = await client.callTool({ name: 'recommended_workflow_select', arguments: selectInput });
+      assert.ok(Value.Check(ProductionWriteOutputSchema, selected.structuredContent));
+      const selectedReplay = await client.callTool({ name: 'recommended_workflow_select', arguments: selectInput });
+      assert.deepEqual(selectedReplay.structuredContent, { ...selected.structuredContent, replayed: true });
+      const creations = await client.callTool({ name: 'compute_creation_read', arguments: {} });
+      assert.ok(Value.Check(AutoDLCreateReadOutputSchema, creations.structuredContent)); assert.equal(creations.structuredContent.total, 0);
+      checks.push(`packaged recommended fixed application, original bytes, selection replay and empty creation ledger via ${name}`);
       const production = await client.callTool({ name: 'production_read', arguments: { scopeRef: created.scope.scopeRef } });
       assert.ok(Value.Check(ProductionReadOutputSchema, production.structuredContent));
       const registered = await client.callTool({ name: 'workflow_register', arguments: { scopeRef: created.scope.scopeRef,

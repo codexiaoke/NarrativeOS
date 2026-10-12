@@ -9,6 +9,7 @@ import type { RecommendedWorkflowCatalog } from '../../ports/recommended-workflo
 import type { ExecutionContext } from '../execution-context.js';
 import { authorize } from '../access/authorize.js';
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
+const versionKey = (value: string) => value.replace(/^v/, '');
 export function createAutoDLInstances(ports: { configuration: ConfigurationStore; provider: AutoDLClient; persistence: Persistence; system: System;
   recommendedWorkflows?: RecommendedWorkflowCatalog; exclusive<T>(operation: () => Promise<T>): Promise<T> }) {
   const { persistence, system } = ports;
@@ -37,7 +38,7 @@ export function createAutoDLInstances(ports: { configuration: ConfigurationStore
       if (!token || !ports.provider.details) invalid('请先配置 AutoDL Token，并使用支持应用详情核对的接入。');
       const actual = await ports.provider.details!(token!, input.instanceUuid);
       const status = !actual.applicationUuid || !actual.applicationVersion ? 'unknown' :
-        actual.applicationUuid === expected.uuid && actual.applicationVersion === expected.version ? 'matched' : 'different';
+        actual.applicationUuid === expected.uuid && versionKey(actual.applicationVersion) === versionKey(expected.version) ? 'matched' : 'different';
       return { ...actual, expectedApplicationUuid: expected.uuid, expectedApplicationVersion: expected.version, status,
         message: status === 'matched' ? '实际应用版本与推荐资源一致；请继续检查真实节点、模型和工作流，声画质量另行验收。' :
           status === 'different' ? '实际应用与推荐版本不同，请选择对应实例或按自定义工作流方式绑定。' : '未取得准确应用版本，不能将该实例标记为推荐应用适配。' };
@@ -87,7 +88,7 @@ export function createAutoDLInstances(ports: { configuration: ConfigurationStore
           // Bounded pagination; absence never authorizes retry, even after a complete search.
           for (let page = 1; page <= 10; page++) {
             const listed = await ports.provider.list(token!, page);
-            matches.push(...listed.instances.filter(row => row.name === record.providerName && row.applicationUuid === record.applicationUuid && row.applicationVersion === record.applicationVersion).map(row => row.instanceUuid));
+            matches.push(...listed.instances.filter(row => row.name === record.providerName && row.applicationUuid === record.applicationUuid && row.applicationVersion && versionKey(row.applicationVersion) === versionKey(record.applicationVersion)).map(row => row.instanceUuid));
             if (page >= listed.totalPages) { complete = true; break; }
           }
         } catch { return output(record, true, '实例列表尚不可确认，创建请求已保留；不会自动重发。'); }

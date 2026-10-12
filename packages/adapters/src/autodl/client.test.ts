@@ -34,7 +34,7 @@ test('AutoDL 固定版本创建与详情查询参数准确，详情只返回应�
   const details = await client.details!('token', 'pro-created');
   assert.deepEqual(details, { instanceUuid: 'pro-created', applicationUuid: 'spcwDDc6XW', applicationVersion: 'v9.43' });
   assert.deepEqual(calls, [
-    { path: 'create', method: 'POST', body: { req_gpu_amount: 1, expand_system_disk_by_gb: 0, gpu_spec_uuid: '5090-p', application_uuid: 'spcwDDc6XW', application_version: 'v9.43', instance_name: 'name', data_center_list: ['westDC3'] } },
+    { path: 'create', method: 'POST', body: { req_gpu_amount: 1, expand_system_disk_by_gb: 0, gpu_spec_uuid: '5090-p', application_uuid: 'spcwDDc6XW', application_version: '9.43', instance_name: 'name', data_center_list: ['westDC3'] } },
     { path: 'snapshot?instance_uuid=pro-created', method: 'GET', body: {} },
   ]);
   assert.ok(!JSON.stringify(details).includes('private-'));
