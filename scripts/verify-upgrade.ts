@@ -62,8 +62,9 @@ try {
     await copyFile(join(packageDirectory, 'dist/launcher.mjs'), paths.launcher); await chmod(paths.launcher, 0o700);
     checks.push('isolated old installed-release fixture matches original tgz entrypoints; fresh old FFmpeg download is not tested');
   }
-  console.log('安装旧版，再使用新 tgz 走显式更新入口。');
-  await fromArchive(priorArchive, 'setup');
+  console.log(`准备旧版，再使用${publicRegistry ? '公开 npm 包' : '新 tgz'}走显式更新入口。`);
+  if (reuseRoot) await cli(['setup']);
+  else await fromArchive(priorArchive, 'setup');
   const previous = await readPrivateJson(paths.active, ActiveReleaseSchema);
   const originalConfig = await readFile(paths.config); const originalIdentity = await readFile(paths.identity);
   const identity = await readPrivateJson(paths.identity, IdentitySchema);
@@ -78,8 +79,10 @@ try {
     { action: 'entity_create', localRef: 'new:question', payload: { entityType: 'OpenQuestion', data: { question: '父亲为何不肯开口？', status: 'open' } } },
   ] });
   const content = await request('/api/context/read', { scopeRef: project.scope.scopeRef });
-  if (publicRegistry) await command('npm', ['exec', '--yes', '--package', `${manifest.name}@${manifest.version}`, '--', 'narrativeos', 'upgrade', '--root', root]);
-  else await fromArchive(archive, 'upgrade');
+  if (publicRegistry) {
+    await rm(join(scratch, 'npm-cache'), { recursive: true, force: true });
+    await command('npm', ['exec', '--yes', '--package', `${manifest.name}@${manifest.version}`, '--', 'narrativeos', 'upgrade', '--root', root]);
+  } else await fromArchive(archive, 'upgrade');
   const active = await readPrivateJson(paths.active, ActiveReleaseSchema); assert.equal(active.version, manifest.version);
   assert.deepEqual(await readFile(paths.config), originalConfig); assert.deepEqual(await readFile(paths.identity), originalIdentity);
   assert.deepEqual(await request('/api/context/read', { scopeRef: project.scope.scopeRef }), content);
