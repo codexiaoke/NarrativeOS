@@ -26,8 +26,9 @@ export function schedulableVideoJobs(queue: PendingVideoJob[], inFlight: Readonl
 }
 
 /** Dispatch order is separate from a latent source: independent clips may proceed after a failed predecessor. */
-export function dispatchPredecessorPending(job: Pick<VideoJobRecord, 'dispatchAfterJobRef'>, jobs: ReadonlyMap<string, Pick<VideoJobRecord, 'status'>>): boolean {
-  if (!job.dispatchAfterJobRef) return false;
-  const predecessor = jobs.get(job.dispatchAfterJobRef);
-  return !predecessor || !['succeeded', 'failed', 'cancelled'].includes(predecessor.status);
+export function dispatchPredecessorPending(job: Pick<VideoJobRecord, 'dispatchAfterJobRef' | 'continuationDependency'>, jobs: ReadonlyMap<string, Pick<VideoJobRecord, 'status'>>): boolean {
+  return [job.dispatchAfterJobRef, job.continuationDependency?.sourceJobRef].filter(Boolean).some(ref => {
+    const predecessor = jobs.get(ref!);
+    return !predecessor || !['succeeded', 'failed', 'cancelled'].includes(predecessor.status);
+  });
 }

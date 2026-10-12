@@ -15,6 +15,7 @@ import { WorkflowGraphSchema, ProductionReadInputSchema, ShotSaveInputSchema, Vi
   LatentInspectInputSchema, H3LatentMetadataSchema, type LatentInspectInput, type LatentInspectOutput, type ContinuationRecord, type ContinuationSelection,
   ContinuationSourceReviewSaveInputSchema, type ContinuationSourceReviewSaveInput,
   ContinuationRuntimeReportSchema,
+  type QueuedContinuationWindow, type ContinuationDependencyInput,
 } from '@narrativeos/contracts/production';
 import type { MediaState } from '@narrativeos/contracts/media';
 import type { StudioState } from '@narrativeos/contracts/studio';
@@ -45,6 +46,8 @@ import { createGlobalWorkflows, emptyGlobalWorkflows } from './create-global-wor
 import { registerWorkflowRecord, workflowPort as port, workflowNumericPort as numericPort } from '../../domain/production/workflow-registration.js';
 import { continuationReportError } from '../../domain/production/continuation-report.js';
 import { generationModeErrors } from '../../domain/production/generation-mode.js';
+import { queuedContinuationErrors } from '../../domain/production/continuation.js';
+import { createContinuationQueue } from './create-continuation-queue.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 const missing = (): never => { throw new BusinessError({ code: 'NOT_FOUND', message: '没有找到这项制作记录，请重新读取作品。', retryable: false }); };
@@ -314,10 +317,12 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     });
     return blocks;
   }
-  function executablePlan(state: ProductionState, narrative: ContentSnapshot, planRef: string, expectedVersion: number, requireMode = true) {
+  function executablePlan(state: ProductionState, narrative: ContentSnapshot, planRef: string, expectedVersion: number, requireMode = true, dependency?: QueuedContinuationWindow) {
     const selected = plan(state, planRef);
     if (selected.version !== expectedVersion) invalid('执行方案已有新版，请重新读取并确认后再提交。');
-    const modeErrors = requireMode ? generationModeErrors(selected, workflow(state, selected.workflowRef), true) : [];
+    const selectedWorkflow = workflow(state, selected.workflowRef);
+    const modeErrors = dependency ? queuedContinuationErrors(selected, dependency, generationSeconds(selectedWorkflow, selected.generationDuration), selectedWorkflow)
+      : requireMode ? generationModeErrors(selected, selectedWorkflow, true) : [];
     if (modeErrors.length) invalid(modeErrors.join(' '));
     generationSeconds(workflow(state, selected.workflowRef), selected.generationDuration);
     if (planReasons(state, selected, narrative).length) invalid('镜头、工作流或参考图已变化，请先复核执行方案。');
@@ -384,11 +389,28 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       return { ...base, status: 'corrupt', message: '归档缺失、损坏或不符合安全H3 AV序列化格式，不能提交续接。' };
     }
   }
-  async function validatePlanFiles(scopeRef: string, planRef: string, expectedVersion: number, requireMode = true) {
+  const continuationQueue = createContinuationQueue({ persistence, system, readState, saveState,
+    readNarrative(scopeRef, tx = persistence.read) {
+      const project = tx.projects.openScope(scopeRef) ?? missing();
+      return tx.content.read(scopeRef, project.scope.revision) ?? missing();
+    }, inspect: inspectLatent, workflow, seconds: generationSeconds, reasons: planReasons, source: continuationSource,
+    validateDraft(state, narrative, ref, version, dependency) { return executablePlan(state, narrative, ref, version, true, dependency); },
+  });
+  async function validatePlanFiles(scopeRef: string, planRef: string, expectedVersion: number, requireMode = true, dependency?: ContinuationDependencyInput) {
     const state = readState(scopeRef);
     const project = persistence.read.projects.openScope(scopeRef) ?? missing();
     const narrative = persistence.read.content.read(scopeRef, project.scope.revision) ?? missing();
-    const selected = executablePlan(state, narrative, planRef, expectedVersion, requireMode);
+    const selected = executablePlan(state, narrative, planRef, expectedVersion, requireMode, dependency);
+    if (dependency?.source.kind === 'job') {
+      const sourceRef = dependency.source.jobRef;
+      const sourceJob = state.jobs.find(row => row.jobRef === sourceRef);
+      if (!sourceJob || sourceJob.planRef === selected.planRef || ['failed', 'cancelled'].includes(sourceJob.status))
+        invalid('请指定本作品可接续的源任务，不能引用自身计划、失败或取消的来源。');
+      if (sourceJob!.status === 'succeeded') {
+        const { source, ...window } = dependency;
+        await continuationQueue.inspectSource(state, narrative, selected, { ...window, sourceJobRef: source.jobRef, draftPlanVersion: selected.version });
+      }
+    }
     if (!selected.continuation) return;
     const result = await inspectLatent(state, narrative, selected.continuation.sourceJobRef);
     if (result.status !== 'available' || !result.metadata) return invalid(result.message);
@@ -447,7 +469,10 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     ...createVoices({ persistence, system, write, videoFiles, ...(referenceMediaFiles ? { files: referenceMediaFiles } : {}),
       generatedNeedsReview(state, ref, version, narrative) { const row = latest(state.plans.filter(item => item.planRef === ref)); return !row || row.version !== version || planReasons(state, row, narrative, false).length > 0; },
       readNarrative(scopeRef, ctx) { return scope(scopeRef, ctx, 'read').narrative; } }),
-    ...createBatches({ system, write, getServers: ports.getComfyServers, replay: replayWrite, executablePlan, validatePlanFiles, authorizeWrite(scopeRef, ctx) { scope(scopeRef, ctx, 'write'); } }),
+    ...createBatches({ system, write, getServers: ports.getComfyServers, replay: replayWrite,
+      executablePlan(state, narrative, ref, version, dependency) { return executablePlan(state, narrative, ref, version, true, dependency); },
+      validatePlanFiles(scope, ref, version, dependency) { return validatePlanFiles(scope, ref, version, true, dependency); },
+      authorizeWrite(scopeRef, ctx) { scope(scopeRef, ctx, 'write'); } }),
     ...createVideoReviews({ system, write, replay: replayWrite, ...(ports.mediaInspector ? { inspector: ports.mediaInspector } : {}) }),
     async latentInspect(input: LatentInspectInput, ctx: ExecutionContext): Promise<LatentInspectOutput> {
       if (!Value.Check(LatentInspectInputSchema, input)) invalid('潜变量归档读取参数无效。');
@@ -858,6 +883,8 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       return { asset, bytes: await files.read(asset.sha256) };
     },
     async advanceJob(scopeRef: string, jobRef: string) {
+      const queued = stateForJob(scopeRef, jobRef).job;
+      if (queued.status === 'queued' && queued.continuationDependency && !await continuationQueue.resolveJob(scopeRef, jobRef)) return;
       const { job, selectedPlan, selectedWorkflow, selectedPrompt, selectedShotPrompts } = stateForJob(scopeRef, jobRef);
       if (job.status === 'queued') {
         const submit = async () => {

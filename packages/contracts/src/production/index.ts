@@ -9,6 +9,9 @@ import { VideoRevisionRecordSchema, VideoRevisionReviewRecordSchema } from './re
 export { VideoPacingSchema, VideoPacingSummarySchema, type VideoPacing, type VideoPacingSummary } from './pacing.js';
 import { ContinuationSelectionSchema, ContinuationRecordSchema, ConnectionIntentSchema, ContinuationSourceReviewRecordSchema } from './continuation.js';
 import { ContinuationRuntimeReportSchema } from './continuation.js';
+import { ContinuationDependencyInputSchema, QueuedContinuationRecordSchema } from './continuation-queue.js';
+export { ContinuationDependencyInputSchema, QueuedContinuationWindowSchema, QueuedContinuationRecordSchema,
+  type ContinuationDependencyInput, type QueuedContinuationWindow, type QueuedContinuationRecord } from './continuation-queue.js';
 export { H3LatentMetadataSchema, ContinuationSelectionSchema, ContinuationRecordSchema, ConnectionIntentSchema,
   LatentInspectInputSchema, LatentInspectOutputSchema,
   ContinuationSourceReviewRecordSchema, ContinuationSourceReviewSaveInputSchema,
@@ -164,6 +167,7 @@ export const VideoJobRecordSchema = Type.Object({ jobRef: ReferenceSchema, planR
   serverMaxConcurrent: Type.Optional(Type.Integer({ minimum: 1, maximum: 8 })),
   batchRef: Type.Optional(ReferenceSchema),
   dispatchAfterJobRef: Type.Optional(ReferenceSchema),
+  continuationDependency: Type.Optional(QueuedContinuationRecordSchema),
   remoteOutput: Type.Optional(Type.Object({ filename: ReferenceSchema, subfolder: Type.String(), type: Type.String() }, { additionalProperties: false })),
   remotePack: Type.Optional(Type.Object({ filename: ReferenceSchema, subfolder: Type.String(), type: Type.String() }, { additionalProperties: false })),
   remoteContinuationReport: Type.Optional(ContinuationRuntimeReportSchema),
@@ -318,7 +322,9 @@ export const VideoJobCancelInputSchema = Type.Object({ ...WriteBase, jobRef: Ref
 export const VideoJobRetryInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema, serverRef: Type.Optional(ReferenceSchema) }, { additionalProperties: false });
 export const VideoBatchSubmitInputSchema = Type.Object({ ...WriteBase, name: Type.String({ minLength: 1, maxLength: 200 }), source: CreativeSourceSchema,
   executionOrder: VideoBatchRecordSchema.properties.executionOrder,
-  serverRef: Type.Optional(ReferenceSchema), items: Type.Array(Type.Object({ planRef: ReferenceSchema, expectedPlanVersion: Type.Integer({ minimum: 1 }), serverRef: Type.Optional(ReferenceSchema) }, { additionalProperties: false }), { minItems: 1, maxItems: 50 }),
+  serverRef: Type.Optional(ReferenceSchema), items: Type.Array(Type.Object({ planRef: ReferenceSchema, expectedPlanVersion: Type.Integer({ minimum: 1 }),
+    serverRef: Type.Optional(ReferenceSchema), continuationFrom: Type.Optional(ContinuationDependencyInputSchema),
+  }, { additionalProperties: false }), { minItems: 1, maxItems: 50 }),
 }, { additionalProperties: false });
 export const VideoBatchCancelInputSchema = Type.Object({ ...WriteBase, batchRef: ReferenceSchema }, { additionalProperties: false });
 export type VideoBatchSubmitInput = Static<typeof VideoBatchSubmitInputSchema>;

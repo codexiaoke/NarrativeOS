@@ -1,4 +1,4 @@
-import type { ContinuationSelection, H3LatentMetadata, VideoPlanRecord, WorkflowRecord, ProductionState } from '@narrativeos/contracts/production';
+import type { ContinuationSelection, H3LatentMetadata, VideoPlanRecord, WorkflowRecord, ProductionState, QueuedContinuationWindow } from '@narrativeos/contracts/production';
 import type { ContentSnapshot } from '@narrativeos/contracts/changes';
 import type { MediaState } from '@narrativeos/contracts/media';
 import type { StudioState } from '@narrativeos/contracts/studio';
@@ -11,11 +11,11 @@ export function h3NativeWindowError(seconds: number): string | undefined {
   return undefined;
 }
 
-export function continuationWindowErrors(selection: ContinuationSelection, samplingSeconds: number, workflow: WorkflowRecord): string[] {
+export function continuationTargetWindowErrors(selection: Pick<ContinuationSelection, 'slotId' | 'contextSeconds' | 'newContentStartSeconds' | 'newContentDurationSeconds' | 'redrawStrength'>,
+  samplingSeconds: number, workflow: WorkflowRecord): string[] {
   const errors: string[] = [];
   if (!workflow.latentSlots?.some(slot => slot.slotId === selection.slotId) || !workflow.continuationControls)
     errors.push('这份工作流没有声明所选潜变量续接输入；请先导入用户提供的续接 API 图。');
-  if (selection.contextSeconds > selection.sourceEndSeconds) errors.push('续接上下文不能超过选定源结束点。');
   if (selection.newContentStartSeconds < selection.contextSeconds - 0.000001)
     errors.push('净新增区间不能包含隐藏的续接上下文。');
   if (selection.newContentStartSeconds + selection.newContentDurationSeconds > samplingSeconds + 0.000001)
@@ -25,19 +25,38 @@ export function continuationWindowErrors(selection: ContinuationSelection, sampl
     if (!workflow.continuationControls?.redrawPort || selection.redrawStrength === undefined || selection.redrawStrength <= 0)
       errors.push('引导加重绘须有明确映射和大于零的重绘强度。');
   } else if (selection.redrawStrength !== undefined) errors.push('当前策略没有软重绘参数，不能向未声明输入传值。');
-  for (const seconds of [selection.sourceEndSeconds, selection.contextSeconds, selection.newContentStartSeconds, selection.newContentDurationSeconds])
+  for (const seconds of [selection.contextSeconds, selection.newContentStartSeconds, selection.newContentDurationSeconds])
     if (Math.abs(seconds * 24 - Math.round(seconds * 24)) > 0.00001) {
       errors.push('H3续接边界须落在24帧每秒的完整视频帧上，不能静默取整。'); break;
     }
   const controls = workflow.continuationControls;
   if (controls && [controls.sourceEndPort, controls.contextPort].some(port => workflow.graph[port.nodeId]?.class_type === 'NarrativeOSH3Continuation')) {
-    for (const seconds of [selection.sourceEndSeconds, selection.contextSeconds]) {
+    for (const seconds of [selection.contextSeconds]) {
       const frames = seconds * 24;
       if (Math.abs(frames - Math.round(frames)) > 0.00001 || Math.round(frames) < 5 || (Math.round(frames) - 5) % 17 !== 0) {
         errors.push('这份原生H3续接节点的结束点与上下文须精确位于17k+5帧边界；不会自动挪动用户所选切点。'); break;
       }
     }
   }
+  return errors;
+}
+
+export function continuationWindowErrors(selection: ContinuationSelection, samplingSeconds: number, workflow: WorkflowRecord): string[] {
+  const errors = continuationTargetWindowErrors(selection, samplingSeconds, workflow);
+  if (selection.contextSeconds > selection.sourceEndSeconds) errors.push('续接上下文不能超过选定源结束点。');
+  const frames = selection.sourceEndSeconds * 24;
+  if (Math.abs(frames - Math.round(frames)) > 0.00001) errors.push('H3续接边界须落在24帧每秒的完整视频帧上，不能静默取整。');
+  const controls = workflow.continuationControls;
+  if (controls && [controls.sourceEndPort, controls.contextPort].some(port => workflow.graph[port.nodeId]?.class_type === 'NarrativeOSH3Continuation') &&
+    (Math.abs(frames - Math.round(frames)) > 0.00001 || Math.round(frames) < 5 || (Math.round(frames) - 5) % 17 !== 0))
+    errors.push('这份原生H3续接节点的结束点与上下文须精确位于17k+5帧边界；不会自动挪动用户所选切点。');
+  return [...new Set(errors)];
+}
+
+export function queuedContinuationErrors(plan: VideoPlanRecord, selection: QueuedContinuationWindow, samplingSeconds: number, workflow: WorkflowRecord): string[] {
+  const errors = continuationTargetWindowErrors(selection, samplingSeconds, workflow);
+  if (plan.generationMode !== 'latent_continuation' || plan.continuation) errors.push('等待来源的队列项须明确选择潜空间续接且尚未绑定来源；不会覆盖已绑定来源或独立生成方式。');
+  if (selection.sourceEnd !== 'artifact_end') errors.push('等待来源的结束点必须明确使用指定任务的完整AV归档。');
   return errors;
 }
 
