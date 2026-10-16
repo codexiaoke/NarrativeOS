@@ -39,6 +39,7 @@ export function ProjectReader({ project, view, onNavigate }: { project: ProjectO
   const [assetKind, setAssetKind] = useState('characters');
   const [selection, setSelection] = useState<Selection>();
   const [assetCharacterRef, setAssetCharacterRef] = useState('');
+  const [studioSubjectRefs, setStudioSubjectRefs] = useState<Record<string, string>>({});
   const [refreshKey, setRefreshKey] = useState(0);
   const [seriesSelection, setSeriesSelection] = useState<{ scopeRef: string; type: SeriesType }>();
   const [scriptSelection, setScriptSelection] = useState<{ scopeRef: string; ref: string }>();
@@ -128,7 +129,7 @@ export function ProjectReader({ project, view, onNavigate }: { project: ProjectO
         {assetKind === 'library' && <AssetLibrary key={`${scopeRef}:${refreshKey}`} scopeRef={scopeRef} entities={content.entities} onChanged={() => setRefreshKey(key => key + 1)} />}
         {assetKind === 'voices' && <VoiceIdentities key={`voices:${scopeRef}:${refreshKey}`} scopeRef={scopeRef} entities={content.entities} />}
         {assetKind === 'characters' && <CharacterAssetBrowser key={`${scopeRef}:${refreshKey}`} scopeRef={scopeRef} characters={characters} selectedRef={assetCharacterRef} onSelect={setAssetCharacterRef} />}
-        {['scene', 'prop', 'storyboard'].includes(assetKind) && <StudioAssets key={refreshKey} scopeRef={scopeRef} kindFilter={assetKind} />}
+        {['scene', 'prop', 'storyboard'].includes(assetKind) && <StudioAssets key={`${scopeRef}:${refreshKey}`} scopeRef={scopeRef} kindFilter={assetKind} selectedRef={studioSubjectRefs[assetKind] ?? ''} onSelect={ref => setStudioSubjectRefs(current => ({ ...current, [assetKind]: ref }))} />}
       </div>}
 
       {content.nextCursor && !['production', 'sequences'].includes(view) && <p role="status" className="text-sm text-muted-foreground">{paging ? '正在读取其余内容…' : <Button variant="outline" onClick={() => void more('entities')}>继续加载内容</Button>}</p>}

@@ -83,7 +83,7 @@ export function CharacterAssets({ scopeRef, characterRef, characterName }: { sco
     } catch (e) { setError(message(e)); } finally { setPreparing(false); }
   }
   return <section aria-label={`${characterName}的人物资产`} className="asset-section asset-detail-section space-y-4">
-    <header className="character-material-heading"><h2>{characterName}</h2><p>造型、图片需求与候选</p></header>
+    <header className="asset-detail-heading"><h2>{characterName}</h2><p>造型、图片需求与候选</p></header>
     {data && !!data.candidates.length && <div className="asset-adoption-summary">{adoptedCandidates.length ? <AssetAdoptionBadge count={adoptedCandidates.length} /> : <span className="asset-not-adopted">尚未采用图片</span>}<span>共 {data.candidates.length} 张图片</span><span className="asset-viewing-hint">蓝色背景 · 正在查看</span></div>}
     {recovery.pending && !busy && <div role="status" className="space-y-2"><p className="text-sm">上次保存的结果尚未确认，重试会核对同一次操作。</p><Button size="sm" onClick={() => void write(recovery.pending!)}>核对并重试素材操作</Button></div>}
     {compare.length > 0 && <div className="asset-compare-bar"><span>已选 {compare.length} 张用于对比</span><Button size="sm" variant="outline" disabled={locked || compare.length !== 2} onClick={() => { setOriginal(false); setViewer(compare); }}>比较已选两张</Button><Button size="sm" variant="ghost" onClick={() => setCompare([])}>清空选择</Button></div>}
