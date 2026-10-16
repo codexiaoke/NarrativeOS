@@ -81,3 +81,11 @@
 206项检查、最终类型及网页构建通过。真实作品只读快照中验证陈悦20张图片的5张当前采用汇总，当前造型的候选3置顶并标记采用，候选1、2保持原状态；另一人物正在查看的未采用造型没有采用标记。390px没有页面横向溢出，临时视口已恢复。[桌面](evaluations/2026-10-16/asset-adoption-visibility/adopted-desktop.jpg)、[手机](evaluations/2026-10-16/asset-adoption-visibility/adopted-mobile.jpg)、[未采用查看状态](evaluations/2026-10-16/asset-adoption-visibility/unadopted-view.jpg)及[验证摘要](evaluations/2026-10-16/asset-adoption-visibility/verification.json)留存。
 
 本机私有构建`0.1.1-beta.5+webui.20261016.5`已标准备份升级；16张业务表内容指纹、81项任务且活动0保持，11个安装和正式HTTP网页文件匹配本轮构建。未进行正式业务写入、公开发布或外部生成，未重复完整安装包隔离验收。[回执](evaluations/2026-10-16/asset-adoption-visibility/install.json)、[升级前](evaluations/2026-10-16/asset-adoption-visibility/before-install.json)、[升级后](evaluations/2026-10-16/asset-adoption-visibility/after-install.json)、[资源](evaluations/2026-10-16/asset-adoption-visibility/web-assets.json)分别保留。
+
+## 场景、道具和分镜图列表
+
+提交`90c1f100`将三类素材的下拉框改为常驻可检索缩略图目录及候选卡片，复用人物素材的布局样式。缩略图优先取该设计当前采用的候选，否则取最近候选；列表显示图片数量和采用状态，无图条目保留入口。分类分别记住选择，页内刷新也保留；分类切换清空搜索。读取失败时保留上次读取内容、提供重试，并在重新读取成功前禁用素材写入。原图、对比、导入、采用、复核、版本和写入恢复沿用原业务。
+
+206项检查及最终类型/构建通过。正式作品只读快照中实际浏览4个场景、29个道具，道具“数学”检索匹配4条；场景→道具→分镜图→场景恢复学校教室，道具返回及页内刷新保持胶带条目。当前作品没有分镜设计，验收其空分类和返回，没有将此称为分镜实图通过。390px三类均为0个下拉框且无页面横向溢出；1280px说明面板移到下方、1600px并列，临时视口已恢复。[场景桌面](evaluations/2026-10-16/studio-material-browser/scenes-desktop.jpg)、[道具桌面](evaluations/2026-10-16/studio-material-browser/props-desktop.jpg)、[分镜空分类](evaluations/2026-10-16/studio-material-browser/storyboards-empty.jpg)、[手机场景](evaluations/2026-10-16/studio-material-browser/scenes-mobile.jpg)、[验证摘要](evaluations/2026-10-16/studio-material-browser/verification.json)留存。未注入读取失败做浏览器验收。
+
+本机私有版`0.1.1-beta.5+webui.20261016.6`已标准备份升级，16张表指纹、81项任务且活动0保持，11个安装及正式HTTP网页文件一致；无正式素材写入、外部生成或公开发布，未重复完整安装包隔离验收。首次数据比对早于升级后快照命令完成，等待快照落盘后重新比对通过，此为验证脚本时序修正。[升级回执](evaluations/2026-10-16/studio-material-browser/install.json)、[升级前](evaluations/2026-10-16/studio-material-browser/before-install.json)、[升级后](evaluations/2026-10-16/studio-material-browser/after-install.json)、[资源](evaluations/2026-10-16/studio-material-browser/web-assets.json)分别保存。
