@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./workspace.css";
 
 @theme inline {
   --color-background: var(--background); --color-foreground: var(--foreground);
@@ -12,11 +13,11 @@
 }
 
 :root {
-  --background: #0d141c;
+  --background: #0c1118;
   --foreground: #e8f1f6;
-  --card: #15222e;
-  --border: #293b49;
-  --primary: #73d9ff;
+  --card: #111b25;
+  --border: #263542;
+  --primary: #82d8f7;
   color-scheme: dark;
   color: var(--foreground);
   background: #080d14;
@@ -31,18 +32,6 @@ button:disabled { cursor: default; }
 ::selection { background: #265a70; color: #fff; }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 
-.app-shell { display: grid; grid-template-columns: 60px minmax(0, 1fr); min-height: 100dvh; background: var(--background); }
-.shell-sidebar { position: sticky; top: 0; display: flex; flex-direction: column; justify-content: space-between; height: 100dvh; padding: 18px 7px 14px; background: linear-gradient(180deg, #111c26, #0b121b); box-shadow: 4px 0 24px #02070b21; }
-.shell-nav { display: flex; align-items: center; flex-direction: column; gap: 8px; }
-.shell-nav-bottom { padding-top: 12px; }
-.shell-nav-divider { height: 10px; }
-.shell-nav-button { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid transparent; border-radius: 9px; color: #8ba5b4; transition: color 180ms ease, background 180ms ease, border-color 180ms ease, transform 180ms ease; }
-.shell-nav-button:hover:not(:disabled) { color: #d9f6ff; background: #1a303e; transform: translateY(-2px); }
-.shell-nav-button[aria-current="page"] { color: var(--primary); background: #1c3442; box-shadow: inset 0 0 18px #3aa8d014; }
-.shell-nav-button[aria-current="page"]::before { position: absolute; left: -9px; width: 2px; height: 24px; background: var(--primary); content: ""; box-shadow: 0 0 14px #73d9ff80; }
-.shell-nav-button:disabled { opacity: .38; }
-.shell-body { min-width: 0; min-height: 100dvh; }
-.shell-content { width: 100%; min-height: 100dvh; padding: 30px clamp(20px, 3vw, 56px) 80px; background: radial-gradient(ellipse 60% 420px at 38% -230px, #1b39444a, transparent), var(--background); }
 .view-heading { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 20px; }
 .view-heading h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(26px, 2vw, 34px); font-weight: 650; letter-spacing: -.04em; line-height: 1.15; }
 .view-enter { animation: view-rise 380ms both cubic-bezier(.2,.7,.2,1); }
@@ -197,11 +186,6 @@ select, input { color-scheme: dark; }
   .auth-content { padding: 32px 20px; }
   .auth-panel { width: min(100%, 430px); padding: 34px 24px 36px; border-radius: 12px; }
   .auth-backdrop { opacity: .85; }
-  .app-shell { grid-template-columns: 54px minmax(0, 1fr); }
-  .shell-sidebar { padding: 14px 5px; }
-  .shell-nav-button { width: 42px; height: 42px; }
-  .shell-nav-button[aria-current="page"]::before { left: -7px; }
-  .shell-content { padding: 22px 16px 48px; }
   .view-heading { align-items: flex-start; }
   .view-heading h1 { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
   .content-filter { flex-wrap: nowrap; }
