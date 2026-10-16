@@ -4,7 +4,7 @@ NarrativeOS 是本机运行的故事、剧本、素材和视频制作服务。�
 
 当前支持 macOS 和 Node.js 24；尚未发布 Windows/Linux 支持。
 
-## 安装
+## 安装最新版
 
 先安装 Node.js 24，然后执行：
 
@@ -12,7 +12,7 @@ NarrativeOS 是本机运行的故事、剧本、素材和视频制作服务。�
 npx --yes @codexiaoke/narrativeos@latest setup
 ```
 
-交互式安装会打开网页，在首次设置页为本机 admin 账号设置密码。软件安装到用户的持久目录，后台服务不依赖 npx 缓存或终端保持打开。重复 setup 保留已有数据，不静默升级。
+交互式安装会打开网页，在首次设置页为本机 admin 账号设置密码。软件安装到用户的持久目录，后台服务不依赖 npx 缓存或终端保持打开。
 
 ```sh
 npx --yes @codexiaoke/narrativeos@latest open
@@ -46,28 +46,20 @@ npx --yes @codexiaoke/narrativeos@latest connect --client codex --output /absolu
 
 WorkBuddy 使用 connect --client workbuddy 生成 connector；当前没有 WorkBuddy 自动安装选项。
 
-## 更新与数据
+## 更新到最新版
+
+在原安装电脑上依次执行，第一条成功后再执行第二条：
 
 ```sh
 npx --yes @codexiaoke/narrativeos@latest upgrade
 npx --yes @codexiaoke/narrativeos@latest connect --client codex --install
 ```
 
-更新先下载、检查、备份数据库，再激活新版本；保留配置、凭证、作品和媒体。更新中断使用 upgrade --recover。服务升级后再次执行插件安装命令，同步该版本的插件资源。
+第一条更新本地服务，第二条更新 Codex 插件及技能。更新先下载、检查、备份数据库，再激活新版本；保留配置、凭证、作品和媒体。完成后刷新网页，在 Codex 中新开对话。
 
-### 之前通过本地 tgz 和手动导入插件安装的用户
+使用 `doctor` 查看本机服务版本与运行状态。使用自定义实例目录时，上述命令都追加相同的 `--root "/path/to/NarrativeOSService"`。更新中断时使用 `upgrade --recover` 恢复。
 
-此前用本地 `.tgz` 安装到默认持久目录的用户，也使用上面的 `upgrade` 命令升级。使用自定义目录时继续传原来的 `--root`，不用重新创建实例或搬迁数据。
-
-如果继续手动导入 Codex 插件，升级服务后在用户自己的电脑上执行：
-
-```sh
-npx --yes @codexiaoke/narrativeos@latest connect --client codex
-```
-
-命令输出一个新的本机插件目录，按原来的手动导入方式安装该目录。需要将本地导出目录加入个人 marketplace 时，按 [OpenAI 本地插件说明](https://developers.openai.com/plugins/build/plugins) 更新对应源并刷新宿主；也可使用上面的 `--install` 命令完成本机更新。后端服务升级不会自动替换已导入插件中的技能与参数资料。
-
-导出目录包含该电脑的 Node 与 launcher 绝对路径，应由每个用户在自己的电脑上生成。旧开发版支持升级到当前版本；Windows/Linux 仍未发布支持。
+导出目录包含该电脑的 Node 与 launcher 绝对路径，应由每个用户在自己的电脑上生成。
 
 默认目录为 ~/Library/Application Support/NarrativeOSService，程序、数据、日志和配置各自保存。--root 可指定隔离实例；隔离实例不会注册用户登录启动项。可用 backup / restore 和 project-export / project-import 备份、恢复或迁移。
 
