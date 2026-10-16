@@ -7,7 +7,7 @@ import { CreativeReviewPanel } from '../review/creative-review-panel';
 import { DevelopmentPanel } from '../development/development-panel';
 import { DevelopmentRecord } from '../development/development-record';
 import { VersionReader } from './version-reader';
-import { CharacterAssets } from './character-assets';
+import { CharacterAssetBrowser } from './character-asset-browser';
 import { StudioAssets } from './studio-assets';
 import { AssetLibrary } from './asset-library';
 import { VoiceIdentities } from './voice-identities';
@@ -102,7 +102,6 @@ export function ProjectReader({ project, view, onNavigate }: { project: ProjectO
   for (const entity of content?.entities ?? []) categoryCounts.set(entity.payload.entityType, (categoryCounts.get(entity.payload.entityType) ?? 0) + 1);
   const categories = Object.entries(entityLabels).filter(([value]) => worldTypes.includes(value) && (categoryCounts.has(value) || value === filter));
   const characters = content?.entities.filter(e => e.payload.entityType === 'Character') ?? [];
-  const assetCharacter = characters.find(e => e.entityRef === assetCharacterRef) ?? characters[0];
   const renderEntity = (entity: EntityRecord) => <EntityCard key={entity.entityRef} entity={entity} stale={content?.reviewRefs.includes(entity.entityRef) ?? false} reference={reference} />;
   const labels: Record<ProjectPage, string> = { overview: '作品概览', reading: '故事与剧本', world: '人物与世界', assets: '素材', production: '视频制作', sequences: '剪辑与成片' };
   const descriptions: Record<ProjectPage, string> = { overview: '故事、设定与制作，在这里接续。', reading: '把注意力留给故事。', world: '人物、地点与故事中的关系。', assets: '查看原图，比较候选，选定适合的画面。', production: '预览生成结果，记录反馈与选择采用。', sequences: '安排片段，预览连接，导出成片。' };
@@ -128,9 +127,7 @@ export function ProjectReader({ project, view, onNavigate }: { project: ProjectO
         ]} />
         {assetKind === 'library' && <AssetLibrary key={`${scopeRef}:${refreshKey}`} scopeRef={scopeRef} entities={content.entities} onChanged={() => setRefreshKey(key => key + 1)} />}
         {assetKind === 'voices' && <VoiceIdentities key={`voices:${scopeRef}:${refreshKey}`} scopeRef={scopeRef} entities={content.entities} />}
-        {assetKind === 'characters' && (assetCharacter?.payload.entityType === 'Character' ? <>
-          <CharacterAssets key={`${assetCharacter.entityRef}:${refreshKey}`} scopeRef={scopeRef} characterRef={assetCharacter.entityRef} characterName={assetCharacter.payload.data.name} characterSelector={<label className="detail-selector">人物<select aria-label="选择素材人物" value={assetCharacter.entityRef} onChange={event => setAssetCharacterRef(event.target.value)}>{characters.map(row => <option key={row.entityRef} value={row.entityRef}>{entityTitle(row)}</option>)}</select></label>} />
-        </> : <div className="workspace-empty"><Icon name="assets" /><h2>还没有人物素材</h2><p>保存人物与造型后，可在这里导入、比较和采用图片。</p></div>)}
+        {assetKind === 'characters' && <CharacterAssetBrowser key={`${scopeRef}:${refreshKey}`} scopeRef={scopeRef} characters={characters} selectedRef={assetCharacterRef} onSelect={setAssetCharacterRef} />}
         {['scene', 'prop', 'storyboard'].includes(assetKind) && <StudioAssets key={refreshKey} scopeRef={scopeRef} kindFilter={assetKind} />}
       </div>}
 

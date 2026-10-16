@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { Dialog } from 'radix-ui';
 import { MediaReadOutputSchema, MediaWriteOutputSchema, type MediaReadOutput, type AssetImportInput, type AssetAdoptInput, type AssetReviewInput } from '@narrativeos/contracts/media';
 import { api } from '../../lib/api-client';
 import { Button } from '@/components/ui/button';
 import { ImageFilePicker } from '@/components/ui/image-file-picker';
+import { Icon } from '@/components/ui/icon';
 import { useWriteRecovery } from '@/lib/use-write-recovery';
 import { isWriteRejection, UNCONFIRMED_WRITE_MESSAGE } from '@/lib/write-recovery';
 type Pending = { path: '/api/assets/import'; input: AssetImportInput } | { path: '/api/assets/adopt'; input: AssetAdoptInput } | { path: '/api/assets/review'; input: AssetReviewInput };
@@ -24,7 +25,7 @@ function fileBase64(file: File) {
   });
 }
 
-export function CharacterAssets({ scopeRef, characterRef, characterName, characterSelector }: { scopeRef: string; characterRef: string; characterName: string; characterSelector?: ReactNode }) {
+export function CharacterAssets({ scopeRef, characterRef, characterName }: { scopeRef: string; characterRef: string; characterName: string }) {
   const [data, setData] = useState<MediaReadOutput>();
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState('');
@@ -51,9 +52,9 @@ export function CharacterAssets({ scopeRef, characterRef, characterName, charact
     try { await recovery.run(operation, request => api(request.path, request.input, MediaWriteOutputSchema)); setRefresh(value => value + 1); }
     catch (e) { setError(isWriteRejection(e) ? message(e) : UNCONFIRMED_WRITE_MESSAGE); }
   }
-  const looks = data ? [...new Set(data.looks.map(item => item.lookRef))].map(ref => latest(data.looks.filter(item => item.lookRef === ref))!) : [];
+  const looks = data ? [...new Set(data.looks.map(item => item.lookRef))].map(ref => latest(data.looks.filter(item => item.lookRef === ref))!).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : [];
   const requirements = data ? [...new Set(data.requirements.map(item => item.requirementRef))].map(ref => latest(data.requirements.filter(item => item.requirementRef === ref))!) : [];
-  const selectedLook = looks.find(row => row.lookRef === lookRef) ?? [...looks].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  const selectedLook = looks.find(row => row.lookRef === lookRef) ?? looks[0];
   const lookRequirements = requirements.filter(row => row.lookRef === selectedLook?.lookRef);
   const selectedRequirement = lookRequirements.find(row => row.requirementRef === requirementRef) ?? lookRequirements[0];
   const assetByRef = new Map(data?.assets.map(item => [item.assetRef, item]));
@@ -79,12 +80,16 @@ export function CharacterAssets({ scopeRef, characterRef, characterName, charact
     } catch (e) { setError(message(e)); } finally { setPreparing(false); }
   }
   return <section aria-label={`${characterName}的人物资产`} className="asset-section asset-detail-section space-y-4">
+    <header className="character-material-heading"><h2>{characterName}</h2><p>造型、图片需求与候选</p></header>
     {recovery.pending && !busy && <div role="status" className="space-y-2"><p className="text-sm">上次保存的结果尚未确认，重试会核对同一次操作。</p><Button size="sm" onClick={() => void write(recovery.pending!)}>核对并重试素材操作</Button></div>}
     {compare.length > 0 && <div className="asset-compare-bar"><span>已选 {compare.length} 张用于对比</span><Button size="sm" variant="outline" disabled={locked || compare.length !== 2} onClick={() => { setOriginal(false); setViewer(compare); }}>比较已选两张</Button><Button size="sm" variant="ghost" onClick={() => setCompare([])}>清空选择</Button></div>}
-    {error && <p role="alert" className="rounded-lg border border-rose-400/30 p-3 text-sm text-rose-300">{error}</p>}
+    {error && <div role="alert" className="rounded-lg border border-rose-400/30 p-3 text-sm text-rose-300"><p>{error}</p><Button size="sm" variant="ghost" onClick={() => setRefresh(value => value + 1)}>重新读取人物素材</Button></div>}
     {!data && !error && <p role="status">正在读取人物资产…</p>}
-    {data && !looks.length && <p className="text-sm text-muted-foreground">尚未保存造型。可以先在 AI 客户端里讨论造型和图片需求。</p>}
-    {data && !!looks.length && <div className="asset-selection">{characterSelector}<label className="detail-selector">造型<select aria-label="选择人物造型" value={selectedLook?.lookRef ?? ''} disabled={locked} onChange={event => { setLookRef(event.target.value); setRequirementRef(''); setFileChoice(undefined); }}>{looks.map(look => <option key={look.lookRef} value={look.lookRef}>{look.name} · 第 {look.version} 版</option>)}</select></label><label className="detail-selector">图片用途<select aria-label="选择人物图片用途" value={selectedRequirement?.requirementRef ?? ''} disabled={locked || !lookRequirements.length} onChange={event => { setRequirementRef(event.target.value); setFileChoice(undefined); }}>{!lookRequirements.length && <option value="">尚无图片需求</option>}{lookRequirements.map(need => <option key={need.requirementRef} value={need.requirementRef}>{purposeName[need.purpose]}</option>)}</select></label><span className="asset-selection-note">{compare.length ? `已选 ${compare.length} 张用于比较` : '原始比例预览'}</span></div>}
+    {data && !looks.length && <div className="asset-empty-state"><Icon name="assets" /><h3>还没有保存{characterName}的造型</h3><p>在 AI 客户端讨论并保存造型后，图片需求与候选会显示在这里。也可以直接切换其他人物。</p></div>}
+    {data && !!looks.length && <div className="character-material-options">
+      <div className="asset-look-options" role="group" aria-label="人物造型">{looks.map(look => <button type="button" key={look.lookRef} aria-pressed={selectedLook?.lookRef === look.lookRef} disabled={locked} onClick={() => { setLookRef(look.lookRef); setRequirementRef(''); setFileChoice(undefined); }}><strong>{look.name}</strong><small>第 {look.version} 版 · {data.candidates.filter(candidate => candidate.lookRef === look.lookRef).length} 张图片</small></button>)}</div>
+      {!!lookRequirements.length && <div className="asset-purpose-options" role="group" aria-label="图片用途">{lookRequirements.map(need => <button type="button" key={need.requirementRef} title={need.brief} aria-pressed={selectedRequirement?.requirementRef === need.requirementRef} disabled={locked} onClick={() => { setRequirementRef(need.requirementRef); setFileChoice(undefined); }}><span className="asset-purpose-copy"><strong>{purposeName[need.purpose]}</strong><small>{need.brief}</small></span><span>{data.candidates.filter(candidate => candidate.requirementRef === need.requirementRef).length} 张</span></button>)}</div>}
+    </div>}
     {data && (selectedLook ? [selectedLook] : []).map(look => <article key={look.lookRef} className="asset-look space-y-5">{!selectedRequirement && <LookDetails look={look} />}
       {(selectedRequirement ? [selectedRequirement] : []).map(need => {
         const candidates = data.candidates.filter(item => item.requirementRef === need.requirementRef);
