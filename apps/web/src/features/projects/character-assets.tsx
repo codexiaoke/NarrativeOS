@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Dialog } from 'radix-ui';
 import { MediaReadOutputSchema, MediaWriteOutputSchema, type MediaReadOutput, type AssetImportInput, type AssetAdoptInput, type AssetReviewInput } from '@narrativeos/contracts/media';
 import { api } from '../../lib/api-client';
@@ -24,7 +24,7 @@ function fileBase64(file: File) {
   });
 }
 
-export function CharacterAssets({ scopeRef, characterRef, characterName }: { scopeRef: string; characterRef: string; characterName: string }) {
+export function CharacterAssets({ scopeRef, characterRef, characterName, characterSelector }: { scopeRef: string; characterRef: string; characterName: string; characterSelector?: ReactNode }) {
   const [data, setData] = useState<MediaReadOutput>();
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState('');
@@ -34,6 +34,8 @@ export function CharacterAssets({ scopeRef, characterRef, characterName }: { sco
   const [fileChoice, setFileChoice] = useState<{ requirementRef: string; file: File }>();
   const [compare, setCompare] = useState<string[]>([]);
   const [viewer, setViewer] = useState<string[]>([]);
+  const [lookRef, setLookRef] = useState('');
+  const [requirementRef, setRequirementRef] = useState('');
   const [original, setOriginal] = useState(false);
   const [reviewChoice, setReviewChoice] = useState<{ candidateRef: string; note: string }>();
   useEffect(() => {
@@ -51,6 +53,9 @@ export function CharacterAssets({ scopeRef, characterRef, characterName }: { sco
   }
   const looks = data ? [...new Set(data.looks.map(item => item.lookRef))].map(ref => latest(data.looks.filter(item => item.lookRef === ref))!) : [];
   const requirements = data ? [...new Set(data.requirements.map(item => item.requirementRef))].map(ref => latest(data.requirements.filter(item => item.requirementRef === ref))!) : [];
+  const selectedLook = looks.find(row => row.lookRef === lookRef) ?? [...looks].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  const lookRequirements = requirements.filter(row => row.lookRef === selectedLook?.lookRef);
+  const selectedRequirement = lookRequirements.find(row => row.requirementRef === requirementRef) ?? lookRequirements[0];
   const assetByRef = new Map(data?.assets.map(item => [item.assetRef, item]));
   const candidateByRef = new Map(data?.candidates.map(item => [item.candidateRef, item]));
   const candidateReview = (ref: string) => data?.candidateReviews.find(item => item.ref === ref)?.reasons ?? [];
@@ -73,44 +78,53 @@ export function CharacterAssets({ scopeRef, characterRef, characterName }: { sco
       declaredMimeType: file.type as AssetImportInput['declaredMimeType'], dataBase64: await fileBase64(file), source: { kind: 'user_import', note: '网页上传' } } });
     } catch (e) { setError(message(e)); } finally { setPreparing(false); }
   }
-  return <section aria-label={`${characterName}的人物资产`} className="asset-section space-y-4">
+  return <section aria-label={`${characterName}的人物资产`} className="asset-section asset-detail-section space-y-4">
     {recovery.pending && !busy && <div role="status" className="space-y-2"><p className="text-sm">上次保存的结果尚未确认，重试会核对同一次操作。</p><Button size="sm" onClick={() => void write(recovery.pending!)}>核对并重试素材操作</Button></div>}
-    <div className="asset-section-heading"><div><h3>{characterName} · 人物资产</h3><p className="text-sm text-muted-foreground">查看候选原图，比较后按用途采用。</p></div><div className="flex gap-2"><Button variant="outline" disabled={locked || compare.length !== 2} onClick={() => { setOriginal(false); setViewer(compare); }}>比较已选两张</Button><Button variant="outline" disabled={locked} onClick={() => setRefresh(value => value + 1)}>刷新资产</Button></div></div>
+    {compare.length > 0 && <div className="asset-compare-bar"><span>已选 {compare.length} 张用于对比</span><Button size="sm" variant="outline" disabled={locked || compare.length !== 2} onClick={() => { setOriginal(false); setViewer(compare); }}>比较已选两张</Button><Button size="sm" variant="ghost" onClick={() => setCompare([])}>清空选择</Button></div>}
     {error && <p role="alert" className="rounded-lg border border-rose-400/30 p-3 text-sm text-rose-300">{error}</p>}
     {!data && !error && <p role="status">正在读取人物资产…</p>}
     {data && !looks.length && <p className="text-sm text-muted-foreground">尚未保存造型。可以先在 AI 客户端里讨论造型和图片需求。</p>}
-    {data && looks.map(look => <article key={look.lookRef} className="asset-look space-y-5"><div><h4>{look.name} · 第 {look.version} 版</h4><p className="text-sm leading-6">{look.description}</p><p className="text-xs text-muted-foreground">来源：{look.source.kind === 'user' ? '用户' : 'AI 提案'} · {look.source.note}</p></div>
-      {requirements.filter(need => need.lookRef === look.lookRef).map(need => {
+    {data && !!looks.length && <div className="asset-selection">{characterSelector}<label className="detail-selector">造型<select aria-label="选择人物造型" value={selectedLook?.lookRef ?? ''} disabled={locked} onChange={event => { setLookRef(event.target.value); setRequirementRef(''); setFileChoice(undefined); }}>{looks.map(look => <option key={look.lookRef} value={look.lookRef}>{look.name} · 第 {look.version} 版</option>)}</select></label><label className="detail-selector">图片用途<select aria-label="选择人物图片用途" value={selectedRequirement?.requirementRef ?? ''} disabled={locked || !lookRequirements.length} onChange={event => { setRequirementRef(event.target.value); setFileChoice(undefined); }}>{!lookRequirements.length && <option value="">尚无图片需求</option>}{lookRequirements.map(need => <option key={need.requirementRef} value={need.requirementRef}>{purposeName[need.purpose]}</option>)}</select></label><span className="asset-selection-note">{compare.length ? `已选 ${compare.length} 张用于比较` : '原始比例预览'}</span></div>}
+    {data && (selectedLook ? [selectedLook] : []).map(look => <article key={look.lookRef} className="asset-look space-y-5">{!selectedRequirement && <LookDetails look={look} />}
+      {(selectedRequirement ? [selectedRequirement] : []).map(need => {
         const candidates = data.candidates.filter(item => item.requirementRef === need.requirementRef);
         const prompt = latest(data.prompts.filter(item => item.requirementRef === need.requirementRef));
         const needReview = data.requirementReviews.find(item => item.ref === need.requirementRef)?.reasons ?? [];
-        return <section key={need.requirementRef} aria-label={`${purposeName[need.purpose]}候选`} className="asset-requirement space-y-3">
-          <div><h4 className="font-medium">{purposeName[need.purpose]} · 需求第 {need.version} 版</h4><p className="mt-1 text-sm">{need.brief}</p><p className="mt-1 text-xs text-muted-foreground">来源：{need.source.kind === 'user' ? '用户' : 'AI 提案'} · {need.source.note}</p>{needReview.length > 0 && <p role="status" className="mt-2 text-sm text-amber-300">待复核：{needReview.map(reason => reasonName[reason]).join('、')}</p>}</div>
+        return <section key={need.requirementRef} aria-label={`${purposeName[need.purpose]}候选`} className="asset-requirement asset-review-layout">
+          <aside className="asset-context"><LookDetails look={look} /><details className="workspace-disclosure"><summary>图片需求与来源</summary><div><h4 className="font-medium">{purposeName[need.purpose]} · 需求第 {need.version} 版</h4><p className="mt-1 text-sm">{need.brief}</p><p className="mt-1 text-xs text-muted-foreground">来源：{need.source.kind === 'user' ? '用户' : 'AI 提案'} · {need.source.note}</p>{needReview.length > 0 && <p role="status" className="mt-2 text-sm text-amber-300">待复核：{needReview.map(reason => reasonName[reason]).join('、')}</p>}</div></details>
+          {needReview.length > 0 && <p role="status" className="text-xs text-amber-300">当前图片需求需要复核。</p>}
           {prompt && <details className="rounded-md bg-muted/60 p-3 text-sm"><summary className="cursor-pointer font-medium">图片提示词 · 第 {prompt.version} 版 · {framingName[prompt.framing]}</summary><p className="mt-2 text-muted-foreground">重点：{prompt.focus}</p><p className="mt-2 whitespace-pre-wrap leading-6">{prompt.text}</p><p className="mt-2 text-xs text-muted-foreground">来源：{prompt.source.kind === 'user' ? '用户' : 'AI 提案'} · {prompt.source.note}</p>{data.promptReviews.some(item => item.ref === prompt.promptRef) && <p className="mt-2 text-amber-300">这版提示词需要复核。</p>}</details>}
-          <div className="flex flex-wrap items-center gap-2"><ImageFilePicker label={`选择${purposeName[need.purpose]}图片`} fileName={fileChoice?.requirementRef === need.requirementRef ? fileChoice.file.name : undefined} disabled={locked} onFile={file => setFileChoice(file ? { requirementRef: need.requirementRef, file } : undefined)} /><Button variant="outline" disabled={locked || fileChoice?.requirementRef !== need.requirementRef || !!needReview.length} onClick={() => void upload(need.requirementRef)}>{busy ? '处理中…' : '导入为候选'}</Button></div>
+          <details className="workspace-disclosure"><summary>导入图片候选</summary><div className="flex flex-wrap items-center gap-2"><ImageFilePicker label={`选择${purposeName[need.purpose]}图片`} fileName={fileChoice?.requirementRef === need.requirementRef ? fileChoice.file.name : undefined} disabled={locked} onFile={file => setFileChoice(file ? { requirementRef: need.requirementRef, file } : undefined)} /><Button variant="outline" disabled={locked || fileChoice?.requirementRef !== need.requirementRef || !!needReview.length} onClick={() => void upload(need.requirementRef)}>{busy ? '处理中…' : '导入为候选'}</Button></div></details></aside>
+          <div className="asset-gallery-stage"><div className="section-title"><h4>{purposeName[need.purpose]}</h4><span>{candidates.length} 个候选</span></div>
           {!candidates.length && <p className="text-sm text-muted-foreground">还没有图片候选。</p>}
-          {!!candidates.length && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{candidates.map(candidate => {
-            const asset = assetByRef.get(candidate.assetRef)!;
+          {!!candidates.length && <div className="asset-gallery-grid">{candidates.map(candidate => {
+            const asset = assetByRef.get(candidate.assetRef); if (!asset) return null;
             const reasons = candidateReview(candidate.candidateRef);
             const adopted = currentAdoption(need.requirementRef) === candidate.candidateRef;
             return <article key={candidate.candidateRef} className="asset-candidate">
               <button type="button" aria-label={`查看${candidateLabel(candidate.candidateRef)}原图`} className="asset-candidate-preview" onClick={() => { setOriginal(false); setViewer([candidate.candidateRef]); }}><img src={imageUrl(scopeRef, asset.assetRef)} alt={`${characterName}的${candidateLabel(candidate.candidateRef)}`} className="max-h-full max-w-full object-contain" /></button>
               <div className="asset-candidate-meta space-y-2 text-sm">
-                <p className="font-medium">{candidateLabel(candidate.candidateRef)}{adopted ? ' · 已采用' : ''}{reasons.length ? ' · 待复核' : ''}</p>
-                <p className="text-xs text-muted-foreground">{asset.width} × {asset.height} · {asset.source.kind === 'client_generated' ? `客户端生成${asset.source.client ? ` · ${asset.source.client}` : ''}` : '用户导入'}{asset.source.model ? ` · ${asset.source.model}` : ''}</p>
+                <div className="asset-caption"><p>{candidateLabel(candidate.candidateRef)}</p>{adopted && <span className="state-badge" data-state="succeeded">已采用</span>}{!!reasons.length && <span className="state-badge" data-state="review">待复核</span>}</div>
+                <p className="asset-dimensions">{asset.width} × {asset.height}</p>
+                <details className="asset-provenance"><summary>来源与版本</summary>                <p className="text-xs text-muted-foreground">{asset.width} × {asset.height} · {asset.source.kind === 'client_generated' ? `客户端生成${asset.source.client ? ` · ${asset.source.client}` : ''}` : '用户导入'}{asset.source.model ? ` · ${asset.source.model}` : ''}</p>
                 {asset.source.note && <p className="text-xs text-muted-foreground">来源说明：{asset.source.note}</p>}
                 {asset.reusedFrom && <p className="text-xs text-muted-foreground">从作品素材复用：{asset.reusedFrom.note} · <a href={`/?project=${encodeURIComponent(asset.reusedFrom.projectRef)}`} target="_blank" rel="noopener noreferrer" className="underline">查看来源作品</a></p>}
                 <p className="text-xs text-muted-foreground">需求第 {candidate.requirementVersion} 版{candidate.promptVersion ? ` · 提示词第 ${candidate.promptVersion} 版` : ''}</p>
                 {reasons.length > 0 && <p className="text-amber-300">{reasons.map(reason => reasonName[reason]).join('、')}</p>}
-                <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => { setOriginal(false); setViewer([candidate.candidateRef]); }}>查看原图</Button><Button size="sm" variant="outline" aria-pressed={compare.includes(candidate.candidateRef)} onClick={() => selectCompare(candidate.candidateRef)}>{compare.includes(candidate.candidateRef) ? '取消对比' : '加入对比'}</Button>{reasons.length > 0 && <Button size="sm" variant="outline" disabled={locked} onClick={() => setReviewChoice({ candidateRef: candidate.candidateRef, note: '' })}>复核这张</Button>}<Button size="sm" disabled={locked || adopted || !!reasons.length} onClick={() => void write({ path: '/api/assets/adopt', input: { scopeRef, expectedMediaRevision: data.revision, idempotencyKey: crypto.randomUUID(), requirementRef: need.requirementRef, candidateRef: candidate.candidateRef } })}>{adopted ? '已采用' : '采用这张'}</Button></div>
+                </details>
+                <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" aria-pressed={compare.includes(candidate.candidateRef)} onClick={() => selectCompare(candidate.candidateRef)}>{compare.includes(candidate.candidateRef) ? '取消对比' : '加入对比'}</Button>{reasons.length > 0 && <Button size="sm" variant="outline" disabled={locked} onClick={() => setReviewChoice({ candidateRef: candidate.candidateRef, note: '' })}>复核这张</Button>}<Button size="sm" disabled={locked || adopted || !!reasons.length} onClick={() => void write({ path: '/api/assets/adopt', input: { scopeRef, expectedMediaRevision: data.revision, idempotencyKey: crypto.randomUUID(), requirementRef: need.requirementRef, candidateRef: candidate.candidateRef } })}>{adopted ? '已采用' : '采用这张'}</Button></div>
                 {reviewChoice?.candidateRef === candidate.candidateRef && <div className="space-y-2 rounded-md border p-2"><label className="block text-xs font-medium" htmlFor={`review-${candidate.candidateRef}`}>对照当前设定后，说明为什么这张图仍可使用</label><textarea id={`review-${candidate.candidateRef}`} disabled={locked} value={reviewChoice.note} onChange={event => setReviewChoice({ candidateRef: candidate.candidateRef, note: event.target.value })} rows={3} maxLength={2000} className="w-full rounded-md border bg-background p-2 text-sm" /><div className="flex gap-2"><Button size="sm" disabled={locked || !reviewChoice.note.trim()} onClick={() => void write({ path: '/api/assets/review', input: { scopeRef, expectedMediaRevision: data.revision, idempotencyKey: crypto.randomUUID(), candidateRef: candidate.candidateRef, note: reviewChoice.note.trim() } })}>确认复核</Button><Button size="sm" variant="outline" onClick={() => setReviewChoice(undefined)}>取消</Button></div></div>}
               </div>
             </article>;
-          })}</div>}
+          })}</div>}</div>
         </section>;
       })}
       {!requirements.some(item => item.lookRef === look.lookRef) && <p className="text-sm text-muted-foreground">这套造型尚未保存具体图片需求。</p>}
     </article>)}
     <Dialog.Root open={viewer.length > 0} onOpenChange={open => { if (!open) setViewer([]); }}><Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-40 bg-black/80" /><Dialog.Content className="fixed left-1/2 top-1/2 z-50 flex h-[94dvh] w-[96vw] max-w-[1800px] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl bg-background p-3 shadow-2xl sm:p-5"><div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div><Dialog.Title className="font-semibold">{viewer.length === 2 ? '图片对比' : '查看原图'}</Dialog.Title><Dialog.Description className="text-sm text-muted-foreground">可以切换到实际像素大小查看细节。</Dialog.Description></div><div className="flex gap-2"><Button variant="outline" onClick={() => setOriginal(value => !value)}>{original ? '适合窗口' : '100% 原图'}</Button><Dialog.Close asChild><Button variant="outline">关闭</Button></Dialog.Close></div></div><div className={`grid min-h-0 flex-1 gap-3 overflow-y-auto ${viewer.length === 2 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>{viewer.map(ref => { const candidate = candidateByRef.get(ref); const asset = candidate && assetByRef.get(candidate.assetRef); if (!candidate || !asset) return null; return <div key={ref} className="flex min-h-48 flex-col overflow-hidden rounded-lg border"><div className="min-h-0 flex-1 overflow-auto bg-neutral-950 text-center"><img src={imageUrl(scopeRef, asset.assetRef)} alt={`${characterName}的${candidateLabel(ref)}原图`} className={original ? 'mx-auto max-w-none' : 'mx-auto h-full max-h-full max-w-full object-contain'} style={original ? { width: asset.width, height: asset.height } : undefined} /></div><div className="flex flex-wrap items-center justify-between gap-2 p-2 text-xs"><span>{candidateLabel(ref)} · {asset.width} × {asset.height} · {asset.source.kind === 'client_generated' ? '客户端生成' : '用户导入'}</span><a className="underline" href={imageUrl(scopeRef, asset.assetRef)} target="_blank" rel="noopener noreferrer">新标签打开原图</a></div></div>; })}</div></Dialog.Content></Dialog.Portal></Dialog.Root>
   </section>;
+}
+
+function LookDetails({ look }: { look: MediaReadOutput['looks'][number] }) {
+  return <details className="asset-look-details"><summary>造型设定与来源</summary><div><h4>{look.name} · 第 {look.version} 版</h4><p>{look.description}</p><p>来源：{look.source.kind === 'user' ? '用户' : 'AI 提案'} · {look.source.note}</p></div></details>;
 }

@@ -1,8 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Dialog } from 'radix-ui';
 import { Icon as ShellIcon, type IconName } from '@/components/ui/icon';
-import { AssetLibraryReadOutputSchema } from '@narrativeos/contracts/library';
-import { api } from '@/lib/api-client';
+import { useRepresentativeImage } from '@/lib/representative-image';
 import { libraryAssetUrl } from '@/components/media/library-asset-url';
 import { navigationUrl, type Page } from './navigation';
 
@@ -10,18 +9,8 @@ export const pageLabels: Record<Page, string> = { projects: '作品', overview: 
 
 export function Shell({ page, project, onNavigate, children }: { page: Page; project?: { name: string; projectRef: string; branchRef?: string; scopeRef?: string; cover?: string } | undefined; onNavigate(page: Page): void; children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem('narrativeos:sidebar-collapsed') === 'true'; } catch { return false; } });
-  const [cover, setCover] = useState('');
-  useEffect(() => {
-    setCover('');
-    if (!project?.scopeRef) return;
-    const request = new AbortController();
-    void api('/api/assets/library/read', { scopeRef: project.scopeRef, collections: ['character', 'studio'], limit: 20 }, AssetLibraryReadOutputSchema, request.signal).then(result => {
-      const images = result.assets.filter(asset => asset.mimeType.startsWith('image/'));
-      const asset = images.find(asset => asset.adopted && asset.kind === 'scene') ?? images.find(asset => asset.adopted) ?? images[0];
-      if (!request.signal.aborted && asset) setCover(libraryAssetUrl(asset));
-    }).catch(() => { /* A missing thumbnail does not block navigation. */ });
-    return () => request.abort();
-  }, [project?.scopeRef]);
+  const representative = useRepresentativeImage(project?.scopeRef);
+  const cover = representative ? libraryAssetUrl(representative) : '';
   const [mobileOpen, setMobileOpen] = useState(false);
   function navigate(target: Page) { setMobileOpen(false); onNavigate(target); }
   function toggle() { const next = !collapsed; setCollapsed(next); try { localStorage.setItem('narrativeos:sidebar-collapsed', String(next)); } catch { /* Storage is optional. */ } }
@@ -31,7 +20,7 @@ export function Shell({ page, project, onNavigate, children }: { page: Page; pro
     <div className="shell-sidebar-scroll">
       {project ? <>
         <div className="shell-back">{link('projects', 'back', '全部作品')}</div>
-        <div className="shell-project" title={project.name}><span className="shell-project-art">{(project.cover || cover) ? <img src={project.cover || cover} alt="" onError={() => setCover('')} /> : <ShellIcon name="reading" />}</span><span className="shell-project-name">{project.name}</span></div>
+        <div className="shell-project" title={project.name}><span className="shell-project-art">{(project.cover || cover) ? <img src={project.cover || cover} alt="" onError={event => { event.currentTarget.hidden = true; }} /> : <ShellIcon name="reading" />}</span><span className="shell-project-name">{project.name}</span></div>
         <nav aria-label="作品内容" className="shell-nav-group"><p className="shell-nav-heading">内容</p>{link('overview', 'overview')}{link('reading', 'reading')}{link('world', 'world')}</nav>
         <nav aria-label="作品制作" className="shell-nav-group"><p className="shell-nav-heading">制作</p>{link('assets', 'assets')}{link('production', 'production')}{link('sequences', 'sequences')}</nav>
       </> : <nav aria-label="作品库" className="shell-nav-group">{link('projects', 'projects')}</nav>}

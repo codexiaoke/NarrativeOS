@@ -1,3 +1,5 @@
+import { ProjectOverview } from './project-overview';
+import { WorldReader } from './world-reader';
 import { ScriptReader } from './script-reader';
 import type { ProjectPage } from '@/app/navigation';
 import { Icon } from '@/components/ui/icon';
@@ -34,7 +36,7 @@ export function ProjectReader({ project, view, onNavigate }: { project: ProjectO
   const [archiveFilter, setArchiveFilter] = useState('all');
   const [filter, setFilter] = useState('all');
   const [readingTab, setReadingTab] = useState('script');
-  const [assetKind, setAssetKind] = useState('all');
+  const [assetKind, setAssetKind] = useState('characters');
   const [selection, setSelection] = useState<Selection>();
   const [assetCharacterRef, setAssetCharacterRef] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
@@ -110,11 +112,7 @@ export function ProjectReader({ project, view, onNavigate }: { project: ProjectO
     {busy && !content && !['production', 'sequences'].includes(view) && <p role="status" className="text-sm text-muted-foreground">正在读取作品…</p>}
     {(view === 'production' || view === 'sequences') && <ProductionPanel key={`${scopeRef}:${refreshKey}:${view}`} scopeRef={scopeRef} mode={view} initialJobRef={new URLSearchParams(location.search).get('job') ?? undefined} />}
     {content && graph && <>
-      {view === 'overview' && <>
-        <div className="overview-intro"><span className="library-eyebrow">已保存的故事</span>{content.entities.find(entity => entity.payload.entityType === 'StoryPlan') ? renderEntity(content.entities.find(entity => entity.payload.entityType === 'StoryPlan')!) : <><h2>{project.project.name}</h2><p>从故事与剧本继续阅读，或进入制作查看已经保存的画面。</p></>}</div>
-        <div className="overview-links">{(['reading', 'world', 'assets', 'production'] as const).map(target => <button type="button" key={target} onClick={() => onNavigate(target)}><Icon name={target === 'reading' ? 'reading' : target === 'world' ? 'world' : target === 'assets' ? 'assets' : 'production'} /><strong>{labels[target]}</strong><span>{descriptions[target]}</span><Icon name="arrow" /></button>)}</div>
-        <div className="overview-notes"><section><h2>已确定的方向</h2>{content.entities.filter(entity => entity.payload.entityType === 'CreativeIntent' || entity.payload.entityType === 'UserDecision').map(renderEntity)}{!content.entities.some(entity => ['CreativeIntent', 'UserDecision'].includes(entity.payload.entityType)) && <p className="text-sm text-muted-foreground">还没有单独保存方向记录。</p>}</section><section><h2>待讨论的问题</h2>{content.entities.filter(entity => entity.payload.entityType === 'OpenQuestion' && entity.payload.data.status !== 'resolved').map(renderEntity)}{!content.entities.some(entity => entity.payload.entityType === 'OpenQuestion' && entity.payload.data.status !== 'resolved') && <p className="text-sm text-muted-foreground">{content.nextCursor ? '正在读取其余问题记录…' : '当前没有未完成的问题记录。'}</p>}</section></div>
-      </>}
+      {view === 'overview' && <ProjectOverview project={project} content={content} onNavigate={onNavigate} onRead={openRef} />}
       {view === 'reading' && <>
         <ContentFilter label="故事与剧本内容" value={readingTab} onChange={setReadingTab} options={[{ value: 'script', label: '剧本正文' }, { value: 'outline', label: '故事与系列设定' }, { value: 'development', label: '改编与研发' }]} />
         {readingTab === 'script' && <><ScriptReader entities={content.entities} renderEntity={renderEntity} /><details className="workspace-disclosure"><summary>管理分集与场次</summary><ScriptPanel key={scopeRef} scopeRef={scopeRef} revision={content.revision} ontologyVersion={content.ontology.version} selected={scriptSelection?.scopeRef === scopeRef ? scriptSelection.ref : 'unassigned'} onSelectEpisode={ref => setScriptSelection({ scopeRef, ref })} onChanged={() => setRefreshKey(key => key + 1)} onReadScene={openRef} /></details></>}
@@ -122,22 +120,18 @@ export function ProjectReader({ project, view, onNavigate }: { project: ProjectO
         {readingTab === 'development' && developmentVersion && <DevelopmentPanel key={`development:${scopeRef}`} scopeRef={scopeRef} revision={developmentVersion.revision} ontologyVersion={developmentVersion.ontologyVersion} onChanged={() => setRefreshKey(key => key + 1)} onRead={openRef} />}
         <details className="workspace-disclosure"><summary>审读、连续性与修改影响</summary><CreativeReviewPanel scopeRef={scopeRef} content={content} onRead={openRef} /><ContinuityPanel key={`continuity:${scopeRef}`} scopeRef={scopeRef} revision={content.revision} onRead={openRef} onChanged={() => setRefreshKey(key => key + 1)} /></details>
       </>}
-      {view === 'world' && <><ContentFilter label="查看设定类型" value={filter} onChange={setFilter} options={[{ value: 'all', label: '全部设定' }, ...categories.map(([value, label]) => ({ value, label, count: categoryCounts.get(value) ?? 0 }))]} /><div className="world-grid">{filtered.map(renderEntity)}</div>{!filtered.length && <div className="workspace-empty"><Icon name="world" /><h2>让故事中的世界逐渐清晰</h2><p>保存人物、地点与关系后，会在这里分类展示。</p></div>}</>}
-      {view === 'assets' && <div className="space-y-5">
-        <details className="workspace-disclosure"><summary>跨作品素材库</summary><AssetLibrary key={`${scopeRef}:${refreshKey}`} scopeRef={scopeRef} entities={content.entities} onChanged={() => setRefreshKey(key => key + 1)} /></details>
-        <details className="workspace-disclosure"><summary>人物声线</summary><VoiceIdentities key={`voices:${scopeRef}:${refreshKey}`} scopeRef={scopeRef} entities={content.entities} /></details>
-        {busy && content.nextCursor && <p role="status" className="text-sm text-muted-foreground">正在加载人物…</p>}
-        <ContentFilter label="查看素材类型" value={assetKind} onChange={setAssetKind} sticky options={[
-          { value: 'all', label: '全部' }, { value: 'characters', label: '人物', count: characters.length },
-          { value: 'prop', label: '道具' }, { value: 'scene', label: '场景' }, { value: 'storyboard', label: '分镜图' },
+      {view === 'world' && <><ContentFilter label="查看设定类型" value={filter} onChange={setFilter} options={[{ value: 'all', label: '全部设定' }, ...categories.map(([value, label]) => ({ value, label, count: categoryCounts.get(value) ?? 0 }))]} /><WorldReader entities={filtered} renderEntity={renderEntity} /></>}
+      {view === 'assets' && <div className="asset-workspace space-y-5">
+        <ContentFilter label="查看素材类型" value={assetKind} onChange={setAssetKind} options={[
+          { value: 'characters', label: '人物', count: characters.length }, { value: 'scene', label: '场景' }, { value: 'prop', label: '道具' },
+          { value: 'storyboard', label: '分镜图' }, { value: 'library', label: '素材库' }, { value: 'voices', label: '声线' },
         ]} />
-        {(assetKind === 'all' || assetKind === 'characters') && (assetCharacter?.payload.entityType === 'Character'
-          ? <div className="space-y-3">
-              {characters.length > 1 && <ContentFilter label="选择人物" value={assetCharacter.entityRef} onChange={setAssetCharacterRef} scrollable options={characters.map(row => ({ value: row.entityRef, label: row.payload.entityType === 'Character' ? row.payload.data.name : '' }))} />}
-              <CharacterAssets key={`${assetCharacter.entityRef}:${refreshKey}`} scopeRef={scopeRef} characterRef={assetCharacter.entityRef} characterName={assetCharacter.payload.data.name} />
-            </div>
-          : <p className="text-sm text-muted-foreground">还没有人物素材。</p>)}
-        <div hidden={assetKind === 'characters'}><StudioAssets key={refreshKey} scopeRef={scopeRef} kindFilter={assetKind === 'characters' ? 'all' : assetKind} /></div>
+        {assetKind === 'library' && <AssetLibrary key={`${scopeRef}:${refreshKey}`} scopeRef={scopeRef} entities={content.entities} onChanged={() => setRefreshKey(key => key + 1)} />}
+        {assetKind === 'voices' && <VoiceIdentities key={`voices:${scopeRef}:${refreshKey}`} scopeRef={scopeRef} entities={content.entities} />}
+        {assetKind === 'characters' && (assetCharacter?.payload.entityType === 'Character' ? <>
+          <CharacterAssets key={`${assetCharacter.entityRef}:${refreshKey}`} scopeRef={scopeRef} characterRef={assetCharacter.entityRef} characterName={assetCharacter.payload.data.name} characterSelector={<label className="detail-selector">人物<select aria-label="选择素材人物" value={assetCharacter.entityRef} onChange={event => setAssetCharacterRef(event.target.value)}>{characters.map(row => <option key={row.entityRef} value={row.entityRef}>{entityTitle(row)}</option>)}</select></label>} />
+        </> : <div className="workspace-empty"><Icon name="assets" /><h2>还没有人物素材</h2><p>保存人物与造型后，可在这里导入、比较和采用图片。</p></div>)}
+        {['scene', 'prop', 'storyboard'].includes(assetKind) && <StudioAssets key={refreshKey} scopeRef={scopeRef} kindFilter={assetKind} />}
       </div>}
 
       {content.nextCursor && !['production', 'sequences'].includes(view) && <p role="status" className="text-sm text-muted-foreground">{paging ? '正在读取其余内容…' : <Button variant="outline" onClick={() => void more('entities')}>继续加载内容</Button>}</p>}
@@ -199,7 +193,7 @@ function EntityCard({ entity, stale, reference }: { entity: EntityRecord; stale:
 }
 function Text({ value, label, empty }: { value?: string | undefined; label?: string; empty?: string }) {
   if (!value) return empty ? <p className="text-sm text-muted-foreground">{empty}</p> : null;
-  return <div>{label && <p className="mb-1 text-sm font-medium">{label}</p>}<p className="whitespace-pre-wrap leading-7">{value}</p></div>;
+  return <div>{label && <p className="story-field-label">{label}</p>}<p className="whitespace-pre-wrap leading-7">{value}</p></div>;
 }
 function ClaimCard({ record, stale, reference }: { record: ClaimRecord; stale: boolean; reference: ReferenceRenderer }) {
   const claim = record.claim;
