@@ -46,7 +46,7 @@ button:disabled { cursor: default; }
 .project-tile:hover .project-tile-arrow { transform: translate(3px, -3px); }
 .reader-view > .reader-updated { margin-top: -10px; }
 .content-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; width: 100%; padding: 0 0 7px; border-bottom: 1px solid #3044528c; }
-.content-filter-sticky { position: sticky; top: 0; z-index: 20; background: linear-gradient(180deg, #0d141cfb, #0d141cf2); backdrop-filter: blur(12px); }
+.content-filter-sticky { position: sticky; top: 58px; z-index: 20; background: linear-gradient(180deg, #0d141cfb, #0d141cf2); backdrop-filter: blur(12px); }
 .content-filter-options { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; }
 .content-filter-scrollable .content-filter-options { flex-wrap: nowrap; width: 100%; overflow-x: auto; scrollbar-color: #456273 transparent; }
 .content-filter-button { position: relative; display: inline-flex; align-items: center; gap: 7px; min-height: 42px; padding: 0 12px; border: 0; background: transparent; color: #a9bfcb; font-size: 13px; font-weight: 500; white-space: nowrap; transition: color 180ms ease; }

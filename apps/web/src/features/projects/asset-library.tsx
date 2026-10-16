@@ -1,3 +1,4 @@
+import { libraryAssetUrl } from '@/components/media/library-asset-url';
 import { useEffect, useState } from 'react';
 import { AssetLibraryReadOutputSchema, AssetLibraryReuseOutputSchema, type AssetLibraryReadOutput, type AssetLibraryReuseInput, type LibraryAsset } from '@narrativeos/contracts/library';
 import { MediaReadOutputSchema } from '@narrativeos/contracts/media';
@@ -16,7 +17,7 @@ type Target = { ref: string; label: string; revision: string; kind: 'character' 
 type Choice = { asset: LibraryAsset; targets: Target[]; target: string; label: string; note: string };
 type Pending = { kind: 'image'; input: AssetLibraryReuseInput } | { kind: 'reference'; input: ReferenceMediaReuseInput };
 const isReference = (asset: LibraryAsset) => asset.collection === 'reference' || asset.collection === 'generated';
-const mediaUrl = (row: LibraryAsset) => `${row.collection === 'character' ? '/api/media/files/' : row.collection === 'studio' ? '/api/studio/files/' : row.collection === 'reference' ? '/api/production/reference/' : '/api/production/video/'}${encodeURIComponent(row.collection === 'generated' ? row.candidateRef : row.assetRef)}?scopeRef=${encodeURIComponent(row.scopeRef)}`;
+const mediaUrl = libraryAssetUrl;
 const newest = <T extends { version: number }>(rows: T[], ref: (row: T) => string) => [...new Set(rows.map(ref))].map(id => rows.filter(row => ref(row) === id).sort((a, b) => b.version - a.version)[0]!);
 
 export function AssetLibrary({ scopeRef, entities, onChanged }: { scopeRef: string; entities: EntityRecord[]; onChanged(): void }) {
