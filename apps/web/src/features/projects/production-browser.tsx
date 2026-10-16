@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { ProductionReadOutput } from '@narrativeos/contracts/production';
 import { AssetAdoptionBadge } from '@/components/media/asset-adoption-badge';
 import { Icon } from '@/components/ui/icon';
+import { Button } from '@/components/ui/button';
+import type { ProductionEpisode } from './production-episodes';
 
 type Shot = ProductionReadOutput['shots'][number];
 type Plan = ProductionReadOutput['plans'][number];
@@ -25,6 +27,25 @@ function useVisibleSelection(ref: RefObject<HTMLElement | null>, selection: stri
     observer.observe(container);
     return () => observer.disconnect();
   }, [ref, selection]);
+}
+
+export function ProductionEpisodeCards({ groups, data, selectedKey, disabled, onSelect, onRefresh }: {
+  groups: ProductionEpisode[]; data: ProductionReadOutput; selectedKey: string; disabled: boolean; onSelect(key: string): void; onRefresh(): void;
+}) {
+  const listRef = useRef<HTMLDivElement>(null);
+  useVisibleSelection(listRef, selectedKey);
+  return <section className="production-episodes" aria-label="制作分集">
+    <div className="production-episode-heading"><div className="production-picker-label"><h2>分集</h2><span>先选分集，再查看本集镜头与候选</span></div><Button variant="ghost" disabled={disabled} onClick={onRefresh}>刷新进度</Button></div>
+    <div ref={listRef} className="production-episode-cards" role="group" aria-label="选择制作分集">{groups.map(group => {
+      const shotRefs = new Set(group.shots.map(shot => shot.shotRef));
+      const plans = data.plans.filter(plan => shotRefs.has(plan.shotRef));
+      const jobs = data.jobs.filter(job => plans.some(plan => plan.planRef === job.planRef && plan.version === job.planVersion));
+      return <button type="button" key={group.key} disabled={disabled} aria-pressed={selectedKey === group.key} aria-label={`${group.label}：${group.title}`} onClick={() => onSelect(group.key)}>
+        <span className="production-episode-label">{group.label}{selectedKey === group.key && <span>正在查看</span>}</span>
+        <strong>{group.title}</strong><small>{group.shots.length} 个镜头 · {jobs.length} 个候选</small>
+      </button>;
+    })}</div>
+  </section>;
 }
 
 export function ProductionShotDirectory({ shots, data, selectedRef, disabled, onSelect }: {

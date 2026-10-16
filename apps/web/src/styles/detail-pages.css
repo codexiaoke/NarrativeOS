@@ -301,6 +301,20 @@
 }
 
 .production-browser .production-selected-shot { padding-top: 0; }
+.production-episode-workspace { display: grid; gap: 24px; min-width: 0; }
+.production-episodes { min-width: 0; padding: 16px 0 20px; border-bottom: 1px solid #a9bdce16; }
+.production-episode-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
+.production-episode-heading .production-picker-label { flex-wrap: wrap; justify-content: start; margin-bottom: 0; }
+.production-episode-heading > button { flex: none; min-height: 44px; }
+.production-episode-cards { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 8px; scrollbar-width: thin; }
+.production-episode-cards > button { display: grid; align-content: start; gap: 10px; flex: 0 0 238px; min-width: 0; min-height: 108px; padding: 14px 16px; border: 1px solid #a9bdce20; border-radius: 8px; background: #101b25; text-align: left; }
+.production-episode-cards > button[aria-pressed="true"] { border-color: #82d8f789; background: #1b3040; }
+.production-episode-cards > button:hover { background: #1c2e3b; }
+.production-episode-cards > button:disabled { opacity: .5; cursor: wait; }
+.production-episode-label { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #8fb7ce; font-size: 11px; }
+.production-episode-label > span { color: #9cd9f4; font-size: 10px; }
+.production-episode-cards strong { display: -webkit-box; overflow: hidden; color: #c7d9e4; font-size: 13px; font-weight: 550; line-height: 1.6; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.production-episode-cards small { color: #708fa4; font-size: 11px; }
 .production-directory .asset-directory-list > button { align-items: start; flex-basis: 230px; min-height: 110px; }
 .production-directory .asset-directory-list strong { display: -webkit-box; white-space: normal; line-height: 1.6; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .production-directory .asset-directory-list small { display: flex; align-items: center; gap: 4px; }
