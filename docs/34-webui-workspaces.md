@@ -104,3 +104,18 @@
 [桌面页面](evaluations/2026-10-16/production-material-browser/production-desktop.jpg)、[采用视频](evaluations/2026-10-16/production-material-browser/adopted-desktop.jpg)、[手机页面](evaluations/2026-10-16/production-material-browser/production-mobile.jpg)、[手机采用标记](evaluations/2026-10-16/production-material-browser/adopted-mobile.jpg)、[无方案](evaluations/2026-10-16/production-material-browser/no-plan.jpg)、[尚未生成](evaluations/2026-10-16/production-material-browser/no-candidates.jpg)、[续接来源卡片](evaluations/2026-10-16/production-material-browser/continuation-sources.jpg)、[手机来源卡片](evaluations/2026-10-16/production-material-browser/continuation-sources-mobile.jpg)及[浏览器记录](evaluations/2026-10-16/production-material-browser/browser-checks.json)分别留存。
 
 本机私有版`0.1.1-beta.5+webui.20261016.7`经新包自带CLI标准备份升级，正式地址仍为43123。升级前后16张表的行数及内容指纹一致，81项任务且活动0；11个安装与正式HTTP网页文件匹配本轮构建。没有公开发布、插件重装、外部生成或正式业务写入，没有重复完整安装包隔离验收，正式用户浏览器重启后的登录未计入通过。[验证摘要](evaluations/2026-10-16/production-material-browser/verification.json)、[升级回执](evaluations/2026-10-16/production-material-browser/install.json)、[升级前](evaluations/2026-10-16/production-material-browser/before-install.json)、[升级后](evaluations/2026-10-16/production-material-browser/after-install.json)、[安装与HTTP资源](evaluations/2026-10-16/production-material-browser/web-assets.json)分别保存。
+
+
+## 视频制作按分集组织
+
+用户指出制作页缺少分集层级，提交`099ba294`增加“分集卡片 → 本集镜头目录 → 方案与候选”。归属读取制作接口返回的准确`narrativeRevision`，按同一正文版本完整分页读取季、集、场次，使用镜头的`sceneRef`和场次的`episodeRef`归组；按正式季集、场次顺序及已知正文段落顺序排列。未分集单列；场次或分集关联记录缺失时显示“归属待确认”，不根据镜头名称推断。读取未完成时显示加载状态，读取失败提供重试，不将未读内容误显示为未分集。
+
+每集显示镜头和候选数量，没有制作镜头的正式分集仍可选择并显示对应空状态；分集、镜头和候选均不用下拉框。各集保留上次查看的镜头，切换分集清空旧方案/候选选择，避免跨集串入；“刷新进度”在空集也可用，并保留分集选择。任务链接自动选择其镜头所在分集并保留准确历史方案版本。这里只调整读取和展示，没有保存分集、场次、镜头或采用变更。
+
+正式数据只读核对：《再拍一条》保存1集、43个镜头、24个视频任务；《这位学妹有点领导》保存10集，116个制作镜头及46个视频任务均归第1集，其余各集当前没有制作镜头。浏览器实测第2集和第10集为空、目录0条且播放器0个，返回第1集恢复门口表演返修镜头及采用状态，空集刷新仍停留原集；旧候选链接在另一作品正确打开第1集、方案第4版。1600px、1280px及390px检查没有页面横向溢出，分集选择没有`select`。临时视口、标签和只读预览服务已清理。
+
+新增3项确定性测试覆盖跨季同集号、正式关联与场次/段落顺序、空集、显式分集选择优先于旧任务、未分集与缺失关联分离、完整分页和版本/游标一致性。类型、边界及网页构建通过。默认全量209项中208项通过，原有`commit-response-loss`夹具未在等待时限内报告ready；该项原条件单独重跑通过，再以2文件并发重跑全量209项全部通过，未改断言、超时或跳过测试。首次类型检查发现测试夹具缺少来源note和本体命名空间常量错误，按现有契约修正后通过；首次浏览器短等待早于目录加载完成，后续观察完成加载并通过检查。详见[测试记录](evaluations/2026-10-16/production-episodes/test-runs.json)。
+
+跨多个有镜头分集的定位、未分集与缺失关联使用确定性数据验证；当前正式作品只有第1集有制作镜头，未冒充跨集实片验收。未注入读取失败做浏览器验收，未执行正式保存、外部生成或声画质量验收。[桌面分集](evaluations/2026-10-16/production-episodes/episodes-desktop.jpg)、[第二集空状态](evaluations/2026-10-16/production-episodes/episode2-empty.jpg)、[手机分集](evaluations/2026-10-16/production-episodes/episodes-mobile.jpg)、[手机第十集](evaluations/2026-10-16/production-episodes/episode10-mobile-empty.jpg)、[单集作品与旧候选](evaluations/2026-10-16/production-episodes/single-episode-desktop.jpg)及[浏览器记录](evaluations/2026-10-16/production-episodes/browser-checks.json)留存。
+
+本机私有版`0.1.1-beta.5+webui.20261016.8`已由新包自带CLI标准备份升级，正式地址仍为43123；16张业务表行数及内容指纹一致，81项任务且活动0，11个安装及正式HTTP网页资源匹配构建。未公开发布、重新安装插件或重复完整安装包隔离验收，正式用户浏览器重启后的登录未计入通过。[验证摘要](evaluations/2026-10-16/production-episodes/verification.json)、[升级回执](evaluations/2026-10-16/production-episodes/install.json)、[升级前](evaluations/2026-10-16/production-episodes/before-install.json)、[升级后](evaluations/2026-10-16/production-episodes/after-install.json)、[网页资源](evaluations/2026-10-16/production-episodes/web-assets.json)分别保存。
