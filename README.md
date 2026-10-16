@@ -43,7 +43,7 @@
 
 ## 安装
 
-公开 npm 包为 `@codexiaoke/narrativeos`，当前 `latest` 为 `0.1.1-beta.5`。在 macOS 安装 Node.js 24 后执行：
+公开 npm 包为 `@codexiaoke/narrativeos`，使用 `latest` 获取最新版。在 macOS 安装 Node.js 24 后执行：
 
 ```sh
 npx --yes @codexiaoke/narrativeos@latest setup
