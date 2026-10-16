@@ -120,7 +120,7 @@ export function ProjectReader({ project, view, onNavigate }: { project: ProjectO
         {readingTab === 'development' && developmentVersion && <DevelopmentPanel key={`development:${scopeRef}`} scopeRef={scopeRef} revision={developmentVersion.revision} ontologyVersion={developmentVersion.ontologyVersion} onChanged={() => setRefreshKey(key => key + 1)} onRead={openRef} />}
         <details className="workspace-disclosure"><summary>审读、连续性与修改影响</summary><CreativeReviewPanel scopeRef={scopeRef} content={content} onRead={openRef} /><ContinuityPanel key={`continuity:${scopeRef}`} scopeRef={scopeRef} revision={content.revision} onRead={openRef} onChanged={() => setRefreshKey(key => key + 1)} /></details>
       </>}
-      {view === 'world' && <><ContentFilter label="查看设定类型" value={filter} onChange={setFilter} options={[{ value: 'all', label: '全部设定' }, ...categories.map(([value, label]) => ({ value, label, count: categoryCounts.get(value) ?? 0 }))]} /><WorldReader entities={filtered} renderEntity={renderEntity} /></>}
+      {view === 'world' && <><ContentFilter label="查看设定类型" value={filter} onChange={setFilter} options={[{ value: 'all', label: '全部设定' }, ...categories.map(([value, label]) => ({ value, label, count: categoryCounts.get(value) ?? 0 }))]} /><WorldReader key={`${scopeRef}:${refreshKey}`} scopeRef={scopeRef} entities={filtered} renderEntity={renderEntity} /></>}
       {view === 'assets' && <div className="asset-workspace space-y-5">
         <ContentFilter label="查看素材类型" value={assetKind} onChange={setAssetKind} options={[
           { value: 'characters', label: '人物', count: characters.length }, { value: 'scene', label: '场景' }, { value: 'prop', label: '道具' },
