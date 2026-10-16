@@ -65,3 +65,11 @@
 206项确定性测试、类型、依赖边界和网页构建通过。正式作品《这位学妹有点领导》的隔离只读快照中，11个人物有6张真实图片全部加载成功，其中2张已采用、4张候选；另外5个人物没有图片，保持占位。390px手机目录没有页面横向溢出，临时尺寸已恢复。[桌面截图](evaluations/2026-10-16/character-portraits/world-desktop.jpg)、[手机截图](evaluations/2026-10-16/character-portraits/world-mobile.jpg)、[图片对应记录](evaluations/2026-10-16/character-portraits/visible-portraits.json)留存。
 
 私有本机版本 `0.1.1-beta.5+webui.20261016.3` 经标准备份升级，正式地址仍为43123。升级前后16张业务表指纹一致，81项任务、活动0；11个安装与正式HTTP网页资源均匹配构建。本轮没有重复完整安装包隔离验收，没有公开发布、外部生成或正式业务写入。证据见[验证摘要](evaluations/2026-10-16/character-portraits/verification.json)、[升级回执](evaluations/2026-10-16/character-portraits/install.json)、[升级前](evaluations/2026-10-16/character-portraits/before-install.json)、[升级后](evaluations/2026-10-16/character-portraits/after-install.json)、[网页资源](evaluations/2026-10-16/character-portraits/web-assets.json)。
+
+## 人物素材常驻目录与空状态
+
+用户实测发现：人物下拉框放在“已有造型”的条件内部，切到没有造型的人物后选择器一起消失。提交 `e92dceff` 将人物导航移到素材详情外，改为带真实缩略图的可检索常驻列表；空造型、加载中和读取失败都不再控制人物入口。桌面目录与详情并列，窄屏使用横向人物卡片。造型按最近保存排序展示卡片，图片用途以按钮展示用途、需求摘要及真实图片数量，人物素材区不再有三个下拉框。页内刷新保留当前人物；素材读取错误提供重试，已有导入、采用、复核、对比和写入恢复规则保留。
+
+206项确定性检查与依赖边界通过，最后的展示调整后类型检查和网页构建通过。使用正式作品隔离只读快照实测“沈砚／沈棠 → 程越（没有造型）→ 沈砚／沈棠”，桌面及390px手机都能返回，11个人物入口仍存在；切换造型及两个同用途需求，候选从3张正确切至1张；选择周宁后页内刷新仍保留周宁。另检查1280px中等桌面和1600px宽屏分栏，临时视口已恢复。没有注入读取失败来声称错误路径的浏览器验收。[桌面效果](evaluations/2026-10-16/character-material-browser/characters-desktop.jpg)、[空人物仍保留列表](evaluations/2026-10-16/character-material-browser/empty-character.jpg)、[手机效果](evaluations/2026-10-16/character-material-browser/characters-mobile.jpg)、[手机空状态](evaluations/2026-10-16/character-material-browser/empty-character-mobile.jpg)分别保存。
+
+本机私有版本 `0.1.1-beta.5+webui.20261016.4` 已标准备份升级；16张业务表指纹保持，81项任务且活动0，11个安装及HTTP网页文件与本轮构建一致。未公开发布、触发外部生成、修改正式素材或采用记录；本轮没有重复完整安装包隔离验收。详见[验证摘要](evaluations/2026-10-16/character-material-browser/verification.json)、[升级回执](evaluations/2026-10-16/character-material-browser/install.json)、[升级前](evaluations/2026-10-16/character-material-browser/before-install.json)、[升级后](evaluations/2026-10-16/character-material-browser/after-install.json)、[网页资源](evaluations/2026-10-16/character-material-browser/web-assets.json)。
