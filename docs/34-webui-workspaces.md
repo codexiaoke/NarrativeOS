@@ -39,3 +39,21 @@
 两次准备性调用失败后才完成升级：源码入口缺少构建包 manifest；旧安装入口的精确版本检查拒绝新包。两次均未激活或停止原服务；随后使用已准备的新包自带 CLI 完成标准升级。失败不计入通过结果。
 
 [升级回执](evaluations/2026-10-16/webui/install.json)、[安装前数据](evaluations/2026-10-16/webui/before-install.json)、[安装后数据](evaluations/2026-10-16/webui/after-install.json)、[网页文件指纹](evaluations/2026-10-16/webui/web-assets.json)、[实际 HTTP 资源](evaluations/2026-10-16/webui/served-web-assets.json)、[准确包验证](evaluations/2026-10-16/webui/installed-verification.json)分别保留。备份目录记录在升级回执，沿用标准恢复流程。
+
+## 具体页面第二轮优化
+
+用户进一步要求优化具体页面，源码提交 `0722b095`。这轮将内容与操作重新组织到各自页面中，继续使用已确定的无头像深色方向：
+
+- 作品库优先使用真实场景素材作为预览；概览集中显示故事简介、内容入口、最近制作和待讨论记录。长篇简介收起，完整故事方向与全部保存内容仍可打开。分页未读完时数量明确标为已读取。
+- 人物与世界采用可检索目录加单条详情，避免同时铺开全部设定；手机目录横向排列。
+- 人物素材先选择人物、造型和用途，场景、道具、分镜各自选择对象；主区域展示候选大图，侧边集中设计、提示与导入。来源版本收起；原图、100% 对比、复核和采用保留。
+- 视频生成方案的时长、节奏、接续和提示分别展开，缺少生成模式的提示仍保持可见。剪辑与成片一次选择一个剪辑，预演与导出设置并列；旧方案复核与导出就绪限制保留。
+- 任务使用紧凑列表及状态分类，详情打开时才挂载播放器，关闭后释放；重试、取消与请求核对仍使用原业务实现。服务器默认展示摘要，展开编辑；新服务器输入过程中保持展开，不自动保存。
+
+`pnpm check` 的类型、依赖边界与 **204 项确定性测试**通过，`pnpm build:web` 和差异空白检查通过。浏览器使用正式数据库的隔离只读快照和真实媒体：不启动 worker，禁止正式写入与外部生成。完整概览读取 186 项内容，人物/场景画廊、检索目录、生成方案、剪辑、任务和服务器页面完成实页检查；两张场景候选的 100% 对比实际显示宽度均为 1312px，与原图 1312×1199 一致。20 条任务默认挂载 0 个播放器，打开一项为 1 个，关闭后恢复 0 个。390×844 人物素材与任务列表没有页面横向溢出，检查后恢复默认视口。首次预览缺少只读 ComfyUI 适配器导致服务器读取受阻，补齐拒绝外部动作的适配器并重启后完成最终检查；首次失败不计入通过。
+
+截图来自真实作品的只读快照：[概览](evaluations/2026-10-16/webui-pages/overview.jpg)、[人物素材](evaluations/2026-10-16/webui-pages/character-assets.jpg)、[场景素材](evaluations/2026-10-16/webui-pages/scene-assets.jpg)、[人物与世界](evaluations/2026-10-16/webui-pages/world.jpg)、[生成方案](evaluations/2026-10-16/webui-pages/production-plan.jpg)、[剪辑](evaluations/2026-10-16/webui-pages/sequences.jpg)、[任务](evaluations/2026-10-16/webui-pages/tasks.jpg)、[设置](evaluations/2026-10-16/webui-pages/settings.jpg)、[素材手机](evaluations/2026-10-16/webui-pages/assets-mobile.jpg)、[任务手机](evaluations/2026-10-16/webui-pages/tasks-mobile.jpg)。设置截图的外部地址已在快照中替换，本轮没有保存正式服务器配置、修改正文、采用候选或调用生成。
+
+本地私有构建 `0.1.1-beta.5+webui.20261016.2` 已由新包自带 CLI 经标准备份升级，地址仍为 `http://127.0.0.1:43123/`。升级前后 81 项任务、active=0，16 张业务表行数与内容指纹一致；安装后的 11 个网页文件与构建完全一致，正式 HTTP 读取同样 11 个文件哈希一致，入口为 `index-_UAi7e2_.js`。准确已安装包的 26 项隔离验证通过，复用已安装固定版本 FFmpeg；没有公开发布、重装插件、新下载渲染器、进行真实客户端自然对话或外部声画质量验收。正式服务重启后的用户浏览器登录未计入本轮通过项目。
+
+[验证摘要](evaluations/2026-10-16/webui-pages/verification.json)、[升级回执](evaluations/2026-10-16/webui-pages/install.json)、[升级前](evaluations/2026-10-16/webui-pages/before-install.json)、[升级后](evaluations/2026-10-16/webui-pages/after-install.json)、[安装资源](evaluations/2026-10-16/webui-pages/web-assets.json)、[HTTP 资源](evaluations/2026-10-16/webui-pages/served-web-assets.json)、[准确包验证](evaluations/2026-10-16/webui-pages/installed-verification.json)分别留存。
