@@ -1,5 +1,5 @@
 {
-  "name": "@codexiaoke/narrativeos", "version": "0.1.1-beta.6", "type": "module", "license": "UNLICENSED",
+  "name": "@codexiaoke/narrativeos", "version": "0.1.1-beta.7", "type": "module", "license": "UNLICENSED",
   "description": "NarrativeOS local story, production and MCP service with Codex plugins",
   "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },
   "bin": { "narrativeos": "dist/cli.mjs" },
