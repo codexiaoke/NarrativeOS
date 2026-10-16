@@ -8,6 +8,7 @@ import { AssetAdoptionBadge } from '@/components/media/asset-adoption-badge';
 import { Icon } from '@/components/ui/icon';
 import { useWriteRecovery } from '@/lib/use-write-recovery';
 import { isWriteRejection, UNCONFIRMED_WRITE_MESSAGE } from '@/lib/write-recovery';
+import { AssetReferenceGuide } from './asset-reference-guide';
 type Pending = { path: '/api/studio/import'; input: VisualImportInput } | { path: '/api/studio/adopt'; input: VisualAdoptInput } | { path: '/api/studio/review'; input: VisualReviewInput };
 
 const kindName = { prop: '道具', scene: '场景', storyboard: '分镜图' };
@@ -76,6 +77,7 @@ export function StudioAssets({ scopeRef, kindFilter, selectedRef, onSelect }: {
     } catch (e) { setError(message(e)); } finally { setPreparing(false); }
   }
   return <section aria-label={heading} className="asset-section asset-detail-section space-y-4">
+    {kindFilter === 'scene' && <AssetReferenceGuide kind="scene" />}
     {recovery.pending && !busy && <div role="status" className="space-y-2"><p className="text-sm">上次保存的结果尚未确认，重试会核对同一次操作。</p><Button size="sm" onClick={() => void write(recovery.pending!)}>核对并重试视觉资产操作</Button></div>}
     {compare.length > 0 && <div className="asset-compare-bar"><span>已选 {compare.length} 张用于对比</span><Button size="sm" variant="outline" disabled={compare.length !== 2} onClick={() => { setViewer(compare); setOriginal(false); }}>比较两张</Button><Button size="sm" variant="ghost" onClick={() => setCompare([])}>清空选择</Button></div>}
     {error && <div role="alert" className="rounded-lg border border-rose-400/30 p-3 text-sm text-rose-300"><p>{error}</p>{readState === 'failed' && data && <p>上次读取的素材保留在下方，重新读取后可继续操作。</p>}<Button size="sm" variant="ghost" disabled={busy || readState === 'loading'} onClick={() => setRefresh(value => value + 1)}>重新读取素材</Button></div>}
