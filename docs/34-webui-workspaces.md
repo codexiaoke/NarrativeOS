@@ -73,3 +73,11 @@
 206项确定性检查与依赖边界通过，最后的展示调整后类型检查和网页构建通过。使用正式作品隔离只读快照实测“沈砚／沈棠 → 程越（没有造型）→ 沈砚／沈棠”，桌面及390px手机都能返回，11个人物入口仍存在；切换造型及两个同用途需求，候选从3张正确切至1张；选择周宁后页内刷新仍保留周宁。另检查1280px中等桌面和1600px宽屏分栏，临时视口已恢复。没有注入读取失败来声称错误路径的浏览器验收。[桌面效果](evaluations/2026-10-16/character-material-browser/characters-desktop.jpg)、[空人物仍保留列表](evaluations/2026-10-16/character-material-browser/empty-character.jpg)、[手机效果](evaluations/2026-10-16/character-material-browser/characters-mobile.jpg)、[手机空状态](evaluations/2026-10-16/character-material-browser/empty-character-mobile.jpg)分别保存。
 
 本机私有版本 `0.1.1-beta.5+webui.20261016.4` 已标准备份升级；16张业务表指纹保持，81项任务且活动0，11个安装及HTTP网页文件与本轮构建一致。未公开发布、触发外部生成、修改正式素材或采用记录；本轮没有重复完整安装包隔离验收。详见[验证摘要](evaluations/2026-10-16/character-material-browser/verification.json)、[升级回执](evaluations/2026-10-16/character-material-browser/install.json)、[升级前](evaluations/2026-10-16/character-material-browser/before-install.json)、[升级后](evaluations/2026-10-16/character-material-browser/after-install.json)、[网页资源](evaluations/2026-10-16/character-material-browser/web-assets.json)。
+
+## 采用状态强化
+
+提交 `20808335` 按实际当前采用记录增加绿色对勾徽标、图片角标及边框，已采用图片排在当前画廊最前，保留原候选编号；人物顶部及各造型卡片显示已采用数量，没有采用的造型明确标注。蓝色背景仍只表示正在查看，采用与待复核分别显示。场景、道具、分镜图复用同一徽标、边框和置顶展示，不修改原图或采用记录。
+
+206项检查、最终类型及网页构建通过。真实作品只读快照中验证陈悦20张图片的5张当前采用汇总，当前造型的候选3置顶并标记采用，候选1、2保持原状态；另一人物正在查看的未采用造型没有采用标记。390px没有页面横向溢出，临时视口已恢复。[桌面](evaluations/2026-10-16/asset-adoption-visibility/adopted-desktop.jpg)、[手机](evaluations/2026-10-16/asset-adoption-visibility/adopted-mobile.jpg)、[未采用查看状态](evaluations/2026-10-16/asset-adoption-visibility/unadopted-view.jpg)及[验证摘要](evaluations/2026-10-16/asset-adoption-visibility/verification.json)留存。
+
+本机私有构建`0.1.1-beta.5+webui.20261016.5`已标准备份升级；16张业务表内容指纹、81项任务且活动0保持，11个安装和正式HTTP网页文件匹配本轮构建。未进行正式业务写入、公开发布或外部生成，未重复完整安装包隔离验收。[回执](evaluations/2026-10-16/asset-adoption-visibility/install.json)、[升级前](evaluations/2026-10-16/asset-adoption-visibility/before-install.json)、[升级后](evaluations/2026-10-16/asset-adoption-visibility/after-install.json)、[资源](evaluations/2026-10-16/asset-adoption-visibility/web-assets.json)分别保留。
