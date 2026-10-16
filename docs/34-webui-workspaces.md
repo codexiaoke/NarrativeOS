@@ -57,3 +57,11 @@
 本地私有构建 `0.1.1-beta.5+webui.20261016.2` 已由新包自带 CLI 经标准备份升级，地址仍为 `http://127.0.0.1:43123/`。升级前后 81 项任务、active=0，16 张业务表行数与内容指纹一致；安装后的 11 个网页文件与构建完全一致，正式 HTTP 读取同样 11 个文件哈希一致，入口为 `index-_UAi7e2_.js`。准确已安装包的 26 项隔离验证通过，复用已安装固定版本 FFmpeg；没有公开发布、重装插件、新下载渲染器、进行真实客户端自然对话或外部声画质量验收。正式服务重启后的用户浏览器登录未计入本轮通过项目。
 
 [验证摘要](evaluations/2026-10-16/webui-pages/verification.json)、[升级回执](evaluations/2026-10-16/webui-pages/install.json)、[升级前](evaluations/2026-10-16/webui-pages/before-install.json)、[升级后](evaluations/2026-10-16/webui-pages/after-install.json)、[安装资源](evaluations/2026-10-16/webui-pages/web-assets.json)、[HTTP 资源](evaluations/2026-10-16/webui-pages/served-web-assets.json)、[准确包验证](evaluations/2026-10-16/webui-pages/installed-verification.json)分别留存。
+
+## 人物目录真实头像
+
+用户指出人物目录应显示真实图片，提交 `0397d12c` 将人物图标替换为按当前 scope 和 characterRef 读取的素材缩略图，不按名字检索或跨人物借图。显示顺序为已采用的脸部图、已采用的其他图片、脸部候选、其他候选，同类取较新的保存/采用记录；候选和需复核状态在图片提示中标明。没有素材或图片加载失败时保留图标；刷新页内内容时重新读取头像。仅做展示，不修改图片、采用、复核或人物记录。
+
+206项确定性测试、类型、依赖边界和网页构建通过。正式作品《这位学妹有点领导》的隔离只读快照中，11个人物有6张真实图片全部加载成功，其中2张已采用、4张候选；另外5个人物没有图片，保持占位。390px手机目录没有页面横向溢出，临时尺寸已恢复。[桌面截图](evaluations/2026-10-16/character-portraits/world-desktop.jpg)、[手机截图](evaluations/2026-10-16/character-portraits/world-mobile.jpg)、[图片对应记录](evaluations/2026-10-16/character-portraits/visible-portraits.json)留存。
+
+私有本机版本 `0.1.1-beta.5+webui.20261016.3` 经标准备份升级，正式地址仍为43123。升级前后16张业务表指纹一致，81项任务、活动0；11个安装与正式HTTP网页资源均匹配构建。本轮没有重复完整安装包隔离验收，没有公开发布、外部生成或正式业务写入。证据见[验证摘要](evaluations/2026-10-16/character-portraits/verification.json)、[升级回执](evaluations/2026-10-16/character-portraits/install.json)、[升级前](evaluations/2026-10-16/character-portraits/before-install.json)、[升级后](evaluations/2026-10-16/character-portraits/after-install.json)、[网页资源](evaluations/2026-10-16/character-portraits/web-assets.json)。
