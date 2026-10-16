@@ -5,6 +5,7 @@ import { api } from '../../lib/api-client';
 import { Button } from '@/components/ui/button';
 import { ImageFilePicker } from '@/components/ui/image-file-picker';
 import { Icon } from '@/components/ui/icon';
+import { AssetAdoptionBadge } from '@/components/media/asset-adoption-badge';
 import { useWriteRecovery } from '@/lib/use-write-recovery';
 import { isWriteRejection, UNCONFIRMED_WRITE_MESSAGE } from '@/lib/write-recovery';
 type Pending = { path: '/api/assets/import'; input: AssetImportInput } | { path: '/api/assets/adopt'; input: AssetAdoptInput } | { path: '/api/assets/review'; input: AssetReviewInput };
@@ -60,7 +61,9 @@ export function CharacterAssets({ scopeRef, characterRef, characterName }: { sco
   const assetByRef = new Map(data?.assets.map(item => [item.assetRef, item]));
   const candidateByRef = new Map(data?.candidates.map(item => [item.candidateRef, item]));
   const candidateReview = (ref: string) => data?.candidateReviews.find(item => item.ref === ref)?.reasons ?? [];
-  const currentAdoption = (ref: string) => data?.adoptions.filter(item => item.requirementRef === ref).at(-1)?.candidateRef;
+  const adoptedByRequirement = new Map(data?.adoptions.map(item => [item.requirementRef, item.candidateRef]));
+  const currentAdoption = (ref: string) => adoptedByRequirement.get(ref);
+  const adoptedCandidates = data?.candidates.filter(candidate => currentAdoption(candidate.requirementRef) === candidate.candidateRef) ?? [];
   const candidateLabel = (ref: string) => {
     const candidate = candidateByRef.get(ref);
     if (!candidate || !data) return '候选图片';
@@ -81,18 +84,24 @@ export function CharacterAssets({ scopeRef, characterRef, characterName }: { sco
   }
   return <section aria-label={`${characterName}的人物资产`} className="asset-section asset-detail-section space-y-4">
     <header className="character-material-heading"><h2>{characterName}</h2><p>造型、图片需求与候选</p></header>
+    {data && !!data.candidates.length && <div className="asset-adoption-summary">{adoptedCandidates.length ? <AssetAdoptionBadge count={adoptedCandidates.length} /> : <span className="asset-not-adopted">尚未采用图片</span>}<span>共 {data.candidates.length} 张图片</span><span className="asset-viewing-hint">蓝色背景 · 正在查看</span></div>}
     {recovery.pending && !busy && <div role="status" className="space-y-2"><p className="text-sm">上次保存的结果尚未确认，重试会核对同一次操作。</p><Button size="sm" onClick={() => void write(recovery.pending!)}>核对并重试素材操作</Button></div>}
     {compare.length > 0 && <div className="asset-compare-bar"><span>已选 {compare.length} 张用于对比</span><Button size="sm" variant="outline" disabled={locked || compare.length !== 2} onClick={() => { setOriginal(false); setViewer(compare); }}>比较已选两张</Button><Button size="sm" variant="ghost" onClick={() => setCompare([])}>清空选择</Button></div>}
     {error && <div role="alert" className="rounded-lg border border-rose-400/30 p-3 text-sm text-rose-300"><p>{error}</p><Button size="sm" variant="ghost" onClick={() => setRefresh(value => value + 1)}>重新读取人物素材</Button></div>}
     {!data && !error && <p role="status">正在读取人物资产…</p>}
     {data && !looks.length && <div className="asset-empty-state"><Icon name="assets" /><h3>还没有保存{characterName}的造型</h3><p>在 AI 客户端讨论并保存造型后，图片需求与候选会显示在这里。也可以直接切换其他人物。</p></div>}
     {data && !!looks.length && <div className="character-material-options">
-      <div className="asset-look-options" role="group" aria-label="人物造型">{looks.map(look => <button type="button" key={look.lookRef} aria-pressed={selectedLook?.lookRef === look.lookRef} disabled={locked} onClick={() => { setLookRef(look.lookRef); setRequirementRef(''); setFileChoice(undefined); }}><strong>{look.name}</strong><small>第 {look.version} 版 · {data.candidates.filter(candidate => candidate.lookRef === look.lookRef).length} 张图片</small></button>)}</div>
+      <div className="asset-look-options" role="group" aria-label="人物造型">{looks.map(look => {
+        const adoptedCount = adoptedCandidates.filter(candidate => candidate.lookRef === look.lookRef).length;
+        const imageCount = data.candidates.filter(candidate => candidate.lookRef === look.lookRef).length;
+        return <button type="button" key={look.lookRef} data-adopted={adoptedCount > 0 || undefined} aria-pressed={selectedLook?.lookRef === look.lookRef} disabled={locked} onClick={() => { setLookRef(look.lookRef); setRequirementRef(''); setFileChoice(undefined); }}><strong>{look.name}</strong><small>第 {look.version} 版 · {imageCount} 张图片</small>{adoptedCount ? <AssetAdoptionBadge count={adoptedCount} /> : <span className="asset-not-adopted">{imageCount ? '未采用' : '暂无图片'}</span>}</button>;
+      })}</div>
       {!!lookRequirements.length && <div className="asset-purpose-options" role="group" aria-label="图片用途">{lookRequirements.map(need => <button type="button" key={need.requirementRef} title={need.brief} aria-pressed={selectedRequirement?.requirementRef === need.requirementRef} disabled={locked} onClick={() => { setRequirementRef(need.requirementRef); setFileChoice(undefined); }}><span className="asset-purpose-copy"><strong>{purposeName[need.purpose]}</strong><small>{need.brief}</small></span><span>{data.candidates.filter(candidate => candidate.requirementRef === need.requirementRef).length} 张</span></button>)}</div>}
     </div>}
     {data && (selectedLook ? [selectedLook] : []).map(look => <article key={look.lookRef} className="asset-look space-y-5">{!selectedRequirement && <LookDetails look={look} />}
       {(selectedRequirement ? [selectedRequirement] : []).map(need => {
-        const candidates = data.candidates.filter(item => item.requirementRef === need.requirementRef);
+        const candidates = data.candidates.filter(item => item.requirementRef === need.requirementRef)
+          .sort((a, b) => Number(currentAdoption(need.requirementRef) === b.candidateRef) - Number(currentAdoption(need.requirementRef) === a.candidateRef));
         const prompt = latest(data.prompts.filter(item => item.requirementRef === need.requirementRef));
         const needReview = data.requirementReviews.find(item => item.ref === need.requirementRef)?.reasons ?? [];
         return <section key={need.requirementRef} aria-label={`${purposeName[need.purpose]}候选`} className="asset-requirement asset-review-layout">
@@ -100,16 +109,16 @@ export function CharacterAssets({ scopeRef, characterRef, characterName }: { sco
           {needReview.length > 0 && <p role="status" className="text-xs text-amber-300">当前图片需求需要复核。</p>}
           {prompt && <details className="rounded-md bg-muted/60 p-3 text-sm"><summary className="cursor-pointer font-medium">图片提示词 · 第 {prompt.version} 版 · {framingName[prompt.framing]}</summary><p className="mt-2 text-muted-foreground">重点：{prompt.focus}</p><p className="mt-2 whitespace-pre-wrap leading-6">{prompt.text}</p><p className="mt-2 text-xs text-muted-foreground">来源：{prompt.source.kind === 'user' ? '用户' : 'AI 提案'} · {prompt.source.note}</p>{data.promptReviews.some(item => item.ref === prompt.promptRef) && <p className="mt-2 text-amber-300">这版提示词需要复核。</p>}</details>}
           <details className="workspace-disclosure"><summary>导入图片候选</summary><div className="flex flex-wrap items-center gap-2"><ImageFilePicker label={`选择${purposeName[need.purpose]}图片`} fileName={fileChoice?.requirementRef === need.requirementRef ? fileChoice.file.name : undefined} disabled={locked} onFile={file => setFileChoice(file ? { requirementRef: need.requirementRef, file } : undefined)} /><Button variant="outline" disabled={locked || fileChoice?.requirementRef !== need.requirementRef || !!needReview.length} onClick={() => void upload(need.requirementRef)}>{busy ? '处理中…' : '导入为候选'}</Button></div></details></aside>
-          <div className="asset-gallery-stage"><div className="section-title"><h4>{purposeName[need.purpose]}</h4><span>{candidates.length} 个候选</span></div>
+          <div className="asset-gallery-stage"><div className="section-title"><h4>{purposeName[need.purpose]}</h4><span>{candidates.some(candidate => currentAdoption(need.requirementRef) === candidate.candidateRef) ? '已采用 1 张 · ' : ''}共 {candidates.length} 张图片</span></div>
           {!candidates.length && <p className="text-sm text-muted-foreground">还没有图片候选。</p>}
           {!!candidates.length && <div className="asset-gallery-grid">{candidates.map(candidate => {
             const asset = assetByRef.get(candidate.assetRef); if (!asset) return null;
             const reasons = candidateReview(candidate.candidateRef);
             const adopted = currentAdoption(need.requirementRef) === candidate.candidateRef;
-            return <article key={candidate.candidateRef} className="asset-candidate">
-              <button type="button" aria-label={`查看${candidateLabel(candidate.candidateRef)}原图`} className="asset-candidate-preview" onClick={() => { setOriginal(false); setViewer([candidate.candidateRef]); }}><img src={imageUrl(scopeRef, asset.assetRef)} alt={`${characterName}的${candidateLabel(candidate.candidateRef)}`} className="max-h-full max-w-full object-contain" /></button>
+            return <article key={candidate.candidateRef} className="asset-candidate" data-adopted={adopted || undefined}>
+              <button type="button" aria-label={`查看${candidateLabel(candidate.candidateRef)}原图`} className="asset-candidate-preview" onClick={() => { setOriginal(false); setViewer([candidate.candidateRef]); }}><img src={imageUrl(scopeRef, asset.assetRef)} alt={`${characterName}的${candidateLabel(candidate.candidateRef)}`} className="max-h-full max-w-full object-contain" />{adopted && <AssetAdoptionBadge overlay />}</button>
               <div className="asset-candidate-meta space-y-2 text-sm">
-                <div className="asset-caption"><p>{candidateLabel(candidate.candidateRef)}</p>{adopted && <span className="state-badge" data-state="succeeded">已采用</span>}{!!reasons.length && <span className="state-badge" data-state="review">待复核</span>}</div>
+                <div className="asset-caption"><p>{candidateLabel(candidate.candidateRef)}</p>{adopted && <AssetAdoptionBadge />}{!!reasons.length && <span className="state-badge" data-state="review">待复核</span>}</div>
                 <p className="asset-dimensions">{asset.width} × {asset.height}</p>
                 <details className="asset-provenance"><summary>来源与版本</summary>                <p className="text-xs text-muted-foreground">{asset.width} × {asset.height} · {asset.source.kind === 'client_generated' ? `客户端生成${asset.source.client ? ` · ${asset.source.client}` : ''}` : '用户导入'}{asset.source.model ? ` · ${asset.source.model}` : ''}</p>
                 {asset.source.note && <p className="text-xs text-muted-foreground">来源说明：{asset.source.note}</p>}

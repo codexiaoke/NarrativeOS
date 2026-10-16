@@ -290,3 +290,13 @@
  .character-material-content .asset-review-layout { grid-template-columns: minmax(0, 1fr); }
  .character-material-content .asset-context { grid-column: 1; grid-row: 2; }
 }
+
+.asset-adoption-badge { display: inline-flex; align-items: center; gap: 6px; flex: none; justify-self: start; width: fit-content; padding: 5px 9px; border: 1px solid #9af0cb; border-radius: 5px; background: #91e5bb; color: #103c2a; font-size: 11px; font-weight: 650; line-height: 1.4; white-space: nowrap; }
+.asset-adoption-badge > svg { width: 14px; height: 14px; stroke-width: 2.5; }
+.asset-adoption-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding-bottom: 7px; color: #7894a6; font-size: 11px; }
+.asset-adoption-summary .asset-viewing-hint { margin-left: auto; padding-left: 12px; border-left: 3px solid #77c7ea; color: #8eb4c9; }
+.asset-not-adopted { justify-self: start; color: #7993a5; font-size: 11px; }
+.asset-look-options > button[data-adopted="true"] { border-color: #80d9ad9c; }
+.asset-workspace .asset-candidate[data-adopted="true"] { border-color: #80d9ad; box-shadow: 0 0 0 1px #80d9ad88; }
+.asset-workspace .asset-candidate-preview { position: relative; }
+.asset-adoption-overlay { position: absolute; z-index: 1; top: 15px; left: 15px; padding: 7px 11px; box-shadow: 0 3px 14px #0005; pointer-events: none; }

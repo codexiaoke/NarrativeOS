@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-export type IconName = 'projects' | 'reading' | 'assets' | 'production' | 'tasks' | 'settings' | 'back' | 'collapse' | 'expand' | 'menu' | 'close' | 'world' | 'overview' | 'sequences' | 'arrow' | 'search';
+export type IconName = 'projects' | 'reading' | 'assets' | 'production' | 'tasks' | 'settings' | 'back' | 'collapse' | 'expand' | 'menu' | 'close' | 'world' | 'overview' | 'sequences' | 'arrow' | 'search' | 'check';
 
 export function Icon({ name }: { name: IconName }) {
   const paths: Record<IconName, ReactNode> = {
@@ -20,6 +20,7 @@ export function Icon({ name }: { name: IconName }) {
     sequences: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 4v16m10-16v16M3 9h4m-4 6h4m10-6h4m-4 6h4" /></>,
     arrow: <path d="M4 12h16m-6-6 6 6-6 6" />,
     search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></>,
+    check: <path d="m5 12 4 4L19 6" />,
   };
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
 }
