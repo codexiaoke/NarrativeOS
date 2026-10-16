@@ -89,3 +89,18 @@
 206项检查及最终类型/构建通过。正式作品只读快照中实际浏览4个场景、29个道具，道具“数学”检索匹配4条；场景→道具→分镜图→场景恢复学校教室，道具返回及页内刷新保持胶带条目。当前作品没有分镜设计，验收其空分类和返回，没有将此称为分镜实图通过。390px三类均为0个下拉框且无页面横向溢出；1280px说明面板移到下方、1600px并列，临时视口已恢复。[场景桌面](evaluations/2026-10-16/studio-material-browser/scenes-desktop.jpg)、[道具桌面](evaluations/2026-10-16/studio-material-browser/props-desktop.jpg)、[分镜空分类](evaluations/2026-10-16/studio-material-browser/storyboards-empty.jpg)、[手机场景](evaluations/2026-10-16/studio-material-browser/scenes-mobile.jpg)、[验证摘要](evaluations/2026-10-16/studio-material-browser/verification.json)留存。未注入读取失败做浏览器验收。
 
 本机私有版`0.1.1-beta.5+webui.20261016.6`已标准备份升级，16张表指纹、81项任务且活动0保持，11个安装及正式HTTP网页文件一致；无正式素材写入、外部生成或公开发布，未重复完整安装包隔离验收。首次数据比对早于升级后快照命令完成，等待快照落盘后重新比对通过，此为验证脚本时序修正。[升级回执](evaluations/2026-10-16/studio-material-browser/install.json)、[升级前](evaluations/2026-10-16/studio-material-browser/before-install.json)、[升级后](evaluations/2026-10-16/studio-material-browser/after-install.json)、[资源](evaluations/2026-10-16/studio-material-browser/web-assets.json)分别保存。
+
+
+## 视频制作列表与候选卡片
+
+提交`ac0cc40c`将制作镜头改成可检索常驻目录，展示时长、候选数量、进行中与采用状态；无方案、无任务的镜头也保留切换入口。右侧按方案版本卡片、视频候选卡片和当前预览组织，多个独立方案显示各自序号，历史与需复核状态分别标注。采用候选使用绿色对勾与边框，查看状态使用蓝色与明确文字；采用置顶仍保留原候选编号，所有候选严格归属于准确方案及版本。
+
+准确任务链接继续定位其镜头、方案历史版本和视频，切换方案会固定当前镜头，页内刷新保留选择；当前条目会在目录或卡片容器内部滚动至可见，不滚动整页。潜空间来源候选同样改为可搜索卡片，保留准确来源版本、时间和真实潜空间归档状态，选择新来源仍清空旧结束点并按原接口核对。没有改变候选资格、生成、重试、取消、采用、复核或幂等恢复规则。隐藏方案区不挂载参考播放器，写入恢复组件继续挂载以保留锁与待核对请求。
+
+最终类型、依赖边界、206项确定性测试及网页构建通过。两个正式作品的隔离只读快照完成浏览器检查：43镜头目录检索，无方案/无候选镜头来回切换，旧任务准确定位第4版并切回第8版而不跳镜头，刷新保留选择；真实采用视频的卡片、方案与预览徽标可见，另选未采用方案不会带入徽标。35条续接来源可搜索，检索“返修验证”得到2条，点击后旧结束点清空，没有提交保存。1600px预览与操作并列，1280px操作移到下方；390px候选页和续接来源卡片均无页面横向溢出。默认候选页仅挂载1个播放器，空镜头为0个；从续接编辑返回后为1个。临时视口已恢复，预览标签与只读服务已关闭。
+
+检查中发现续接方案的隐藏区额外挂载播放器，已修复并重新通过完整检查与浏览器验收。一次重载后的DOM读取早于内容加载，等待目标可见后完成核对。真实数据每个准确方案版本最多只有1个任务，因此本轮没有以真实同版多候选验收置顶顺序；没有注入任务失败或读取失败，没有执行正式保存、生成、采用，也没有将本轮展示验收称为外部声画质量通过。
+
+[桌面页面](evaluations/2026-10-16/production-material-browser/production-desktop.jpg)、[采用视频](evaluations/2026-10-16/production-material-browser/adopted-desktop.jpg)、[手机页面](evaluations/2026-10-16/production-material-browser/production-mobile.jpg)、[手机采用标记](evaluations/2026-10-16/production-material-browser/adopted-mobile.jpg)、[无方案](evaluations/2026-10-16/production-material-browser/no-plan.jpg)、[尚未生成](evaluations/2026-10-16/production-material-browser/no-candidates.jpg)、[续接来源卡片](evaluations/2026-10-16/production-material-browser/continuation-sources.jpg)、[手机来源卡片](evaluations/2026-10-16/production-material-browser/continuation-sources-mobile.jpg)及[浏览器记录](evaluations/2026-10-16/production-material-browser/browser-checks.json)分别留存。
+
+本机私有版`0.1.1-beta.5+webui.20261016.7`经新包自带CLI标准备份升级，正式地址仍为43123。升级前后16张表的行数及内容指纹一致，81项任务且活动0；11个安装与正式HTTP网页文件匹配本轮构建。没有公开发布、插件重装、外部生成或正式业务写入，没有重复完整安装包隔离验收，正式用户浏览器重启后的登录未计入通过。[验证摘要](evaluations/2026-10-16/production-material-browser/verification.json)、[升级回执](evaluations/2026-10-16/production-material-browser/install.json)、[升级前](evaluations/2026-10-16/production-material-browser/before-install.json)、[升级后](evaluations/2026-10-16/production-material-browser/after-install.json)、[安装与HTTP资源](evaluations/2026-10-16/production-material-browser/web-assets.json)分别保存。
