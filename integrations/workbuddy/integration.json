@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "client": "workbuddy",
-  "resourceVersion": "0.36.0",
+  "resourceVersion": "0.37.0",
   "contractVersion": "0.19.0",
   "skills": [
     "co-creation",
@@ -50,8 +50,8 @@
       "description_en": "Compare saved NarrativeOS drafts, assess change impact or restore a version selected by the user."
     },
     "visual-assets": {
-      "display_name": "NarrativeOS 人物视觉资产",
-      "description_en": "Plan character looks and image needs, generate or import real images, compare candidates, and adopt the one the user chooses."
+      "display_name": "NarrativeOS 视觉素材",
+      "description_en": "Plan character, setting, prop and storyboard images; generate, edit, extend or import assets with available client tools, review candidates, and adopt within user authorization."
     },
     "shot-planning": {
       "display_name": "NarrativeOS 镜头与节奏",
