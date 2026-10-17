@@ -62,8 +62,13 @@ test('client bundles preserve launch arguments, resource provenance and shared s
       assert.ok(!/decision_evaluate|research_claim_check|continuity_pair_check/.test(shared));
       for (const reference of ['skills/video-prompting/references/minimax-h3.md', 'skills/video-prompting/references/h3-writing-playbook.md',
         'skills/video-prompting/references/h3-examples.md', 'skills/romance-drama/references/relationship-scenes.md',
-        'skills/family-drama/references/family-scenes.md', 'skills/literary-drama/references/perception-scenes.md', 'skills/fantasy-drama/references/payoff-scenes.md', 'skills/art-direction/references/visual-design.md', 'skills/voice-performance/references/dialogue-and-sound.md', 'skills/voice-performance/references/h3-voice.md', 'skills/cinematography/references/camera-and-focus.md', 'skills/film-editing/references/editing-decisions.md', 'skills/sound-design/references/soundscape-and-mix.md']) {
+        'skills/family-drama/references/family-scenes.md', 'skills/literary-drama/references/perception-scenes.md', 'skills/fantasy-drama/references/payoff-scenes.md', 'skills/art-direction/references/visual-design.md', 'skills/voice-performance/references/dialogue-and-sound.md', 'skills/voice-performance/references/h3-voice.md', 'skills/film-editing/references/editing-decisions.md', 'skills/sound-design/references/soundscape-and-mix.md']) {
         assert.equal(await readFile(join(destination, reference), 'utf8'), await readFile(reference, 'utf8'));
+        assert.ok(manifest.files[reference]);
+      }
+      for (const name of ['scene-direction', 'cinematography', 'shot-planning']) {
+        const reference = `skills/${name}/references/camera-and-focus.md`;
+        assert.equal(await readFile(join(destination, reference), 'utf8'), await readFile('skills/_shared/camera-and-focus.md', 'utf8'));
         assert.ok(manifest.files[reference]);
       }
       assert.deepEqual((await readdir(join(destination, 'skills'))).sort(), [...skillNames].sort());

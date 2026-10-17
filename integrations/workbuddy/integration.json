@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "client": "workbuddy",
-  "resourceVersion": "0.35.0",
+  "resourceVersion": "0.36.0",
   "contractVersion": "0.19.0",
   "skills": [
     "co-creation",
@@ -43,7 +43,7 @@
     },
     "creative-research": {
       "display_name": "NarrativeOS 创作调研",
-      "description_en": "Check real-world details relevant to NarrativeOS fiction and explain evidence limits and story implications."
+      "description_en": "Research Chinese lived experience, factual constraints and professional directing, camera or setting methods for the current story or production problem, with evidence limits and concrete application."
     },
     "revision-review": {
       "display_name": "NarrativeOS 版本与修改评估",
