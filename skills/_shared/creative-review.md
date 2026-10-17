@@ -22,7 +22,7 @@
 - creative_revision_save：先通过 changes_commit、shot_save 或 sequence_save 完成授权修改，再关联同一原稿版本的 issueRefs、准确新 target 和 changes。一次记录指向同一对象，新版与原版不同；不把整集意见强塞进另一场的返修记录。该工具自身不改稿。
 - creative_recheck_save：用 revisionRef 对准确返修版本逐条填写 resolved/persists/uncertain/not_checked、observation，并记录 newConcerns。部分复查可以；没检查的其他问题不补成已解决。旧版复查不能自动给新稿继承结论。
 
-保存成功后回读引用和记录。用户只要对话点评时可直接给意见，不强迫建立一套记录。已接受的建议在本轮授权下落实；记录取舍本身不会自动授权正文、媒体生成或采用。
+保存成功后复用回执中的引用和版本；回读按 [提交与恢复](persistence.md#核对结果) 处理，不例行重读整套记录。用户只要对话点评时可直接给意见，不强迫建立一套记录。已接受的建议在本轮授权下落实；记录取舍本身不会自动授权正文、媒体生成或采用。
 
 ## 复查修改带来的实际差别
 
