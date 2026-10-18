@@ -8,6 +8,16 @@
 
 核对最终传给模型的文本，而不只看网页编辑框：输入入口可能拼接共用提示、独立段落或旧镜像。读实际登记映射、用户图及扩展文档来判断；软件不会为改善提示偷偷重写图或调用提示增强模型。无法确认最终条件时记录未知，不宣称已排除串段或旧提示。
 
+## 默认1.5×的实际表达
+
+新提示遵循 [视频制作规范](video-production.md#默认生成节奏) 的1.5×默认及用户覆盖。Ref2VA在`detailed_description`的`[Shot 1]`之前，T2VA在首镜描述内，将当前画风和下述节奏意图写成同一份正文，例如：
+
+```text
+The entire scene follows an overall 1.5x playback pace for both physical action and spoken dialogue, with clear Mandarin articulation, consistent voice pitch and timbre, and synchronized speech and movement.
+```
+
+这句话表达生成目标，不代表模型有精确倍速开关。对白段与动作段仍写清具体发生什么，去掉全段`normal speed`、`real-time pace`或`slow motion`等冲突描述；用户指定的局部慢动作、停顿或其他速度按其范围明确保留。不要对每个Shot再乘一次1.5，不提前加速参考音频或AV来源，不在导出时叠加倍率。片长、切点和原生续接坐标按真实秒数单独核对。
+
 ## 参考素材与可选输入
 
 按真实有效输入建立简短对应关系：素材提供谁的外观、哪个环境、哪个物件、哪段动作／运镜、哪位说话人的声线。编号来自该工作流的实际索引和启用情况，不能仅按本地上传顺序重排；空槽不生成一个不存在的参考。

@@ -1,8 +1,8 @@
 # H3 原创示例：完整结构与不同观看目的
 
-按本轮用途阅读。以下均为假设的原创场面，未导入真实素材、未写入用户作品、未提交生成，也没有通过实片验收。示例的动作、时长和镜头数由这一场假设决定，不能复制成全题材规则。
+按本轮用途阅读。以下均为假设的原创场面，未导入真实素材、未写入用户作品、未提交生成，也没有通过实片验收。完整示例明确使用项目默认的1.5×生成节奏，用户明确指定的速度可覆盖；片长和切点仍是本例估时，不能按倍率机械折算所有作品。示例的动作、时长和镜头数由这一场假设决定，不能复制成全题材规则。
 
-## Ref2VA：完整九秒多镜头示例
+## Ref2VA：完整六秒多镜头示例
 
 前提：用户已提供一份一次采样接收完整 Ref2VA 提示的 API 图，有匹配的三张有效参考。Picture 1 是成年女主的独立3D人物三视图，Picture 2 是成年长老的独立3D人物三视图，Picture 3 是同一院子的无人场景基准。它们提供身份／装造／环境，不是首帧；没有音频参考。原场面已授权可靠能力“跪着还”与拿回玉牌的动作。实际使用前必须改成真实素材和正式原句，不能凭这份假设创建参考记录。
 
@@ -13,7 +13,7 @@ subject_definitions:
 <Subject 3> is the courtyard in <Picture 3>, retaining the stone paving, low wooden gate, and stone plinth. The image provides the environment rather than a target frame.
 
 summary:
-[reference generation] In <Subject 3>, <Subject 2> refuses to return a jade badge. <Subject 1> commands him to return it while kneeling, then accepts the badge and passes him. The nine-second video follows the characters' reference identities and the courtyard environment without copying a reference pose or adding a reference soundtrack.
+[reference generation] In <Subject 3>, <Subject 2> refuses to return a jade badge. <Subject 1> commands him to return it while kneeling, then accepts the badge and passes him. The six-second video follows the characters' reference identities and the courtyard environment without copying a reference pose or adding a reference soundtrack.
 
 retention_analysis:
 <Subject 1> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - her identity, dark hair, lavender tunic, belt, and stylized appearance remain consistent while her actions change.
@@ -21,10 +21,10 @@ retention_analysis:
 <Subject 3> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - the same courtyard structures and spatial relationships remain present.
 
 detailed_description:
-The video uses stylized 3D CG matching the character references, with rounded facial forms, softly shaded matte surfaces, and diffuse daylight. Each shot fills the video frame with a single coherent view of the same courtyard.
+The video uses stylized 3D CG matching the character references, with rounded facial forms, softly shaded matte surfaces, and diffuse daylight. The entire scene follows an overall 1.5x playback pace for both physical action and spoken dialogue, with clear Mandarin articulation, consistent voice pitch and timbre, and synchronized speech and movement. Each shot fills the video frame with a single coherent view of the same courtyard.
 [Shot 1] A medium two-shot frames <Subject 1>, the lavender-clad woman with her dark hair in a high bun, on the right and <Subject 2>, the grey-haired man in his dark teal robe, on the left. They face each other beside the stone plinth in <Subject 3>. The wooden gate remains behind them. The man already holds one small jade badge in his right hand; the woman's belt is empty. The camera stays level and still, keeping the badge visible between them. <Subject 2> (S1) speaks in a low, dry older male Mandarin voice at a direct conversational pace: <d>[Chinese] 你也配？</d> He closes his fingers around the badge as he finishes. The woman watches his hand instead of looking toward the camera, and the exchange moves directly into her response.
-[Shot 2] At 00:02.400, the camera cuts to a medium close shot of <Subject 1>, preserving her face, bun, lavender collar, and position facing screen-left toward the man. The stone paving and gate of <Subject 3> remain behind her. <Subject 1> (S2) replies in a clear young adult female Mandarin voice with a firm, natural conversational pace: <d>[Chinese] 跪着还。</d> She indicates his badge-holding hand with one open palm while speaking. Her gaze stays directed at him; the camera remains static, and the next view shows the immediate result of her command.
-[Shot 3] At 00:05.100, the camera cuts back to the same side of the courtyard, framing both characters and the badge. <Subject 2> drops onto both knees on the paving and immediately offers the same badge in both open hands. <Subject 1> takes it with her right hand and reattaches it to her own belt in one natural movement. The man's hands are visibly empty after the transfer. <Subject 1> (S2) says in the same clear voice, <d>[Chinese] 谢了。</d> while passing beside the kneeling man toward the gate. The shot ends on the completed transfer and her continuing movement, keeping the returned badge visible at her belt. Cloth moves audibly with her stride; the paving, gate, and lighting stay consistent.
+[Shot 2] At 00:01.600, the camera cuts to a medium close shot of <Subject 1>, preserving her face, bun, lavender collar, and position facing screen-left toward the man. The stone paving and gate of <Subject 3> remain behind her. <Subject 1> (S2) replies in a clear young adult female Mandarin voice with firm, brisk delivery at the same accelerated pace: <d>[Chinese] 跪着还。</d> She indicates his badge-holding hand with one open palm while speaking. Her gaze stays directed at him; the camera remains static, and the next view shows the immediate result of her command.
+[Shot 3] At 00:03.400, the camera cuts back to the same side of the courtyard, framing both characters and the badge. <Subject 2> drops onto both knees on the paving and immediately offers the same badge in both open hands. <Subject 1> takes it with her right hand and reattaches it to her own belt in one natural movement. The man's hands are visibly empty after the transfer. <Subject 1> (S2) says in the same clear voice, <d>[Chinese] 谢了。</d> while passing beside the kneeling man toward the gate. The shot ends on the completed transfer and her continuing movement, keeping the returned badge visible at her belt. Cloth moves audibly with her stride; the paving, gate, and lighting stay consistent.
 
 overall_soundscape:
 Quiet courtyard air continues throughout, with the soft movement of robes, a brief jade contact sound during the transfer, and footsteps on stone.
@@ -33,14 +33,14 @@ non_diegetic_music:
 N/A
 ```
 
-这里 Subject 2 先说话，因此是 S1；Subject 1 是 S2。没有上传声音，文本没有捏造 Audio。三张身份／环境图片仅在各 Subject 的来源中引用，没有额外当作必须复制的首帧。九秒是估计目标，台词、切点、跪下与交接都还需实测；正文中的动作完成并不保证模型执行。
+这里 Subject 2 先说话，因此是 S1；Subject 1 是 S2。没有上传声音，文本没有捏造 Audio。三张身份／环境图片仅在各 Subject 的来源中引用，没有额外当作必须复制的首帧。六秒是估计目标，台词、切点、跪下与交接都还需实测；正文中的倍率与动作完成并不保证模型执行。
 
 ## T2VA：只有文本的一次连续动作
 
-假设用户希望五秒、无对白的明亮3D奇幻动作：画面中的成年邮差借助既定风能力把信送进门缝。没有提供任何参考，不能定义 Picture、Video 或 Audio。
+假设用户希望约四秒、无对白的明亮3D奇幻动作：画面中的成年邮差借助既定风能力把信送进门缝。没有提供任何参考，不能定义 Picture、Video 或 Audio。
 
 ```text
-integrated_multimodal_description: [Shot 1] Bright stylized 3D CG, a medium side view frames an adult courier in a pale blue coat beside a closed wooden door. He releases a folded, unmarked envelope from his hand and directs a small gust toward the gap beneath the door. The envelope slides across the dry doorstep and passes completely through the gap. The camera remains static and keeps his hand, the envelope, and the door gap visible during the action. He lowers his hand once the envelope is inside. The movement is continuous and performed at a natural speed, with no speech or singing.
+integrated_multimodal_description: [Shot 1] Bright stylized 3D CG. The scene follows an overall 1.5x playback pace with continuous physical movement and synchronized action sounds; there is no speech or singing. A medium side view frames an adult courier in a pale blue coat beside a closed wooden door. He releases a folded, unmarked envelope from his hand and directs a small gust toward the gap beneath the door. The envelope slides across the dry doorstep and passes completely through the gap. The camera remains static and keeps his hand, the envelope, and the door gap visible during the action. He lowers his hand once the envelope is inside, completing the movement at the same accelerated pace.
 
 overall_soundscape: A short gust moves the courier's coat, followed by a light paper scrape across the doorstep. Quiet street ambience continues underneath.
 
