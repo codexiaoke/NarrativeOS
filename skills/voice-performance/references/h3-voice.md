@@ -1,6 +1,6 @@
 # H3 声音指导的边界
 
-使用 MiniMax H3 时，按实际 T2VA、I2VA、FL2VA、L2VA 或 Ref2VA 模式查[官方技能](https://github.com/MiniMax-AI/MiniMax-H3/blob/d21241f0a4b3acbb34c97dae47fa417b7065e438/skills/h3-prompt-writing/SKILL.md)及该模式引用的规范。本项目复核于2026-10-05；模型或模式改变时重新核查，不能从供应商面板猜模式。
+使用 MiniMax H3 时，先按 [项目输入边界](reference-assets.md#视频图片参考只用独立资产) 排除图片关键帧路线，再按实际 T2VA 或独立资产 Ref2VA 模式查[官方技能](https://github.com/MiniMax-AI/MiniMax-H3/blob/d21241f0a4b3acbb34c97dae47fa417b7065e438/skills/h3-prompt-writing/SKILL.md)及该模式引用的规范。本项目复核于2026-10-05；模型或模式改变时重新核查，不能从供应商面板猜模式。
 
 - 英文结构中的中文原句放 `<d>[Chinese] …</d>`，不要为了统一语言翻译原台词。
 - `<Subject N>` 是视觉主体，`<S N>` 按实际声音首次出现顺序分配，并在后续声线/台词描述中保持稳定；图片、人物和音频编号不自动等同。声音身份中的同一角色，在不同独立生成任务里未必是同一个 `S` 编号，必须按本段出现顺序重映射。

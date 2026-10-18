@@ -23,12 +23,12 @@ export function PlanReferences({ scopeRef, plan, data }: { scopeRef: string; pla
     return () => controller.abort();
   }, [opened, scopeRef, plan.planRef, plan.version]);
   return <details className="rounded-md border bg-background p-2" onToggle={event => setOpened(event.currentTarget.open)}><summary className="cursor-pointer text-xs font-medium">本方案实际参考 · {plan.references.length}张图片 · {plan.mediaReferences?.length ?? 0}份音视频{plan.continuation ? ' · 1份潜空间上下文' : ''}</summary>
-    {opened && <div className="mt-3 space-y-3"><p className="text-xs text-muted-foreground">按这版方案保存的绑定展示。人物、场景和道具基准与上段运动上下文分开核对；上段视频参考不等于潜空间续接。</p>{loading && <p role="status" className="text-xs">正在读取素材名称…</p>}{error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+    {opened && <div className="mt-3 space-y-3"><p className="text-xs text-muted-foreground">按这版方案保存的实际绑定展示，历史记录保留。新生成的图片参考只用独立人物、道具和无人场景，禁止人物构图、分镜及视频抽帧；动作与机位写入提示。上段视频参考不等于潜空间续接。</p>{loading && <p role="status" className="text-xs">正在读取素材名称…</p>}{error && <p role="alert" className="text-xs text-destructive">{error}</p>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{plan.references.map((reference, index) => {
         const metadata = boundImageMetadata(reference, assets), slot = workflow?.imageSlots.find(row => row.slotId === reference.slotId), title = metadata?.title ?? `参考图片${index + 1}`;
         const url = referenceImageUrl(scopeRef, reference);
-        const purpose = slot?.role === 'storyboard' ? '本镜头画面参考' : slot?.role === 'character' || slot?.role === 'scene' || slot?.role === 'prop' ? '公共视觉基准' : '图片参考';
-        return <figure key={reference.slotId} className="space-y-2 rounded border p-2"><figcaption className="text-xs"><p className="font-medium">{slot?.label ?? `图片输入${index + 1}`} · {title}</p><p>{purpose} · {reference.source === 'character' ? '人物参考' : '场景、道具或分镜参考'}{metadata?.needsReview ? ' · 素材需复核' : ''}</p></figcaption>
+        const purpose = slot?.role === 'storyboard' ? '已登记分镜槽（不用于新生成）' : slot?.role === 'character' || slot?.role === 'scene' || slot?.role === 'prop' ? '公共视觉基准' : '图片参考';
+        return <figure key={reference.slotId} className="space-y-2 rounded border p-2"><figcaption className="text-xs"><p className="font-medium">{slot?.label ?? `图片输入${index + 1}`} · {title}</p><p>{purpose} · {reference.source === 'character' ? '人物参考' : '已保存视觉素材'}{metadata?.needsReview ? ' · 素材需复核' : ''}</p></figcaption>
           {failedImages.includes(reference.slotId) ? <p role="status" className="text-xs">参考图暂不可读取，绑定记录仍可核对。</p> : <a href={url} target="_blank" rel="noopener noreferrer"><img src={url} alt={title} className="h-40 w-full rounded bg-muted object-contain" onError={() => setFailedImages(rows => [...rows, reference.slotId])} /></a>}
           <details className="text-xs"><summary>查看绑定记录</summary><p className="break-all">槽位：{reference.slotId} · 文件指纹：{reference.sha256}</p>{slot && <p>输入：节点{slot.port.nodeId} · {slot.port.inputName}</p>}</details>
         </figure>;

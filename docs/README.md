@@ -41,7 +41,7 @@
 | [32 中文人物与对白技能](32-chinese-character-and-dialogue.md) | 中文创作依据、具体性格与相处、案例、技能接入、真实试写缺陷与交付边界 |
 | [33 基于本体与图谱写剧本](33-graph-grounded-script-writing.md) | 写作前读取事件、人物及场景关系，区分事实与认知，正文/图谱一致保存及实际验收边界 |
 | [34 WebUI 导航与内容工作区](34-webui-workspaces.md) | 无头像侧栏、按内容组织的阅读/素材/制作页面、响应式与本机交付证据 |
-| [35 人物与场景基准图默认布局](35-visual-reference-defaults.md) | 人物左侧脸部特写加正侧背全身、场景无人静态空间四宫格、客户端同步与验证边界 |
+| [35 人物与场景基准图默认布局](35-visual-reference-defaults.md) | 人物独立正侧背三视图、无人空间四宫格、视频禁止关键帧图片输入及客户端验证边界 |
 | [H3潜空间续接与搅拌手导演台](research/h3-latent-continuation-and-aimixer-director-2026-10-09.md) | 引导/重绘/mask区别、固定源码、本机AV归档、接入缺口与逐段验证提案 |
 | [客户端调研依据](research/mcp-client-evidence.md) | 官方能力与实际待测项的边界 |
 | [TypeTale 功能对标调研](research/typetale-capability-gap-study-2026-09-24.md) | 官方功能依据、当前制作缺口与 Agent 交互下的补齐建议；尚非实施承诺 |
