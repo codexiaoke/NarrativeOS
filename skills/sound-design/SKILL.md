@@ -5,7 +5,7 @@ description: 为 NarrativeOS 具体场面设计和审读环境声、物理音效
 
 # 声音设计与混音安排
 
-读 [项目约定](../_shared/common.md)、场次、准确镜头/sequence、原声与已授权声音选择。按 [声音层次与实际能力](references/soundscape-and-mix.md) 将声音组织为观众此刻的听觉经验；不能为每句对白机械添加音效或用音乐代替剧情。
+读 [项目约定](../_shared/common.md)、场次、准确镜头/sequence与已授权声音选择；已有素材需要审看时再取对应原声。按 [声音层次与实际能力](references/soundscape-and-mix.md) 将声音组织为观众此刻的听觉经验；不能为每句对白机械添加音效或用音乐代替剧情。
 
 明确声音来自哪里、谁能听见、与哪个接触/信息事件对应，以及它怎样跨镜头继续。对白的对象、声线与表演组合voice-performance；画面切点组合film-editing或shot-planning，共用同一正式方案，不另排一套声画顺序。
 
