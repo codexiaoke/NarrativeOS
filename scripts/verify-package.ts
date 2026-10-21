@@ -16,7 +16,7 @@ import { defaultApplicationConfig } from '@narrativeos/contracts/configuration';
 import { IdentitySchema, ActiveReleaseSchema } from '@narrativeos/contracts/runtime';
 import { readPrivateJson, initializeRuntime } from '@narrativeos/adapters/files';
 import { Value } from '@narrativeos/contracts/common';
-import { ProjectCreateOutputSchema } from '@narrativeos/contracts/projects';
+import { ProjectCreateOutputSchema, ProjectCoverImportInputSchema, ProjectCoverWriteOutputSchema, ProjectCoverStateSchema } from '@narrativeos/contracts/projects';
 import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadOutputSchema, EntityPayloadSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
 import { VersionsListOutputSchema, VersionsCompareOutputSchema } from '@narrativeos/contracts/versions';
 import { COMFY_COMPANION_FILES } from './package-resource-filter.js';
@@ -106,6 +106,10 @@ try {
   const rendering = await request('/api/films/readiness', {}); assert.equal(rendering.ready, true); assert.ok(typeof rendering.ffmpegVersion === 'string'); checks.push('installed FFmpeg and bundled Chinese font are executable with general lifecycle scripts disabled');
   const created = await request('/api/projects/create', { name: '发行包持久化验收', idempotencyKey: 'acceptance-one' });
   assert.ok(Value.Check(ProjectCreateOutputSchema, created));
+  const coverInput = { projectRef: created.project.projectRef, expectedCoverRevision: 'cover:empty', idempotencyKey: 'packaged-cover',
+    declaredMimeType: 'image/png', dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6hmAAAAAASUVORK5CYII=', source: { kind: 'user_import' } };
+  const cover = await request('/api/projects/cover/import', coverInput);
+  assert.ok(Value.Check(ProjectCoverWriteOutputSchema, cover)); assert.ok(cover.cover);
   const draft = await request('/api/changes/commit', { scopeRef: created.scope.scopeRef, expectedRevision: created.scope.revision, idempotencyKey: 'draft-one', summary: '保存场次草稿与待定项', operations: [
     { action: 'entity_create', localRef: 'new:scene', payload: { entityType: 'Scene', data: { title: '收起招牌', blocks: [{ blockRef: 'new:action', kind: 'action', text: '女儿关掉门口的灯。父亲没有交出钥匙。' }, { blockRef: 'new:line', kind: 'dialogue', text: '明天还来吗？' }] } } },
     { action: 'entity_create', localRef: 'new:question', payload: { entityType: 'OpenQuestion', data: { question: '钥匙最后由谁保管？', status: 'open' } } },
@@ -118,6 +122,12 @@ try {
   assert.equal(JSON.parse(starts[0]!).pid, JSON.parse(starts[1]!).pid); checks.push('concurrent start resolves to one instance after npx cache removal');
   const replay = await request('/api/projects/create', { name: '发行包持久化验收', idempotencyKey: 'acceptance-one' });
   assert.deepEqual(replay, { ...created, replayed: true }); checks.push('project and idempotency survive service restart');
+  assert.deepEqual(await request('/api/projects/cover/import', coverInput), { ...cover, replayed: true });
+  const currentCover = await request('/api/projects/cover/read', { projectRef: created.project.projectRef });
+  assert.ok(Value.Check(ProjectCoverStateSchema, currentCover)); assert.deepEqual(currentCover.cover, cover.cover);
+  const coverFile = await fetch(`${origin}/api/projects/${created.project.projectRef}/cover/${cover.cover.assetRef}`, { headers: { authorization: `Bearer ${identity.clientTokens.codex}` } });
+  assert.equal(coverFile.status, 200); assert.deepEqual(Buffer.from(await coverFile.arrayBuffer()), Buffer.from(coverInput.dataBase64, 'base64'));
+  checks.push('packaged project cover, original image and idempotent import survive service restart');
   const content = await request('/api/context/read', { scopeRef: created.scope.scopeRef });
   assert.ok(Value.Check(ContentReadOutputSchema, content));
   assert.equal(content.revision, draft.revision); assert.equal(content.total, 2); assert.equal(content.ontology.version, '0.4.0');
@@ -172,8 +182,9 @@ try {
       await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name], cwd: scratch }));
       clients.push(client);
       const tools = (await client.listTools()).tools;
-      assert.equal(tools.length, 87);
+      assert.equal(tools.length, 90);
       for (const [toolName, inputSchema, outputSchema] of [
+        ['project_cover_import', ProjectCoverImportInputSchema, ProjectCoverWriteOutputSchema],
         ['latent_inspect', LatentInspectInputSchema, LatentInspectOutputSchema],
         ['continuation_source_review_save', ContinuationSourceReviewSaveInputSchema, ProductionWriteOutputSchema],
       ] as const) {

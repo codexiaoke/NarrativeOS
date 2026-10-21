@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { ConfigurationOutputSchema, type ConfigurationOutput } from '@narrativeos/contracts/configuration';
 import { ProjectListOutputSchema, ProjectOpenSchema, type Project, type ProjectOpen } from '@narrativeos/contracts/projects';
 import { accountConfigured, api, initializeSession, logout, onSessionExpired, onWebUpdated, SESSION_EXPIRED_MESSAGE, WEB_UPDATED_MESSAGE } from '../lib/api-client';
@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
 import { Shell } from './shell';
+import { withProjectCover, type CoverChange } from '@/lib/project-cover';
 import { isProjectPage, navigationUrl, readNavigation, type Page, type ProjectPage } from './navigation';
 
 const ProjectReader = lazy(() => import('../features/projects/project-reader').then(module => ({ default: module.ProjectReader })));
@@ -36,6 +37,10 @@ export function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [project, setProject] = useState<ProjectOpen>();
+  const coverChanged = useCallback((change: CoverChange) => {
+    setProjects(current => current.map(item => withProjectCover(item, change)));
+    setProject(current => current && current.project.projectRef === change.projectRef ? { ...current, project: withProjectCover(current.project, change) } : current);
+  }, []);
   useEffect(() => onSessionExpired(() => {
     navigationRequest.current += 1; setReady(false); setConfiguration(undefined);
     setProject(undefined); setProjects([]); setNextCursor(null); setNotice('');
@@ -119,7 +124,7 @@ export function App() {
     {ready && page === 'projects' && <ProjectLibrary projects={projects} hasMore={!!nextCursor} busy={busy}
       onRefresh={() => void run(refresh)} onOpen={(ref, target, branchRef, jobRef) => void run(() => openProject(ref, target, branchRef, jobRef))}
       onMore={() => void run(async () => { const more = await api('/api/projects/list', { after: nextCursor }, ProjectListOutputSchema); setProjects(old => [...old, ...more.projects]); setNextCursor(more.nextCursor); })} />}
-    {ready && project && projectPage && <ProjectReader key={`${project.project.projectRef}:${project.scope.scopeRef}`} project={project} view={page} onNavigate={navigate} />}
+    {ready && project && projectPage && <ProjectReader key={`${project.project.projectRef}:${project.scope.scopeRef}`} project={project} view={page} onNavigate={navigate} onCoverChange={coverChanged} />}
     {ready && projectPage && !project && <p role="status">正在打开作品…</p>}
     {ready && page === 'tasks' && <TaskCenter />}
     </>;

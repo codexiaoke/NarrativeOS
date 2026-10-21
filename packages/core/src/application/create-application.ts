@@ -1,4 +1,5 @@
 import { createAutoDL } from './configuration/create-autodl.js';
+import { createProjectCovers } from './projects/create-project-covers.js';
 import type { AutoDLClient } from '../ports/autodl.js';
 import type { RecommendedWorkflowCatalog } from '../ports/recommended-workflows.js';
 import { createCreativeReviews } from './script/create-creative-reviews.js';
@@ -50,6 +51,7 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
         const apiUrl = await ports.getComfyUrl!(); return serverCatalog({ apiUrl }, system.fingerprint(apiUrl)); }) }) : undefined;
   const content = createContent({ persistence, system, ...(ontology ? { ontology } : {}) });
   return {
+    ...createProjectCovers({ persistence, system, ...(ports.mediaFiles ? { files: ports.mediaFiles } : {}) }),
     ...createNovelImport(content.changesCommit, system),
     configuration: ports.configuration ? createConfiguration({ configuration: ports.configuration }) : undefined,
     ...decisions,

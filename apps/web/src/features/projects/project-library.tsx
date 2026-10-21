@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Icon } from '@/components/ui/icon';
 import { libraryAssetUrl } from '@/components/media/library-asset-url';
+import { projectCoverUrl } from '@/lib/project-cover';
 
 export type LibraryDestination = 'overview' | 'production' | 'sequences';
 type Props = { projects: Project[]; hasMore: boolean; busy: boolean; onRefresh(): void; onMore(): void; onOpen(ref: string, page?: LibraryDestination, branchRef?: string, jobRef?: string): void };
@@ -23,6 +24,7 @@ export function ProjectLibrary({ projects, hasMore, busy, onRefresh, onMore, onO
   useEffect(() => {
     const request = new AbortController(); setMediaError(false); setTaskError(false);
     void Promise.allSettled(projects.map(async project => {
+      if (project.cover) return undefined;
       const cover = await readRepresentativeImage({ projectRef: project.projectRef }, request.signal);
       return cover ? [project.projectRef, cover] as const : undefined;
     })).then(results => {
@@ -39,7 +41,8 @@ export function ProjectLibrary({ projects, hasMore, busy, onRefresh, onMore, onO
   const filtered = projects.filter(project => project.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   function artwork(project: Project, hero = false) {
     const cover = covers[project.projectRef];
-    return cover ? <img src={libraryAssetUrl(cover)} alt="" loading={hero ? 'eager' : 'lazy'} onError={event => { event.currentTarget.hidden = true; }} /> : <span className="project-artwork-fallback" aria-hidden="true"><Icon name="reading" /><span>{project.name.slice(0, 1)}</span></span>;
+    const url = project.cover ? projectCoverUrl(project.projectRef, project.cover.assetRef) : cover ? libraryAssetUrl(cover) : '';
+    return url ? <img key={url} src={url} alt="" loading={hero ? 'eager' : 'lazy'} onError={event => { event.currentTarget.hidden = true; }} /> : <span className="project-artwork-fallback" aria-hidden="true"><Icon name="reading" /><span>{project.name.slice(0, 1)}</span></span>;
   }
   return <section className="project-library" aria-label="作品列表">
     <div className="view-heading"><div><h1>作品</h1><p className="view-description">继续创作，查看已经保存的故事与画面。</p></div><div className="library-toolbar"><label className="library-search"><Icon name="search" /><Input aria-label="搜索已加载作品" placeholder="搜索作品" value={query} onChange={event => setQuery(event.target.value)} /></label><Button variant="outline" disabled={busy} onClick={onRefresh}>刷新</Button></div></div>

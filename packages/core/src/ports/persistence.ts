@@ -3,7 +3,7 @@ import type { CreativeReviewWriteOutput } from '@narrativeos/contracts/reviews';
 import type { ContentRepository } from './content.js';
 import type { ChangesCommitOutput } from '@narrativeos/contracts/changes';
 import type { DecisionRecord } from '@narrativeos/contracts/decisions';
-import type { Project, ProjectOpen, ProjectCreateOutput } from '@narrativeos/contracts/projects';
+import type { Project, ProjectOpen, ProjectCreateOutput, ProjectCoverState, ProjectCoverWriteOutput } from '@narrativeos/contracts/projects';
 import type { MediaWriteOutput, ImagePrepareOutput } from '@narrativeos/contracts/media';
 import type { StudioWriteOutput } from '@narrativeos/contracts/studio';
 import type { MediaRepository } from './media.js';
@@ -17,7 +17,7 @@ import type { AutoDLCreationRepository } from './autodl-creations.js';
 
 export interface OperationRecord {
   clientId: string; action: string; scopeRef: string; key: string;
-  fingerprint: string; result: ProjectCreateOutput | ChangesCommitOutput | MediaWriteOutput | ImagePrepareOutput | StudioWriteOutput | ProductionWriteOutput | AssetSemanticsWriteOutput | CreativeReviewWriteOutput;
+  fingerprint: string; result: ProjectCreateOutput | ProjectCoverWriteOutput | ChangesCommitOutput | MediaWriteOutput | ImagePrepareOutput | StudioWriteOutput | ProductionWriteOutput | AssetSemanticsWriteOutput | CreativeReviewWriteOutput;
 }
 export interface ProjectRepository {
   listScopes(input: { allowedProjectRefs: readonly string[] | null }): ProjectOpen[];
@@ -25,6 +25,8 @@ export interface ProjectRepository {
   open(projectRef: string, branchRef?: string): ProjectOpen | undefined;
   create(value: ProjectOpen): void;
   openScope(scopeRef: string): ProjectOpen | undefined;
+  readCover(projectRef: string): ProjectCoverState | undefined;
+  saveCover(state: ProjectCoverState, expectedRevision: string): void;
 }
 export interface StoredDecision { record: DecisionRecord; fingerprint: string; providerIdentity: string; clientId: string }
 export interface DecisionRepository {

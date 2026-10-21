@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "./workspace.css";
 @import "./detail-pages.css";
+@import "./project-cover.css";
 
 @theme inline {
   --color-background: var(--background); --color-foreground: var(--foreground);

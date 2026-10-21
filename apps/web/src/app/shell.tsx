@@ -4,13 +4,15 @@ import { Icon as ShellIcon, type IconName } from '@/components/ui/icon';
 import { useRepresentativeImage } from '@/lib/representative-image';
 import { libraryAssetUrl } from '@/components/media/library-asset-url';
 import { navigationUrl, type Page } from './navigation';
+import type { Project } from '@narrativeos/contracts/projects';
+import { projectCoverUrl } from '@/lib/project-cover';
 
 export const pageLabels: Record<Page, string> = { projects: '作品', overview: '作品概览', world: '人物与世界', sequences: '剪辑与成片', reading: '故事与剧本', assets: '素材', production: '视频制作', tasks: '任务', settings: '设置' };
 
-export function Shell({ page, project, onNavigate, children }: { page: Page; project?: { name: string; projectRef: string; branchRef?: string; scopeRef?: string; cover?: string } | undefined; onNavigate(page: Page): void; children: ReactNode }) {
+export function Shell({ page, project, onNavigate, children }: { page: Page; project?: (Pick<Project, 'name' | 'projectRef' | 'cover'> & { branchRef?: string; scopeRef?: string }) | undefined; onNavigate(page: Page): void; children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem('narrativeos:sidebar-collapsed') === 'true'; } catch { return false; } });
-  const representative = useRepresentativeImage(project?.scopeRef);
-  const cover = representative ? libraryAssetUrl(representative) : '';
+  const representative = useRepresentativeImage(project?.cover ? undefined : project?.scopeRef);
+  const cover = project?.cover ? projectCoverUrl(project.projectRef, project.cover.assetRef) : representative ? libraryAssetUrl(representative) : '';
   const [mobileOpen, setMobileOpen] = useState(false);
   function navigate(target: Page) { setMobileOpen(false); onNavigate(target); }
   function toggle() { const next = !collapsed; setCollapsed(next); try { localStorage.setItem('narrativeos:sidebar-collapsed', String(next)); } catch { /* Storage is optional. */ } }
@@ -20,7 +22,7 @@ export function Shell({ page, project, onNavigate, children }: { page: Page; pro
     <div className="shell-sidebar-scroll">
       {project ? <>
         <div className="shell-back">{link('projects', 'back', '全部作品')}</div>
-        <div className="shell-project" title={project.name}><span className="shell-project-art">{(project.cover || cover) ? <img src={project.cover || cover} alt="" onError={event => { event.currentTarget.hidden = true; }} /> : <ShellIcon name="reading" />}</span><span className="shell-project-name">{project.name}</span></div>
+        <div className="shell-project" title={project.name}><span className="shell-project-art">{cover ? <img key={cover} src={cover} alt="" onError={event => { event.currentTarget.hidden = true; }} /> : <ShellIcon name="reading" />}</span><span className="shell-project-name">{project.name}</span></div>
         <nav aria-label="作品内容" className="shell-nav-group"><p className="shell-nav-heading">内容</p>{link('overview', 'overview')}{link('reading', 'reading')}{link('world', 'world')}</nav>
         <nav aria-label="作品制作" className="shell-nav-group"><p className="shell-nav-heading">制作</p>{link('assets', 'assets')}{link('production', 'production')}{link('sequences', 'sequences')}</nav>
       </> : <nav aria-label="作品库" className="shell-nav-group">{link('projects', 'projects')}</nav>}

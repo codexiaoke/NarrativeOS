@@ -122,6 +122,10 @@ export function createServer(options: { application: Application; credentials: r
   }
   app.get('/health', async () => ({ status: 'ok', instanceId: options.instanceId, pid: process.pid, version: options.version ?? 'development', maintenance: await options.isMaintaining?.() ?? false }));
   const capabilities = createCapabilities(options.application);
+  app.get<{ Params: { projectRef: string; assetRef: string } }>('/api/projects/:projectRef/cover/:assetRef', async (request, reply) => {
+    const { asset, bytes } = await options.application.projectCoverFileRead(request.params.projectRef, request.params.assetRef, contexts.get(request)!);
+    return reply.type(asset.mimeType).header('content-length', bytes.length).send(bytes);
+  });
   app.get<{ Params: { presetRef: string; version: string; file: 'api' | 'mapping' } }>('/api/workflows/recommended/files/:presetRef/:version/:file', async (request, reply) => {
     const library = options.application.production?.globalWorkflows;
     if (!library) throw new BusinessError({ code: 'NOT_FOUND', message: '当前实例未启用工作流库。', retryable: false });

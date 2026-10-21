@@ -7,6 +7,7 @@ import { StudioStateSchema } from '@narrativeos/contracts/studio';
 import { ProductionStateSchema, type ProductionState } from '@narrativeos/contracts/production';
 import { Value } from '@narrativeos/contracts/common';
 import { LibraryStateSchema } from '@narrativeos/contracts/library/semantics';
+import { ProjectCoverStateSchema, type ProjectCoverState } from '@narrativeos/contracts/projects';
 
 const tables = ['projects', 'branches', 'revisions', 'content_snapshots', 'current_claims', 'decision_records', 'media_states', 'studio_states', 'production_states', 'library_states', 'creative_review_states', 'operations', 'outbox'] as const;
 const terminal = new Set(['succeeded', 'failed', 'cancelled']);
@@ -15,6 +16,10 @@ function open(path: string) { const db = new Database(path, { readonly: true, fi
 function checkDatabase(db: Database.Database) {
   if (db.prepare("SELECT 1 FROM sqlite_master WHERE type IN ('trigger','view') OR sql LIKE '%VIRTUAL TABLE%'").get()) throw new Error('作品包包含不支持的数据库结构。');
   if (db.pragma('integrity_check', { simple: true }) !== 'ok' || (db.pragma('foreign_key_check') as unknown[]).length) throw new Error('作品包数据库不完整。');
+  for (const row of db.prepare('SELECT project_ref, cover_state_json FROM projects WHERE cover_state_json IS NOT NULL').all() as { project_ref: string; cover_state_json: string }[]) {
+    const state: unknown = JSON.parse(row.cover_state_json);
+    if (!Value.Check(ProjectCoverStateSchema, state) || state.projectRef !== row.project_ref) throw new Error('作品包中的封面数据不符合当前契约。');
+  }
   for (const [table, schema, column] of [
     ['content_snapshots', ContentSnapshotSchema, 'snapshot_json'], ['media_states', MediaStateSchema, 'state_json'],
     ['studio_states', StudioStateSchema, 'state_json'], ['production_states', ProductionStateSchema, 'state_json'],
@@ -32,6 +37,9 @@ export function archiveDatabaseInfo(path: string) {
     const projects = db.prepare('SELECT project_ref AS projectRef,name FROM projects ORDER BY project_ref').all() as { projectRef: string; name: string }[];
     const hashes = new Set<string>(); let activeTasks = 0;
     const collect = (file: { sha256: string } | undefined) => { if (file) hashes.add(file.sha256); };
+    for (const row of db.prepare('SELECT cover_state_json FROM projects WHERE cover_state_json IS NOT NULL').all() as { cover_state_json: string }[]) {
+      collect((JSON.parse(row.cover_state_json) as ProjectCoverState).cover ?? undefined);
+    }
     for (const table of ['media_states', 'studio_states', 'production_states']) for (const row of db.prepare(`SELECT state_json FROM ${table}`).all() as { state_json: string }[]) {
       const state = JSON.parse(row.state_json);
       if (table === 'production_states') {

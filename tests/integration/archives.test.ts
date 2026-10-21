@@ -62,6 +62,27 @@ test('单作品包迁移包含完整历史与媒体，隔离其他作品；同�
   assert.deepEqual(await readFile(join(target,'data','media',f.asset.sha256.slice(0,2),f.asset.sha256)), png);
   await assert.rejects(importProjectArchive(target, output), /已有同一作品/);
 });
+test('专用封面随作品导出和迁移，包含独立上传原图和来源；无关作品的封面记录不会进入作品包', async t => {
+  const f = await fixture(t), imageFiles = createMediaFiles(join(f.root, 'data', 'media'));
+  const db = createSqlitePersistence({ databasePath: join(f.root, 'data', 'narrativeos.sqlite'), migrationsDirectory });
+  const app = createApplication({ persistence: db, system, mediaFiles: imageFiles });
+  const coverBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lH8AAAAASUVORK5CYII=', 'base64');
+  const cover = await app.projectCoverImport({ projectRef: f.project.project.projectRef, expectedCoverRevision: 'cover:empty', idempotencyKey: 'portable-cover', declaredMimeType: 'image/png', dataBase64: coverBytes.toString('base64'), source: { kind: 'user_import', note: '专用封面传输样本' } }, ctx);
+  await app.projectCoverImport({ projectRef: f.other.project.projectRef, expectedCoverRevision: 'cover:empty', idempotencyKey: 'other-cover', declaredMimeType: 'image/png', dataBase64: png.toString('base64'), source: { kind: 'user_import', note: '不能进入目标作品包的封面记录' } }, ctx);
+  db.close();
+  const output = join(f.directory, 'cover-export'), archived = await createArchive(f.root, output, f.project.project.projectRef);
+  assert.ok(archived.manifest.files.some(row => row.path.endsWith(cover.cover!.sha256)));
+  const target = join(f.directory, 'cover-target'); await initializeRuntime(target);
+  const blank = createSqlitePersistence({ databasePath: join(target, 'data', 'narrativeos.sqlite'), migrationsDirectory }); blank.close();
+  await importProjectArchive(target, output);
+  const imported = createSqlitePersistence({ databasePath: join(target, 'data', 'narrativeos.sqlite'), migrationsDirectory });
+  try {
+    const resumed = createApplication({ persistence: imported, system, mediaFiles: createMediaFiles(join(target, 'data', 'media')) });
+    assert.deepEqual(resumed.projectCoverRead({ projectRef: cover.projectRef }, ctx), { projectRef: cover.projectRef, revision: cover.revision, cover: cover.cover });
+    assert.deepEqual((await resumed.projectCoverFileRead(cover.projectRef, cover.cover!.assetRef, ctx)).bytes, coverBytes);
+    assert.equal(imported.read.projects.open(f.other.project.projectRef), undefined);
+  } finally { imported.close(); }
+});
 test('损坏、路径穿越、符号链接均在写入目标前拒绝', async t => {
   const f = await fixture(t), output = join(f.directory,'project'); const created = await createArchive(f.root, output, f.project.project.projectRef);
   const original = await readFile(join(f.root,'data','narrativeos.sqlite'));

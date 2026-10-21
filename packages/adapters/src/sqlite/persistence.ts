@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { Persistence, UnitOfWork, OperationRecord, ProjectRepository, StoredDecision } from '@narrativeos/core/ports';
-import type { Project, ProjectOpen } from '@narrativeos/contracts/projects';
+import type { Project, ProjectOpen, ProjectCoverState } from '@narrativeos/contracts/projects';
 import type { MediaState } from '@narrativeos/contracts/media';
 import type { StudioState } from '@narrativeos/contracts/studio';
 import type { GlobalWorkflowState } from '@narrativeos/contracts/production/workflows';
@@ -29,7 +29,7 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
       const rows = db.prepare(`SELECT p.project_ref AS projectRef, p.name, p.created_at AS createdAt, b.scope_ref AS scopeRef, b.branch_ref AS branchRef, b.revision
         FROM projects p JOIN branches b ON b.project_ref=p.project_ref ${allowedProjectRefs ? `WHERE p.project_ref IN (${allowedProjectRefs.map(() => '?').join(',')})` : ''} ORDER BY b.scope_ref`)
         .all(...(allowedProjectRefs ?? [])) as (Project & ProjectOpen['scope'])[];
-      return rows.map(row => ({ project: { projectRef: row.projectRef, name: row.name, createdAt: row.createdAt }, scope: { projectRef: row.projectRef, scopeRef: row.scopeRef, branchRef: row.branchRef, revision: row.revision } }));
+      return rows.map(row => ({ project: withCover({ projectRef: row.projectRef, name: row.name, createdAt: row.createdAt }), scope: { projectRef: row.projectRef, scopeRef: row.scopeRef, branchRef: row.branchRef, revision: row.revision } }));
     },
     list({ after, limit, allowedProjectRefs }) {
       if (allowedProjectRefs?.length === 0) return [];
@@ -40,8 +40,8 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
         parameters.push(...allowedProjectRefs);
       }
       parameters.push(limit);
-      return db.prepare(`SELECT project_ref AS projectRef, name, created_at AS createdAt FROM projects
-        ${clauses.length ? 'WHERE ' + clauses.join(' AND ') : ''} ORDER BY project_ref LIMIT ?`).all(...parameters) as Project[];
+      return (db.prepare(`SELECT project_ref AS projectRef, name, created_at AS createdAt FROM projects
+        ${clauses.length ? 'WHERE ' + clauses.join(' AND ') : ''} ORDER BY project_ref LIMIT ?`).all(...parameters) as Project[]).map(withCover);
     },
     open(projectRef, branchRef) {
       const project = db.prepare('SELECT project_ref AS projectRef, name, created_at AS createdAt FROM projects WHERE project_ref = ?').get(projectRef) as Project | undefined;
@@ -49,7 +49,7 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
       const scope = db.prepare(`SELECT scope_ref AS scopeRef, project_ref AS projectRef, branch_ref AS branchRef, revision
         FROM branches WHERE project_ref = ? AND ${branchRef ? 'branch_ref = ?' : 'is_default = 1'}`)
         .get(...(branchRef ? [projectRef, branchRef] : [projectRef])) as ProjectOpen['scope'] | undefined;
-      return scope ? { project, scope } : undefined;
+      return scope ? { project: withCover(project), scope } : undefined;
     },
     openScope(scopeRef) {
       const row = db.prepare('SELECT project_ref, branch_ref FROM branches WHERE scope_ref=?').get(scopeRef) as { project_ref: string; branch_ref: string } | undefined;
@@ -60,7 +60,21 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
       db.prepare('INSERT INTO branches(branch_ref,project_ref,scope_ref,revision) VALUES (?,?,?,?)')
         .run(scope.branchRef, scope.projectRef, scope.scopeRef, scope.revision);
     },
+    readCover(projectRef) {
+      const row = db.prepare('SELECT cover_state_json FROM projects WHERE project_ref=?').get(projectRef) as { cover_state_json: string | null } | undefined;
+      return row?.cover_state_json ? JSON.parse(row.cover_state_json) as ProjectCoverState : undefined;
+    },
+    saveCover(state, expectedRevision) {
+      const result = db.prepare(`UPDATE projects SET cover_state_json=? WHERE project_ref=?
+        AND COALESCE(json_extract(cover_state_json, '$.revision'), 'cover:empty')=?`)
+        .run(JSON.stringify(state), state.projectRef, expectedRevision);
+      if (result.changes !== 1) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '作品封面已更新，请重新读取。', retryable: false });
+    },
   };
+  function withCover(project: Project): Project {
+    const cover = projects.readCover(project.projectRef)?.cover;
+    return cover ? { ...project, cover } : project;
+  }
   const tx: UnitOfWork = {
     projects,
     content: createContentRepository(db),

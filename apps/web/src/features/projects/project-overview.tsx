@@ -10,9 +10,12 @@ import { libraryAssetUrl } from '@/components/media/library-asset-url';
 import { Icon } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { entityLabels, entityTitle } from './reader-model';
+import { ProjectCoverPicker } from './project-cover-picker';
+import { projectCoverUrl, type CoverChange } from '@/lib/project-cover';
 
-export function ProjectOverview({ project, content, onNavigate, onRead }: { project: ProjectOpen; content: ContentReadOutput; onNavigate(page: ProjectPage): void; onRead(ref: string): void }) {
-  const cover = useRepresentativeImage(project.scope.scopeRef);
+export function ProjectOverview({ project, content, onNavigate, onRead, onCoverChange }: { project: ProjectOpen; content: ContentReadOutput; onNavigate(page: ProjectPage): void; onRead(ref: string): void; onCoverChange(change: CoverChange): void }) {
+  const representative = useRepresentativeImage(project.project.cover ? undefined : project.scope.scopeRef);
+  const cover = project.project.cover ? projectCoverUrl(project.project.projectRef, project.project.cover.assetRef) : representative ? libraryAssetUrl(representative) : '';
   const [tasks, setTasks] = useState<TaskReadOutput>();
   const [taskError, setTaskError] = useState(false);
   useEffect(() => {
@@ -30,7 +33,8 @@ export function ProjectOverview({ project, content, onNavigate, onRead }: { proj
   const note = (row: EntityRecord) => <button type="button" key={row.entityRef} className="overview-note" onClick={() => onRead(row.entityRef)}><span className="overview-note-type">{entityLabels[row.payload.entityType]}</span><span><strong>{entityTitle(row)}</strong>{'text' in row.payload.data && <span>{row.payload.data.text}</span>}</span><Icon name="arrow" /></button>;
   return <div className="project-overview">
     <section className="overview-cover" aria-label="作品故事">
-      {cover && <img src={libraryAssetUrl(cover)} alt="" onError={event => { event.currentTarget.hidden = true; }} />}
+      {cover && <img key={cover} src={cover} alt="" onError={event => { event.currentTarget.hidden = true; }} />}
+      <div className="overview-cover-action"><ProjectCoverPicker projectRef={project.project.projectRef} hasCover={!!project.project.cover} onChange={onCoverChange} /></div>
       <div className="overview-cover-copy"><span className="library-eyebrow">故事简介</span><h2>{plan ? entityTitle(plan) : project.project.name}</h2><p>{premise || synopsis || '保存的故事、人物与画面，都汇集在这部作品里。'}</p><div className="flex flex-wrap gap-3"><Button onClick={() => onNavigate('reading')}>继续阅读 <Icon name="arrow" /></Button>{plan && <Button variant="outline" onClick={() => onRead(plan.entityRef)}>完整故事方向</Button>}</div></div>
     </section>
     <div className="overview-workbench-links">{([

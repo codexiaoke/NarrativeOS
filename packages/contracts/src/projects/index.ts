@@ -1,9 +1,14 @@
 import { Type, ReferenceSchema, IdempotencyKeySchema, type Static } from '../common/index.js';
+import { ProjectCoverSchema } from './cover.schema.js';
+export { ProjectCoverSchema, ProjectCoverStateSchema, ProjectCoverReadInputSchema, ProjectCoverSetInputSchema,
+  ProjectCoverImportInputSchema, ProjectCoverWriteOutputSchema } from './cover.schema.js';
+export type { ProjectCover, ProjectCoverState, ProjectCoverReadInput, ProjectCoverSetInput, ProjectCoverImportInput, ProjectCoverWriteOutput } from './cover.schema.js';
 
 export const ProjectSchema = Type.Object({
   projectRef: ReferenceSchema,
   name: Type.String({ minLength: 1, maxLength: 120 }),
   createdAt: Type.String(),
+  cover: Type.Optional(ProjectCoverSchema),
 }, { additionalProperties: false });
 export const ScopeSchema = Type.Object({
   scopeRef: ReferenceSchema, projectRef: ReferenceSchema,

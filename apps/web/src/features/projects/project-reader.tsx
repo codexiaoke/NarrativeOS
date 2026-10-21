@@ -1,4 +1,5 @@
 import { ProjectOverview } from './project-overview';
+import type { CoverChange } from '@/lib/project-cover';
 import { WorldReader } from './world-reader';
 import { ScriptReader } from './script-reader';
 import type { ProjectPage } from '@/app/navigation';
@@ -29,7 +30,7 @@ const perspectiveLabels = { world: '作品事实', belief: '人物认知', hypot
 const readingOrder = ['AdaptationPlan', 'DevelopmentProposal', 'IPBible', 'Season', 'StoryPlan', 'Episode', 'Scene', 'Character', 'Location', 'Plotline', 'Event', 'OpenQuestion', 'UserDecision', 'CreativeIntent', 'Source'];
 const readingRank = (type: string) => { const rank = readingOrder.indexOf(type); return rank < 0 ? readingOrder.length : rank; };
 type Selection = { ref: string; revision: string };
-export function ProjectReader({ project, view, onNavigate }: { project: ProjectOpen; view: ProjectPage; onNavigate(page: ProjectPage): void }) {
+export function ProjectReader({ project, view, onNavigate, onCoverChange }: { project: ProjectOpen; view: ProjectPage; onNavigate(page: ProjectPage): void; onCoverChange(change: CoverChange): void }) {
   const [content, setContent] = useState<ContentReadOutput>();
   const [developmentVersion, setDevelopmentVersion] = useState<{ revision: string; ontologyVersion: string }>();
   const [graph, setGraph] = useState<GraphReadOutput>();
@@ -54,6 +55,7 @@ export function ProjectReader({ project, view, onNavigate }: { project: ProjectO
     setBusy(true); setError(''); setContent(undefined); setGraph(undefined); setSelection(undefined);
     void (async () => {
       const opened = await api('/api/projects/open', { projectRef: project.project.projectRef, branchRef: project.scope.branchRef }, ProjectOpenSchema, current.signal);
+      if (!current.signal.aborted) onCoverChange({ projectRef: opened.project.projectRef, cover: opened.project.cover ?? null });
       const revision = opened.scope.revision;
       const [data, claims] = await Promise.all([
         api('/api/context/read', { scopeRef, revision }, ContentReadOutputSchema, current.signal),
@@ -63,7 +65,7 @@ export function ProjectReader({ project, view, onNavigate }: { project: ProjectO
       setContent(data); setGraph(claims); setDevelopmentVersion({ revision: data.revision, ontologyVersion: data.ontology.version }); setUpdatedAt(new Date().toLocaleTimeString('zh-CN'));
     })().catch(e => { if (!current.signal.aborted) setError(errorMessage(e)); }).finally(() => { if (!current.signal.aborted) setBusy(false); });
     return () => { current.abort(); };
-  }, [project.project.projectRef, project.scope.branchRef, scopeRef, refreshKey]);
+  }, [project.project.projectRef, project.scope.branchRef, scopeRef, refreshKey, onCoverChange]);
   useEffect(() => {
     if (['production', 'sequences'].includes(view) || !content?.nextCursor) return;
     const request = new AbortController();
@@ -112,7 +114,7 @@ export function ProjectReader({ project, view, onNavigate }: { project: ProjectO
     {busy && !content && !['production', 'sequences'].includes(view) && <p role="status" className="text-sm text-muted-foreground">正在读取作品…</p>}
     {(view === 'production' || view === 'sequences') && <ProductionPanel key={`${scopeRef}:${refreshKey}:${view}`} scopeRef={scopeRef} mode={view} initialJobRef={new URLSearchParams(location.search).get('job') ?? undefined} />}
     {content && graph && <>
-      {view === 'overview' && <ProjectOverview project={project} content={content} onNavigate={onNavigate} onRead={openRef} />}
+      {view === 'overview' && <ProjectOverview project={project} content={content} onNavigate={onNavigate} onRead={openRef} onCoverChange={onCoverChange} />}
       {view === 'reading' && <>
         <ContentFilter label="故事与剧本内容" value={readingTab} onChange={setReadingTab} options={[{ value: 'script', label: '剧本正文' }, { value: 'outline', label: '故事与系列设定' }, { value: 'development', label: '改编与研发' }]} />
         {readingTab === 'script' && <><ScriptReader entities={content.entities} renderEntity={renderEntity} /><details className="workspace-disclosure"><summary>管理分集与场次</summary><ScriptPanel key={scopeRef} scopeRef={scopeRef} revision={content.revision} ontologyVersion={content.ontology.version} selected={scriptSelection?.scopeRef === scopeRef ? scriptSelection.ref : 'unassigned'} onSelectEpisode={ref => setScriptSelection({ scopeRef, ref })} onChanged={() => setRefreshKey(key => key + 1)} onReadScene={openRef} /></details></>}

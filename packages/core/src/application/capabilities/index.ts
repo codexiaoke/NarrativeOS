@@ -8,7 +8,8 @@ import { NovelSourceImportInputSchema, NovelSourceImportOutputSchema } from '@na
 import { VersionsListInputSchema, VersionsListOutputSchema, VersionsCompareInputSchema, VersionsCompareOutputSchema } from '@narrativeos/contracts/versions';
 import { inputError } from './input-error.js';
 import { BusinessError, Value, type Static, type TObject } from '@narrativeos/contracts/common';
-import { ProjectCreateInputSchema, ProjectCreateOutputSchema, ProjectListInputSchema, ProjectListOutputSchema, ProjectOpenInputSchema, ProjectOpenSchema } from '@narrativeos/contracts/projects';
+import { ProjectCreateInputSchema, ProjectCreateOutputSchema, ProjectListInputSchema, ProjectListOutputSchema, ProjectOpenInputSchema, ProjectOpenSchema,
+  ProjectCoverReadInputSchema, ProjectCoverStateSchema, ProjectCoverImportInputSchema, ProjectCoverSetInputSchema, ProjectCoverWriteOutputSchema } from '@narrativeos/contracts/projects';
 import { DecisionReadInputSchema, DecisionOutputSchema } from '@narrativeos/contracts/decisions';
 import type { Application, ExecutionContext } from '../create-application.js';
 import { authorize } from '../access/authorize.js';
@@ -221,6 +222,12 @@ export function createCapabilities(application: Application): readonly Capabilit
       inputSchema: ImpactInputSchema, outputSchema: ImpactOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.impactAssess }),
     define({ name: 'project_create', path: '/api/projects/create', description: '创建一个暂定名也可以的项目。一次逻辑创建使用同一 idempotencyKey 重试。不会自动写故事或推进创作阶段。',
       inputSchema: ProjectCreateInputSchema, outputSchema: ProjectCreateOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: application.projectCreate }),
+    define({ name: 'project_cover_read', path: '/api/projects/cover/read', description: '读取作品封面和独立封面版本。封面由作品所有分支共用，不修改正文、图谱或素材采用状态。没有设置时 cover=null，网页使用代表素材预览。',
+      inputSchema: ProjectCoverReadInputSchema, outputSchema: ProjectCoverStateSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.projectCoverRead }),
+    define({ name: 'project_cover_import', path: '/api/projects/cover/import', description: '上传 PNG、JPEG 或 WebP 原图并设为作品封面，最大16 MB。expectedCoverRevision 来自 project_cover_read；未知结果用同一完整请求和幂等键核对。不会生成图片或采用制作候选。',
+      inputSchema: ProjectCoverImportInputSchema, outputSchema: ProjectCoverWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: application.projectCoverImport }),
+    define({ name: 'project_cover_set', path: '/api/projects/cover/set', description: '选择本作品已有图片作封面，或 cover=null 清除封面并恢复自动预览。图片引用、collection 和 expectedSourceRevision 来自 asset_library_read；封面版本来自 project_cover_read。保存准确原图和来源版本，不修改素材采用状态。',
+      inputSchema: ProjectCoverSetInputSchema, outputSchema: ProjectCoverWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: application.projectCoverSet }),
     define({ name: 'project_list', path: '/api/projects/list', description: '列出当前连接可访问的项目。使用返回的 projectRef 打开项目；limit 可省略使用默认分页，填写时必须为 1 至 50。nextCursor 用作下一页 after。',
       inputSchema: ProjectListInputSchema, outputSchema: ProjectListOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.projectList }),
     define({ name: 'project_open', path: '/api/projects/open', description: '用 project_list 或创建结果中的 projectRef 打开项目，得到后续操作的 scopeRef 和 revision。不改变其他客户端的当前项目。',
