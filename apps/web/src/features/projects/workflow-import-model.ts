@@ -79,7 +79,8 @@ export function buildWorkflowRegistration(file: WorkflowFile, draft: MappingDraf
   if (draft.latent.enabled && draft.latent.optional && [draft.latent.file, draft.latent.sha256, ...draft.latent.mirrors].some(key => field(key).value !== '')) throw new Error('可选潜空间的原图文件与指纹输入必须为空。');
   const reference = (row: ReferenceDraft) => {
     if (!row.label.trim()) throw new Error('请填写参考用途。');
-    if (row.optional && [row.field, ...row.mirrors].some(key => field(key).value !== '')) throw new Error('可选参考的原图输入及镜像必须为空。');
+    // Image branch eligibility is checked by the shared application service.
+    if (row.optional && (row.type === 'audio' || row.type === 'video') && [row.field, ...row.mirrors].some(key => field(key).value !== '')) throw new Error('可选参考的原图输入及镜像必须为空。');
     return { slotId: row.id, label: row.label.trim(), port: port(row.field), ...mirrors(row.mirrors), optional: row.optional,
       ...(row.shotSlotId ? { shotSlotId: row.shotSlotId } : {}) };
   };

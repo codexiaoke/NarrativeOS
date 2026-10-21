@@ -32,7 +32,7 @@ export const ImageSlotSchema = Type.Object({ slotId: ReferenceSchema, label: Typ
   role: Type.Union([Type.Literal('character'), Type.Literal('prop'), Type.Literal('scene'), Type.Literal('storyboard'), Type.Literal('other')]),
   port: WorkflowPortSchema, mirrorPorts: Type.Optional(Type.Array(WorkflowPortSchema, { maxItems: 32 })),
   shotSlotId: Type.Optional(ReferenceSchema),
-  optional: Type.Optional(Type.Boolean({ description: '不提供参考时保留原图空输入；原图须已支持空输入。省略表示必填。' })),
+  optional: Type.Optional(Type.Boolean({ description: '可选图片：未提供时保留原图空输入；标准LoadImage仅连接H3可选参考容器时，提交副本跳过该支路，不沿用默认图片。原始图保留。省略表示必填。' })),
 }, { additionalProperties: false });
 export const ReferenceMediaKindSchema = Type.Union([Type.Literal('audio'), Type.Literal('video')]);
 export const ReferenceMediaMimeSchema = Type.Union([Type.Literal('audio/wav'), Type.Literal('audio/mpeg'), Type.Literal('video/mp4')]);

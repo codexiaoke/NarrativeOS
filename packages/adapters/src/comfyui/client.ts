@@ -1,4 +1,5 @@
 import type { ComfyClient } from '@narrativeos/core/ports';
+import { imageReferenceGraph } from '@narrativeos/core/production';
 import type { WorkflowGraph, WorkflowRecord } from '@narrativeos/contracts/production';
 import { ContinuationRuntimeReportSchema } from '@narrativeos/contracts/production';
 import { Value } from '@narrativeos/contracts/common';
@@ -77,7 +78,9 @@ export function createComfyClient(): ComfyClient {
       const join = input.workflow.shotPromptJoin;
       if (join && input.shotPrompts?.some(item => item.prompt.includes(join.separator)))
         throw submissionError(false);
-      const graph = structuredClone(input.graph);
+      let graph: WorkflowGraph;
+      try { graph = imageReferenceGraph(input.workflow, input.references.map(ref => ref.slotId)); }
+      catch { throw submissionError(false); }
       // Validate latent bindings before any upload. They are binary state, never image references.
       if (input.latentReferences?.length && !input.continuation || input.continuation && input.latentReferences?.length !== 1)
         throw submissionError(false);

@@ -3,6 +3,36 @@ import assert from 'node:assert/strict';
 import type { WorkflowRecord } from '@narrativeos/contracts/production';
 import { createComfyClient } from './client.js';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+test('可选H3图片只上传有效素材，未用LoadImage及旧文件不进入执行图，模型与AV链不变', async () => {
+  const graph = JSON.parse(readFileSync('integrations/autodl/recommended/h3-v8-guide/versions/1.0.0/workflow-api.json', 'utf8'));
+  const mapping = JSON.parse(readFileSync('integrations/autodl/recommended/h3-v8-guide/versions/1.0.0/input-mapping.json', 'utf8'));
+  const workflow: WorkflowRecord = { ...mapping, graph, sourceDefinition: structuredClone(graph), workflowRef: 'optional-h3', version: 2,
+    graphHash: 'original', imageSlots: mapping.imageSlots.map((s: WorkflowRecord['imageSlots'][number]) => ({ ...s, optional: true })),
+    source: { kind: 'user', note: '允许跳过未用图片支路' }, createdAt: '2026-10-21' };
+  const previousFetch = globalThis.fetch;
+  const submitted: WorkflowRecord['graph'][] = []; let uploads = 0;
+  globalThis.fetch = async (url, init) => {
+    if (String(url).endsWith('/upload/image')) { uploads++; return Response.json({ name: `selected-${uploads}.png` }); }
+    if (String(url).endsWith('/prompt')) { submitted.push(JSON.parse(String(init?.body)).prompt); return Response.json({ prompt_id: 'optional' }); }
+    throw new Error('Unexpected network request');
+  };
+  try {
+    for (const indices of [[], [0, 2, 6]]) await createComfyClient().submit({ baseUrl: 'https://example.test', jobRef: 'optional', workflow, graph,
+      prompt: 'Only the selected independent reference assets.', generationDuration: 5.875,
+      references: indices.map(i => ({ slotId: workflow.imageSlots[i]!.slotId, sha256: String(i), mimeType: 'image/png' })),
+      readImage: async () => Buffer.from('selected image') });
+    assert.equal(uploads, 3);
+    assert.equal(Object.keys(submitted[0]!['136']!.inputs).some(k => k.startsWith('ref_images.')), false);
+    assert.deepEqual(Object.keys(submitted[1]!['136']!.inputs).filter(k => k.startsWith('ref_images.')), ['ref_images.ref_image_0', 'ref_images.ref_image_2', 'ref_images.ref_image_6']);
+    for (const bound of submitted) {
+      for (const [id, node] of Object.entries(graph)) if (!['137', '139', '144', '151', '4004', '4005', '4006', '136', '132', '664'].includes(id)) assert.deepEqual(bound[id], node);
+      assert.equal(JSON.stringify(bound).includes('Untitled'), false);
+    }
+    assert.equal(graph['137'].inputs.image, 'Untitled(3).jpg'); assert.equal(graph['132'].inputs.value, 10.125);
+  } finally { globalThis.fetch = previousFetch; }
+});
 
 test('可调时长只替换已登记数值端口，并保留原始工作流和音视频连线', async () => {
   const graph: WorkflowRecord['graph'] = {

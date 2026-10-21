@@ -23,6 +23,17 @@ test('网页导入保留文件原文，支持 JSON 内输入且不把连线列�
   assert.throws(() => buildWorkflowRegistration(file, { ...draft, references: [{ ...draft.references[0]!, field: draft.prompt }] }, 'scope', 'rev', 'x'));
 });
 
+test('网页可把原H3图片加载输入标为可选，保留旧文件原文交由共享服务核对支路', () => {
+  const graph = { text: { class_type: 'Text', inputs: { prompt: 'draft' } }, image: { class_type: 'LoadImage', inputs: { image: 'old.png' } },
+    h3: { class_type: 'MiniMaxH3ReferenceToVideo', inputs: { 'ref_images.ref_image_0': ['image', 0], seconds: 6 } } };
+  const raw = JSON.stringify(graph), file = parseWorkflowFile('h3.json', raw);
+  const draft = { ...emptyMapping('H3'), prompt: portKey({ nodeId: 'text', inputName: 'prompt' }), output: 'h3', durationMode: 'seconds' as const,
+    duration: portKey({ nodeId: 'h3', inputName: 'seconds' }), references: [{ id: 'image', label: '参考图', type: 'other' as const,
+      field: portKey({ nodeId: 'image', inputName: 'image' }), optional: true, mirrors: [], shotSlotId: '' }] };
+  const input = buildWorkflowRegistration(file, draft, 'scope', 'rev', 'key');
+  assert.equal(input.imageSlots[0]!.optional, true); assert.equal(input.apiJson, raw); assert.deepEqual(file.graph, graph);
+});
+
 test('潜空间映射保留原图并往返准确的加载指纹与时间端口，不伪造续接能力', () => {
   const graph = { '1': { class_type: 'Text', inputs: { text: '原提示词' } }, '2': { class_type: 'Timing', inputs: { seconds: 8 } },
     '3': { class_type: 'NarrativeOSH3LatentLoader', inputs: { filename: '', sha256: '' } },

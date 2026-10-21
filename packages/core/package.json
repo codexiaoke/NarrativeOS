@@ -6,6 +6,7 @@
   "exports": {
     "./application": "./src/application/create-application.ts",
     "./ports": "./src/ports/index.ts",
+    "./production": "./src/domain/production/index.ts",
     "./capabilities": "./src/application/capabilities/index.ts"
   },
   "dependencies": {

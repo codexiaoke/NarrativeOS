@@ -1,6 +1,7 @@
 import { BusinessError, Value } from '@narrativeos/contracts/common';
 import { WorkflowGraphSchema, type WorkflowGraph, type WorkflowRecord, type WorkflowRegisterInput } from '@narrativeos/contracts/production';
 import type { System } from '../../ports/system.js';
+import { skippableH3ImageSlot } from './image-references.js';
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
 type Port = { nodeId: string; inputName: string; jsonPath?: (string | number)[] };
 export type WorkflowRegistration = Omit<WorkflowRegisterInput, 'scopeRef' | 'expectedProductionRevision' | 'idempotencyKey'>;
@@ -113,7 +114,9 @@ export function registerWorkflowRecord(input: WorkflowRegistration, system: Syst
     slotIds.add(slot.slotId);
     claim(slot.port, 'string');
     for (const target of slot.mirrorPorts ?? []) claim(target, 'string');
-    if (slot.optional && [slot.port, ...(slot.mirrorPorts ?? [])].some(target => workflowPort(graph, target) !== ''))
+    if (slot.optional && [slot.port, ...(slot.mirrorPorts ?? [])].some(target => graph[target.nodeId]?.class_type === 'LoadImage') &&
+      !skippableH3ImageSlot(graph, slot)) invalid('可选LoadImage只能用于独立的H3图片参考支路，不能同时连接尺寸、遮罩或其他节点。');
+    if (slot.optional && !skippableH3ImageSlot(graph, slot) && [slot.port, ...(slot.mirrorPorts ?? [])].some(target => workflowPort(graph, target) !== ''))
       invalid('可选参考图的原始输入及镜像必须为空；请提供本身支持空参考的 API 图。');
   }
   for (const slot of input.referenceMediaSlots ?? []) {
