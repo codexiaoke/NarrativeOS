@@ -102,7 +102,9 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     const location = narrative.entities.find(item => item.entityRef === layout.locationRef && item.payload.entityType === 'Location');
     if (!location || location.recordRevision !== layout.locationRevision) return true;
     const scene = narrative.entities.find(item => item.entityRef === selectedShot.sceneRef && item.payload.entityType === 'Scene');
-    return !scene || (scene.payload.data as SceneData).locationRef !== layout.locationRef;
+    // An explicitly selected layout also supports flashbacks/inserts in another
+    // place. Scene/block changes are still checked by the narrative fingerprint.
+    return !scene;
   }
   function characterReferenceChanged(media: MediaState | undefined, candidate: MediaState['candidates'][number], narrative: ContentSnapshot) {
     const person = narrative.entities.find(item => item.entityRef === candidate.characterRef && item.payload.entityType === 'Character');
@@ -533,13 +535,13 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
         const layout = input.spatialLayoutRef ? latest((state.spatialLayouts ?? []).filter(item => item.layoutRef === input.spatialLayoutRef)) ?? missing() : undefined;
         if (layout) {
           const location = narrative.entities.find(item => item.entityRef === layout.locationRef && item.payload.entityType === 'Location') ?? missing();
-          if (data.locationRef !== layout.locationRef || layout.locationRevision !== location.recordRevision)
+          if (layout.locationRevision !== location.recordRevision)
             invalid('镜头空间布局与当前地点不一致，请先复核布局。');
         }
         const studio = tx.studio.read(input.scopeRef);
         for (const ref of input.visualSubjectRefs) {
           const subject = latest(studio?.subjects.filter(item => item.subjectRef === ref) ?? []) ?? missing();
-          if (subject.kind === 'scene' ? subject.anchorRef !== data.locationRef : subject.anchorRef !== input.sceneRef) invalid('镜头引用了其他场次的视觉设计。');
+          if (subject.kind === 'scene' ? subject.anchorRef !== (layout?.locationRef ?? data.locationRef) : subject.anchorRef !== input.sceneRef) invalid('镜头引用了其他场次的视觉设计。');
           if (subject.blockRef && !input.blockRefs.includes(subject.blockRef)) invalid('视觉设计关联的段落不在此镜头中。');
         }
         const previous = input.shotRef ? shot(state, input.shotRef) : undefined;
