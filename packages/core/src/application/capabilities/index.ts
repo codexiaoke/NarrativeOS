@@ -25,7 +25,7 @@ import { MediaReadInputSchema, MediaReadOutputSchema, LookSaveInputSchema, Requi
   ImagePrepareInputSchema, ImagePrepareOutputSchema, ImagePreviewInputSchema, ImagePreviewOutputSchema } from '@narrativeos/contracts/media';
 import { StudioReadInputSchema, StudioReadOutputSchema, VisualSubjectSaveInputSchema, VisualPromptSaveInputSchema,
   VisualImportInputSchema, VisualAdoptInputSchema, VisualReviewInputSchema, StudioWriteOutputSchema } from '@narrativeos/contracts/studio';
-import { ProductionReadInputSchema, ProductionReadOutputSchema, ShotSaveInputSchema, SpatialLayoutSaveInputSchema, VideoPromptSaveInputSchema,
+import { ProductionReadInputSchema, ProductionReadOutputSchema, ShotSaveInputSchema, SpatialLayoutSaveInputSchema, VideoPromptSaveInputSchema, VideoPromptDeleteInputSchema,
   WorkflowRegisterInputSchema, VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, VideoJobCancelInputSchema,
   VideoJobRetryInputSchema, VideoFeedbackSaveInputSchema, VideoAdoptInputSchema, SequenceSaveInputSchema,
   ReferenceMediaImportInputSchema, ProductionWriteOutputSchema, WorkflowCheckInputSchema, WorkflowCheckOutputSchema } from '@narrativeos/contracts/production';
@@ -43,7 +43,7 @@ import { AssetSemanticsReadInputSchema, AssetSemanticsReadOutputSchema, AssetSem
 export interface BinaryContent { bytes: Uint8Array; mimeType: string }
 export interface Capability {
   name: string; path: string; description: string; inputSchema: TObject; outputSchema: TObject;
-  permission: 'read' | 'write'; readOnly: boolean; idempotent: boolean; external: boolean;
+  permission: 'read' | 'write'; readOnly: boolean; idempotent: boolean; external: boolean; destructive?: boolean;
   invoke(input: unknown, context: ExecutionContext): Promise<Record<string, unknown>>;
   readBinary?: (input: unknown, context: ExecutionContext, output: Record<string, unknown>) => Promise<BinaryContent | BinaryContent[]>;
 }
@@ -142,6 +142,8 @@ export function createCapabilities(application: Application): readonly Capabilit
         inputSchema: SequenceSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.sequenceSave }),
       define({ name: 'video_prompt_save', path: '/api/production/prompt/save', description: '保存外部 AI 为具体镜头写的视频执行提示词，绑定镜头版本。动作、站位、机位与对白用文字表达；图片参考仅用独立人物、道具和无人场景，禁止人物构图、分镜或抽帧条件。改镜头后先复核提示词。',
         inputSchema: VideoPromptSaveInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.videoPromptSave }),
+      define({ name: 'video_prompt_delete', path: '/api/production/prompt/delete', description: '删除本作品的一条视频提示词及其全部编辑版本。当前列表不再显示，关联旧方案不能再次生成；历史执行记录与已有视频保留追溯。未完成任务仍在使用时拒绝删除，不自动取消任务。',
+        inputSchema: VideoPromptDeleteInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, destructive: true, external: false, run: production.videoPromptDelete }),
       define({ name: 'reference_media_import', path: '/api/production/reference/import', description: '导入真实 WAV/MP3 音频或 MP4 视频，保存文件哈希、来源与版本。可作为工作流参考，音频也可由用户在剪辑后期显式选择；不会自动替换原声。最多 16 MB，文件通过同名 HTTP API 上传以避免 Base64 进入聊天上下文；HTTP 也执行同一上限。',
         inputSchema: ReferenceMediaImportInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: production.referenceMediaImport }),
       define({ name: 'workflow_register', path: '/api/production/workflow/register', description: '导入用户手动提供的 ComfyUI API JSON 文件：fileName 为文件名，apiJson 为未改写的文件原文，source.kind=user。没有合适文件时先与用户确认，不自行寻找、转换、搭建或修改工作流。软件冻结原图，仅绑定已存在的提示词、参考文件及可选时长输入；模型、采样器、节点和连线不变。同一 workflowRef 只允许重映射同一原图，新图须作为另一份用户导入文件。秒数控制使用 durationControl；帧数控制还须 frameRatePort；固定时长用只读 frameRatePort/totalFramesPort 核对，单次生成上限15秒。导演台按实际槽位登记 shotPromptSlots，必要时绑定 shotPromptJoin 和镜像字段，不增删槽位。',

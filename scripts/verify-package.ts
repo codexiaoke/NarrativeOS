@@ -182,7 +182,7 @@ try {
       await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name], cwd: scratch }));
       clients.push(client);
       const tools = (await client.listTools()).tools;
-      assert.equal(tools.length, 90);
+      assert.equal(tools.length, 91);
       for (const [toolName, inputSchema, outputSchema] of [
         ['project_cover_import', ProjectCoverImportInputSchema, ProjectCoverWriteOutputSchema],
         ['latent_inspect', LatentInspectInputSchema, LatentInspectOutputSchema],
@@ -194,7 +194,7 @@ try {
       }
       for (const requiredTool of ['compute_status', 'compute_power', 'image_prepare', 'video_inspect', 'video_revision_save', 'video_revision_review_save', 'asset_semantics_read', 'asset_semantics_save', 'asset_library_search', 'novel_source_import', 'series_context_read', 'asset_context_read', 'character_look_save', 'asset_requirement_save', 'image_prompt_save', 'asset_import', 'asset_adopt',
         'recommended_workflow_read', 'recommended_workflow_select', 'recommended_workflow_file_read', 'compute_application_check', 'compute_instance_create', 'compute_creation_read', 'compute_creation_status', 'film_preview_read', 'film_preview_submit',
-        'film_readiness', 'film_export_read', 'film_export_submit', 'film_export_cancel', 'film_export_retry', 'video_batch_submit', 'video_batch_cancel', 'task_read', 'generation_server_read', 'studio_read', 'image_preview', 'shot_save', 'video_prompt_save', 'workflow_register', 'workflow_check', 'global_workflow_read', 'global_workflow_register', 'global_workflow_publish', 'global_workflow_default_set', 'global_workflow_check', 'script_outline_read', 'ontology_upgrade_preview', 'continuity_report_read', 'asset_library_read', 'asset_library_reuse', 'voice_identity_read', 'voice_identity_save', 'reference_media_reuse', 'video_plan_save', 'video_job_submit', 'sequence_save', 'latent_inspect', 'continuation_source_review_save']) {
+        'film_readiness', 'film_export_read', 'film_export_submit', 'film_export_cancel', 'film_export_retry', 'video_batch_submit', 'video_batch_cancel', 'task_read', 'generation_server_read', 'studio_read', 'image_preview', 'shot_save', 'video_prompt_delete', 'video_prompt_save', 'workflow_register', 'workflow_check', 'global_workflow_read', 'global_workflow_register', 'global_workflow_publish', 'global_workflow_default_set', 'global_workflow_check', 'script_outline_read', 'ontology_upgrade_preview', 'continuity_report_read', 'asset_library_read', 'asset_library_reuse', 'voice_identity_read', 'voice_identity_save', 'reference_media_reuse', 'video_plan_save', 'video_job_submit', 'sequence_save', 'latent_inspect', 'continuation_source_review_save']) {
         assert.ok(tools.some(tool => tool.name === requiredTool), `${name} missing ${requiredTool}`);
       }
       const recommendations = await client.callTool({ name: 'recommended_workflow_read', arguments: {} });

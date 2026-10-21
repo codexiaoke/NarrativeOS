@@ -15,7 +15,7 @@ export function createMcpServer(capabilities: readonly Capability[], context: Ex
     if (request.params?.cursor) throw new McpError(ErrorCode.InvalidParams, '无效分页游标。');
     return { tools: available.map(item => ({ name: item.name, description: item.description,
       inputSchema: item.inputSchema as Tool['inputSchema'], outputSchema: item.outputSchema as Tool['outputSchema'],
-      annotations: { readOnlyHint: item.readOnly, destructiveHint: false, idempotentHint: item.idempotent, openWorldHint: item.external },
+      annotations: { readOnlyHint: item.readOnly, destructiveHint: item.destructive ?? false, idempotentHint: item.idempotent, openWorldHint: item.external },
     })) };
   });
   server.setRequestHandler(CallToolRequestSchema, async request => {

@@ -1,12 +1,12 @@
 import { BusinessError, Value } from '@narrativeos/contracts/common';
 import type { ContentSnapshot } from '@narrativeos/contracts/changes';
 import type { SceneData } from '@narrativeos/contracts/script';
-import { WorkflowGraphSchema, ProductionReadInputSchema, ShotSaveInputSchema, VideoPromptSaveInputSchema, WorkflowRegisterInputSchema,
+import { WorkflowGraphSchema, ProductionReadInputSchema, ShotSaveInputSchema, VideoPromptSaveInputSchema, VideoPromptDeleteInputSchema, WorkflowRegisterInputSchema,
   VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, VideoJobCancelInputSchema, VideoJobRetryInputSchema,
   VideoFeedbackSaveInputSchema, VideoAdoptInputSchema,
   SequenceSaveInputSchema, type ProductionReadOutput, type ProductionState,
   ReferenceMediaImportInputSchema, SpatialLayoutSaveInputSchema, type ReferenceMediaImportInput, type SpatialLayoutSaveInput,
-  type ProductionWriteOutput, type ShotSaveInput, type VideoPromptSaveInput, type WorkflowRegisterInput,
+  type ProductionWriteOutput, type ShotSaveInput, type VideoPromptSaveInput, type VideoPromptDeleteInput, type WorkflowRegisterInput,
   type VideoPlanSaveInput, type VideoJobSubmitInput, type VideoJobCancelInput, type VideoJobRetryInput,
   type VideoFeedbackSaveInput, type VideoAdoptInput,
   type SequenceSaveInput, type SequenceRecord,
@@ -91,7 +91,11 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     return { data, fingerprint: system.fingerprint({ sceneRef, locationRef: data.locationRef, blocks }) };
   }
   function shot(state: ProductionState, ref: string) { return latest(state.shots.filter(item => item.shotRef === ref)) ?? missing(); }
-  function prompt(state: ProductionState, ref: string) { return latest(state.prompts.filter(item => item.promptRef === ref)) ?? missing(); }
+  function prompt(state: ProductionState, ref: string, includeDeleted = false) {
+    const row = latest(state.prompts.filter(item => item.promptRef === ref)) ?? missing();
+    if (row.deletedAt && !includeDeleted) missing();
+    return row;
+  }
   function workflow(state: ProductionState, ref: string) { return latest(state.workflows.filter(item => item.workflowRef === ref)) ?? missing(); }
   function plan(state: ProductionState, ref: string) { return latest(state.plans.filter(item => item.planRef === ref)) ?? missing(); }
   function sequence(state: ProductionState, ref: string) { return latest(state.sequences.filter(item => item.sequenceRef === ref)) ?? missing(); }
@@ -166,7 +170,8 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     const identity = `${row.planRef}:${row.version}`;
     if (visiting.has(identity)) return ['continuation_source_cycle'];
     visiting = new Set(visiting).add(identity);
-    const reasons: string[] = [], currentShot = shot(state, row.shotRef), currentPrompt = prompt(state, row.promptRef), currentWorkflow = workflow(state, row.workflowRef);
+    const reasons: string[] = [], currentShot = shot(state, row.shotRef), currentPrompt = prompt(state, row.promptRef, true), currentWorkflow = workflow(state, row.workflowRef);
+    if (currentPrompt.deletedAt) reasons.push('video_prompt_deleted');
     try { if (checkExecution) generationSeconds(currentWorkflow, row.generationDuration); }
     catch (error) { if (error instanceof BusinessError) reasons.push('workflow_execution_policy'); else throw error; }
     if (currentShot.version !== row.shotVersion) reasons.push('shot_changed');
@@ -176,7 +181,8 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     if (currentPrompt.version !== row.promptVersion) reasons.push('video_prompt_changed');
     if (currentWorkflow.version !== row.workflowVersion) reasons.push('workflow_changed');
     for (const segment of row.shotPrompts ?? []) {
-      const currentSegmentShot = shot(state, segment.shotRef), currentSegmentPrompt = prompt(state, segment.promptRef);
+      const currentSegmentShot = shot(state, segment.shotRef), currentSegmentPrompt = prompt(state, segment.promptRef, true);
+      if (currentSegmentPrompt.deletedAt) reasons.push('video_prompt_deleted');
       if (currentSegmentShot.version !== segment.shotVersion) reasons.push('shot_changed');
       if (shotSpaceChanged(state, currentSegmentShot, narrative)) reasons.push('space_changed');
       try { if (sceneBlocks(narrative, currentSegmentShot.sceneRef, currentSegmentShot.blockRefs).fingerprint !== segment.narrativeFingerprint) reasons.push('script_changed'); }
@@ -510,7 +516,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       const currentShots = [...new Set(state.shots.map(item => item.shotRef))].map(ref => shot(state, ref));
       const currentPlans = [...new Set(state.plans.map(item => item.planRef))].map(ref => plan(state, ref));
       const currentSequences = [...new Set(sequences.map(item => item.sequenceRef))].map(ref => sequence(state, ref));
-      return { ...state, filmExports: filmSummaries(state, system.fingerprint), sequences, batches: state.batches ?? [], referenceMedia: state.referenceMedia ?? [], spatialLayouts: state.spatialLayouts ?? [],
+      return { ...state, prompts: state.prompts.filter(row => !row.deletedAt), filmExports: filmSummaries(state, system.fingerprint), sequences, batches: state.batches ?? [], referenceMedia: state.referenceMedia ?? [], spatialLayouts: state.spatialLayouts ?? [],
         continuationSourceReviews: state.continuationSourceReviews ?? [],
         videoFeedbacks: state.videoFeedbacks ?? [], videoAdoptions: state.videoAdoptions ?? [], videoRevisions: state.videoRevisions ?? [], videoRevisionReviews: state.videoRevisionReviews ?? [],
         workflows: state.workflows.map(({ graph: _graph, sourceDefinition: _sourceDefinition, ...summary }) => ({ ...summary,
@@ -569,6 +575,21 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
           ...(input.negative ? { negative: input.negative } : {}),
           ...(input.modelContext ? { modelContext: input.modelContext } : {}), source: input.source, createdAt: system.now() });
         return { ref: promptRef, version };
+      });
+    },
+    videoPromptDelete(input: VideoPromptDeleteInput, ctx: ExecutionContext): ProductionWriteOutput {
+      if (!Value.Check(VideoPromptDeleteInputSchema, input)) invalid('删除视频提示词的参数无效。');
+      return write('video_prompt_delete', input, ctx, state => {
+        const selected = prompt(state, input.promptRef, true);
+        const inUse = state.jobs.some(job => {
+          if (!['queued', 'submitting', 'running', 'reconciling', 'collecting'].includes(job.status)) return false;
+          const used = state.plans.find(row => row.planRef === job.planRef && row.version === job.planVersion);
+          return used?.promptRef === input.promptRef || used?.shotPrompts?.some(row => row.promptRef === input.promptRef);
+        });
+        if (inUse) invalid('仍有未完成的视频任务使用这条提示词，请等待完成或取消任务后再删除。');
+        const deletedAt = selected.deletedAt ?? system.now();
+        for (const row of state.prompts) if (row.promptRef === input.promptRef) row.deletedAt = deletedAt;
+        return { ref: input.promptRef };
       });
     },
     spatialLayoutSave(input: SpatialLayoutSaveInput, ctx: ExecutionContext): ProductionWriteOutput {

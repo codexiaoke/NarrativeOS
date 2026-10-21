@@ -118,6 +118,7 @@ export const SpatialLayoutRecordSchema = Type.Object({ layoutRef: ReferenceSchem
   source: CreativeSourceSchema, createdAt: Type.String(),
 }, { additionalProperties: false });
 export const VideoPromptRecordSchema = Type.Object({ promptRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
+  deletedAt: Type.Optional(Type.String({ description: '已删除的提示词仅保留供历史任务追溯，不再出现在当前提示词列表或用于新生成。' })),
   shotRef: ReferenceSchema, shotVersion: Type.Integer({ minimum: 1 }), positive: Type.String({ minLength: 1, maxLength: 8000 }),
   global: Type.Optional(Type.String({ minLength: 1, maxLength: 8000 })),
   negative: Type.Optional(Type.String({ maxLength: 4000 })),
@@ -269,6 +270,7 @@ export const VideoPromptSaveInputSchema = Type.Object({ ...WriteBase, promptRef:
   negative: VideoPromptRecordSchema.properties.negative, modelContext: VideoPromptRecordSchema.properties.modelContext,
   source: CreativeSourceSchema,
 }, { additionalProperties: false });
+export const VideoPromptDeleteInputSchema = Type.Object({ ...WriteBase, promptRef: ReferenceSchema }, { additionalProperties: false });
 export const WorkflowRegisterInputSchema = Type.Object({ ...WriteBase, workflowRef: Type.Optional(ReferenceSchema),
   name: WorkflowRecordSchema.properties.name,
   fileName: Type.String({ minLength: 1, maxLength: 255 }),
@@ -364,6 +366,7 @@ export type ProductionWriteOutput = Static<typeof ProductionWriteOutputSchema>;
 export type ShotSaveInput = Static<typeof ShotSaveInputSchema>;
 export type SpatialLayoutSaveInput = Static<typeof SpatialLayoutSaveInputSchema>;
 export type VideoPromptSaveInput = Static<typeof VideoPromptSaveInputSchema>;
+export type VideoPromptDeleteInput = Static<typeof VideoPromptDeleteInputSchema>;
 export type WorkflowRegisterInput = Static<typeof WorkflowRegisterInputSchema>;
 export const WorkflowCheckInputSchema = Type.Object({ scopeRef: ReferenceSchema, workflowRef: ReferenceSchema,
   serverRef: Type.Optional(ReferenceSchema),
