@@ -133,3 +133,13 @@
 隔离浏览器实际操作验证已有素材选择、上传竖版PNG、更换、清除、重新打开、作品库/概览/侧栏同步，以及设置和上传两种回执丢失后的原请求核对。数据库只有1次上传与3次设置记录，重试未重复提交，原场景候选仍为1项且采用为0。390px和320px下页面宽度分别保持390px、320px，弹窗无横向溢出。首轮发现竖图预览被裁切，修复定位布局后原图完整显示；开发中重建网页使旧测试服务的入口指纹提示更新，重启隔离服务后重新完成正常上传和最终截图。这些早期问题不计作最终通过状态。
 
 [浏览器核对](evaluations/2026-10-21/project-covers/browser-verification.json)、[桌面选图](evaluations/2026-10-21/project-covers/picker-desktop.png)、[手机选图](evaluations/2026-10-21/project-covers/picker-mobile.png)、[概览](evaluations/2026-10-21/project-covers/overview-desktop.png)、[作品库](evaluations/2026-10-21/project-covers/library-desktop.png)留存。截图中的作品和图案均为隔离测试材料；本轮没有为用户正式作品选择封面，没有外部生成或真实客户端自然对话验收。
+
+### 封面功能本机交付
+
+功能源码提交`d40fa1cc`。本机通过发行tgz的npm exec入口完成标准备份升级，版本为`0.1.1-beta.8+cover.20261021.1`，地址仍为`http://127.0.0.1:43123/`。升级前后15张业务表的行数及**原有字段**内容指纹一致，新增封面列保持空值；1部已有作品的封面读取为null，没有代用户指定图片。升级前后视频任务和成片任务均为0，运行中任务为0。保留了更新前数据库备份；没有公开发布npm。
+
+11个已安装网页文件和本轮构建逐字节一致，经正式HTTP地址读取的相同11个文件哈希也一致。准确已安装包复制到隔离实例完成27项安装检查，包含封面原图、封面设置和幂等上传在重启后的读回；双客户端SDK工具目录为90项，核对了新增封面的显式Schema。复用原固定版本FFmpeg，不作为新下载渲染器、真实客户端自然对话或正式浏览器重启后登录验收。
+
+首次直接运行未安装依赖的构建目录CLI因缺少proper-lockfile而在模块载入时退出，没有停止或修改正式实例；随后改用tgz的npm exec入口完成升级。该准备失败不计入通过结果。
+
+[升级回执](evaluations/2026-10-21/project-covers/install.json)、[升级前](evaluations/2026-10-21/project-covers/before-install.json)、[升级后](evaluations/2026-10-21/project-covers/after-install.json)、[网页及HTTP指纹](evaluations/2026-10-21/project-covers/served-web-assets.json)、[准确安装包检查](evaluations/2026-10-21/project-covers/installed-verification.json)分别保留。隔离浏览器实例和安装检查实例均已停止。
