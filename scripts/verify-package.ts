@@ -21,6 +21,7 @@ import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadOutputS
 import { VersionsListOutputSchema, VersionsCompareOutputSchema } from '@narrativeos/contracts/versions';
 import { COMFY_COMPANION_FILES } from './package-resource-filter.js';
 import { RecommendedWorkflowReadOutputSchema, RecommendedWorkflowFileOutputSchema } from '@narrativeos/contracts/production/recommended-workflows';
+import { StyleListOutputSchema, StyleReadInputSchema, StyleReadOutputSchema, StylePreviewInputSchema, StylePreviewOutputSchema } from '@narrativeos/contracts/styles';
 import { AutoDLCreateReadOutputSchema } from '@narrativeos/contracts/configuration/autodl';
 const reuseIndex = process.argv.indexOf('--reuse-installed-root');
 const reuseRoot = reuseIndex >= 0 ? process.argv[reuseIndex + 1] : undefined;
@@ -60,7 +61,7 @@ try {
   const companionPrefix = 'package/resources/integrations/comfyui/narrativeos-h3-continuation/';
   const allowedCompanionMember = (name: string) => name.startsWith(companionPrefix) && COMFY_COMPANION_FILES.some(file => name === companionPrefix + file);
   const allowedRecommendedMember = (name: string) => /^package\/resources\/integrations\/autodl\/recommended\/[a-z][a-z0-9-]{0,79}\/versions\/[0-9]+[.][0-9]+[.][0-9]+\/(manifest[.]json|workflow-api[.]json|input-mapping[.]json|README[.]md)$/.test(name);
-  assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/fonts\/(NotoSansSC-Regular\.otf|OFL\.txt|README\.md)|resources\/migrations\/[^/]+\.sql|resources\/(skills\/((co-creation|storycraft|creative-research|revision-review|visual-assets|shot-planning|video-prompting|fantasy-drama|revenge-drama|family-drama|period-power-drama|serial-creation|romance-drama|suspense-drama|comedy-drama|novel-adaptation|plot-development|literary-drama|art-direction|voice-performance|video-review|scene-direction|cinematography|film-editing|script-review|sound-design)\/SKILL\.md|video-prompting\/references\/(minimax-h3|h3-writing-playbook|h3-examples)\.md|romance-drama\/references\/relationship-scenes\.md|family-drama\/references\/family-scenes\.md|literary-drama\/references\/perception-scenes\.md|fantasy-drama\/references\/payoff-scenes\.md|art-direction\/references\/visual-design\.md|cinematography\/references\/camera-and-focus\.md|film-editing\/references\/editing-decisions\.md|sound-design\/references\/soundscape-and-mix\.md|voice-performance\/references\/(dialogue-and-sound|h3-voice)\.md|_shared\/(common|decisions|graph|research|persistence|reference-assets|video-production|creative-routing|short-drama-craft|professional-craft|performance-and-editing|chinese-character-and-dialogue|chinese-writing-examples|scene-writing-workshop|storyboard-workshop|asset-retrieval|creative-collaboration|creative-review|development-trials|director-staging|camera-and-focus|production-records|production-research|workflow-binding|shot-reference-continuity|serial-quality|asset-production|production-roles|latent-continuation)\.md)|integrations\/(codex\/(integration\.json|README\.md|templates\/plugin\.json)|workbuddy\/(integration\.json|README\.md|templates\/(connector-meta\.json|icon\.svg))))|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.(1|2|3|4)\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name) || allowedCompanionMember(name) || allowedRecommendedMember(name)));
+  assert.ok(members.every(name => /^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/fonts\/(NotoSansSC-Regular\.otf|OFL\.txt|README\.md)|resources\/migrations\/[^/]+\.sql|resources\/(skills\/((co-creation|storycraft|creative-research|revision-review|visual-assets|shot-planning|video-prompting|fantasy-drama|revenge-drama|family-drama|period-power-drama|serial-creation|romance-drama|suspense-drama|comedy-drama|novel-adaptation|plot-development|literary-drama|art-direction|voice-performance|video-review|scene-direction|cinematography|film-editing|script-review|sound-design)\/SKILL\.md|video-prompting\/references\/(minimax-h3|h3-writing-playbook|h3-examples)\.md|romance-drama\/references\/relationship-scenes\.md|family-drama\/references\/family-scenes\.md|literary-drama\/references\/perception-scenes\.md|fantasy-drama\/references\/payoff-scenes\.md|art-direction\/references\/visual-design\.md|cinematography\/references\/camera-and-focus\.md|film-editing\/references\/editing-decisions\.md|sound-design\/references\/soundscape-and-mix\.md|voice-performance\/references\/(dialogue-and-sound|h3-voice)\.md|_shared\/(common|decisions|graph|research|persistence|reference-assets|video-production|creative-routing|short-drama-craft|professional-craft|performance-and-editing|chinese-character-and-dialogue|chinese-writing-examples|scene-writing-workshop|storyboard-workshop|style-library|asset-retrieval|creative-collaboration|creative-review|development-trials|director-staging|camera-and-focus|production-records|production-research|workflow-binding|shot-reference-continuity|serial-quality|asset-production|production-roles|latent-continuation)\.md)|integrations\/(codex\/(integration\.json|README\.md|templates\/plugin\.json)|workbuddy\/(integration\.json|README\.md|templates\/(connector-meta\.json|icon\.svg))))|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.(1|2|3|4)\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name) || allowedCompanionMember(name) || allowedRecommendedMember(name) || /^package\/resources\/styles\/(catalog\.json|asset-provenance\.json|previews\/[a-f0-9]{64}\.png)$/.test(name)));
   assert.ok(members.includes('package/resources/ontologies/filmmaking/versions/0.1.0/manifest.json'));
   assert.ok(members.includes('package/resources/skills/video-prompting/references/minimax-h3.md'));
   assert.ok(members.includes('package/resources/skills/video-prompting/references/h3-writing-playbook.md'));
@@ -74,6 +75,10 @@ try {
   assert.ok(members.includes('package/resources/skills/_shared/chinese-writing-examples.md'));
   assert.ok(members.includes('package/resources/skills/_shared/scene-writing-workshop.md'));
   assert.ok(members.includes('package/resources/skills/_shared/storyboard-workshop.md'));
+  assert.ok(members.includes('package/resources/skills/_shared/style-library.md'));
+  assert.ok(members.includes('package/resources/styles/catalog.json'));
+  assert.ok(members.includes('package/resources/styles/asset-provenance.json'));
+  assert.equal(members.filter(name=>name.startsWith('package/resources/styles/previews/')).length,24);
   assert.deepEqual(members.filter(name => name.startsWith(companionPrefix)).sort(), COMFY_COMPANION_FILES.map(file => companionPrefix + file).sort());
   assert.ok(!members.some(name => name.includes('/__pycache__/') || /\.(?:pyc|pyo)$/.test(name)));
   assert.ok(members.includes('package/resources/migrations/20261003000100-continuity-pairs.sql'));
@@ -105,6 +110,15 @@ try {
     assert.equal(response.status, 200); return response.json() as Promise<Record<string, unknown>>;
   };
   assert.equal((await fetch(origin)).status, 200); checks.push('built webpage served from installed package');
+  const styleLibrary = await request('/api/styles/list', {});
+  assert.ok(Value.Check(StyleListOutputSchema, styleLibrary)); assert.equal(styleLibrary.total,32);
+  const covers=styleLibrary.styles.filter(row=>row.cover); assert.equal(covers.length,24);
+  for(const style of covers){
+    const response=await fetch(origin+'/api/styles/previews/'+encodeURIComponent(style.styleRef)+'/'+style.version,{headers:{authorization:`Bearer ${identity.clientTokens.codex}`}});
+    assert.equal(response.status,200);assert.equal(response.headers.get('content-type'),'image/png');
+    const bytes=Buffer.from(await response.arrayBuffer());assert.equal(createHash('sha256').update(bytes).digest('hex'),style.cover!.sha256);assert.equal(bytes.length,style.cover!.sizeBytes);
+  }
+  checks.push('installed 32-style catalog and all 24 original preview files are served with exact hashes');
   const rendering = await request('/api/films/readiness', {}); assert.equal(rendering.ready, true); assert.ok(typeof rendering.ffmpegVersion === 'string'); checks.push('installed FFmpeg and bundled Chinese font are executable with general lifecycle scripts disabled');
   const created = await request('/api/projects/create', { name: '发行包持久化验收', idempotencyKey: 'acceptance-one' });
   assert.ok(Value.Check(ProjectCreateOutputSchema, created));
@@ -153,7 +167,7 @@ try {
     assert.equal(await readFile(join(destination, 'skills/video-prompting/references/minimax-h3.md'), 'utf8'),
       await readFile(join(active.packageDirectory, 'resources/skills/video-prompting/references/minimax-h3.md'), 'utf8'));
     const resources = JSON.parse(await readFile(join(destination, 'narrativeos-resources.json'), 'utf8'));
-    assert.equal(resources.contractVersion, '0.19.0');
+    assert.equal(resources.contractVersion, '0.20.0');
     for (const [file, digest] of Object.entries(resources.files)) assert.equal(createHash('sha256').update(await readFile(join(destination, file))).digest('hex'), digest);
     for (const schema of EntityPayloadSchema.anyOf) {
       const file = join(destination, 'skills/co-creation/references/contracts', `${schema.properties.entityType.const}.json`);
@@ -184,9 +198,11 @@ try {
       await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name], cwd: scratch }));
       clients.push(client);
       const tools = (await client.listTools()).tools;
-      assert.equal(tools.length, 91);
+      assert.equal(tools.length, 99);
       for (const [toolName, inputSchema, outputSchema] of [
         ['project_cover_import', ProjectCoverImportInputSchema, ProjectCoverWriteOutputSchema],
+        ['style_read', StyleReadInputSchema, StyleReadOutputSchema],
+        ['style_preview', StylePreviewInputSchema, StylePreviewOutputSchema],
         ['latent_inspect', LatentInspectInputSchema, LatentInspectOutputSchema],
         ['continuation_source_review_save', ContinuationSourceReviewSaveInputSchema, ProductionWriteOutputSchema],
       ] as const) {
@@ -196,9 +212,16 @@ try {
       }
       for (const requiredTool of ['compute_status', 'compute_power', 'image_prepare', 'video_inspect', 'video_revision_save', 'video_revision_review_save', 'asset_semantics_read', 'asset_semantics_save', 'asset_library_search', 'novel_source_import', 'series_context_read', 'asset_context_read', 'character_look_save', 'asset_requirement_save', 'image_prompt_save', 'asset_import', 'asset_adopt',
         'recommended_workflow_read', 'recommended_workflow_select', 'recommended_workflow_file_read', 'compute_application_check', 'compute_instance_create', 'compute_creation_read', 'compute_creation_status', 'film_preview_read', 'film_preview_submit',
-        'film_readiness', 'film_export_read', 'film_export_submit', 'film_export_cancel', 'film_export_retry', 'video_batch_submit', 'video_batch_cancel', 'task_read', 'generation_server_read', 'studio_read', 'image_preview', 'shot_save', 'video_prompt_delete', 'video_prompt_save', 'workflow_register', 'workflow_check', 'global_workflow_read', 'global_workflow_register', 'global_workflow_publish', 'global_workflow_default_set', 'global_workflow_check', 'script_outline_read', 'ontology_upgrade_preview', 'continuity_report_read', 'asset_library_read', 'asset_library_reuse', 'voice_identity_read', 'voice_identity_save', 'reference_media_reuse', 'video_plan_save', 'video_job_submit', 'sequence_save', 'latent_inspect', 'continuation_source_review_save']) {
+        'film_readiness', 'film_export_read', 'film_export_submit', 'film_export_cancel', 'film_export_retry', 'video_batch_submit', 'video_batch_cancel', 'task_read', 'generation_server_read', 'studio_read', 'image_preview', 'shot_save', 'video_prompt_delete', 'video_prompt_save', 'workflow_register', 'workflow_check', 'global_workflow_read', 'global_workflow_register', 'global_workflow_publish', 'global_workflow_default_set', 'global_workflow_check', 'script_outline_read', 'ontology_upgrade_preview', 'continuity_report_read', 'asset_library_read', 'asset_library_reuse', 'voice_identity_read', 'voice_identity_save', 'reference_media_reuse', 'video_plan_save', 'video_job_submit', 'sequence_save', 'latent_inspect', 'continuation_source_review_save', 'style_library_read', 'style_read', 'style_preview', 'style_save', 'style_favorite_set', 'style_archive_set', 'style_project_read', 'style_apply']) {
         assert.ok(tools.some(tool => tool.name === requiredTool), `${name} missing ${requiredTool}`);
       }
+      const styleList=await client.callTool({name:'style_library_read',arguments:{kind:'visual',limit:1}});
+      assert.ok(Value.Check(StyleListOutputSchema,styleList.structuredContent));
+      const firstStyle=styleList.structuredContent.styles[0]!;
+      const preview=await client.callTool({name:'style_preview',arguments:{styleRef:firstStyle.styleRef,version:firstStyle.version}});
+      assert.ok(Value.Check(StylePreviewOutputSchema,preview.structuredContent));
+      assert.ok(Array.isArray(preview.content)); const image=preview.content.find(row=>row.type==='image');assert.ok(image&&typeof image.data==='string');
+      assert.equal(createHash('sha256').update(Buffer.from(image.data,'base64')).digest('hex'),firstStyle.cover!.sha256);
       const recommendations = await client.callTool({ name: 'recommended_workflow_read', arguments: {} });
       assert.ok(Value.Check(RecommendedWorkflowReadOutputSchema, recommendations.structuredContent));
       const preset = recommendations.structuredContent.presets.find(row => row.presetRef === 'h3-v8-guide' && row.version === '1.0.0')!;

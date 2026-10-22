@@ -7,6 +7,8 @@ description: 为 NarrativeOS 人物、场景、道具和分镜设计图片用途
 
 创作与图片生成使用当前客户端能力；NarrativeOS 保存设计、提示词、候选及采用。沿用用户已确认的风格、身份、用途和授权，不把每张图都变成新的审批流程。涉及重要未定方向时按 [项目与协作约定](../_shared/common.md) 共创；用户明确先定脸、分步验收等要求按其约定推进。
 
+处理本作的表达或外观时，按 [风格库](../_shared/style-library.md) 读取已选方向与本作调整，仅使用当前环节需要的写法和示例；具体人物与场面仍以正式正文为准。
+
 ## 只取当前动作需要的资料
 
 已有项目、对象资料和准确引用可复用。缺少人物正文时用 `context_read(entityRef=..., claimsLimit=0)`；需要关系或来源核对时再按同一 revision 读取图谱。人物资产用 `asset_context_read`，场景、道具及分镜用 `studio_read`；已知候选或用途时用相应 ref 定位，默认读取当前版本。修改已有提示词才加 `includePrompts=true`，对照历史才加 `detail=full`；省略的数据不代表不存在。
