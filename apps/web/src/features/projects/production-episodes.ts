@@ -2,6 +2,10 @@ import type { ContentReadInput, ContentReadOutput, EntityRecord } from '@narrati
 import type { ProductionReadOutput } from '@narrativeos/contracts/production';
 
 type Shot = ProductionReadOutput['shots'][number];
+export function productionPlanHasShot(plan: ProductionReadOutput['plans'][number], shotRef: string | undefined): boolean {
+  return plan.shotRef === shotRef || (plan.nativeTimeline ?? plan.shotPrompts ?? []).some(row => row.shotRef === shotRef);
+}
+
 export type ProductionEpisode = {
   key: string; label: string; title: string; kind: 'episode' | 'unassigned' | 'unresolved'; shots: Shot[];
 };

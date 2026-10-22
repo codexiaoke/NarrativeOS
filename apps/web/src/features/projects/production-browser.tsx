@@ -3,7 +3,7 @@ import type { ProductionReadOutput } from '@narrativeos/contracts/production';
 import { AssetAdoptionBadge } from '@/components/media/asset-adoption-badge';
 import { Icon } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
-import type { ProductionEpisode } from './production-episodes';
+import { productionPlanHasShot, type ProductionEpisode } from './production-episodes';
 
 type Shot = ProductionReadOutput['shots'][number];
 type Plan = ProductionReadOutput['plans'][number];
@@ -37,8 +37,7 @@ export function ProductionEpisodeCards({ groups, data, selectedKey, disabled, on
   return <section className="production-episodes" aria-label="制作分集">
     <div className="production-episode-heading"><div className="production-picker-label"><h2>分集</h2><span>先选分集，再查看本集镜头与候选</span></div><Button variant="ghost" disabled={disabled} onClick={onRefresh}>刷新进度</Button></div>
     <div ref={listRef} className="production-episode-cards" role="group" aria-label="选择制作分集">{groups.map(group => {
-      const shotRefs = new Set(group.shots.map(shot => shot.shotRef));
-      const plans = data.plans.filter(plan => shotRefs.has(plan.shotRef));
+      const plans = data.plans.filter(plan => group.shots.some(shot => productionPlanHasShot(plan, shot.shotRef)));
       const jobs = data.jobs.filter(job => plans.some(plan => plan.planRef === job.planRef && plan.version === job.planVersion));
       return <button type="button" key={group.key} disabled={disabled} aria-pressed={selectedKey === group.key} aria-label={`${group.label}：${group.title}`} onClick={() => onSelect(group.key)}>
         <span className="production-episode-label">{group.label}{selectedKey === group.key && <span>正在查看</span>}</span>
@@ -59,14 +58,15 @@ export function ProductionShotDirectory({ shots, data, selectedRef, disabled, on
     <div className="asset-directory-heading"><h2>镜头</h2><span>{shots.length}</span></div>
     <label className="detail-search"><Icon name="search" /><input aria-label="搜索制作镜头" placeholder="搜索镜头" value={query} onChange={event => setQuery(event.target.value)} /></label>
     <nav ref={listRef} className="asset-directory-list" aria-label="切换制作镜头">{visible.map(shot => {
-      const plans = data.plans.filter(plan => plan.shotRef === shot.shotRef);
+      const plans = data.plans.filter(plan => productionPlanHasShot(plan, shot.shotRef));
       const jobs = data.jobs.filter(job => plans.some(plan => plan.planRef === job.planRef && plan.version === job.planVersion));
       const active = jobs.filter(job => !terminal.has(job.status)).length;
       const currentPlans = plans.filter(plan => !plans.some(other => other.planRef === plan.planRef && other.version > plan.version));
+      const awaitingSource = currentPlans.length > 0 && currentPlans.every(plan => plan.generationMode === 'latent_continuation' && !plan.continuation);
       const adopted = currentPlans.filter(plan => data.videoAdoptions?.some(row => row.planRef === plan.planRef && row.planVersion === plan.version)).length;
       return <button type="button" key={shot.shotRef} disabled={disabled} title={shot.title} aria-label={`查看镜头：${shot.title}`} aria-current={selectedRef === shot.shotRef ? 'page' : undefined} onClick={() => onSelect(shot.shotRef)}>
         <span className="production-shot-number" aria-hidden="true">{String(shots.indexOf(shot) + 1).padStart(2, '0')}</span>
-        <span><strong>{shot.title}</strong><small>约 {Number(shot.durationSeconds.toFixed(2))} 秒 · {jobs.length} 个候选</small><small>{active ? `${active} 项进行中` : !plans.length ? '尚无方案' : !jobs.length ? '等待生成' : '查看候选'}</small>{adopted > 0 && <small data-adopted="true"><Icon name="check" />已采用 {adopted} 段</small>}</span>
+        <span><strong>{shot.title}</strong><small>约 {Number(shot.durationSeconds.toFixed(2))} 秒 · {jobs.length} 个候选</small><small>{active ? `${active} 项进行中` : !plans.length ? '尚无方案' : !jobs.length ? awaitingSource ? '待绑定来源' : '待生成' : '查看候选'}</small>{adopted > 0 && <small data-adopted="true"><Icon name="check" />已采用 {adopted} 段</small>}</span>
       </button>;
     })}</nav>
     {!visible.length && <p className="detail-muted">{shots.length ? '没有匹配的镜头。' : '镜头保存后会出现在这里。'}</p>}

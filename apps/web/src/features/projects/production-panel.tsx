@@ -1,7 +1,7 @@
 import { Icon } from '@/components/ui/icon';
 import { AssetAdoptionBadge } from '@/components/media/asset-adoption-badge';
 import { ProductionEpisodeCards, ProductionShotDirectory, ProductionPlanCards, VideoCandidateCards, videoStatusNames as statusName } from './production-browser';
-import { productionEpisodes, readProductionStructure, selectedProductionEpisode } from './production-episodes';
+import { productionEpisodes, productionPlanHasShot, readProductionStructure, selectedProductionEpisode } from './production-episodes';
 import { ContentReadOutputSchema, type EntityRecord } from '@narrativeos/contracts/changes';
 import { OutputArtifacts } from '@/components/media/output-artifacts';
 import { useCallback, useEffect, useState } from 'react';
@@ -149,7 +149,7 @@ export function ProductionPanel({ scopeRef, mode = 'production', initialJobRef }
     if (selectedEpisode && selectedShot) setEpisodeShotRefs(current => ({ ...current, [selectedEpisode.key]: selectedShot.shotRef }));
     setEpisodeKey(key); setShotRef(episodeShotRefs[key] ?? ''); setPlanKey(''); setJobRef('');
   }
-  const plans = data?.plans.filter(row => row.shotRef === selectedShot?.shotRef || (row.nativeTimeline ?? row.shotPrompts ?? []).some(segment => segment.shotRef === selectedShot?.shotRef)) ?? [];
+  const plans = data?.plans.filter(row => productionPlanHasShot(row, selectedShot?.shotRef)) ?? [];
   const selectedPlan = plans.find(row => `${row.planRef}:${row.version}` === planKey) ?? plans.find(row => row.planRef === requestedPlan?.planRef && row.version === requestedPlan.version) ?? plans.filter(row => latest(plans.filter(other => other.planRef === row.planRef))?.version === row.version).at(-1);
   const candidateJobs = data?.jobs.filter(row => row.planRef === selectedPlan?.planRef && row.planVersion === selectedPlan.version) ?? [];
   const selectedJob = candidateJobs.find(row => row.jobRef === jobRef) ?? candidateJobs.at(-1);
