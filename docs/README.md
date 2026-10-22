@@ -51,6 +51,7 @@
 | [故事剧本与分镜的专业研发调研](research/story-script-storyboard-quality-research-2026-10-06.md) | 故事研发、场次审读、调度与分镜、声音预演及按问题返修的方法与实施建议 |
 | [社区与个人创作者经验](research/community-creator-quality-research-2026-10-06.md) | 中文创作手记、编剧与分镜社区讨论、实际修改自述及适用边界 |
 | [中文剧本与小说的语言及文化语境](research/chinese-story-language-and-cultural-context-2026-10-15.md) | 中文原文细读、作者与主创自述、厨房戏具体诊断及外部技能取舍；研究不等于改稿已通过 |
+| [RH 剧场风格库对照调研](research/rh-style-library-2026-10-22.md) | 已登录页面的画面与导演风格库观察、现有能力缺口、中国语境候选及实施建议；尚未实施 |
 
 ## 文档之间的关系
 
