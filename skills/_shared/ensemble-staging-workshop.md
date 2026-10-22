@@ -29,7 +29,7 @@
 | --- | --- | --- |
 | 阻止误搬 | 南侧中广景交代四人。罗叔右手扶住靠窗椅背，椅脚还在地上。小林说第一句，罗叔保持接触回问第二句；阿娟在门口，老余在收纳架旁 | 两人问答与停手是同一件事；不先让椅子搬走再复位，不另加手机和四张反应特写 |
 | 说清保留哪排 | 保持同侧，画面同时容纳小林的指向、罗叔和靠窗椅子。小林说第三句；罗叔松开椅背，留在原处 | 观众可把“这排”与实际椅子对应。无需再靠标牌小字解释，也不靠特写拍每根手指 |
-| 执行新的安排 | 同侧转看门口与南侧收纳处。阿娟说第四句，双手拿起门边一把已经折好的椅子向架子走；老余让出落放位置。窗边椅子仍留着 | 有一个可见结果即可结束本段，不强迫在句尾前搬完整个活动室。老余不被删掉，也不被改成新说话人 |
+| 执行新的安排 | 同侧转看门口与南侧收纳处。阿娟说第四句，双手拿起门边一把已经折好的椅子向架子走；老余让出落放位置。窗边椅子仍留着 | 阿娟把这一把椅子放稳在架子边再松手，老余仍让着落放位置；不把悬着椅子交给下个生成任务。不强迫在句尾前搬完整个活动室。老余不被删掉，也不被改成新说话人 |
 
 这三个阶段可在能接收完整提示的同一次原生多镜头任务内安排，也可用成立的连续调度覆盖；不是默认三项生成任务。先按 [估时与表演](timing-and-performance.md) 试读并推演拿椅、让路与结束位置，再选择真实工作流支持的窗口。不能把改前十二秒直接保留为改后时长，也不能用一段文字过载就推导“最多两个人”。
 
@@ -49,7 +49,7 @@ Everyone moves chairs quickly while the camera circles them. Cut rapidly between
 [Shot 1] A medium-wide view from the south side of the activity room keeps the north window row, the west doorway and all four adults spatially legible. <Subject 2>, Luo, rests his right hand on the back of a window-row chair; all its feet remain on the floor. <Subject 1>, Xiaolin (S1), looks at Luo and says: <d>[Chinese] 先别搬，这排留着。</d> Luo pauses without lifting the chair and replies as <Subject 2> (S2): <d>[Chinese] 不是说都收吗？</d> <Subject 3>, Ajuan, remains beside the folded chair near the west doorway. <Subject 4>, Yu, stays by the south storage rack, listening without speaking. The camera remains on this side of their working space.
 ```
 
-下一阶段继续同一次停手，不重新抓起或放回椅子；最后阶段只安排阿娟拿一把椅子、老余让路。将删除的绕场、手机、拿杯、全部收完要求从真实会被拼接的共用提示及局部提示中同步撤去，不能只改聊天里的分镜表。保留原句和既定画风，按完整模式加入默认1.5×或用户覆盖的节奏意图，不叠加后期倍速。
+下一阶段继续同一次停手，不重新抓起或放回椅子；最后阶段安排阿娟拿一把椅子、老余让路，阿娟落放稳妥后松手。将删除的绕场、手机、拿杯、全部收完要求从真实会被拼接的共用提示及局部提示中同步撤去，不能只改聊天里的分镜表。保留原句和既定画风，按完整模式加入默认1.5×或用户覆盖的节奏意图，不叠加后期倍速。
 
 ## 怎样判断返修是否有用
 

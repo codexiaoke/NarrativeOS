@@ -39,6 +39,8 @@
 
 实践入口见 [调度与预演](director-staging.md)。专业方法由外部客户端结合作品运用，不新增内置导演、自动语义判定或统一节奏评分。
 
+2026-10-22导演台调研补充：[ASC机位与调度](https://theasc.com/article/shot-craft-where-do-you-put-the-camera/)用于先排演完整场面再选机位；[Adobe动作接切](https://www.adobe.com/creativecloud/video/hub/ideas/what-is-continuity-editing-in-film.html)说明动作中切镜可以成立，不等于必须跨采样分组。社区实现分别参考[seesee H3 Director固定版](https://github.com/seesee75-commits/ComfyUI-MiniMaxH3-Director/tree/fc74efe63a22636cfdc6100e997d25407935f1cf)的预览/执行共用编译路径，以及[Motion Director固定版](https://github.com/j955229/ComfyUI-MiniMax-H3-Motion-Director/tree/f99390645533c0993a8914f2585d7199ebc3e8e2)对上下文、新内容和导出的区分。这里借鉴核对方式，不安装节点、不替换用户工作流，也不把社区功能称为官方质量保证。
+
 ## 估时表演与返修的应用依据
 
 2026-10-22重读下列原文后，将方法落实为 [估时与表演](timing-and-performance.md)、[道具站位接续](continuity-workshop.md)、[返修复查](revision-workshop.md) 三个原创练习。样例秒数、人物和操作路径由本项目设计，未经生成验证，不是来源给出的标准答案。
