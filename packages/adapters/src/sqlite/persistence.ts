@@ -1,3 +1,4 @@
+import type { StyleLibraryState } from '@narrativeos/contracts/styles';
 import type { CreativeReviewState } from '@narrativeos/contracts/reviews';
 import { createContentRepository } from './content-repository.js';
 import { createAutoDLCreationRepository } from './autodl-creations.js';
@@ -113,6 +114,16 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
         if (changed.changes !== 1) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '视觉素材已更新，请重新读取。', retryable: false });
       },
     },
+    styles: {
+      read() { const row = db.prepare('SELECT state_json FROM style_library WHERE singleton=1').get() as { state_json: string } | undefined; return row ? JSON.parse(row.state_json) as StyleLibraryState : undefined; },
+      save(state, expectedRevision) {
+        const conflict = () => { throw new BusinessError({ code: 'REVISION_CONFLICT', message: '风格库已更新，请重新读取。', retryable: false }); };
+        if (expectedRevision === 'styles:empty') {
+          if (db.prepare('SELECT 1 FROM style_library WHERE singleton=1').get()) conflict();
+          db.prepare('INSERT INTO style_library(singleton,revision,state_json) VALUES(1,?,?)').run(state.revision, JSON.stringify(state));
+        } else if (db.prepare('UPDATE style_library SET revision=?,state_json=? WHERE singleton=1 AND revision=?').run(state.revision, JSON.stringify(state), expectedRevision).changes !== 1) conflict();
+      },
+    },
     globalWorkflows: {
       read() {
         const row = db.prepare('SELECT state_json FROM global_workflow_library WHERE singleton=1').get() as { state_json: string } | undefined;
@@ -215,7 +226,7 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
     },
   };
   return {
-    read: { projects, decisions: tx.decisions, content: tx.content, media: tx.media, studio: tx.studio, production: tx.production, globalWorkflows: tx.globalWorkflows, library: tx.library, reviews: tx.reviews, autodlCreations: tx.autodlCreations },
+    read: { projects, decisions: tx.decisions, content: tx.content, media: tx.media, studio: tx.studio, production: tx.production, globalWorkflows: tx.globalWorkflows, styles: tx.styles, library: tx.library, reviews: tx.reviews, autodlCreations: tx.autodlCreations },
     transaction(work) {
       return db.transaction(() => {
         const result = work(tx);

@@ -10,3 +10,5 @@ export { writeArchiveFiles, verifyArchiveFiles, copyArchiveData } from './archiv
 export { createOutputArtifactFiles } from './output-artifacts.js';
 export { createH3LatentFiles } from './h3-latent.js';
 export { loadRecommendedWorkflows } from './recommended-workflows.js';
+
+export { loadStyleCatalog } from './styles.js';

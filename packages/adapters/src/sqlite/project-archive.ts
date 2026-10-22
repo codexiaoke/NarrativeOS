@@ -1,3 +1,4 @@
+import { StyleLibraryStateSchema, type StyleLibraryState } from '@narrativeos/contracts/styles';
 import { GlobalWorkflowStateSchema } from '@narrativeos/contracts/production/workflows';
 import { CreativeReviewStateSchema } from '@narrativeos/contracts/reviews';
 import Database from 'better-sqlite3';
@@ -25,6 +26,7 @@ function checkDatabase(db: Database.Database) {
     ['studio_states', StudioStateSchema, 'state_json'], ['production_states', ProductionStateSchema, 'state_json'],
     ['library_states', LibraryStateSchema, 'state_json'],
     ['creative_review_states', CreativeReviewStateSchema, 'state_json'],
+    ['style_library', StyleLibraryStateSchema, 'state_json'],
     ['global_workflow_library', GlobalWorkflowStateSchema, 'state_json'],
   ] as const) for (const row of db.prepare(`SELECT ${column} AS value FROM ${table}`).all() as { value: string }[]) {
     if (!Value.Check(schema, JSON.parse(row.value))) throw new Error(`作品包中的 ${table} 数据不符合当前契约。`);
@@ -40,7 +42,14 @@ export function archiveDatabaseInfo(path: string) {
     for (const row of db.prepare('SELECT cover_state_json FROM projects WHERE cover_state_json IS NOT NULL').all() as { cover_state_json: string }[]) {
       collect((JSON.parse(row.cover_state_json) as ProjectCoverState).cover ?? undefined);
     }
-    for (const table of ['media_states', 'studio_states', 'production_states']) for (const row of db.prepare(`SELECT state_json FROM ${table}`).all() as { state_json: string }[]) {
+    for (const row of db.prepare('SELECT state_json FROM style_library').all() as { state_json: string }[]) {
+      for (const style of (JSON.parse(row.state_json) as StyleLibraryState).styles) collect(style.cover);
+    }
+    for (const row of db.prepare('SELECT snapshot_json FROM content_snapshots').all() as { snapshot_json: string }[]) {
+      const snapshot = JSON.parse(row.snapshot_json) as import('@narrativeos/contracts/changes').ContentSnapshot;
+      for (const entity of snapshot.entities) if (entity.payload.entityType === 'DevelopmentProposal') collect(entity.payload.data.styleSelection?.style.cover);
+    }
+    for (const table of ['media_states' , 'studio_states', 'production_states']) for (const row of db.prepare(`SELECT state_json FROM ${table}`).all() as { state_json: string }[]) {
       const state = JSON.parse(row.state_json);
       if (table === 'production_states') {
         const production = state as ProductionState;
@@ -74,6 +83,7 @@ export function selectArchiveProject(path: string, projectRef: string) {
       // Used global workflow versions are frozen in this project's production state.
       // Instance defaults and unrelated shared entries are not part of a project export.
       db.prepare('DELETE FROM global_workflow_library').run();
+      db.prepare('DELETE FROM style_library').run();
       db.prepare('DELETE FROM autodl_creation_requests').run();
       // Instance operations are deliberately not portable.
       db.prepare("DELETE FROM operations WHERE scope_ref='instance'").run();

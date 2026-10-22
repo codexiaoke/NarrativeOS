@@ -1,5 +1,5 @@
 import { createAutoDLClient } from '@narrativeos/adapters/autodl';
-import { loadRecommendedWorkflows } from '@narrativeos/adapters/files';
+import { loadRecommendedWorkflows, loadStyleCatalog } from '@narrativeos/adapters/files';
 import { BusinessError } from '@narrativeos/contracts/common';
 import { initializeRuntime, acquireRuntimeLock, readPrivateJson, atomicJson, createAccountStore, createMediaFiles, createVideoFiles, createOutputArtifactFiles, createReferenceMediaFiles, createH3LatentFiles } from '@narrativeos/adapters/files';
 import { createComfyClient } from '@narrativeos/adapters/comfyui';
@@ -14,11 +14,12 @@ import { createApplication } from '@narrativeos/core/application';
 import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
 import { system } from '@narrativeos/adapters/system';
 import { createServer, type ClientCredential } from './http/create-server.js';
-export function bootstrap(options: { databasePath: string; migrationsDirectory: string; recommendedWorkflowDirectory?: string; ontologyPath?: string; fontPath?: string; credentials: readonly ClientCredential[]; instanceId: string; config?: ApplicationConfig; configPath?: string; accountPath?: string; webDirectory?: string; version?: string; isMaintaining?: () => Promise<boolean> }) {
+export function bootstrap(options: { databasePath: string; migrationsDirectory: string; recommendedWorkflowDirectory?: string; styleDirectory?: string; ontologyPath?: string; fontPath?: string; credentials: readonly ClientCredential[]; instanceId: string; config?: ApplicationConfig; configPath?: string; accountPath?: string; webDirectory?: string; version?: string; isMaintaining?: () => Promise<boolean> }) {
   const ontology = options.ontologyPath ? loadOntology(options.ontologyPath) : undefined;
   const persistence = createSqlitePersistence(options);
   const configuration = options.configPath ? createConfigurationStore(options.configPath) : undefined;
   const application = createApplication({ persistence, system, mediaFiles: createMediaFiles(join(dirname(options.databasePath), 'media')),
+    styleCatalog: loadStyleCatalog(options.styleDirectory ?? resolve('styles')),
     recommendedWorkflows: loadRecommendedWorkflows(options.recommendedWorkflowDirectory ?? resolve('integrations/autodl/recommended')),
     autodl: createAutoDLClient(), videoFiles: createVideoFiles(join(dirname(options.databasePath), 'video')), outputArtifactFiles: createOutputArtifactFiles(join(dirname(options.databasePath), 'video')), comfy: createComfyClient(),
     h3LatentFiles: createH3LatentFiles(join(dirname(options.databasePath), 'video')),
@@ -76,6 +77,7 @@ export async function serveInstalled(root: string, packageDirectory: string) {
       if (active && active.version !== manifest.version) throw new Error('此进程不是当前激活版本。');
     }
     server = bootstrap({ databasePath: paths.database, migrationsDirectory: join(packageDirectory, 'resources', 'migrations'), webDirectory: join(packageDirectory, 'dist', 'web'),
+      styleDirectory: join(packageDirectory, 'resources', 'styles'),
       recommendedWorkflowDirectory: join(packageDirectory, 'resources', 'integrations', 'autodl', 'recommended'),
       ontologyPath: join(packageDirectory, 'resources', 'ontologies', 'filmmaking', 'versions', '0.4.0', 'manifest.json'),
       isMaintaining: async () => { try { await access(paths.upgrade); return true; } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; } },

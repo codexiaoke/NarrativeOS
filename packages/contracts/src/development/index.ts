@@ -1,3 +1,4 @@
+import { StyleSelectionSchema } from '../styles/index.js';
 import { Type, ReferenceSchema, type Static } from '../common/index.js';
 const text = () => Type.Optional(Type.String({ minLength: 1, maxLength: 12000 }));
 const refs = () => Type.Optional(Type.Array(ReferenceSchema, { maxItems: 40, uniqueItems: true }));
@@ -15,6 +16,7 @@ export const DevelopmentProposalDataSchema = Type.Object({
   status: Type.Optional(Type.Union(['draft', 'proposed', 'adopted', 'rejected'].map(value => Type.Literal(value)))),
   description: text(), rationale: text(), consequences: text(), openIssues: text(),
   contextRefs: refs(), sourceRefs: refs(), resultRefs: refs(),
+  styleSelection: Type.Optional(StyleSelectionSchema),
 }, { additionalProperties: false, description: '每个研发方向独立保存；状态由授权的客户端或用户明确填写，不以保存、生成或评分自动采用，也不自动重写关联正文。' });
 export type AdaptationPlanData = Static<typeof AdaptationPlanDataSchema>;
 export type DevelopmentProposalData = Static<typeof DevelopmentProposalDataSchema>;

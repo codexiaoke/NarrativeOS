@@ -1,3 +1,5 @@
+import type { StyleCatalog } from '../ports/styles.js';
+import { createStyles } from './styles/create-styles.js';
 import { createAutoDL } from './configuration/create-autodl.js';
 import { createProjectCovers } from './projects/create-project-covers.js';
 import type { AutoDLClient } from '../ports/autodl.js';
@@ -33,7 +35,7 @@ export type { ExecutionContext } from './execution-context.js';
 
 export function createApplication(ports: { persistence: Persistence; system: System; ontology?: Ontology; mediaFiles?: MediaFiles;
   outputArtifactFiles?: import('../ports/production.js').OutputArtifactFiles; h3LatentFiles?: H3LatentFiles; videoFiles?: VideoFiles; referenceMediaFiles?: ReferenceMediaFiles; filmRenderer?: FilmRenderer; mediaInspector?: MediaInspector; comfy?: ComfyClient; getComfyUrl?: () => Promise<string>; getComfyServers?: () => Promise<GenerationServerCatalog>;
-  configuration?: ConfigurationStore; autodl?: AutoDLClient; recommendedWorkflows?: RecommendedWorkflowCatalog }) {
+  styleCatalog?: StyleCatalog; configuration?: ConfigurationStore; autodl?: AutoDLClient; recommendedWorkflows?: RecommendedWorkflowCatalog }) {
   const { persistence, system } = ports;
   const decisions = createDecisions({ persistence });
   const ontology = ports.ontology ? structuredClone(validateOntology(ports.ontology)) : undefined;
@@ -51,6 +53,7 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
         const apiUrl = await ports.getComfyUrl!(); return serverCatalog({ apiUrl }, system.fingerprint(apiUrl)); }) }) : undefined;
   const content = createContent({ persistence, system, ...(ontology ? { ontology } : {}) });
   return {
+    styles: createStyles({ persistence, system, content, ...(ports.styleCatalog ? { catalog: ports.styleCatalog } : {}), ...(ports.mediaFiles ? { files: ports.mediaFiles } : {}) }),
     ...createProjectCovers({ persistence, system, ...(ports.mediaFiles ? { files: ports.mediaFiles } : {}) }),
     ...createNovelImport(content.changesCommit, system),
     configuration: ports.configuration ? createConfiguration({ configuration: ports.configuration }) : undefined,

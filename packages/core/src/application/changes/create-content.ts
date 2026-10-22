@@ -64,11 +64,11 @@ export function createContent(ports: { persistence: Persistence; system: System;
         addedPredicates: canUpgrade ? ontology!.predicates.filter(row => !state.ontology.predicates.some(old => old.name === row.name)).map(row => row.name) : [] };
     },
     ...createVersionReaders({ persistence, system, readSnapshot(scopeRef, version, ctx) { const project = open(scopeRef, ctx, 'read'); return snapshot(scopeRef, version ?? project.scope.revision); } }),
-    async changesCommit(input: ChangesCommitInput, ctx: ExecutionContext): Promise<ChangesCommitOutput> {
+    async changesCommit(input: ChangesCommitInput, ctx: ExecutionContext, internal?: { styleApplyFingerprint: string }): Promise<ChangesCommitOutput> {
       check(ChangesCommitInputSchema, input);
       const project = open(input.scopeRef, ctx, 'write');
-      const operation = { clientId: ctx.clientId, action: 'changes_commit', scopeRef: input.scopeRef, key: input.idempotencyKey };
-      const fingerprint = system.fingerprint(input);
+      const operation = { clientId: ctx.clientId, action: internal ? 'style_apply' : 'changes_commit', scopeRef: input.scopeRef, key: input.idempotencyKey };
+      const fingerprint = internal?.styleApplyFingerprint ?? system.fingerprint(input);
       function replay(tx: UnitOfWork): ChangesCommitOutput | undefined {
         const prior = tx.operations.find(operation);
         if (!prior) return undefined;
@@ -98,6 +98,13 @@ export function createContent(ports: { persistence: Persistence; system: System;
       }
       const next = structuredClone(restored ?? initial);
       if (upgrade) next.ontology = structuredClone(ontology!);
+      // Choosing a style is explicit authorization to store this direction. Older
+      // projects gain the installed additive schema in the same atomic revision.
+      if (internal && !next.ontology.entities.includes('DevelopmentProposal')) {
+        if (!ontology?.entities.includes('DevelopmentProposal')) invalid('当前服务尚未安装风格所需的本体能力。');
+        assertAdditiveUpgrade(next.ontology, ontology!);
+        next.ontology = structuredClone(ontology!);
+      }
       next.revision = system.newRef('rev');
       const refs = new Map<string, string>();
       const newBlocks = new Set<string>();
@@ -184,6 +191,18 @@ export function createContent(ports: { persistence: Persistence; system: System;
             next.claims[index] = record;
           }
           changedClaims.push(record);
+        }
+      }
+      const styleKinds = new Set<string>();
+      for (const row of next.entities) {
+        if (row.payload.entityType !== 'DevelopmentProposal') continue;
+        const selection = row.payload.data.styleSelection;
+        const before = initial.entities.find(old => old.entityRef === row.entityRef)?.payload;
+        const previous = before?.entityType === 'DevelopmentProposal' ? before.data.styleSelection : undefined;
+        if (!internal && !restored && JSON.stringify(selection) !== JSON.stringify(previous)) invalid('请通过作品风格选择接口修改风格，以保存准确的库版本与来源。');
+        if (selection?.active) {
+          if (styleKinds.has(selection.style.definition.kind)) invalid('同一作品分支的每类风格只能有一个当前选择。');
+          styleKinds.add(selection.style.definition.kind);
         }
       }
       validateContent(next);

@@ -1,3 +1,4 @@
+import type { StyleLibraryState, StyleWriteOutput } from '@narrativeos/contracts/styles';
 import type { CreativeReviewRepository } from './reviews.js';
 import type { CreativeReviewWriteOutput } from '@narrativeos/contracts/reviews';
 import type { ContentRepository } from './content.js';
@@ -17,7 +18,7 @@ import type { AutoDLCreationRepository } from './autodl-creations.js';
 
 export interface OperationRecord {
   clientId: string; action: string; scopeRef: string; key: string;
-  fingerprint: string; result: ProjectCreateOutput | ProjectCoverWriteOutput | ChangesCommitOutput | MediaWriteOutput | ImagePrepareOutput | StudioWriteOutput | ProductionWriteOutput | AssetSemanticsWriteOutput | CreativeReviewWriteOutput;
+  fingerprint: string; result: StyleWriteOutput | ProjectCreateOutput | ProjectCoverWriteOutput | ChangesCommitOutput | MediaWriteOutput | ImagePrepareOutput | StudioWriteOutput | ProductionWriteOutput | AssetSemanticsWriteOutput | CreativeReviewWriteOutput;
 }
 export interface ProjectRepository {
   listScopes(input: { allowedProjectRefs: readonly string[] | null }): ProjectOpen[];
@@ -41,6 +42,7 @@ export interface UnitOfWork {
   media: MediaRepository;
   studio: StudioRepository;
   production: ProductionRepository;
+  styles: { read(): StyleLibraryState | undefined; save(state: StyleLibraryState, expectedRevision: string): void };
   globalWorkflows: { read(): GlobalWorkflowState | undefined; save(state: GlobalWorkflowState, expectedRevision: string): void };
   library: LibraryRepository;
   reviews: CreativeReviewRepository;
@@ -53,7 +55,7 @@ export interface UnitOfWork {
   appendProjectCreated(value: ProjectOpen, clientId: string): void;
 }
 export interface Persistence {
-  read: Pick<UnitOfWork, 'projects' | 'decisions' | 'content' | 'media' | 'studio' | 'production' | 'globalWorkflows' | 'library' | 'reviews' | 'autodlCreations'>;
+  read: Pick<UnitOfWork, 'projects' | 'decisions' | 'content' | 'media' | 'studio' | 'production' | 'globalWorkflows' | 'styles' | 'library' | 'reviews' | 'autodlCreations'>;
   transaction<T>(work: (tx: UnitOfWork) => T): T;
   close(): void;
 }

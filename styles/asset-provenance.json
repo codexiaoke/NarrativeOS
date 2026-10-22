@@ -1,0 +1,200 @@
+{
+  "createdAt": "2026-10-22",
+  "method": "OpenAI built-in imagegen",
+  "purpose": "原创风格浏览封面；不作为生产参考资产",
+  "comparison": "同一当代生活动作比较材质与光线；古装例另换时代相符的行动，不作为历史考据",
+  "assets": [
+    {
+      "slug": "documentary",
+      "styleRef": "style:builtin:documentary",
+      "prompt": "Use case: photorealistic-natural. Create one landscape 3:2 original preview image for NarrativeOS Chinese visual style library, style 当代生活纪实. An unposed cinematic observational photograph: a Chinese woman about thirty with short black hair, navy cotton jacket and off-white shirt, next to her practical city bicycle, holding a small paper bag of steamed buns outside a neighborhood breakfast shop after morning rain. Framing medium-wide at eye level, woman left third, entrance and tiled counter behind, stainless-steel steamer, plastic stools, quiet real contemporary Chinese neighborhood, no tourist landmarks. Soft overcast daylight, believable skin and fabric, mixed practical warm interior light, subtle restrained colors, clean dimensional image, no artificial skin smoothing, no sepia poverty filter, no dramatic neon, no hero pose. Show ordinary human presence, gesture and lived-in material detail. Single uninterrupted scene, no layout, no grid, no caption, no readable signs, no logos, no watermark. This is a style preview, not a reference asset for video production.",
+      "sha256": "0dd8d92398b3816d243e5618df36e06723820d7a1c6b6436e41efe2f1988ed82",
+      "file": "previews/0dd8d92398b3816d243e5618df36e06723820d7a1c6b6436e41efe2f1988ed82.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "warm-city",
+      "styleRef": "style:builtin:warm-city",
+      "prompt": "Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 都市暖光. Visual treatment: 暖灯照亮人物动作，窗外留一点中性蓝；柔和反差，肤色自然，背景有细小高光但不化成一片光斑。 Character: 真实成年比例和日常衣着，暖光保留肤色差别，不统一白嫩。 Environment: 社区小店、厨房和楼道保持真实尺度；暖色来自实际灯具，不给所有墙面染橙。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不把普通住宅变成样板间，不用柔光遮掉表情。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "beb5cae10d7bb6589f0dc156ab5862162f5d24723ce68e08784c0b5d3f22fd1c",
+      "file": "previews/beb5cae10d7bb6589f0dc156ab5862162f5d24723ce68e08784c0b5d3f22fd1c.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "county-wide",
+      "styleRef": "style:builtin:county-wide",
+      "prompt": "Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 县城开阔日常. Visual treatment: 平视广角、中等景深，构图给行人和门店留下关系；天光清亮，招牌、塑料和树木有不同饱和度。 Character: 衣服按职业与个人习惯选择，可新可旧；身形、年龄和妆容不整齐划一。 Environment: 沿街商铺、改造后的铺面和旧楼共存；电动车停车位、卷帘门和遮雨棚要能使用。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不以低矮破屋、土黄色与苦脸代替县城，不堆无关标语。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "6bdf6f3d9d096f04011e584879f3d37ed7a841c1fd48282245096733417498ee",
+      "file": "previews/6bdf6f3d9d096f04011e584879f3d37ed7a841c1fd48282245096733417498ee.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "nineties-film",
+      "styleRef": "style:builtin:nineties-film",
+      "prompt": "Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 九十年代胶片. Visual treatment: 细颗粒、克制高光溢出、略暖肤色与较冷阴影；黑位保留层次，画面不是满屏划痕。 Character: 宽松棉衫、普通夹克与当时常见发型；先确定具体年份、地点和家庭条件。 Environment: 用与年代相符的自行车、铝制蒸锅、旧式窗框；店铺设施不混入扫码牌和现代电子屏。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不把年代戏一律做成昏黄，不用怀旧道具淹没人物。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "a7310c7d12f90d2ed17f586bb6cd7c17f3440888c988b41f3f00155f60a6368e",
+      "file": "previews/a7310c7d12f90d2ed17f586bb6cd7c17f3440888c988b41f3f00155f60a6368e.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "night-street",
+      "styleRef": "style:builtin:night-street",
+      "prompt": "Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 雨夜街灯. Visual treatment: 夜间实景光源，冷暖混合，湿路反射有方向；人物面部保持可读，前景遮挡形成空间层次。 Character: 衣服被雨浸湿的部位有重量和局部深色，人物脸上不过度油亮。 Environment: 路灯、店灯与车辆形成有限的光源，街道有暗处但保留出口位置。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不满屏霓虹汉字，不让烟雾盖住人物与行动。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "73862c985b1e9faa7cdccb1d9dcdceb20bc0357bf78ea9632c18a32280d9337d",
+      "file": "previews/73862c985b1e9faa7cdccb1d9dcdceb20bc0357bf78ea9632c18a32280d9337d.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "wuxia-natural",
+      "styleRef": "style:builtin:wuxia-natural",
+      "prompt": "Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 古装写实. Visual treatment: 自然天光、粗细不同的纤维、木器与土墙；真实身体比例，衣摆和器物有重量。 Character: 按已定时代与身份设计衣料、冠发和鞋履；赶路与赴宴不共用一套精致造型。 Environment: 茶棚、客店、院落有可用的门槛、灶台与交通路径；器物制式待时代核实。 Subject and composition: 同一动作的古装转换：一位衣着朴素的年轻旅人牵马停在客店门边，从店家手里接过用纸包好的干粮。布衣受力与马缰位置清楚。先按本作时代核对器物，例图不承担考据。 Avoid: 不靠悬浮丝带、满头首饰和发光兵器制造古风；示例不作为历史证据。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "5a32ea9e6198d843113bea94bde158c3bd869969615dd9574f852b2e13809aff",
+      "file": "previews/5a32ea9e6198d843113bea94bde158c3bd869969615dd9574f852b2e13809aff.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "cool-suspense",
+      "styleRef": "style:builtin:cool-suspense",
+      "prompt": "Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 冷调现实悬疑. Visual treatment: 青灰环境与少量暖灯，局部反差，阴影留细节；门框与反射形成遮挡，人物肤色不过分青绿。 Character: 可辨认的普通面孔，疲惫来自眼神、动作和妆发，不靠统一烟熏眼。 Environment: 具体到一扇门、一块玻璃和一处照不到的角落；灯光支持观众辨认线索位置。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不把悬疑等同黑屏、血色、乌鸦或密集雾气。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "59944b073822b53662e46c562d74235fbc2da2fffe5e198ff97fcf1231138821",
+      "file": "previews/59944b073822b53662e46c562d74235fbc2da2fffe5e198ff97fcf1231138821.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "monochrome",
+      "styleRef": "style:builtin:monochrome",
+      "prompt": "Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 黑白银盐. Visual treatment: 丰富灰阶，清晰中间调，微细银盐颗粒；用材质与轮廓分开近景人物和背景，侧光适度。 Character: 保留肤质和年龄纹理；深浅衣料让手势和脸在黑白里清楚。 Environment: 店面、雨水、玻璃与蒸汽呈现不同灰度，亮部不大片死白。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不以粗颗粒、强暗角代替质感，不让黑衣人物融进背景。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "56a185446ac48d543f90ea92c02bdc2c669bfda649bed134912b3f282be767d1",
+      "file": "previews/56a185446ac48d543f90ea92c02bdc2c669bfda649bed134912b3f282be767d1.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "ink-wash",
+      "styleRef": "style:builtin:ink-wash",
+      "prompt": "Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 写意水墨. Visual treatment: 宣纸底，浓淡干湿墨层，少量赭石与青色；人物骨架清楚，轮廓有收放，留白对应空气和距离。 Character: 脸部与手部用明确简笔交代表演，衣褶以笔势体现，身份特征保留。 Environment: 雨后街道以湿墨铺气氛，门框和车轮用较实的线；不是把照片盖上墨点。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不全画成山水与隐士，不让墨晕吃掉眼神、手势与物件。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "b616ef6dc57e8bfd252adb57f1014b22fa77a5254ffebed2bbb8adfe34e94d23",
+      "file": "previews/b616ef6dc57e8bfd252adb57f1014b22fa77a5254ffebed2bbb8adfe34e94d23.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "gongbi",
+      "styleRef": "style:builtin:gongbi",
+      "prompt": "Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 工笔淡彩. Visual treatment: 细劲线描、薄层矿物色、淡绢纸底；衣纹有组织，脸部留出细微表情，色彩克制而非灰暗。 Character: 比例自然，五官有个人差异；细线沿身体结构走，不堆装饰纹样。 Environment: 器物边缘工整，墙面与树影采用轻层染，近实远虚有节制。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不把所有人物变成同一张仕女脸，不给现代人物自动换汉服。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "792a05fc00a638d5219151c754240f0ab26ab2700e27c22e8223f128ed22bc6d",
+      "file": "previews/792a05fc00a638d5219151c754240f0ab26ab2700e27c22e8223f128ed22bc6d.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "paper-cut",
+      "styleRef": "style:builtin:paper-cut",
+      "prompt": "Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 套色剪纸. Visual treatment: 层叠套色纸片，清楚的剪刻边缘，朱红、靛蓝、米白与少量草绿；人物轮廓靠大形识别，负形留足。 Character: 五官与手势适度简化，服装的大色块和剪口形成辨识；身体关节可活动。 Environment: 门框、蒸笼与自行车用相互遮挡的纸层组织空间，必要时留白替代细节。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不只是红纸窗花，不把全部细节刻成看不清的花纹。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "79833e45fdb48eeaa677babecab4cdd53d8f99cfe7818abde7d0af4e5cbcd15b",
+      "file": "previews/79833e45fdb48eeaa677babecab4cdd53d8f99cfe7818abde7d0af4e5cbcd15b.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "shadow-puppet",
+      "styleRef": "style:builtin:shadow-puppet",
+      "prompt": "Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 皮影灯幕. Visual treatment: 暖灯幕、半透明染色皮革、清楚镂刻、侧面轮廓；有连接关节，皮革颜色透光而非塑料高光。 Character: 人物侧面眉眼和鼻梁有差异，手臂分段明确；现代衣服也保持皮影造型语言。 Environment: 景片与人物分层，门、窗与桌椅不挤在一个平面；背光有轻微柔和渐变。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不把皮影当写实人物加黑边，不把镂刻做成随机乱码。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "b08c9b18bc06e0ba05874b8c992d8c3523f8e50242e92dea04b7b94e12a4261e",
+      "file": "previews/b08c9b18bc06e0ba05874b8c992d8c3523f8e50242e92dea04b7b94e12a4261e.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "woodcut",
+      "styleRef": "style:builtin:woodcut",
+      "prompt": "Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 木刻版画. Visual treatment: 黑白主调配一个朱红或赭色，清晰刻刀方向，纸纤维与墨层；大块面先行，明暗靠线密度。 Character: 头脸、肩背与手臂结构准确，眼神不依赖细腻渐变；衣纹顺着动作走。 Environment: 砖墙、轮胎与金属边缘用不同刻线，重点物件从背景里跳出来。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不靠满屏脏纹理，不让刀痕把人物表情切碎。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "98f231201df6f03d52576f095be29164855a3a7248e006aa38396d17b7f3ae95",
+      "file": "previews/98f231201df6f03d52576f095be29164855a3a7248e006aa38396d17b7f3ae95.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "cel-animation",
+      "styleRef": "style:builtin:cel-animation",
+      "prompt": "Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 清线赛璐璐. Visual treatment: 手绘清线、两到三层明暗、低噪点色块；背景稍细，人物线条简洁，动作轮廓优先。 Character: 成年人物不统一幼态；发型、肩形和服装轮廓可辨认，五官可做连续表情。 Environment: 店内陈设有透视与功能，远景简化，避免背景比人物更抢眼。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不追求堆满高光的立绘，不把每个人画成大眼网红脸。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "51ed3e42d5ffe188b2cd4ee391d1514701e97387c279a1e547ea805b7e8ebf92",
+      "file": "previews/51ed3e42d5ffe188b2cd4ee391d1514701e97387c279a1e547ea805b7e8ebf92.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "watercolor",
+      "styleRef": "style:builtin:watercolor",
+      "prompt": "Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 透明水彩. Visual treatment: 透明叠色、纸白高光、湿边与干笔混合；用柔和边缘交代空气，局部线条稳定人物动作。 Character: 面部用温柔而明确的色面，衣褶不满描；人体比例依年龄与角色确定。 Environment: 窗光、雨水、玻璃和蒸汽适合淡层，桌面和车把等接触点用实边。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不把全图涂糊，不用彩虹溅点充当生活细节。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "b61bae876db0eb68852afe0287dc737102d0216f60263beae3ffd92738b6891f",
+      "file": "previews/b61bae876db0eb68852afe0287dc737102d0216f60263beae3ffd92738b6891f.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "ink-comic",
+      "styleRef": "style:builtin:ink-comic",
+      "prompt": "Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 黑线叙事漫画. Visual treatment: 清晰墨线、少量网点、深浅交错；脸与手保持细节，背景信息有主次，不默认速度线。 Character: 人物体型、站姿和穿衣习惯有区别；夸张只跟随当下动作。 Environment: 空间可连贯使用，门口、柜台与车轮位置清楚，网点不过度覆盖脸。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不在每个镜头塞对话气泡，不拿夸张怒脸替代对白。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "6c7e582dd3307e793b4075f298ce7749c82160574578a670f27559f72e12444b",
+      "file": "previews/6c7e582dd3307e793b4075f298ce7749c82160574578a670f27559f72e12444b.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "matte-3d",
+      "styleRef": "style:builtin:matte-3d",
+      "prompt": "Unmistakable stylized 3D animated movie scene. Entire world made of softly sculpted simple rounded shapes, matte surfaces and softly painted simplified textures; sculpted stylized adult Chinese faces with normal-sized eyes, solid simplified hair shapes. No photographs, no hyperrealism, no live-action people. Bicycle and buildings are simplified 3D set pieces too. Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 哑光生活动画. Visual treatment: 适度圆润的三维造型，哑光表面、柔和漫反射、真实接触阴影；肤色与衣料材质清楚分开。 Character: 成年身体比例稍简化，脸部可做细微表情；手指、肩颈与衣服接触可信。 Environment: 可进入的空间，物件有尺度；磨损只放在经常接触的位置。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不通体塑料，不以超大眼睛和果冻脸替代人物性格。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "4b0d84ee4d6a8ddb73a5427c72accce70011e00a4f7a0cedbb8dd361d0779ca3",
+      "file": "previews/4b0d84ee4d6a8ddb73a5427c72accce70011e00a4f7a0cedbb8dd361d0779ca3.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "national-3d",
+      "styleRef": "style:builtin:national-3d",
+      "prompt": "This must unmistakably be a stylized 3D animated film render, with designed facial planes, simplified sculpted features, expressive eyebrows, hand-painted surfaces and clean large forms. No photographic faces or photographic background. Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 国漫写意三维. Visual treatment: 三维空间配手绘材质，脸部轮廓利落，衣料色块清楚；灯光有层次，局部笔触沿形体走。 Character: 五官与头身比适度提炼，人物身份通过剪影、眉眼和衣着建立，不统一尖下巴。 Environment: 建筑保持地域生活逻辑，表面轻绘画化，远景用色层而非海量细节。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不自动古装、不满屏符箓莲花，不用炫光盖住表演。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "f3a3c662fc2b97106ee62d6dc2ddc42da1aecf2e101c33326cfb8e8e545fc59e",
+      "file": "previews/f3a3c662fc2b97106ee62d6dc2ddc42da1aecf2e101c33326cfb8e8e545fc59e.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "clay",
+      "styleRef": "style:builtin:clay",
+      "prompt": "This must unmistakably be a photographed handmade clay stop-motion set. Entire people and environment constructed from sculpted plasticine, chunky proportions, visible hand-tool marks, simplified expressive faces, miniature clay bicycle. No live-action humans. Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 黏土定格. Visual treatment: 有指印和微小凹痕的哑光黏土，圆润边缘、明确接触点；小型实物布景，柔和棚灯。 Character: 五官做成可调整的小块，手臂与手指保持可读；比例略夸张但不失重。 Environment: 小店的蒸笼、瓷砖和凳子保持黏土制作逻辑，纹理不比主体更密。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不做成光滑塑料公仔，不让指印长成皮肤病斑。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "e1adcacbb431599f60799d0e34fc8aa9507446c1cb72780575d1dd76f993b08d",
+      "file": "previews/e1adcacbb431599f60799d0e34fc8aa9507446c1cb72780575d1dd76f993b08d.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "felt",
+      "styleRef": "style:builtin:felt",
+      "prompt": "This must unmistakably be a photographed miniature needle-felt stop-motion set. People are handmade wool felt dolls with embroidered facial details, soft fibers visible, miniature crafted bicycle. No real human skin or photographic people. Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 羊毛毡偶. Visual treatment: 真实细小羊毛纤维、柔软轮廓、低反光，缝线只在合理部位；柔和实物摄影与浅但可读的景深。 Character: 脸部由毡片和刺绣形成差异，鼻眼位置稳定；手能清楚抓住纸袋与车把。 Environment: 布景混合毡、织物与木质小道具，材质区分有节制。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不满屏长毛，不把眼睛做成过亮玻璃珠，不默认婴幼儿比例。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "e70867c2f30569e6079d0076bf08ef70e5ab7653749b321ab1a581896612bf10",
+      "file": "previews/e70867c2f30569e6079d0076bf08ef70e5ab7653749b321ab1a581896612bf10.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "paper-model",
+      "styleRef": "style:builtin:paper-model",
+      "prompt": "This must unmistakably be a photographed miniature folded-paper model set. People and everything are cut and folded colored cardstock, visible folds and paper edges. Geometric paper faces, no live-action humans. Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 折纸模型. Visual treatment: 纸张折面与切边，有限色板，接触阴影、轻微纸纤维；立体纸模型实物感。 Character: 脸与四肢用可辨认的折面概括，发型和服装保留关键剪影。 Environment: 门面、蒸锅和自行车都按纸模型结构简化，纸的厚度一致但颜色有变化。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不把折纸表面做成金属，不用随机三角面破坏人脸。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "1b21a89cf4e29c25310018a9d6501be960339e8a6009608bb754502f41993b20",
+      "file": "previews/1b21a89cf4e29c25310018a9d6501be960339e8a6009608bb754502f41993b20.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "low-poly",
+      "styleRef": "style:builtin:low-poly",
+      "prompt": "Unmistakable low-poly 3D animated scene. Broad clean flat polygon faces on characters, buildings, objects and foliage, limited untextured colors, simplified stylized adult faces, geometric bicycle. Entire world low polygon, no photographed surfaces. Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 低多边形. Visual treatment: 中低面数三维造型，大块面色彩，硬边与软光配合；层次靠形状和光面建立，纹理简洁。 Character: 头身结构稳定，手部以少量几何体明确接触动作，脸部不过分切碎。 Environment: 建筑与树木用大形组织，关键道具保留轮廓和使用方向。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不把所有面都随机变色，不用游戏地图俯视角替代人物视点。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "4c489869c894a4c0b2ff75941489e37d566680f8208766134e38d7e0da7d1552",
+      "file": "previews/4c489869c894a4c0b2ff75941489e37d566680f8208766134e38d7e0da7d1552.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "puppet",
+      "styleRef": "style:builtin:puppet",
+      "prompt": "Unmistakable stop-motion puppet stage. Adult characters made of woven fabric, visible seams, carved wooden facial features, tailored miniature clothing and articulated puppet hands. Set is handmade miniature wood and metal, not a live-action photograph. Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 布偶实景. Visual treatment: 织物缝制角色、木制小布景与真正金属反光，适度微缩景深；关节和布料拉伸有物理重量。 Character: 头脸不对称保留手工痕迹，衣服与身体分层，手掌可抓握。 Environment: 小店窗框、地砖、蒸笼各用适合的实物材质，桌椅高度与角色匹配。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不把布偶当真人磨皮，不让一切道具都长毛。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "a773f2efc3af88a371bc9519e679b59f8e6218c210ac3299e3855b3375737e87",
+      "file": "previews/a773f2efc3af88a371bc9519e679b59f8e6218c210ac3299e3855b3375737e87.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    },
+    {
+      "slug": "real-cg",
+      "styleRef": "style:builtin:real-cg",
+      "prompt": "Physically based photorealistic digital 3D scene, human proportions, believable skin and fabrics. Crafted digital cinematic rendering with restrained exposure and coherent materials. Create ONE original landscape 3:2 style-library preview, no grid or layout, no title, no readable lettering, no watermark. Style: 写实 CG. Visual treatment: 写实三维渲染，物理材质，细微皮肤散射、可辨的织物和金属粗糙度；自然曝光与接触阴影。 Character: 面部有真实年龄和不对称，手与衣物有接触形变，表情幅度克制。 Environment: 真实建筑尺度与光源位置；近景物件细、远景减密度，玻璃与金属反射遵循环境。 Subject and composition: 同一组比较题：三十岁短发中国女性，藏青外套、米白衬衫，推着日常自行车，在雨后早餐店门前接过一小袋包子。瓷砖柜台、蒸笼、塑料凳有清楚位置，平视中全景。 Avoid: 不做游戏开场站桩，不用过度锐化、皮肤蜡感和轮廓光炫技。 This is a coherent crafted image, with believable contact and anatomy. The medium must be immediately recognizable at thumbnail size. Keep the ordinary Chinese living details and restrained facial expression. Do not default to ornate ancient costumes except the explicitly ancient style. No famous film character or artist imitation.",
+      "sha256": "a61ed48c7e403809ce3c9a3db16693e38e41cc33fcc18b6ffbfdd2c0d76e229e",
+      "file": "previews/a61ed48c7e403809ce3c9a3db16693e38e41cc33fcc18b6ffbfdd2c0d76e229e.png",
+      "review": "已查看生成原图：题材动作、画风识别和缩略图可读性；未进行视频生成验证。"
+    }
+  ]
+}

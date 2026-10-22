@@ -122,6 +122,10 @@ export function createServer(options: { application: Application; credentials: r
   }
   app.get('/health', async () => ({ status: 'ok', instanceId: options.instanceId, pid: process.pid, version: options.version ?? 'development', maintenance: await options.isMaintaining?.() ?? false }));
   const capabilities = createCapabilities(options.application);
+  app.get<{ Params: { styleRef: string; version: string }; Querystring: { scopeRef?: string; revision?: string } }>('/api/styles/previews/:styleRef/:version', async (request, reply) => {
+    const file = await options.application.styles.preview({ styleRef: request.params.styleRef, version: Number(request.params.version), ...(request.query.scopeRef ? { scopeRef: request.query.scopeRef } : {}), ...(request.query.revision ? { revision: request.query.revision } : {}) }, contexts.get(request)!);
+    return reply.type(file.mimeType).header('content-length', file.bytes.length).send(Buffer.from(file.bytes));
+  });
   app.get<{ Params: { projectRef: string; assetRef: string } }>('/api/projects/:projectRef/cover/:assetRef', async (request, reply) => {
     const { asset, bytes } = await options.application.projectCoverFileRead(request.params.projectRef, request.params.assetRef, contexts.get(request)!);
     return reply.type(asset.mimeType).header('content-length', bytes.length).send(bytes);

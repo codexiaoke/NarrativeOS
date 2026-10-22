@@ -571,3 +571,7 @@ cli               → contracts
 网页先接相同接口和服务状态，UI 另行设计。`pnpm dev`、构建与上述检查脚本随工程建立后实现；当前文件与目录规划不表示已有可运行软件。
 
 2026-10-04：本文件中未修订的 Jev 供应商目录与调用建议仅为旧设计，不是当前实现要求；当前源码已删除 `adapters/jev`、`domain/decisions` 和 `ports/decision-provider`。
+
+### 风格库资源
+
+`styles/catalog.json` 是内置画面／创作风格及固定版本的唯一源；`styles/previews/` 按 SHA256 保存原创展示封面，`styles/asset-provenance.json` 记录实际生成提示和审看范围。发行复制到 `resources/styles/`，客户端技能通过业务接口按需读取，不各复制一份可修改目录。个人库及历史版本进入 SQLite，已选快照进入正式 `DevelopmentProposal`，与 Source、显式结果引用一起形成图谱关联。
