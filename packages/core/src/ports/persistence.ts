@@ -1,3 +1,4 @@
+import type { CraftApplyOutput, ExampleCreateOutput } from '@narrativeos/contracts/craft';
 import type { StyleLibraryState, StyleWriteOutput } from '@narrativeos/contracts/styles';
 import type { CreativeReviewRepository } from './reviews.js';
 import type { CreativeReviewWriteOutput } from '@narrativeos/contracts/reviews';
@@ -18,7 +19,7 @@ import type { AutoDLCreationRepository } from './autodl-creations.js';
 
 export interface OperationRecord {
   clientId: string; action: string; scopeRef: string; key: string;
-  fingerprint: string; result: StyleWriteOutput | ProjectCreateOutput | ProjectCoverWriteOutput | ChangesCommitOutput | MediaWriteOutput | ImagePrepareOutput | StudioWriteOutput | ProductionWriteOutput | AssetSemanticsWriteOutput | CreativeReviewWriteOutput;
+  fingerprint: string; result: CraftApplyOutput | ExampleCreateOutput | StyleWriteOutput | ProjectCreateOutput | ProjectCoverWriteOutput | ChangesCommitOutput | MediaWriteOutput | ImagePrepareOutput | StudioWriteOutput | ProductionWriteOutput | AssetSemanticsWriteOutput | CreativeReviewWriteOutput;
 }
 export interface ProjectRepository {
   listScopes(input: { allowedProjectRefs: readonly string[] | null }): ProjectOpen[];

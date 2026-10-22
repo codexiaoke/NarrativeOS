@@ -38,7 +38,8 @@
     "./configuration/autodl": "./src/configuration/autodl.ts",
     "./production/workflows": "./src/production/workflows.ts",
     "./production/recommended-workflows": "./src/production/recommended-workflows.ts",
-    "./styles": "./src/styles/index.ts"
+    "./styles": "./src/styles/index.ts",
+    "./craft": "./src/craft/index.ts"
   },
   "dependencies": {
     "@sinclair/typebox": "0.34.52"

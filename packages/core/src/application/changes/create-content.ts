@@ -44,27 +44,7 @@ export function createContent(ports: { persistence: Persistence; system: System;
     if (!ontology) return invalid('当前服务没有安装本体定义，请修复安装后重试。');
     return { scopeRef, revision: version, ontology: structuredClone(ontology), entities: [], claims: [] };
   }
-  return {
-    ...createContinuity({ system,
-      readSnapshot(scopeRef, version, ctx, permission) { const project = open(scopeRef, ctx, permission); return snapshot(scopeRef, version ?? project.scope.revision); } }),
-    ...createSeriesReaders((scopeRef, version, ctx) => { const project = open(scopeRef, ctx, 'read'); return snapshot(scopeRef, version ?? project.scope.revision); }),
-    ...createScriptReaders((scopeRef, version, ctx) => { const project = open(scopeRef, ctx, 'read'); return snapshot(scopeRef, version ?? project.scope.revision); }),
-    ontologyUpgradePreview(input: OntologyUpgradePreviewInput, ctx: ExecutionContext): OntologyUpgradePreviewOutput {
-      check(OntologyUpgradePreviewInputSchema, input);
-      const project = open(input.scopeRef, ctx, 'read'); revision(project.scope.revision, input.expectedRevision);
-      const state = snapshot(input.scopeRef, project.scope.revision);
-      let canUpgrade = false;
-      if (ontology && ontology.version !== state.ontology.version) {
-        try { assertAdditiveUpgrade(state.ontology, ontology); canUpgrade = true; } catch (error) { if (!(error instanceof BusinessError)) throw error; }
-      }
-      return { revision: state.revision, namespace: state.ontology.namespace, currentVersion: state.ontology.version,
-        ...(ontology ? { availableVersion: ontology.version } : {}), canUpgrade,
-        message: canUpgrade ? '可启用新增创作能力；现有正文和图谱保持不变，升级会形成新的保存版本。' : ontology?.version === state.ontology.version ? '当前作品已使用服务安装的本体版本。' : '当前没有可直接采用的本体升级，请检查服务版本。',
-        addedEntities: canUpgrade ? ontology!.entities.filter(type => !state.ontology.entities.includes(type)) : [],
-        addedPredicates: canUpgrade ? ontology!.predicates.filter(row => !state.ontology.predicates.some(old => old.name === row.name)).map(row => row.name) : [] };
-    },
-    ...createVersionReaders({ persistence, system, readSnapshot(scopeRef, version, ctx) { const project = open(scopeRef, ctx, 'read'); return snapshot(scopeRef, version ?? project.scope.revision); } }),
-    async changesCommit(input: ChangesCommitInput, ctx: ExecutionContext, internal?: { styleApplyFingerprint: string }): Promise<ChangesCommitOutput> {
+  function commitContent(input: ChangesCommitInput, ctx: ExecutionContext, internal?: { styleApplyFingerprint: string }): ChangesCommitOutput {
       check(ChangesCommitInputSchema, input);
       const project = open(input.scopeRef, ctx, 'write');
       const operation = { clientId: ctx.clientId, action: internal ? 'style_apply' : 'changes_commit', scopeRef: input.scopeRef, key: input.idempotencyKey };
@@ -254,7 +234,29 @@ export function createContent(ports: { persistence: Persistence; system: System;
         tx.operations.save({ ...operation, fingerprint, result });
         return result;
       });
+    }
+  return {
+    ...createContinuity({ system,
+      readSnapshot(scopeRef, version, ctx, permission) { const project = open(scopeRef, ctx, permission); return snapshot(scopeRef, version ?? project.scope.revision); } }),
+    ...createSeriesReaders((scopeRef, version, ctx) => { const project = open(scopeRef, ctx, 'read'); return snapshot(scopeRef, version ?? project.scope.revision); }),
+    ...createScriptReaders((scopeRef, version, ctx) => { const project = open(scopeRef, ctx, 'read'); return snapshot(scopeRef, version ?? project.scope.revision); }),
+    ontologyUpgradePreview(input: OntologyUpgradePreviewInput, ctx: ExecutionContext): OntologyUpgradePreviewOutput {
+      check(OntologyUpgradePreviewInputSchema, input);
+      const project = open(input.scopeRef, ctx, 'read'); revision(project.scope.revision, input.expectedRevision);
+      const state = snapshot(input.scopeRef, project.scope.revision);
+      let canUpgrade = false;
+      if (ontology && ontology.version !== state.ontology.version) {
+        try { assertAdditiveUpgrade(state.ontology, ontology); canUpgrade = true; } catch (error) { if (!(error instanceof BusinessError)) throw error; }
+      }
+      return { revision: state.revision, namespace: state.ontology.namespace, currentVersion: state.ontology.version,
+        ...(ontology ? { availableVersion: ontology.version } : {}), canUpgrade,
+        message: canUpgrade ? '可启用新增创作能力；现有正文和图谱保持不变，升级会形成新的保存版本。' : ontology?.version === state.ontology.version ? '当前作品已使用服务安装的本体版本。' : '当前没有可直接采用的本体升级，请检查服务版本。',
+        addedEntities: canUpgrade ? ontology!.entities.filter(type => !state.ontology.entities.includes(type)) : [],
+        addedPredicates: canUpgrade ? ontology!.predicates.filter(row => !state.ontology.predicates.some(old => old.name === row.name)).map(row => row.name) : [] };
     },
+    ...createVersionReaders({ persistence, system, readSnapshot(scopeRef, version, ctx) { const project = open(scopeRef, ctx, 'read'); return snapshot(scopeRef, version ?? project.scope.revision); } }),
+    commitContent,
+    async changesCommit(input: ChangesCommitInput, ctx: ExecutionContext, internal?: { styleApplyFingerprint: string }): Promise<ChangesCommitOutput> { return commitContent(input, ctx, internal); },
     contentRead(input: ContentReadInput, ctx: ExecutionContext): ContentReadOutput {
       check(ContentReadInputSchema, input);
       if (input.after && !input.revision && (input.episodeRef !== undefined || input.relatedToRef || input.entityTypes || input.query)) invalid('筛选内容翻页请沿用首次读取的版本。');

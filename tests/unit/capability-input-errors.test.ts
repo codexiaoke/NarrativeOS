@@ -4,7 +4,7 @@ import { BusinessError } from '@narrativeos/contracts/common';
 import { createCapabilities } from '@narrativeos/core/capabilities';
 import type { Application } from '@narrativeos/core/application';
 // Malformed requests must be rejected before invoking any application operation.
-const capabilities = createCapabilities({ styles: {} } as Application);
+const capabilities = createCapabilities({ styles: {}, craft: {} } as Application);
 async function message(name: string, input: unknown) {
   try { await capabilities.find(c => c.name === name)!.invoke(input, { clientId: 'validation-test', permissions: ['read', 'write'], allowedProjectRefs: null }); }
   catch (error) { assert.ok(error instanceof BusinessError); assert.equal(error.detail.code, 'INVALID_INPUT'); return error.message; }

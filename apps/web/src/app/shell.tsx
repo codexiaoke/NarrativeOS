@@ -7,7 +7,7 @@ import { navigationUrl, type Page } from './navigation';
 import type { Project } from '@narrativeos/contracts/projects';
 import { projectCoverUrl } from '@/lib/project-cover';
 
-export const pageLabels: Record<Page, string> = { styles: '风格库', projects: '作品', overview: '作品概览', world: '人物与世界', sequences: '剪辑与成片', reading: '故事与剧本', assets: '素材', production: '视频制作', tasks: '任务', settings: '设置' };
+export const pageLabels: Record<Page, string> = { craft: '创作参考库', styles: '风格库', projects: '作品', overview: '作品概览', world: '人物与世界', sequences: '剪辑与成片', reading: '故事与剧本', assets: '素材', production: '视频制作', tasks: '任务', settings: '设置' };
 
 export function Shell({ page, project, onNavigate, children }: { page: Page; project?: (Pick<Project, 'name' | 'projectRef' | 'cover'> & { branchRef?: string; scopeRef?: string }) | undefined; onNavigate(page: Page): void; children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem('narrativeos:sidebar-collapsed') === 'true'; } catch { return false; } });
@@ -27,7 +27,7 @@ export function Shell({ page, project, onNavigate, children }: { page: Page; pro
         <nav aria-label="作品制作" className="shell-nav-group"><p className="shell-nav-heading">制作</p>{link('assets', 'assets')}{link('production', 'production')}{link('sequences', 'sequences')}</nav>
       </> : <nav aria-label="作品库" className="shell-nav-group">{link('projects', 'projects')}</nav>}
     </div>
-    <nav aria-label="全局工具" className="shell-nav-group shell-nav-bottom">{link('styles', 'assets')}{link('tasks', 'tasks')}{link('settings', 'settings')}</nav>
+    <nav aria-label="全局工具" className="shell-nav-group shell-nav-bottom">{link('styles', 'assets')}{link('craft', 'assets')}{link('tasks', 'tasks')}{link('settings', 'settings')}</nav>
   </>;
   return <div className={`app-shell${collapsed ? ' sidebar-collapsed' : ''}`}>
     <a className="shell-skip" href="#workspace-content">跳到主要内容</a>

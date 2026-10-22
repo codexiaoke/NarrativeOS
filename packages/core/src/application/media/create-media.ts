@@ -115,7 +115,24 @@ export function createMedia(ports: { persistence: Persistence; system: System; f
       purpose: need.purpose, framing: input.framing, focus: input.focus, text: input.text, source: input.source, createdAt: system.now() });
     return { ref, version };
   }
+  function importPreparedAsset(input: Omit<AssetImportInput, 'dataBase64' | 'declaredMimeType'>, image: import('../../ports/media.js').StoredImage, ctx: ExecutionContext): MediaWriteOutput {
+      return write('asset_import', input, ctx, (state, narrative) => {
+        const need = requirement(state, input.requirementRef), currentLook = look(state, need.lookRef), person = character(narrative, need.characterRef);
+        if (requirementReasons(state, need.requirementRef, narrative).length) invalid('人物或造型已变化，请先复核图片需求。');
+        if (input.source.kind === 'client_generated' && !input.promptRef) invalid('客户端生成的图片须关联实际使用的提示词。');
+        const usedPrompt = input.promptRef ? prompt(state, input.promptRef) : undefined;
+        if (usedPrompt && (usedPrompt.requirementRef !== need.requirementRef || promptReasons(state, usedPrompt.promptRef, narrative).length)) invalid('提示词已变化或不属于这项图片需求，请先核对。');
+        const assetRef = system.newRef('asset'), candidateRef = system.newRef('candidate');
+        state.assets.push({ assetRef, ...image, source: input.source, createdAt: system.now() });
+        state.candidates.push({ candidateRef, requirementRef: need.requirementRef, requirementVersion: need.version,
+          assetRef, ...(usedPrompt ? { promptRef: usedPrompt.promptRef, promptVersion: usedPrompt.version } : {}),
+          characterRef: need.characterRef, characterRevision: person.recordRevision, lookRef: currentLook.lookRef,
+          lookVersion: currentLook.version, createdAt: system.now() });
+        return { ref: candidateRef };
+      });
+    }
   return {
+    importPreparedAsset,
     importStoredAsset(input: Extract<AssetLibraryReuseInput, { targetKind: 'character' }>, asset: ReusableImage, ctx: ExecutionContext): MediaWriteOutput {
       return write('asset_library_reuse', input, ctx, (state, narrative) => {
         const need = requirement(state, input.requirementRef), currentLook = look(state, need.lookRef), person = character(narrative, need.characterRef);
@@ -200,20 +217,7 @@ export function createMedia(ports: { persistence: Persistence; system: System; f
       const bytes = Buffer.from(input.dataBase64, 'base64');
       if (bytes.length > 16 * 1024 * 1024) invalid('图片大小须在 16 MB 以内。');
       const image = await files.put(bytes, input.declaredMimeType);
-      return write('asset_import', input, ctx, (state, narrative) => {
-        const need = requirement(state, input.requirementRef), currentLook = look(state, need.lookRef), person = character(narrative, need.characterRef);
-        if (requirementReasons(state, need.requirementRef, narrative).length) invalid('人物或造型已变化，请先复核图片需求。');
-        if (input.source.kind === 'client_generated' && !input.promptRef) invalid('客户端生成的图片须关联实际使用的提示词。');
-        const usedPrompt = input.promptRef ? prompt(state, input.promptRef) : undefined;
-        if (usedPrompt && (usedPrompt.requirementRef !== need.requirementRef || promptReasons(state, usedPrompt.promptRef, narrative).length)) invalid('提示词已变化或不属于这项图片需求，请先核对。');
-        const assetRef = system.newRef('asset'), candidateRef = system.newRef('candidate');
-        state.assets.push({ assetRef, ...image, source: input.source, createdAt: system.now() });
-        state.candidates.push({ candidateRef, requirementRef: need.requirementRef, requirementVersion: need.version,
-          assetRef, ...(usedPrompt ? { promptRef: usedPrompt.promptRef, promptVersion: usedPrompt.version } : {}),
-          characterRef: need.characterRef, characterRevision: person.recordRevision, lookRef: currentLook.lookRef,
-          lookVersion: currentLook.version, createdAt: system.now() });
-        return { ref: candidateRef };
-      });
+      return importPreparedAsset(input, image, ctx);
     },
     assetAdopt(input: AssetAdoptInput, ctx: ExecutionContext): MediaWriteOutput {
       if (!Value.Check(AssetAdoptInputSchema, input)) invalid('图片采用参数无效。');

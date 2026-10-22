@@ -13,6 +13,7 @@ import { Shell } from './shell';
 import { withProjectCover, type CoverChange } from '@/lib/project-cover';
 import { isProjectPage, navigationUrl, readNavigation, type Page, type ProjectPage } from './navigation';
 
+const CraftLibrary = lazy(() => import('../features/craft/craft-library').then(module => ({ default: module.CraftLibrary })));
 const StyleLibrary = lazy(() => import('../features/styles/style-library').then(module => ({ default: module.StyleLibrary })));
 const ProjectReader = lazy(() => import('../features/projects/project-reader').then(module => ({ default: module.ProjectReader })));
 const TaskCenter = lazy(() => import('../features/tasks/task-center').then(module => ({ default: module.TaskCenter })));
@@ -127,6 +128,7 @@ export function App() {
       onMore={() => void run(async () => { const more = await api('/api/projects/list', { after: nextCursor }, ProjectListOutputSchema); setProjects(old => [...old, ...more.projects]); setNextCursor(more.nextCursor); })} />}
     {ready && project && projectPage && <ProjectReader key={`${project.project.projectRef}:${project.scope.scopeRef}`} project={project} view={page} onNavigate={navigate} onCoverChange={coverChanged} />}
     {ready && projectPage && !project && <p role="status">正在打开作品…</p>}
+    {ready && page === 'craft' && <CraftLibrary {...(project ? { project } : {})} projects={projects} onProjectChange={async ref => { const value = await api('/api/projects/open', { projectRef: ref }, ProjectOpenSchema); setProject(value); navigate('craft', value); }} onApplied={(scopeRef, revision) => setProject(old => old?.scope.scopeRef === scopeRef ? { ...old, scope: { ...old.scope, revision } } : old)} onCreated={value => { setProject(value); setProjects(old => [value.project, ...old.filter(p => p.projectRef !== value.project.projectRef)]); navigate('reading', value); }} />}
     {ready && page === 'styles' && <StyleLibrary {...(project ? { project } : {})} projects={projects} onProjectChange={async ref => { const value = await api('/api/projects/open', { projectRef: ref }, ProjectOpenSchema); setProject(value); navigate('styles', value); }} onApplied={revision => setProject(old => old ? { ...old, scope: { ...old.scope, revision } } : old)} />}
     {ready && page === 'tasks' && <TaskCenter />}
     </>;

@@ -1,3 +1,5 @@
+import type { CraftCatalog } from '../ports/craft.js';
+import { createCraft } from './craft/create-craft.js';
 import type { StyleCatalog } from '../ports/styles.js';
 import { createStyles } from './styles/create-styles.js';
 import { createAutoDL } from './configuration/create-autodl.js';
@@ -35,7 +37,7 @@ export type { ExecutionContext } from './execution-context.js';
 
 export function createApplication(ports: { persistence: Persistence; system: System; ontology?: Ontology; mediaFiles?: MediaFiles;
   outputArtifactFiles?: import('../ports/production.js').OutputArtifactFiles; h3LatentFiles?: H3LatentFiles; videoFiles?: VideoFiles; referenceMediaFiles?: ReferenceMediaFiles; filmRenderer?: FilmRenderer; mediaInspector?: MediaInspector; comfy?: ComfyClient; getComfyUrl?: () => Promise<string>; getComfyServers?: () => Promise<GenerationServerCatalog>;
-  styleCatalog?: StyleCatalog; configuration?: ConfigurationStore; autodl?: AutoDLClient; recommendedWorkflows?: RecommendedWorkflowCatalog }) {
+  craftCatalog?: CraftCatalog; styleCatalog?: StyleCatalog; configuration?: ConfigurationStore; autodl?: AutoDLClient; recommendedWorkflows?: RecommendedWorkflowCatalog }) {
   const { persistence, system } = ports;
   const decisions = createDecisions({ persistence });
   const ontology = ports.ontology ? structuredClone(validateOntology(ports.ontology)) : undefined;
@@ -52,21 +54,7 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
       getComfyServers: ports.getComfyServers ?? (async () => { if (ports.configuration) { const current = await ports.configuration.read(); return serverCatalog(current.config.comfyui, current.revision); }
         const apiUrl = await ports.getComfyUrl!(); return serverCatalog({ apiUrl }, system.fingerprint(apiUrl)); }) }) : undefined;
   const content = createContent({ persistence, system, ...(ontology ? { ontology } : {}) });
-  return {
-    styles: createStyles({ persistence, system, content, ...(ports.styleCatalog ? { catalog: ports.styleCatalog } : {}), ...(ports.mediaFiles ? { files: ports.mediaFiles } : {}) }),
-    ...createProjectCovers({ persistence, system, ...(ports.mediaFiles ? { files: ports.mediaFiles } : {}) }),
-    ...createNovelImport(content.changesCommit, system),
-    configuration: ports.configuration ? createConfiguration({ configuration: ports.configuration }) : undefined,
-    ...decisions,
-    ...createCreativeReviews({ persistence, system }),
-    ...content,
-    media, studio, autodl,
-    library: ports.mediaFiles && media && studio ? createLibrary({ persistence, system, files: ports.mediaFiles, media, studio,
-      ...(production ? { readProduction: (scopeRef, ctx) => production.productionRead({ scopeRef }, ctx) } : {}) }) : undefined,
-    production,
-    inspections: ports.mediaInspector ? createInspections({ persistence, inspector: ports.mediaInspector }) : undefined,
-    ...createTasks({ persistence, system, ...(production ? { readProduction: (scopeRef, ctx) => production.productionRead({ scopeRef }, ctx) } : {}) }),
-    projectCreate(input: ProjectCreateInput, ctx: ExecutionContext): ProjectCreateOutput {
+  function projectCreate(input: ProjectCreateInput, ctx: ExecutionContext): ProjectCreateOutput {
       authorize(ctx, 'write');
       // A project-limited token cannot expand its own access by creating a project.
       if (ctx.allowedProjectRefs !== null) throw new BusinessError({ code: 'FORBIDDEN', message: '请使用有创建项目权限的连接。', retryable: false });
@@ -92,7 +80,23 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
         tx.operations.save({ ...operation, fingerprint, result });
         return result;
       });
-    },
+    }
+  return {
+    craft: createCraft({ persistence, system, content, projectCreate, ...(media ? { media } : {}), ...(studio ? { studio } : {}), ...(production ? { production } : {}), ...(ports.craftCatalog ? { catalog: ports.craftCatalog } : {}), ...(ports.mediaFiles ? { files: ports.mediaFiles } : {}) }),
+    styles: createStyles({ persistence, system, content, ...(ports.styleCatalog ? { catalog: ports.styleCatalog } : {}), ...(ports.mediaFiles ? { files: ports.mediaFiles } : {}) }),
+    ...createProjectCovers({ persistence, system, ...(ports.mediaFiles ? { files: ports.mediaFiles } : {}) }),
+    ...createNovelImport(content.changesCommit, system),
+    configuration: ports.configuration ? createConfiguration({ configuration: ports.configuration }) : undefined,
+    ...decisions,
+    ...createCreativeReviews({ persistence, system }),
+    ...content,
+    media, studio, autodl,
+    library: ports.mediaFiles && media && studio ? createLibrary({ persistence, system, files: ports.mediaFiles, media, studio,
+      ...(production ? { readProduction: (scopeRef, ctx) => production.productionRead({ scopeRef }, ctx) } : {}) }) : undefined,
+    production,
+    inspections: ports.mediaInspector ? createInspections({ persistence, inspector: ports.mediaInspector }) : undefined,
+    ...createTasks({ persistence, system, ...(production ? { readProduction: (scopeRef, ctx) => production.productionRead({ scopeRef }, ctx) } : {}) }),
+    projectCreate,
     projectOpen(input: ProjectOpenInput, ctx: ExecutionContext) {
       authorize(ctx, 'read', input.projectRef);
       const project = persistence.read.projects.open(input.projectRef, input.branchRef);

@@ -80,7 +80,23 @@ export function createStudio(ports: { persistence: Persistence; system: System; 
       return result;
     });
   }
+  function importPreparedAsset(input: Omit<VisualImportInput, 'dataBase64' | 'declaredMimeType'>, image: import('../../ports/media.js').StoredImage, ctx: ExecutionContext): StudioWriteOutput {
+      return write('visual_import', input, ctx, (state, narrative) => {
+        const current = subject(state, input.subjectRef);
+        if (current.anchorFingerprint !== anchor(narrative, current.kind, current.anchorRef, current.blockRef)) invalid('剧本或地点已变化，请先复核视觉设计。');
+        if (input.source.kind === 'client_generated' && !input.promptRef) invalid('客户端生成图片须关联实际使用的提示词。');
+        const usedPrompt = input.promptRef ? prompt(state, input.promptRef) : undefined;
+        if (usedPrompt && (usedPrompt.subjectRef !== current.subjectRef || usedPrompt.subjectVersion !== current.version)) invalid('提示词已过期或不属于这项视觉设计。');
+        const assetRef = system.newRef('studio_asset'), candidateRef = system.newRef('studio_candidate');
+        state.assets.push({ assetRef, ...image, source: input.source, createdAt: system.now() });
+        state.candidates.push({ candidateRef, subjectRef: current.subjectRef, subjectVersion: current.version,
+          anchorFingerprint: current.anchorFingerprint, assetRef,
+          ...(usedPrompt ? { promptRef: usedPrompt.promptRef, promptVersion: usedPrompt.version } : {}), createdAt: system.now() });
+        return { ref: candidateRef };
+      });
+    }
   return {
+    importPreparedAsset,
     importStoredAsset(input: Extract<AssetLibraryReuseInput, { targetKind: 'studio' }>, asset: ReusableImage, ctx: ExecutionContext): StudioWriteOutput {
       return write('asset_library_reuse', input, ctx, (state, narrative) => {
         const current = subject(state, input.subjectRef);
@@ -149,19 +165,7 @@ export function createStudio(ports: { persistence: Persistence; system: System; 
       const bytes = Buffer.from(input.dataBase64, 'base64');
       if (bytes.length > 16 * 1024 * 1024) invalid('图片大小须在 16 MB 以内。');
       const image = await files.put(bytes, input.declaredMimeType);
-      return write('visual_import', input, ctx, (state, narrative) => {
-        const current = subject(state, input.subjectRef);
-        if (current.anchorFingerprint !== anchor(narrative, current.kind, current.anchorRef, current.blockRef)) invalid('剧本或地点已变化，请先复核视觉设计。');
-        if (input.source.kind === 'client_generated' && !input.promptRef) invalid('客户端生成图片须关联实际使用的提示词。');
-        const usedPrompt = input.promptRef ? prompt(state, input.promptRef) : undefined;
-        if (usedPrompt && (usedPrompt.subjectRef !== current.subjectRef || usedPrompt.subjectVersion !== current.version)) invalid('提示词已过期或不属于这项视觉设计。');
-        const assetRef = system.newRef('studio_asset'), candidateRef = system.newRef('studio_candidate');
-        state.assets.push({ assetRef, ...image, source: input.source, createdAt: system.now() });
-        state.candidates.push({ candidateRef, subjectRef: current.subjectRef, subjectVersion: current.version,
-          anchorFingerprint: current.anchorFingerprint, assetRef,
-          ...(usedPrompt ? { promptRef: usedPrompt.promptRef, promptVersion: usedPrompt.version } : {}), createdAt: system.now() });
-        return { ref: candidateRef };
-      });
+      return importPreparedAsset(input, image, ctx);
     },
     visualAdopt(input: VisualAdoptInput, ctx: ExecutionContext): StudioWriteOutput {
       if (!Value.Check(VisualAdoptInputSchema, input)) invalid('图片采用参数无效。');

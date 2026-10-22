@@ -1,3 +1,4 @@
+import * as Craft from '@narrativeos/contracts/craft';
 import * as Styles from '@narrativeos/contracts/styles';
 import { GlobalWorkflowReadInputSchema, GlobalWorkflowReadOutputSchema, GlobalWorkflowRegisterInputSchema, GlobalWorkflowPublishInputSchema, GlobalWorkflowDefaultInputSchema, GlobalWorkflowCheckInputSchema, GlobalWorkflowWriteOutputSchema } from '@narrativeos/contracts/production/workflows';
 import { RecommendedWorkflowReadInputSchema, RecommendedWorkflowReadOutputSchema, RecommendedWorkflowSelectInputSchema, RecommendedWorkflowFileInputSchema, RecommendedWorkflowFileOutputSchema } from '@narrativeos/contracts/production/recommended-workflows';
@@ -72,6 +73,12 @@ export function createCapabilities(application: Application): readonly Capabilit
   const library = application.library;
   const films = production?.films;
   return [
+    define({ name: 'craft_library_read', path: '/api/craft/list', description: '浏览镜头拍法、中国生活资产包和完整原创示例。按 kind、分类和文字筛选，翻页保留 catalogVersion。条目详细内容用 craft_read，生活素材原图用 craft_preview。', inputSchema: Craft.CraftListInputSchema, outputSchema: Craft.CraftListOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.craft.list }),
+    define({ name: 'craft_read', path: '/api/craft/read', description: '读取创作库准确版本，包含具体场面、适用边界、地域生活背景或完整示例的正文与镜头。参考不能替代本作事实。', inputSchema: Craft.CraftReadInputSchema, outputSchema: Craft.CraftReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.craft.read }),
+    define({ name: 'craft_preview', path: '/api/craft/preview', description: '审看生活资产包的准确原图。人物为左侧正面脸部特写加右侧正侧背完整全身；场景为空间四宫格，道具独立。先看图再按用户授权选择。', inputSchema: Craft.CraftPreviewInputSchema, outputSchema: Craft.CraftPreviewOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.craft.previewRead, readBinary: (input, ctx) => application.craft.preview(input, ctx) }),
+    define({ name: 'shot_recipe_apply', path: '/api/craft/shot/apply', description: '把所选拍法用于已有镜头；camera 填客户端结合本场动作和空间写好的最终摄影描述，note 记录选择理由。读取 production_read 获取镜头和制作版本；expectedNarrativeRevision 是正文版本。保留镜头其他字段，保存新镜头版本及正式来源，不改剧情、提示词或工作流。', inputSchema: Craft.ShotRecipeApplyInputSchema, outputSchema: Craft.CraftApplyOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: application.craft.shotApply }),
+    define({ name: 'life_asset_apply', path: '/api/craft/asset/apply', description: '将生活包中的准确图片导入指定作品作为新候选，保存造型或视觉设计、图片提示、原图及正式来源。anchorRef：人物用 Character、场景用 Location、道具用 Scene。expectedAssetRevision 取 asset_context_read 或 studio_read；正文版本另行核对。不会自动采用、改旧素材或生成视频。', inputSchema: Craft.LifeAssetApplyInputSchema, outputSchema: Craft.CraftApplyOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: application.craft.assetApply }),
+    define({ name: 'example_project_create', path: '/api/craft/example/create', description: '按准确版本创建独立示例作品：正式剧本、人物、地点、生活图片候选、镜头、视频内容草稿及剪辑顺序原子保存。需要可创建作品的连接；不会覆盖已有作品、采用素材或提交生成。name 是新作品名；同一逻辑操作使用同一幂等键重试。', inputSchema: Craft.ExampleCreateInputSchema, outputSchema: Craft.ExampleCreateOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: application.craft.exampleCreate }),
     define({ name: 'style_library_read', path: '/api/styles/list', description: '浏览画面与创作风格；按类别、关键词、收藏或个人库筛选。列表仅摘要，详情需 style_read；封面只供展示，不作生成参考。', inputSchema: Styles.StyleListInputSchema, outputSchema: Styles.StyleListOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.styles.list }),
     define({ name: 'style_read', path: '/api/styles/read', description: '读取准确版本风格，包括人物、场景、道具、对白与分镜示例。内容是创作参考，不覆盖用户委托和项目生产约束。', inputSchema: Styles.StyleReadInputSchema, outputSchema: Styles.StyleReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.styles.read }),
     define({ name: 'style_save', path: '/api/styles/save', description: '新建或编辑个人风格；编辑追加版本。内置项另存时省略 styleRef。可上传展示封面；省略保留，null清除。需要全局写权限。', inputSchema: Styles.StyleSaveInputSchema, outputSchema: Styles.StyleWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: application.styles.save }),
@@ -248,5 +255,5 @@ export function createCapabilities(application: Application): readonly Capabilit
   ].sort((a, b) => a.name.localeCompare(b.name));
 }
 export function visibleCapabilities(capabilities: readonly Capability[], context: ExecutionContext) {
-  return capabilities.filter(item => context.permissions.includes(item.permission) && (item.name !== 'project_create' || context.allowedProjectRefs === null));
+  return capabilities.filter(item => context.permissions.includes(item.permission) && (!['project_create', 'example_project_create'].includes(item.name) || context.allowedProjectRefs === null));
 }

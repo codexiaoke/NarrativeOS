@@ -12,3 +12,5 @@ export { createH3LatentFiles } from './h3-latent.js';
 export { loadRecommendedWorkflows } from './recommended-workflows.js';
 
 export { loadStyleCatalog } from './styles.js';
+
+export { loadCraftCatalog } from './craft.js';
