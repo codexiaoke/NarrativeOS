@@ -81,8 +81,9 @@ test('MCP selects, saves and reads a complete director plan; HTTP shares the sam
       target: { kind: 'video_plan', ref: plan.ref, version: 2 }, changes: '样例改变第二镜安排，待复查' }, CreativeReviewWriteOutputSchema); reviewRevision = revised.revision;
     const rechecked = await call('creative_recheck_save', { scopeRef, expectedReviewRevision: reviewRevision, idempotencyKey: 'plan-recheck', source, revisionRef: revised.ref,
       findings: [{ issueRef: reviewed.issueRefs[0], status: 'persists', observation: '修改拍法后仍未写清出口' }], newConcerns: ['空间仍不明确，不能当作解决'] }, CreativeReviewWriteOutputSchema); reviewRevision = rechecked.revision;
-    await call('creative_review_save', { ...reviewInput, expectedReviewRevision: reviewRevision, idempotencyKey: 'plan-partial-review', target: { kind: 'video_plan', ref: plan.ref, version: 2 },
+    const partial = await call('creative_review_save', { ...reviewInput, expectedReviewRevision: reviewRevision, idempotencyKey: 'plan-partial-review', target: { kind: 'video_plan', ref: plan.ref, version: 2 },
       issues: [], checks: [{ area: '声音接缝', status: 'not_checked', observation: '没有原声，空问题列表不是通过' }] }, CreativeReviewWriteOutputSchema);
+    reviewRevision = partial.revision;
     const planReviews = await call('creative_review_read', { scopeRef, targetRef: plan.ref }, CreativeReviewReadOutputSchema);
     assert.ok(planReviews.records.some(row => row.kind === 'recheck' && row.record.findings[0]?.status === 'persists'));
     assert.ok(planReviews.records.some(row => row.kind === 'review' && row.current && !row.record.issues.length && row.record.checks?.[0]?.status === 'not_checked'));
@@ -92,6 +93,45 @@ test('MCP selects, saves and reads a complete director plan; HTTP shares the sam
       const denied = await fetch(address + path, { method: 'POST', headers: { authorization: 'Bearer denied-fixture', 'content-type': 'application/json' }, body: JSON.stringify(args) });
       assert.equal(denied.status, 403);
     }
+    // A client continues after a failed repair. Saving shots and prompts alone
+    // must not replace frozen plan inputs; the revised plan must bind them.
+    const repairSource = { kind: 'ai', note: '隔离测试按已有返修委托执行；纸面复查不代表声画验收。' };
+    const handoff = '女儿右手接稳钥匙后父亲松手；父亲留门边，女儿转向楼梯口并迈下第一阶。';
+    const exit = '从同一只脚落下第一阶接起，女儿沿楼梯下行，父亲仍留门边。';
+    await write('shot_save', { shotRef: shots[0]!.ref, sceneRef: ref('scene'), blockRefs: [ref('action')], title: '接稳钥匙走向楼梯', action: handoff,
+      camera: '交接时双手可见，随后同侧跟随至楼梯口', durationSeconds: 7, characterRefs: [], visualSubjectRefs: [], source: repairSource });
+    await write('shot_save', { shotRef: shots[1]!.ref, sceneRef: ref('scene'), blockRefs: [ref('action')], title: '同一步接下楼', action: exit,
+      camera: '楼梯侧面同轴接同一步', durationSeconds: 3, characterRefs: [], visualSubjectRefs: [], source: repairSource });
+    const finalPrompt = `${handoff}在第一阶的同一步切到楼梯侧面。${exit}`;
+    await write('video_prompt_save', { promptRef: prompt.ref, shotRef: shots[0]!.ref, positive: finalPrompt, source: repairSource });
+    const beforePlanSave = await call('video_plan_read', { ...selection, planVersion: 2 }, VideoPlanReadOutputSchema);
+    assert.equal(beforePlanSave.timeline[1]!.shot!.action, '反应先入镜');
+    assert.equal(beforePlanSave.promptBindings[0]!.text, old.promptBindings[0]!.text);
+    const repaired = await write('video_plan_save', { ...input, planRef: plan.ref, generationDuration: 10,
+      nativeTimeline: [{ shotRef: shots[0]!.ref, startSeconds: 0, durationSeconds: 7 }, { shotRef: shots[1]!.ref, startSeconds: 7, durationSeconds: 3 }] });
+    const latest = await call('video_plan_read', { ...selection, planVersion: 3 }, VideoPlanReadOutputSchema);
+    assert.equal(latest.plan.version, repaired.version);
+    assert.equal(latest.timeline[0]!.shot!.action, handoff); assert.equal(latest.timeline[1]!.shot!.action, exit);
+    assert.equal(latest.promptBindings[0]!.text, finalPrompt); assert.equal(latest.duration.newContentSeconds, 10);
+    const repairedInputs = await call('video_inputs_compare', { scopeRef, left: { planRef: plan.ref, planVersion: 2 }, right: { planRef: plan.ref, planVersion: 3 } }, VideoInputsCompareOutputSchema);
+    assert.deepEqual(repairedInputs.changes, ['提示词', '镜头与时间线', '生成长度']);
+    const repairedRevision = await call('creative_revision_save', { scopeRef, expectedReviewRevision: reviewRevision, idempotencyKey: 'repair-again', source: repairSource,
+      issueRefs: reviewed.issueRefs, target: { kind: 'video_plan', ref: plan.ref, version: 3 }, changes: '实际同步两镜、最终端口文本与方案，写明门边到楼梯的去向；时长仅为样例安排。' }, CreativeReviewWriteOutputSchema);
+    const repairedRecheck = await call('creative_recheck_save', { scopeRef, expectedReviewRevision: repairedRevision.revision, idempotencyKey: 'recheck-again', source: repairSource,
+      revisionRef: repairedRevision.ref, findings: [{ issueRef: reviewed.issueRefs[0], status: 'resolved', observation: '准确新版的两镜及最终提示已写清出口和同一步接续，仅复查纸面覆盖。' }],
+      newConcerns: ['实际动作时长、运动和声音尚无素材，未验收。'] }, CreativeReviewWriteOutputSchema);
+    await call('creative_review_save', { ...reviewInput, expectedReviewRevision: repairedRecheck.revision, idempotencyKey: 'complete-repaired-review', source: repairSource,
+      target: { kind: 'video_plan', ref: plan.ref, version: 3 }, issues: [], checks: [
+        { area: '完整纸面输入', status: 'reviewed', observation: '回读的两镜、最终提示与新方案一致；原出口覆盖问题在文字中已修正。' },
+        { area: '实际动作时间', status: 'uncertain', observation: '十秒是测试输入，没有试演或生成证据。' },
+        { area: '完整声画', status: 'not_checked', observation: '没有生成视频；不从文字推定声画通过。' },
+      ] }, CreativeReviewWriteOutputSchema);
+    const completed = await call('creative_review_read', { scopeRef, targetRef: plan.ref }, CreativeReviewReadOutputSchema);
+    assert.ok(completed.records.some(row => row.kind === 'recheck' && !row.current && row.record.findings[0]?.status === 'persists'));
+    assert.ok(completed.records.some(row => row.kind === 'recheck' && row.current && row.record.revisionRef === repairedRevision.ref && row.record.findings[0]?.status === 'resolved'));
+    assert.ok(completed.records.some(row => row.kind === 'review' && row.current && row.record.checks?.some(check => check.status === 'not_checked')));
+    const unchanged = await call('video_plan_read', selection, VideoPlanReadOutputSchema);
+    assert.equal(unchanged.timeline[1]!.shot!.title, '收好离开'); assert.equal(unchanged.promptBindings[0]!.text, old.promptBindings[0]!.text);
     const end = await call('production_read', { scopeRef }, ProductionReadOutputSchema);
     assert.equal(end.revision, revision); assert.equal(end.jobs.length, 0); assert.equal(end.videoAdoptions?.length, 0);
   } finally { await client.close(); await server.close(); await rm(directory, { recursive: true, force: true }); }

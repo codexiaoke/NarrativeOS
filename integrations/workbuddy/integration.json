@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "client": "workbuddy",
-  "resourceVersion": "0.57.0",
+  "resourceVersion": "0.58.0",
   "contractVersion": "0.23.0",
   "skills": [
     "co-creation",
@@ -140,7 +140,7 @@
     },
     "video-plan-review": {
       "display_name": "NarrativeOS 导演与视频提示词评审",
-      "description_en": "Review exact video plans before generation: complete shot transitions, action and dialogue timing, final workflow prompts, references and continuation evidence; preserve issues, unchecked scope and version-specific rechecks without automatic generation or quality approval."
+      "description_en": "Review complete video plans and carry authorized repairs through saved shots, final prompts, revised plans and version-specific rechecks. Continue fixing actionable findings, preserve missing evidence, and reuse existing generation authorization without implying adoption or guaranteed quality."
     }
   }
 }

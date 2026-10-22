@@ -15,7 +15,7 @@ MCP 返回图片和原声 WAV。抽帧时间是请求采样位置，实际帧受
 
 对“节奏慢”按 [估时与表演](../_shared/timing-and-performance.md) 比较预估、实际声音／动作及叙事推进，保留有意义的沉默；道具站位按 [连续性样例](../_shared/continuity-workshop.md)。多项动作反复漏拍时对照 [复杂场面减负](../_shared/ensemble-staging-workshop.md)，变脸或串装造时对照 [多人身份样例](../_shared/multi-character-workshop.md)，分清输入矛盾、拍法难辨与输入正确后的执行失败，不把计划或猜测当实片事实。
 
-用 `video_feedback_save` 保存实际问题、原候选时间与来源。已有返修授权时，修已授权范围的剧本、分镜或具体提示，保留 API 原图，再用 `video_revision_save` 将相关 `feedbackRefs` 绑定到已保存目标 `planRef` 和准确版本，说明改了什么。关联本身不生成任务；生成须有本轮或持续授权，不以“复查需要”为由自动付费。用户只让审看时，交付观察与建议即可。
+用 `video_feedback_save` 保存实际问题、原候选时间与来源。已有返修授权时，本轮直接修范围内的剧本、分镜或具体提示，并同步正式方案，保留 API 原图；按 [生成前返修闭环](../_shared/video-plan-review.md#在授权内把返修做完) 核对新版完整输入，不能只写意见或问用户是否开始修改。再用 `video_revision_save` 将相关 `feedbackRefs` 绑定到已保存目标 `planRef` 和准确版本，说明改了什么。纸面改好不表示原片缺陷已经消失，未有新片不能写成声画复查已解决。生成沿用本轮或持续授权，不以“复查需要”为由额外付费；用户只让审看时交付观察与建议即可。
 
 返修生成后，按 [返修复查样例](../_shared/revision-workshop.md) 重新看目标方案版本的准确候选，并复查本次改动直接影响的相邻接缝。`video_revision_review_save` 为每条问题记录 `resolved`、`persists`、`uncertain` 或 `not_checked` 与具体观察；时间点从新片重定位。用过提取工具可附真实 `inspectionRef`，直接播放时可省略。局部解决与漏检分别保留，新缺陷另存反馈；同一缺陷反复出现且没有新的可检验改动时，先重组拍法或检查输入，不原样盲抽。
 
