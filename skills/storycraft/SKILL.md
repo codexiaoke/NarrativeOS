@@ -20,6 +20,7 @@ description: 为 NarrativeOS 执行中文故事、人物与场次写作、评稿
 仅在当前任务需要时展开：
 
 - 短剧或 AI 漫剧首次确定题材、表达方向时读 [题材与表达选择](../_shared/creative-routing.md)；整场组织与可演性读 [场面与生成](../_shared/short-drama-craft.md)。已定方向的局部改句复用原方法。长篇小说、口播和广告保持自己的形式。
+- 写整场、行动反复或对白只有说明时，用 [场景推进与对白返修](../_shared/scene-writing-workshop.md) 比较行动与回应、进出点和局部改稿；其中例子不作为本作事实或固定结构。
 - 缺少具体生活认识、现实依据或适配本场的写法时，按 [情境调研与查证](../_shared/research.md) 主动搜索并读原文；资料足以处理疑点后继续交稿，普通细节在授权内完成，重大方向沿用共创决定。
 - 评稿与复查按 [具体审读](../_shared/creative-review.md)；对白空泛或表演、节奏不成立时读 [表演与剪辑比较](../_shared/performance-and-editing.md)。关键方向的试写见 [方向检验](../_shared/development-trials.md)。
 - 跨环节问题按 [专业制作分工](../_shared/production-roles.md) 选择必要能力。长期 IP、连续多集接续用 serial-creation；小说原文改编用 novel-adaptation，剧情方向研发用 plot-development。专用技能在当前宿主可用时按需组合，不自动扩大任务。

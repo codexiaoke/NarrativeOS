@@ -15,6 +15,8 @@ description: 为 NarrativeOS 的准确剧本版本诊断故事因果、人物认
 
 人物或对白机械时读 [中国人物与对白](../_shared/chinese-character-and-dialogue.md)，结合整场判断接话、相处和听者自己的事情；普通应答、重复和呼应均看实际作用，不逐句套个性或冲突要求。题材方法不明确时读 [题材与表达](../_shared/creative-routing.md)，不对所有作品强加同一结构。
 
+场面循环、解释过多或建议只有“加强冲突”时，用 [场景推进与对白返修](../_shared/scene-writing-workshop.md) 对照行动、回应及其后果，指出重复在何处，并比较局部修改的收益与损失；不要求每场翻转或每句对抗。
+
 生产反馈沿“正文—分镜—实际输入—实片—剪辑”追因：原稿主动写长过程与模型漏动作分别判断。需要时读 [场面与生成](../_shared/short-drama-craft.md) 和 [表演与剪辑比较](../_shared/performance-and-editing.md)；未看视频不判断实际画面和声音质量。
 
 ## 交付与记录
