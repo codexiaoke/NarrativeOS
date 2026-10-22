@@ -34,7 +34,7 @@ LTX Director 使用 PromptRelay 分段时，还要核对导入图的 `epsilon`�
 
 `video_prompt_save`保存与当前`shotRef`修订匹配的文本及真实支持的负面条件，提示修订不静默重用旧执行方案。镜头的成片目标时长与工作流生成时长分开；已验证数值时长映射时显式提交`generationDuration`，否则用原图的总帧数和帧率核对。不能核对或超过15秒时先说明缺项，不直接生成。
 
-先在本机备齐并保存方案，再按已有授权开机或复用算力。就绪后，从最新`production_read`取得准确方案与版本，`video_job_submit.expectedPlanVersion`填写该版本；版本变化时核对当前内容与授权，不能凭旧引用触发新版。提交后后台继续，不占用对话等待。取消使用`video_job_cancel`，远端未确认时仅报告已请求；失败或确认取消后可用`video_job_retry`保留原尝试。未知结果按 [幂等与恢复](persistence.md) 对账，不另换key重复提交。
+提交前按 [同一次任务的联合核对](generation-readiness-workshop.md#生成前把三份材料放在一起) 将准确原图／槽位、最终待提交文本与续接实际范围一起审读；保存正文不冒充完整执行图，未取得的部分明确保留。备齐并保存方案后按已有授权开机或复用算力，从`production_read`取得准确版本提交`video_job_submit.expectedPlanVersion`；版本变化只重查受影响内容，不凭旧引用触发新版。任务后台继续；取消用`video_job_cancel`，远端未确认只报告已请求，失败或确认取消后按授权用`video_job_retry`保留原尝试。未知结果按 [幂等与恢复](persistence.md) 对账，不另换key重复提交。
 
 确认真实模型和输入模式后，在 `video_prompt_save.modelContext` 记录模型、模式，以及实际核对的官方规范链接和版本；不确定时不要伪造版本，先核对工作流与来源。对比两个候选时同时查看提示词版本、工作流版本、图片和音视频参考、生成时长，再判断是否只改了预期变量。不要把规范来源已记录当作提示词质量已通过；成片仍需逐项验收。
 

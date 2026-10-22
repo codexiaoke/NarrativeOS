@@ -13,7 +13,7 @@ description: 为 NarrativeOS 已有视频或具体剪辑方案选择素材入出
 
 先用 `sequence_save` 保存镜头顺序、准确jobRef、素材入点及使用时长，允许无素材占位用于计划。固定场地与人物事实不在剪辑中另写一套。反应、省略、动作接切和J/L cut依据本场选择，不机械快切。默认1.5×节奏由生成提示表达；剪辑保留生成素材原速，不再叠加整体倍速，用户另有明确后期变速委托时再按真实能力处理。
 
-接口路径查 [契约参考](references/contracts.md)，保存按 [提交与恢复](../_shared/persistence.md)。`rehearsal`用于已有真实音频预演，`postProduction`用于已支持的字幕/文字卡/图片/音轨；声音线索只是说明，不生成文件。独立音画裁切、声部分离、降噪或调色先核对真实能力，不能假定某剪辑软件功能就是本体能力。
+接口查 [契约参考](references/contracts.md)，保存按 [提交与恢复](../_shared/persistence.md)。`rehearsal`用于真实音频预演，`postProduction`用于已支持的字幕／文字卡／图片／音轨，线索说明不生成文件。准确日期或消息按 [关键信息样例](../_shared/generation-readiness-workshop.md#关键证据出现物件不等于看懂事实) 核对最终可读性；普通叠加不等于透视跟踪、手指遮挡或伪字修复。独立音画裁切、分轨、降噪与调色同样先核对真实能力。
 
 使用 [调度与声音接续](../_shared/director-staging.md)、[素材来源](../_shared/shot-reference-continuity.md) 核对跨镜对象、视线、运动与声源；顺序剪辑与模型单次多镜头、导演台分段采样分别处理。一个镜头可取多个实际范围，但记录需能追溯准确源与版本，不凭图名替换候选。
 
