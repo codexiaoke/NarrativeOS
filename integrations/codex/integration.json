@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "client": "codex",
-  "resourceVersion": "0.51.0",
+  "resourceVersion": "0.52.0",
   "contractVersion": "0.20.0",
   "skills": [
     "co-creation",
