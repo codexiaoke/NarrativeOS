@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "client": "codex",
-  "resourceVersion": "0.56.0",
-  "contractVersion": "0.22.0",
+  "resourceVersion": "0.57.0",
+  "contractVersion": "0.23.0",
   "skills": [
     "co-creation",
     "storycraft",
@@ -11,6 +11,7 @@
     "visual-assets",
     "shot-planning",
     "video-prompting",
+    "video-plan-review",
     "fantasy-drama",
     "revenge-drama",
     "family-drama",

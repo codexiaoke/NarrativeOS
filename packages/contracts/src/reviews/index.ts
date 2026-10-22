@@ -3,7 +3,7 @@ import { CreativeSourceSchema } from '../media/index.js';
 const note = Type.String({ minLength: 1, maxLength: 4000 });
 export const CreativeReviewTargetSchema = Type.Union([
   Type.Object({ kind: Type.Literal('entity'), ref: ReferenceSchema, contentRevision: ReferenceSchema }, { additionalProperties: false }),
-  Type.Object({ kind: Type.Union([Type.Literal('shot'), Type.Literal('sequence')]), ref: ReferenceSchema, version: Type.Integer({ minimum: 1 }) }, { additionalProperties: false }),
+  Type.Object({ kind: Type.Union([Type.Literal('shot'), Type.Literal('sequence'), Type.Literal('video_plan')]), ref: ReferenceSchema, version: Type.Integer({ minimum: 1 }) }, { additionalProperties: false }),
 ]);
 export const CreativeReviewBasisSchema = Type.Object({ target: CreativeReviewTargetSchema, label: Type.String(),
   fingerprint: Type.String(), recordVersion: Type.String(),
@@ -13,8 +13,13 @@ export const CreativeIssueInputSchema = Type.Object({ observation: note, basis: 
   suggestion: Type.Optional(note), blockRef: Type.Optional(ReferenceSchema), excerpt: Type.Optional(note),
 }, { additionalProperties: false });
 const meta = { ref: ReferenceSchema, source: CreativeSourceSchema, clientId: ReferenceSchema, createdAt: Type.String() };
+export const CreativeReviewCheckSchema = Type.Object({ area: note,
+  status: Type.Union((['reviewed', 'uncertain', 'not_checked'] as const).map(value => Type.Literal(value))), observation: note,
+}, { additionalProperties: false });
+const checks = Type.Optional(Type.Array(CreativeReviewCheckSchema, { minItems: 1, maxItems: 30 }));
 export const CreativeReviewRecordSchema = Type.Object({ ...meta, basis: CreativeReviewBasisSchema, goal: note, coverage: note,
-  issues: Type.Array(Type.Object({ issueRef: ReferenceSchema, ...CreativeIssueInputSchema.properties }, { additionalProperties: false }), { minItems: 1, maxItems: 30 }),
+  checks,
+  issues: Type.Array(Type.Object({ issueRef: ReferenceSchema, ...CreativeIssueInputSchema.properties }, { additionalProperties: false }), { maxItems: 30 }),
 }, { additionalProperties: false });
 export const CreativeReviewChoiceSchema = Type.Object({ issueRef: ReferenceSchema,
   choice: Type.Union([Type.Literal('accept'), Type.Literal('defer'), Type.Literal('decline')]), reason: note,
@@ -38,7 +43,7 @@ export const CreativeReviewStateSchema = Type.Object({ scopeRef: ReferenceSchema
 }, { additionalProperties: false });
 const base = { scopeRef: ReferenceSchema, expectedReviewRevision: ReferenceSchema, idempotencyKey: IdempotencyKeySchema, source: CreativeSourceSchema };
 export const CreativeReviewSaveInputSchema = Type.Object({ ...base, target: CreativeReviewTargetSchema, goal: note, coverage: note,
-  issues: Type.Array(CreativeIssueInputSchema, { minItems: 1, maxItems: 30 }),
+  checks, issues: Type.Array(CreativeIssueInputSchema, { maxItems: 30 }),
 }, { additionalProperties: false });
 export const CreativeReviewDecisionSaveInputSchema = Type.Object({ ...base, choices: CreativeReviewDecisionSchema.properties.choices }, { additionalProperties: false });
 export const CreativeRevisionSaveInputSchema = Type.Object({ ...base, issueRefs: CreativeRevisionRecordSchema.properties.issueRefs,

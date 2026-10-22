@@ -33,4 +33,4 @@ description: 为 NarrativeOS 短片或场次设计剧情节拍、分镜、剪辑
 
 只讨论时交付分镜及必要未知项。获准保存时读 [镜头与计划记录](../_shared/production-records.md)，用现有shot、空间、sequence及可选节拍字段保存同一版方案；具体参数以 [契约](references/contracts.md) 为准，写入按 [提交恢复](../_shared/persistence.md)。图谱、场景图、镜头与后续提示应指向相容版本，未覆盖部分明确保留。
 
-生成委托沿用已有授权。按 [声源、关键信息与生成前核对](../_shared/generation-readiness-workshop.md) 确认观众怎样看懂事实，参考、最终文本和续接来源是否支持同一版安排；准确文字需有真实后期路径，空屏或待合成素材不能称为完成影片。
+生成委托沿用已有授权。最终方案按 [整段导演与提示词评审](../_shared/video-plan-review.md) 重新推演全部相邻镜头，特别检查局部返修之后的走位、出入场与声音；已知问题先修，未查范围明示。按 [声源、关键信息与输入核对](../_shared/generation-readiness-workshop.md) 对齐参考、最终文本和真实续接，不把绑定正确当拍法成立；准确文字需有真实后期路径。

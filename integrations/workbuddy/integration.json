@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "client": "workbuddy",
-  "resourceVersion": "0.56.0",
-  "contractVersion": "0.22.0",
+  "resourceVersion": "0.57.0",
+  "contractVersion": "0.23.0",
   "skills": [
     "co-creation",
     "storycraft",
@@ -11,6 +11,7 @@
     "visual-assets",
     "shot-planning",
     "video-prompting",
+    "video-plan-review",
     "fantasy-drama",
     "revenge-drama",
     "family-drama",
@@ -136,6 +137,10 @@
     "sound-design": {
       "display_name": "NarrativeOS 声音设计与混音",
       "description_en": "Design and review ambience, physical sound, music, sound perspective and supported audio arrangements while preserving native H3 audio and reporting actual track limitations."
+    },
+    "video-plan-review": {
+      "display_name": "NarrativeOS 导演与视频提示词评审",
+      "description_en": "Review exact video plans before generation: complete shot transitions, action and dialogue timing, final workflow prompts, references and continuation evidence; preserve issues, unchecked scope and version-specific rechecks without automatic generation or quality approval."
     }
   }
 }

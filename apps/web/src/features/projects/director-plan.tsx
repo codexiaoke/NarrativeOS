@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { VideoPlanReadOutputSchema, type VideoPlanReadOutput } from '@narrativeos/contracts/production/director';
 import type { ProductionReadOutput } from '@narrativeos/contracts/production';
 import { api } from '@/lib/api-client';
+import { CreativeReviewPanel } from '../review/creative-review-panel';
 
 const seconds = (value: number | undefined) => value === undefined ? '待确认' : `${Number(value.toFixed(3))} 秒`;
 export function DirectorPlan({ scopeRef, plan, revision }: { scopeRef: string; plan: ProductionReadOutput['plans'][number]; revision: string }) {
@@ -37,5 +38,6 @@ export function DirectorPlan({ scopeRef, plan, revision }: { scopeRef: string; p
       {data.editUses.length ? data.editUses.map(row => <p key={`${row.sequenceRef}:${row.sequenceVersion}:${row.entryRef}`} className="text-xs">{row.title} · 第 {row.sequenceVersion} 版：素材从 {seconds(row.sourceInSeconds)} 起，使用 {seconds(row.durationSeconds)}。</p>) : <p className="text-xs text-muted-foreground">尚无绑定本方案视频的剪辑条目；成片用量待选片后确定。</p>}
     </details>
     {!!data.unknowns.length && <ul role="status" className="space-y-1 text-xs text-amber-500">{data.unknowns.map(note => <li key={note}>{note}</li>)}</ul>}
+    <CreativeReviewPanel key={`${plan.planRef}:${plan.version}`} scopeRef={scopeRef} fixedTarget={{ kind: 'video_plan', ref: plan.planRef, version: plan.version }} refreshRevision={revision} />
   </section>;
 }

@@ -29,6 +29,6 @@ description: 为 NarrativeOS 的具体视频生成任务编写或返修提示词
 
 只要求提示词时交付当前模式的可审阅文本、真实参考用途和未确定的绑定；未指定工作流不额外要求先开机或登记。执行条件缺失就标明草案，不能冒称可直接运行。H3最终文本保留官方结构、英文描述及中文原句，阅读版另标。
 
-准备生成时，按 [同一次任务的联合核对](../_shared/generation-readiness-workshop.md#生成前把三份材料放在一起) 将真实参考、可核对的最终输入和续接实际范围一起审读，版本变化重查相关部分；声音、关键文字和来源前后对照见同页。绑定细节读 [工作流执行](../_shared/workflow-binding.md) 与 [运行时契约](references/contracts.md)，接续读 [接续规范](../_shared/latent-continuation.md)，保存按 [提交恢复](../_shared/persistence.md)。复用既有生成授权；不因缺端口改节点、模型或采样器。
+准备生成时，先读准确 `video_plan_read`，按 [整段导演与提示词评审](../_shared/video-plan-review.md) 对最终方案完成一次区别于写作步骤的审读：全部切点、起止空间、动作与对白的时间负担都要落到实际依据。格式和绑定正确不能覆盖导演问题；已知问题先同步上游和最终文本，再关联新版逐条复查，未查项不能填通过。按 [输入联合核对](../_shared/generation-readiness-workshop.md#生成前把三份材料放在一起) 对齐原图、最终输入与真实续接；版本变化重查相关范围。绑定读 [工作流执行](../_shared/workflow-binding.md) 与 [运行时契约](references/contracts.md)，接续读 [接续规范](../_shared/latent-continuation.md)，保存按 [提交恢复](../_shared/persistence.md)。复用既有生成授权；不因缺端口改节点、模型或采样器。
 
 已有候选时按video-review实看准确版本、试听原声，再关联问题与返修；静帧不能证明动作、语速、切点或同步。最终报告区分提示规范、输入绑定、生成成功、用户采用及声画效果，未检查的项保持未检查。

@@ -21,6 +21,6 @@ description: 为 NarrativeOS 的具体场面设计人物表演、空间调度、
 
 摄影与对焦需要进一步选择时组合当前可用的 cinematography；用 shot-planning 汇合观看顺序与生成分组。相关能力未加载时可依据已读方法完成本轮有限方案，不宣称已使用不存在的技能，也不要求用户提供内部技能名。
 
-交付本场实际需要的观看目的、调度、关键覆盖、声音归属及结束条件。已有正式镜头用 `shot_save` 修订 action/camera，固定场地事实用 `spatial_layout_save`；临时持物和情绪不写成地点永久事实。字段查 [契约参考](references/contracts.md)，保存按 [提交与恢复](../_shared/persistence.md)。不要另建与当前分镜冲突的导演状态或虚构focusPlan等字段。
+交付本场实际需要的观看目的、调度、关键覆盖、声音归属及结束条件。已有正式镜头用 `shot_save` 修订 action/camera，固定场地事实用 `spatial_layout_save`；临时持物和情绪不写成地点永久事实。最终提示形成后，按 [整段方案评审](../_shared/video-plan-review.md) 从头推演到离场，局部动作办完不代表后面的切换成立；具体问题与未查项留在准确方案上。字段查 [契约参考](references/contracts.md)，保存按 [提交与恢复](../_shared/persistence.md)。不要另建冲突的导演状态或虚构focusPlan等字段。
 
 视频参考只用独立人物三视图、道具和无人场景；人物构图、分镜图与审看帧不得送入生成，调度与机位写入镜头和提示。已有实片时对照 [独立资产与跨段状态](../_shared/shot-reference-continuity.md)，从全场基准核对实际离开状态再安排进入，不向下传播错误物件或站位。尚未生成的方案只报告规划；实片反馈与准确候选复查按 video-review，原声未听到的项目保留待查。拍法委托不自动新增算力任务或采用素材。

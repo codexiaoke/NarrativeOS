@@ -17,9 +17,9 @@
 只有用户允许记录时使用下列工具，完整输入见各技能自带的契约参考：
 
 - creative_review_read：分页读意见、取舍、返修及复查。revision 用于 expectedReviewRevision，catalogVersion 与 nextCursor 用于翻页；稿件或审读变更后重新读取。current 只表示记录针对的对象版本仍是当前版本，不能代替关联上下文或质量判断。
-- creative_review_save：target.kind=entity 时传实际 entityRef 为 ref，以及 context_read 返回的 contentRevision；镜头/剪辑分别 kind=shot/sequence、ref 和实际 version。goal、coverage 说明本作目标和本次阅读范围；issues 记录 observation、basis，可附 suggestion、blockRef 和准确 excerpt。未读完整作品不能写“全季审稿”。
+- creative_review_save：target.kind=entity 时传实际 entityRef 为 ref，以及 context_read 返回的 contentRevision；镜头/剪辑/视频方案分别 kind=shot/sequence/video_plan、ref 和实际 version。视频方案按 [整段评审](video-plan-review.md) 冻结完整分镜及最终输入。goal、coverage 说明目标与阅读范围；issues 记录 observation、basis，可附 suggestion、blockRef 和准确 excerpt。checks 记录具体检查项的 reviewed/uncertain/not_checked 及观察，reviewed 不表示无问题。没有具体问题可传 issues=[]，仍需记录 checks；未读完整作品不能写“全季审稿”。
 - creative_review_decision_save：对 issueRef 保存 accept/defer/decline 和真实理由，允许后来调整取舍并保留历史。AI 的判断保存 AI 来源，用户选择须来自实际回答；不能用未回答的默认预选填写用户接受。
-- creative_revision_save：先通过 changes_commit、shot_save 或 sequence_save 完成授权修改，再关联同一原稿版本的 issueRefs、准确新 target 和 changes。一次记录指向同一对象，新版与原版不同；不把整集意见强塞进另一场的返修记录。该工具自身不改稿。
+- creative_revision_save：先通过 changes_commit、shot_save、sequence_save 或 video_plan_save 完成授权修改，再关联同一原稿版本的 issueRefs、准确新 target 和 changes。视频方案修改须同步真实镜头和提示，不能只改评语。一次记录指向同一对象，新版与原版不同；不把整集意见强塞进另一场的返修记录。该工具自身不改稿。
 - creative_recheck_save：用 revisionRef 对准确返修版本逐条填写 resolved/persists/uncertain/not_checked、observation，并记录 newConcerns。部分复查可以；没检查的其他问题不补成已解决。旧版复查不能自动给新稿继承结论。
 
 保存成功后复用回执中的引用和版本；回读按 [提交与恢复](persistence.md#核对结果) 处理，不例行重读整套记录。用户只要对话点评时可直接给意见，不强迫建立一套记录。已接受的建议在本轮授权下落实；记录取舍本身不会自动授权正文、媒体生成或采用。

@@ -7,6 +7,7 @@ import type { Persistence, UnitOfWork } from '../../ports/persistence.js';
 import type { System } from '../../ports/system.js';
 import type { ExecutionContext } from '../execution-context.js';
 import { authorize } from '../access/authorize.js';
+import { describeVideoPlan } from '../../domain/production/director.js';
 const fail = (code: 'INVALID_INPUT' | 'NOT_FOUND' | 'REVISION_CONFLICT' | 'IDEMPOTENCY_CONFLICT', message: string): never => { throw new BusinessError({ code, message, retryable: false }); };
 const nonempty = (...values: (string | undefined)[]) => { if (values.some(value => value !== undefined && !value.trim())) fail('INVALID_INPUT', '观察、依据和说明不能只含空白。'); };
 const sameObject = (a: CreativeReviewTarget, b: CreativeReviewTarget) => a.kind === b.kind && a.ref === b.ref;
@@ -27,6 +28,17 @@ export function createCreativeReviews({ persistence, system }: { persistence: Pe
         blocks: entity.payload.entityType === 'Scene' ? entity.payload.data.blocks ?? [] : [] };
     }
     const state = tx.production.read(scopeRef);
+    if (target.kind === 'video_plan') {
+      const plan = state?.plans.find(item => item.planRef === target.ref && item.version === target.version);
+      if (!state || !plan) return fail('NOT_FOUND', '请引用本作品已保存的准确视频方案版本。');
+      const expanded = describeVideoPlan(state, plan, []);
+      // Freeze the actual declared inputs, not mutable jobs, edits or the production revision.
+      const { revision: _revision, editUses: _edits, reviewReasons: _reasons, ...inputs } = expanded;
+      return { basis: { target, label: expanded.timeline[0]?.shot?.title ?? '视频生成方案',
+        recordVersion: String(plan.version), fingerprint: system.fingerprint(inputs) },
+        text: [JSON.stringify(inputs), ...expanded.promptBindings.map(binding => binding.text),
+          ...expanded.timeline.flatMap(row => row.shot ? [row.shot.action, row.shot.camera] : [])].join('\n'), blocks: [] };
+    }
     const row = target.kind === 'shot' ? state?.shots.find(item => item.shotRef === target.ref && item.version === target.version)
       : state?.sequences.find(item => item.sequenceRef === target.ref && item.version === target.version);
     if (!row) return fail('NOT_FOUND', '请引用本作品已保存的准确镜头或剪辑版本。');
@@ -40,6 +52,10 @@ export function createCreativeReviews({ persistence, system }: { persistence: Pe
       return !!row && row.recordRevision === basis.recordVersion && system.fingerprint(row.payload) === basis.fingerprint;
     }
     const state = persistence.read.production.read(scopeRef);
+    if (target.kind === 'video_plan') {
+      const latest = state?.plans.filter(item => item.planRef === target.ref).at(-1);
+      return !!latest && latest.version === target.version && resolve(scopeRef, target, persistence.read).basis.fingerprint === basis.fingerprint;
+    }
     const row = target.kind === 'shot' ? state?.shots.filter(item => item.shotRef === target.ref).at(-1) : state?.sequences.filter(item => item.sequenceRef === target.ref).at(-1);
     return !!row && String(row.version) === basis.recordVersion && system.fingerprint(row) === basis.fingerprint;
   }
@@ -68,6 +84,8 @@ export function createCreativeReviews({ persistence, system }: { persistence: Pe
     creativeReviewSave(input: CreativeReviewSaveInput, ctx: ExecutionContext) {
       return write('creative_review_save', CreativeReviewSaveInputSchema, input, ctx, (state, tx) => {
         nonempty(input.goal, input.coverage); const selected = resolve(input.scopeRef, input.target, tx);
+        for (const check of input.checks ?? []) nonempty(check.area, check.observation);
+        if (!input.issues.length && !input.checks?.length) fail('INVALID_INPUT', '没有具体问题时，请记录实际检查项与未检查范围；空意见不代表已评审。');
         const issues = input.issues.map(row => {
           nonempty(row.observation, row.basis, row.suggestion, row.excerpt);
           const block = row.blockRef ? selected.blocks.find(item => item.blockRef === row.blockRef) : undefined;
@@ -75,7 +93,8 @@ export function createCreativeReviews({ persistence, system }: { persistence: Pe
           if (row.excerpt && !(block?.text ?? selected.text).includes(row.excerpt)) fail('INVALID_INPUT', '引用原文不在所选版本或段落中。');
           return { ...row, issueRef: system.newRef('creative_issue') };
         });
-        const record = { ...meta(input, ctx), basis: selected.basis, goal: input.goal, coverage: input.coverage, issues }; state.reviews.push(record);
+        const record = { ...meta(input, ctx), basis: selected.basis, goal: input.goal, coverage: input.coverage,
+          ...(input.checks ? { checks: input.checks } : {}), issues }; state.reviews.push(record);
         return { ref: record.ref, issueRefs: issues.map(row => row.issueRef) };
       });
     },

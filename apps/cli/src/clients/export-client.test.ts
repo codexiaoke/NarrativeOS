@@ -14,7 +14,7 @@ import { VideoRevisionSaveInputSchema, VideoRevisionReviewSaveInputSchema } from
 import { AssetSemanticsSaveInputSchema, AssetSemanticSearchInputSchema } from '@narrativeos/contracts/library/semantics';
 import { TaskReadInputSchema } from '@narrativeos/contracts/tasks';
 
-const skillNames = ['co-creation', 'storycraft', 'creative-research', 'revision-review', 'visual-assets', 'shot-planning', 'video-prompting', 'fantasy-drama', 'revenge-drama', 'family-drama', 'period-power-drama', 'serial-creation', 'romance-drama', 'suspense-drama', 'comedy-drama', 'novel-adaptation', 'plot-development', 'literary-drama', 'art-direction', 'voice-performance', 'video-review', 'scene-direction', 'cinematography', 'film-editing', 'script-review', 'sound-design'];
+const skillNames = ['co-creation', 'storycraft', 'creative-research', 'revision-review', 'visual-assets', 'shot-planning', 'video-prompting', 'video-plan-review', 'fantasy-drama', 'revenge-drama', 'family-drama', 'period-power-drama', 'serial-creation', 'romance-drama', 'suspense-drama', 'comedy-drama', 'novel-adaptation', 'plot-development', 'literary-drama', 'art-direction', 'voice-performance', 'video-review', 'scene-direction', 'cinematography', 'film-editing', 'script-review', 'sound-design'];
 
 async function checkPortableReferences(root: string, directory = root): Promise<void> {
   for (const file of await readdir(directory, { withFileTypes: true })) {
@@ -49,7 +49,7 @@ test('client bundles preserve launch arguments, resource provenance and shared s
       assert.equal(manifest.releaseVersion, '0.1.0-dev.1');
       const integration = JSON.parse(await readFile(join('integrations', client, 'integration.json'), 'utf8'));
       assert.equal(manifest.resourceVersion, integration.resourceVersion);
-      assert.equal(manifest.contractVersion, '0.21.0');
+      assert.equal(manifest.contractVersion, integration.contractVersion);
       const metadataFile = client === 'codex' ? '.codex-plugin/plugin.json' : 'connector-meta.json';
       assert.equal(JSON.parse(await readFile(join(destination, metadataFile), 'utf8')).version, client === 'codex' ? input.releaseVersion : manifest.resourceVersion);
       if (client === 'codex') {
