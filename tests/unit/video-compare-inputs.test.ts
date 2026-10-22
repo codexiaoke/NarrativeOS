@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ProductionReadOutput } from '@narrativeos/contracts/production';
-import { changedInputs } from '../../apps/web/src/features/projects/video-compare-inputs.js';
+import { compareVideoInputs } from '../../packages/core/src/domain/production/director.js';
+import type { ProductionState } from '@narrativeos/contracts/production';
 
 test('video comparison detects a changed shared prompt when every shot prompt is unchanged', () => {
   const shotPrompts = [{ slotId: 'first', shotRef: 'shot_1', shotVersion: 1, durationSeconds: 3,
@@ -19,6 +20,5 @@ test('video comparison detects a changed shared prompt when every shot prompt is
     ], workflows: [{ workflowRef: 'director', version: 1, graphHash: 'same-graph' }],
   } as unknown as ProductionReadOutput;
 
-  assert.deepEqual(changedInputs(data, leftJob as ProductionReadOutput['jobs'][number],
-    rightJob as ProductionReadOutput['jobs'][number]), ['提示词']);
+  assert.deepEqual(compareVideoInputs(data as unknown as ProductionState, leftJob, rightJob).changes, ['提示词']);
 });

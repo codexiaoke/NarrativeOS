@@ -16,6 +16,7 @@ import { WorkflowPanel } from './workflow-panel';
 import { BatchPanel } from './batch-panel';
 import { jobTiming, durationText } from './job-timing';
 import { PlanPacing } from './plan-pacing';
+import { DirectorPlan } from './director-plan';
 import { VideoInspection } from './video-inspection';
 import { VideoRevisions } from './video-revisions';
 import { ReferenceProvenance } from './reference-provenance';
@@ -148,7 +149,7 @@ export function ProductionPanel({ scopeRef, mode = 'production', initialJobRef }
     if (selectedEpisode && selectedShot) setEpisodeShotRefs(current => ({ ...current, [selectedEpisode.key]: selectedShot.shotRef }));
     setEpisodeKey(key); setShotRef(episodeShotRefs[key] ?? ''); setPlanKey(''); setJobRef('');
   }
-  const plans = data?.plans.filter(row => row.shotRef === selectedShot?.shotRef) ?? [];
+  const plans = data?.plans.filter(row => row.shotRef === selectedShot?.shotRef || (row.nativeTimeline ?? row.shotPrompts ?? []).some(segment => segment.shotRef === selectedShot?.shotRef)) ?? [];
   const selectedPlan = plans.find(row => `${row.planRef}:${row.version}` === planKey) ?? plans.find(row => row.planRef === requestedPlan?.planRef && row.version === requestedPlan.version) ?? plans.filter(row => latest(plans.filter(other => other.planRef === row.planRef))?.version === row.version).at(-1);
   const candidateJobs = data?.jobs.filter(row => row.planRef === selectedPlan?.planRef && row.planVersion === selectedPlan.version) ?? [];
   const selectedJob = candidateJobs.find(row => row.jobRef === jobRef) ?? candidateJobs.at(-1);
@@ -187,15 +188,10 @@ export function ProductionPanel({ scopeRef, mode = 'production', initialJobRef }
         const jobs = data?.jobs.filter(item => item.planRef === plan.planRef && item.planVersion === plan.version) ?? [];
         const adoptedRef = data?.videoAdoptions?.filter(item => item.planRef === plan.planRef && item.planVersion === plan.version).at(-1)?.jobRef;
         const modeReady = !!plan.generationMode && (plan.generationMode !== 'latent_continuation' || (!!plan.continuation && !!workflow?.latentSlots?.length && !!workflow.continuationControls));
-        return <div key={`${plan.planRef}:${plan.version}`} className="shot-plan space-y-4 text-sm"><div hidden={viewMode !== 'plan'} className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-medium">执行方案第 {plan.version} 版 · {workflow?.name ?? '工作流'}</p><p className="text-xs text-muted-foreground">{historical ? '历史版本 · 仅供回看 · ' : ''}{plan.references.length} 张参考图 · 工作流第 {plan.workflowVersion} 版 · {plan.nativeTimeline?.length
-          ? `${plan.nativeTimeline.length} 个镜头 · 原生生成 ${plan.generationDuration} 秒`
-          : plan.shotPrompts?.length
-          ? `${plan.shotPrompts.length} 镜头同一任务 · 时间线约 ${plan.shotPrompts.reduce((sum, item) => sum + item.durationSeconds, 0).toFixed(1)} 秒`
-          : plan.generationDuration !== undefined && workflow?.durationControl
-            ? `生成素材 ${plan.generationDuration} ${workflow.durationControl.unit === 'seconds' ? '秒' : '帧'}` : '生成长度采用工作流默认值'}{plan.shotPrompts ? '' : ` · 成片预计用 ${Number(shot.durationSeconds.toFixed(2))} 秒`} · {plan.mediaReferences?.length ?? 0} 份参考音视频</p></div><Button size="sm" disabled={locked || !selectedServer || historical || !modeReady || !!review?.reasons.length} onClick={() => void submit(plan.planRef, plan.version)}>{historical ? '历史方案' : busy ? '提交中…' : '生成视频'}</Button></div>
+        return <div key={`${plan.planRef}:${plan.version}`} className="shot-plan space-y-4 text-sm"><div hidden={viewMode !== 'plan'} className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-medium">执行方案第 {plan.version} 版 · {workflow?.name ?? '工作流'}</p><p className="text-xs text-muted-foreground">{historical ? '历史版本 · 仅供回看 · ' : ''}{plan.references.length} 张参考图 · 工作流第 {plan.workflowVersion} 版 · {plan.mediaReferences?.length ?? 0} 份参考音视频</p></div><Button size="sm" disabled={locked || !selectedServer || historical || !modeReady || !!review?.reasons.length} onClick={() => void submit(plan.planRef, plan.version)}>{historical ? '历史方案' : busy ? '提交中…' : '生成视频'}</Button></div>
           {!selectedServer && <p className="text-xs text-muted-foreground">还没有选择可用的算力服务器。<button type="button" className="ml-2 underline" disabled={locked} onClick={() => setViewMode('setup')}>选择服务器与工作流</button></p>}
           {!historical && !modeReady && <p role="status" className="text-xs text-muted-foreground">{!plan.generationMode ? '请在段落连接中确定本段生成方式，再提交生成。' : '续接草稿仍缺真实来源或适用工作流，请先完成绑定。'}</p>}
-          {plan.shotPrompts && <ol className="list-inside list-decimal space-y-1 text-xs text-muted-foreground">{plan.shotPrompts.map(segment => <li key={segment.slotId}>{shots.find(item => item.shotRef === segment.shotRef)?.title ?? '镜头'} · 约 {segment.durationSeconds.toFixed(1)} 秒</li>)}</ol>}
+          {data && viewMode === 'plan' && <DirectorPlan scopeRef={scopeRef} plan={plan} revision={data.revision} />}
           {!historical && <details className="workspace-disclosure"><summary>时长与节拍安排</summary><PlanPacing summary={pacing} /></details>}
           {data && <PlanReferences scopeRef={scopeRef} data={data} plan={plan} />}
           {data && <details className="workspace-disclosure" open={!modeReady}><summary>生成方式与前段连接</summary><ContinuationWorkbench key={`${plan.planRef}:${plan.version}`} scopeRef={scopeRef} data={data} plan={plan} historical={historical} previewsVisible={viewMode === 'plan'} blocked={busy || !!recovery.pending || batchLocked || sequenceLocked || continuationLocks.some(key => key !== `${plan.planRef}:${plan.version}` && !key.startsWith(`${plan.planRef}:${plan.version}:`))} onChanged={() => setRefresh(value => value + 1)} onLockedChange={setContinuationLock} /></details>}

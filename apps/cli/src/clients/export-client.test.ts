@@ -1,3 +1,4 @@
+import { VideoPlanReadInputSchema, VideoInputsCompareInputSchema } from '@narrativeos/contracts/production/director';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -82,7 +83,7 @@ test('client bundles preserve launch arguments, resource provenance and shared s
           assert.ok(manifest.files[file]);
         }
         assert.deepEqual(JSON.parse(await readFile(join(skillDirectory, 'references/contracts/claim.json'), 'utf8')), JSON.parse(JSON.stringify(ClaimInputSchema)));
-        for (const [tool, schema] of Object.entries({ film_export_submit: FilmExportSubmitInputSchema, video_plan_save: VideoPlanSaveInputSchema, task_read: TaskReadInputSchema, video_inspect: VideoInspectInputSchema, latent_inspect: LatentInspectInputSchema, continuation_source_review_save: ContinuationSourceReviewSaveInputSchema, video_revision_save: VideoRevisionSaveInputSchema, video_revision_review_save: VideoRevisionReviewSaveInputSchema, asset_semantics_save: AssetSemanticsSaveInputSchema, asset_library_search: AssetSemanticSearchInputSchema })) {
+        for (const [tool, schema] of Object.entries({ video_plan_read: VideoPlanReadInputSchema, video_inputs_compare: VideoInputsCompareInputSchema, film_export_submit: FilmExportSubmitInputSchema, video_plan_save: VideoPlanSaveInputSchema, task_read: TaskReadInputSchema, video_inspect: VideoInspectInputSchema, latent_inspect: LatentInspectInputSchema, continuation_source_review_save: ContinuationSourceReviewSaveInputSchema, video_revision_save: VideoRevisionSaveInputSchema, video_revision_review_save: VideoRevisionReviewSaveInputSchema, asset_semantics_save: AssetSemanticsSaveInputSchema, asset_library_search: AssetSemanticSearchInputSchema })) {
           const path = `skills/${name}/references/contracts/tools/${tool}.json`, text = await readFile(join(destination, path), 'utf8');
           assert.deepEqual(JSON.parse(text), JSON.parse(JSON.stringify(schema))); assert.ok(manifest.files[path]); assert.ok(text.length < 30000);
         }

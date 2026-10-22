@@ -1,5 +1,5 @@
 import type { ComfyClient } from '@narrativeos/core/ports';
-import { imageReferenceGraph } from '@narrativeos/core/production';
+import { imageReferenceGraph, workflowPromptBindings } from '@narrativeos/core/production';
 import type { WorkflowGraph, WorkflowRecord } from '@narrativeos/contracts/production';
 import { ContinuationRuntimeReportSchema } from '@narrativeos/contracts/production';
 import { Value } from '@narrativeos/contracts/common';
@@ -157,32 +157,8 @@ export function createComfyClient(): ComfyClient {
         setGraphValue(graph, slot.port, filename); setGraphValue(graph, slot.sha256Port, ref.sha256);
         for (const target of slot.mirrorPorts ?? []) setGraphValue(graph, target, filename);
       }
-      setGraphValue(graph, input.workflow.promptPort, input.prompt);
-      for (const target of input.workflow.promptMirrors ?? []) setGraphValue(graph, target, input.prompt);
-      if (input.workflow.shotPromptSlots?.length) {
-        if (input.shotPrompts?.length !== input.workflow.shotPromptSlots.length) throw submissionError(false);
-        for (const [index, slot] of input.workflow.shotPromptSlots.entries()) {
-          const segment = input.shotPrompts[index];
-          if (segment?.slotId !== slot.slotId) throw submissionError(false);
-          setGraphValue(graph, slot.port, segment.prompt);
-          for (const target of slot.mirrorPorts ?? []) setGraphValue(graph, target, segment.prompt);
-          if (slot.negativePort) {
-            setGraphValue(graph, slot.negativePort, segment.negativePrompt ?? '');
-            for (const target of slot.negativeMirrors ?? []) setGraphValue(graph, target, segment.negativePrompt ?? '');
-          }
-        }
-        if (input.workflow.shotPromptJoin) {
-          const { port, separator } = input.workflow.shotPromptJoin;
-          setGraphValue(graph, port, input.shotPrompts.map(item => item.prompt).join(separator));
-        }
-      } else if (input.shotPrompts?.length) throw submissionError(false);
-      if (input.workflow.globalPromptPort) {
-        if (!input.globalPrompt) throw submissionError(false);
-        setGraphValue(graph, input.workflow.globalPromptPort, input.globalPrompt);
-      }
-      if (input.workflow.negativePort) {
-        setGraphValue(graph, input.workflow.negativePort, input.negativePrompt ?? '');
-        for (const target of input.workflow.negativeMirrors ?? []) setGraphValue(graph, target, input.negativePrompt ?? '');
+      for (const binding of workflowPromptBindings(input.workflow, input)) {
+        setGraphValue(graph, binding.port, binding.text);
       }
       if (input.workflow.durationControl) {
         const control = input.workflow.durationControl, value = input.generationDuration;

@@ -1,4 +1,5 @@
 import * as Craft from '@narrativeos/contracts/craft';
+import { VideoPlanReadInputSchema, VideoInputsCompareInputSchema } from '@narrativeos/contracts/production/director';
 import * as Styles from '@narrativeos/contracts/styles';
 import { GlobalWorkflowReadInputSchema, GlobalWorkflowRegisterInputSchema, GlobalWorkflowPublishInputSchema, GlobalWorkflowDefaultInputSchema, GlobalWorkflowCheckInputSchema } from '@narrativeos/contracts/production/workflows';
 import { AutoDLReadInputSchema, AutoDLPowerInputSchema } from '@narrativeos/contracts/configuration/autodl';
@@ -52,7 +53,8 @@ export async function writeContractReferences(skillDirectory: string): Promise<v
     style_project_read: Styles.StyleProjectReadInputSchema, style_apply: Styles.StyleApplyInputSchema, global_workflow_read: GlobalWorkflowReadInputSchema, global_workflow_register: GlobalWorkflowRegisterInputSchema, global_workflow_publish: GlobalWorkflowPublishInputSchema, global_workflow_default_set: GlobalWorkflowDefaultInputSchema, global_workflow_check: GlobalWorkflowCheckInputSchema, compute_status: AutoDLReadInputSchema, compute_power: AutoDLPowerInputSchema, image_prepare: ImagePrepareInputSchema, asset_context_read: MediaReadInputSchema, studio_read: StudioReadInputSchema, creative_review_read: CreativeReviewReadInputSchema, creative_review_save: CreativeReviewSaveInputSchema, creative_review_decision_save: CreativeReviewDecisionSaveInputSchema, creative_revision_save: CreativeRevisionSaveInputSchema, creative_recheck_save: CreativeRecheckSaveInputSchema, novel_source_import: NovelSourceImportInputSchema, series_context_read: SeriesContextInputSchema, context_read: ContentReadInputSchema, script_outline_read: ScriptOutlineInputSchema, continuity_report_read: ContinuityReportInputSchema,
     ontology_upgrade_preview: OntologyUpgradePreviewInputSchema, asset_library_read: AssetLibraryReadInputSchema, asset_library_reuse: AssetLibraryReuseObjectSchema,
     asset_semantics_read: AssetSemanticsReadInputSchema, asset_semantics_save: AssetSemanticsSaveInputSchema, asset_library_search: AssetSemanticSearchInputSchema,
-    production_read: ProductionReadInputSchema, generation_server_read: GenerationServerReadInputSchema, task_read: TaskReadInputSchema,
+    production_read: ProductionReadInputSchema, video_plan_read: VideoPlanReadInputSchema, video_inputs_compare: VideoInputsCompareInputSchema,
+    generation_server_read: GenerationServerReadInputSchema, task_read: TaskReadInputSchema,
     workflow_register: WorkflowRegisterInputSchema, workflow_check: WorkflowCheckInputSchema, video_plan_save: VideoPlanSaveInputSchema,
     reference_media_import: ReferenceMediaImportInputSchema, reference_media_reuse: ReferenceMediaReuseInputSchema,
     voice_identity_read: VoiceIdentityReadInputSchema, voice_identity_save: VoiceIdentitySaveInputSchema,

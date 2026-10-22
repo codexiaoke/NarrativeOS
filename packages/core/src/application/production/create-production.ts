@@ -48,6 +48,8 @@ import { continuationReportError } from '../../domain/production/continuation-re
 import { generationModeErrors } from '../../domain/production/generation-mode.js';
 import { queuedContinuationErrors } from '../../domain/production/continuation.js';
 import { createContinuationQueue } from './create-continuation-queue.js';
+import { VideoPlanReadInputSchema, VideoInputsCompareInputSchema, type VideoPlanReadInput, type VideoInputsCompareInput } from '@narrativeos/contracts/production/director';
+import { describeVideoPlan, compareVideoInputs } from '../../domain/production/director.js';
 import type { RecommendedWorkflowCatalog } from '../../ports/recommended-workflows.js';
 
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
@@ -470,6 +472,17 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     return { job, selectedPlan, selectedWorkflow, selectedPrompt, selectedShotPrompts };
   }
   return {
+    videoPlanRead(input: VideoPlanReadInput, ctx: ExecutionContext) {
+      if (!Value.Check(VideoPlanReadInputSchema, input)) invalid('请指定方案和准确版本。');
+      const { narrative } = scope(input.scopeRef, ctx, 'read'), state = readState(input.scopeRef);
+      const selected = state.plans.find(row => row.planRef === input.planRef && row.version === input.planVersion) ?? missing();
+      return describeVideoPlan(state, selected, planReasons(state, selected, narrative));
+    },
+    videoInputsCompare(input: VideoInputsCompareInput, ctx: ExecutionContext) {
+      if (!Value.Check(VideoInputsCompareInputSchema, input)) invalid('请指定两个准确方案版本。');
+      scope(input.scopeRef, ctx, 'read');
+      return compareVideoInputs(readState(input.scopeRef), input.left, input.right);
+    },
     films: ports.filmRenderer ? createFilms({ persistence, system, renderer: ports.filmRenderer, write,
       authorize(scopeRef, ctx, permission) { scope(scopeRef, ctx, permission); },
       executableSequence(state, narrative, ref, version) { const row = sequence(state, ref); if (row.version !== version) invalid('剪辑方案已有新版，请重新读取并确认。');

@@ -26,6 +26,7 @@
     "./studio": "./src/studio/index.ts",
     "./production": "./src/production/index.ts",
     "./production/inspection": "./src/production/inspection.ts",
+    "./production/director": "./src/production/director.ts",
     "./production/reviews": "./src/production/reviews.ts",
     "./sequences": "./src/sequences/index.ts",
     "./films": "./src/films/index.ts",
