@@ -52,6 +52,7 @@
 | [社区与个人创作者经验](research/community-creator-quality-research-2026-10-06.md) | 中文创作手记、编剧与分镜社区讨论、实际修改自述及适用边界 |
 | [中文剧本与小说的语言及文化语境](research/chinese-story-language-and-cultural-context-2026-10-15.md) | 中文原文细读、作者与主创自述、厨房戏具体诊断及外部技能取舍；研究不等于改稿已通过 |
 | [RH 剧场风格库对照调研](research/rh-style-library-2026-10-22.md) | 已登录页面的画面与导演风格库观察、现有能力缺口、中国语境候选及实施建议；尚未实施 |
+| [导演、分镜与 ComfyUI 导演台审查](research/comfyui-director-storyboard-audit-2026-10-22.md) | 四类社区实现、专业覆盖方法、示例作品分段设计、比较漏报复现与 MCP/网页共同改进提案；未开机或修改正式作品 |
 
 [镜头拍法、生活素材与完整示例](39-craft-library.md)：12 项拍法、6 张原创生活素材、完整前期示例及 MCP/网页共用入口。
 
