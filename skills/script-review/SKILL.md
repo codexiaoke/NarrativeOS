@@ -17,7 +17,7 @@ description: 为 NarrativeOS 的准确剧本版本诊断故事因果、人物认
 
 场面循环、解释过多或建议只有“加强冲突”时，用 [场景推进与对白返修](../_shared/scene-writing-workshop.md) 对照行动、回应及其后果，指出重复在何处，并比较局部修改的收益与损失；不要求每场翻转或每句对抗。
 
-生产反馈沿“正文—分镜—实际输入—实片—剪辑”追因：原稿主动写长过程与模型漏动作分别判断。需要时读 [场面与生成](../_shared/short-drama-craft.md) 和 [表演与剪辑比较](../_shared/performance-and-editing.md)；未看视频不判断实际画面和声音质量。
+生产反馈沿“正文—分镜—实际输入—实片—剪辑”追因：原稿主动写长过程与模型漏动作分别判断。对白加速仍慢时，按 [估时与表演样例](../_shared/timing-and-performance.md) 先看当下选择是否被前史或重复解释搁置；再比较删句、后置揭示和保留必要信息的取舍，不一律压成短闪回。需要时读 [场面与生成](../_shared/short-drama-craft.md) 和 [表演与剪辑比较](../_shared/performance-and-editing.md)；未看视频不判断实际声画质量。
 
 ## 交付与记录
 

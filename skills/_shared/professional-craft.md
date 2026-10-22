@@ -38,3 +38,14 @@
 - [Adobe：Perform J cuts and L cuts](https://helpx.adobe.com/in/premiere/desktop/edit-projects/trim-clips/perform-j-cuts-and-l-cuts.html)：官方剪辑文档。J cut 让后镜声音先进入，L cut 让前镜声音延续到后镜画面。用于让观看对象与说话人不必同步切换；这是剪辑方法，不证明当前生成模型或导出器已经实现独立音画入出点。
 
 实践入口见 [调度与预演](director-staging.md)。专业方法由外部客户端结合作品运用，不新增内置导演、自动语义判定或统一节奏评分。
+
+## 估时表演与返修的应用依据
+
+2026-10-22重读下列原文后，将方法落实为 [估时与表演](timing-and-performance.md)、[道具站位接续](continuity-workshop.md)、[返修复查](revision-workshop.md) 三个原创练习。样例秒数、人物和操作路径由本项目设计，未经生成验证，不是来源给出的标准答案。
+
+- [ScreenSkills 场记岗位清单原始PDF](https://www.screenskills.com/media/7610/final-jd-script-supervisor-110523.pdf)，第1–3页：预估场次后用演员读本修正，并记录拍摄中的对白、动作、道具、视线与真实取用时长。用于区别估计、实际表演、剪辑范围，不提供中文每字秒数公式。
+- [BFI／剧本编辑 Jessica Jones：Writing tips from the top](https://www.bfi.org.uk/features/writing-tips-from-top)，2024-03-05：短片中信息互相争抢、过量对白和观众能否接收到意图需要返修审读。用于诊断“语速快但剧情停住”，不推导旁白必须删掉或回忆必须短闪。
+- [刘震云、张英：《写作向彼岸靠近》访谈，中国作家网转载《作品》](https://www.chinawriter.com.cn/n1/2022/1118/c405057-32569482.html)，页面署期2022-11-22：从人与人的交往及日常说话认识语言，区分小说与电影的容量。用于写具体接话和对象，不能据此把中国人物统一写成寡言或相同方言。
+- [MiniMax H3 base 官方指南](https://github.com/MiniMax-AI/MiniMax-H3/blob/main/skills/h3-prompt-writing/references/base-en.txt)与[ref 官方指南](https://github.com/MiniMax-AI/MiniMax-H3/blob/main/skills/h3-prompt-writing/references/ref-en.txt)：核对说话人、现场声／内心声、跨切对白及台词密集时的完整发声时间线。只支持格式与表达方法，不能证明精确倍率、切点或闭唇必定执行；图片仍遵守本项目的独立资产边界。
+
+连续性空间与J/L cut的直接依据沿用上一节的Tom Barrance与Adobe原文，本轮已重读。实际工具是否支持独立音画安排另行核对，不把专业剪辑能力写成软件已经提供的能力。
