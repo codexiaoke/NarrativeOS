@@ -61,9 +61,9 @@
     "inputs": {
       "value": 10.125
     },
-    "class_type": "PrimitiveFloat",
+    "class_type": "FloatConstant",
     "_meta": {
-      "title": "Video Duration"
+      "title": "视频时长（秒）· 保留小数精度"
     }
   },
   "136": {
@@ -124,6 +124,42 @@
       "ref_images.ref_image_6": [
         "4006",
         0
+      ],
+      "ref_videos.ref_video_0": [
+        "320",
+        0
+      ],
+      "ref_video_audios.ref_video_audio_0": [
+        "320",
+        1
+      ],
+      "ref_audios.ref_audio_0": [
+        "330",
+        0
+      ],
+      "ref_videos.ref_video_1": [
+        "321",
+        0
+      ],
+      "ref_video_audios.ref_video_audio_1": [
+        "321",
+        1
+      ],
+      "ref_audios.ref_audio_1": [
+        "331",
+        0
+      ],
+      "ref_videos.ref_video_2": [
+        "322",
+        0
+      ],
+      "ref_video_audios.ref_video_audio_2": [
+        "322",
+        1
+      ],
+      "ref_audios.ref_audio_2": [
+        "332",
+        0
       ]
     },
     "class_type": "MiniMaxH3ReferenceToVideo",
@@ -132,21 +168,21 @@
     }
   },
   "137": {
+    "class_type": "H3OptionalImage",
     "inputs": {
-      "image": "Untitled(3).jpg"
+      "image": ""
     },
-    "class_type": "LoadImage",
     "_meta": {
-      "title": "加载图像1"
+      "title": "参考图片 1 · 空则跳过"
     }
   },
   "139": {
+    "class_type": "H3OptionalImage",
     "inputs": {
-      "image": "Untitled(1).jpg"
+      "image": ""
     },
-    "class_type": "LoadImage",
     "_meta": {
-      "title": "加载图像2"
+      "title": "参考图片 2 · 空则跳过"
     }
   },
   "142": {
@@ -159,21 +195,21 @@
     }
   },
   "144": {
+    "class_type": "H3OptionalImage",
     "inputs": {
-      "image": "Untitled(4).jpg"
+      "image": ""
     },
-    "class_type": "LoadImage",
     "_meta": {
-      "title": "加载图像3"
+      "title": "参考图片 3 · 空则跳过"
     }
   },
   "151": {
+    "class_type": "H3OptionalImage",
     "inputs": {
-      "image": "snowtp.png"
+      "image": ""
     },
-    "class_type": "LoadImage",
     "_meta": {
-      "title": "加载图像4"
+      "title": "参考图片 4 · 空则跳过"
     }
   },
   "620": {
@@ -188,7 +224,7 @@
   },
   "664": {
     "inputs": {
-      "prompt": "subject_definitions:\n<Subject 1> is the blue‑dressed young woman in <Picture 1>, featuring a high black updo with blue floral hairpins, fair skin, red lips, and a blue and gold embroidered bustier top with sheer flowing sleeves.\n<Subject 2> is the black‑robed young man in <Picture 2>, featuring long black hair tied back in a high ponytail with a silver crown, sharp facial features, and a dark black robe with silver embroidery.\n<Subject 3> is the red‑dressed young woman in <Picture 3>, featuring neat black hair with red flower pins, fair skin, wearing a deep red hanfu robe with gold embroidery and a dark waist sash.\n<Subject 4> is the snowy temple environment split into four contiguous panels in <Picture 4>: the top‑left quadrant shows a wide long‑shot full view of the temple with the main entrance centered; the top‑right quadrant shows a medium shot of the temple gate; the bottom‑left quadrant shows the inner courtyard with a tall pagoda; the bottom‑right quadrant shows a high‑angle close‑up of the temple roof eaves and bronze bell.\n\nsummary:\n[reference generation] A 15‑second cinematic sequence following four spatial quadrants in <Picture 4>, where <Subject 1> and <Subject 3> walk through a snowy temple gate, enter the courtyard to meet <Subject 2>, and conclude with a high‑angle roof eaves shot accompanied by a narrator's voiceover.\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - blue and gold outfit, blue floral hairpins, and high black updo are maintained.\n<Subject 2> (appears in [Shot 3]): fully_preserved - black embroidered robe, silver crown, and high ponytail are preserved.\n<Subject 3> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - red hanfu robe, red flower hairpins, and dark sash are maintained.\n<Subject 4> (appears in [Shot 1], [Shot 2], [Shot 3], [Shot 4]): fully_preserved - top‑left view used in [Shot 1], top‑right view used in [Shot 2], bottom‑left view used in [Shot 3], bottom‑right view used in [Shot 4].\n\ndetailed_description:\nCinematic ancient Chinese drama style, high‑definition photography with a cool winter color palette. Soft, diffused lighting over a snow‑covered landscape with smooth, deliberate camera moves.\n[Shot 1] Wide long‑shot of the snowy temple complex in the top‑left quadrant of <Subject 4>. <Subject 1> and <Subject 3> are positioned in the foreground, walking away from the camera toward the distant temple gate; crunching snow footstep sounds trigger synchronously as their feet press down on snow‑covered ground with each step. <Subject 1> wears her blue and gold embroidered outfit, while <Subject 3> wears her deep red hanfu. The camera slowly pushes in. After a brief beat of walking, <Subject 1> (S1) says, <d>[Chinese] 师姐，我们就快要到了</d>.\n[Shot 2] At 00:03.500, medium shot of the ornate temple gate in the top‑right quadrant of <Subject 4>. <Subject 1> and <Subject 3> are on the left side of the frame, walking toward the right; crunching snow footstep sounds continue synchronously with their forward strides. The camera pans slightly to follow their movement. <Subject 3> (S2) says, <d>[Chinese] 是啊，但愿群主起来了</d>.\n[Shot 3] At 00:07.000, medium shot of the inner courtyard in the bottom‑left quadrant of <Subject 4>. <Subject 1> and <Subject 3> enter from the left side of frame, with calm and expectant facial expressions. <Subject 2> enters from the right side of frame, walking toward them, bright joyful expression upon seeing <Subject 1>. <Subject 3> (S2) says, <d>[Chinese] 师弟，群主起来了吗？</d>. <Subject 2> (S3) says, <d>[Chinese] 师姐，你们终于来了，群主在里面等你们好久了</d>.\n[Shot 4] At 00:12.000, high‑angle close‑up of the temple roof eaves in the bottom‑right quadrant of <Subject 4>. A bronze bell and a red lantern are visible. A single pigeon takes flight from the roof. A male narrator (S4) says in an off‑screen voiceover, <d>[Chinese] 故事就从这里开始</d>.\n\noverall_soundscape:\nThe quiet ambiance of a winter day, gentle wind blowing across snow‑covered eaves, and the distinct sound of a single pigeon taking flight into the air. Snow‑crunching footstep sounds are action‑triggered and only occur during character walking motions in [Shot 1] and [Shot 2].\n\nnon_diegetic_music:\nA low, cinematic ambient drone with subtle traditional strings, maintaining a contemplative tone throughout the sequence."
+      "prompt": ""
     },
     "class_type": "CR Prompt Text",
     "_meta": {
@@ -442,30 +478,30 @@
     }
   },
   "4004": {
+    "class_type": "H3OptionalImage",
     "inputs": {
-      "image": "Untitled(3).jpg"
+      "image": ""
     },
-    "class_type": "LoadImage",
     "_meta": {
-      "title": "加载图像1"
+      "title": "参考图片 5 · 空则跳过"
     }
   },
   "4005": {
+    "class_type": "H3OptionalImage",
     "inputs": {
-      "image": "Untitled(3).jpg"
+      "image": ""
     },
-    "class_type": "LoadImage",
     "_meta": {
-      "title": "加载图像1"
+      "title": "参考图片 6 · 空则跳过"
     }
   },
   "4006": {
+    "class_type": "H3OptionalImage",
     "inputs": {
-      "image": "Untitled(3).jpg"
+      "image": ""
     },
-    "class_type": "LoadImage",
     "_meta": {
-      "title": "加载图像1"
+      "title": "参考图片 7 · 空则跳过"
     }
   },
   "4900": {
@@ -532,6 +568,63 @@
     },
     "_meta": {
       "title": "画面高度 · 保留原 V8 768"
+    }
+  },
+  "320": {
+    "class_type": "H3OptionalVideo",
+    "inputs": {
+      "file": "",
+      "include_audio": false
+    },
+    "_meta": {
+      "title": "视频入口 1 · 空/skip 跳过"
+    }
+  },
+  "321": {
+    "class_type": "H3OptionalVideo",
+    "inputs": {
+      "file": "",
+      "include_audio": false
+    },
+    "_meta": {
+      "title": "视频入口 2 · 空/skip 跳过"
+    }
+  },
+  "322": {
+    "class_type": "H3OptionalVideo",
+    "inputs": {
+      "file": "",
+      "include_audio": false
+    },
+    "_meta": {
+      "title": "视频入口 3 · 空/skip 跳过"
+    }
+  },
+  "330": {
+    "class_type": "H3OptionalAudio",
+    "inputs": {
+      "audio": ""
+    },
+    "_meta": {
+      "title": "独立音频入口 1 · 空/skip 跳过"
+    }
+  },
+  "331": {
+    "class_type": "H3OptionalAudio",
+    "inputs": {
+      "audio": ""
+    },
+    "_meta": {
+      "title": "独立音频入口 2 · 空/skip 跳过"
+    }
+  },
+  "332": {
+    "class_type": "H3OptionalAudio",
+    "inputs": {
+      "audio": ""
+    },
+    "_meta": {
+      "title": "独立音频入口 3 · 空/skip 跳过"
     }
   }
 }

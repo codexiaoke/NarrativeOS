@@ -2,7 +2,13 @@
 
 根据用户 2026-10-23 的明确委托，从全局 `V8 原INT8｜可选参考图（最多7张）｜潜空间续接 guide` v2 导出独立 AMD 兼容图。原工作流不覆盖，应用运行时也不自动转换工作流。原图指纹为 `855265b50e85edf51b2a131c60da242f1efb506527e1396b9318d264c0723fc7`。
 
-`workflow-api.json` 是原生 API 图；`input-mapping.json` 保留最多 7 张独立参考图、可选 AV 潜空间、guide 续接、原声及成套输出的映射。未使用的可选标准 LoadImage 支路由应用现有绑定逻辑排除，不使用原图默认图片凑槽位。
+`workflow-api.json` 现为 43 节点的完整通用图，`workflow-ui.json` 是同图的可编辑界面版本，另含一个使用说明节点。支持最多 7 张参考图、3 路参考视频、3 路独立参考音频、每路视频的可选配套音轨，以及可选 AV 潜空间 guide 续接。`input-mapping.json` 包含 13 个可选媒体入口及 AV 归档入口。
+
+用户于 2026-10-23 明确要求补齐通用工作流。核对发现全局常用 V8 guide 原图只有七图及续接；服务器早先的 `H3-20step-Realism-720p-BF16` 已有 9 图、3 视频、3 音频可选输入。本次只复用其媒体加载实现和接线方式，核心继续使用 V8 原 INT8 与十步采样链。原图与此前两图实测示例保留。
+
+全部参考及提示词的模板默认值留空。`H3OptionalImage/Video/Audio` 对空值和 `(skip)` 返回 `None`，H3 原生参考节点跳过空槽，不填充占位素材，不在提交时改写图。视频转换为 24fps；参考按不超过 15 秒准备，加载器为时间戳保留 0.1 秒容限。H3 根据目标帧数及自身 17k+5 网格处理输入。`include_audio` 默认关闭，开启后同一加载器的第二输出连接同编号视频音轨端口。
+
+提示中的编号按每类实际非空参考的端口顺序连续排列。启用的视频配套音轨先占用 `<Audio j>` 编号，独立音频排在这些音轨之后；没有启用视频音轨时，三路独立音频即 `<Audio 1>` 至 `<Audio 3>`。
 
 ## 保留与适配
 
@@ -16,6 +22,8 @@
 | 665 `WJILatentPreset` | 665、666 两个原生整数节点，输出原宽高 | 未找到该镜像专用节点的公开源码；原图只消费宽高输出 |
 | 3871 `ZealmanH3ApplyUniBlockSwap` | 移除，677 接回 3870 | 未找到公开源码；本机 192 GB 显存先验证无需单层换出 |
 
+本次补全另将时长节点 132 从 `PrimitiveFloat` 换成已安装 KJNodes 的 `FloatConstant`，端口仍为 `value`，数值仍为 10.125。前者的前端 0.1 步长会在导入时舍入为 10.1；后者可无损回读原值。该项只处理数值输入精度，不改变模型、采样或帧数公式。
+
 改变了 attention 的数值实现，不能据此声称与 NVIDIA 原图逐像素相同。INT8 主模型与文本编码器仍为原来的 INT8 文件；BF16 指此处 attention 的计算精度。`h3_aiter_dense.py` 复用该用户服务器已有的 AITER 节点，只对 H3 的 56 头、128 维 FP16/BF16 路径启用，其他情况回退 PyTorch。
 
 ## 模型和节点
@@ -25,6 +33,8 @@
 服务器模型实体放在 `/mnt/workspace/model-store/narrativeos-v8`，ComfyUI 按文件软链接。`/mnt/workspace/comfy-deploy/v8-deployment` 保存恢复脚本、清单、原图和运行证据。日常入口为 `bash /mnt/workspace/comfy-deploy/comfy.sh start`，启动校验环境及文件，不更新依赖。
 
 `node-sources.json` 固定 Easy Use、Comfyroll、KJNodes、VideoHelperSuite、Memory Cleanup 和 ReservedVRAM 的仓库提交。另安装本仓库的 `../narrativeos-h3-continuation` 和 `tests/acceptance/comfyui/output-pack-node`。依赖锁只包含此次增加的节点依赖；底座沿用服务器原来的完整 runtime-lock。
+
+`optional-media/` 保存服务器原有 `h3_optional_media` 扩展的准确源码快照及 SHA256 来源记录；部署位置为 `/mnt/workspace/ComfyUI/custom_nodes/h3_optional_media`，备份位于 `/mnt/workspace/comfy-deploy/v8-deployment/optional-media`。这三个节点在此次改图前已经加载，无需升级依赖或重启运行中的 ComfyUI。实例恢复入口读取更新后的完整 API 图，检查范围也随之覆盖这些输入节点。
 
 Easy Use 使用 diffusers 0.40.0，以保留原 huggingface-hub 1.28.0。ROCm 7.2、PyTorch 2.12.0+git6bbd260、ComfyUI d0632a6、Triton 和 Kitchen 的包版本均未升级。Kitchen 0.2.35 应用了下述明确记录的源码补丁。
 
@@ -44,7 +54,9 @@ Easy Use 使用 diffusers 0.40.0，以保留原 huggingface-hub 1.28.0。ROCm 7.
 
 ## 打开与恢复
 
-在 ComfyUI 工作流列表打开 `V8-AMD-gfx942-2ref-guide-example` 或 `V8-AMD-gfx942-AV-guide-example`。前者是两图独立生成，后者明确使用本次首段 AV 状态。示例输入属于技术测试素材，正式生成须选择所需人物/无人场景原图。
+日常使用在 ComfyUI 工作流列表打开 **`V8-AMD-7image-3video-3audio-AV-guide`**。图片、视频、独立音频各有独立分组；填入需要的素材，其余留空。独立生成时 AV 文件与 SHA256 留空；续接时明确指定同一份上段归档、SHA256、源段截止帧与上下文帧数。生成的原声、视频及 AV 潜空间继续由原输出链保存。
+
+`V8-AMD-gfx942-2ref-guide-example` 与 `V8-AMD-gfx942-AV-guide-example` 保留作为此前真实测试的两图示例。它们不代表完整通用图。完整图的来源对比、回读、空槽与真实混合输入测试见 [多模态补全验收](../../../docs/evaluations/2026-10-23/aliyun-v8-multimodal/README.md)。
 
 实例重新开启后执行 `bash /mnt/workspace/comfy-deploy/restore-instance.sh`，恢复 EasyTier、AITER 缓存和字体链接，再启动并检查 ComfyUI。EasyTier 程序现直接保存在工作空间，避免 `/opt` 清空后失效；原网络身份、模型和采样参数保留。日常仅启动 ComfyUI 仍可使用 `comfy.sh start`。范围、日志与部署方式见 [实例恢复说明](recovery/README.md)。完整实例重启未实测。
 

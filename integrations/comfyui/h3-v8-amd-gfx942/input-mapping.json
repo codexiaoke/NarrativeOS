@@ -123,5 +123,67 @@
     "integer": false,
     "minimum": 1,
     "maximum": 14.375
-  }
+  },
+  "referenceMediaSlots": [
+    {
+      "slotId": "reference_video_1",
+      "kind": "video",
+      "label": "参考视频 1",
+      "optional": true,
+      "port": {
+        "nodeId": "320",
+        "inputName": "file"
+      }
+    },
+    {
+      "slotId": "reference_video_2",
+      "kind": "video",
+      "label": "参考视频 2",
+      "optional": true,
+      "port": {
+        "nodeId": "321",
+        "inputName": "file"
+      }
+    },
+    {
+      "slotId": "reference_video_3",
+      "kind": "video",
+      "label": "参考视频 3",
+      "optional": true,
+      "port": {
+        "nodeId": "322",
+        "inputName": "file"
+      }
+    },
+    {
+      "slotId": "reference_audio_1",
+      "kind": "audio",
+      "label": "参考音频 1",
+      "optional": true,
+      "port": {
+        "nodeId": "330",
+        "inputName": "audio"
+      }
+    },
+    {
+      "slotId": "reference_audio_2",
+      "kind": "audio",
+      "label": "参考音频 2",
+      "optional": true,
+      "port": {
+        "nodeId": "331",
+        "inputName": "audio"
+      }
+    },
+    {
+      "slotId": "reference_audio_3",
+      "kind": "audio",
+      "label": "参考音频 3",
+      "optional": true,
+      "port": {
+        "nodeId": "332",
+        "inputName": "audio"
+      }
+    }
+  ]
 }
