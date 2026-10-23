@@ -82,14 +82,18 @@ export function createAutoDL(ports: { configuration: ConfigurationStore; provide
         if (s.revision !== input.expectedRevision) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '配置已变化，请重新读取后保存。', currentRevision: s.revision, retryable: false });
         if (input.token && input.clearToken) invalid('不能同时替换和清除 Token。');
         if (input.token && (!input.token.trim() || /\s/.test(input.token.trim()))) invalid('Token 不能为空或包含空白字符。');
-        if (s.server && jobs(s.server.apiUrl)) invalid('该服务器还有排队、生成、对账或下载任务，完成后再修改连接设置。');
-        if (pendingPower && (!input.token || input.binding !== undefined || input.clearToken)) invalid('开关机状态尚未确认，请先检查实例状态。');
+        const keepsConnection = !input.token && !input.clearToken && (input.binding === undefined || (input.binding !== null &&
+          input.binding.instanceUuid === s.settings?.instanceUuid && input.binding.serverRef === s.settings?.serverRef &&
+          input.binding.recommendedPreset?.presetRef === s.settings?.recommendedPreset?.presetRef &&
+          input.binding.recommendedPreset?.presetVersion === s.settings?.recommendedPreset?.presetVersion));
+        if (!keepsConnection && s.server && jobs(s.server.apiUrl)) invalid('该服务器还有排队、生成、对账或下载任务，完成后再修改连接设置。');
+        if (!keepsConnection && pendingPower && (!input.token || input.binding !== undefined || input.clearToken)) invalid('开关机状态尚未确认，请先检查实例状态。');
         const settings = { ...(s.settings ?? { token: '', idleShutdownMinutes: null }),
           ...(input.token ? { token: input.token.trim() } : {}), ...(input.clearToken ? { token: '', idleShutdownMinutes: null } : {}),
           ...(input.idleShutdownMinutes !== undefined ? { idleShutdownMinutes: input.idleShutdownMinutes } : {}) };
         if (input.clearToken) { delete settings.instanceUuid; delete settings.serverRef; delete settings.recommendedPreset; settings.idleShutdownMinutes = null; }
         if (input.binding === null) { delete settings.instanceUuid; delete settings.serverRef; delete settings.recommendedPreset; settings.idleShutdownMinutes = null; }
-        else if (input.binding) {
+        else if (input.binding && !keepsConnection) {
           const server = serverCatalog(s.config.comfyui, s.revision).servers.find(row => row.serverRef === input.binding!.serverRef);
           if (!server?.enabled) invalid('请选择已保存并启用的 ComfyUI 服务器。');
           if (jobs(server!.apiUrl)) invalid('待绑定的服务器还有未完成任务。');

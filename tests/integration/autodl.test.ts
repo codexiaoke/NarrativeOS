@@ -81,6 +81,39 @@ test('跨作品排队、提交不确定和下载中均阻止关机；任务完�
   }
   await f.service.tick(); assert.deepEqual(f.powers, ['stop']);
 });
+test('有未完成任务时可保存相同绑定的空闲时间，但仍禁止改连接；完成后连续空闲十分钟才关机', async t => {
+  const f = await fixture(t); await f.setup(5); f.setStatus('running');
+  const { scope } = f.app.projectCreate({ name: '空闲设置回归', idempotencyKey: 'idle-settings-fixture' }, admin);
+  let revision = 'production:empty';
+  for (const status of ['queued', 'submitting', 'running', 'reconciling', 'collecting', 'succeeded'] as const) {
+    const next = system.newRef('production_rev');
+    f.persistence.transaction(tx => tx.production.save({ scopeRef: scope.scopeRef, revision: next, shots: [], prompts: [], plans: [], workflows: [], sequences: [],
+      jobs: [{ jobRef: 'job-idle-settings', planRef: 'plan-one', planVersion: 1, status, providerUrl: 'http://comfy.test:8188', stage: 'fixture', createdAt: system.now(), updatedAt: system.now() }] }, revision));
+    revision = next;
+    if (status !== 'succeeded') {
+      const read = await f.service.settingsRead(admin);
+      const result = await f.server.inject({ method: 'POST', url: '/api/autodl/settings/save', headers: { host: '127.0.0.1', authorization: 'Bearer admin' },
+        payload: { expectedRevision: read.revision, binding: { instanceUuid: 'pro-test', serverRef: 'comfy:legacy' }, idleShutdownMinutes: 10 } });
+      assert.equal(result.statusCode, 200, result.body);
+      const saved = result.json(); assert.equal(saved.idleShutdownMinutes, 10); assert.equal(saved.monitor.pendingJobs, 1); assert.deepEqual(saved.binding, read.binding);
+      for (const changes of [{ binding: { instanceUuid: 'pro-other', serverRef: 'comfy:legacy' } }, { binding: null }, { clearToken: true }, { token: 'replacement' }]) {
+        await assert.rejects(f.service.settingsSave({ expectedRevision: (await f.service.settingsRead(admin)).revision, ...changes }, admin), /还有排队/);
+      }
+      await f.service.tick(); f.advance(11); await f.service.tick(); assert.deepEqual(f.powers, []);
+    }
+  }
+  await f.service.tick(); f.advance(9); await f.service.tick(); assert.deepEqual(f.powers, []);
+  f.advance(1); await f.service.tick(); assert.deepEqual(f.powers, ['stop']);
+});
+test('仅调整空闲时间不会丢失未确认开关机记录或重发请求', async t => {
+  const f = await fixture(t); await f.setup(5); f.failPower(true);
+  await assert.rejects(f.service.power({ expectedRevision: (await f.service.settingsRead(admin)).revision, instanceUuid: 'pro-test', action: 'start' }, writer));
+  const request = (await readApplicationConfig(f.path)).autodl?.powerRequest;
+  const saved = await f.service.settingsSave({ expectedRevision: (await f.service.settingsRead(admin)).revision,
+    binding: { instanceUuid: 'pro-test', serverRef: 'comfy:legacy' }, idleShutdownMinutes: 10 }, admin);
+  assert.equal(saved.idleShutdownMinutes, 10); assert.deepEqual((await readApplicationConfig(f.path)).autodl?.powerRequest, request);
+  await f.service.tick(); f.advance(11); await f.service.tick(); assert.deepEqual(f.powers, ['start']);
+});
 test('关机等待正在提交的操作结束；其他服务器不受绑定实例的锁阻塞', async t => {
   const f = await fixture(t); const saved = await f.setup(); f.setStatus('running');
   let release!: () => void, entered!: () => void;
