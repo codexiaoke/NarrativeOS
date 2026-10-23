@@ -2,7 +2,7 @@ import { ProductionEpisodeCards } from './production-browser';
 import { DirectorWorkspace } from './director-workspace';
 import { DirectorExecution } from './director-execution';
 import { DirectorJobActions } from './director-job-actions';
-import { allDirectorSegments, directorSegments, latestDirectorSequence, newestDirectorSegment, shotRangeText, type DirectorSegment } from './director-model';
+import { allDirectorSegments, directorSegments, latestDirectorSequence, shotRangeText, type DirectorSegment } from './director-model';
 import { productionEpisodes, readProductionStructure, selectedProductionEpisode } from './production-episodes';
 import { ContentReadOutputSchema, type EntityRecord } from '@narrativeos/contracts/changes';
 import { useCallback, useEffect, useState } from 'react';
@@ -143,7 +143,7 @@ export function ProductionPanel({ scopeRef, mode = 'production', initialJobRef }
   // Explicit task links remain reachable without adding historical plans to the default directory.
   const requestedSegment = requestedPlan && data && !segments.some(row => row.key === requestedPlan.planRef) ? allDirectorSegments(visibleShots, data).find(row => row.key === requestedPlan.planRef) : undefined;
   if (requestedSegment) segments.push(requestedSegment);
-  const segment = segments.find(row => row.key === segmentKey) ?? segments.find(row => row.key === requestedPlan?.planRef) ?? segments.find(row => row.shotRef === shotRef) ?? newestDirectorSegment(segments);
+  const segment = segments.find(row => row.key === segmentKey) ?? segments.find(row => row.key === requestedPlan?.planRef) ?? segments.find(row => row.shotRef === shotRef) ?? segments[0];
   const sequence = data ? latestDirectorSequence(visibleShots, data) : undefined;
   function selectSegment(row: DirectorSegment) { setSegmentKey(row.key); setShotRef(row.shotRef); }
   function selectEpisode(key: string) {
@@ -182,7 +182,7 @@ export function ProductionPanel({ scopeRef, mode = 'production', initialJobRef }
             continuationBlocked={busy || !!recovery.pending || batchLocked || sequenceLocked || continuationLocks.some(key => key !== `${plan?.planRef}:${plan?.version}` && !key.startsWith(`${plan?.planRef}:${plan?.version}:`))}
             onSubmit={row => void submit(row.planRef, row.version)} onSetup={() => setViewMode('setup')} onChanged={() => setRefresh(value => value + 1)} onLockedChange={setContinuationLock} />}
           jobControls={segment && <DirectorJobActions scopeRef={scopeRef} data={data} segment={segment} locked={locked} hasServer={!!selectedServer} onJobAction={(ref, action) => void jobAction(ref, action)} onAdopt={ref => setAdoptionChoice({ jobRef: ref, note: '' })}>{adoptionForm}</DirectorJobActions>}
-          feedbackForm={feedbackForm} onRecord={(shot, at) => { if (segment?.video) { setNotice(''); setFeedbackChoice({ jobRef: segment.video.jobRef, dimension: 'pacing', at: String(Number(at.toFixed(2))), description: '', context: `${segment.title} · ${shot?.shot?.title ?? '当前分镜'}${shot ? `（计划区间 ${shotRangeText(shot)}）` : ''}` }); } }} />
+          feedbackForm={feedbackForm} onRecord={(segment, shot, at) => { if (segment.video) { setNotice(''); setFeedbackChoice({ jobRef: segment.video.jobRef, dimension: 'pacing', at: String(Number(at.toFixed(2))), description: '', context: `${segment.title} · ${shot?.shot?.title ?? '当前分镜'}${shot ? `（计划区间 ${shotRangeText(shot)}）` : ''}` }); } }} />
         {viewMode !== 'director' && <>{feedbackForm}{adoptionForm}</>}
       </>}
     </div>}

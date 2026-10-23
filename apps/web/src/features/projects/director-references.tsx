@@ -46,7 +46,7 @@ export function ReferenceImage({ image, className = '' }: { image: DirectorImage
     : <img loading="lazy" src={image.url} alt={image.title} className={className} onError={() => setFailed(true)} />;
 }
 
-export function ReferenceHover({ image, children, thumbnail = false }: { image: DirectorImage; children?: ReactNode; thumbnail?: boolean }) {
+export function ReferenceHover({ image, children, thumbnail = false, compact = false }: { image: DirectorImage; children?: ReactNode; thumbnail?: boolean; compact?: boolean }) {
   const [open, setOpen] = useState(false), pinned = useRef(false), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const content = useRef<HTMLDivElement>(null);
   function cancelClose() { if (timer.current) clearTimeout(timer.current); }
@@ -54,7 +54,7 @@ export function ReferenceHover({ image, children, thumbnail = false }: { image: 
   function scheduleClose() { cancelClose(); timer.current = setTimeout(() => { if (!pinned.current && !content.current?.contains(document.activeElement)) setOpen(false); }, 180); }
   useEffect(() => () => cancelClose(), []);
   return <Popover.Root open={open} onOpenChange={value => { setOpen(value); if (!value) pinned.current = false; }}>
-    <Popover.Trigger asChild><button type="button" className={`director-reference ${thumbnail ? 'director-reference-tile' : ''}`} aria-label={`预览${image.kind}：${image.title}`}
+    <Popover.Trigger asChild><button type="button" className={`director-reference ${thumbnail ? 'director-reference-tile' : ''} ${compact ? 'director-reference-compact' : ''}`} aria-label={`预览${image.kind}：${image.title}`}
       onPointerEnter={reveal} onPointerLeave={scheduleClose} onFocus={reveal} onBlur={scheduleClose}
       onClick={event => { event.preventDefault(); pinned.current = !pinned.current; setOpen(pinned.current); }}>
       {thumbnail && <ReferenceImage image={image} />}<span>{children ?? image.title}</span>{!children && image.pictureNumber !== undefined && <small>图{image.pictureNumber}</small>}

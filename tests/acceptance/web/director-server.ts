@@ -32,10 +32,10 @@ const sceneRef = saved.created.find(row => row.localRef === 'new:scene')!.ref;
 const blockRef = (app.contentRead({ scopeRef, entityRef: sceneRef }, ctx).entities[0]!.payload.data as { blocks: { blockRef: string }[] }).blocks[0]!.blockRef;
 const source = { kind: 'user' as const, note: '隔离合成测试，未进行外部生成或画面质量验收。' };
 const ffmpeg = createRequire(resolve('packages/adapters/package.json'))('ffmpeg-static') as string;
-async function synthetic(name: string, filter: string, video = false) {
+async function synthetic(name: string, filter: string, video = false, duration = 4) {
   const path = join(directory, name);
   await new Promise<void>((done, reject) => {
-    const child = spawn(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', filter, ...(video ? ['-t', '4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p'] : ['-frames:v', '1']), '-y', path], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', filter, ...(video ? ['-t', String(duration), '-c:v', 'libx264', '-pix_fmt', 'yuv420p'] : ['-frames:v', '1']), '-y', path], { stdio: ['ignore', 'ignore', 'pipe'] });
     let error = ''; child.stderr.on('data', chunk => { error += String(chunk); }); child.once('error', reject); child.once('exit', code => code === 0 ? done() : reject(new Error(error)));
   });
   return readFile(path);
@@ -75,10 +75,26 @@ const legacyPlan = production.videoPlanSave({ ...legacyInput, shotRef: legacy.re
 updateJob({ jobRef: 'fixture-historical', planRef: legacyPlan.ref, planVersion: 1, status: 'succeeded', stage: '历史样例', providerUrl: 'http://127.0.0.1:1', output, createdAt: '2026-10-20T00:00:00Z', updatedAt: '2026-10-25T00:00:00Z' });
 production.sequenceSave({ ...base(), title: '旧剪辑安排', entries: [{ kind: 'shot', shotRef: legacy.ref, jobRef: 'fixture-historical', sourceInSeconds: 0, durationSeconds: 4 }], soundCues: [], source }, ctx);
 production.sequenceSave({ ...base(), title: '当前剪辑安排', entries: [{ kind: 'shot', shotRef: first.ref, jobRef: 'fixture-playable', sourceInSeconds: 0, durationSeconds: 4 }, { kind: 'shot', shotRef: draft.ref, sourceInSeconds: 0, durationSeconds: 3 }], soundCues: [], source }, ctx);
+const secondPerson = await media.assetImport({ scopeRef, expectedMediaRevision: mediaRead().revision, idempotencyKey: 'second-person-image', requirementRef: need.ref, declaredMimeType: 'image/png', dataBase64: (await synthetic('person-second.png', 'color=c=blue:s=320x240:r=1')).toString('base64'), source: { kind: 'user_import', note: '第二段使用独立蓝色图，验收跨段输入切换。' } }, ctx);
+const continuationEntries = [];
+for (const [index, label, filter, actualDuration] of [[2, '第二段蓝色窗边', 'color=c=blue:s=640x360:r=24', 5], [3, '第三段绿色门口', 'color=c=green:s=640x360:r=24', 3]] as const) {
+  const start = shot(`${label}起身`, 2), end = shot(`${label}停步`, 2);
+  const text = `subject_definitions:\n<Subject 1> is from <Picture 5>.\nsummary:\nSegment ${index} synthetic preview.\ndetailed_description:\n[Shot 1] Segment ${index}: <Subject 1> stands up in <Picture 1>.\n[Shot 2] Segment ${index}: <Subject 1> stops at the doorway.\noverall_soundscape:\nQuiet fixture.`;
+  const prompt = production.videoPromptSave({ ...base(), shotRef: start.ref, positive: text, source }, ctx);
+  const input = planInput();
+  const plan = production.videoPlanSave({ ...input, shotRef: start.ref, promptRef: prompt.ref, references: input.references.map(reference => reference.slotId === 'person' && index === 2 ? { ...reference, candidateRef: secondPerson.ref } : reference), nativeTimeline: [{ shotRef: start.ref, startSeconds: 0, durationSeconds: 2 }, { shotRef: end.ref, startSeconds: 2, durationSeconds: 2 }] }, ctx);
+  const video = await videos.put(await synthetic(`segment-${index}.mp4`, filter, true, actualDuration));
+  updateJob({ jobRef: `fixture-segment-${index}`, planRef: plan.ref, planVersion: 1, status: 'succeeded', stage: '连续预览合成片', providerUrl: 'http://127.0.0.1:1', output: { ...video, assetRef: `fixture-video-${index}`, createdAt: '2026-10-23T00:01:00Z' }, createdAt: '2026-10-23T00:01:00Z', updatedAt: '2026-10-23T00:01:00Z' });
+  continuationEntries.push({ kind: 'shot' as const, shotRef: start.ref, jobRef: `fixture-segment-${index}`, sourceInSeconds: 0, durationSeconds: actualDuration });
+}
+const completeEntries = [{ kind: 'shot' as const, shotRef: first.ref, jobRef: 'fixture-playable', sourceInSeconds: 0, durationSeconds: 4 }, ...continuationEntries];
+const continuousSequence = production.sequenceSave({ ...base(), title: '连续预览当前安排', entries: [...completeEntries, { kind: 'shot', shotRef: draft.ref, sourceInSeconds: 0, durationSeconds: 3 }], soundCues: [], source }, ctx);
 const accounts = createAccountStore(join(directory, 'account.json')); await accounts.create('director-ui-probe-2026');
 const server = createServer({ application: app, accounts, webDirectory: resolve('apps/web/dist'), instanceId: 'director-browser-fixture', credentials: [{ token: 'director-fixture-only', context: ctx }] });
 process.stdin.setEncoding('utf8'); process.stdin.on('data', input => {
   const command = String(input).trim();
+  if (command === 'stop') { void server.close(); return; }
+  if (command === 'without-gap') production.sequenceSave({ ...base(), sequenceRef: continuousSequence.ref, title: '连续预览当前安排', entries: completeEntries, soundCues: [], source }, ctx);
   if (command === 'complete-latest') updateJob({ ...waiting, status: 'succeeded', stage: '合成新片已保存', output, updatedAt: '2026-10-23T00:03:00Z' });
   if (command === 'late-old') updateJob({ jobRef: 'fixture-late-old', planRef: plan.ref, planVersion: 1, status: 'succeeded', stage: '旧任务晚返回', providerUrl: 'http://127.0.0.1:1', output, createdAt: '2026-10-22T00:00:00Z', updatedAt: '2026-10-23T00:04:00Z' });
   if (command === 'fail-latest') updateJob({ ...waiting, status: 'failed', stage: '隔离失败样例', updatedAt: '2026-10-23T00:03:00Z' });
@@ -86,5 +102,5 @@ process.stdin.setEncoding('utf8'); process.stdin.on('data', input => {
 });
 server.addHook('onClose', async () => { process.stdin.pause(); db.close(); await rm(directory, { recursive: true, force: true }); });
 const origin = await server.listen({ host: '127.0.0.1', port: 0 });
-console.log(JSON.stringify({ url: `${origin}/?page=production&project=${project.project.projectRef}`, scopeRef, directory, syntheticOnly: true }));
+console.log(JSON.stringify({ url: `${origin.replace('127.0.0.1', 'localhost')}/?page=production&project=${project.project.projectRef}`, scopeRef, directory, syntheticOnly: true }));
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void server.close(); });
