@@ -46,6 +46,6 @@ Easy Use 使用 diffusers 0.40.0，以保留原 huggingface-hub 1.28.0。ROCm 7.
 
 在 ComfyUI 工作流列表打开 `V8-AMD-gfx942-2ref-guide-example` 或 `V8-AMD-gfx942-AV-guide-example`。前者是两图独立生成，后者明确使用本次首段 AV 状态。示例输入属于技术测试素材，正式生成须选择所需人物/无人场景原图。
 
-日常在实例终端执行 `bash /mnt/workspace/comfy-deploy/comfy.sh start`；脚本依次检查底座版本、字体、Kitchen 补丁和 7 个模型再启动。根盘字体链接会自动重建，模型实体、节点、缓存与部署脚本保存在工作目录。完整实例重启未实测。
+实例重新开启后执行 `bash /mnt/workspace/comfy-deploy/restore-instance.sh`，恢复 EasyTier、AITER 缓存和字体链接，再启动并检查 ComfyUI。EasyTier 程序现直接保存在工作空间，避免 `/opt` 清空后失效；原网络身份、模型和采样参数保留。日常仅启动 ComfyUI 仍可使用 `comfy.sh start`。范围、日志与部署方式见 [实例恢复说明](recovery/README.md)。完整实例重启未实测。
 
-DSW 网关目前会把 NarrativeOS 后台请求重定向到阿里云登录页，尚未配置后台直连。独立 AMD 文件未覆盖全局原图；以 AI 来源登记时被现有仅接受用户 API 文件的工具约束拒绝，未更改来源绕过。
+DSW 网关会把 NarrativeOS 后台请求重定向到阿里云登录页；EasyTier 恢复后，本机已通过 `http://192.0.2.20:8188` 实测接口直连。应用中的服务器配置与全局库尚未切换。独立 AMD 文件未覆盖全局原图；以 AI 来源登记时被现有仅接受用户 API 文件的工具约束拒绝，未更改来源绕过。
