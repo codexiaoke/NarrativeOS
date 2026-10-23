@@ -51,9 +51,9 @@
     "size": 620285592,
     "sha256": "7098acf3ee75028fd9fcd948f50fcc8d995057fabb76f86bd3ca2c0ffc58e409",
     "source": "drbaph/MiniMax-H3-Turbo-Lora-ComfyUI",
-    "revision": "main",
+    "revision": "bb2bc497cbaca89dadd0bcf1856eed4f8275be20",
     "repo_file": "minimax_h3_turbo_v4_step600_ema_pruned_comfyui.safetensors",
-    "url": "https://hf-mirror.com/drbaph/MiniMax-H3-Turbo-Lora-ComfyUI/resolve/main/minimax_h3_turbo_v4_step600_ema_pruned_comfyui.safetensors",
+    "url": "https://hf-mirror.com/drbaph/MiniMax-H3-Turbo-Lora-ComfyUI/resolve/bb2bc497cbaca89dadd0bcf1856eed4f8275be20/minimax_h3_turbo_v4_step600_ema_pruned_comfyui.safetensors",
     "downloader": "curl",
     "mirrors": [
       {
@@ -78,9 +78,9 @@
     "size": 309965208,
     "sha256": "51dda79218ea126cbb2e08f3a6d9cc595e2224f4977d7618061954043a8bafcf",
     "source": "orangesouth/MinimaxH3CinematicRealism",
-    "revision": "main",
+    "revision": "05c48f1640b06b839ef102ee8640ad7e1fcdcdc2",
     "upstream": "https://huggingface.co/orangesouth/MinimaxH3CinematicRealism",
-    "url": "https://hf-mirror.com/orangesouth/MinimaxH3CinematicRealism/resolve/main/Minimax%20H3%E7%9C%9F%E5%AE%9E%E7%94%B5%E5%BD%B1%E8%B4%A8%E6%84%9FV0.1.safetensors",
+    "url": "https://hf-mirror.com/orangesouth/MinimaxH3CinematicRealism/resolve/05c48f1640b06b839ef102ee8640ad7e1fcdcdc2/Minimax%20H3%E7%9C%9F%E5%AE%9E%E7%94%B5%E5%BD%B1%E8%B4%A8%E6%84%9FV0.1.safetensors",
     "downloader": "curl"
   }
 ]
