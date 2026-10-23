@@ -17,7 +17,9 @@ export function latestPlayableVideo(plans: readonly DirectorPlanRecord[], jobs: 
     .sort((a, b) => b.planVersion - a.planVersion || b.createdAt.localeCompare(a.createdAt) || b.jobRef.localeCompare(a.jobRef))[0];
 }
 
-export function directorSegments(shots: ProductionReadOutput['shots'], data: Pick<ProductionReadOutput, 'plans' | 'jobs' | 'shots'>): DirectorSegment[] {
+type DirectorData = Pick<ProductionReadOutput, 'plans' | 'jobs' | 'shots'> & Partial<Pick<ProductionReadOutput, 'sequences'>>;
+
+export function allDirectorSegments(shots: ProductionReadOutput['shots'], data: DirectorData): DirectorSegment[] {
   const plans = data.plans.filter(plan => shots.some(shot => productionPlanHasShot(plan, shot.shotRef)));
   const refs = [...new Set(plans.map(plan => plan.planRef))];
   const segments = refs.map(key => {
@@ -34,6 +36,37 @@ export function directorSegments(shots: ProductionReadOutput['shots'], data: Pic
     key: `shot:${shot.shotRef}`, title: shot.title, shotRef: shot.shotRef, plans: [], latestPlan: undefined, videoPlan: undefined, video: undefined, latestJob: undefined,
   }));
   return [...segments, ...unplanned];
+}
+
+// A saved arrangement is an explicit membership/order, not an inference from shot titles.
+export function latestDirectorSequence(shots: ProductionReadOutput['shots'], data: DirectorData) {
+  const refs = new Set(shots.map(shot => shot.shotRef));
+  const sequences = data.sequences ?? [];
+  return sequences.filter(row => !sequences.some(other => other.sequenceRef === row.sequenceRef && other.version > row.version))
+    .filter(row => row.entries.some(entry => entry.kind === 'shot' && refs.has(entry.shotRef)))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.sequenceRef.localeCompare(a.sequenceRef))[0];
+}
+
+export function directorSegments(shots: ProductionReadOutput['shots'], data: DirectorData): DirectorSegment[] {
+  const segments = allDirectorSegments(shots, data), sequence = latestDirectorSequence(shots, data);
+  if (!sequence) return segments;
+  const refs = new Set(shots.map(shot => shot.shotRef)), selected = new Map<string, DirectorSegment>();
+  for (const entry of sequence.entries) {
+    if (entry.kind !== 'shot' || !refs.has(entry.shotRef)) continue;
+    const job = entry.jobRef ? data.jobs.find(row => row.jobRef === entry.jobRef) : undefined;
+    const segment = entry.jobRef
+      ? segments.find(row => row.key === job?.planRef)
+      : segments.filter(row => row.plans.some(plan => productionPlanHasShot(plan, entry.shotRef)))
+        .sort((a, b) => (b.latestPlan?.createdAt ?? '').localeCompare(a.latestPlan?.createdAt ?? '') || b.key.localeCompare(a.key))[0]
+        ?? segments.find(row => row.key === `shot:${entry.shotRef}`);
+    if (segment) selected.set(segment.key, segment);
+  }
+  return [...selected.values()];
+}
+
+export function newestDirectorSegment(segments: readonly DirectorSegment[]): DirectorSegment | undefined {
+  const requestedAt = (row: DirectorSegment) => [row.latestPlan?.createdAt ?? '', row.latestJob?.createdAt ?? ''].sort().at(-1)!;
+  return [...segments].sort((a, b) => requestedAt(b).localeCompare(requestedAt(a)) || b.key.localeCompare(a.key))[0];
 }
 
 export function subjectPictureAliases(text: string): Map<number, number> {

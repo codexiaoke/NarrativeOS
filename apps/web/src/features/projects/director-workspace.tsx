@@ -9,8 +9,9 @@ import { BoundPrompt, ReferenceHover, useDirectorImages } from './director-refer
 import { useDirectorPlan } from './use-director-plan';
 import { videoStatusNames } from './production-browser';
 
-export function DirectorWorkspace({ scopeRef, data, segments, segment, onSelect, mode, locked, onViewPlan, onOpenVideo, planContent, jobControls, feedbackForm, onRecord }: {
+export function DirectorWorkspace({ scopeRef, data, segments, segment, sequenceTitle, onSelect, mode, locked, onViewPlan, onOpenVideo, planContent, jobControls, feedbackForm, onRecord }: {
   scopeRef: string; data: ProductionReadOutput; segments: DirectorSegment[]; segment: DirectorSegment | undefined;
+  sequenceTitle: string | undefined;
   onSelect(segment: DirectorSegment): void; mode: 'director' | 'videos' | 'plan'; locked: boolean;
   onViewPlan(): void; onOpenVideo(segment: DirectorSegment): void; planContent: ReactNode; jobControls: ReactNode; feedbackForm: ReactNode;
   onRecord(shot: DirectorShot | undefined, at: number): void;
@@ -32,24 +33,24 @@ export function DirectorWorkspace({ scopeRef, data, segments, segment, onSelect,
     <strong>{row.title}</strong><span>{row.video ? '最新可播放视频' : row.latestPlan ? '已有生成方案' : '待安排生成方案'}{row.video && row.latestJob?.jobRef !== row.video.jobRef && row.latestJob ? ` · 新任务${videoStatusNames[row.latestJob.status]}` : ''}</span>
   </button>)}</section>;
   return <div className={`director-workspace ${mode === 'plan' ? 'director-plan-workspace' : ''}`}>
-    <aside className="director-media-pool" aria-label="生成段与最新视频"><header className="director-panel-heading"><strong>本集素材</strong><span>{segments.filter(row => row.video).length} 段视频</span></header>
-      <label className="director-segment-search"><Icon name="search" /><input aria-label="搜索生成段" placeholder="搜索生成段" value={query} onChange={event => setQuery(event.target.value)} /></label>
+    <aside className="director-media-pool" aria-label="当前片段与最新视频"><header className="director-panel-heading"><strong>当前片段</strong><span>{segments.length} 段</span></header>
+      {sequenceTitle && <p className="director-arrangement-note" title={sequenceTitle}>按最新剪辑安排</p>}
+      {(segments.length > 8 || query) && <label className="director-segment-search"><Icon name="search" /><input aria-label="搜索生成段" placeholder="搜索生成段" value={query} onChange={event => setQuery(event.target.value)} /></label>}
       <div className="director-segment-list">{visibleSegments.map(row => <button type="button" key={row.key} disabled={locked} aria-pressed={row.key === segment?.key} onClick={() => onSelect(row)}>
         {row.video ? <VideoThumbnail scopeRef={scopeRef} job={row.video} /> : <span className="director-thumbnail"><Icon name="production" /></span>}
-        <span><strong>{String(segments.indexOf(row) + 1).padStart(2, '0')} · {row.title}</strong><small>{row.video ? '最新可播放' : row.latestJob ? videoStatusNames[row.latestJob.status] : row.latestPlan ? '待生成' : '待安排'}</small></span>
+        <span><strong>{String(segments.indexOf(row) + 1).padStart(2, '0')} · {row.title}</strong><small>{row.latestJob && row.latestJob.jobRef !== row.video?.jobRef ? videoStatusNames[row.latestJob.status] : row.video ? '已生成' : row.latestPlan ? '待生成' : '待安排'}</small></span>
       </button>)}{!visibleSegments.length && <p className="director-muted">没有匹配的生成段</p>}</div>
-      {!!references.images.length && <div className="director-pool-inputs"><h3>{mode === 'plan' ? '方案输入图' : '当前视频输入图'}</h3><div>{references.images.map(image => <ReferenceHover key={image.slotId} image={image} thumbnail />)}</div></div>}
     </aside>
     {mode === 'plan' ? <section className="director-execution" aria-label="最新生成方案"><header className="director-panel-heading"><strong>{segment?.title}</strong><span>最新方案</span></header>{planContent}</section> : <>
       <div className="director-result-status" role="status"><div><strong>{job ? '当前显示最新可播放视频' : '视频尚未完成'}</strong><p>{newTaskMessage ?? (segment?.latestPlan && plan && segment.latestPlan.version > plan.version ? '已有新的生成方案；当前提示词与输入图对应正在播放的视频。' : '分镜、提示词与输入图随当前视频一起展示。')}</p></div><Button size="sm" variant="outline" disabled={locked} onClick={onViewPlan}>查看最新方案</Button></div>
-      <DirectorPlayer key={job?.jobRef ?? `${plan?.planRef}:${plan?.version}`} scopeRef={scopeRef} job={job} timeline={timeline} selected={selected} onSelect={setSelected} feedbacks={feedbacks} recordDisabled={locked} onRecord={onRecord} title={segment?.title ?? '当前生成段'}>{feedbackForm}</DirectorPlayer>
+      <div className="director-center"><DirectorPlayer key={job?.jobRef ?? `${plan?.planRef}:${plan?.version}`} scopeRef={scopeRef} job={job} timeline={timeline} selected={selected} onSelect={setSelected} feedbacks={feedbacks} recordDisabled={locked} onRecord={onRecord} title={segment?.title ?? '当前生成段'}>{feedbackForm}</DirectorPlayer></div>
       <aside className="director-inspector" aria-label="分镜与视频提示词"><header className="director-panel-heading"><strong>{job ? '当前视频的生成输入' : '已保存的生成方案'}</strong><span>{shot ? `分镜 ${String(selected + 1).padStart(2, '0')}` : ''}</span></header>
         <ContentFilter label="分镜信息" value={tab} onChange={setTab} options={[{ value: 'prompt', label: '提示词' }, { value: 'shot', label: '分镜' }, { value: 'images', label: '输入图' }]} />
         <div className="director-inspector-body">
           {error && <div role="alert" className="director-error">{error}<Button variant="outline" size="xs" onClick={reload}>重新读取</Button></div>}
           {plan && !details && !error && <p role="status">正在核对本段输入…</p>}
           {!plan && <p>与 AI 客户端确定本段画面、提示词与工作流后，这里会显示完整生成方案。</p>}
-          {details && tab === 'prompt' && <><div className="director-reference-chips">{references.images.map(image => <ReferenceHover key={image.slotId} image={image} />)}</div>
+          {details && tab === 'prompt' && <>{!!references.images.length && <details className="director-bound-inputs"><summary>绑定素材 · {references.images.length}</summary><div className="director-reference-chips">{references.images.map(image => <ReferenceHover key={image.slotId} image={image} />)}</div></details>}
             <div className="director-inspector-label"><strong>{excerpt?.label}</strong>{shot && <small>{shotRangeText(shot)}</small>}</div>
             <BoundPrompt text={excerpt?.text || '尚无提示词'} definitions={details.promptBindings[0]?.text ?? details.prompts[0]?.positive ?? ''} images={references.images} />
             <details className="director-full-prompt"><summary>完整视频提示词</summary>{details.promptBindings.map((binding, i) => <div key={i}><small>{binding.role}</small><BoundPrompt text={binding.text} images={references.images} /></div>)}</details>

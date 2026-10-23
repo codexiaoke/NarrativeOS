@@ -2,7 +2,7 @@ import { ProductionEpisodeCards } from './production-browser';
 import { DirectorWorkspace } from './director-workspace';
 import { DirectorExecution } from './director-execution';
 import { DirectorJobActions } from './director-job-actions';
-import { directorSegments, shotRangeText, type DirectorSegment } from './director-model';
+import { allDirectorSegments, directorSegments, latestDirectorSequence, newestDirectorSegment, shotRangeText, type DirectorSegment } from './director-model';
 import { productionEpisodes, readProductionStructure, selectedProductionEpisode } from './production-episodes';
 import { ContentReadOutputSchema, type EntityRecord } from '@narrativeos/contracts/changes';
 import { useCallback, useEffect, useState } from 'react';
@@ -140,7 +140,11 @@ export function ProductionPanel({ scopeRef, mode = 'production', initialJobRef }
   const selectedEpisode = selectedProductionEpisode(episodes, episodeKey, shotRef || requestedPlan?.shotRef || '');
   const visibleShots = selectedEpisode?.shots ?? [];
   const segments = data ? directorSegments(visibleShots, data) : [];
-  const segment = segments.find(row => row.key === segmentKey) ?? segments.find(row => row.key === requestedPlan?.planRef) ?? segments.find(row => row.shotRef === shotRef) ?? segments.find(row => row.video) ?? segments[0];
+  // Explicit task links remain reachable without adding historical plans to the default directory.
+  const requestedSegment = requestedPlan && data && !segments.some(row => row.key === requestedPlan.planRef) ? allDirectorSegments(visibleShots, data).find(row => row.key === requestedPlan.planRef) : undefined;
+  if (requestedSegment) segments.push(requestedSegment);
+  const segment = segments.find(row => row.key === segmentKey) ?? segments.find(row => row.key === requestedPlan?.planRef) ?? segments.find(row => row.shotRef === shotRef) ?? newestDirectorSegment(segments);
+  const sequence = data ? latestDirectorSequence(visibleShots, data) : undefined;
   function selectSegment(row: DirectorSegment) { setSegmentKey(row.key); setShotRef(row.shotRef); }
   function selectEpisode(key: string) {
     if (selectedEpisode && segment) setEpisodeShotRefs(current => ({ ...current, [selectedEpisode.key]: segment.shotRef }));
@@ -172,7 +176,7 @@ export function ProductionPanel({ scopeRef, mode = 'production', initialJobRef }
       {structureError && <div role="alert" className="status-error">分集目录读取失败：{structureError}<Button variant="outline" size="sm" onClick={refreshProgress}>重新读取分集</Button></div>}
       {!structureReady && !structureError && <p role="status" className="detail-muted">正在读取分集与场次…</p>}
       {structureReady && <><ProductionEpisodeCards groups={episodes} data={data} selectedKey={selectedEpisode?.key ?? ''} disabled={locked} onSelect={selectEpisode} onRefresh={refreshProgress} />
-        <DirectorWorkspace scopeRef={scopeRef} data={data} segments={segments} segment={segment} onSelect={selectSegment} mode={viewMode as 'director' | 'videos' | 'plan'} locked={locked}
+        <DirectorWorkspace scopeRef={scopeRef} data={data} segments={segments} segment={segment} sequenceTitle={sequence?.title} onSelect={selectSegment} mode={viewMode as 'director' | 'videos' | 'plan'} locked={locked}
           onViewPlan={() => setViewMode('plan')} onOpenVideo={row => { selectSegment(row); setViewMode('director'); }}
           planContent={<DirectorExecution scopeRef={scopeRef} data={data} plan={plan} locked={locked} submitting={busy} hasServer={!!selectedServer}
             continuationBlocked={busy || !!recovery.pending || batchLocked || sequenceLocked || continuationLocks.some(key => key !== `${plan?.planRef}:${plan?.version}` && !key.startsWith(`${plan?.planRef}:${plan?.version}:`))}

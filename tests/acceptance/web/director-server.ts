@@ -51,8 +51,9 @@ let serial = 0;
 const read = () => production.productionRead({ scopeRef }, ctx), base = () => ({ scopeRef, expectedProductionRevision: read().revision, idempotencyKey: `fixture-${serial++}` });
 const shot = (title: string, durationSeconds: number) => production.shotSave({ ...base(), sceneRef, blockRefs: [blockRef], title, action: '测试人物转身，停在窗边。', camera: '固定机位，保持场景方向。', durationSeconds, characterRefs: [personRef], visualSubjectRefs: [subject.ref], source }, ctx);
 const first = shot('窗边转身', 1.5), second = shot('停下回望', 2.5);
-shot('尚未安排的分镜', 3);
-const oldText = 'subject_definitions:\n<Subject 1> is a person from <Picture 5>.\nsummary:\nA synthetic preview in the room from <Picture 1>.\ndetailed_description:\n[Shot 1] <Subject 1> turns toward the window in <Picture 1>.\n[Shot 2] <Subject 1> pauses and looks back.\noverall_soundscape:\nQuiet test fixture.';
+const draft = shot('当前编排里尚未生成的分镜', 3), legacy = shot('旧制作方案，不应混入当前目录', 4);
+shot('未编入当前安排的分镜', 3);
+const oldText = 'subject_definitions:\n<Subject 1> is a person from <Picture 5>.\nsummary:\nA synthetic preview in the room from <Picture 1>.\ndetailed_description:\n[Shot 1] <Subject 1> turns toward the window in <Picture 1>. ' + 'Keep the movement and room layout readable throughout this synthetic preview. '.repeat(30) + '\n[Shot 2] <Subject 1> pauses and looks back.\noverall_soundscape:\nQuiet test fixture.';
 const prompt = production.videoPromptSave({ ...base(), shotRef: first.ref, positive: oldText, source }, ctx);
 const graph = { 'person': { class_type: 'LoadImage', inputs: { image: '' } }, 'room': { class_type: 'LoadImage', inputs: { image: '' } },
   'h3': { class_type: 'MiniMaxH3ReferenceToVideo', inputs: { prompt: '', duration: 4, 'ref_images.ref_image_0': ['room', 0], 'ref_images.ref_image_4': ['person', 0] } }, 'save': { class_type: 'SaveVideo', inputs: { video: ['h3', 0] } } };
@@ -68,6 +69,12 @@ production.videoPromptSave({ ...base(), promptRef: prompt.ref, shotRef: first.re
 production.videoPlanSave({ ...planInput(), planRef: plan.ref }, ctx);
 const waiting: VideoJobRecord = { jobRef: 'fixture-new-result', planRef: plan.ref, planVersion: 2, status: 'queued', stage: '隔离等待样例，不连接算力', providerUrl: 'http://127.0.0.1:1', createdAt: '2026-10-23T00:02:00Z', updatedAt: '2026-10-23T00:02:00Z' };
 updateJob(waiting);
+const legacyPrompt = production.videoPromptSave({ ...base(), shotRef: legacy.ref, positive: 'Historical synthetic preview.', source }, ctx);
+const { nativeTimeline: _legacyTimeline, ...legacyInput } = planInput();
+const legacyPlan = production.videoPlanSave({ ...legacyInput, shotRef: legacy.ref, promptRef: legacyPrompt.ref }, ctx);
+updateJob({ jobRef: 'fixture-historical', planRef: legacyPlan.ref, planVersion: 1, status: 'succeeded', stage: '历史样例', providerUrl: 'http://127.0.0.1:1', output, createdAt: '2026-10-20T00:00:00Z', updatedAt: '2026-10-25T00:00:00Z' });
+production.sequenceSave({ ...base(), title: '旧剪辑安排', entries: [{ kind: 'shot', shotRef: legacy.ref, jobRef: 'fixture-historical', sourceInSeconds: 0, durationSeconds: 4 }], soundCues: [], source }, ctx);
+production.sequenceSave({ ...base(), title: '当前剪辑安排', entries: [{ kind: 'shot', shotRef: first.ref, jobRef: 'fixture-playable', sourceInSeconds: 0, durationSeconds: 4 }, { kind: 'shot', shotRef: draft.ref, sourceInSeconds: 0, durationSeconds: 3 }], soundCues: [], source }, ctx);
 const accounts = createAccountStore(join(directory, 'account.json')); await accounts.create('director-ui-probe-2026');
 const server = createServer({ application: app, accounts, webDirectory: resolve('apps/web/dist'), instanceId: 'director-browser-fixture', credentials: [{ token: 'director-fixture-only', context: ctx }] });
 process.stdin.setEncoding('utf8'); process.stdin.on('data', input => {
