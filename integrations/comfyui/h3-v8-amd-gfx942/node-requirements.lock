@@ -1,0 +1,12 @@
+color-matcher==0.6.0
+matplotlib==3.11.2
+mss==10.2.0
+imageio-ffmpeg==0.6.0
+contourpy==1.4.0
+cycler==0.12.1
+fonttools==4.67.0
+kiwisolver==1.5.1
+pyparsing==3.3.3
+ddt==1.7.2
+docutils==0.23
+ImageIO==2.38.1

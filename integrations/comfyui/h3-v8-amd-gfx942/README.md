@@ -1,0 +1,35 @@
+# V8 在 AMD gfx942 上的部署版本
+
+根据用户 2026-10-23 的明确委托，从全局 `V8 原INT8｜可选参考图（最多7张）｜潜空间续接 guide` v2 导出独立 AMD 兼容图。原工作流不覆盖，应用运行时也不自动转换工作流。原图指纹为 `855265b50e85edf51b2a131c60da242f1efb506527e1396b9318d264c0723fc7`。
+
+`workflow-api.json` 是原生 API 图；`input-mapping.json` 保留最多 7 张独立参考图、可选 AV 潜空间、guide 续接、原声及成套输出的映射。未使用的可选标准 LoadImage 支路由应用现有绑定逻辑排除，不使用原图默认图片凑槽位。
+
+## 保留与适配
+
+原始模型文件名、权重、两个 LoRA 强度（Turbo 0.75、电影质感 0.5）、`er_sde`、10 步 ManualSigmas、随机种子、1376×768、24fps、视频/音频 VAE、H.264 CRF16、AV 续接及输出链均保留。默认请求 10.125 秒，243 帧；单次仍须遵守 15 秒上限。
+
+仅做三项明确的环境适配：
+
+| 原节点 | AMD 图处理 | 原因 |
+| --- | --- | --- |
+| 748 `ModelAttentionBackend` / comfy kitchen attention | `H3AiterDenseAttention`，AITER BF16 dense attention | comfy-kitchen 0.2.35 的 HIP 验证清单不含 gfx942；没有伪装启用原 INT8 attention |
+| 665 `WJILatentPreset` | 665、666 两个原生整数节点，输出原宽高 | 未找到该镜像专用节点的公开源码；原图只消费宽高输出 |
+| 3871 `ZealmanH3ApplyUniBlockSwap` | 移除，677 接回 3870 | 未找到公开源码；本机 192 GB 显存先验证无需单层换出 |
+
+改变了 attention 的数值实现，不能据此声称与 NVIDIA 原图逐像素相同。INT8 主模型与文本编码器仍为原来的 INT8 文件；BF16 指此处 attention 的计算精度。`h3_aiter_dense.py` 复用该用户服务器已有的 AITER 节点，只对 H3 的 56 头、128 维 FP16/BF16 路径启用，其他情况回退 PyTorch。
+
+## 模型和节点
+
+`v8-models-manifest.json` 固定 7 个文件的字节数、SHA256 与来源，共 54,864,827,276 字节。包含原主模型、文本编码器、两个 VAE、两个 LoRA 以及预览用 `taeh3`。主模型和 Turbo 同时记录经 SHA256 比对一致的魔搭镜像。电影质感 LoRA 的源文件名含空格，部署别名按原图保留；内容哈希不变。
+
+服务器模型实体放在 `/mnt/workspace/model-store/narrativeos-v8`，ComfyUI 按文件软链接。`/mnt/workspace/comfy-deploy/v8-deployment` 保存恢复脚本、清单、原图和运行证据。日常入口为 `bash /mnt/workspace/comfy-deploy/comfy.sh start`，启动校验环境及文件，不更新依赖。
+
+`node-sources.json` 固定 Easy Use、Comfyroll、KJNodes、VideoHelperSuite、Memory Cleanup 和 ReservedVRAM 的仓库提交。另安装本仓库的 `../narrativeos-h3-continuation` 和 `tests/acceptance/comfyui/output-pack-node`。依赖锁只包含此次增加的节点依赖；底座沿用服务器原来的完整 runtime-lock。
+
+Easy Use 使用 diffusers 0.40.0，以保留原 huggingface-hub 1.28.0。ROCm 7.2、PyTorch 2.12.0+git6bbd260、ComfyUI d0632a6、Triton 和 Kitchen 均未升级。
+
+## 验证状态
+
+2026-10-23 已完成 7 个模型的大小及 SHA256 校验，实际 `/object_info` 中本图无缺失节点。AITER 在真实 GPU 上完成 256/1024/4096 token、两种张量布局的 6 项数值检查：输出均有限，相对 FP32 PyTorch SDPA 的 L2 误差约 0.21%–0.23%，实际载入 MI308 内核。
+
+完整图的首次生成和 AV 续接属于另外的实际运行验收；模型校验、节点注册和内核测试不能替代它们。实例重启后的完整恢复、外部 NarrativeOS 直连和成片艺术质量也须分别记录，不能从本文件推定通过。

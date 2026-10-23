@@ -1,0 +1,26 @@
+[
+  {
+    "repository": "https://github.com/kijai/ComfyUI-KJNodes",
+    "commit": "74b7f1731cfd0208ae50b9ffc55145564c25e65f"
+  },
+  {
+    "repository": "https://github.com/Suzie1/ComfyUI_Comfyroll_CustomNodes",
+    "commit": "d78b780ae43fcf8c6b7c6505e6ffb4584281ceca"
+  },
+  {
+    "repository": "https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite",
+    "commit": "4d907bee61e92c2e65af3bd6383a4e4d356126d1"
+  },
+  {
+    "repository": "https://github.com/LAOGOU-666/Comfyui-Memory_Cleanup",
+    "commit": "58de13a6090e04408e343501ff8902c034d9f518"
+  },
+  {
+    "repository": "https://github.com/Windecay/ComfyUI-ReservedVRAM",
+    "commit": "cd9f1911d960e3d31b3908867c638a19e5d42af3"
+  },
+  {
+    "repository": "https://github.com/yolain/ComfyUI-Easy-Use",
+    "commit": "b0b47ca1372117fce575d9e744655344ebff6bef"
+  }
+]
