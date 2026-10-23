@@ -23,7 +23,7 @@
 .director-panel-heading > span { flex-shrink: 0; color: var(--color-muted-foreground); font-size: 10px; }
 .director-muted, .director-inspector-body > small { color: var(--color-muted-foreground); font-size: 12px; }
 .director-media-pool { grid-area: pool; border: 1px solid var(--border); border-radius: 9px; background: var(--card); overflow: hidden; }
-.director-segment-list { display: grid; gap: 3px; max-height: 520px; overflow-y: auto; padding: 6px; scrollbar-width: thin; }
+.director-segment-list { display: grid; gap: 3px; max-height: clamp(320px, calc(100dvh - 360px), 640px); overflow-y: auto; padding: 6px; scrollbar-width: thin; }
 .director-segment-search { display: flex; align-items: center; gap: 6px; margin: 8px; padding: 6px; border: 1px solid var(--border); border-radius: 5px; color: var(--color-muted-foreground); }
 .director-segment-search svg { width: 13px; height: 13px; }
 .director-segment-search input { min-width: 0; width: 100%; background: transparent; color: var(--foreground); font-size: 11px; }
@@ -159,6 +159,7 @@
   .director-plan-workspace { grid-template-areas: 'execution' 'pool'; }
   .director-media-pool { max-height: 440px; overflow-y: auto; }
   .director-segment-list { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: none; }
+  .director-screen { height: auto; aspect-ratio: 16 / 9; }
   .director-transport { justify-content: center; }
   .director-track-row { grid-template-columns: 54px minmax(0, 1fr); gap: 5px; }
   .director-selected-shot { flex-wrap: wrap; }
