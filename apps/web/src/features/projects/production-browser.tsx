@@ -35,13 +35,13 @@ export function ProductionEpisodeCards({ groups, data, selectedKey, disabled, on
   const listRef = useRef<HTMLDivElement>(null);
   useVisibleSelection(listRef, selectedKey);
   return <section className="production-episodes" aria-label="制作分集">
-    <div className="production-episode-heading"><div className="production-picker-label"><h2>分集</h2><span>先选分集，再查看本集镜头与候选</span></div><Button variant="ghost" disabled={disabled} onClick={onRefresh}>刷新进度</Button></div>
+    <div className="production-episode-heading"><div className="production-picker-label"><h2>分集</h2><span>本集生成段与最新视频</span></div><Button variant="ghost" disabled={disabled} onClick={onRefresh}>刷新进度</Button></div>
     <div ref={listRef} className="production-episode-cards" role="group" aria-label="选择制作分集">{groups.map(group => {
       const plans = data.plans.filter(plan => group.shots.some(shot => productionPlanHasShot(plan, shot.shotRef)));
       const jobs = data.jobs.filter(job => plans.some(plan => plan.planRef === job.planRef && plan.version === job.planVersion));
       return <button type="button" key={group.key} disabled={disabled} aria-pressed={selectedKey === group.key} aria-label={`${group.label}：${group.title}`} onClick={() => onSelect(group.key)}>
         <span className="production-episode-label">{group.label}{selectedKey === group.key && <span>正在查看</span>}</span>
-        <strong>{group.title}</strong><small>{group.shots.length} 个镜头 · {jobs.length} 个候选</small>
+        <strong>{group.title}</strong><small>{new Set(plans.map(plan => plan.planRef)).size} 个生成段 · {new Set(jobs.filter(job => job.status === 'succeeded' && job.output).map(job => job.planRef)).size} 段可播放</small>
       </button>;
     })}</div>
   </section>;

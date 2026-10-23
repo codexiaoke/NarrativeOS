@@ -2,6 +2,7 @@
 @import "./workspace.css";
 @import "./detail-pages.css";
 @import "./project-cover.css";
+@import "./director-workspace.css";
 
 @theme inline {
   --color-background: var(--background); --color-foreground: var(--foreground);
