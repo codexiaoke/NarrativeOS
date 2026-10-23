@@ -26,10 +26,18 @@
 
 `node-sources.json` 固定 Easy Use、Comfyroll、KJNodes、VideoHelperSuite、Memory Cleanup 和 ReservedVRAM 的仓库提交。另安装本仓库的 `../narrativeos-h3-continuation` 和 `tests/acceptance/comfyui/output-pack-node`。依赖锁只包含此次增加的节点依赖；底座沿用服务器原来的完整 runtime-lock。
 
-Easy Use 使用 diffusers 0.40.0，以保留原 huggingface-hub 1.28.0。ROCm 7.2、PyTorch 2.12.0+git6bbd260、ComfyUI d0632a6、Triton 和 Kitchen 均未升级。
+Easy Use 使用 diffusers 0.40.0，以保留原 huggingface-hub 1.28.0。ROCm 7.2、PyTorch 2.12.0+git6bbd260、ComfyUI d0632a6、Triton 和 Kitchen 的包版本均未升级。Kitchen 0.2.35 应用了下述明确记录的源码补丁。
 
 ## 验证状态
 
 2026-10-23 已完成 7 个模型的大小及 SHA256 校验，实际 `/object_info` 中本图无缺失节点。AITER 在真实 GPU 上完成 256/1024/4096 token、两种张量布局的 6 项数值检查：输出均有限，相对 FP32 PyTorch SDPA 的 L2 误差约 0.21%–0.23%，实际载入 MI308 内核。
 
 完整图的首次生成和 AV 续接属于另外的实际运行验收；模型校验、节点注册和内核测试不能替代它们。实例重启后的完整恢复、外部 NarrativeOS 直连和成片艺术质量也须分别记录，不能从本文件推定通过。
+
+## 长序列 INT8 内核修复
+
+首轮完整测试 `redacted-reference-1` 失败，未产生成片。AITER 已实际处理 82,079 token 的 BF16 attention；错误发生在后续 MLP 的 Kitchen Triton INT8 线性层。其 82,079×28,672 输出有 2,353,369,088 个元素，原内核以 32 位整数乘步长导致越界。
+
+`kitchen-int8-int64-index.patch` 对两个 INT8 矩阵内核的行列偏移提前转 int64，不改变量化、权重、采样或矩阵数学。`ensure-kitchen-index-fix.py` 校验 0.2.35 和补丁前后文件 SHA256；已应用则只验证，未知源码拒绝覆盖，应用前保留备份。服务器启动已加入此校验。
+
+真实 gfx942 GPU 验证包含两种 scale 布局的小矩阵和原失败尺寸：全部输出有限，小矩阵抽样完全一致；大矩阵抽样相对 FP32 累加参考的 L2 误差为 0.00001646。重现脚本位于 `tests/acceptance/comfyui/h3-v8-amd-int8-index-smoke.py`，运行时显式传入证据输出目录；不能在无 AMD GPU 的普通测试中执行。完整图正在按原请求重跑，内核测试不代表完整图已通过。

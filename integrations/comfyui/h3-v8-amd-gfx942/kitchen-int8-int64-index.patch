@@ -1,0 +1,12 @@
+--- a/backends/triton/quantization.py
++++ b/backends/triton/quantization.py
+@@ -904,2 +904,2 @@
+-    offs_am = (pid_m * block_m + tl.arange(0, block_m)) % m
+-    offs_bn = (pid_n * block_n + tl.arange(0, block_n)) % n
++    offs_am = ((pid_m * block_m + tl.arange(0, block_m)) % m).to(tl.int64)
++    offs_bn = ((pid_n * block_n + tl.arange(0, block_n)) % n).to(tl.int64)
+@@ -986,2 +986,2 @@
+-    offs_am = (pid_m * block_m + tl.arange(0, block_m)) % m
+-    offs_bn = (pid_n * block_n + tl.arange(0, block_n)) % n
++    offs_am = ((pid_m * block_m + tl.arange(0, block_m)) % m).to(tl.int64)
++    offs_bn = ((pid_n * block_n + tl.arange(0, block_n)) % n).to(tl.int64)
