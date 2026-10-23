@@ -155,3 +155,10 @@
 代码提交 `9966b6a7`、`63ca6949`。全量 `pnpm check` 的类型、边界与243项测试通过；最后调整后类型、9项导演/输入绑定测试、网页构建和空白检查通过。隔离浏览器验证主体1对应图片5、场景图片1、输入图悬停、完整图包含、本镜停在1.49秒、整段分镜跟随、新片自动更新、旧任务晚返回、失败保留原片、反馈草稿跨新结果仍绑定原视频、最新方案独立展示、视频图库，以及1024px/390px无横向溢出。证据见[验证摘要](evaluations/2026-10-23/director-workspace/verification.json)、[浏览器记录](evaluations/2026-10-23/director-workspace/browser.json)、[桌面](evaluations/2026-10-23/director-workspace/desktop.png)、[视频图库](evaluations/2026-10-23/director-workspace/video-gallery.png)、[手机](evaluations/2026-10-23/director-workspace/width-390.png)。截图均使用隔离合成图案，不作为生成质量材料。
 
 本机通过标准备份升级到私有 `0.1.1-beta.9+director.20261023.1`，地址仍为43123。升级前后17张表的行数和内容指纹一致、25项视频任务状态一致，其中1项原有任务仍等待实例开机。17个网页资源在构建、安装目录与登录后的HTTP读取之间哈希一致。正式网页登录成功；只读打开示例作品G2，确认11.541667秒原片、4个分镜、6张准确输入图，等待中的新任务不遮挡原片，人物悬停可显示完整绑定原图。留存[升级回执](evaluations/2026-10-23/director-workspace/install.json)、[升级前](evaluations/2026-10-23/director-workspace/before-install.json)、[升级后](evaluations/2026-10-23/director-workspace/after-install.json)、[网页资源核对](evaluations/2026-10-23/director-workspace/web-assets.json)及[安装后浏览器核对](evaluations/2026-10-23/director-workspace/installed-browser.json)。未提交外部生成、启动收费算力、修改正式作品或采用状态，未公开发布、重装插件或宣称客户端热加载与创作质量验收。
+
+
+## 2026-10-23：当前片段目录与布局留白修正
+
+按用户截图反馈，默认目录改为本集最近保存的剪辑安排，按编排顺序合并生成段与内部镜头，每段继续自动取最新可播放结果。无编排时保留制作目录，历史任务链接仍可定位；不根据标题或语义规则判定旧稿替换，也不写入采用状态。示例作品由19个历史生成段收敛为当前7段，默认定位最近制作的G2。
+
+播放器与时间线改为独立中栏，长提示词只在右侧滚动，不再撑出中间空白；去掉左侧重复输入图，右侧保留素材展开与悬停。窄屏监视器按16:9显示，桌面七段完整可见。代码 `8f1c8e01`、`37dda810`，14项相关测试、类型、边界、网页构建及隔离浏览器验证通过。最终安装版本 `0.1.1-beta.9+director.20261023.3`，17业务表/25任务不变，17网页文件一致；并发工作流更改未夹带。完整证据与处理过的检查失败见[当前片段与留白修正](evaluations/2026-10-23/director-workspace-latest/README.md)。
