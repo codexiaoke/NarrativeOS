@@ -21,6 +21,26 @@ function requestSeconds(workflow: WorkflowRecord, plan: VideoPlanRecord): number
     return fps && frames !== undefined && Number.isFinite(frames / fps) ? frames / fps : undefined;
   } catch { return undefined; }
 }
+// Only expose picture numbers proved by the imported H3 graph's direct wiring.
+// Slot order, names, optional gaps and prompt subject numbers are not image order.
+export function describePictureBindings(workflow: WorkflowRecord, plan: VideoPlanRecord): NonNullable<VideoPlanReadOutput['imageBindings']> {
+  const bindings = workflow.imageSlots.flatMap(slot => {
+    if (!plan.references.some(reference => reference.slotId === slot.slotId)) return [];
+    const ports = [slot.port, ...(slot.mirrorPorts ?? [])];
+    const numbers = new Set<number>();
+    for (const node of Object.values(workflow.graph)) {
+      if (node.class_type !== 'MiniMaxH3ReferenceToVideo') continue;
+      for (const [name, value] of Object.entries(node.inputs)) {
+        const match = /^ref_images\.ref_image_([0-8])$/.exec(name);
+        if (!match || !Array.isArray(value) || value.length !== 2 || value[1] !== 0) continue;
+        if (ports.some(port => port.nodeId === value[0] && port.inputName === 'image'
+          && !port.jsonPath?.length && workflow.graph[port.nodeId]?.class_type === 'LoadImage')) numbers.add(Number(match[1]) + 1);
+      }
+    }
+    return numbers.size === 1 ? [{ slotId: slot.slotId, pictureNumber: [...numbers][0]! }] : [];
+  });
+  return bindings.filter(binding => bindings.filter(other => other.pictureNumber === binding.pictureNumber).length === 1);
+}
 export function describeVideoPlan(state: Records, plan: VideoPlanRecord, reviewReasons: string[]): VideoPlanReadOutput {
   const workflow = exactWorkflow(state, plan), unknowns: string[] = [];
   if (!workflow) unknowns.push('缺少准确版本的工作流，不能确认输入映射和请求时长。');
@@ -66,7 +86,8 @@ export function describeVideoPlan(state: Records, plan: VideoPlanRecord, reviewR
   }));
   const summary = workflow ? (({ graph: _graph, sourceDefinition: _sourceDefinition, ...row }) => row)(workflow) : undefined;
   return { scopeRef: state.scopeRef, revision: state.revision, plan, ...(summary ? { workflow: summary } : {}), timeline,
-    prompts: boundPrompts.filter(row => !!row), promptBindings, promptBoundary: 'declared_workflow_inputs', duration, editUses, reviewReasons, unknowns };
+    prompts: boundPrompts.filter(row => !!row), promptBindings, imageBindings: workflow ? describePictureBindings(workflow, plan) : [],
+    promptBoundary: 'declared_workflow_inputs', duration, editUses, reviewReasons, unknowns };
 }
 
 // Compare frozen selections, never the latest shot/prompt of the same identity.

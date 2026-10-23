@@ -7,7 +7,7 @@ import { workflowPromptBindings } from '@narrativeos/core/production';
 function fixture() {
   const workflow = { workflowRef: 'workflow', version: 1, graphHash: 'hash', name: '用户图',
     graph: { '1': { class_type: 'Text', inputs: { text: '', fps: 24, frames: 260 } } },
-    promptPort: { nodeId: '1', inputName: 'text' }, frameRatePort: { nodeId: '1', inputName: 'fps' },
+    imageSlots: [], promptPort: { nodeId: '1', inputName: 'text' }, frameRatePort: { nodeId: '1', inputName: 'fps' },
     totalFramesPort: { nodeId: '1', inputName: 'frames' },
     durationControl: { unit: 'seconds', port: { nodeId: '1', inputName: 'seconds' } },
   } as unknown as WorkflowRecord;
