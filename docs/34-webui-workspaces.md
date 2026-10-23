@@ -143,3 +143,15 @@
 首次直接运行未安装依赖的构建目录CLI因缺少proper-lockfile而在模块载入时退出，没有停止或修改正式实例；随后改用tgz的npm exec入口完成升级。该准备失败不计入通过结果。
 
 [升级回执](evaluations/2026-10-21/project-covers/install.json)、[升级前](evaluations/2026-10-21/project-covers/before-install.json)、[升级后](evaluations/2026-10-21/project-covers/after-install.json)、[网页及HTTP指纹](evaluations/2026-10-21/project-covers/served-web-assets.json)、[准确安装包检查](evaluations/2026-10-21/project-covers/installed-verification.json)分别保留。隔离浏览器实例和安装检查实例均已停止。
+
+## 2026-10-23：导演台、分镜与视频提示词统一工作区
+
+根据用户确认方案，沿用现有颜色 token 和 shadcn/Radix 组件，新增左侧生成段素材池、中央视频监视器、右侧分镜/提示词/输入图检查区与底部导演时间线。“全部视频”使用真实视频缩略图；分集计数区分生成段与可播放结果。生成段可搜索，每段默认展示最新已完成且有原片的结果，主界面不要求选择版本。更新按方案版本、请求创建时间排序；等待、失败和旧任务晚返回都不会遮挡较新的可播放结果。页面在可见时轮询，并在恢复可见时刷新。
+
+当前视频的完整分镜、提示词与参考素材从准确保存方案读取；另设“最新生成方案”页面处理新方案的核对与提交。不能将新方案的提示词或新采用图片混到旧视频旁边。图片通过来源集合、候选、资产及哈希核对；`video_plan_read` 只在原始 H3 图的直接连线能够证明时返回 `imageBindings`。主体只根据提示词 `subject_definitions` 中明确且唯一的 Picture 对应关系展示悬停，不把 Subject 编号或参考数组顺序当作图片编号。人物、场景、道具和输入图支持悬停、键盘聚焦与点击固定预览，原图完整包含而不拆分、裁剪或更改生成参考。
+
+监视器关闭原生控制栏，播放/暂停、整段/本镜、静音按钮独立显示。播放位置由导演时间线定位；分镜缩略图可定位，本镜播放在计划终点停止，整段播放跟随当前分镜更新右侧信息。计划区间不冒充实片识别切点。点击“修改这个分镜”保存准确视频、时间点、分镜区间及修改要求，复用现有幂等反馈服务；填写期间新视频返回也不重定向反馈。AI 客户端根据反馈返修方案，再按原工作流支持的范围生成；本轮未增加内置创作模型或自动将一个镜头拆为生成任务。原有生成校验、续接选择、采用、取消/重试、任务资料与画面检查继续可用。
+
+代码提交 `9966b6a7`、`63ca6949`。全量 `pnpm check` 的类型、边界与243项测试通过；最后调整后类型、9项导演/输入绑定测试、网页构建和空白检查通过。隔离浏览器验证主体1对应图片5、场景图片1、输入图悬停、完整图包含、本镜停在1.49秒、整段分镜跟随、新片自动更新、旧任务晚返回、失败保留原片、反馈草稿跨新结果仍绑定原视频、最新方案独立展示、视频图库，以及1024px/390px无横向溢出。证据见[验证摘要](evaluations/2026-10-23/director-workspace/verification.json)、[浏览器记录](evaluations/2026-10-23/director-workspace/browser.json)、[桌面](evaluations/2026-10-23/director-workspace/desktop.png)、[视频图库](evaluations/2026-10-23/director-workspace/video-gallery.png)、[手机](evaluations/2026-10-23/director-workspace/width-390.png)。截图均使用隔离合成图案，不作为生成质量材料。
+
+本机通过标准备份升级到私有 `0.1.1-beta.9+director.20261023.1`，地址仍为43123。升级前后17张表的行数和内容指纹一致、25项视频任务状态一致，其中1项原有任务仍等待实例开机。17个网页资源在构建、安装目录与登录后的HTTP读取之间哈希一致。正式网页登录成功；只读打开示例作品G2，确认11.541667秒原片、4个分镜、6张准确输入图，等待中的新任务不遮挡原片，人物悬停可显示完整绑定原图。留存[升级回执](evaluations/2026-10-23/director-workspace/install.json)、[升级前](evaluations/2026-10-23/director-workspace/before-install.json)、[升级后](evaluations/2026-10-23/director-workspace/after-install.json)、[网页资源核对](evaluations/2026-10-23/director-workspace/web-assets.json)及[安装后浏览器核对](evaluations/2026-10-23/director-workspace/installed-browser.json)。未提交外部生成、启动收费算力、修改正式作品或采用状态，未公开发布、重装插件或宣称客户端热加载与创作质量验收。
