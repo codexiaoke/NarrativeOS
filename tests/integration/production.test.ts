@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
@@ -24,6 +24,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   const db = createSqlitePersistence({ databasePath: join(dir, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations') });
   t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
   const calls = { submit: 0, inspect: 0, collect: 0, cancel: 0 };
+  const collectedFiles: string[] = [];
   let submittedDuration: number | undefined;
   let uncertain = false, corruptArtifact = true;
   const packId = 'a'.repeat(32);
@@ -36,7 +37,7 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
     async inspect(input) { calls.inspect++; return { status: 'complete', filename: 'shot.mp4', subfolder: '', type: 'output', ...(input.outputPackNodeId ? { pack: { filename: 'manifest.json', subfolder: `narrativeos_packs/${packId}`, type: 'output' } } : {}) }; },
     async reconcile() { return { promptId: 'remote-2' }; },
     async cancel() { calls.cancel++; return true; },
-    async collect(input) { calls.collect++; if (input.filename === 'manifest.json') return manifest; if (input.filename === 'native-audio.wav' && corruptArtifact) return Buffer.from('incomplete'); return auxiliary[input.filename] ?? mp4; },
+    async collect(input) { calls.collect++; collectedFiles.push(input.filename); if (input.filename === 'manifest.json') return manifest; if (input.filename === 'native-audio.wav' && corruptArtifact) return Buffer.from('incomplete'); return auxiliary[input.filename] ?? mp4; },
   };
   const ports = { persistence: db, system, mediaFiles: createMediaFiles(join(dir, 'media')),
     outputArtifactFiles: createOutputArtifactFiles(join(dir, 'video')), videoFiles: createVideoFiles(join(dir, 'video')), referenceMediaFiles: createReferenceMediaFiles(join(dir, 'references')),
@@ -129,6 +130,17 @@ test('多图镜头任务提交即返回；后台跨重启收回视频，剧本�
   await resumed.advanceJob(scopeRef, submitted.ref); assert.equal(read().jobs[0]?.status, 'collecting');
   await resumed.advanceJob(scopeRef, submitted.ref); assert.equal(read().jobs[0]?.status, 'collecting');
   assert.equal(read().jobs[0]?.outputArtifacts, undefined, '不能把部分下载称为保存完成');
+  collectedFiles.length = 0;
+  await createApplication(ports).production!.advanceJob(scopeRef, submitted.ref);
+  assert.equal(read().jobs[0]?.status, 'collecting');
+  assert.deepEqual(collectedFiles, ['shot.mp4', 'manifest.json', 'native-audio.wav'], '跨重启重试复用已校验的图片');
+  const frameHash = createHash('sha256').update(png).digest('hex'), cachedFrame = join(dir, 'video', frameHash.slice(0, 2), frameHash);
+  writeFileSync(cachedFrame, Buffer.alloc(png.length)); // Same size, incorrect checksum.
+  collectedFiles.length = 0;
+  await createApplication(ports).production!.advanceJob(scopeRef, submitted.ref);
+  assert.deepEqual(collectedFiles, ['shot.mp4', 'manifest.json', 'frame-000000.png', 'native-audio.wav'], '损坏缓存重新下载，损坏远端仍不能冒充完成');
+  assert.deepEqual(readFileSync(cachedFrame), png);
+  assert.equal(read().jobs[0]?.status, 'collecting');
   corruptArtifact = false;
   await createApplication(ports).production!.advanceJob(scopeRef, submitted.ref);
   assert.equal(read().jobs[0]?.status, 'succeeded');

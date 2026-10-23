@@ -24,8 +24,12 @@ export async function collectOutputPack(comfy: ComfyClient, files: OutputArtifac
     || ![...names].some(name => name.startsWith('frame-'))) throw new Error('Incomplete output manifest');
   const artifacts = [];
   for (const file of manifest.files) {
-    const content = await comfy.collect({ baseUrl, ...remote, filename: file.file });
-    const stored = await files.put(content, file.file, file);
+    // A previous attempt may have stored this file before a later download
+    // failed. Revalidate bytes, rather than trusting a hash-shaped filename.
+    let stored: Awaited<ReturnType<OutputArtifactFiles['put']>> | undefined;
+    try { stored = await files.put(await files.read(file.sha256), file.file, file); }
+    catch { /* Missing or invalid local files must be downloaded and validated again. */ }
+    stored ??= await files.put(await comfy.collect({ baseUrl, ...remote, filename: file.file }), file.file, file);
     artifacts.push({ filename: file.file as string, ...stored });
   }
   artifacts.push({ filename: 'manifest.json', ...await files.put(bytes, 'manifest.json') });

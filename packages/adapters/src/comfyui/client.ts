@@ -6,6 +6,7 @@ import { Value } from '@narrativeos/contracts/common';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { checkWorkflowMetadata } from './workflow-compatibility.js';
+import { collectOutput } from './collect-output.js';
 
 type Json = Record<string, unknown>;
 const endpoint = (base: string, path: string) => new URL(path.replace(/^\//, ''), base.replace(/\/$/, '') + '/');
@@ -273,12 +274,7 @@ export function createComfyClient(): ComfyClient {
     },
     async collect({ baseUrl, filename, subfolder, type }) {
       const url = endpoint(baseUrl, 'view'); url.searchParams.set('filename', filename); url.searchParams.set('subfolder', subfolder); url.searchParams.set('type', type);
-      const response = await request(url, undefined, 120000);
-      if (!response.ok) throw new Error('ComfyUI output unavailable');
-      if (Number(response.headers.get('content-length') ?? 0) > 512 * 1024 * 1024) throw new Error('ComfyUI output too large');
-      const bytes = Buffer.from(await response.arrayBuffer());
-      if (bytes.length > 512 * 1024 * 1024) throw new Error('ComfyUI output too large');
-      return bytes;
+      return collectOutput(url);
     },
   };
 }
