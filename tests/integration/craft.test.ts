@@ -29,8 +29,10 @@ test('创作库纯 MCP 查、看原图、建完整示例、选拍法和素材；
     async function http(path:string,body:unknown,token='owner-fixture'){return fetch(address+path,{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body)});}
     const toolNames=(await client.listTools()).tools.map(t=>t.name);
     for(const name of ['craft_library_read','craft_read','craft_preview','shot_recipe_apply','life_asset_apply','example_project_create'])assert.ok(toolNames.includes(name));
-    const first=await call('craft_library_read',{limit:4},CraftListOutputSchema);assert.equal(first.total,14);assert.equal(first.entries.length,4);
-    const next=await call('craft_library_read',{limit:50,after:first.nextCursor,catalogVersion:first.catalogVersion},CraftListOutputSchema);assert.equal(next.entries.length,10);
+    const catalogRefs=[...new Set(loadCraftCatalog(resolve('craft')).list().map(row=>row.entryRef))].sort();
+    const first=await call('craft_library_read',{limit:4},CraftListOutputSchema);assert.equal(first.total,catalogRefs.length);assert.equal(first.entries.length,4);
+    const next=await call('craft_library_read',{limit:50,after:first.nextCursor,catalogVersion:first.catalogVersion},CraftListOutputSchema);assert.equal(next.entries.length,catalogRefs.length-first.entries.length);
+    assert.deepEqual([...first.entries,...next.entries].map(row=>row.entryRef).sort(),catalogRefs);assert.equal(next.nextCursor,null);
     assert.equal((await http('/api/craft/list',{after:first.nextCursor})).status,400);
     const detail=await call('craft_read',{entryRef:'craft:life:breakfast-shop',version:1},CraftReadOutputSchema);assert.equal(detail.entry.kind,'asset-pack');if(detail.entry.kind!=='asset-pack')throw new Error();
     for(const item of detail.entry.assets){const result=await client.callTool({name:'craft_preview',arguments:{entryRef:detail.entry.entryRef,version:1,assetKey:item.assetKey}});const picture=(result.content as {type:string;data?:string}[]).find(c=>c.type==='image');assert.ok(picture?.data);assert.equal(createHash('sha256').update(Buffer.from(picture.data,'base64')).digest('hex'),item.image.sha256);}
@@ -68,4 +70,56 @@ test('示例末段引用失败回滚全部正式内容；错误图片校验阻�
     assert.equal((await (await post('/api/projects/list',{})).json() as {projects:unknown[]}).projects.length,0);
     const pack=records.find(r=>r.kind==='asset-pack')!;if(pack.kind!=='asset-pack')throw new Error();const image=pack.assets[0]!;await writeFile(join(craft,'media',image.image.sha256+'.png'),'corrupt');await assert.rejects(loadCraftCatalog(craft).readImage(image),/校验失败/);
   }finally{await server.close();await rm(dir,{recursive:true,force:true});}
+});
+
+test('小说改编示例跨入口保留原文、映射与段落，选新拍法只修摄影并冻结来源',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'narrativeos-craft-adaptation-'));const server=bootstrap(options(dir));
+  const client=new Client({name:'adaptation-owner',version:'1'});
+  try {
+    const address=await server.listen({host:'127.0.0.1',port:0});
+    await client.connect(new StreamableHTTPClientTransport(new URL(address+'/mcp'),{requestInit:{headers:{authorization:'Bearer owner-fixture','x-narrativeos-read-format':'compact-v3'}}}) as unknown as Transport);
+    async function call<T extends TSchema>(name:string,args:Record<string,unknown>,schema:T):Promise<Static<T>>{const result=await client.callTool({name,arguments:args});assert.equal(result.isError,undefined,JSON.stringify(result));assert.ok(Value.Check(schema,result.structuredContent),JSON.stringify(result));return result.structuredContent as Static<T>;}
+    async function http(path:string,body:unknown){const result=await fetch(address+path,{method:'POST',headers:{authorization:'Bearer owner-fixture','content-type':'application/json'},body:JSON.stringify(body)});assert.equal(result.status,200);return result.json();}
+    const catalog=loadCraftCatalog(resolve('craft')).list();
+    for(const entryRef of ['craft:shot:side-follow','craft:shot:sound-arrival','craft:shot:eyeline-target','craft:shot:background-handoff','craft:example:saturday-class']){
+      const expected=catalog.find(row=>row.entryRef===entryRef)!;
+      const input={entryRef,version:expected.version};
+      const read=await call('craft_read',input,CraftReadOutputSchema);assert.deepEqual(read.entry,expected);
+      assert.deepEqual(await http('/api/craft/read',input),read);
+    }
+    const entry=catalog.find(row=>row.entryRef==='craft:example:saturday-class')!;assert.equal(entry.kind,'example');if(entry.kind!=='example')throw new Error();
+    const request={entryRef:entry.entryRef,version:entry.version,name:'隔离改编示例',idempotencyKey:'adaptation-example'};
+    const created=await call('example_project_create',request,ExampleCreateOutputSchema);assert.equal(created.assetCount,0);assert.equal(created.shotCount,entry.shots.length);
+    assert.deepEqual(await http('/api/craft/example/create',request),{...created,replayed:true});
+    const scopeRef=created.scope.scopeRef;
+    const content=await call('context_read',{scopeRef,limit:20},ContentReadOutputSchema);
+    const original=content.entities.find(row=>row.payload.entityType==='Source'&&row.entityRef!==created.sourceRef)!;
+    const plan=content.entities.find(row=>row.payload.entityType==='AdaptationPlan')!;
+    const scene=content.entities.find(row=>row.payload.entityType==='Scene')!;
+    assert.ok(original.payload.entityType==='Source'&&plan.payload.entityType==='AdaptationPlan'&&scene.payload.entityType==='Scene');
+    const rawOriginal=entry.content.find(row=>row.payload.entityType==='Source')!.payload;
+    const rawScene=entry.content.find(row=>row.payload.entityType==='Scene')!.payload;
+    assert.ok(rawOriginal.entityType==='Source'&&rawScene.entityType==='Scene');
+    assert.equal(original.payload.data.kind,'document');assert.equal(original.payload.data.excerpt,rawOriginal.data.excerpt);
+    assert.deepEqual(plan.payload.data.sourceRefs,[original.entityRef]);
+    assert.deepEqual(plan.payload.data.mappings?.map(row=>({sourceRef:row.sourceRef,targetRefs:row.targetRefs})),[{sourceRef:original.entityRef,targetRefs:[scene.entityRef]}]);
+    assert.equal(plan.contextVersions?.find(row=>row.entityRef===original.entityRef)?.recordRevision,original.recordRevision);
+    assert.deepEqual(scene.payload.data.blocks?.map(row=>({kind:row.kind,text:row.text})),rawScene.data.blocks?.map(row=>({kind:row.kind,text:row.text})));
+    const graph=await call('graph_query',{scopeRef,limit:100},GraphReadOutputSchema);
+    for(const [predicate,target] of [['adapted_from',original.entityRef],['adapted_into',scene.entityRef]])assert.ok(graph.claims.some(row=>row.claim.subjectRef===plan.entityRef&&row.claim.predicate===predicate&&row.claim.object.kind==='reference'&&row.claim.object.entityRef===target));
+    const production=await call('production_read',{scopeRef},ProductionReadOutputSchema);
+    assert.equal(production.shots.length,entry.shots.length);assert.equal(production.prompts.length,entry.shots.length);assert.equal(production.spatialLayouts?.length,1);
+    assert.deepEqual([...new Set(production.shots.flatMap(row=>row.blockRefs))].sort(),scene.payload.data.blocks!.map(row=>row.blockRef).sort());
+    assert.ok(production.shots.every(row=>row.sceneRef===scene.entityRef&&row.spatialLayoutRef&&!row.blockRefs.some(ref=>ref.startsWith('new:'))));
+    assert.equal(production.jobs.length,0);assert.equal(production.workflows.length,0);
+    const shot=production.shots[1]!;
+    const applied=await call('shot_recipe_apply',{entryRef:'craft:shot:eyeline-target',version:1,scopeRef,expectedNarrativeRevision:content.revision,expectedProductionRevision:production.revision,shotRef:shot.shotRef,
+      camera:'同侧保留林乔、何姐与工单，让伸手、收手与接话在同框发生，工单小字不承担必读信息。',note:'采用同框替代方案，保留原句与工作交接。',idempotencyKey:'adaptation-recipe'},CraftApplyOutputSchema);
+    const after=await call('production_read',{scopeRef},ProductionReadOutputSchema);
+    assert.deepEqual(after.prompts,production.prompts);assert.equal(after.jobs.length,0);
+    assert.equal(after.shots.filter(row=>row.shotRef===shot.shotRef).at(-1)?.action,shot.action);
+    const sceneAfter=await call('context_read',{scopeRef,entityRef:scene.entityRef},ContentReadOutputSchema);assert.deepEqual(sceneAfter.entities[0]!.payload,scene.payload);
+    const frozen=await call('context_read',{scopeRef,entityRef:applied.sourceRef},ContentReadOutputSchema);const source=frozen.entities[0]!.payload;assert.ok(source.entityType==='Source');
+    const snapshot=JSON.parse(source.data.excerpt);assert.equal(snapshot.recipe.entryRef,'craft:shot:eyeline-target');assert.equal(snapshot.recipe.version,1);assert.equal(snapshot.shotRef,shot.shotRef);
+  } finally {await client.close();await server.close();await rm(dir,{recursive:true,force:true});}
 });
