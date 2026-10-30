@@ -1,4 +1,5 @@
 import * as Guidance from '@narrativeos/contracts/guidance';
+import { ProjectOverviewInputSchema, ProjectOverviewOutputSchema } from '@narrativeos/contracts/projects/overview';
 export { inCapabilityProfile, CREATION_ACTIONS } from './profiles.js';
 import * as Recycle from '@narrativeos/contracts/recycle';
 import * as Craft from '@narrativeos/contracts/craft';
@@ -262,6 +263,8 @@ export function createCapabilities(application: Application): readonly Capabilit
       inputSchema: ProjectListInputSchema, outputSchema: ProjectListOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.projectList }),
     define({ name: 'project_open', path: '/api/projects/open', description: '用 project_list 或创建结果中的 projectRef 打开项目，得到后续操作的 scopeRef 和 revision。不改变其他客户端的当前项目。',
       inputSchema: ProjectOpenInputSchema, outputSchema: ProjectOpenSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.projectOpen }),
+    define({ name: 'project_overview', path: '/api/projects/overview', description: '继续作品、查看进度或先看看现状时优先使用。用 project_list 返回的 projectRef 直接取得作品、scopeRef、revision、当前正文/分镜/素材数量、少量目录和活动视频任务摘要，无需再 project_open。版本记录按稳定引用取最新，不返回正文、提示词、工作流全文或历史详情。仅为已保存状态，不是质量验收。具体编辑再按返回引用读取目标正文与必要图谱。',
+      inputSchema: ProjectOverviewInputSchema, outputSchema: ProjectOverviewOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.projectOverview }),
     define({ name: 'decision_read', path: '/api/decisions/read', description: '只读访问同一作品范围的历史判断记录，输出 historical=true。记录仅供追溯，不代表对当前内容的批准；软件不再生成或复用语义判断。',
       inputSchema: DecisionReadInputSchema, outputSchema: DecisionOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.decisionRead }),
   ].sort((a, b) => a.name.localeCompare(b.name));

@@ -2,7 +2,7 @@ import { Type, ReferenceSchema, type Static } from '../common/index.js';
 const object = { additionalProperties: false } as const;
 export const McpProfileSchema = Type.Union([Type.Literal('creation'), Type.Literal('full')]);
 export type McpProfile = Static<typeof McpProfileSchema>;
-export const GuidanceTopicSchema = Type.Union((['start', 'script', 'shots', 'assets', 'recycle', 'review', 'video', 'editing', 'research', 'series', 'styles', 'operations'] as const).map(value => Type.Literal(value)));
+export const GuidanceTopicSchema = Type.Union((['overview', 'start', 'script', 'shots', 'assets', 'recycle', 'review', 'video', 'editing', 'research', 'series', 'styles', 'operations'] as const).map(value => Type.Literal(value)));
 export const GuideSummarySchema = Type.Object({ guideRef: ReferenceSchema, title: Type.String(), purpose: Type.String() }, object);
 export const GuidanceTopicRecordSchema = Type.Object({ topic: GuidanceTopicSchema, title: Type.String(), purpose: Type.String(), guideRef: ReferenceSchema, actions: Type.Array(Type.String()) }, object);
 export const GuidanceCatalogSchema = Type.Object({ resourceVersion: Type.String(), topics: Type.Array(GuidanceTopicRecordSchema, { minItems: 1, maxItems: 20 }) }, object);

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "client": "workbuddy",
-  "resourceVersion": "0.61.0",
-  "contractVersion": "0.25.0",
+  "resourceVersion": "0.62.0",
+  "contractVersion": "0.26.0",
   "skills": [
     "narrativeos"
   ],

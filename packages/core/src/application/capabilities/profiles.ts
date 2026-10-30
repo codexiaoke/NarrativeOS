@@ -2,7 +2,7 @@ import type { McpProfile } from '@narrativeos/contracts/guidance';
 // A fixed installation choice, never changed by search or a conversation turn.
 // Configuration administration and uncommon maintenance remain in the full profile.
 export const CREATION_ACTIONS: ReadonlySet<string> = new Set([
-  'narrativeos_guide', 'project_list', 'project_open', 'project_create', 'context_read', 'changes_commit', 'graph_query', 'impact_assess',
+  'narrativeos_guide', 'project_list', 'project_open', 'project_overview', 'project_create', 'context_read', 'changes_commit', 'graph_query', 'impact_assess',
   'script_outline_read', 'series_context_read', 'production_read', 'shot_save', 'video_prompt_save', 'task_read',
   'asset_context_read', 'studio_read', 'image_prepare', 'visual_subject_save', 'visual_prompt_save', 'asset_import', 'visual_import',
   'asset_adopt', 'visual_adopt', 'asset_review', 'visual_review', 'asset_library_read', 'asset_library_reuse', 'image_preview',

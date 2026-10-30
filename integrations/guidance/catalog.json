@@ -1,6 +1,7 @@
 {
-  "resourceVersion": "0.61.0",
+  "resourceVersion": "0.62.0",
   "topics": [
+    {"topic":"overview","title":"继续作品与现状","purpose":"轻量查看当前保存状态和进度，不拉全文及历史档案","guideRef":"shared/project-overview","actions":["project_list","project_overview"]},
     {"topic":"start","title":"方向与共创","purpose":"新作品、讨论方向与共创范围","guideRef":"co-creation","actions":["project_list","project_open","project_create","context_read","changes_commit"]},
     {"topic":"script","title":"剧本与人物","purpose":"场次、对白和正式内容的写作修改","guideRef":"storycraft","actions":["context_read","graph_query","script_outline_read","impact_assess","changes_commit"]},
     {"topic":"shots","title":"分镜与拍法","purpose":"剧情节拍、动作覆盖、调度和摄影","guideRef":"shot-planning","actions":["context_read","production_read","shot_save","craft_library_read","craft_read"]},

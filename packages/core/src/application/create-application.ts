@@ -8,6 +8,7 @@ import type { StyleCatalog } from '../ports/styles.js';
 import { createStyles } from './styles/create-styles.js';
 import { createAutoDL } from './configuration/create-autodl.js';
 import { createProjectCovers } from './projects/create-project-covers.js';
+import { createProjectOverview } from './projects/create-project-overview.js';
 import type { AutoDLClient } from '../ports/autodl.js';
 import type { RecommendedWorkflowCatalog } from '../ports/recommended-workflows.js';
 import { createCreativeReviews } from './script/create-creative-reviews.js';
@@ -103,6 +104,7 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
     inspections: ports.mediaInspector ? createInspections({ persistence, inspector: ports.mediaInspector }) : undefined,
     ...createTasks({ persistence, system, ...(production ? { readProduction: (scopeRef, ctx) => production.productionRead({ scopeRef }, ctx) } : {}) }),
     projectCreate,
+    projectOverview: createProjectOverview({ persistence, system }),
     projectOpen(input: ProjectOpenInput, ctx: ExecutionContext) {
       authorize(ctx, 'read', input.projectRef);
       const project = persistence.read.projects.open(input.projectRef, input.branchRef);

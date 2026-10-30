@@ -7,12 +7,12 @@ import type { ExecutionContext } from '@narrativeos/core/application';
 
 export function createMcpServer(capabilities: readonly Capability[], context: ExecutionContext) {
   const profile = context.capabilityProfile ?? 'full';
-  const hints: Record<string, GuidanceTopic> = { project_open: 'start', context_read: 'script', script_outline_read: 'script',
+  const hints: Record<string, GuidanceTopic> = { project_overview: 'overview', project_open: 'start', context_read: 'script', script_outline_read: 'script',
     production_read: 'shots', asset_context_read: 'assets', studio_read: 'assets', content_delete_preview: 'recycle', recycle_bin_read: 'recycle' };
   // Low-level SDK registration preserves the canonical TypeBox JSON Schemas without a second Zod contract.
   const server = new Server({ name: 'NarrativeOS', version: '0.1.0' }, {
     capabilities: { tools: {} },
-    instructions: `NarrativeOS 当前使用 ${profile === 'creation' ? '固定常用' : '完整'}工具集合。处理作品任务先通过 narrativeos_guide 读取对应指导：剧本 script，分镜 shots，素材 assets，删除和恢复 recycle，视频 video，审读 review；不清楚入口用 start。任务改变时自动选新的 topic，已经读过的同任务指导可复用。专业指导由 MCP 直接返回，不需要用户手动指定或安装某个专业技能。创作由客户端当前模型完成；重要方向按用户授权讨论决定，复用已确认内容。工具成功仅表示相应业务动作完成。`,
+    instructions: `NarrativeOS 当前使用 ${profile === 'creation' ? '固定常用' : '完整'}工具集合。处理作品任务先通过 narrativeos_guide 读取对应指导：继续作品/查看现状 overview，剧本 script，分镜 shots，素材 assets，删除和恢复 recycle，视频 video，审读 review；新方向用 start。只看现状时先 project_list 定位，直接 project_overview 后简短回复，不默认拉完整正文、分镜和历史制作数据，也不需先 project_open。已有准确作品引用可直接概览；多个作品无法确定时给候选，不从本地记忆猜。任务改变时自动选新的 topic，已经读过的同任务指导可复用。专业指导由 MCP 直接返回，不需要用户手动指定或安装某个专业技能。创作由客户端当前模型完成；重要方向按用户授权讨论决定，复用已确认内容。工具成功仅表示相应业务动作完成。`,
   });
   const available = visibleCapabilities(capabilities, context).filter(item => inCapabilityProfile(item.name, profile));
   server.setRequestHandler(ListToolsRequestSchema, async request => {

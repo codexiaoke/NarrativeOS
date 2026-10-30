@@ -44,7 +44,7 @@ npx --yes @codexiaoke/narrativeos@latest connect --client codex --output /absolu
 
 手动导入方式见导出目录内的接入说明。插件包含本机 Node 和稳定 launcher 的路径，应在安装服务的同一台电脑使用，不包含服务凭证。生成插件目录不等于已安装；只有 --install 完成并核对成功才返回 installed: true。
 
-WorkBuddy 使用 connect --client workbuddy 生成 connector；当前没有 WorkBuddy 自动安装选项。
+WorkBuddy 使用 `connect --client workbuddy --install` 安装统一入口和固定常用 MCP 配置，保留其他连接器及技能。导出的接入说明含一次性全局接入指令，经 WorkBuddy「个性化 → 给 WorkBuddy 的指令」保存后，普通新聊天可直接讨论作品，无需先选专家或技能；文件安装回执不冒充宿主账号设置已保存。作品助手专家保留为可选入口。
 
 ## 更新到最新版
 
