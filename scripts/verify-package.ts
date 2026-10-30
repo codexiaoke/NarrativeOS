@@ -1,3 +1,5 @@
+import { GuidanceReadInputSchema, GuidanceReadOutputSchema } from '@narrativeos/contracts/guidance';
+import { CREATION_ACTIONS } from '@narrativeos/core/capabilities';
 import * as Recycle from '@narrativeos/contracts/recycle';
 import { packageArchiveName, parseReleaseVersion } from '../apps/cli/src/runtime/release-version.js';
 import { ImagePrepareOutputSchema, MediaReadOutputSchema } from '@narrativeos/contracts/media';
@@ -64,7 +66,7 @@ try {
   const allowedRecommendedMember = (name: string) => /^package\/resources\/integrations\/autodl\/recommended\/[a-z][a-z0-9-]{0,79}\/versions\/[0-9]+[.][0-9]+[.][0-9]+\/(manifest[.]json|workflow-api[.]json|input-mapping[.]json|README[.]md)$/.test(name);
   const h3V8Files = ['optional-media/web/optional_upload.js', 'recovery/aiter-jit-manifest.json', 'input-mapping.json', 'node-sources.json', 'optional-media/provenance.json', 'v8-models-manifest.json', 'workflow-api.json', 'workflow-ui.json', 'easy-node-requirements.lock', 'node-requirements.lock', 'README.md', 'recovery/README.md', 'kitchen-int8-int64-index.patch', 'optional-media/__init__.py', 'ensure-kitchen-index-fix.py', 'h3_aiter_dense.py', 'recovery/recover-instance.py', 'recovery/easytier.sh', 'recovery/restore-instance.sh', 'recovery/run-comfy.sh', 'recovery/runtime-env.sh'];
   const allowedH3V8Member = (name: string) => h3V8Files.some(file => name === 'package/resources/integrations/comfyui/h3-v8-amd-gfx942/' + file);
-  const unexpectedMembers = members.filter(name => !(/^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/fonts\/(NotoSansSC-Regular\.otf|OFL\.txt|README\.md)|resources\/migrations\/[^/]+\.sql|resources\/(skills\/((co-creation|storycraft|creative-research|revision-review|visual-assets|shot-planning|video-prompting|video-plan-review|fantasy-drama|revenge-drama|family-drama|period-power-drama|serial-creation|romance-drama|suspense-drama|comedy-drama|novel-adaptation|plot-development|literary-drama|art-direction|voice-performance|video-review|scene-direction|cinematography|film-editing|script-review|sound-design)\/SKILL\.md|video-prompting\/references\/(minimax-h3|h3-writing-playbook|h3-examples)\.md|romance-drama\/references\/relationship-scenes\.md|family-drama\/references\/family-scenes\.md|literary-drama\/references\/perception-scenes\.md|fantasy-drama\/references\/payoff-scenes\.md|art-direction\/references\/visual-design\.md|cinematography\/references\/camera-and-focus\.md|film-editing\/references\/editing-decisions\.md|sound-design\/references\/soundscape-and-mix\.md|voice-performance\/references\/(dialogue-and-sound|h3-voice)\.md|_shared\/(recycle|adaptation-workshop|ensemble-staging-workshop|timing-and-performance|revision-workshop|generation-readiness-workshop|multi-character-workshop|camera-movement-workshop|craft-library|continuity-workshop|common|decisions|graph|research|persistence|reference-assets|video-production|creative-routing|short-drama-craft|professional-craft|performance-and-editing|chinese-character-and-dialogue|chinese-writing-examples|scene-writing-workshop|storyboard-workshop|style-library|asset-retrieval|creative-collaboration|creative-review|development-trials|director-staging|camera-and-focus|production-records|production-research|workflow-binding|shot-reference-continuity|serial-quality|asset-production|production-roles|latent-continuation|video-plan-review)\.md)|integrations\/(codex\/(integration\.json|README\.md|templates\/plugin\.json)|workbuddy\/(integration\.json|README\.md|templates\/(connector-meta\.json|icon\.svg))))|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.(1|2|3|4)\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name) || allowedCompanionMember(name) || allowedRecommendedMember(name) || allowedH3V8Member(name) || /^package\/resources\/craft\/(catalog\.json|asset-provenance\.json|README\.md|media\/[a-f0-9]{64}\.png)$/.test(name) || /^package\/resources\/styles\/(catalog\.json|asset-provenance\.json|previews\/[a-f0-9]{64}\.png)$/.test(name)));
+  const unexpectedMembers = members.filter(name => !(/^package\/(dist\/(cli\.mjs|server\.mjs|launcher\.mjs|web\/.+)|resources\/fonts\/(NotoSansSC-Regular\.otf|OFL\.txt|README\.md)|resources\/migrations\/[^/]+\.sql|resources\/(skills\/((narrativeos|co-creation|storycraft|creative-research|revision-review|visual-assets|shot-planning|video-prompting|video-plan-review|fantasy-drama|revenge-drama|family-drama|period-power-drama|serial-creation|romance-drama|suspense-drama|comedy-drama|novel-adaptation|plot-development|literary-drama|art-direction|voice-performance|video-review|scene-direction|cinematography|film-editing|script-review|sound-design)\/SKILL\.md|video-prompting\/references\/(minimax-h3|h3-writing-playbook|h3-examples)\.md|romance-drama\/references\/relationship-scenes\.md|family-drama\/references\/family-scenes\.md|literary-drama\/references\/perception-scenes\.md|fantasy-drama\/references\/payoff-scenes\.md|art-direction\/references\/visual-design\.md|cinematography\/references\/camera-and-focus\.md|film-editing\/references\/editing-decisions\.md|sound-design\/references\/soundscape-and-mix\.md|voice-performance\/references\/(dialogue-and-sound|h3-voice)\.md|_shared\/(recycle|adaptation-workshop|ensemble-staging-workshop|timing-and-performance|revision-workshop|generation-readiness-workshop|multi-character-workshop|camera-movement-workshop|craft-library|continuity-workshop|common|decisions|graph|research|persistence|reference-assets|video-production|creative-routing|short-drama-craft|professional-craft|performance-and-editing|chinese-character-and-dialogue|chinese-writing-examples|scene-writing-workshop|storyboard-workshop|style-library|asset-retrieval|creative-collaboration|creative-review|development-trials|director-staging|camera-and-focus|production-records|production-research|workflow-binding|shot-reference-continuity|serial-quality|asset-production|production-roles|latent-continuation|video-plan-review)\.md)|integrations\/(codex\/(integration\.json|README\.md|templates\/plugin\.json)|workbuddy\/(integration\.json|README\.md|templates\/(connector-meta\.json|icon\.svg|expert\.json|agent\.md|expert\.png))))|resources\/ontologies\/(README\.md|filmmaking\/versions\/0\.(1|2|3|4)\.0\/manifest\.json)|package\.json|npm-shrinkwrap\.json|README\.md)$/.test(name) || allowedCompanionMember(name) || allowedRecommendedMember(name) || allowedH3V8Member(name) || name === 'package/resources/integrations/guidance/catalog.json' || /^package\/resources\/craft\/(catalog\.json|asset-provenance\.json|README\.md|media\/[a-f0-9]{64}\.png)$/.test(name) || /^package\/resources\/styles\/(catalog\.json|asset-provenance\.json|previews\/[a-f0-9]{64}\.png)$/.test(name)));
   assert.deepEqual(unexpectedMembers, [], 'Unexpected archive members');
   assert.ok(members.includes('package/resources/ontologies/filmmaking/versions/0.1.0/manifest.json'));
   assert.ok(members.includes('package/resources/skills/video-prompting/references/minimax-h3.md'));
@@ -162,50 +164,66 @@ try {
     assert.equal(exported.installed, false);
     const mcp = JSON.parse(await readFile(exported.mcpConfig, 'utf8'));
     assert.equal(mcp.mcpServers.narrativeos.command, active.nodePath);
-    assert.deepEqual(mcp.mcpServers.narrativeos.args, [await realpath(launcher), 'mcp', '--stdio', '--client', client]);
-    for (const skill of ['co-creation', 'storycraft', 'creative-research', 'revision-review', 'visual-assets', 'shot-planning', 'video-prompting', 'video-plan-review', 'fantasy-drama', 'revenge-drama', 'family-drama', 'period-power-drama', 'serial-creation', 'romance-drama', 'suspense-drama', 'comedy-drama', 'novel-adaptation', 'plot-development', 'literary-drama', 'art-direction', 'voice-performance', 'video-review', 'scene-direction', 'cinematography', 'film-editing', 'script-review', 'sound-design']) {
+    assert.deepEqual(mcp.mcpServers.narrativeos.args, [await realpath(launcher), 'mcp', '--stdio', '--client', client, ...(client === 'workbuddy' ? ['--profile', 'creation'] : [])]);
+    const entrySkill = client === 'codex' ? 'co-creation' : 'narrativeos';
+    for (const skill of client === 'workbuddy' ? ['narrativeos'] : ['co-creation', 'storycraft', 'creative-research', 'revision-review', 'visual-assets', 'shot-planning', 'video-prompting', 'video-plan-review', 'fantasy-drama', 'revenge-drama', 'family-drama', 'period-power-drama', 'serial-creation', 'romance-drama', 'suspense-drama', 'comedy-drama', 'novel-adaptation', 'plot-development', 'literary-drama', 'art-direction', 'voice-performance', 'video-review', 'scene-direction', 'cinematography', 'film-editing', 'script-review', 'sound-design']) {
       const directory = join(destination, 'skills', skill);
       assert.ok((await readFile(join(directory, 'SKILL.md'), 'utf8')).includes('NarrativeOS'));
-      assert.ok(await readFile(join(directory, 'references/common.md'), 'utf8'));
+      if (client === 'codex') assert.ok(await readFile(join(directory, 'references/common.md'), 'utf8'));
       assert.deepEqual(JSON.parse(await readFile(join(directory, 'references/contracts/operations/entity_update.json'), 'utf8')), JSON.parse(JSON.stringify(ChangesCommitInputSchema.properties.operations.items.anyOf.find(schema => schema.properties.action.const === 'entity_update'))));
     }
     assert.ok((await readFile(join(destination, 'narrativeos-resources.json'), 'utf8')).includes(manifest.version));
-    assert.equal(await readFile(join(destination, 'skills/video-prompting/references/minimax-h3.md'), 'utf8'),
+    if (client === 'codex') assert.equal(await readFile(join(destination, 'skills/video-prompting/references/minimax-h3.md'), 'utf8'),
       await readFile(join(active.packageDirectory, 'resources/skills/video-prompting/references/minimax-h3.md'), 'utf8'));
     const resources = JSON.parse(await readFile(join(destination, 'narrativeos-resources.json'), 'utf8'));
-    assert.equal(resources.contractVersion, '0.24.0');
+    assert.equal(resources.contractVersion, '0.25.0');
     for (const [file, digest] of Object.entries(resources.files)) assert.equal(createHash('sha256').update(await readFile(join(destination, file))).digest('hex'), digest);
     for (const schema of EntityPayloadSchema.anyOf) {
-      const file = join(destination, 'skills/co-creation/references/contracts', `${schema.properties.entityType.const}.json`);
+      const file = join(destination, 'skills', entrySkill, 'references/contracts', `${schema.properties.entityType.const}.json`);
       assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), JSON.parse(JSON.stringify(schema)));
     }
     for (const schema of ChangesCommitInputSchema.properties.operations.items.anyOf) {
-      const file = join(destination, 'skills/co-creation/references/contracts/operations', `${schema.properties.action.const}.json`);
+      const file = join(destination, 'skills', entrySkill, 'references/contracts/operations', `${schema.properties.action.const}.json`);
       assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), JSON.parse(JSON.stringify(schema)));
     }
-    for (const [tool, schema] of [['content_delete', Recycle.RecycleDeleteInputSchema], ['recycle_bin_restore', Recycle.RecycleRestoreInputSchema], ['latent_inspect', LatentInspectInputSchema],
+    for (const [tool, schema] of [['narrativeos_guide', GuidanceReadInputSchema], ['content_delete', Recycle.RecycleDeleteInputSchema], ['recycle_bin_restore', Recycle.RecycleRestoreInputSchema], ['latent_inspect', LatentInspectInputSchema],
       ['continuation_source_review_save', ContinuationSourceReviewSaveInputSchema],
       ['global_workflow_read', GlobalWorkflowReadInputSchema], ['global_workflow_register', GlobalWorkflowRegisterInputSchema],
       ['global_workflow_publish', GlobalWorkflowPublishInputSchema], ['global_workflow_default_set', GlobalWorkflowDefaultInputSchema],
       ['global_workflow_check', GlobalWorkflowCheckInputSchema]] as const) {
-      assert.deepEqual(JSON.parse(await readFile(join(destination, 'skills/video-prompting/references/contracts/tools', `${tool}.json`), 'utf8')),
+      assert.deepEqual(JSON.parse(await readFile(join(destination, 'skills', entrySkill, 'references/contracts/tools', `${tool}.json`), 'utf8')),
         JSON.parse(JSON.stringify(schema)));
     }
-    for (const skill of ['shot-planning', 'video-prompting', 'video-review', 'film-editing']) {
+    for (const skill of client === 'codex' ? ['shot-planning', 'video-prompting', 'video-review', 'film-editing'] : []) {
       assert.equal(await readFile(join(destination, 'skills', skill, 'references/latent-continuation.md'), 'utf8'),
         await readFile(join(active.packageDirectory, 'resources/skills/_shared/latent-continuation.md'), 'utf8'));
     }
   }
   checks.push(`installed release exports ${clientNames.join(', ')} client bundles, shared skills and complete typed operation references without repository access`);
+  if (clientNames.includes('workbuddy')) {
+    const common = new Client({ name: 'installed-workbuddy-default', version: '1' });
+    try {
+      await common.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', 'workbuddy'], cwd: scratch }));
+      const tools = (await common.listTools()).tools;
+      assert.deepEqual(new Set(tools.map(tool => tool.name)), CREATION_ACTIONS);
+      for (const topic of ['script', 'shots', 'assets', 'recycle'] as const) {
+        const result = await common.callTool({ name: 'narrativeos_guide', arguments: { topic } });
+        assert.ok(Value.Check(GuidanceReadOutputSchema, result.structuredContent));
+        assert.equal(result.structuredContent.profile, 'creation');
+      }
+      checks.push('installed WorkBuddy default has a fixed common tool set and directly serves script, shot, asset and recycle guidance');
+    } finally { await common.close(); }
+  }
   const clients: Client[] = [];
   try {
     for (const name of clientNames) {
       const client = new Client({ name: `installed-${name}-probe`, version: '1' });
-      await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name], cwd: scratch }));
+      await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name, '--profile', 'full'], cwd: scratch }));
       clients.push(client);
       const tools = (await client.listTools()).tools;
-      assert.equal(tools.length, 112);
+      assert.equal(tools.length, 113);
       for (const [toolName, inputSchema, outputSchema] of [
+        ['narrativeos_guide', GuidanceReadInputSchema, GuidanceReadOutputSchema],
         ['content_catalog_read', Recycle.RecycleCatalogInputSchema, Recycle.RecycleCatalogOutputSchema],
         ['content_delete_preview', Recycle.RecyclePreviewInputSchema, Recycle.RecyclePreviewOutputSchema],
         ['content_delete', Recycle.RecycleDeleteInputSchema, Recycle.RecycleWriteOutputSchema],
