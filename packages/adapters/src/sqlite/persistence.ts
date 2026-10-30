@@ -1,3 +1,4 @@
+import type { RecycleState } from '@narrativeos/contracts/recycle';
 import type { StyleLibraryState } from '@narrativeos/contracts/styles';
 import type { CreativeReviewState } from '@narrativeos/contracts/reviews';
 import { createContentRepository } from './content-repository.js';
@@ -25,16 +26,16 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
     migrate(db, options.migrationsDirectory);
   } catch (error) { db.close(); throw error; }
   const projects: ProjectRepository = {
-    listScopes({ allowedProjectRefs }) {
+    listScopes({ allowedProjectRefs, includeDeleted }) {
       if (allowedProjectRefs?.length === 0) return [];
       const rows = db.prepare(`SELECT p.project_ref AS projectRef, p.name, p.created_at AS createdAt, b.scope_ref AS scopeRef, b.branch_ref AS branchRef, b.revision
-        FROM projects p JOIN branches b ON b.project_ref=p.project_ref ${allowedProjectRefs ? `WHERE p.project_ref IN (${allowedProjectRefs.map(() => '?').join(',')})` : ''} ORDER BY b.scope_ref`)
+        FROM projects p JOIN branches b ON b.project_ref=p.project_ref WHERE ${includeDeleted ? '1=1' : 'p.deleted_at IS NULL'} ${allowedProjectRefs ? `AND p.project_ref IN (${allowedProjectRefs.map(() => '?').join(',')})` : ''} ORDER BY b.scope_ref`)
         .all(...(allowedProjectRefs ?? [])) as (Project & ProjectOpen['scope'])[];
       return rows.map(row => ({ project: withCover({ projectRef: row.projectRef, name: row.name, createdAt: row.createdAt }), scope: { projectRef: row.projectRef, scopeRef: row.scopeRef, branchRef: row.branchRef, revision: row.revision } }));
     },
     list({ after, limit, allowedProjectRefs }) {
       if (allowedProjectRefs?.length === 0) return [];
-      const clauses: string[] = []; const parameters: (string | number)[] = [];
+      const clauses: string[] = ['deleted_at IS NULL']; const parameters: (string | number)[] = [];
       if (after !== undefined) { clauses.push('project_ref > ?'); parameters.push(after); }
       if (allowedProjectRefs !== null) {
         clauses.push(`project_ref IN (${allowedProjectRefs.map(() => '?').join(',')})`);
@@ -44,23 +45,25 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
       return (db.prepare(`SELECT project_ref AS projectRef, name, created_at AS createdAt FROM projects
         ${clauses.length ? 'WHERE ' + clauses.join(' AND ') : ''} ORDER BY project_ref LIMIT ?`).all(...parameters) as Project[]).map(withCover);
     },
-    open(projectRef, branchRef) {
-      const project = db.prepare('SELECT project_ref AS projectRef, name, created_at AS createdAt FROM projects WHERE project_ref = ?').get(projectRef) as Project | undefined;
+    open(projectRef, branchRef, includeDeleted) {
+      const project = db.prepare('SELECT project_ref AS projectRef, name, created_at AS createdAt FROM projects WHERE project_ref = ? AND (? OR deleted_at IS NULL)').get(projectRef, includeDeleted ? 1 : 0) as Project | undefined;
       if (!project) return undefined;
       const scope = db.prepare(`SELECT scope_ref AS scopeRef, project_ref AS projectRef, branch_ref AS branchRef, revision
         FROM branches WHERE project_ref = ? AND ${branchRef ? 'branch_ref = ?' : 'is_default = 1'}`)
         .get(...(branchRef ? [projectRef, branchRef] : [projectRef])) as ProjectOpen['scope'] | undefined;
       return scope ? { project: withCover(project), scope } : undefined;
     },
-    openScope(scopeRef) {
+    openScope(scopeRef, includeDeleted) {
       const row = db.prepare('SELECT project_ref, branch_ref FROM branches WHERE scope_ref=?').get(scopeRef) as { project_ref: string; branch_ref: string } | undefined;
-      return row ? projects.open(row.project_ref, row.branch_ref) : undefined;
+      return row ? projects.open(row.project_ref, row.branch_ref, includeDeleted) : undefined;
     },
     create({ project, scope }) {
       db.prepare('INSERT INTO projects(project_ref,name,created_at) VALUES (?,?,?)').run(project.projectRef, project.name, project.createdAt);
       db.prepare('INSERT INTO branches(branch_ref,project_ref,scope_ref,revision) VALUES (?,?,?,?)')
         .run(scope.branchRef, scope.projectRef, scope.scopeRef, scope.revision);
     },
+    deletion(projectRef) { return (db.prepare('SELECT deleted_at FROM projects WHERE project_ref=?').get(projectRef) as { deleted_at: string | null } | undefined)?.deleted_at ?? undefined; },
+    setDeleted(projectRef, deletedAt) { if (db.prepare('UPDATE projects SET deleted_at=? WHERE project_ref=?').run(deletedAt, projectRef).changes !== 1) throw new Error('Missing project.'); },
     readCover(projectRef) {
       const row = db.prepare('SELECT cover_state_json FROM projects WHERE project_ref=?').get(projectRef) as { cover_state_json: string | null } | undefined;
       return row?.cover_state_json ? JSON.parse(row.cover_state_json) as ProjectCoverState : undefined;
@@ -78,6 +81,17 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
   }
   const tx: UnitOfWork = {
     projects,
+    recycle: {
+      read(scopeRef) { const row = db.prepare('SELECT state_json FROM recycle_states WHERE scope_ref=?').get(scopeRef) as { state_json: string } | undefined; return row ? JSON.parse(row.state_json) as RecycleState : undefined; },
+      list() { return (db.prepare('SELECT state_json FROM recycle_states ORDER BY scope_ref').all() as { state_json: string }[]).map(row => JSON.parse(row.state_json) as RecycleState); },
+      save(state, expectedRevision) {
+        const conflict = () => { throw new BusinessError({ code: 'REVISION_CONFLICT', message: '回收站已更新，请重新读取。', retryable: false }); };
+        if (expectedRevision === 'recycle:empty') {
+          if (db.prepare('SELECT 1 FROM recycle_states WHERE scope_ref=?').get(state.scopeRef)) conflict();
+          db.prepare('INSERT INTO recycle_states(scope_ref,revision,state_json) VALUES(?,?,?)').run(state.scopeRef, state.revision, JSON.stringify(state));
+        } else if (db.prepare('UPDATE recycle_states SET revision=?,state_json=? WHERE scope_ref=? AND revision=?').run(state.revision, JSON.stringify(state), state.scopeRef, expectedRevision).changes !== 1) conflict();
+      },
+    },
     content: createContentRepository(db),
     autodlCreations: createAutoDLCreationRepository(db),
     media: {
@@ -226,7 +240,7 @@ export function createSqlitePersistence(options: { databasePath: string; migrati
     },
   };
   return {
-    read: { projects, decisions: tx.decisions, content: tx.content, media: tx.media, studio: tx.studio, production: tx.production, globalWorkflows: tx.globalWorkflows, styles: tx.styles, library: tx.library, reviews: tx.reviews, autodlCreations: tx.autodlCreations },
+    read: { recycle: tx.recycle, projects, decisions: tx.decisions, content: tx.content, media: tx.media, studio: tx.studio, production: tx.production, globalWorkflows: tx.globalWorkflows, styles: tx.styles, library: tx.library, reviews: tx.reviews, autodlCreations: tx.autodlCreations },
     transaction(work) {
       return db.transaction(() => {
         const result = work(tx);

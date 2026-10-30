@@ -185,6 +185,8 @@ export function createContent(ports: { persistence: Persistence; system: System;
           styleKinds.add(selection.style.definition.kind);
         }
       }
+      const deletedEntities = new Set((persistence.read.recycle.read(input.scopeRef)?.entries ?? []).filter(row => !row.restoredAt).flatMap(row => row.body.content?.entities.map(entity => entity.entityRef) ?? []));
+      if (next.entities.some(entity => deletedEntities.has(entity.entityRef) && !initial.entities.some(previous => previous.entityRef === entity.entityRef))) invalid('这个内容仍在回收站，请通过回收站恢复，不能用正文版本恢复绕过关联恢复。');
       validateContent(next);
       for (const row of next.entities) if (changed.has(row.entityRef) && row.payload.entityType === 'IPBible' && row.payload.data.sharedBible) {
         const link = row.payload.data.sharedBible;

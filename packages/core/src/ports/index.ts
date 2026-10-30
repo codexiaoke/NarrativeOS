@@ -1,5 +1,6 @@
 export type { Persistence, UnitOfWork, OperationRecord, ProjectRepository, StoredDecision, DecisionRepository } from './persistence.js';
 export type { System } from './system.js';
+export type { RecycleFiles } from './recycle.js';
 export type { ExecutionContext } from '../application/execution-context.js';
 export type { ConfigurationStore, ConfigurationSnapshot } from './configuration.js';
 

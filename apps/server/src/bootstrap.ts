@@ -1,7 +1,7 @@
 import { createAutoDLClient } from '@narrativeos/adapters/autodl';
 import { loadRecommendedWorkflows, loadStyleCatalog, loadCraftCatalog } from '@narrativeos/adapters/files';
 import { BusinessError } from '@narrativeos/contracts/common';
-import { initializeRuntime, acquireRuntimeLock, readPrivateJson, atomicJson, createAccountStore, createMediaFiles, createVideoFiles, createOutputArtifactFiles, createReferenceMediaFiles, createH3LatentFiles } from '@narrativeos/adapters/files';
+import { initializeRuntime, acquireRuntimeLock, readPrivateJson, atomicJson, createAccountStore, createMediaFiles, createRecycleFiles, createVideoFiles, createOutputArtifactFiles, createReferenceMediaFiles, createH3LatentFiles } from '@narrativeos/adapters/files';
 import { createComfyClient } from '@narrativeos/adapters/comfyui';
 import { createFilmRenderer, createMediaInspector } from '@narrativeos/adapters/rendering';
 import { readApplicationConfig, loadOntology } from '@narrativeos/adapters/files';
@@ -18,7 +18,7 @@ export function bootstrap(options: { databasePath: string; migrationsDirectory: 
   const ontology = options.ontologyPath ? loadOntology(options.ontologyPath) : undefined;
   const persistence = createSqlitePersistence(options);
   const configuration = options.configPath ? createConfigurationStore(options.configPath) : undefined;
-  const application = createApplication({ persistence, system, mediaFiles: createMediaFiles(join(dirname(options.databasePath), 'media')),
+  const application = createApplication({ persistence, system, recycleFiles: createRecycleFiles({ media: join(dirname(options.databasePath), 'media'), video: join(dirname(options.databasePath), 'video'), references: join(dirname(options.databasePath), 'references'), films: join(dirname(options.databasePath), 'films') }), mediaFiles: createMediaFiles(join(dirname(options.databasePath), 'media')),
     craftCatalog: loadCraftCatalog(options.craftDirectory ?? resolve('craft')),
     styleCatalog: loadStyleCatalog(options.styleDirectory ?? resolve('styles')),
     recommendedWorkflows: loadRecommendedWorkflows(options.recommendedWorkflowDirectory ?? resolve('integrations/autodl/recommended')),

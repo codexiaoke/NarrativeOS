@@ -1,12 +1,13 @@
+import { createRecycle } from '../recycle/create-recycle.js';
 import { BusinessError, Value } from '@narrativeos/contracts/common';
 import type { ContentSnapshot } from '@narrativeos/contracts/changes';
 import type { SceneData } from '@narrativeos/contracts/script';
-import { WorkflowGraphSchema, ProductionReadInputSchema, ShotSaveInputSchema, VideoPromptSaveInputSchema, VideoPromptDeleteInputSchema, WorkflowRegisterInputSchema,
+import { WorkflowGraphSchema, ProductionReadInputSchema, ShotSaveInputSchema, VideoPromptSaveInputSchema, WorkflowRegisterInputSchema,
   VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, VideoJobCancelInputSchema, VideoJobRetryInputSchema,
   VideoFeedbackSaveInputSchema, VideoAdoptInputSchema,
   SequenceSaveInputSchema, type ProductionReadOutput, type ProductionState,
   ReferenceMediaImportInputSchema, SpatialLayoutSaveInputSchema, type ReferenceMediaImportInput, type SpatialLayoutSaveInput,
-  type ProductionWriteOutput, type ShotSaveInput, type VideoPromptSaveInput, type VideoPromptDeleteInput, type WorkflowRegisterInput,
+  type ProductionWriteOutput, type ShotSaveInput, type VideoPromptSaveInput, type WorkflowRegisterInput,
   type VideoPlanSaveInput, type VideoJobSubmitInput, type VideoJobCancelInput, type VideoJobRetryInput,
   type VideoFeedbackSaveInput, type VideoAdoptInput,
   type SequenceSaveInput, type SequenceRecord,
@@ -590,21 +591,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
         return { ref: promptRef, version };
       });
     },
-    videoPromptDelete(input: VideoPromptDeleteInput, ctx: ExecutionContext): ProductionWriteOutput {
-      if (!Value.Check(VideoPromptDeleteInputSchema, input)) invalid('删除视频提示词的参数无效。');
-      return write('video_prompt_delete', input, ctx, state => {
-        const selected = prompt(state, input.promptRef, true);
-        const inUse = state.jobs.some(job => {
-          if (!['queued', 'submitting', 'running', 'reconciling', 'collecting'].includes(job.status)) return false;
-          const used = state.plans.find(row => row.planRef === job.planRef && row.version === job.planVersion);
-          return used?.promptRef === input.promptRef || used?.shotPrompts?.some(row => row.promptRef === input.promptRef);
-        });
-        if (inUse) invalid('仍有未完成的视频任务使用这条提示词，请等待完成或取消任务后再删除。');
-        const deletedAt = selected.deletedAt ?? system.now();
-        for (const row of state.prompts) if (row.promptRef === input.promptRef) row.deletedAt = deletedAt;
-        return { ref: input.promptRef };
-      });
-    },
+    videoPromptDelete: createRecycle({ persistence, system }).legacyPromptDelete,
     spatialLayoutSave(input: SpatialLayoutSaveInput, ctx: ExecutionContext): ProductionWriteOutput {
       if (!Value.Check(SpatialLayoutSaveInputSchema, input)) invalid('空间布局参数无效。');
       return write('spatial_layout_save', input, ctx, (state, narrative) => {
