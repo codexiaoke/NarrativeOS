@@ -1,5 +1,5 @@
 import { createAutoDLClient } from '@narrativeos/adapters/autodl';
-import { loadRecommendedWorkflows, loadStyleCatalog, loadCraftCatalog } from '@narrativeos/adapters/files';
+import { loadGuidanceCatalog, loadRecommendedWorkflows, loadStyleCatalog, loadCraftCatalog } from '@narrativeos/adapters/files';
 import { BusinessError } from '@narrativeos/contracts/common';
 import { initializeRuntime, acquireRuntimeLock, readPrivateJson, atomicJson, createAccountStore, createMediaFiles, createRecycleFiles, createVideoFiles, createOutputArtifactFiles, createReferenceMediaFiles, createH3LatentFiles } from '@narrativeos/adapters/files';
 import { createComfyClient } from '@narrativeos/adapters/comfyui';
@@ -14,11 +14,11 @@ import { createApplication } from '@narrativeos/core/application';
 import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
 import { system } from '@narrativeos/adapters/system';
 import { createServer, type ClientCredential } from './http/create-server.js';
-export function bootstrap(options: { databasePath: string; migrationsDirectory: string; recommendedWorkflowDirectory?: string; styleDirectory?: string; craftDirectory?: string; ontologyPath?: string; fontPath?: string; credentials: readonly ClientCredential[]; instanceId: string; config?: ApplicationConfig; configPath?: string; accountPath?: string; webDirectory?: string; version?: string; isMaintaining?: () => Promise<boolean> }) {
+export function bootstrap(options: { databasePath: string; migrationsDirectory: string; skillsDirectory?: string; guidanceCatalogPath?: string; recommendedWorkflowDirectory?: string; styleDirectory?: string; craftDirectory?: string; ontologyPath?: string; fontPath?: string; credentials: readonly ClientCredential[]; instanceId: string; config?: ApplicationConfig; configPath?: string; accountPath?: string; webDirectory?: string; version?: string; isMaintaining?: () => Promise<boolean> }) {
   const ontology = options.ontologyPath ? loadOntology(options.ontologyPath) : undefined;
   const persistence = createSqlitePersistence(options);
   const configuration = options.configPath ? createConfigurationStore(options.configPath) : undefined;
-  const application = createApplication({ persistence, system, recycleFiles: createRecycleFiles({ media: join(dirname(options.databasePath), 'media'), video: join(dirname(options.databasePath), 'video'), references: join(dirname(options.databasePath), 'references'), films: join(dirname(options.databasePath), 'films') }), mediaFiles: createMediaFiles(join(dirname(options.databasePath), 'media')),
+  const application = createApplication({ persistence, system, guidanceCatalog: loadGuidanceCatalog(options.skillsDirectory ?? resolve('skills'), options.guidanceCatalogPath ?? resolve('integrations/guidance/catalog.json')), recycleFiles: createRecycleFiles({ media: join(dirname(options.databasePath), 'media'), video: join(dirname(options.databasePath), 'video'), references: join(dirname(options.databasePath), 'references'), films: join(dirname(options.databasePath), 'films') }), mediaFiles: createMediaFiles(join(dirname(options.databasePath), 'media')),
     craftCatalog: loadCraftCatalog(options.craftDirectory ?? resolve('craft')),
     styleCatalog: loadStyleCatalog(options.styleDirectory ?? resolve('styles')),
     recommendedWorkflows: loadRecommendedWorkflows(options.recommendedWorkflowDirectory ?? resolve('integrations/autodl/recommended')),
@@ -78,6 +78,7 @@ export async function serveInstalled(root: string, packageDirectory: string) {
       if (active && active.version !== manifest.version) throw new Error('此进程不是当前激活版本。');
     }
     server = bootstrap({ databasePath: paths.database, migrationsDirectory: join(packageDirectory, 'resources', 'migrations'), webDirectory: join(packageDirectory, 'dist', 'web'),
+      skillsDirectory: join(packageDirectory, 'resources', 'skills'), guidanceCatalogPath: join(packageDirectory, 'resources', 'integrations', 'guidance', 'catalog.json'),
       styleDirectory: join(packageDirectory, 'resources', 'styles'),
       craftDirectory: join(packageDirectory, 'resources', 'craft'),
       recommendedWorkflowDirectory: join(packageDirectory, 'resources', 'integrations', 'autodl', 'recommended'),

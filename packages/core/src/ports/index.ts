@@ -21,3 +21,5 @@ export type { AutoDLCreationRepository } from './autodl-creations.js';
 export type { StyleCatalog } from './styles.js';
 
 export type { CraftCatalog } from './craft.js';
+
+export type { GuidanceCatalog } from './guidance.js';

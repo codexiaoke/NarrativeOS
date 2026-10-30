@@ -1,3 +1,5 @@
+import * as Guidance from '@narrativeos/contracts/guidance';
+export { inCapabilityProfile, CREATION_ACTIONS } from './profiles.js';
 import * as Recycle from '@narrativeos/contracts/recycle';
 import * as Craft from '@narrativeos/contracts/craft';
 import { VideoPlanReadInputSchema, VideoPlanReadOutputSchema, VideoInputsCompareInputSchema, VideoInputsCompareOutputSchema } from '@narrativeos/contracts/production/director';
@@ -75,6 +77,7 @@ export function createCapabilities(application: Application): readonly Capabilit
   const library = application.library;
   const films = production?.films;
   return [
+    define({ name: 'narrativeos_guide', path: '/api/guidance/read', description: 'NarrativeOS 创作与操作的指导入口。根据用户当前任务选择 topic，读取对应剧本、分镜、素材、删除恢复、视频或审读方法，再执行业务动作；任务改变时自动切换主题，用户不必指定技能。guideRef 可继续读取返回的专业资料；不写作品、不代替客户端创作、不自动执行。', inputSchema: Guidance.GuidanceReadInputSchema, outputSchema: Guidance.GuidanceReadOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.guidance.read }),
     define({ name: 'content_catalog_read', path: '/api/recycle/catalog', description: '查找可删除的作品、剧本、人物、分镜、图片、视频、剪辑及工作流。scopeRef 使用作品范围；全局工作流用 instance。按 kind 或标题筛选，复用返回引用，翻页保留 catalogVersion。', inputSchema: Recycle.RecycleCatalogInputSchema, outputSchema: Recycle.RecycleCatalogOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.recycle.catalogRead }),
     define({ name: 'content_delete_preview', path: '/api/recycle/preview', description: '预览指定内容的删除范围、关联内容与未完成任务阻碍，不修改数据。引用来自 content_catalog_read 或正式读取；删除逻辑条目包含其所有编辑版本。', inputSchema: Recycle.RecyclePreviewInputSchema, outputSchema: Recycle.RecyclePreviewOutputSchema, permission: 'read', readOnly: true, idempotent: true, external: false, run: application.recycle.preview }),
     define({ name: 'content_delete', path: '/api/recycle/delete', description: '按用户授权把内容移入回收站；保留历史及媒体文件。expectedCatalogVersion 复用删除预览；只有用户明确选择预览中的关联内容才 includeDependents=true。正在执行或状态未知的任务阻止相关删除，不自动取消，不提交生成。', inputSchema: Recycle.RecycleDeleteInputSchema, outputSchema: Recycle.RecycleWriteOutputSchema, permission: 'write', readOnly: false, destructive: true, idempotent: true, external: false, run: application.recycle.delete }),

@@ -1,3 +1,5 @@
+import type { GuidanceCatalog } from '../ports/guidance.js';
+import { createGuidance } from './guidance/create-guidance.js';
 import type { RecycleFiles } from '../ports/recycle.js';
 import { createRecycle } from './recycle/create-recycle.js';
 import type { CraftCatalog } from '../ports/craft.js';
@@ -39,7 +41,7 @@ export type { ExecutionContext } from './execution-context.js';
 
 export function createApplication(ports: { persistence: Persistence; system: System; ontology?: Ontology; mediaFiles?: MediaFiles;
   outputArtifactFiles?: import('../ports/production.js').OutputArtifactFiles; h3LatentFiles?: H3LatentFiles; videoFiles?: VideoFiles; referenceMediaFiles?: ReferenceMediaFiles; filmRenderer?: FilmRenderer; mediaInspector?: MediaInspector; comfy?: ComfyClient; getComfyUrl?: () => Promise<string>; getComfyServers?: () => Promise<GenerationServerCatalog>;
-  recycleFiles?: RecycleFiles; craftCatalog?: CraftCatalog; styleCatalog?: StyleCatalog; configuration?: ConfigurationStore; autodl?: AutoDLClient; recommendedWorkflows?: RecommendedWorkflowCatalog }) {
+  guidanceCatalog?: GuidanceCatalog; recycleFiles?: RecycleFiles; craftCatalog?: CraftCatalog; styleCatalog?: StyleCatalog; configuration?: ConfigurationStore; autodl?: AutoDLClient; recommendedWorkflows?: RecommendedWorkflowCatalog }) {
   const { persistence, system } = ports;
   const decisions = createDecisions({ persistence });
   const ontology = ports.ontology ? structuredClone(validateOntology(ports.ontology)) : undefined;
@@ -84,6 +86,7 @@ export function createApplication(ports: { persistence: Persistence; system: Sys
       });
     }
   return {
+    guidance: createGuidance(ports.guidanceCatalog),
     recycle: createRecycle({ persistence, system, ...(ports.recycleFiles ? { files: ports.recycleFiles } : {}) }),
     craft: createCraft({ persistence, system, content, projectCreate, ...(media ? { media } : {}), ...(studio ? { studio } : {}), ...(production ? { production } : {}), ...(ports.craftCatalog ? { catalog: ports.craftCatalog } : {}), ...(ports.mediaFiles ? { files: ports.mediaFiles } : {}) }),
     styles: createStyles({ persistence, system, content, ...(ports.styleCatalog ? { catalog: ports.styleCatalog } : {}), ...(ports.mediaFiles ? { files: ports.mediaFiles } : {}) }),

@@ -1,146 +1,17 @@
 {
   "schemaVersion": 1,
   "client": "workbuddy",
-  "resourceVersion": "0.60.0",
-  "contractVersion": "0.24.0",
+  "resourceVersion": "0.61.0",
+  "contractVersion": "0.25.0",
   "skills": [
-    "co-creation",
-    "storycraft",
-    "creative-research",
-    "revision-review",
-    "visual-assets",
-    "shot-planning",
-    "video-prompting",
-    "video-plan-review",
-    "fantasy-drama",
-    "revenge-drama",
-    "family-drama",
-    "period-power-drama",
-    "serial-creation",
-    "romance-drama",
-    "suspense-drama",
-    "comedy-drama",
-    "novel-adaptation",
-    "plot-development",
-    "literary-drama",
-    "art-direction",
-    "voice-performance",
-    "video-review",
-    "scene-direction",
-    "cinematography",
-    "film-editing",
-    "script-review",
-    "sound-design"
+    "narrativeos"
   ],
   "transport": "stdio",
   "skillMetadata": {
-    "co-creation": {
-      "display_name": "NarrativeOS 渐进共创",
-      "description_en": "Discuss story outlines and consequential creative choices with concrete options, then continue within user-selected or explicitly delegated scope."
-    },
-    "storycraft": {
-      "display_name": "NarrativeOS 故事与场次",
-      "description_en": "Write, critique or revise NarrativeOS stories, characters, plotlines and scenes within the user's requested scope."
-    },
-    "creative-research": {
-      "display_name": "NarrativeOS 创作调研",
-      "description_en": "Research Chinese lived experience, factual constraints and professional directing, camera or setting methods for the current story or production problem, with evidence limits and concrete application."
-    },
-    "revision-review": {
-      "display_name": "版本、删除与恢复",
-      "description_en": "Compare saved versions, assess dependencies, delete creative content into the recycle bin, and restore deleted scripts, shots or assets without overwriting later edits."
-    },
-    "visual-assets": {
-      "display_name": "NarrativeOS 视觉素材",
-      "description_en": "Plan character, setting, prop and storyboard images; generate, edit, extend or import assets with available client tools, review candidates, and adopt within user authorization."
-    },
-    "shot-planning": {
-      "display_name": "NarrativeOS 镜头与节奏",
-      "description_en": "Plan story beats, shot order and editorial pacing for NarrativeOS scenes before video generation."
-    },
-    "video-prompting": {
-      "display_name": "NarrativeOS 视频提示词",
-      "description_en": "Write or revise video prompts for the actual workflow, especially MiniMax H3 section structure, reference labels, dialogue, voice, action completion and visual texture, with genre-specific examples and native sound guidance."
-    },
-    "fantasy-drama": {
-      "display_name": "NarrativeOS 玄幻与系统短剧",
-      "description_en": "Develop or revise fantasy and system-driven short dramas through visible ability payoffs, character action and contrast, without mandatory punishment or system betrayal."
-    },
-    "revenge-drama": {
-      "display_name": "NarrativeOS 都市复仇与逆袭",
-      "description_en": "Develop or revise urban revenge and status-reversal short dramas through evidence, leverage and consequential counteraction."
-    },
-    "family-drama": {
-      "display_name": "NarrativeOS 家庭现实与亲情",
-      "description_en": "Develop or revise family, intergenerational and domestic comedy scenes through everyday choices, care responsibilities, dignity and relationship changes."
-    },
-    "period-power-drama": {
-      "display_name": "NarrativeOS 古代权谋短剧",
-      "description_en": "Develop or revise historical power-struggle short dramas through authority, interests, evidence and the consequences of schemes."
-    },
-    "serial-creation": {
-      "display_name": "NarrativeOS 长期 IP 与连续剧",
-      "description_en": "Plan and continue long-running IP and serial stories using versioned bibles, seasons, explicit character states and story-thread milestones without a universal genre template."
-    },
-    "romance-drama": {
-      "display_name": "NarrativeOS 恋爱与情感关系",
-      "description_en": "Develop or revise romance, marriage and intimate relationship scenes through attraction, reciprocal responses, trust, boundaries and consequential choices."
-    },
-    "suspense-drama": {
-      "display_name": "NarrativeOS 悬疑与惊悚",
-      "description_en": "Develop or revise mystery and thriller short dramas through evidence, knowledge differences, investigative actions and revelations."
-    },
-    "comedy-drama": {
-      "display_name": "NarrativeOS 独立喜剧与荒诞",
-      "description_en": "Develop or revise comic and absurd short dramas through sincere character goals, misinterpretations, comic actions and consequences."
-    },
-    "novel-adaptation": {
-      "display_name": "NarrativeOS 小说改编",
-      "description_en": "Adapt novels or supplied chapters into scripts with explicit source coverage, creative changes and source-to-scene mappings."
-    },
-    "plot-development": {
-      "display_name": "NarrativeOS 剧情研发",
-      "description_en": "Develop and compare story directions, character conflicts and consequences, preserving proposals separately from adopted scripts."
-    },
-    "literary-drama": {
-      "display_name": "NarrativeOS 文艺与作者表达",
-      "description_en": "Develop or revise poetic, slice-of-life, arthouse and experimental screen stories through point of view, perception, concrete details, sound and ambiguity; combine with genre methods without imposing slow pacing or tragedy."
-    },
-    "art-direction": {
-      "display_name": "NarrativeOS 视觉美术指导",
-      "description_en": "Develop consistent visual art direction across character, setting and prop assets; review identity, materials, lighting and actual images without enforcing a universal style."
-    },
-    "voice-performance": {
-      "display_name": "NarrativeOS 声音与对白表演",
-      "description_en": "Develop voice identity, dialogue performance and sound perspective for actual scenes; review original audiovisual candidates without replacing native H3 sound."
-    },
-    "video-review": {
-      "display_name": "NarrativeOS 视频审看与返修复查",
-      "description_en": "Inspect saved video frames and original sound, record observable feedback, link fixes to exact plan versions and review specific candidates without automatic generation or adoption."
-    },
-    "scene-direction": {
-      "display_name": "NarrativeOS 场面导演",
-      "description_en": "Plan scene performance, blocking, action coverage and audiovisual revelations within the established story."
-    },
-    "cinematography": {
-      "display_name": "NarrativeOS 摄影与对焦",
-      "description_en": "Design framing, camera viewpoint, lens perspective, depth of field, focus, movement and shot lighting for established scenes without inventing workflow controls."
-    },
-    "film-editing": {
-      "display_name": "NarrativeOS 剪辑与成片",
-      "description_en": "Select actual footage ranges, shot order and sound-picture transitions, preview and export supported sequences, and verify the resulting edit."
-    },
-    "script-review": {
-      "display_name": "NarrativeOS 剧本诊断与返修",
-      "description_en": "Review exact script versions for scene function, causality, character knowledge, dialogue and performability; trace production feedback upstream and recheck authorized revisions."
-    },
-    "sound-design": {
-      "display_name": "NarrativeOS 声音设计与混音",
-      "description_en": "Design and review ambience, physical sound, music, sound perspective and supported audio arrangements while preserving native H3 audio and reporting actual track limitations."
-    },
-    "video-plan-review": {
-      "display_name": "NarrativeOS 导演与视频提示词评审",
-      "description_en": "Review complete video plans and carry authorized repairs through saved shots, final prompts, revised plans and version-specific rechecks. Continue fixing actionable findings, preserve missing evidence, and reuse existing generation authorization without implying adoption or guaranteed quality."
+    "narrativeos": {
+      "display_name": "NarrativeOS 作品助手",
+      "description_en": "Work with NarrativeOS stories, scripts, shots, assets and recovery through one entry. Automatically read the appropriate professional guidance for each task; users do not need to name skills.",
+      "display_name_en": "NarrativeOS"
     }
   }
 }

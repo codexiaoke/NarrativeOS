@@ -1,0 +1,31 @@
+{
+  "name": "narrativeos",
+  "version": "0.61.0",
+  "description": "Co-create and manage NarrativeOS works with task-specific professional guidance.",
+  "author": { "name": "NarrativeOS" },
+  "agents": ["./agents/narrativeos.md"],
+  "skills": ["./skills/narrativeos"],
+  "expertType": "agent",
+  "agentName": "narrativeos",
+  "displayName": { "zh": "NarrativeOS 作品助手", "en": "NarrativeOS" },
+  "profession": { "zh": "故事与影像创作", "en": "Story and screen creation" },
+  "displayDescription": {
+    "zh": "从故事讨论到剧本、分镜、素材和视频制作，自动读取专业指导，保留版本与关联，直接管理作品和回收站。",
+    "en": "Co-create scripts and shots, manage assets and video production, and recover content with automatically selected guidance."
+  },
+  "avatar": "avatars/expert.png",
+  "categoryId": "06-ContentCreative",
+  "defaultInitPrompt": { "zh": "继续我的作品，先看看现在的内容。", "en": "Continue my work and first read its current content." },
+  "plugin": "narrativeos",
+  "tags": [
+    { "zh": "故事剧本", "en": "Scripts" },
+    { "zh": "分镜素材", "en": "Shots and assets" },
+    { "zh": "版本恢复", "en": "Recovery" }
+  ],
+  "quickPrompts": [
+    { "zh": "继续我的作品，先看看现在的内容。", "en": "Continue my work and first read its current content." },
+    { "zh": "把这一场拍成分镜，保留原来的对白。", "en": "Plan shots for this scene and retain the dialogue." },
+    { "zh": "把刚才删掉的内容恢复回来。", "en": "Restore the content I just deleted." }
+  ],
+  "dependencies": { "mcpServers": "./mcp.json" }
+}

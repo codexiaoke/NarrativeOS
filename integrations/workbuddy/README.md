@@ -1,19 +1,31 @@
 # WorkBuddy 接入
 
-`connect --client workbuddy` 生成本机 connector 目录：`connector-meta.json`、`mcp.json`、图标、技能和哈希清单。`--output` 必须是新目录。该命令不会修改已有客户端设置，也不会提交到公开市场。
+主入口是 WorkBuddy 中的“NarrativeOS 作品助手”。它预加载一个 `narrativeos` 总入口技能并关联同一 MCP；用户直接讨论作品，不需要逐轮指定专业技能。
 
-共创、剧情与改编、题材写作、导演与制作、审读、删除恢复与版本等技能正文来自顶层 skills；导出时补齐 WorkBuddy 元信息和引用语法，不维护第二份正文。题材方法按当前场面选择，不默认全部加载。每个技能均带自己需要的共享参考和生成的契约字段，可单独启用，使用时不依赖仓库或其他技能。请安装导出目录，不直接安装技能源码。MCP 只启动本机已安装服务的 stdio 桥，密钥留在应用统一配置。
+## 导出和安装
 
-当前资源 0.60.0 共27项技能，契约版本为0.24.0。新增小说改编取舍与摄影方法参考，附成长、年代、民国原创对照练习；服务端创作参考库包含19项内容，含《周六那一栏》完整改编文字示例和4项新拍法。video-prompting 包含 MiniMax H3 官方模式应用、动作与声音返修，以及完整和分赛道原创示例。专业资料按适用范围使用。技能选择与创意判断由客户端完成；没有服务端内容路由、创意评分或固定剧情节拍。接入包导出完整不等于 WorkBuddy 已安装或模型行为已经验收。
+`connect --client workbuddy` 生成新的本机接入目录，包含 `.codebuddy-plugin/plugin.json`、`agents/narrativeos.md`、`mcp.json`、头像、一个入口技能及哈希清单。`--output` 必须是新目录。专家声明使用 `skills` 预加载入口，并通过 `dependencies.mcpServers` 关联 MCP。接入包不含服务凭证，不自动发布市场。
 
-2026-10-24已在现有WorkBuddy 5.9.2安装资源0.59.0：先备份旧5项技能，再把本机新版服务导出的`skills`下27个独立目录安装至`~/.workbuddy/skills/`，保留其他技能和现有MCP配置。重新进入「技能 → 已安装」后，27项NarrativeOS技能均已识别并启用；「连接器 → 自定义连接器」显示NarrativeOS的107/107项工具启用。通过相同stdio配置的只读调用已读到新增示例与拍法；没有在WorkBuddy对话中发送测试请求或验收模型的创作行为。详见[本次安装记录](../../docs/evaluations/2026-10-24/workbuddy-install/README.md)。`connect`只负责生成WorkBuddy接入包，当前`--install`仅适用于Codex。
+`connect --client workbuddy --install` 校验接入包后，安装入口至 `~/.workbuddy/skills/narrativeos`，合并 `~/.workbuddy/mcp.json` 的 NarrativeOS 启动项。其他技能、连接器及配置字段保留。此前由 NarrativeOS 发布的 27 个独立技能移到 `~/.workbuddy/narrativeos-backups/<本次备份>/`，保留用户修改，不在技能列表里继续与入口竞争。
 
-WorkBuddy 5.6.2 实际界面的「连接器 → 自定义连接器 → 添加 MCP」显示配置路径 `~/.workbuddy/mcp.json`。导出的 mcp.json 可合并其 `mcpServers.narrativeos`；保留其他服务。2026-09-22 的两项技能曾通过本机界面导入，MCP 当时显示 9/9 工具启用；该记录不等于当前技能的模型行为验收。详见 docs/research/clients-installed-2026-09-22.md。
+文件安装回执分别报告 `resourcesInstalled` 和 `expertRegistered`。专家还须经 WorkBuddy 的专家创建/注册入口读取导出目录确认，本机验收会实际完成此步骤；复制文件不代表专家已经注册、宿主已刷新或模型行为已通过。更新后在新会话验证，不把旧连接缓存当成新目录。
 
-格式依据：[连接器规范](https://open.workbuddy.cn/docs/connector)、[技能规范](https://open.workbuddy.cn/docs/skill)。Node 由安装器记录绝对路径，未声明由 WorkBuddy 自动下载运行时；内容判断使用用户当前客户端的 LLM，软件不另配置判断模型。
+## 专业方法由 MCP 直接读取
 
-2026-10-05：新增视觉美术、声音表演与视频审看技能。外部客户端可提取真实视频帧和原声、保存返修关联与复查结论，并建立素材语义索引；软件不调用创作或嵌入模型。概念检索由客户端先理解，向量检索仅接受真实嵌入能力提供的同模型查询。
+27 项专业技能和共享资料仍来自顶层 `skills` 的同一份源文件。WorkBuddy 不再平铺安装它们；`narrativeos_guide` 以明确的 topic 读取剧本、分镜、素材、回收站、视频、审读等方法，返回可继续读取的 guideRef、资源版本和适用动作。客户端理解当前任务后选择主题，任务改变时接续相应指导，不由服务端关键词分类或内置创作模型路由。
 
-## 删除与恢复
+项目打开、正文、分镜与素材读取等 MCP 结果附带方法导航，明确“尚不代表指导已加载”。专业内容不复制到每个工具的描述中，也不以“已读技能”标志作为保存或质量门槛。正式 Schema、权限、版本、事务、幂等和文件校验仍在共享服务执行。题材、内容及采用判断属于当前客户端模型。
 
-在 WorkBuddy 对话中可直接要求“删掉这场戏和相关分镜”“把这张不用的图片移到回收站”“恢复刚才删掉的内容”。客户端通过共享业务接口先核对关联和任务，再按授权删除或恢复；网页使用同一份回收站。恢复保留删除后的其他编辑，不通过覆盖整个旧稿找回局部内容。新接口与使用方法随本版生成接入包，实际本机安装和对话验证另见实施记录。
+资源 0.61.0、契约 0.25.0。Codex 保留 27 个专业技能入口；WorkBuddy 安装 1 个总入口，通过 MCP 读取相同专业方法。
+
+## 固定工具集合
+
+WorkBuddy 默认 `mcp --stdio --client workbuddy --profile creation`，提供固定常用集合，涵盖剧本、图谱、分镜、素材导入/采用/复核、视频方案与任务、剪辑、审读、删除与恢复。集合不会因阅读指导、搜索或聊天阶段改变。所有业务工具仍有各自明确的输入/输出 Schema，没有任意 JSON 执行入口。
+
+较少使用的全局工作流注册/默认管理、算力管理、语义索引维护等保留在 `--profile full`，也可通过已有网页配置完成。完整集合由明确的连接配置启用，不在对话里偷偷改配置临时解锁。`full` 不扩大凭证权限，服务仍检查实际权限与启用状态。Codex 默认完整集合。
+
+## 验收范围
+
+本轮真实宿主、指导读取、正常对话和本机正式更新的结果记录在 docs 的对应实施证据中。此前资源0.60.0/112工具的删除恢复验证不代表本轮自动选择指导已通过；文件、协议、真实对话、正式数据与画面质量分别验收。
+
+格式依据：[专家规范](https://open.workbuddy.cn/docs/expert)、[连接器规范](https://open.workbuddy.cn/docs/connector)、[技能规范](https://open.workbuddy.cn/docs/skill)。这里是 WorkBuddy 外部客户端的专家配置，不在 NarrativeOS 内运行创作 Agent，不另设创作模型。

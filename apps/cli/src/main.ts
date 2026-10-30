@@ -1,3 +1,4 @@
+import { installWorkBuddyClient } from './clients/install-workbuddy.js';
 import { exportClient } from './clients/export-client.js';
 import { installCodexPlugin } from './clients/install-codex.js';
 import { runStdioBridge } from './mcp/stdio-bridge.js';
@@ -24,7 +25,7 @@ async function openWeb(root: string, printOnly: boolean): Promise<void> {
 }
 if (Number(process.versions.node.split('.')[0]) !== 24) { console.error('NarrativeOS 当前需要 Node.js 24。'); process.exit(1); }
 try {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: 'string' }, package: { type: 'string' }, 'print-url': { type: 'boolean' }, stdio: { type: 'boolean' }, client: { type: 'string' }, output: { type: 'string' }, input: { type: 'string' }, project: { type: 'string' }, recover: { type: 'boolean' }, install: { type: 'boolean' }, 'codex-cli': { type: 'string' } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: 'string' }, package: { type: 'string' }, 'print-url': { type: 'boolean' }, stdio: { type: 'boolean' }, client: { type: 'string' }, profile: { type: 'string' }, output: { type: 'string' }, input: { type: 'string' }, project: { type: 'string' }, recover: { type: 'boolean' }, install: { type: 'boolean' }, 'codex-cli': { type: 'string' } } });
   const root = resolve(values.root ?? defaultProductRoot());
   const command = positionals[0] ?? 'help';
   switch (command) {
@@ -59,16 +60,17 @@ try {
     }
     case 'connect': {
       if (!['codex', 'workbuddy'].includes(values.client ?? '')) throw new Error('使用 connect --client codex 或 workbuddy。');
-      if ((values.install || values['codex-cli']) && values.client !== 'codex') throw new Error('--install 和 --codex-cli 仅适用于 Codex 自定义插件。');
+      if (values['codex-cli'] && values.client !== 'codex') throw new Error('--codex-cli 仅适用于 Codex 自定义插件。');
       const bundle = await exportClient(root, values.client as 'codex' | 'workbuddy', values.output);
-      const installation = values.install ? await installCodexPlugin(bundle.directory, values['codex-cli'] ? { codexCli: values['codex-cli'] } : {}) : undefined;
+      const installation = values.install ? (values.client === 'workbuddy' ? await installWorkBuddyClient(bundle.directory) : await installCodexPlugin(bundle.directory, values['codex-cli'] ? { codexCli: values['codex-cli'] } : {})) : undefined;
       console.log(JSON.stringify({ ...bundle, ...(installation ?? {}) }, null, 2)); break;
     }
     case 'mcp': {
       if (!values.stdio || !['codex', 'workbuddy'].includes(values.client ?? '')) throw new Error('使用 mcp --stdio --client codex 或 workbuddy。');
-      await runStdioBridge(root, values.client as 'codex' | 'workbuddy'); break;
+      if (values.profile && !['creation', 'full'].includes(values.profile)) throw new Error('--profile 使用 creation 或 full。');
+      await runStdioBridge(root, values.client as 'codex' | 'workbuddy', values.profile as 'creation' | 'full' | undefined); break;
     }
     case 'open': await openWeb(root, !!values['print-url']); break;
-    default: console.log('NarrativeOS：setup | upgrade [--recover] | start | stop | status | doctor | open | backup --output <新目录> | archive-inspect --input <目录> | restore --input <目录> [--recover] | project-export --project <作品> --output <新目录> | project-import --input <目录> | connect --client codex|workbuddy [--install] [--codex-cli <路径>] | mcp --stdio --client codex\n可用 --root 指定独立实例目录；本地安装使用 setup --package <tgz>，从新版发行包执行 upgrade --package <tgz>。'); if (command !== 'help') process.exitCode = 1;
+    default: console.log('NarrativeOS：setup | upgrade [--recover] | start | stop | status | doctor | open | backup --output <新目录> | archive-inspect --input <目录> | restore --input <目录> [--recover] | project-export --project <作品> --output <新目录> | project-import --input <目录> | connect --client codex|workbuddy [--install] [--codex-cli <路径>] | mcp --stdio --client codex|workbuddy [--profile creation|full]\n可用 --root 指定独立实例目录；本地安装使用 setup --package <tgz>，从新版发行包执行 upgrade --package <tgz>。'); if (command !== 'help') process.exitCode = 1;
   }
 } catch (error) { console.error(error instanceof Error ? error.message : '操作失败，请运行 doctor。'); process.exitCode = 1; }

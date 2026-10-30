@@ -41,7 +41,8 @@
     "./production/recommended-workflows": "./src/production/recommended-workflows.ts",
     "./styles": "./src/styles/index.ts",
     "./craft": "./src/craft/index.ts",
-    "./recycle": "./src/recycle/index.ts"
+    "./recycle": "./src/recycle/index.ts",
+    "./guidance": "./src/guidance/index.ts"
   },
   "dependencies": {
     "@sinclair/typebox": "0.34.52"

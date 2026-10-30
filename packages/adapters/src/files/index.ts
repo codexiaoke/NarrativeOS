@@ -15,3 +15,5 @@ export { loadRecommendedWorkflows } from './recommended-workflows.js';
 export { loadStyleCatalog } from './styles.js';
 
 export { loadCraftCatalog } from './craft.js';
+
+export { loadGuidanceCatalog } from './guidance.js';

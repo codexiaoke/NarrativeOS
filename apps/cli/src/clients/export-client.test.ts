@@ -34,10 +34,10 @@ async function checkPortableReferences(root: string, directory = root): Promise<
   }
 }
 
-test('client bundles preserve launch arguments, resource provenance and shared skills without overwriting existing files', async () => {
+test('Codex bundle preserves launch arguments, resource provenance and standalone professional skills', async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'narrativeos-clients-'));
   try {
-    for (const client of ['codex', 'workbuddy'] as const) {
+    for (const client of ['codex'] as const) {
       const destination = join(scratch, client, 'narrativeos');
       const input = { resources: resolve('.'), destination, client, nodePath: '/Node 24/$(literal)/node', launcher: '/用户/应用 "demo"/launcher.mjs', releaseVersion: '0.1.0-dev.1' };
       await buildClientBundle(input);
@@ -196,12 +196,14 @@ test('section links from a skill entry remain portable in both client bundles', 
     await mkdir(resources);
     await cp('integrations', join(resources, 'integrations'), { recursive: true });
     await cp('skills', join(resources, 'skills'), { recursive: true });
-    const entry = join(resources, 'skills/co-creation/SKILL.md');
-    await writeFile(entry, (await readFile(entry, 'utf8')) + '\n[Focused guidance](../_shared/director-staging.md#声源与切点必须一起设计)\n');
+    for (const name of ['co-creation', 'narrativeos']) {
+      const entry = join(resources, 'skills', name, 'SKILL.md');
+      await writeFile(entry, (await readFile(entry, 'utf8')) + '\n[Focused guidance](../_shared/director-staging.md#声源与切点必须一起设计)\n');
+    }
     for (const client of ['codex', 'workbuddy'] as const) {
       const destination = join(scratch, client);
       await buildClientBundle({ resources, destination, client, nodePath: '/node', launcher: '/launcher', releaseVersion: 'test' });
-      const standalone = join(destination, 'skills/co-creation');
+      const standalone = join(destination, 'skills', client === 'codex' ? 'co-creation' : 'narrativeos');
       await checkPortableReferences(standalone);
       assert.equal(await readFile(join(standalone, 'references/director-staging.md'), 'utf8'), await readFile('skills/_shared/director-staging.md', 'utf8'));
       const text = await readFile(join(standalone, 'SKILL.md'), 'utf8');

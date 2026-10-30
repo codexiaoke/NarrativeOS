@@ -8,7 +8,7 @@ import { writeContractReferences } from './write-contract-references.js';
 export type ClientName = 'codex' | 'workbuddy';
 type Integration = {
   schemaVersion: number; client: ClientName; resourceVersion: string; contractVersion: string; skills: string[]; transport: string;
-  skillMetadata?: Record<string, { display_name: string; description_en: string }>;
+  skillMetadata?: Record<string, { display_name: string; display_name_en?: string; description_en: string }>;
 };
 
 export async function exportClient(root: string, client: ClientName, output?: string) {
@@ -28,7 +28,7 @@ export async function buildClientBundle(input: { resources: string; destination:
   // Never overwrite a user's existing export or client configuration.
   await mkdir(input.destination, { mode: 0o700 });
   try {
-    const mcp = { mcpServers: { narrativeos: { command: input.nodePath, args: [input.launcher, 'mcp', '--stdio', '--client', input.client] } } };
+    const mcp = { mcpServers: { narrativeos: { command: input.nodePath, args: [input.launcher, 'mcp', '--stdio', '--client', input.client, ...(input.client === 'workbuddy' ? ['--profile', 'creation'] : [])] } } };
     if (input.client === 'codex') {
       await mkdir(join(input.destination, '.codex-plugin'));
       const plugin = JSON.parse(await readFile(join(source, 'templates', 'plugin.json'), 'utf8'));
@@ -42,6 +42,14 @@ export async function buildClientBundle(input: { resources: string; destination:
       await json(join(input.destination, 'connector-meta.json'), { ...connector, version: integration.resourceVersion });
       await cp(join(source, 'templates', 'icon.svg'), join(input.destination, 'icon.svg'));
       await json(join(input.destination, 'mcp.json'), mcp);
+      await mkdir(join(input.destination, '.codebuddy-plugin'));
+      await mkdir(join(input.destination, 'agents'));
+      await mkdir(join(input.destination, 'avatars'));
+      const expert = JSON.parse(await readFile(join(source, 'templates', 'expert.json'), 'utf8'));
+      await json(join(input.destination, '.codebuddy-plugin', 'plugin.json'), { ...expert, version: input.releaseVersion });
+      await cp(join(source, 'templates', 'agent.md'), join(input.destination, 'agents', 'narrativeos.md'));
+      await cp(join(source, 'templates', 'expert.png'), join(input.destination, 'avatars', 'expert.png'));
+      await cp(join(source, 'README.md'), join(input.destination, 'README.md'));
     }
     for (const name of integration.skills) {
       const target = join(input.destination, 'skills', name);

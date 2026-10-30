@@ -7,6 +7,8 @@ import { connectedCapabilities } from './connected-capabilities.js';
 import { createMcpServer } from './create-mcp-server.js';
 import { continuationQueueCompatibility } from './continuation-queue-compatibility.js';
 import { recommendedWorkflowCompatibility } from './recommended-workflow-compatibility.js';
+import { Value, BusinessError } from '@narrativeos/contracts/common';
+import { McpProfileSchema } from '@narrativeos/contracts/guidance';
 
 export function registerMcpHttp(app: FastifyInstance, capabilities: readonly Capability[], contextFor: (request: FastifyRequest) => ExecutionContext) {
   app.post('/mcp', async (request, reply) => {
@@ -14,7 +16,9 @@ export function registerMcpHttp(app: FastifyInstance, capabilities: readonly Cap
     const readable = ['compact-v1', 'compact-v2', 'compact-v3'].includes(String(format)) ? capabilities : connectedCapabilities(capabilities);
     const queueCompatible = format === 'compact-v2' || format === 'compact-v3' ? readable : continuationQueueCompatibility(readable);
     const selected = format === 'compact-v3' ? queueCompatible : recommendedWorkflowCompatibility(queueCompatible);
-    const server = createMcpServer(selected, contextFor(request));
+    const profile = request.headers['x-narrativeos-profile'] ?? 'full';
+    if (!Value.Check(McpProfileSchema, profile)) throw new BusinessError({ code: 'INVALID_INPUT', message: '未知的固定工具集合，请使用 creation 或 full。', retryable: false });
+    const server = createMcpServer(selected, { ...contextFor(request), capabilityProfile: profile });
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
     // SDK 1.30 transport callback accessors use explicit undefined; its own Transport interface uses optional properties.
     await server.connect(transport as unknown as Transport);

@@ -7,11 +7,12 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { runtimePaths, readPrivateJson } from '@narrativeos/adapters/files';
 import { IdentitySchema, MAX_REQUEST_BYTES } from '@narrativeos/contracts/runtime';
 import { startInstance } from '../runtime/instance.js';
-export async function runStdioBridge(root: string, clientName: 'codex' | 'workbuddy') {
+import type { McpProfile } from '@narrativeos/contracts/guidance';
+export async function runStdioBridge(root: string, clientName: 'codex' | 'workbuddy', profile: McpProfile = clientName === 'workbuddy' ? 'creation' : 'full') {
   const state = await startInstance(root);
   const identity = await readPrivateJson(runtimePaths(root).identity, IdentitySchema);
   const remote = new Client({ name: `narrativeos-${clientName}-bridge`, version: '0.1.0' });
-  const transport = new StreamableHTTPClientTransport(new URL(state.address + '/mcp'), { requestInit: { headers: { authorization: `Bearer ${identity.clientTokens[clientName]}`, 'x-narrativeos-read-format': 'compact-v3' } } });
+  const transport = new StreamableHTTPClientTransport(new URL(state.address + '/mcp'), { requestInit: { headers: { authorization: `Bearer ${identity.clientTokens[clientName]}`, 'x-narrativeos-read-format': 'compact-v3', 'x-narrativeos-profile': profile } } });
   await remote.connect(transport as unknown as Transport);
   const server = new Server({ name: 'NarrativeOS', version: '0.1.0' }, { capabilities: { tools: {} }, instructions: remote.getInstructions() ?? '' });
   server.setRequestHandler(ListToolsRequestSchema, request => remote.listTools(request.params));
