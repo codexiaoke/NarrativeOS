@@ -1,0 +1,4 @@
+import type { RecycleItem, RecycleKind } from '@narrativeos/contracts/recycle';
+import { entityLabels } from '../projects/reader-model';
+export const recycleKinds: Record<RecycleKind, string> = { personal_style: '个人风格', project: '作品', entity: '剧本与设定', claim: '图谱关联', character_look: '人物造型', image_requirement: '人物图片需求', image_prompt: '人物图片提示词', character_image: '人物图片', visual_subject: '场景、道具与分镜设计', visual_prompt: '视觉图片提示词', visual_image: '场景、道具与分镜图片', spatial_layout: '空间布局', shot: '分镜', video_prompt: '视频提示词', video_plan: '视频方案', workflow: '作品工作流', global_workflow: '全局工作流', reference_media: '音视频参考', voice_identity: '人物声线', sequence: '剪辑序列', video: '视频与生成记录', film_export: '成片与导出记录', batch: '生成批次', creative_review: '审读记录', related_record: '关联记录' };
+export function recycleLabel(item: Pick<RecycleItem, 'kind' | 'entityType'>): string { return item.entityType ? entityLabels[item.entityType as keyof typeof entityLabels] ?? item.entityType : recycleKinds[item.kind]; }

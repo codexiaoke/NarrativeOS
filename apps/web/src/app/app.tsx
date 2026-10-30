@@ -13,6 +13,7 @@ import { Shell } from './shell';
 import { withProjectCover, type CoverChange } from '@/lib/project-cover';
 import { isProjectPage, navigationUrl, readNavigation, type Page, type ProjectPage } from './navigation';
 
+const RecycleWorkspace = lazy(() => import('../features/recycle/recycle-workspace').then(module => ({ default: module.RecycleWorkspace })));
 const CraftLibrary = lazy(() => import('../features/craft/craft-library').then(module => ({ default: module.CraftLibrary })));
 const StyleLibrary = lazy(() => import('../features/styles/style-library').then(module => ({ default: module.StyleLibrary })));
 const ProjectReader = lazy(() => import('../features/projects/project-reader').then(module => ({ default: module.ProjectReader })));
@@ -131,6 +132,7 @@ export function App() {
     {ready && page === 'craft' && <CraftLibrary {...(project ? { project } : {})} projects={projects} onProjectChange={async ref => { const value = await api('/api/projects/open', { projectRef: ref }, ProjectOpenSchema); setProject(value); navigate('craft', value); }} onApplied={(scopeRef, revision) => setProject(old => old?.scope.scopeRef === scopeRef ? { ...old, scope: { ...old.scope, revision } } : old)} onCreated={value => { setProject(value); setProjects(old => [value.project, ...old.filter(p => p.projectRef !== value.project.projectRef)]); navigate('reading', value); }} />}
     {ready && page === 'styles' && <StyleLibrary {...(project ? { project } : {})} projects={projects} onProjectChange={async ref => { const value = await api('/api/projects/open', { projectRef: ref }, ProjectOpenSchema); setProject(value); navigate('styles', value); }} onApplied={revision => setProject(old => old ? { ...old, scope: { ...old.scope, revision } } : old)} />}
     {ready && page === 'tasks' && <TaskCenter />}
+    {ready && page === 'recycle' && <RecycleWorkspace projects={projects} {...(project ? { initialProjectRef: project.project.projectRef, initialBranchRef: project.scope.branchRef } : {})} onChanged={async () => { await refresh(); setProject(undefined); }} />}
     </>;
   return ready ? <Shell page={page} project={page !== 'projects' && project ? { ...project.project, branchRef: project.scope.branchRef, scopeRef: project.scope.scopeRef } : undefined} onNavigate={navigate}><Suspense fallback={<p role="status" className="text-sm text-muted-foreground">正在打开工作区…</p>}>{content}</Suspense></Shell>
     : <div className={authMode === 'loading' ? 'auth-shell auth-shell-loading' : 'auth-shell'}>{authMode !== 'loading' && <AuthBackdrop />}<main className="auth-content">{content}</main></div>;

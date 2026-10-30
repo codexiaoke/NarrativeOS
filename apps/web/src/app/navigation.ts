@@ -1,6 +1,6 @@
-const pages = ['projects', 'overview', 'reading', 'world', 'assets', 'production', 'sequences', 'tasks', 'settings', 'styles', 'craft'] as const;
+const pages = ['projects', 'overview', 'reading', 'world', 'assets', 'production', 'sequences', 'tasks', 'settings', 'styles', 'craft', 'recycle'] as const;
 export type Page = typeof pages[number];
-export type ProjectPage = Exclude<Page, 'projects' | 'tasks' | 'settings' | 'styles' | 'craft'>;
+export type ProjectPage = Exclude<Page, 'projects' | 'tasks' | 'settings' | 'styles' | 'craft' | 'recycle'>;
 export function isProjectPage(page: Page): page is ProjectPage { return ['overview', 'reading', 'world', 'assets', 'production', 'sequences'].includes(page); }
 export function readNavigation(search: string): { page: Page; projectRef?: string; branchRef?: string } {
   const params = new URLSearchParams(search), projectRef = params.get('project') || undefined, requested = params.get('page'), branchRef = projectRef ? params.get('branch') || undefined : undefined;

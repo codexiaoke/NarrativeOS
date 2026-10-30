@@ -1,3 +1,4 @@
+import { DeleteContent } from '../recycle/delete-content';
 import { ProductionEpisodeCards } from './production-browser';
 import { DirectorWorkspace } from './director-workspace';
 import { DirectorExecution } from './director-execution';
@@ -159,6 +160,7 @@ export function ProductionPanel({ scopeRef, mode = 'production', initialJobRef }
   const adoptionForm = adoptionChoice && <fieldset disabled={locked} className="director-feedback-form space-y-2"><label htmlFor="director-adoption-note">采用理由与可用范围</label><textarea id="director-adoption-note" rows={2} maxLength={2000} value={adoptionChoice.note} onChange={event => setAdoptionChoice({ ...adoptionChoice, note: event.target.value })} /><div className="flex gap-2"><Button size="sm" disabled={locked || !adoptionChoice.note.trim()} onClick={() => void adoptVideo()}>确认采用</Button><Button size="sm" variant="outline" onClick={() => setAdoptionChoice(undefined)}>取消</Button></div></fieldset>;
 
   return <section aria-label={mode === 'sequences' ? '剪辑与成片工作区' : '镜头与视频生成'} className="production-section space-y-4">
+    {mode === 'production' && segment && <div className="flex flex-wrap gap-2"><DeleteContent scopeRef={scopeRef} targets={[{ kind: 'shot', ref: segment.shotRef }]} label="删除当前分镜" onChanged={() => setRefresh(value => value + 1)} />{plan && <DeleteContent scopeRef={scopeRef} targets={[{ kind: 'video_plan', ref: plan.planRef }]} label="删除当前方案" onChanged={() => setRefresh(value => value + 1)} />}{segment.video && <DeleteContent scopeRef={scopeRef} targets={[{ kind: 'video', ref: segment.video.jobRef }]} label="删除当前视频" onChanged={() => setRefresh(value => value + 1)} />}</div>}
     {mode === 'production' && <fieldset disabled={locked} className="contents"><ContentFilter label="视频制作工作区" value={viewMode} onChange={value => setViewMode(value as typeof viewMode)} options={[{ value: 'director', label: '导演台' }, { value: 'videos', label: '全部视频' }, { value: 'plan', label: '最新生成方案' }, { value: 'resources', label: '参考与比较' }, { value: 'setup', label: '工作流与批次' }]} /></fieldset>}
     {error && <div role="alert" className="space-y-2 rounded-lg border border-rose-400/30 p-3 text-sm text-rose-300"><p>{error}</p><Button variant="outline" size="sm" disabled={locked} onClick={refreshProgress}>重新读取制作进度</Button></div>}
     {recovery.pending && !busy && <div role="status" className="space-y-2"><p className="text-sm">上次操作的结果尚未确认，重试会核对同一次请求。</p><Button size="sm" onClick={() => void write(recovery.pending!)}>核对并重试制作操作</Button></div>}

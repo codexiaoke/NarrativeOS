@@ -1,8 +1,9 @@
+import { DeleteContent } from '../recycle/delete-content';
 import { ProjectOverview } from './project-overview';
 import type { CoverChange } from '@/lib/project-cover';
 import { WorldReader } from './world-reader';
 import { ScriptReader } from './script-reader';
-import type { ProjectPage } from '@/app/navigation';
+import type { Page, ProjectPage } from '@/app/navigation';
 import { Icon } from '@/components/ui/icon';
 import { CreativeReviewPanel } from '../review/creative-review-panel';
 import { DevelopmentPanel } from '../development/development-panel';
@@ -30,7 +31,7 @@ const perspectiveLabels = { world: '作品事实', belief: '人物认知', hypot
 const readingOrder = ['AdaptationPlan', 'DevelopmentProposal', 'IPBible', 'Season', 'StoryPlan', 'Episode', 'Scene', 'Character', 'Location', 'Plotline', 'Event', 'OpenQuestion', 'UserDecision', 'CreativeIntent', 'Source'];
 const readingRank = (type: string) => { const rank = readingOrder.indexOf(type); return rank < 0 ? readingOrder.length : rank; };
 type Selection = { ref: string; revision: string };
-export function ProjectReader({ project, view, onNavigate, onCoverChange }: { project: ProjectOpen; view: ProjectPage; onNavigate(page: ProjectPage): void; onCoverChange(change: CoverChange): void }) {
+export function ProjectReader({ project, view, onNavigate, onCoverChange }: { project: ProjectOpen; view: ProjectPage; onNavigate(page: Page): void; onCoverChange(change: CoverChange): void }) {
   const [content, setContent] = useState<ContentReadOutput>();
   const [developmentVersion, setDevelopmentVersion] = useState<{ revision: string; ontologyVersion: string }>();
   const [graph, setGraph] = useState<GraphReadOutput>();
@@ -105,11 +106,11 @@ export function ProjectReader({ project, view, onNavigate, onCoverChange }: { pr
   for (const entity of content?.entities ?? []) categoryCounts.set(entity.payload.entityType, (categoryCounts.get(entity.payload.entityType) ?? 0) + 1);
   const categories = Object.entries(entityLabels).filter(([value]) => worldTypes.includes(value) && (categoryCounts.has(value) || value === filter));
   const characters = content?.entities.filter(e => e.payload.entityType === 'Character') ?? [];
-  const renderEntity = (entity: EntityRecord) => <EntityCard key={entity.entityRef} entity={entity} stale={content?.reviewRefs.includes(entity.entityRef) ?? false} reference={reference} />;
+  const renderEntity = (entity: EntityRecord) => <EntityCard key={entity.entityRef} entity={entity} stale={content?.reviewRefs.includes(entity.entityRef) ?? false} reference={reference} actions={<DeleteContent scopeRef={scopeRef} targets={[{ kind: 'entity', ref: entity.entityRef }]} onChanged={() => setRefreshKey(key => key + 1)} />} />;
   const labels: Record<ProjectPage, string> = { overview: '作品概览', reading: '故事与剧本', world: '人物与世界', assets: '素材', production: '视频制作', sequences: '剪辑与成片' };
   const descriptions: Record<ProjectPage, string> = { overview: '故事、设定与制作，在这里接续。', reading: '把注意力留给故事。', world: '人物、地点与故事中的关系。', assets: '查看原图，比较候选，选定适合的画面。', production: '预览生成结果，记录反馈与选择采用。', sequences: '安排片段，预览连接，导出成片。' };
   return <section aria-label={`${project.project.name} · ${labels[view]}`} className="reader-view view-enter space-y-6">
-    <div className="view-heading"><div><h1>{view === 'overview' ? project.project.name : labels[view]}</h1><p className="view-description">{descriptions[view]}</p></div><Button variant="outline" disabled={busy || paging} onClick={() => setRefreshKey(k => k + 1)}>刷新</Button></div>
+    <div className="view-heading"><div><h1>{view === 'overview' ? project.project.name : labels[view]}</h1><p className="view-description">{descriptions[view]}</p></div><Button variant="outline" onClick={() => onNavigate('recycle')}>内容与回收站</Button><Button variant="outline" disabled={busy || paging} onClick={() => setRefreshKey(k => k + 1)}>刷新</Button></div>
     {error && <div role="alert" className="status-error">{error}<Button variant="ghost" onClick={() => setRefreshKey(k => k + 1)}>重试</Button></div>}
     {busy && !content && !['production', 'sequences'].includes(view) && <p role="status" className="text-sm text-muted-foreground">正在读取作品…</p>}
     {(view === 'production' || view === 'sequences') && <ProductionPanel key={`${scopeRef}:${refreshKey}:${view}`} scopeRef={scopeRef} mode={view} initialJobRef={new URLSearchParams(location.search).get('job') ?? undefined} />}
@@ -157,11 +158,11 @@ export function ProjectReader({ project, view, onNavigate, onCoverChange }: { pr
   </section>;
 }
 type ReferenceRenderer = (ref: string, label?: string, revision?: string) => ReactNode;
-function EntityCard({ entity, stale, reference }: { entity: EntityRecord; stale: boolean; reference: ReferenceRenderer }) {
+function EntityCard({ entity, stale, reference, actions }: { entity: EntityRecord; stale: boolean; reference: ReferenceRenderer; actions?: ReactNode }) {
   const payload = entity.payload;
   const [shared, setShared] = useState<NonNullable<IPBibleData['sharedBible']>>();
   const checkedSource = (ref: string) => (entity.contextVersions ?? entity.confirmation?.evidenceVersions)?.find(e => e.entityRef === ref)?.recordRevision;
-  return <article className="story-entry" data-kind={payload.entityType}><header className="story-entry-heading"><p className="story-entry-kind">{entityLabels[payload.entityType]}</p><h2 className="story-entry-title">{entityTitle(entity)}</h2></header><div className="story-entry-body space-y-3 break-words">
+  return <article className="story-entry" data-kind={payload.entityType}><header className="story-entry-heading"><p className="story-entry-kind">{entityLabels[payload.entityType]}</p><h2 className="story-entry-title">{entityTitle(entity)}</h2>{actions}</header><div className="story-entry-body space-y-3 break-words">
     {stale && <p role="status" className="text-sm font-medium text-amber-300">关联来源已变化，请在 AI 客户端结合原话审读。</p>}
     <DevelopmentRecord record={entity} reference={reference} />
     {payload.entityType === 'StoryPlan' && <><Text label="一句话故事" value={payload.data.premise} /><Text label="故事概要" value={payload.data.synopsis} /></>}
