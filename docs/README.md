@@ -6,6 +6,8 @@
 
 同日完成的 WorkBuddy 单一入口、自动接续专业指导、固定常用工具集合及五项真实对话验收，以及后续普通新聊天自动接入配置，见[42 WorkBuddy 统一入口](42-workbuddy-guided-entry.md)。
 
+大作品轻量概览、回包减少99%以上及普通新聊天16秒样本见[43 WorkBuddy 轻量作品概览](43-workbuddy-project-overview.md)。
+
 ## 阅读顺序
 
 | 文档 | 要解决的问题 |
@@ -50,6 +52,7 @@
 | [37 中文生活与题材示例修订](37-chinese-life-and-genre-examples.md) | 人物对白、八类题材的具体生活示例、重复指导删减与实际交付范围 |
 | [41 内容删除、回收站与恢复](41-content-recycle-bin.md) | 统一删除预览、关联事务、回收站恢复、网页与 WorkBuddy 实际操作及本机升级证据 |
 | [42 WorkBuddy 统一入口与专业指导接续](42-workbuddy-guided-entry.md) | 普通新聊天自动接入、单一预加载入口、同源指导读取、固定67工具、五项自然对话与本机更新 |
+| [43 WorkBuddy 轻量作品概览](43-workbuddy-project-overview.md) | 当前状态独立读取、按需展开、大作品性能与普通新聊天实测；当前常用68/完整114工具 |
 | [H3潜空间续接与搅拌手导演台](research/h3-latent-continuation-and-aimixer-director-2026-10-09.md) | 引导/重绘/mask区别、固定源码、本机AV归档、接入缺口与逐段验证提案 |
 | [客户端调研依据](research/mcp-client-evidence.md) | 官方能力与实际待测项的边界 |
 | [TypeTale 功能对标调研](research/typetale-capability-gap-study-2026-09-24.md) | 官方功能依据、当前制作缺口与 Agent 交互下的补齐建议；尚非实施承诺 |
