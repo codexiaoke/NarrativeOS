@@ -189,3 +189,9 @@ MCP 服务不会自动看到每条聊天。对话意图、调研需求等建议�
 新增 8 个显式工具：`style_library_read`（摘要、筛选及固定目录分页）、`style_read`（准确版本全文）、`style_preview`（真实封面）、`style_save`（个人项及新版本）、`style_favorite_set`、`style_archive_set`、`style_project_read`、`style_apply`。只读连接仅提供 4 个读取工具；未启用 AutoDL 时完整列表为 93 个。契约源为 `packages/contracts/src/styles/index.ts`，HTTP 与 MCP 调用同一应用服务，CLI 接入包按这些实际 Schema 生成参考。
 
 作品选择使用当前正文 revision 保存固定快照与本作 adjustment，每类一个当前选择。旧本体若缺少 DevelopmentProposal，在用户选择风格这一次操作中执行已安装的增量本体升级并原子保存；失败时不部分升级。旧素材和视频不自动重做。已选封面随作品归档，按 scopeRef/revision 读取时只访问该作品保存的快照。普通正文写入不能绕过风格选择接口伪造快照；明确恢复旧版本仍可恢复当时选择。
+
+### 2026-10-30 当前实施：WorkBuddy 固定集合与指导读取
+
+本机完整配置为113工具，WorkBuddy默认 `creation` 为固定67工具，Codex默认 `full`。列表先按实际能力与权限过滤，再与明确配置求交集，不因聊天阶段、搜索或读取指导临时变化。较少使用的管理动作仍通过完整连接或网页提供，各动作保留显式输入输出Schema，没有万能执行器。
+
+新增 `narrativeos_guide`，输入为明确主题、可选指导引用、资源版本及分页，返回同源技能正文、相关指导和动作提示。WorkBuddy专家预加载唯一总入口，当前客户端模型理解任务并接续对应指导，服务不按关键词或内部创作模型路由。指导阅读不等于质量通过，不是写入前置许可。五项真实宿主对话与发行、数据保留证据见[42 WorkBuddy统一入口](42-workbuddy-guided-entry.md)。前文历史Jev相关建议已按当前产品边界撤销，不参与此实现。
