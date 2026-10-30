@@ -35,7 +35,7 @@ export function DirectorWorkspace({ scopeRef, data, segments, segment, sequenceT
   const timeline = active?.shots ?? [], shot = timeline[selected], excerpt = details ? directorPromptExcerpt(details, selected) : undefined;
   const job = segment?.video, latestJob = segment?.latestJob;
   const newResultPending = !!latestJob && latestJob.jobRef !== job?.jobRef;
-  const newTaskMessage = latestJob && newResultPending ? `新任务${videoStatusNames[latestJob.status]}${['failed', 'cancelled'].includes(latestJob.status) ? job ? '，已有视频仍可回看。' : '，可在任务详情中检查。' : latestJob.status === 'succeeded' ? '，尚无可播放原片，请查看输出文件。' : job ? '，完成后自动更新这里。' : '，任务状态会自动更新。'}` : undefined;
+  const newTaskMessage = latestJob && newResultPending ? `新任务${latestJob.localClosure ? '已结束本地跟踪，云端取消未确认' : videoStatusNames[latestJob.status]}${['failed', 'cancelled'].includes(latestJob.status) ? job ? '，已有视频仍可回看。' : '，可在任务详情中检查。' : latestJob.status === 'succeeded' ? '，尚无可播放原片，请查看输出文件。' : job ? '，完成后自动更新这里。' : '，任务状态会自动更新。'}` : undefined;
   const visibleSegments = segments.filter(row => row.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   const feedbacks = data.videoFeedbacks?.filter(row => row.jobRef === job?.jobRef) ?? [];
   if (!segments.length) return <div className="workspace-empty"><Icon name="production" /><h2>本集还没有制作镜头</h2><p>与 AI 客户端保存本集分镜后，在这里查看方案与视频。</p></div>;
