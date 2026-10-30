@@ -1,3 +1,4 @@
+import type { ComfyClient } from '@narrativeos/core/ports';
 import type { System } from '@narrativeos/core/ports';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,13 +18,13 @@ const source = { kind: 'ai' as const, note: '隔离测试，不提交生成。' 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lH8AAAAASUVORK5CYII=', 'base64');
 const migrationsDirectory = resolve('packages/adapters/src/sqlite/migrations');
 const code = (expected: string) => (error: unknown) => error instanceof BusinessError && error.detail.code === expected;
-async function fixture(t: { after(fn: () => Promise<void>): void }, clock: System = system) {
+async function fixture(t: { after(fn: () => Promise<void>): void }, clock: System = system, comfyOverrides: Partial<ComfyClient> = {}) {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-recycle-'));
   const options = { databasePath: join(root, 'data.sqlite'), migrationsDirectory };
   const db = createSqlitePersistence(options), files = createMediaFiles(join(root, 'media'));
   const app = createApplication({ persistence: db, system: clock, recycleFiles: createRecycleFiles({ media: join(root, 'media'), video: join(root, 'video'), references: join(root, 'references'), films: join(root, 'films') }), ontology: loadOntology(resolve('ontologies/filmmaking/versions/0.4.0/manifest.json')), mediaFiles: files, styleCatalog: loadStyleCatalog(resolve('styles')),
     videoFiles: createVideoFiles(join(root, 'video')), getComfyUrl: async () => 'https://unused.example.test',
-    comfy: { submit: async () => { throw new Error('Unexpected paid generation'); }, inspect: async () => ({ status: 'running' }), reconcile: async () => undefined, collect: async () => { throw new Error('Unexpected collection'); } } });
+    comfy: { submit: async () => { throw new Error('Unexpected paid generation'); }, inspect: async () => ({ status: 'running' }), reconcile: async () => undefined, collect: async () => { throw new Error('Unexpected collection'); }, ...comfyOverrides } });
   t.after(async () => { db.close(); await rm(root, { recursive: true, force: true }); });
   const project = app.projectCreate({ name: '回收站隔离作品', idempotencyKey: 'project' }, ctx), scopeRef = project.scope.scopeRef;
   const saved = await app.changesCommit({ scopeRef, expectedRevision: project.scope.revision, idempotencyKey: 'seed', summary: '测试正文', operations: [
@@ -245,4 +246,71 @@ test('活动导出阻止删除剪辑或整部作品；外部作品的固定 IP �
   await f.app.changesCommit({ scopeRef: consumer.scope.scopeRef, expectedRevision: consumer.scope.revision, idempotencyKey: 'link', summary: '固定引用', operations: [{ action: 'entity_create', localRef: 'new:shared', payload: { entityType: 'IPBible', data: { title: '引用设定', sharedBible: { scopeRef: f.scopeRef, revision: ip.revision, entityRef: ip.created[0]!.ref } } } }] }, ctx);
   const checked = f.preview([{ kind: 'project', ref: f.project.project.projectRef }]); assert.ok(checked.blockers.some(row => row.message.includes('IP')));
   assert.throws(() => f.remove([{ kind: 'project', ref: f.project.project.projectRef }]), code('INVALID_INPUT'));
+});
+
+test('取消不可达任务只请求一次；结束本地跟踪独立校验任务版本、权限与幂等，并可删除和恢复', async t => {
+  const f = await fixture(t), now = system.now(), production = f.app.production!;
+  function setJobs(status: 'running' | 'submitting' | 'collecting' = 'running') {
+    f.db.transaction(tx => { const s = structuredClone(tx.production.read(f.scopeRef)!); const prior = s.revision; s.revision = system.newRef('rev');
+      s.jobs = [{ jobRef: 'offline-job', planRef: f.plan.ref, planVersion: 1, providerUrl: 'https://offline.example.test', providerPromptId: 'remote-job', status, stage: '离线', createdAt: now, updatedAt: now }]; tx.production.save(s, prior); });
+  }
+  setJobs(); const read = () => f.db.read.production.read(f.scopeRef)!;
+  const task = () => { const row = f.app.taskRead({ query: 'offline-job' }, ctx).tasks[0]!; assert.equal(row.kind, 'video'); if (row.kind !== 'video') throw new Error('video task expected'); return row; };
+  const request = () => ({ scopeRef: f.scopeRef, jobRef: 'offline-job', expectedJobVersion: task().jobControlVersion, idempotencyKey: system.newRef('close'), reason: '云机已关，清理旧分镜。' });
+  assert.equal(task().canClose, false); assert.throws(() => production.videoJobClose(request(), ctx), code('INVALID_INPUT'));
+  const cancellation = { scopeRef: f.scopeRef, jobRef: 'offline-job', expectedProductionRevision: read().revision, idempotencyKey: 'first-cancel' };
+  production.videoJobCancel(cancellation, ctx); await production.advanceJob(f.scopeRef, 'offline-job');
+  const requested = read().jobs[0]!.cancelRequestedAt, attempted = read().jobs[0]!.cancelAttemptedAt, revision = read().revision;
+  production.videoJobCancel({ ...cancellation, idempotencyKey: 'repeat-cancel' }, ctx);
+  assert.equal(read().revision, revision); assert.equal(read().jobs[0]!.cancelRequestedAt, requested); assert.equal(read().jobs[0]!.cancelAttemptedAt, attempted);
+  assert.equal(task().canCancel, false); assert.equal(task().canClose, true);
+  const close = request();
+  assert.throws(() => production.videoJobClose(close, { ...ctx, permissions: ['read'] }), code('FORBIDDEN'));
+  assert.throws(() => production.videoJobClose(close, { ...ctx, allowedProjectRefs: [] }), code('FORBIDDEN'));
+  assert.throws(() => production.videoJobClose({ ...close, reason: '   ' }, ctx), code('INVALID_INPUT'));
+  // A changed remote identity invalidates the decision; stage-only polling and unrelated revisions do not.
+  f.db.transaction(tx => { const s = structuredClone(read()), prior = s.revision; s.revision = system.newRef('rev'); s.jobs[0]!.providerPromptId = 'different-remote'; tx.production.save(s, prior); });
+  assert.throws(() => production.videoJobClose(close, ctx), code('REVISION_CONFLICT'));
+  const current = request();
+  f.db.transaction(tx => { const s = structuredClone(read()), prior = s.revision; s.revision = system.newRef('rev'); s.jobs[0]!.stage = '继续核对'; s.jobs[0]!.updatedAt = system.now();
+    const unrelated = { ...s.jobs[0]!, jobRef: 'unrelated-job', planRef: 'unrelated-plan' }; delete unrelated.cancelRequestedAt; delete unrelated.cancelAttemptedAt; s.jobs.push(unrelated); tx.production.save(s, prior); });
+  const closed = production.videoJobClose(current, ctx); assert.equal(read().jobs[0]!.status, 'cancelled'); assert.equal(task().canRetry, false);
+  assert.equal(read().jobs[0]!.localClosure?.remoteStatus, 'unconfirmed'); assert.equal(read().jobs[0]!.providerPromptId, 'different-remote');
+  assert.deepEqual(production.videoJobClose(current, ctx), { ...closed, replayed: true });
+  assert.throws(() => production.videoJobClose({ ...current, reason: '不同原因' }, ctx), code('IDEMPOTENCY_CONFLICT'));
+  await assert.rejects(production.videoJobRetry({ scopeRef: f.scopeRef, jobRef: 'offline-job', expectedProductionRevision: read().revision, idempotencyKey: 'no-automatic-retry' }, ctx), code('INVALID_INPUT'));
+  const preview = f.preview([{ kind: 'shot', ref: f.shot.ref }]); assert.equal(preview.blockers.length, 0, '其他无关运行任务不阻止删除');
+  const deleted = f.remove([{ kind: 'shot', ref: f.shot.ref }]); assert.deepEqual(read().jobs.map(j => j.jobRef), ['unrelated-job']);
+  assert.deepEqual(production.videoJobClose(current, ctx), { ...closed, replayed: true }, '删除后仍能核对原请求');
+  await f.restore(deleted.trashRef); assert.equal(read().jobs.find(j => j.jobRef === 'offline-job')!.localClosure?.reason, current.reason);
+  assert.equal(production.pendingJobs().some(j => j.jobRef === 'offline-job'), false, '恢复不会复活旧任务');
+  for (const status of ['submitting', 'collecting'] as const) {
+    setJobs(status); production.videoJobCancel({ scopeRef: f.scopeRef, jobRef: 'offline-job', expectedProductionRevision: read().revision, idempotencyKey: `cancel-${status}` }, ctx);
+    assert.equal(task().canClose, false); assert.throws(() => production.videoJobClose(request(), ctx), code('INVALID_INPUT'));
+  }
+});
+
+test('迟到云端完成响应不能覆盖本地终态，也不能复活已回收的任务；HTTP 与 MCP 共用结束入口', async t => {
+  let release!: (value: Awaited<ReturnType<ComfyClient['inspect']>>) => void, releaseBeforeDelete!: typeof release;
+  const result = new Promise<Awaited<ReturnType<ComfyClient['inspect']>>>(resolve => { release = resolve; });
+  const beforeDelete = new Promise<Awaited<ReturnType<ComfyClient['inspect']>>>(resolve => { releaseBeforeDelete = resolve; });
+  const f = await fixture(t, system, { inspect: ({ promptId }) => promptId === 'remote-before-delete' ? beforeDelete : result }), production = f.app.production!, now = system.now();
+  f.db.transaction(tx => { const s = structuredClone(tx.production.read(f.scopeRef)!); const prior = s.revision; s.revision = 'pending-cloud';
+    s.jobs = [{ jobRef: 'late-job', planRef: f.plan.ref, planVersion: 1, providerUrl: 'https://offline.example.test', providerPromptId: 'remote', status: 'running', cancelRequestedAt: now, cancelAttemptedAt: now, stage: '核对', createdAt: now, updatedAt: now }]; s.jobs.push({ ...s.jobs[0]!, jobRef: 'late-before-delete', providerPromptId: 'remote-before-delete' }); tx.production.save(s, prior); });
+  const worker = production.advanceJob(f.scopeRef, 'late-job'), workerBeforeDelete = production.advanceJob(f.scopeRef, 'late-before-delete');
+  const task = f.app.taskRead({ query: 'late-job' }, ctx).tasks[0]!; if (task.kind !== 'video') throw new Error('video task expected');
+  const server = createServer({ application: f.app, instanceId: 'close-isolation', credentials: [{ token: 'isolation-token', context: ctx }] }); t.after(() => server.close());
+  const input = { scopeRef: f.scopeRef, jobRef: 'late-job', expectedJobVersion: task.jobControlVersion, reason: '关闭云机后清理旧任务。', idempotencyKey: 'close-via-http' };
+  assert.ok(createCapabilities(f.app).some(cap => cap.name === 'video_job_close'));
+  assert.equal((await server.inject({ method: 'POST', url: '/api/production/job/close', payload: input })).statusCode, 401);
+  const response = await server.inject({ method: 'POST', url: '/api/production/job/close', headers: { authorization: 'Bearer isolation-token' }, payload: input }); assert.equal(response.statusCode, 200);
+  const other = f.app.taskRead({ query: 'late-before-delete' }, ctx).tasks[0]!; if (other.kind !== 'video') throw new Error('video task expected');
+  production.videoJobClose({ ...input, jobRef: other.taskRef, expectedJobVersion: other.jobControlVersion, idempotencyKey: 'close-before-delete' }, ctx);
+  releaseBeforeDelete({ status: 'complete', filename: 'terminal-late.mp4', subfolder: '', type: 'output' }); await workerBeforeDelete;
+  const terminal = f.db.read.production.read(f.scopeRef)!.jobs.find(j => j.jobRef === 'late-before-delete')!; assert.equal(terminal.status, 'cancelled'); assert.equal(terminal.remoteOutput, undefined);
+  const deleted = f.remove([{ kind: 'shot', ref: f.shot.ref }]);
+  release({ status: 'complete', filename: 'late.mp4', subfolder: '', type: 'output' }); await worker;
+  assert.equal(f.db.read.production.read(f.scopeRef)!.jobs.length, 0);
+  await f.restore(deleted.trashRef); const restored = f.db.read.production.read(f.scopeRef)!.jobs[0]!;
+  assert.equal(restored.status, 'cancelled'); assert.equal(restored.output, undefined); assert.equal(restored.remoteOutput, undefined); assert.equal(restored.localClosure?.remoteStatus, 'unconfirmed');
 });

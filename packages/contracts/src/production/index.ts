@@ -183,6 +183,9 @@ export const VideoJobRecordSchema = Type.Object({ jobRef: ReferenceSchema, planR
   output: Type.Optional(VideoFileRecordSchema), errorCode: Type.Optional(Type.String()), stage: Type.String(),
   retryOfJobRef: Type.Optional(ReferenceSchema), cancelRequestedAt: Type.Optional(Type.String()),
   cancelAttemptedAt: Type.Optional(Type.String()),
+  localClosure: Type.Optional(Type.Object({ closedAt: Type.String(), closedBy: Type.String(), reason: Type.String(),
+    remoteStatus: Type.Literal('unconfirmed'), priorStatus: Type.Union([Type.Literal('running'), Type.Literal('reconciling')]),
+  }, { additionalProperties: false })),
   statusHistory: Type.Optional(Type.Array(Type.Object({ status: VideoJobStatusSchema, enteredAt: Type.String() }, { additionalProperties: false }))),
   createdAt: Type.String(), updatedAt: Type.String(),
 }, { additionalProperties: false });
@@ -324,6 +327,11 @@ export type VoiceIdentitySaveInput = Static<typeof VoiceIdentitySaveInputSchema>
 export const VideoJobSubmitInputSchema = Type.Object({ ...WriteBase, planRef: ReferenceSchema,
   serverRef: Type.Optional(ReferenceSchema),
   expectedPlanVersion: Type.Integer({ minimum: 1 }) }, { additionalProperties: false });
+export const VideoJobCloseInputSchema = Type.Object({ scopeRef: ReferenceSchema, jobRef: ReferenceSchema,
+  expectedJobVersion: ReferenceSchema, idempotencyKey: IdempotencyKeySchema,
+  reason: Type.String({ minLength: 1, maxLength: 2000 }),
+}, { additionalProperties: false });
+export type VideoJobCloseInput = Static<typeof VideoJobCloseInputSchema>;
 export const VideoJobCancelInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema }, { additionalProperties: false });
 export const VideoJobRetryInputSchema = Type.Object({ ...WriteBase, jobRef: ReferenceSchema, serverRef: Type.Optional(ReferenceSchema) }, { additionalProperties: false });
 export const VideoBatchSubmitInputSchema = Type.Object({ ...WriteBase, name: Type.String({ minLength: 1, maxLength: 200 }), source: CreativeSourceSchema,

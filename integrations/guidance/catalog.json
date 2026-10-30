@@ -1,14 +1,14 @@
 {
-  "resourceVersion": "0.62.0",
+  "resourceVersion": "0.63.0",
   "topics": [
     {"topic":"overview","title":"继续作品与现状","purpose":"轻量查看当前保存状态和进度，不拉全文及历史档案","guideRef":"shared/project-overview","actions":["project_list","project_overview"]},
     {"topic":"start","title":"方向与共创","purpose":"新作品、讨论方向与共创范围","guideRef":"co-creation","actions":["project_list","project_open","project_create","context_read","changes_commit"]},
     {"topic":"script","title":"剧本与人物","purpose":"场次、对白和正式内容的写作修改","guideRef":"storycraft","actions":["context_read","graph_query","script_outline_read","impact_assess","changes_commit"]},
     {"topic":"shots","title":"分镜与拍法","purpose":"剧情节拍、动作覆盖、调度和摄影","guideRef":"shot-planning","actions":["context_read","production_read","shot_save","craft_library_read","craft_read"]},
     {"topic":"assets","title":"视觉素材","purpose":"人物、场景和道具图片的设计、导入、复核与采用","guideRef":"visual-assets","actions":["asset_context_read","studio_read","image_prepare","visual_subject_save","visual_prompt_save","asset_import","visual_import","asset_adopt","visual_adopt","image_preview"]},
-    {"topic":"recycle","title":"删除与恢复","purpose":"删除预览、关联回收和保留后来编辑的恢复","guideRef":"shared/recycle","actions":["content_catalog_read","content_delete_preview","content_delete","recycle_bin_read","recycle_bin_restore"]},
+    {"topic":"recycle","title":"删除与恢复","purpose":"删除预览、关联回收和保留后来编辑的恢复","guideRef":"shared/recycle","actions":["content_catalog_read","content_delete_preview","content_delete","recycle_bin_read","recycle_bin_restore","task_read","video_job_cancel","video_job_close"]},
     {"topic":"review","title":"审读与返修","purpose":"准确版本评稿、返修、复查及版本比较","guideRef":"script-review","actions":["creative_review_read","creative_review_save","creative_review_decision_save","creative_revision_save","creative_recheck_save","versions_list","versions_compare"]},
-    {"topic":"video","title":"视频制作","purpose":"实际工作流的视频提示、执行和审看","guideRef":"video-prompting","actions":["production_read","video_prompt_save","video_plan_save","video_plan_read","video_job_submit","video_job_cancel","task_read","video_inspect"]},
+    {"topic":"video","title":"视频制作","purpose":"实际工作流的视频提示、执行和审看","guideRef":"video-prompting","actions":["production_read","video_prompt_save","video_plan_save","video_plan_read","video_job_submit","video_job_cancel","video_job_close","task_read","video_inspect"]},
     {"topic":"editing","title":"剪辑与成片","purpose":"选择真实素材、剪辑顺序、预演和导出","guideRef":"film-editing","actions":["production_read","sequence_save","film_preview_submit","film_preview_read","film_export_submit","film_export_read"]},
     {"topic":"research","title":"创作调研","purpose":"补齐本作现实依据、生活材料和专业知识","guideRef":"creative-research","actions":["context_read","graph_query","changes_commit"]},
     {"topic":"series","title":"连续剧与系列","purpose":"系列上下文、跨集人物与伏笔接续","guideRef":"serial-creation","actions":["series_context_read","script_outline_read","context_read","changes_commit"]},

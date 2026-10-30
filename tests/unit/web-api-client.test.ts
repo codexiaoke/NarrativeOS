@@ -15,7 +15,7 @@ test('已打开的旧网页遇到新任务字段时提示更新，保留契约�
     taskRef: 'job', kind: 'video', projectRef: 'project', projectName: '作品', scopeRef: 'scope', branchRef: 'branch', productionRevision: 'production', title: '镜头',
     job: { jobRef: 'job', planRef: 'plan', planVersion: 1, status: 'succeeded', stage: '视频已生成', createdAt: '2026-10-08T14:00:00Z', updatedAt: '2026-10-08T14:01:00Z',
       outputArtifacts: [{ filename: 'manifest.json', sha256: 'a'.repeat(64), sizeBytes: 1, mimeType: 'application/json' }] },
-    timing: { totalMs: 60000, partial: true, stages: [] }, canRetry: false, canCancel: false, needsReview: false, adopted: false,
+    jobControlVersion: 'job-version', canClose: false, timing: { totalMs: 60000, partial: true, stages: [] }, canRetry: false, canCancel: false, needsReview: false, adopted: false,
   }], total: 1, active: 0, succeeded: 1, failed: 0, cancelled: 0, nextCursor: null };
   const legacy = Type.Object({ ...TaskReadOutputSchema.properties, tasks: Type.Array(Type.Object({ ...VideoTaskSchema.properties,
     job: Type.Omit(VideoJobRecordSchema, ['providerUrl', 'remoteOutput', 'remotePack', 'outputArtifacts']),

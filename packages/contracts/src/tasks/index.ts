@@ -15,6 +15,7 @@ export const VideoTaskSchema = Type.Object({ taskRef: ReferenceSchema, kind: Typ
   projectName: Type.String(), scopeRef: ReferenceSchema, branchRef: ReferenceSchema, productionRevision: ReferenceSchema,
   title: Type.String(), job: Type.Omit(VideoJobRecordSchema, ['providerUrl', 'remoteOutput', 'remotePack']), timing: TaskTimingSchema,
   batchName: Type.Optional(Type.String()),
+  jobControlVersion: ReferenceSchema, canClose: Type.Boolean(),
   canRetry: Type.Boolean(), canCancel: Type.Boolean(), needsReview: Type.Boolean(), adopted: Type.Boolean(),
 }, { additionalProperties: false });
 export const FilmTaskSchema = Type.Object({ taskRef: ReferenceSchema, kind: Type.Literal('film'), projectRef: ReferenceSchema,

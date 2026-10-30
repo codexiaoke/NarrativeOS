@@ -19,6 +19,7 @@ import assert from 'node:assert/strict';
 import { defaultApplicationConfig } from '@narrativeos/contracts/configuration';
 import { IdentitySchema, ActiveReleaseSchema } from '@narrativeos/contracts/runtime';
 import { readPrivateJson, initializeRuntime } from '@narrativeos/adapters/files';
+import { VideoJobCloseInputSchema } from '@narrativeos/contracts/production';
 import { Value } from '@narrativeos/contracts/common';
 import { ProjectCreateOutputSchema, ProjectCoverImportInputSchema, ProjectCoverWriteOutputSchema, ProjectCoverStateSchema } from '@narrativeos/contracts/projects';
 import { ChangesCommitInputSchema, ChangesCommitOutputSchema, ContentReadOutputSchema, EntityPayloadSchema, ImpactOutputSchema } from '@narrativeos/contracts/changes';
@@ -177,7 +178,7 @@ try {
     if (client === 'codex') assert.equal(await readFile(join(destination, 'skills/video-prompting/references/minimax-h3.md'), 'utf8'),
       await readFile(join(active.packageDirectory, 'resources/skills/video-prompting/references/minimax-h3.md'), 'utf8'));
     const resources = JSON.parse(await readFile(join(destination, 'narrativeos-resources.json'), 'utf8'));
-    assert.equal(resources.contractVersion, '0.26.0');
+    assert.equal(resources.contractVersion, '0.27.0');
     for (const [file, digest] of Object.entries(resources.files)) assert.equal(createHash('sha256').update(await readFile(join(destination, file))).digest('hex'), digest);
     for (const schema of EntityPayloadSchema.anyOf) {
       const file = join(destination, 'skills', entrySkill, 'references/contracts', `${schema.properties.entityType.const}.json`);
@@ -222,10 +223,11 @@ try {
       await client.connect(new StdioClientTransport({ command: process.execPath, args: [launcher, 'mcp', '--stdio', '--client', name, '--profile', 'full'], cwd: scratch }));
       clients.push(client);
       const tools = (await client.listTools()).tools;
-      assert.equal(tools.length, 114);
+      assert.equal(tools.length, 115);
       for (const [toolName, inputSchema, outputSchema] of [
         ['narrativeos_guide', GuidanceReadInputSchema, GuidanceReadOutputSchema],
         ['project_overview', ProjectOverviewInputSchema, ProjectOverviewOutputSchema],
+        ['video_job_close', VideoJobCloseInputSchema, ProductionWriteOutputSchema],
         ['content_catalog_read', Recycle.RecycleCatalogInputSchema, Recycle.RecycleCatalogOutputSchema],
         ['content_delete_preview', Recycle.RecyclePreviewInputSchema, Recycle.RecyclePreviewOutputSchema],
         ['content_delete', Recycle.RecycleDeleteInputSchema, Recycle.RecycleWriteOutputSchema],

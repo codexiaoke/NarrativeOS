@@ -33,7 +33,7 @@ import { MediaReadInputSchema, MediaReadOutputSchema, LookSaveInputSchema, Requi
 import { StudioReadInputSchema, StudioReadOutputSchema, VisualSubjectSaveInputSchema, VisualPromptSaveInputSchema,
   VisualImportInputSchema, VisualAdoptInputSchema, VisualReviewInputSchema, StudioWriteOutputSchema } from '@narrativeos/contracts/studio';
 import { ProductionReadInputSchema, ProductionReadOutputSchema, ShotSaveInputSchema, SpatialLayoutSaveInputSchema, VideoPromptSaveInputSchema, VideoPromptDeleteInputSchema,
-  WorkflowRegisterInputSchema, VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, VideoJobCancelInputSchema,
+  WorkflowRegisterInputSchema, VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, VideoJobCancelInputSchema, VideoJobCloseInputSchema,
   VideoJobRetryInputSchema, VideoFeedbackSaveInputSchema, VideoAdoptInputSchema, SequenceSaveInputSchema,
   ReferenceMediaImportInputSchema, ProductionWriteOutputSchema, WorkflowCheckInputSchema, WorkflowCheckOutputSchema } from '@narrativeos/contracts/production';
 import { VoiceIdentityReadInputSchema, VoiceIdentityReadOutputSchema, VoiceIdentitySaveInputSchema, ReferenceMediaReuseInputSchema } from '@narrativeos/contracts/production';
@@ -183,6 +183,8 @@ export function createCapabilities(application: Application): readonly Capabilit
         inputSchema: VideoJobSubmitInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: production.videoJobSubmit }),
       define({ name: 'video_job_cancel', path: '/api/production/job/cancel', description: '取消尚未提交云端的任务；已提交时只针对该任务请求云端定向取消，未确认停止前继续核对结果，不误停其他任务。返回后从 production_read 查看真实状态。',
         inputSchema: VideoJobCancelInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: production.videoJobCancel }),
+      define({ name: 'video_job_close', path: '/api/production/job/close', description: '用户明确要求在取消无法确认时结束本地跟踪，或云机关闭后清理旧任务时使用。先 task_read 取得 jobControlVersion 作为 expectedJobVersion。只结束已请求取消且无待保存结果的运行/核对任务，记录原因和云端状态未确认；不声称云端已取消，不停止其他任务，不生成或重试。随后可正常预览删除关联内容。',
+        inputSchema: VideoJobCloseInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: false, run: production.videoJobClose }),
       define({ name: 'video_job_retry', path: '/api/production/job/retry', description: '对已失败或已取消的任务创建新尝试，保留原任务记录；如果镜头、提示词、工作流或参考已变化则先复核方案。提交后立即返回新 jobRef。',
         inputSchema: VideoJobRetryInputSchema, outputSchema: ProductionWriteOutputSchema, permission: 'write', readOnly: false, idempotent: true, external: true, run: production.videoJobRetry }),
       define({ name: 'video_feedback_save', path: '/api/production/video/feedback', description: '对已保存的视频候选按时间点记录节奏、动作、人物质感、空间、声音或意外文字等具体问题。保留原片与提示词版本供局部返修；反馈不等于采用。',

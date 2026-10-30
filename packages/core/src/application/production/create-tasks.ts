@@ -6,6 +6,7 @@ import type { System } from '../../ports/system.js';
 import type { ExecutionContext } from '../execution-context.js';
 import { authorize } from '../access/authorize.js';
 import { isTerminal, jobTiming } from '../../domain/production/job-timing.js';
+import { canCloseVideoJob, videoJobControlVersion } from '../../domain/production/job-control.js';
 import { filmSummaries } from './create-films.js';
 export function createTasks(ports: { persistence: Persistence; system: System; readProduction?: (scopeRef: string, ctx: ExecutionContext) => ProductionReadOutput }) {
   const { persistence, system } = ports;
@@ -30,10 +31,11 @@ export function createTasks(ports: { persistence: Persistence; system: System; r
           if (input.batchRef && job.batchRef !== input.batchRef) continue;
           if (input.serverRef && saved.serverRef !== input.serverRef) continue;
           if (input.statuses && !input.statuses.includes(job.status)) continue;
-          if (query && !`${project.project.name}\n${title}\n${job.stage}\n${job.serverName ?? ''}\n${batch?.name ?? ''}`.toLocaleLowerCase().includes(query)) continue;
+          if (query && !`${job.jobRef}\n${project.project.name}\n${title}\n${job.stage}\n${job.serverName ?? ''}\n${batch?.name ?? ''}`.toLocaleLowerCase().includes(query)) continue;
           tasks.push({ taskRef: job.jobRef, kind: 'video', projectRef: project.project.projectRef, projectName: project.project.name,
             branchRef: project.scope.branchRef, scopeRef, productionRevision: state.revision, title, job, timing: jobTiming(saved, observedAt), needsReview, ...(batch ? { batchName: batch.name } : {}),
-            canCancel: !isTerminal(job.status), canRetry: ['failed', 'cancelled'].includes(job.status) && !needsReview,
+            jobControlVersion: videoJobControlVersion(saved, system.fingerprint), canClose: canCloseVideoJob(saved),
+            canCancel: !isTerminal(job.status) && !job.cancelRequestedAt, canRetry: !job.localClosure && ['failed', 'cancelled'].includes(job.status) && !needsReview,
             adopted: (state.videoAdoptions ?? []).filter(row => row.planRef === job.planRef && row.planVersion === job.planVersion).at(-1)?.jobRef === job.jobRef });
         }
         if ((!input.kinds || input.kinds.includes('film')) && !input.serverRef && !input.batchRef) for (const row of filmSummaries(state, system.fingerprint)) {

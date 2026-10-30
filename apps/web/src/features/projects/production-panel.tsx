@@ -183,7 +183,7 @@ export function ProductionPanel({ scopeRef, mode = 'production', initialJobRef }
           planContent={<DirectorExecution scopeRef={scopeRef} data={data} plan={plan} locked={locked} submitting={busy} hasServer={!!selectedServer}
             continuationBlocked={busy || !!recovery.pending || batchLocked || sequenceLocked || continuationLocks.some(key => key !== `${plan?.planRef}:${plan?.version}` && !key.startsWith(`${plan?.planRef}:${plan?.version}:`))}
             onSubmit={row => void submit(row.planRef, row.version)} onSetup={() => setViewMode('setup')} onChanged={() => setRefresh(value => value + 1)} onLockedChange={setContinuationLock} />}
-          jobControls={segment && <DirectorJobActions scopeRef={scopeRef} data={data} segment={segment} locked={locked} hasServer={!!selectedServer} onJobAction={(ref, action) => void jobAction(ref, action)} onAdopt={ref => setAdoptionChoice({ jobRef: ref, note: '' })}>{adoptionForm}</DirectorJobActions>}
+          jobControls={segment && <DirectorJobActions onChanged={refreshProgress} scopeRef={scopeRef} data={data} segment={segment} locked={locked} hasServer={!!selectedServer} onJobAction={(ref, action) => void jobAction(ref, action)} onAdopt={ref => setAdoptionChoice({ jobRef: ref, note: '' })}>{adoptionForm}</DirectorJobActions>}
           feedbackForm={feedbackForm} onRecord={(segment, shot, at) => { if (segment.video) { setNotice(''); setFeedbackChoice({ jobRef: segment.video.jobRef, dimension: 'pacing', at: String(Number(at.toFixed(2))), description: '', context: `${segment.title} · ${shot?.shot?.title ?? '当前分镜'}${shot ? `（计划区间 ${shotRangeText(shot)}）` : ''}` }); } }} />
         {viewMode !== 'director' && <>{feedbackForm}{adoptionForm}</>}
       </>}

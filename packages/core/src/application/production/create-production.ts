@@ -3,12 +3,12 @@ import { BusinessError, Value } from '@narrativeos/contracts/common';
 import type { ContentSnapshot } from '@narrativeos/contracts/changes';
 import type { SceneData } from '@narrativeos/contracts/script';
 import { WorkflowGraphSchema, ProductionReadInputSchema, ShotSaveInputSchema, VideoPromptSaveInputSchema, WorkflowRegisterInputSchema,
-  VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, VideoJobCancelInputSchema, VideoJobRetryInputSchema,
+  VideoPlanSaveInputSchema, VideoJobSubmitInputSchema, VideoJobCancelInputSchema, VideoJobCloseInputSchema, VideoJobRetryInputSchema,
   VideoFeedbackSaveInputSchema, VideoAdoptInputSchema,
   SequenceSaveInputSchema, type ProductionReadOutput, type ProductionState,
   ReferenceMediaImportInputSchema, SpatialLayoutSaveInputSchema, type ReferenceMediaImportInput, type SpatialLayoutSaveInput,
   type ProductionWriteOutput, type ShotSaveInput, type VideoPromptSaveInput, type WorkflowRegisterInput,
-  type VideoPlanSaveInput, type VideoJobSubmitInput, type VideoJobCancelInput, type VideoJobRetryInput,
+  type VideoPlanSaveInput, type VideoJobSubmitInput, type VideoJobCancelInput, type VideoJobCloseInput, type VideoJobRetryInput,
   type VideoFeedbackSaveInput, type VideoAdoptInput,
   type SequenceSaveInput, type SequenceRecord,
   type VideoJobRecord, type WorkflowGraph, type WorkflowRecord,
@@ -36,6 +36,7 @@ import { compileSequencePost, compileSequenceRehearsal } from './sequence-post.j
 import { createFilms, filmSummaries } from './create-films.js';
 import type { FilmRenderer } from '../../ports/film-renderer.js';
 import { selectGenerationServer } from '../../domain/production/server-catalog.js';
+import { canCloseVideoJob, videoJobControlVersion } from '../../domain/production/job-control.js';
 import { requestVideoCancellation } from '../../domain/production/job-cancellation.js';
 import type { GenerationServerCatalog } from '@narrativeos/contracts/configuration';
 import { dispatchPredecessorPending, schedulableVideoJobs } from '../../domain/production/job-scheduling.js';
@@ -313,6 +314,25 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     if (!('ref' in prior.result)) throw new Error('Unexpected production operation result.');
     return { ...prior.result, replayed: true };
   }
+  function controlJob(action: string, input: { scopeRef: string; jobRef: string; idempotencyKey: string }, ctx: ExecutionContext,
+    change: (job: VideoJobRecord, state: ProductionState) => boolean): ProductionWriteOutput {
+    scope(input.scopeRef, ctx, 'write');
+    return persistence.transaction(tx => {
+      const prior = tx.operations.find({ clientId: ctx.clientId, action, scopeRef: input.scopeRef, key: input.idempotencyKey });
+      if (prior) {
+        if (prior.fingerprint !== system.fingerprint(input)) throw new BusinessError({ code: 'IDEMPOTENCY_CONFLICT', message: '这次操作标识已用于另一项制作。', retryable: false });
+        if (!('ref' in prior.result)) throw new Error('Unexpected production operation result.');
+        return { ...prior.result, replayed: true };
+      }
+      scope(input.scopeRef, ctx, 'write', tx);
+      const state = structuredClone(readState(input.scopeRef, tx)), revision = state.revision;
+      const job = state.jobs.find(row => row.jobRef === input.jobRef) ?? missing();
+      if (change(job, state)) { state.revision = system.newRef('production_rev'); saveState(state, revision, tx); }
+      const result: ProductionWriteOutput = { revision: state.revision, ref: job.jobRef, replayed: false };
+      tx.operations.save({ clientId: ctx.clientId, action, scopeRef: input.scopeRef, key: input.idempotencyKey, fingerprint: system.fingerprint(input), result });
+      return result;
+    });
+  }
   async function selectedServer(serverRef?: string) {
     return selectGenerationServer(await ports.getComfyServers(), serverRef);
   }
@@ -451,10 +471,13 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
   function updateJob(scopeRef: string, jobRef: string, change: (job: VideoJobRecord) => void, expectedStatus?: VideoJobRecord['status']) {
     return persistence.transaction(tx => {
       const state = structuredClone(readState(scopeRef, tx));
-      const priorRevision = state.revision, job = state.jobs.find(item => item.jobRef === jobRef) ?? missing();
+      const priorRevision = state.revision, job = state.jobs.find(item => item.jobRef === jobRef);
+      if (!job || ['succeeded', 'failed', 'cancelled'].includes(job.status)) return false;
       if (expectedStatus && job.status !== expectedStatus) return false;
-      const previousStatus = job.status;
-      change(job); job.updatedAt = system.now();
+      const previousStatus = job.status, previous = system.fingerprint(job);
+      change(job);
+      if (previous === system.fingerprint(job)) return false;
+      job.updatedAt = system.now();
       if (job.status !== previousStatus) (job.statusHistory ??= []).push({ status: job.status, enteredAt: job.updatedAt });
       state.revision = system.newRef('production_rev'); saveState(state, priorRevision, tx);
       return true;
@@ -833,11 +856,23 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     },
     videoJobCancel(input: VideoJobCancelInput, ctx: ExecutionContext): ProductionWriteOutput {
       if (!Value.Check(VideoJobCancelInputSchema, input)) invalid('取消任务参数无效。');
-      return write('video_job_cancel', input, ctx, state => {
-        const job = state.jobs.find(item => item.jobRef === input.jobRef) ?? missing();
-        if (['succeeded', 'failed', 'cancelled'].includes(job.status)) invalid('这项任务已经结束。');
-        requestVideoCancellation(job, system.now());
-        return { ref: job.jobRef };
+      return controlJob('video_job_cancel', input, ctx, (job, state) => {
+        // Repeated requests are safe no-ops, including an old project revision.
+        if (job.cancelRequestedAt || ['succeeded', 'failed', 'cancelled'].includes(job.status)) return false;
+        if (state.revision !== input.expectedProductionRevision) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '制作记录已更新，请刷新后取消。', retryable: false, currentRevision: state.revision });
+        return requestVideoCancellation(job, system.now());
+      });
+    },
+    videoJobClose(input: VideoJobCloseInput, ctx: ExecutionContext): ProductionWriteOutput {
+      if (!Value.Check(VideoJobCloseInputSchema, input) || !input.reason.trim()) invalid('请指定任务、当前任务版本和结束跟踪的原因。');
+      return controlJob('video_job_close', input, ctx, job => {
+        if (videoJobControlVersion(job, system.fingerprint) !== input.expectedJobVersion) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '这项任务已有新状态，请刷新后再决定是否结束跟踪。', retryable: false });
+        if (!canCloseVideoJob(job)) invalid('只能结束已请求取消、仍在运行或核对且尚无待保存结果的任务跟踪；提交和保存过程中请先等待。');
+        const now = system.now();
+        job.localClosure = { closedAt: now, closedBy: ctx.clientId, reason: input.reason.trim(), remoteStatus: 'unconfirmed', priorStatus: job.status as 'running' | 'reconciling' };
+        job.status = 'cancelled'; job.stage = '已结束本地跟踪；云端取消未确认，不再自动核对、收回结果或重试'; job.updatedAt = now;
+        (job.statusHistory ??= []).push({ status: 'cancelled', enteredAt: now });
+        return true;
       });
     },
     async videoJobRetry(input: VideoJobRetryInput, ctx: ExecutionContext): Promise<ProductionWriteOutput> {
@@ -845,6 +880,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       scope(input.scopeRef, ctx, 'write');
       const replay = replayWrite('video_job_retry', input, ctx); if (replay) return replay;
       const retryJob = persistence.read.production.read(input.scopeRef)?.jobs.find(job => job.jobRef === input.jobRef) ?? missing();
+      if (retryJob.localClosure) invalid('这项任务仅结束了本地跟踪，云端结果未确认，不能直接重试；新生成须另行明确授权。');
       await validatePlanFiles(input.scopeRef, retryJob.planRef, retryJob.planVersion);
       const server = await selectedServer(input.serverRef); const providerUrl = server.apiUrl.trim();
       return write('video_job_retry', input, ctx, (state, narrative) => {
