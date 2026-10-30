@@ -36,3 +36,5 @@ npx --yes @codexiaoke/narrativeos@latest connect --client codex --install
 使用自定义实例目录时，上述命令都追加相同的 `--root "/path/to/NarrativeOSService"`。导出包在用户自己的电脑生成，使用该电脑的稳定 launcher 和 Node 路径。
 
 官方格式依据：[Package your plugin](https://developers.openai.com/plugins/build/plugins)。资源与契约版本见同目录 `integration.json` 及导出后的 `narrativeos-resources.json`。
+
+删除、回收站及恢复与网页、WorkBuddy 共用业务接口；明确删除范围后先预览关联，恢复只合并被删记录。使用方法由 revision-review 与共享删除恢复指南提供。

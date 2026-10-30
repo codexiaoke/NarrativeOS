@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "client": "workbuddy",
-  "resourceVersion": "0.59.0",
-  "contractVersion": "0.23.0",
+  "resourceVersion": "0.60.0",
+  "contractVersion": "0.24.0",
   "skills": [
     "co-creation",
     "storycraft",
@@ -47,8 +47,8 @@
       "description_en": "Research Chinese lived experience, factual constraints and professional directing, camera or setting methods for the current story or production problem, with evidence limits and concrete application."
     },
     "revision-review": {
-      "display_name": "NarrativeOS 版本与修改评估",
-      "description_en": "Compare saved NarrativeOS drafts, assess change impact or restore a version selected by the user."
+      "display_name": "版本、删除与恢复",
+      "description_en": "Compare saved versions, assess dependencies, delete creative content into the recycle bin, and restore deleted scripts, shots or assets without overwriting later edits."
     },
     "visual-assets": {
       "display_name": "NarrativeOS 视觉素材",
