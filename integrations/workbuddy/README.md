@@ -18,6 +18,21 @@
 
 ## 导出和安装
 
+已安装包含统一入口安装器的 NarrativeOS 版本后，在同一台电脑终端执行：
+
+```sh
+npx --yes @codexiaoke/narrativeos@latest connect --client workbuddy --install
+```
+
+`@latest` 仅适用于相应更新已公开发布的版本。使用本机验证版时，直接调用已安装入口，避免改用公开旧版 CLI：
+
+```sh
+node "$HOME/Library/Application Support/NarrativeOSService/program/bin/launcher.mjs" connect --client workbuddy --install
+```
+
+命令执行后在 WorkBuddy 新聊天中验证；本机已接入时不需要重复安装。新机器还需按上文保存一次全局指令，专家注册不是普通聊天的前置条件。
+
+
 `connect --client workbuddy` 生成新的本机接入目录，包含 `.codebuddy-plugin/plugin.json`、`agents/narrativeos.md`、`mcp.json`、头像、一个入口技能及哈希清单。`--output` 必须是新目录。专家声明使用 `skills` 预加载入口，并通过 `dependencies.mcpServers` 关联 MCP。接入包不含服务凭证，不自动发布市场。
 
 `connect --client workbuddy --install` 校验接入包后，安装入口至 `~/.workbuddy/skills/narrativeos`，合并 `~/.workbuddy/mcp.json` 的 NarrativeOS 启动项。其他技能、连接器及配置字段保留。此前由 NarrativeOS 发布的 27 个独立技能移到 `~/.workbuddy/narrativeos-backups/<本次备份>/`，保留用户修改，不在技能列表里继续与入口竞争。

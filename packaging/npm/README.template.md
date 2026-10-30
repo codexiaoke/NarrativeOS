@@ -20,6 +20,24 @@ npx --yes @codexiaoke/narrativeos@latest status
 npx --yes @codexiaoke/narrativeos@latest doctor
 ```
 
+## 接入 WorkBuddy
+
+安装 WorkBuddy 后，在已安装 NarrativeOS 的同一台电脑执行：
+
+```sh
+npx --yes @codexiaoke/narrativeos@latest connect --client workbuddy --install
+```
+
+命令把统一入口技能安装到 `~/.workbuddy/skills/narrativeos`，合并 `~/.workbuddy/mcp.json` 的 NarrativeOS 连接，保留其他连接器及技能，并备份原配置。导出的接入说明含一次性全局接入指令；在 WorkBuddy「设置 → 个性化 → 给 WorkBuddy 的指令」保存后，普通新聊天可直接讨论作品，无需先选专家或技能。文件安装回执不代表宿主账号设置已保存；已有设置无需重复。
+
+不需要先安装 Codex。“NarrativeOS 作品助手”专家是可选入口；仅导出供手动导入时执行：
+
+```sh
+npx --yes @codexiaoke/narrativeos@latest connect --client workbuddy --output /absolute/path/to/new-workbuddy-directory
+```
+
+导出目录须为新目录。安装或更新后，在 WorkBuddy 新聊天中验证连接。
+
 ## 导入 Codex 自定义插件
 
 安装 Codex 后执行：
@@ -44,8 +62,6 @@ npx --yes @codexiaoke/narrativeos@latest connect --client codex --output /absolu
 
 手动导入方式见导出目录内的接入说明。插件包含本机 Node 和稳定 launcher 的路径，应在安装服务的同一台电脑使用，不包含服务凭证。生成插件目录不等于已安装；只有 --install 完成并核对成功才返回 installed: true。
 
-WorkBuddy 使用 `connect --client workbuddy --install` 安装统一入口和固定常用 MCP 配置，保留其他连接器及技能。导出的接入说明含一次性全局接入指令，经 WorkBuddy「个性化 → 给 WorkBuddy 的指令」保存后，普通新聊天可直接讨论作品，无需先选专家或技能；文件安装回执不冒充宿主账号设置已保存。作品助手专家保留为可选入口。
-
 ## 更新到最新版
 
 在原安装电脑上依次执行，第一条成功后再执行第二条：
@@ -55,7 +71,13 @@ npx --yes @codexiaoke/narrativeos@latest upgrade
 npx --yes @codexiaoke/narrativeos@latest connect --client codex --install
 ```
 
-第一条更新本地服务，第二条更新 Codex 插件及技能。更新先下载、检查、备份数据库，再激活新版本；保留配置、凭证、作品和媒体。完成后刷新网页，在 Codex 中新开对话。
+WorkBuddy 用户把第二条替换为：
+
+```sh
+npx --yes @codexiaoke/narrativeos@latest connect --client workbuddy --install
+```
+
+第一条更新本地服务，第二条更新所选客户端的接入资源。更新先下载、检查、备份数据库，再激活新版本；保留配置、凭证、作品和媒体。完成后刷新网页，在对应客户端中新开对话。
 
 使用 `doctor` 查看本机服务版本与运行状态。使用自定义实例目录时，上述命令都追加相同的 `--root "/path/to/NarrativeOSService"`。更新中断时使用 `upgrade --recover` 恢复。
 

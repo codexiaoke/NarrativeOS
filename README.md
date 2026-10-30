@@ -53,6 +53,20 @@ npx --yes @codexiaoke/narrativeos@latest setup
 
 安装器负责把完整发行包放进持久程序目录、初始化独立数据目录并启动后台服务。npx 缓存仅用于运行安装入口，后台和作品不依赖缓存或聊天存活。
 
+本分支已支持 WorkBuddy 自动接入。**截至 2026-10-30，公开 npm 的 `latest` 仍为 `0.1.1-beta.8`，该版本的 `--install` 只支持 Codex；本机验收的 WorkBuddy 新版尚未公开发布。** 已安装新版的电脑可直接使用持久入口，无需重新安装服务：
+
+```sh
+node "$HOME/Library/Application Support/NarrativeOSService/program/bin/launcher.mjs" connect --client workbuddy --install
+```
+
+包含此功能的公开版本发布后，对应的 npx 命令为：
+
+```sh
+npx --yes @codexiaoke/narrativeos@latest connect --client workbuddy --install
+```
+
+命令安装一个 NarrativeOS 入口技能，并合并 WorkBuddy MCP 连接，保留其他连接器和技能。新机器的普通聊天自动接入还需保存一次[WorkBuddy 自动接入指令](integrations/workbuddy/README.md#普通新聊天自动接入指令)；本机已完成并实测，不需重复设置。使用 WorkBuddy 时无需先安装 Codex。
+
 安装 Codex 后，在同一台电脑执行以下命令安装 NarrativeOS 插件：
 
 ```sh
@@ -69,6 +83,8 @@ npx --yes @codexiaoke/narrativeos@latest connect --client codex --install
 npx --yes @codexiaoke/narrativeos@latest upgrade
 npx --yes @codexiaoke/narrativeos@latest connect --client codex --install
 ```
+
+WorkBuddy 用户在包含其自动接入功能的公开版本发布后，将第二条改为 `npx --yes @codexiaoke/narrativeos@latest connect --client workbuddy --install`。本机验证版尚未发布时，使用已取得的本地发行包更新，不能用公开旧版本代表本机新版。
 
 第一条更新本地服务，第二条更新 Codex 插件及技能。更新会备份数据库并保留作品、素材、配置和凭证。完成后刷新网页，在 Codex 中新开对话。
 
