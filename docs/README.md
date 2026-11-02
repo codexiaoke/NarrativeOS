@@ -12,6 +12,8 @@
 
 同日新增Seedance专用提示技能，整理共用导演、分镜与声音指导，按实际模型分流，范围与验收见[46 Seedance技能与模型分流](46-seedance-skills-and-model-routing.md)。
 
+用户认可通过MCP让外部AI客户端操作共享画布的方向；职责、按选区读取、现有接口复用与待实现范围见[47 画布MCP方向](47-canvas-mcp-direction.md)，当前为设计记录。
+
 ## 阅读顺序
 
 | 文档 | 要解决的问题 |
@@ -59,6 +61,7 @@
 | [43 WorkBuddy 轻量作品概览](43-workbuddy-project-overview.md) | 当前状态独立读取、按需展开、大作品性能与普通新聊天实测；当次常用68/完整114工具 |
 | [45 外部视频 API 与 Seedance](45-external-video-api.md) | AutoDL四版本、显式模型参数、共用任务恢复与候选、Token隔离及真实验收边界 |
 | [46 Seedance技能与模型分流](46-seedance-skills-and-model-routing.md) | Seedance专用入口、2.0/2.5写法、通用导演分镜去除H3语法、双客户端同源指导及验证边界 |
+| [47 画布MCP方向](47-canvas-mcp-direction.md) | 外部AI与用户共用画布、明确选区上下文、局部修改与生成分离、复用现有任务及待实现边界；设计记录 |
 | [44 云端取消未确认时结束本地跟踪](44-offline-job-closure.md) | 云机离线后的显式本地终态、任务版本、关联回收及网页/WorkBuddy入口；当前常用69/完整115工具 |
 | [H3潜空间续接与搅拌手导演台](research/h3-latent-continuation-and-aimixer-director-2026-10-09.md) | 引导/重绘/mask区别、固定源码、本机AV归档、接入缺口与逐段验证提案 |
 | [客户端调研依据](research/mcp-client-evidence.md) | 官方能力与实际待测项的边界 |
