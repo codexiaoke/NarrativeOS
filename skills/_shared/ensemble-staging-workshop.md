@@ -40,13 +40,13 @@
 错误局部写法：
 
 ```text
-Everyone moves chairs quickly while the camera circles them. Cut rapidly between all four reactions. Keep every face unchanged and finish stacking all the chairs.
+所有人快速搬椅子，摄影机绕场，快速切四个人的反应，保持脸不变，最后把所有椅子码齐。
 ```
 
-改后的局部表达如下。假设已核对本次真实参考对应：Subject 1小林、Subject 2罗叔、Subject 3阿娟、Subject 4老余；先发声顺序为小林S1、罗叔S2、阿娟S3。此处只演示首镜正文，不是缺少参考和切点也能提交的完整H3提示：
+改后的局部表达如下。假设已核对本次真实人物参考，小林、罗叔、阿娟、老余各自对应准确原图。这里只演示首镜的动作与声音安排，最终引用和格式按实际模型补齐：
 
 ```text
-[Shot 1] A medium-wide view from the south side of the activity room keeps the north window row, the west doorway and all four adults spatially legible. <Subject 2>, Luo, rests his right hand on the back of a window-row chair; all its feet remain on the floor. <Subject 1>, Xiaolin (S1), looks at Luo and says: <d>[Chinese] 先别搬，这排留着。</d> Luo pauses without lifting the chair and replies as <Subject 2> (S2): <d>[Chinese] 不是说都收吗？</d> <Subject 3>, Ajuan, remains beside the folded chair near the west doorway. <Subject 4>, Yu, stays by the south storage rack, listening without speaking. The camera remains on this side of their working space.
+从活动室南侧看的中广景，同时交代北窗、西侧门口和四人的位置。罗叔右手扶着窗边椅背，椅脚仍着地。小林看向他，说：“先别搬，这排留着。”罗叔停手，不抬椅子，回问：“不是说都收吗？”阿娟仍在西侧门旁的折椅边，老余在南侧收纳架旁听着，不说话。摄影机保持在这一侧。
 ```
 
 下一阶段继续同一次停手，不重新抓起或放回椅子；最后阶段安排阿娟拿一把椅子、老余让路，阿娟落放稳妥后松手。将删除的绕场、手机、拿杯、全部收完要求从真实会被拼接的共用提示及局部提示中同步撤去，不能只改聊天里的分镜表。保留原句和既定画风，按完整模式加入默认1.5×或用户覆盖的节奏意图，不叠加后期倍速。

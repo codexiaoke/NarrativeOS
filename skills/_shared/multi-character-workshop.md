@@ -6,16 +6,16 @@
 
 假设原设定及获准参考已明确：罗叔约五十岁，较宽方脸、短寸、鬓角有灰、肩背较厚；老余四十多岁，较长脸、黑色侧分短发、身形较瘦。两人都穿同款蓝灰工装，无需为方便生成改成一红一绿，也不临时给人加痣、疤或眼镜。
 
-身份沿用人物和造型的正式引用。Subject是本次提示里的可见主体，Picture是该工作流中的实际图片来源，S编号是本次发声顺序；三者不是同一套编号。改上传顺序或导演台片段后须按实际映射复核，跨任务的同一个S1也不能证明是同一音色。
+身份沿用人物和造型的正式引用。人物身份、实际输入图片顺序、画面位置与发声者不是同一套编号；改上传顺序或生成分组后须按真实映射复核。模型需要专用标签时由对应模型指导转换，不在通用分镜中预先套标签。跨任务重复同一说话人名称也不能证明音色已锁定。
 
 ## 改前与改后要落到具体输入
 
 | 实际需要区分的情况 | 改前的处理 | 改后的处理 |
 | --- | --- | --- |
 | 假设罗叔设定板的大脸是方脸，右侧全身却像老余 | 文件叫“罗叔”，所以直接使用 | 核对左侧大幅正面脸部特写与右侧正侧背完整全身的身份、体型和装造。冲突先在已有素材返修授权内修成同一个人；提示不能同时要求忠于两张不同的脸 |
-| 假设实际槽位2是老余、槽位4才是罗叔，旧提示恰好相反 | 照上传顺序称Picture 2为罗叔 | 从真实工作流索引追到准确candidateRef/assetRef及原图，修正绑定或来源描述；不得只改文件名，需同步被拼接的全部有效字段 |
+| 假设实际槽位2是老余、槽位4才是罗叔，旧提示恰好相反 | 凭旧说明把第2张图称为罗叔 | 从同版API参考顺序或工作流映射追到准确candidateRef/assetRef及原图，修正绑定或来源描述；不得只改文件名，需同步实际有效字段 |
 | 两人都被写成“穿蓝灰工装的中年男人” | 加一句“不要换脸” | 每人用原图中已确认的脸型、发型、体型说明身份，再各自绑定此刻的动作。不是把所有细节抄进每句，也不能仅用制服颜色识人 |
-| 反打后“左边那个”成了另一人 | 按画面左右重新分配Subject或说话人 | 身份标签保持不变，更新画面位置和目光关系；位置变化不产生新身份 |
+| 反打后“左边那个”成了另一人 | 按画面左右重新分配身份或说话人 | 身份保持不变，更新画面位置和目光关系；位置变化不产生新身份 |
 | 罗叔绕过老余，被遮住后重新出现 | 只查开场与最后一帧 | 看遮挡前、重现时及其后连续范围，分别核对脸、衣服、动作归属。看不清就写未知，不能从蓝灰工装推定是罗叔 |
 
 人物默认设定板仍是**同张图左侧脸部特写＋右侧正侧背完整全身三视图**，左侧指画布位置。先检查四视图确实是同一人，再检查他与同场其他人是否被画成近似复制。只凭图片名称、提示词写过或“已采用”不能代替此次适用性审看。风格、年代和已定外貌不因这次排错被擅自修改。
@@ -25,19 +25,17 @@
 改前：
 
 ```text
-Two middle-aged men in blue-grey uniforms stand in the room. The man on the left asks a question. After the reverse shot, the other man makes space. Keep their identities consistent.
+两个穿蓝灰工装的中年男人站在房间里，左边的人问话，反打后另一个人让路，保持身份一致。
 ```
 
-改后局部示例。以下仅假设**本次实际槽位已核对**，Picture 2确实是罗叔，Picture 4确实是老余；不可照抄这些编号创建素材引用：
+改后局部示例。以下仅假设**本次实际输入已核对**，第2张图确实是罗叔，第4张图确实是老余；不可照抄这些编号创建素材引用：
 
 ```text
-<Subject 2> is Luo from <Picture 2>, with the approved broad square face, close-cropped hair greying at the temples and sturdy build, wearing the same blue-grey work uniform shown in that sheet.
-<Subject 4> is Yu from <Picture 4>, with the approved longer face, dark side-parted short hair and slimmer build, wearing his approved blue-grey work uniform.
-
-In the south-side view, <Subject 2>, Luo, is beside the north window row with his right hand on the chair back. He looks toward Xiaolin and replies as <Subject 2> (S2): <d>[Chinese] 不是说都收吗？</d> <Subject 4>, Yu, remains near the south storage rack, with empty hands, and does not speak. When Ajuan approaches the rack carrying the folded chair, Yu steps aside to clear its placement area. Luo remains by the window row; neither man exchanges places or costumes.
+第2张图对应罗叔：沿用原图确认的宽方脸、带灰鬓角的短寸、较厚肩背与蓝灰工装。第4张图对应老余：沿用较长脸、黑色侧分短发、较瘦身形与他自己的蓝灰工装。
+摄影机从南侧看，罗叔在北窗那排椅子旁，右手扶椅背。他看向小林，回应：“不是说都收吗？”老余在南侧收纳架旁，双手空着，不说话。阿娟拿着折椅靠近时，老余侧让出落放位置；罗叔仍在窗边，两人的位置与服装不互换。
 ```
 
-S2成立的前提是小林此前已作为S1发声；只有这两位师傅的独立片段应按本次完整发声顺序重新核对。老余不发声就不分配说话人号。完整H3结构和切点仍按官方对应模式，这段只展示身份、位置、动作怎样对应。
+老余不发声，不为他虚构一句话或音色参考。这段只展示身份、位置、动作怎样对应，完整结构和引用语法按实际模型补齐；中文教学例子不构成所有模型的可执行格式。
 
 此拍法保留两位师傅同场，也暂不安排他们相互穿行。如果剧情必须两人交叉或误认，不能为锁脸删掉事件；比较有辨认依据的侧面覆盖、连续可追踪的移动，或在同次任务内安排更清楚的切点。不要求人物始终正面、不许转身，也不能靠把关键脸永久藏起来声称身份已稳定。
 

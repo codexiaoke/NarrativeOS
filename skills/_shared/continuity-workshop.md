@@ -58,10 +58,10 @@ A任务拍陈岚递近，强制她在尾段仍承重、小许保持伸手；B任
 “自然交包、保持连续”没有解决承重；“末22帧绝不松手”则可能固化错误分组。本例的局部表达可以是：
 
 ```text
-A steady two-shot from the south includes both right hands and the single indigo bag below their waists. Chen Lan offers the two short handles within Xiao Xu's reach as she speaks. Xiao Xu closes her right fingers around those same handles and takes the weight. Chen Lan then opens her right hand and withdraws it. The exchange completes in this shot: the bag hangs from Xiao Xu's right hand. Xiao Xu replies during the exchange; the conversation moves directly into arranging next week's game.
+南侧稳定双人中景包括双方右手及腰下的一只靛蓝包。陈岚说话时将两个短提手递到小许可够到的位置；小许右手握住同一对提手并承重，陈岚随后松开右手并撤回。交接在这一镜完成，包垂在小许右手。小许在交接期间回应，接着直接商量下周打球。
 ```
 
-这是局部写法，真实Ref2VA需接入本次Subject、原句和完整官方格式。只描述本场必要的正向过程；不再追加禁止松手或预留悬停尾段。陈岚的发问与小许的回答保持现场声，不因插手部近景就变成内心旁白，也不重念。
+这是模型无关的局部写法，真实输入需按所选模型补入准确人物对应、原句和格式。只描述本场必要过程，不再追加禁止松手或预留悬停尾段。陈岚的发问与小许的回答保持现场声，不因插手部近景就变成内心旁白，也不重念。
 
 若实际前段已把包交完，不能为了旧分镜让后段再接一次。先回到整场意图判断是选用已有完整交接，还是重排源段；若前段拿错包、错手或复制物件，不能把错误源继续送入潜空间，再指望“保持正确”修掉。改来源或生成方式须保存明确选择，不静默换路线。
 

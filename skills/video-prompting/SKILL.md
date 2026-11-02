@@ -1,6 +1,6 @@
 ---
 name: video-prompting
-description: 为 NarrativeOS 的具体视频生成任务编写或返修提示词，按真实工作流及模型官方规范处理单镜头、多镜头、参考素材与原生声音；尤其按 MiniMax H3 输入模式使用三字段或六段提示，处理参考编号、中文对白、声线与动作执行。用户说“H3 提示词”“动作没发生”“声音不对”“质感油腻”或准备生成时使用；整片节奏先用 shot-planning。
+description: 为 NarrativeOS 确认视频模型、输入模式并编写或返修提示词，处理单镜头、多镜头、参考与原生声音。模型未明或使用 MiniMax H3 时使用；已选 Seedance 优先用 seedance-video-prompting。整片节奏与拍法由 shot-planning 处理。
 ---
 
 # 视频生成提示词
@@ -11,15 +11,19 @@ description: 为 NarrativeOS 的具体视频生成任务编写或返修提示词
 
 ## 确认模型、模式与输入
 
-核对本次实际模型、提示入口与生成来源。外部 API 先读 `video_api_read`，Seedance 按[项目应用](../_shared/seedance-video.md)组织输入；ComfyUI 再核对工作流映射。图片参考只用独立人物三视图、道具和无人场景；禁止人物场景合成、分镜构图、首尾／中间帧和视频抽帧，包括放在 Ref2VA 一般参考槽的情况。站位、动作、机位和对白写入提示词。按 [素材规范](../_shared/reference-assets.md#视频图片参考只用独立资产) 查看真实原图、补足有用资产；槽位不适配就报告，不重复、裁剪或占位凑数，不改用户原图。音视频条件另按真实端口与授权处理。
+先复用用户本轮选择和同版方案核对实际模型、提示入口与生成来源；历史默认工作流不能覆盖本轮明确选择。
 
-使用H3时读 [官方规范的项目应用](references/minimax-h3.md)，按其入口执行真实输入模式的路由并读取对应官方原文；已核对的相同版本可复用。具体表达／返修按需读 [H3项目方法](references/h3-writing-playbook.md)，完整结构对照 [原创示例](references/h3-examples.md)。其他模型按其实际官方格式，不套H3标签或供应商别名。
+- **Seedance**：优先使用 seedance-video-prompting；该入口未加载时，直接按 [Seedance 项目应用](../_shared/seedance-video.md) 及其对应版本链接完成本轮。外部 API 用 `video_api_read` 核对，不读取下方 H3 专用规范、方法或示例。正文是中文自然语言，不沿用旧模型的字段、标签或说话人编号。
+- **MiniMax H3**：只有已确认实际模型是 H3，才读 [H3 官方规范应用](references/minimax-h3.md)，按真实输入模式核对对应官方原文；按需读 [H3 项目方法](references/h3-writing-playbook.md) 与 [H3 原创示例](references/h3-examples.md)。英文结构描述、中文原句、主体与声音标签只用于该分支。
+- **其他或未明模型**：按实际官方输入组织草稿；模型或模式未明时保留缺项，不以 H3、Seedance 或供应商别名填补。
+
+图片参考按 [素材规范](../_shared/reference-assets.md#视频图片参考只用独立资产) 查看真实原图，仅用独立人物设定板、道具和无人场景。人物场景合成、分镜构图、首尾／中间帧和视频抽帧不作为输入；不因一般参考槽可用而绕过。站位、动作、机位和对白写入文字；素材不适配时指出具体缺项，不重复、裁剪或占位凑数。
 
 ## 让提示对应同一份分镜
 
 新视频提示默认明确 **1.5× 整体动作与对白节奏**，按 [默认生成节奏](../_shared/video-production.md#默认生成节奏) 写入实际模型正文；用户明确的其他速度覆盖默认。保持清楚咬字、人物音色和声画同步；不把它变成后期二次加速或未声明的工作流参数。
 
-描述可见动作、起止状态、接触结果与机位声音，固定身份和空间按当前模式表达。对白沿用获准原句，改戏须同步上游。挤不下或互相等待时按 [估时与表演](../_shared/timing-and-performance.md) 核对；多人动作争抢时按 [复杂场面前后对照](../_shared/ensemble-staging-workshop.md) 先修拍法，再译入实际文本，不能仅追加倍率。身份定义与逐镜行为按 [多人绑定样例](../_shared/multi-character-workshop.md) 对上实际原图，Subject、Picture与说话人编号分别核对。
+描述可见动作、起止状态、接触结果与机位声音，固定身份和空间按当前模式表达。对白沿用获准原句，改戏须同步上游。挤不下或互相等待时按 [估时与表演](../_shared/timing-and-performance.md) 核对；多人动作争抢时按 [复杂场面前后对照](../_shared/ensemble-staging-workshop.md) 先修拍法，再译入实际文本，不能仅追加倍率。按 [多人绑定样例](../_shared/multi-character-workshop.md) 核对身份、实际参考顺序与发声者，再使用本模型自己的引用方式。
 
 分镜中的覆盖或声源难以转写时，按 [分镜到执行的交接](../_shared/storyboard-workshop.md#分镜怎样交给视频提示词) 核对同一次行动、接触结果与逐字原句；局部插镜不重演前镜动作，现场画外对白不改成内心声。交接、持物或朝向问题用 [连续性样例](../_shared/continuity-workshop.md) 将前段实际状态、下一镜起点和真实参考逐项对齐；没有看见的末态不能当作已经实现。
 
@@ -27,8 +31,8 @@ description: 为 NarrativeOS 的具体视频生成任务编写或返修提示词
 
 ## 交付、绑定与复核
 
-只要求提示词时交付当前模式的可审阅文本、真实参考用途和未确定的绑定；未指定工作流不额外要求先开机或登记。执行条件缺失就标明草案，不能冒称可直接运行。H3最终文本保留官方结构、英文描述及中文原句，阅读版另标。
+只要求提示词时交付当前模型与模式的可审阅文本、真实参考用途和未确定的绑定；执行条件缺失就标明草案。Seedance 按专用分支交付中文正文；H3 按其官方模式保留结构、英文描述及中文原句，阅读版另标。
 
-准备生成时，先读准确 `video_plan_read`，按 [整段导演与提示词评审](../_shared/video-plan-review.md) 对最终方案完成一次区别于写作步骤的审读：全部切点、起止空间、动作与对白的时间负担都要落到实际依据。格式和绑定正确不能覆盖导演问题；在制作或返修委托内按 [自动返修闭环](../_shared/video-plan-review.md#在授权内把返修做完) 直接同步上游和最终文本、保存新版并复查，不停在建议清单。未查项不能填通过。按 [输入联合核对](../_shared/generation-readiness-workshop.md#生成前把三份材料放在一起) 对齐原图、最终输入与真实续接；版本变化重查相关范围。绑定读 [工作流执行](../_shared/workflow-binding.md) 与 [运行时契约](references/contracts.md)，接续读 [接续规范](../_shared/latent-continuation.md)，保存按 [提交恢复](../_shared/persistence.md)。复用既有生成授权；不因缺端口改节点、模型或采样器。
+准备生成时，先读准确 `video_plan_read`，按 [整段导演与提示词评审](../_shared/video-plan-review.md) 对最终方案完成一次区别于写作步骤的审读：全部切点、起止空间、动作与对白的时间负担都要落到实际依据。格式和绑定正确不能覆盖导演问题；在制作或返修委托内按 [自动返修闭环](../_shared/video-plan-review.md#在授权内把返修做完) 直接同步上游和最终文本、保存新版并复查，不停在建议清单。按 [输入联合核对](../_shared/generation-readiness-workshop.md#生成前把三份材料放在一起) 对齐实际参考与最终输入；未查项保留未查。API 按所选模型契约执行；仅 ComfyUI 绑定读 [工作流执行](../_shared/workflow-binding.md)，仅实际潜空间续接读 [接续规范](../_shared/latent-continuation.md)。字段见 [运行时契约](references/contracts.md)，保存按 [提交恢复](../_shared/persistence.md)。复用既有生成授权，不因缺端口换模型或改节点。
 
 已有候选时按video-review实看准确版本、试听原声，再关联问题与返修；静帧不能证明动作、语速、切点或同步。最终报告区分提示规范、输入绑定、生成成功、用户采用及声画效果，未检查的项保持未检查。

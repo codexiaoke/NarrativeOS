@@ -48,7 +48,7 @@
 - [ScreenSkills 场记岗位清单原始PDF](https://www.screenskills.com/media/7610/final-jd-script-supervisor-110523.pdf)，第1–3页：预估场次后用演员读本修正，并记录拍摄中的对白、动作、道具、视线与真实取用时长。用于区别估计、实际表演、剪辑范围，不提供中文每字秒数公式。
 - [BFI／剧本编辑 Jessica Jones：Writing tips from the top](https://www.bfi.org.uk/features/writing-tips-from-top)，2024-03-05：短片中信息互相争抢、过量对白和观众能否接收到意图需要返修审读。用于诊断“语速快但剧情停住”，不推导旁白必须删掉或回忆必须短闪。
 - [刘震云、张英：《写作向彼岸靠近》访谈，中国作家网转载《作品》](https://www.chinawriter.com.cn/n1/2022/1118/c405057-32569482.html)，页面署期2022-11-22：从人与人的交往及日常说话认识语言，区分小说与电影的容量。用于写具体接话和对象，不能据此把中国人物统一写成寡言或相同方言。
-- [MiniMax H3 base 官方指南](https://github.com/MiniMax-AI/MiniMax-H3/blob/main/skills/h3-prompt-writing/references/base-en.txt)与[ref 官方指南](https://github.com/MiniMax-AI/MiniMax-H3/blob/main/skills/h3-prompt-writing/references/ref-en.txt)：核对说话人、现场声／内心声、跨切对白及台词密集时的完整发声时间线。只支持格式与表达方法，不能证明精确倍率、切点或闭唇必定执行；图片仍遵守本项目的独立资产边界。
+- 仅H3任务参考 [MiniMax H3 base 官方指南](https://github.com/MiniMax-AI/MiniMax-H3/blob/main/skills/h3-prompt-writing/references/base-en.txt)与[ref 官方指南](https://github.com/MiniMax-AI/MiniMax-H3/blob/main/skills/h3-prompt-writing/references/ref-en.txt)核对其说话人、声源及跨切对白格式；不把这些标签用于Seedance等其他模型。方法不证明精确倍率、切点或闭唇必定执行，图片仍遵守项目独立资产边界。
 
 连续性空间与J/L cut的直接依据沿用上一节的Tom Barrance与Adobe原文，本轮已重读。实际工具是否支持独立音画安排另行核对，不把专业剪辑能力写成软件已经提供的能力。
 
@@ -56,9 +56,9 @@
 
 2026-10-22补充调研，落实为 [复杂场面](ensemble-staging-workshop.md)、[多人身份](multi-character-workshop.md) 和 [声画证据与输入核对](generation-readiness-workshop.md) 的原创前后对照。例中的人物、台词、拍法与候选都是本项目推演，不是实测效果。
 
-- [Phantom作者论文，arXiv v2，2025-04-10](https://arxiv.org/html/2502.11079v2)，引言、3.3、4.2节：讨论相似主体描述带来的混淆，并将文本跟随、主体保持与视频质量分开评价。这里仅借用诊断维度；不能把其模型条件、参考数量或成绩转成H3限制，也不安装论文模型或提示增强服务。
+- [Phantom作者论文，arXiv v2，2025-04-10](https://arxiv.org/html/2502.11079v2)，引言、3.3、4.2节：讨论相似主体描述带来的混淆，并将文本跟随、主体保持与视频质量分开评价。这里仅借用诊断维度；不能把其模型条件、参考数量或成绩转成所选模型的限制，也不安装论文模型或提示增强服务。
 - [ASC／Jay Holben，Where Do You Put the Camera?](https://theasc.com/article/shot-craft-where-do-you-put-the-camera/)，2020-01-26：从表演、空间和观看意图选择覆盖，排练可以改变原机位方案。用于把无关运动换成清楚的行动关系，不推导群戏必须少人、静态或固定镜数。
 - [ScreenSkills场记岗位原始清单](https://www.screenskills.com/media/7610/final-jd-script-supervisor-110523.pdf)，第1–3页：把故事时点、装造、道具、视线及已有拍摄资料一起核对。用于相容版本与实际续接范围审读，不以文件齐全代替质量判断。
-- MiniMax H3官方 [ref指南](https://github.com/MiniMax-AI/MiniMax-H3/blob/main/skills/h3-prompt-writing/references/ref-en.txt)的主体／来源／声音标签与 [base指南](https://github.com/MiniMax-AI/MiniMax-H3/blob/main/skills/h3-prompt-writing/references/base-en.txt)的声源表达用于实际文本。语义一致性、正确绑定、官方格式和实际生成结果各自验证，不能由其中一项代替其余项。
+- 仅H3任务使用MiniMax官方 [ref指南](https://github.com/MiniMax-AI/MiniMax-H3/blob/main/skills/h3-prompt-writing/references/ref-en.txt)的主体／来源／声音标签与 [base指南](https://github.com/MiniMax-AI/MiniMax-H3/blob/main/skills/h3-prompt-writing/references/base-en.txt)的声源格式。Seedance按 [对应版本指导](seedance-video.md) 成文；语义一致性、正确绑定、格式与实际结果各自验证。
 
 上述资料没有提供本项目的实测失败率，也没有证明改成某个镜数就能避免变脸。具体输入和拍法取舍由当前客户端判断，软件继续只校验正式类型、引用、文件与版本；真实效果按准确原片和原声复查。

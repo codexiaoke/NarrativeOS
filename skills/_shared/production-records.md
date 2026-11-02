@@ -1,6 +1,6 @@
 # 镜头、剪辑与生成计划的正式记录
 
-外部视频 API 方案读取 `video_plan_read.apiRequest` 与同版参考顺序、哈希；不要求 ComfyUI 图、端口或算力服务器。按[生成来源](video-production.md#先选择生成来源)和实际模型契约审读；以下节点、映射和潜空间要求只用于 ComfyUI。
+外部视频 API 方案读取 `video_plan_read.apiRequest` 与同版参考顺序、哈希；ComfyUI方案核对实际映射、端口与按需续接来源。以下正式镜头、剪辑与时间线记录共用；节点和潜空间要求只用于实际支持它们的ComfyUI方案。
 
 只有准备保存或检查相应记录时读取。运行时Schema是字段依据；保存与恢复沿用 [提交约定](persistence.md)。观看顺序、固定空间和生成执行各有记录，不维护另一份冲突的导演状态。
 
@@ -26,7 +26,7 @@
 
 ## 原生多镜头与导演台
 
-模型原生多镜头（如 H3 单次采样接收完整 `[Shot N]` 时间线）使用同一完整提示入口，不需要伪造 `shotPromptSlots`。完整提示绑定已有首镜头；在 `video_plan_save.nativeTimeline` 按顺序列出各已有单镜头的 `shotRef`、`startSeconds` 和 `durationSeconds`，连续覆盖以秒为单位的 `generationDuration`。参考人物和视觉设计必须属于这些镜头中的至少一个。该时间线冻结来源版本，不改写工作流连线、不拆分采样，也不保证模型精确切点。实际导演台继续用 `shotPrompts`，两种形式不能混用。
+一次生成接收完整多镜头正文时，使用同一完整提示入口，不伪造 `shotPromptSlots`。完整提示绑定已有首镜头；在 `video_plan_save.nativeTimeline` 按顺序列出各已有单镜头的 `shotRef`、`startSeconds` 和 `durationSeconds`，连续覆盖以秒为单位的 `generationDuration`。参考人物和视觉设计必须属于这些镜头中的至少一个。该时间线冻结来源版本，不拆分生成，也不保证模型精确切点；它的秒数记录不要求模型正文使用同一种时间语法。实际ComfyUI分段导演台才用 `shotPrompts`，两种形式不混用。
 
 多镜头、生成分组与剪辑镜头分别记录。一次模型原生采样接收完整提示和导演台分段采样不能混用，不为原生提示伪造导演台节点；真实切点仍需实看。导演台输入映射仅在使用该图时按实际契约登记，不自动改工作流。
 

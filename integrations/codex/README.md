@@ -14,7 +14,7 @@ npx --yes @codexiaoke/narrativeos@latest setup
 npx --yes @codexiaoke/narrativeos@latest connect --client codex --install
 ```
 
-命令从已安装版本生成插件目录，包含 `.codex-plugin/plugin.json`、`.mcp.json`、27 项技能、业务参数资料和哈希清单。MCP 使用本机 Node 24 绝对路径及稳定 launcher，不依赖 npx 缓存；凭证仍在服务实例内，不能把插件作为跨电脑的预配置连接分发。
+命令从已安装版本生成插件目录，包含 `.codex-plugin/plugin.json`、`.mcp.json`、28 项技能、业务参数资料和哈希清单。资源0.64.0新增Seedance专用提示入口，按实际2.0系列或2.5写法读取；H3规范仅在选择H3时读取。MCP 使用本机 Node 24 绝对路径及稳定 launcher，不依赖 npx 缓存；凭证仍在服务实例内，不能把插件作为跨电脑的预配置连接分发。
 
 `--install` 使用 Codex 官方 CLI：检测插件能力，复制到个人插件源目录，备份并合并 `~/.agents/plugins/marketplace.json` 中 NarrativeOS 的条目，然后运行 `codex plugin add narrativeos@<个人目录名> --json`。它保留其他插件及目录元信息，核对安装回执和实际安装版本；原目录损坏、符号链接或存在多重同名条目时不覆盖，失败时保留生成包及备份。不会直接编辑缓存、覆盖 `.codex/config.toml` 或提交公开插件市场。
 
