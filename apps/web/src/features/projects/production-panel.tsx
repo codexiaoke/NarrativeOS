@@ -1,3 +1,4 @@
+import { VideoApiCatalogOutputSchema, type VideoApiCatalogOutput } from '@narrativeos/contracts/production/video-api';
 import { DeleteContent } from '../recycle/delete-content';
 import { ProductionEpisodeCards } from './production-browser';
 import { DirectorWorkspace } from './director-workspace';
@@ -39,6 +40,7 @@ export function ProductionPanel({ scopeRef, mode = 'production', initialJobRef }
   const [preparing, setPreparing] = useState(false);
   const recovery = useWriteRecovery<Operation>(`production:${scopeRef}`);
   const busy = preparing || recovery.busy;
+  const [apiCatalog, setApiCatalog] = useState<VideoApiCatalogOutput>();
   const [servers, setServers] = useState<GenerationServerCatalog>(); const [serverRef, setServerRef] = useState('');
   const [batchLocked, setBatchLocked] = useState(false);
   const [sequenceLocked, setSequenceLocked] = useState(false);
@@ -61,8 +63,8 @@ export function ProductionPanel({ scopeRef, mode = 'production', initialJobRef }
   const [notice, setNotice] = useState('');
   useEffect(() => {
     const controller = new AbortController();
-    void Promise.all([api('/api/production/read', { scopeRef }, ProductionReadOutputSchema, controller.signal), api('/api/production/servers/read', {}, GenerationServerCatalogSchema, controller.signal)])
-      .then(([value, catalog]) => { if (!controller.signal.aborted) { setData(value); setServers(catalog); if (!recovery.pending) setError(''); } })
+    void Promise.all([api('/api/production/read', { scopeRef }, ProductionReadOutputSchema, controller.signal), api('/api/production/servers/read', {}, GenerationServerCatalogSchema, controller.signal), api('/api/production/video-api/read', {}, VideoApiCatalogOutputSchema, controller.signal)])
+      .then(([value, catalog, videoApi]) => { if (!controller.signal.aborted) { setData(value); setServers(catalog); setApiCatalog(videoApi); if (!recovery.pending) setError(''); } })
       .catch(e => { if (!controller.signal.aborted) setError(message(e)); });
     return () => controller.abort();
   }, [scopeRef, refresh]);
@@ -83,9 +85,11 @@ export function ProductionPanel({ scopeRef, mode = 'production', initialJobRef }
   }, [scopeRef, mode, data?.narrativeRevision, structureRefresh]);
   function refreshProgress() { setRefresh(value => value + 1); setStructureRefresh(value => value + 1); }
   async function submit(planRef: string, expectedPlanVersion: number) {
-    if (!data || !selectedServer) return;
+    if (!data) return;
+    const apiPlan = data.plans.find(row => row.planRef === planRef && row.version === expectedPlanVersion)?.api;
+    if (!apiPlan && !selectedServer) return;
     await writeJob({ path: '/api/production/job/submit', input: { scopeRef, expectedProductionRevision: data.revision,
-      idempotencyKey: crypto.randomUUID(), planRef, expectedPlanVersion, serverRef: selectedServer.serverRef } });
+      idempotencyKey: crypto.randomUUID(), planRef, expectedPlanVersion, ...(!apiPlan && selectedServer ? { serverRef: selectedServer.serverRef } : {}) } });
   }
   async function write(operation: Operation) {
     setError('');
@@ -101,9 +105,10 @@ export function ProductionPanel({ scopeRef, mode = 'production', initialJobRef }
   async function writeJob(operation: JobOperation) { await write({ kind: 'job', ...operation }); }
   async function jobAction(jobRef: string, action: 'cancel' | 'retry') {
     if (!data) return;
-    if (action === 'retry' && !selectedServer) return;
+    const job = data.jobs.find(row => row.jobRef === jobRef), apiPlan = data.plans.find(row => row.planRef === job?.planRef && row.version === job.planVersion)?.api;
+    if (action === 'retry' && !apiPlan && !selectedServer) return;
     await writeJob({ path: `/api/production/job/${action}`, input: { scopeRef, expectedProductionRevision: data.revision,
-      idempotencyKey: crypto.randomUUID(), jobRef, ...(action === 'retry' ? { serverRef: selectedServer!.serverRef } : {}) } });
+      idempotencyKey: crypto.randomUUID(), jobRef, ...(action === 'retry' && !apiPlan ? { serverRef: selectedServer!.serverRef } : {}) } });
   }
   async function saveFeedback() {
     if (!data || !feedbackChoice?.description.trim()) return;
@@ -180,10 +185,10 @@ export function ProductionPanel({ scopeRef, mode = 'production', initialJobRef }
       {structureReady && <><ProductionEpisodeCards groups={episodes} data={data} selectedKey={selectedEpisode?.key ?? ''} disabled={locked} onSelect={selectEpisode} onRefresh={refreshProgress} />
         <DirectorWorkspace scopeRef={scopeRef} data={data} segments={segments} segment={segment} sequenceTitle={sequence?.title} onSelect={selectSegment} mode={viewMode as 'director' | 'videos' | 'plan'} locked={locked}
           onViewPlan={() => setViewMode('plan')} onOpenVideo={row => { selectSegment(row); setViewMode('director'); }}
-          planContent={<DirectorExecution scopeRef={scopeRef} data={data} plan={plan} locked={locked} submitting={busy} hasServer={!!selectedServer}
+          planContent={<DirectorExecution scopeRef={scopeRef} data={data} plan={plan} locked={locked} submitting={busy} hasServer={plan?.api ? !!apiCatalog?.providers.some(row => row.provider === plan.api?.provider && row.configured && row.enabled) : !!selectedServer}
             continuationBlocked={busy || !!recovery.pending || batchLocked || sequenceLocked || continuationLocks.some(key => key !== `${plan?.planRef}:${plan?.version}` && !key.startsWith(`${plan?.planRef}:${plan?.version}:`))}
             onSubmit={row => void submit(row.planRef, row.version)} onSetup={() => setViewMode('setup')} onChanged={() => setRefresh(value => value + 1)} onLockedChange={setContinuationLock} />}
-          jobControls={segment && <DirectorJobActions onChanged={refreshProgress} scopeRef={scopeRef} data={data} segment={segment} locked={locked} hasServer={!!selectedServer} onJobAction={(ref, action) => void jobAction(ref, action)} onAdopt={ref => setAdoptionChoice({ jobRef: ref, note: '' })}>{adoptionForm}</DirectorJobActions>}
+          jobControls={segment && <DirectorJobActions onChanged={refreshProgress} scopeRef={scopeRef} data={data} segment={segment} locked={locked} hasServer={plan?.api ? !!apiCatalog?.providers.some(row => row.provider === plan.api?.provider && row.configured && row.enabled) : !!selectedServer} onJobAction={(ref, action) => void jobAction(ref, action)} onAdopt={ref => setAdoptionChoice({ jobRef: ref, note: '' })}>{adoptionForm}</DirectorJobActions>}
           feedbackForm={feedbackForm} onRecord={(segment, shot, at) => { if (segment.video) { setNotice(''); setFeedbackChoice({ jobRef: segment.video.jobRef, dimension: 'pacing', at: String(Number(at.toFixed(2))), description: '', context: `${segment.title} · ${shot?.shot?.title ?? '当前分镜'}${shot ? `（计划区间 ${shotRangeText(shot)}）` : ''}` }); } }} />
         {viewMode !== 'director' && <>{feedbackForm}{adoptionForm}</>}
       </>}

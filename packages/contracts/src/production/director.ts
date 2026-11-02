@@ -1,3 +1,4 @@
+import { VideoApiSelectionSchema } from './video-api.js';
 import { Type, ReferenceSchema, type Static } from '../common/index.js';
 import { ShotRecordSchema, VideoPlanRecordSchema, VideoPromptRecordSchema, WorkflowPortSchema, WorkflowSummarySchema } from './index.js';
 
@@ -15,9 +16,10 @@ export const VideoPlanReadOutputSchema = Type.Object({ scopeRef: ReferenceSchema
   }, { additionalProperties: false })),
   prompts: Type.Array(VideoPromptRecordSchema), promptBindings: Type.Array(PromptBindingSchema),
   imageBindings: Type.Optional(Type.Array(Type.Object({ slotId: ReferenceSchema,
-    pictureNumber: Type.Integer({ minimum: 1, maximum: 9 }),
+    pictureNumber: Type.Integer({ minimum: 1, maximum: 30 }),
   }, { additionalProperties: false }))),
-  promptBoundary: Type.Literal('declared_workflow_inputs'),
+  apiRequest: Type.Optional(Type.Object({ ...VideoApiSelectionSchema.properties, prompt: Type.String(), durationSeconds: Type.Number() }, { additionalProperties: false })),
+  promptBoundary: Type.Union([Type.Literal('declared_workflow_inputs'), Type.Literal('declared_api_inputs')]),
   duration: Type.Object({ requestSeconds: Type.Optional(Type.Number()), contextSeconds: Type.Optional(Type.Number()),
     newContentStartSeconds: Type.Optional(Type.Number()), newContentSeconds: Type.Optional(Type.Number()),
     sourceStartSeconds: Type.Optional(Type.Number()), sourceEndSeconds: Type.Optional(Type.Number()),

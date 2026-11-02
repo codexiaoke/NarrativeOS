@@ -13,7 +13,7 @@ export function createContinuationQueue(ports: { persistence: Persistence; syste
   inspect(state: ProductionState, narrative: ContentSnapshot, jobRef: string): Promise<LatentInspectOutput>;
   validateDraft(state: ProductionState, narrative: ContentSnapshot, ref: string, version: number, dependency: QueuedContinuationRecord): VideoPlanRecord;
   source(state: ProductionState, selection: ContinuationSelection, narrative: ContentSnapshot, targetRef: string): ContinuationRecord;
-  workflow(state: ProductionState, ref: string): WorkflowRecord;
+  workflow(state: ProductionState, ref: string | undefined): WorkflowRecord;
   seconds(workflow: WorkflowRecord, requested?: number): number;
   reasons(state: ProductionState, plan: VideoPlanRecord, narrative: ContentSnapshot): string[];
 }) {

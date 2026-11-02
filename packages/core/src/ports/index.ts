@@ -23,3 +23,5 @@ export type { StyleCatalog } from './styles.js';
 export type { CraftCatalog } from './craft.js';
 
 export type { GuidanceCatalog } from './guidance.js';
+
+export type { VideoApiClient, VideoApiAccess } from './video-api.js';

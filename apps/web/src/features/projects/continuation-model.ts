@@ -14,7 +14,7 @@ function selectedContinuation(value: NonNullable<Plan['continuation']>): Continu
 export function planSaveInput(scopeRef: string, revision: string, plan: Plan, idempotencyKey: string, fork: boolean,
   updates: { generationMode?: VideoPlanSaveInput['generationMode']; continuation?: ContinuationSelection; connectionIntent?: VideoPlanSaveInput['connectionIntent']; generationDuration?: number }): VideoPlanSaveInput {
   return { scopeRef, expectedProductionRevision: revision, idempotencyKey, ...(!fork ? { planRef: plan.planRef } : {}),
-    shotRef: plan.shotRef, promptRef: plan.promptRef, workflowRef: plan.workflowRef,
+    shotRef: plan.shotRef, promptRef: plan.promptRef, ...(plan.api ? { api: plan.api } : { workflowRef: plan.workflowRef!, expectedWorkflowVersion: plan.workflowVersion! }),
     references: plan.references.map(({ slotId, source, candidateRef }) => ({ slotId, source, candidateRef })),
     ...(plan.mediaReferences ? { mediaReferences: plan.mediaReferences.map(({ slotId, assetRef, voiceRef }) => ({ slotId, assetRef, ...(voiceRef ? { voiceRef } : {}) })) } : {}),
     ...(plan.nativeTimeline ? { nativeTimeline: plan.nativeTimeline.map(({ shotRef, startSeconds, durationSeconds }) => ({ shotRef, startSeconds, durationSeconds })) } : {}),

@@ -91,7 +91,7 @@ export function ProductionPlanCards({ plans, data, selected, disabled, onSelect 
       const reviewing = !historical && data.planReviews.some(row => row.ref === plan.planRef && row.reasons.length > 0);
       return <button type="button" key={`${plan.planRef}:${plan.version}`} disabled={disabled} aria-pressed={selected?.planRef === plan.planRef && selected.version === plan.version} onClick={() => onSelect(`${plan.planRef}:${plan.version}`)}>
         <span className="production-plan-title"><strong>{planLabel(plan)}</strong><small>{historical ? '历史 · 仅回看' : reviewing ? '需复核' : '最新版本'}</small></span>
-        <span className="production-plan-name" title={workflow?.name}>{workflow?.name ?? '执行方案'}</span>
+        <span className="production-plan-name" title={workflow?.name}>{plan.api ? 'AutoDL · Seedance' : workflow?.name ?? '执行方案'}</span>
         <span className="production-plan-meta">{jobs.length} 个候选 · {plan.references.length} 张参考图{adopted && <AssetAdoptionBadge />}</span>
       </button>;
     })}</div>

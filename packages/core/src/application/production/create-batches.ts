@@ -1,14 +1,13 @@
 import { BusinessError, Value } from '@narrativeos/contracts/common';
 import { VideoBatchSubmitInputSchema, VideoBatchCancelInputSchema, type VideoBatchSubmitInput, type VideoBatchCancelInput, type ProductionWriteOutput, type ProductionState, type VideoPlanRecord, type ContinuationDependencyInput } from '@narrativeos/contracts/production';
 import type { ContentSnapshot } from '@narrativeos/contracts/changes';
-import type { GenerationServerCatalog } from '@narrativeos/contracts/configuration';
+import type { GenerationServer } from '@narrativeos/contracts/configuration';
 import type { System } from '../../ports/system.js';
 import type { ExecutionContext } from '../execution-context.js';
 import type { ProductionWriter } from './production-writer.js';
-import { selectGenerationServer } from '../../domain/production/server-catalog.js';
 import { requestVideoCancellation } from '../../domain/production/job-cancellation.js';
 const invalid = (message: string): never => { throw new BusinessError({ code: 'INVALID_INPUT', message, retryable: false }); };
-export function createBatches(ports: { system: System; write: ProductionWriter; getServers(): Promise<GenerationServerCatalog>;
+export function createBatches(ports: { system: System; write: ProductionWriter; getServer(scopeRef: string, planRef: string, serverRef?: string): Promise<GenerationServer>;
   authorizeWrite(scopeRef: string, ctx: ExecutionContext): void;
   replay(action: string, input: { scopeRef: string; idempotencyKey: string }, ctx: ExecutionContext): ProductionWriteOutput | undefined;
   validatePlanFiles?(scopeRef: string, planRef: string, expectedVersion: number, dependency?: ContinuationDependencyInput): Promise<void>;
@@ -23,7 +22,7 @@ export function createBatches(ports: { system: System; write: ProductionWriter; 
           invalid('潜空间队列来源只能指向本批次更早一项，不能引用自身或未来项。');
         await ports.validatePlanFiles?.(input.scopeRef, item.planRef, item.expectedPlanVersion, item.continuationFrom);
       }
-      const catalog = await ports.getServers(), servers = input.items.map(row => selectGenerationServer(catalog, row.serverRef ?? input.serverRef));
+      const servers = await Promise.all(input.items.map(row => ports.getServer(input.scopeRef, row.planRef, row.serverRef ?? input.serverRef)));
       return ports.write('video_batch_submit', input, ctx, (state, narrative) => {
         const plans = input.items.map(row => ports.executablePlan(state, narrative, row.planRef, row.expectedPlanVersion, row.continuationFrom));
         const batchRef = ports.system.newRef('video_batch'), now = ports.system.now(), executionOrder = input.executionOrder ?? 'ordered';
@@ -45,7 +44,7 @@ export function createBatches(ports: { system: System; write: ProductionWriter; 
           state.jobs.push({ jobRef, batchRef, planRef: plan.planRef, planVersion: plan.version, status: 'queued',
             ...(continuationDependency ? { continuationDependency } : {}),
             ...(executionOrder === 'ordered' && index > 0 ? { dispatchAfterJobRef: jobRefs[index - 1]! } : {}),
-            providerUrl: server.apiUrl.trim(), serverRef: server.serverRef, serverName: server.name, serverMaxConcurrent: server.maxConcurrent,
+            ...(plan.api ? { provider: 'autodl' as const } : {}), providerUrl: server.apiUrl.trim(), serverRef: server.serverRef, serverName: server.name, serverMaxConcurrent: server.maxConcurrent,
             stage: continuationDependency ? '已入队，等待指定上段AV归档后自动续接' : '批次已保存，等待后台处理', createdAt: now, updatedAt: now, statusHistory: [{ status: 'queued', enteredAt: now }] });
           return { jobRef, planRef: plan.planRef, planVersion: plan.version };
         });

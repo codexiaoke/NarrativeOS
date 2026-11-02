@@ -1,6 +1,16 @@
-# 视频制作：原始工作流、片长与节奏
+# 视频制作：生成来源、片长与节奏
 
 本规范适用于 NarrativeOS 全部作品；是产品制作要求，不冒充模型官方能力。用户最新指示与已有委托优先，旧制作包、接续文件和历史自动任务不得恢复已被替换的执行策略。
+
+## 先选择生成来源
+
+视频可以使用用户指定的 ComfyUI 原始 API 图，也可以使用已适配的外部视频 API；复用用户已选来源，不因历史方案只用 ComfyUI 就要求新 API 也导入图。`video_api_read` 读取已适配模型和参数；首批 AutoDL Seedance 2.0、Fast、Mini、2.5 使用大模型令牌，在网页“设置 → 视频 API”保存，不能让用户把凭证发到聊天。
+
+API 方案通过 `video_plan_save.api` 保存供应商、模型、分辨率、画幅、是否有声及水印，`generationDuration` 为4至15秒整数；不填 `workflowRef`、`expectedWorkflowVersion`，提交及重试不填 `serverRef`。已保存的独立参考图按实际顺序绑定 `image:1` 至 `image:N`；2.0系列最多9张，2.5最多30张。参考不用首尾帧或分镜替代，原图不裁剪、不扩图、不重复凑数。按[Seedance项目应用](seedance-video.md)组织实际输入。
+
+API 任务与 ComfyUI 共用持久队列、候选、审片与采用。`video_plan_read.apiRequest` 是已保存的文本和参数，参考顺序与哈希在同版方案中，不伪造节点端口。提交响应未知不换幂等键重新生成；用户从 AutoDL 调用记录核对云端编号后，可用 `task_read.jobControlVersion` 与 `video_job_reconcile` 恢复跟踪。云端未确认取消时仍继续回收；显式结束本地跟踪沿用 `video_job_close`，不能把本地结束说成停止扣费。
+
+以下原图、服务器和开关机规定仅适用于 ComfyUI；托管 Seedance API 不开机、不绑定算力实例。
 
 ## 默认生成节奏
 
@@ -32,7 +42,7 @@
 
 推荐应用的已有实例可先用 `compute_application_check` 核对实际应用 ID 和版本。创建新实例只有在用户明确授权创建及按量计费后调用 `compute_instance_create`，GPU、数量、地区、扩容和固定发布版本使用已确定选择。创建意图先持久化，响应未确认或重连后用 `compute_creation_read` 和 `compute_creation_status` 读取、对账，不换新幂等键重复创建。唯一实例对账完成后再保存其真实 ComfyUI 地址并绑定；API 接入不设置或覆盖开机命令，不调用释放接口，也不推断预算或计价单位。
 
-使用 AutoDL 生成时，先在本机备好提示词、参考素材、输入映射和执行方案，再使用计费算力。只写提示词、讨论剧情或审看已下载视频时不需要开机；这些是 Agent 的执行安排，不写进提交给视频模型的提示文本。
+使用 AutoDL 算力实例运行 ComfyUI 时，先在本机备好提示词、参考素材、输入映射和执行方案，再使用计费算力。只写提示词、讨论剧情或审看已下载视频时不需要开机；这些是 Agent 的执行安排，不写进提交给视频模型的提示文本。
 
 - `compute_status` 读取网页已绑定实例、配置版本和空闲关机设置；缺少 Token 或绑定时引导用户到网页设置，不让用户把 Token 发到对话。复用已有生成与开关机授权，不逐次追加审批；仅有审片或提示词委托不代表允许付费开机。
 - 已准备好且获授权生成时，实例若关闭，用状态返回的 `revision`、绑定 `instanceUuid` 调用 `compute_power`，传 `expectedRevision` 和 `action=start`，再用 `compute_status` 核对。开机回执不等于已运行，实例运行也不等于 ComfyUI 已就绪；连接可用后再核对本次所需工作流能力并提交。响应未知先对账，不重复开机。

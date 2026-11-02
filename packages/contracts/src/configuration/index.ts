@@ -16,6 +16,14 @@ const ComfyConfigurationSchema = Type.Object({ apiUrl: Type.String({ maxLength: 
   defaultServerRef: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
 }, { additionalProperties: false });
 
+export const VideoApiPrivateConfigSchema = Type.Object({ autodl: Type.Object({
+  token: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })), enabled: Type.Boolean(),
+  maxConcurrent: Type.Integer({ minimum: 1, maximum: 8 }),
+}, { additionalProperties: false }) }, { additionalProperties: false });
+export const VideoApiPublicConfigSchema = Type.Object({ autodl: Type.Object({
+  configured: Type.Boolean(), enabled: Type.Boolean(), maxConcurrent: Type.Integer({ minimum: 1, maximum: 8 }),
+}, { additionalProperties: false }) }, { additionalProperties: false });
+
 // Local configuration only. Secret-bearing values must never be returned by MCP or API.
 export const ApplicationConfigSchema = Type.Object({
   schemaVersion: Type.Literal(2),
@@ -25,6 +33,7 @@ export const ApplicationConfigSchema = Type.Object({
   }, { additionalProperties: false }),
   comfyui: Type.Optional(ComfyConfigurationSchema),
   autodl: Type.Optional(AutoDLPrivateConfigSchema),
+  videoApi: Type.Optional(VideoApiPrivateConfigSchema),
 }, { additionalProperties: false });
 export type ApplicationConfig = Static<typeof ApplicationConfigSchema>;
 
@@ -38,12 +47,16 @@ export function defaultApplicationConfig(): ApplicationConfig {
 
 export const PublicConfigurationSchema = Type.Object({
   schemaVersion: Type.Literal(2), server: ApplicationConfigSchema.properties.server,
-  comfyui: ComfyConfigurationSchema,
+  comfyui: ComfyConfigurationSchema, videoApi: Type.Optional(VideoApiPublicConfigSchema),
 }, { additionalProperties: false });
 export const ConfigurationReadInputSchema = Type.Object({}, { additionalProperties: false });
 export const ConfigurationUpdateInputSchema = Type.Object({
   expectedRevision: Type.String({ minLength: 1 }),
   changes: Type.Object({
+    videoApi: Type.Optional(Type.Object({ autodl: Type.Object({
+      token: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 4096 }), Type.Null()])),
+      enabled: Type.Optional(Type.Boolean()), maxConcurrent: Type.Optional(Type.Integer({ minimum: 1, maximum: 8 })),
+    }, { additionalProperties: false, minProperties: 1 }) }, { additionalProperties: false })),
     comfyui: Type.Optional(Type.Object({ apiUrl: Type.Optional(ComfyConfigurationSchema.properties.apiUrl),
       servers: ComfyConfigurationSchema.properties.servers,
       defaultServerRef: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 128 }), Type.Null()])),

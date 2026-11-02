@@ -25,8 +25,9 @@ export function DirectorPlan({ scopeRef, plan, revision }: { scopeRef: string; p
       <p className="text-xs text-muted-foreground">{seconds(row.startSeconds)} — {seconds(row.startSeconds + row.durationSeconds)}{(row.contextOverlapSeconds ?? 0) > 0 ? ` · 含重复上下文 ${seconds(row.contextOverlapSeconds)}` : ''}</p>
       {row.shot && <><p className="mt-2 whitespace-pre-wrap">{row.shot.action}</p><p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">拍法：{row.shot.camera}</p></>}
     </li>)}</ol>
-    <details className="workspace-disclosure"><summary>核对实际传入工作流的提示词</summary>
-      <p className="text-xs text-muted-foreground">以下为已声明输入端口的最终文本，与提交使用同一映射。节点内部继续拼接或改写的结果，须核对实际执行资料。</p>
+    <details className="workspace-disclosure"><summary>核对实际生成输入</summary>
+      <p className="text-xs text-muted-foreground">{data.apiRequest ? '以下是已保存并将提交给 API 的正文与参数。' : '以下为已声明输入端口的最终文本，与提交使用同一映射。节点内部继续拼接或改写的结果，须核对实际执行资料。'}</p>
+      {data.apiRequest && <div className="space-y-2"><p className="text-xs">AutoDL · Seedance · {data.apiRequest.resolution} · {data.apiRequest.modelId} · {data.apiRequest.ratio} · {data.apiRequest.generateAudio ? '有声' : '无声'}</p><BoundPrompt text={data.apiRequest.prompt} images={references.images} /></div>}
       {data.promptBindings.map((row, i) => <div key={i} className="mt-2 rounded-md border p-2"><p className="text-xs text-muted-foreground">{row.role} · {row.port.nodeId}.{row.port.inputName}{row.port.jsonPath?.length ? ` / ${row.port.jsonPath.join('.')}` : ''}</p><BoundPrompt text={row.text || '（空文本）'} images={references.images} /></div>)}
     </details>
     <details className="workspace-disclosure"><summary>已有剪辑中的实际用量</summary>

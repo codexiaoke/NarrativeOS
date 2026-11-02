@@ -43,7 +43,7 @@ export function describePictureBindings(workflow: WorkflowRecord, plan: VideoPla
 }
 export function describeVideoPlan(state: Records, plan: VideoPlanRecord, reviewReasons: string[]): VideoPlanReadOutput {
   const workflow = exactWorkflow(state, plan), unknowns: string[] = [];
-  if (!workflow) unknowns.push('缺少准确版本的工作流，不能确认输入映射和请求时长。');
+  if (!workflow && !plan.api) unknowns.push('缺少准确版本的工作流，不能确认输入映射和请求时长。');
   const boundPrompts = promptsFor(state, plan), [shared, ...segments] = boundPrompts;
   if (boundPrompts.some(row => !row)) unknowns.push('缺少准确版本的提示词，不能确认完整输入。');
   let promptBindings: VideoPlanReadOutput['promptBindings'] = [];
@@ -54,7 +54,7 @@ export function describeVideoPlan(state: Records, plan: VideoPlanRecord, reviewR
         ...(segments[i]!.negative ? { negativePrompt: segments[i]!.negative } : {}) })) } : {}),
     }); } catch { unknowns.push('提示词槽位绑定不完整，无法预览实际传入文本。'); }
   }
-  const request = workflow ? requestSeconds(workflow, plan) : undefined;
+  const request = plan.api ? plan.generationDuration : workflow ? requestSeconds(workflow, plan) : undefined;
   if (request === undefined) unknowns.push('请求时长缺少可核对依据。');
   const continuation = plan.continuation, duration: VideoPlanReadOutput['duration'] = {};
   if (request !== undefined) duration.requestSeconds = request;
@@ -86,8 +86,9 @@ export function describeVideoPlan(state: Records, plan: VideoPlanRecord, reviewR
   }));
   const summary = workflow ? (({ graph: _graph, sourceDefinition: _sourceDefinition, ...row }) => row)(workflow) : undefined;
   return { scopeRef: state.scopeRef, revision: state.revision, plan, ...(summary ? { workflow: summary } : {}), timeline,
-    prompts: boundPrompts.filter(row => !!row), promptBindings, imageBindings: workflow ? describePictureBindings(workflow, plan) : [],
-    promptBoundary: 'declared_workflow_inputs', duration, editUses, reviewReasons, unknowns };
+    prompts: boundPrompts.filter(row => !!row), promptBindings, imageBindings: plan.api ? plan.references.map((row, index) => ({ slotId: row.slotId, pictureNumber: index + 1 })) : workflow ? describePictureBindings(workflow, plan) : [],
+    ...(plan.api && shared && request !== undefined ? { apiRequest: { ...plan.api, prompt: shared.positive, durationSeconds: request } } : {}),
+    promptBoundary: plan.api ? 'declared_api_inputs' : 'declared_workflow_inputs', duration, editUses, reviewReasons, unknowns };
 }
 
 // Compare frozen selections, never the latest shot/prompt of the same identity.
@@ -104,13 +105,14 @@ export function compareVideoInputs(state: Records, left: VideoPlanSelection, rig
   });
   compare('提示词', prompts(a), prompts(b));
   const workflow = (plan: VideoPlanRecord) => {
+    if (plan.api) return plan.api;
     const row = exactWorkflow(state, plan);
     if (!row) { unknowns.push('缺少历史工作流'); return null; }
     const { workflowRef: _ref, version: _version, name: _name, createdAt: _at, source: _source, importedFileName: _file,
       presetSource: _preset, graph: _graph, sourceDefinition: _definition, ...execution } = row;
     return execution;
   };
-  compare('工作流图与输入映射', workflow(a), workflow(b));
+  compare(a.api || b.api ? '生成来源与API参数' : '工作流图与输入映射', workflow(a), workflow(b));
   const ordered = <T extends { slotId: string }>(rows: readonly T[]) => [...rows].sort((a, b) => a.slotId.localeCompare(b.slotId));
   compare('参考图', ordered(a.references), ordered(b.references));
   compare('参考音视频', ordered(a.mediaReferences ?? []), ordered(b.mediaReferences ?? []));

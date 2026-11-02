@@ -21,7 +21,7 @@ export function createTasks(ports: { persistence: Persistence; system: System; r
         versions.push([scopeRef, project.scope.revision, state?.revision]); if (!state) continue;
         const production = ports.readProduction?.(scopeRef, ctx), reviews = production ? new Set(production.planReviews.map(row => row.ref)) : undefined;
         for (const saved of input.kinds && !input.kinds.includes('video') ? [] : state.jobs) {
-          const { providerUrl: _url, remoteOutput: _remote, remotePack: _pack, ...job } = saved;
+          const { providerUrl: _url, remoteVideoUrl: _apiUrl, remoteOutput: _remote, remotePack: _pack, ...job } = saved;
           const plan = state.plans.find(row => row.planRef === saved.planRef && row.version === saved.planVersion);
           const shot = plan && state.shots.find(row => row.shotRef === plan.shotRef && row.version === plan.shotVersion);
           const latest = state.plans.filter(row => row.planRef === saved.planRef).at(-1);

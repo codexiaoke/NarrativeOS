@@ -1,3 +1,7 @@
+import { VideoJobReconcileInputSchema, type VideoJobReconcileInput } from '@narrativeos/contracts/production/video-api';
+import { advanceApiVideoJob } from './advance-api-video-job.js';
+import { validateApiVideoPlan, videoApiCatalog, AUTODL_VIDEO_URL } from '../../domain/production/video-api.js';
+import type { VideoApiAccess } from '../../ports/video-api.js';
 import { createRecycle } from '../recycle/create-recycle.js';
 import { BusinessError, Value } from '@narrativeos/contracts/common';
 import type { ContentSnapshot } from '@narrativeos/contracts/changes';
@@ -61,7 +65,7 @@ const latest = <T extends { version: number }>(rows: T[]) => rows.reduce<T | und
 type Port = { nodeId: string; inputName: string; jsonPath?: (string | number)[] };
 
 export function createProduction(ports: { outputArtifactFiles?: import('../../ports/production.js').OutputArtifactFiles; h3LatentFiles?: import('../../ports/production.js').H3LatentFiles; persistence: Persistence; system: System; imageFiles: MediaFiles; videoFiles: VideoFiles; filmRenderer?: FilmRenderer; mediaInspector?: MediaInspector;
-  recommendedWorkflows?: RecommendedWorkflowCatalog;
+  videoApi?: VideoApiAccess; recommendedWorkflows?: RecommendedWorkflowCatalog;
   withSubmissionGate?(apiUrl: string, submit: () => Promise<void>): Promise<void | { paused: string }>;
   referenceMediaFiles?: ReferenceMediaFiles; comfy: ComfyClient; getComfyUrl(): Promise<string>; getComfyServers(): Promise<GenerationServerCatalog> }) {
   const { persistence, system, imageFiles, videoFiles, referenceMediaFiles, comfy } = ports;
@@ -100,7 +104,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     if (row.deletedAt && !includeDeleted) missing();
     return row;
   }
-  function workflow(state: ProductionState, ref: string) { return latest(state.workflows.filter(item => item.workflowRef === ref)) ?? missing(); }
+  function workflow(state: ProductionState, ref: string | undefined) { return latest(state.workflows.filter(item => item.workflowRef === ref)) ?? missing(); }
   function plan(state: ProductionState, ref: string) { return latest(state.plans.filter(item => item.planRef === ref)) ?? missing(); }
   function sequence(state: ProductionState, ref: string) { return latest(state.sequences.filter(item => item.sequenceRef === ref)) ?? missing(); }
   function shotSpaceChanged(state: ProductionState, selectedShot: ProductionState['shots'][number], narrative: ContentSnapshot) {
@@ -139,6 +143,9 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     }
     return studioCandidateReviewReasons(candidate, subject, fingerprint, usedPrompt?.version, studio?.reviews ?? []).length > 0;
   }
+  function validateApiImage(asset: { width: number; height: number }) {
+    if (asset.width < 300 || asset.height < 300 || asset.width > 6000 || asset.height > 6000 || asset.width / asset.height < 0.4 || asset.width / asset.height > 2.5) invalid('Seedance 参考图边长需为300至6000像素，宽高比0.4至2.5；请提供合适原图，不自动裁剪或补图。');
+  }
   function generationSeconds(selectedWorkflow: WorkflowRecord, requested?: number): number {
     if (!selectedWorkflow.importedFileName || !selectedWorkflow.sourceDefinition ||
       selectedWorkflow.graphHash !== system.fingerprint(selectedWorkflow.graph) ||
@@ -174,16 +181,16 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     const identity = `${row.planRef}:${row.version}`;
     if (visiting.has(identity)) return ['continuation_source_cycle'];
     visiting = new Set(visiting).add(identity);
-    const reasons: string[] = [], currentShot = shot(state, row.shotRef), currentPrompt = prompt(state, row.promptRef, true), currentWorkflow = workflow(state, row.workflowRef);
+    const reasons: string[] = [], currentShot = shot(state, row.shotRef), currentPrompt = prompt(state, row.promptRef, true), currentWorkflow = row.api ? undefined : workflow(state, row.workflowRef);
     if (currentPrompt.deletedAt) reasons.push('video_prompt_deleted');
-    try { if (checkExecution) generationSeconds(currentWorkflow, row.generationDuration); }
+    try { if (checkExecution) { if (row.api) validateApiVideoPlan(row, currentPrompt); else generationSeconds(currentWorkflow!, row.generationDuration); } }
     catch (error) { if (error instanceof BusinessError) reasons.push('workflow_execution_policy'); else throw error; }
     if (currentShot.version !== row.shotVersion) reasons.push('shot_changed');
     if (shotSpaceChanged(state, currentShot, narrative)) reasons.push('space_changed');
     try { if (sceneBlocks(narrative, currentShot.sceneRef, currentShot.blockRefs).fingerprint !== row.narrativeFingerprint) reasons.push('script_changed'); }
     catch (error) { if (error instanceof BusinessError) reasons.push('script_changed'); else throw error; }
     if (currentPrompt.version !== row.promptVersion) reasons.push('video_prompt_changed');
-    if (currentWorkflow.version !== row.workflowVersion) reasons.push('workflow_changed');
+    if (currentWorkflow && currentWorkflow.version !== row.workflowVersion) reasons.push('workflow_changed');
     for (const segment of row.shotPrompts ?? []) {
       const currentSegmentShot = shot(state, segment.shotRef), currentSegmentPrompt = prompt(state, segment.promptRef, true);
       if (currentSegmentPrompt.deletedAt) reasons.push('video_prompt_deleted');
@@ -333,12 +340,18 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       return result;
     });
   }
-  async function selectedServer(serverRef?: string) {
+  async function selectedServer(serverRef?: string, selectedPlan?: ProductionState['plans'][number]) {
+    if (selectedPlan?.api) {
+      if (serverRef) invalid('外部 API 方案无需选择 ComfyUI 服务器。');
+      const settings = await ports.videoApi?.settings();
+      if (!settings?.configured || !settings.enabled) invalid('请先在设置中配置并启用 AutoDL 视频 API。');
+      return { serverRef: 'api:autodl', name: 'AutoDL 视频 API', apiUrl: AUTODL_VIDEO_URL, maxConcurrent: settings!.maxConcurrent, enabled: true };
+    }
     return selectGenerationServer(await ports.getComfyServers(), serverRef);
   }
   function pacingSummary(state: ProductionState, selected: ProductionState['plans'][number]) {
     let seconds: number | undefined;
-    try { seconds = generationSeconds(workflow(state, selected.workflowRef), selected.generationDuration); }
+    try { seconds = selected.api ? selected.generationDuration : generationSeconds(workflow(state, selected.workflowRef), selected.generationDuration); }
     catch (error) { if (!(error instanceof BusinessError)) throw error; }
     return selected.pacing ? describeVideoPacing({ planRef: selected.planRef, planVersion: selected.version, generationSeconds: seconds, pacing: selected.pacing }) : undefined;
   }
@@ -353,6 +366,12 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
   function executablePlan(state: ProductionState, narrative: ContentSnapshot, planRef: string, expectedVersion: number, requireMode = true, dependency?: QueuedContinuationWindow) {
     const selected = plan(state, planRef);
     if (selected.version !== expectedVersion) invalid('执行方案已有新版，请重新读取并确认后再提交。');
+    if (selected.api) {
+      if (dependency) invalid('此 API 不支持潜空间续接队列。');
+      validateApiVideoPlan(selected, prompt(state, selected.promptRef), requireMode);
+      if (planReasons(state, selected, narrative).length) invalid('镜头或提示词已变化，请先复核 API 方案。');
+      return selected;
+    }
     const selectedWorkflow = workflow(state, selected.workflowRef);
     const modeErrors = dependency ? queuedContinuationErrors(selected, dependency, generationSeconds(selectedWorkflow, selected.generationDuration), selectedWorkflow)
       : requireMode ? generationModeErrors(selected, selectedWorkflow, true) : [];
@@ -366,6 +385,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     if (sourceJob.status !== 'succeeded' || !sourceJob.output) invalid('请选用已完整保存的源视频候选，不能引用运行中或失败的任务。');
     if (sourceJob.planRef === targetPlanRef) invalid('续接方案不能引用自身计划，请新建独立的下一段方案。');
     const sourcePlan = state.plans.find(plan => plan.planRef === sourceJob.planRef && plan.version === sourceJob.planVersion) ?? missing();
+    if (sourcePlan.api) invalid('此 API 候选没有潜空间归档，不能用作潜空间续接来源。');
     const sourceWorkflow = state.workflows.find(workflow => workflow.workflowRef === sourcePlan.workflowRef && workflow.version === sourcePlan.workflowVersion) ?? missing();
     const artifact = sourceJob.outputArtifacts?.find(file => file.filename === selection.artifactFilename) ?? invalid('所选任务没有保存潜变量归档，不能把MP4参考当作latent续接。');
     if (artifact.sha256 !== selection.sha256) invalid('潜变量哈希与准确源任务不一致，请重新读取归档。');
@@ -383,6 +403,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     const sourceJob = state.jobs.find(job => job.jobRef === sourceJobRef) ?? missing();
     if (sourceJob.status !== 'succeeded' || !sourceJob.output) return invalid('请先等待源视频与归档完整保存。');
     const sourcePlan = state.plans.find(plan => plan.planRef === sourceJob.planRef && plan.version === sourceJob.planVersion) ?? missing();
+    if (sourcePlan.api) invalid('此 API 候选没有潜空间归档，不能用作潜空间续接来源。');
     const sourceWorkflow = state.workflows.find(workflow => workflow.workflowRef === sourcePlan.workflowRef && workflow.version === sourcePlan.workflowVersion) ?? missing();
     const sourceNeedsReview = plan(state, sourcePlan.planRef).version !== sourcePlan.version || planReasons(state, sourcePlan, narrative, false).length > 0;
     const lineage: LatentInspectOutput['lineage'] = [], visited = new Set<string>();
@@ -512,11 +533,12 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       executableSequence(state, narrative, ref, version) { const row = sequence(state, ref); if (row.version !== version) invalid('剪辑方案已有新版，请重新读取并确认。');
         if (sequenceReasons(state, row, narrative).length) invalid('剪辑方案的剧本、镜头或素材已变化，请复核并保存后再导出。'); return row; },
     }) : undefined,
+    async videoApiRead(ctx: ExecutionContext) { authorize(ctx, 'read'); return videoApiCatalog(await ports.videoApi?.settings() ?? { configured: false, enabled: false, maxConcurrent: 1 }); },
     async generationServerRead(ctx: ExecutionContext) { authorize(ctx, 'read'); return ports.getComfyServers(); },
     ...createVoices({ persistence, system, write, videoFiles, ...(referenceMediaFiles ? { files: referenceMediaFiles } : {}),
       generatedNeedsReview(state, ref, version, narrative) { const row = latest(state.plans.filter(item => item.planRef === ref)); return !row || row.version !== version || planReasons(state, row, narrative, false).length > 0; },
       readNarrative(scopeRef, ctx) { return scope(scopeRef, ctx, 'read').narrative; } }),
-    ...createBatches({ system, write, getServers: ports.getComfyServers, replay: replayWrite,
+    ...createBatches({ system, write, getServer: async (scopeRef, planRef, serverRef) => selectedServer(serverRef, plan(readState(scopeRef), planRef)), replay: replayWrite,
       executablePlan(state, narrative, ref, version, dependency) { return executablePlan(state, narrative, ref, version, true, dependency); },
       validatePlanFiles(scope, ref, version, dependency) { return validatePlanFiles(scope, ref, version, true, dependency); },
       authorizeWrite(scopeRef, ctx) { scope(scopeRef, ctx, 'write'); } }),
@@ -553,7 +575,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       const currentShots = [...new Set(state.shots.map(item => item.shotRef))].map(ref => shot(state, ref));
       const currentPlans = [...new Set(state.plans.map(item => item.planRef))].map(ref => plan(state, ref));
       const currentSequences = [...new Set(sequences.map(item => item.sequenceRef))].map(ref => sequence(state, ref));
-      return { ...state, prompts: state.prompts.filter(row => !row.deletedAt), filmExports: filmSummaries(state, system.fingerprint), sequences, batches: state.batches ?? [], referenceMedia: state.referenceMedia ?? [], spatialLayouts: state.spatialLayouts ?? [],
+      return { ...state, jobs: state.jobs.map(({ remoteVideoUrl: _remoteVideoUrl, ...job }) => job), prompts: state.prompts.filter(row => !row.deletedAt), filmExports: filmSummaries(state, system.fingerprint), sequences, batches: state.batches ?? [], referenceMedia: state.referenceMedia ?? [], spatialLayouts: state.spatialLayouts ?? [],
         continuationSourceReviews: state.continuationSourceReviews ?? [],
         videoFeedbacks: state.videoFeedbacks ?? [], videoAdoptions: state.videoAdoptions ?? [], videoRevisions: state.videoRevisions ?? [], videoRevisionReviews: state.videoRevisionReviews ?? [],
         workflows: state.workflows.map(({ graph: _graph, sourceDefinition: _sourceDefinition, ...summary }) => ({ ...summary,
@@ -721,6 +743,53 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
     videoPlanSave(input: VideoPlanSaveInput, ctx: ExecutionContext): ProductionWriteOutput {
       if (!Value.Check(VideoPlanSaveInputSchema, input)) invalid('视频执行方案参数无效。');
       return write('video_plan_save', input, ctx, (state, narrative, tx) => {
+        const previousPlan = input.planRef ? plan(state, input.planRef) : undefined;
+        const api = input.api ?? (!input.workflowRef ? previousPlan?.api : undefined);
+        if (api) {
+          if (input.workflowRef || input.expectedWorkflowVersion !== undefined) invalid('API 模型与 ComfyUI 工作流不能混用。');
+          const selectedShot = shot(state, input.shotRef), selectedPrompt = prompt(state, input.promptRef);
+          if (selectedPrompt.shotRef !== selectedShot.shotRef || selectedPrompt.shotVersion !== selectedShot.version) invalid('提示词与当前镜头版本不一致。');
+          const previous = previousPlan;
+          if (previous && previous.shotRef !== selectedShot.shotRef) invalid('执行方案不能转移到其他镜头。');
+          const planRef = previous?.planRef ?? system.newRef('video_plan'), version = (previous?.version ?? 0) + 1;
+          let nativeEnd = 0;
+          const nativeTimeline = input.nativeTimeline?.map(segment => {
+            if (Math.abs(segment.startSeconds - nativeEnd) > 0.000001) invalid('原生多镜头时间线须从零开始连续覆盖请求时长。');
+            nativeEnd = segment.startSeconds + segment.durationSeconds;
+            const current = shot(state, segment.shotRef);
+            if (shotSpaceChanged(state, current, narrative) || sceneBlocks(narrative, current.sceneRef, current.blockRefs).fingerprint !== current.narrativeFingerprint) invalid('时间线镜头已变化，请先复核。');
+            return { ...segment, shotVersion: current.version, narrativeFingerprint: current.narrativeFingerprint }; });
+          if (nativeTimeline && (nativeTimeline[0]?.shotRef !== selectedShot.shotRef || Math.abs(nativeEnd - (input.generationDuration ?? previous?.generationDuration ?? 0)) > 0.000001)) invalid('时间线首镜头或总时长与 API 方案不一致。');
+          const generationMode = input.generationMode ?? previous?.generationMode;
+          const generationDuration = input.generationDuration ?? previous?.generationDuration;
+          const savedPlan: ProductionState['plans'][number] = { planRef, version,
+            shotRef: selectedShot.shotRef, shotVersion: selectedShot.version, narrativeFingerprint: selectedShot.narrativeFingerprint,
+            promptRef: selectedPrompt.promptRef, promptVersion: selectedPrompt.version, references: [], api, createdAt: system.now(),
+            ...(generationDuration === undefined ? {} : { generationDuration }),
+            ...(generationMode ? { generationMode } : {}),
+            ...(input.connectionIntent ? { connectionIntent: input.connectionIntent } : {}),
+            ...(input.pacing ? { pacing: input.pacing } : {}), ...(nativeTimeline ? { nativeTimeline } : {}) };
+          if (input.mediaReferences?.length || input.shotPrompts?.length || input.continuation) invalid('当前 Seedance API 适配只支持文本和参考图，不能添加音视频或续接输入。');
+          const media = tx.media.read(input.scopeRef), studio = tx.studio.read(input.scopeRef);
+          const coveredShots = nativeTimeline?.map(row => shot(state, row.shotRef)) ?? [selectedShot];
+          savedPlan.references = input.references.map(selection => {
+            if (selection.source === 'character') {
+              const candidate = media?.candidates.find(row => row.candidateRef === selection.candidateRef) ?? missing();
+              if (!coveredShots.some(row => row.characterRefs.includes(candidate.characterRef)) || characterReferenceChanged(media, candidate, narrative)) invalid('人物参考不属于当前镜头或已有变化，请复核。');
+              const asset = media?.assets.find(row => row.assetRef === candidate.assetRef) ?? missing();
+              validateApiImage(asset); return { ...selection, assetRef: asset.assetRef, sha256: asset.sha256, mimeType: asset.mimeType };
+            }
+            const candidate = studio?.candidates.find(row => row.candidateRef === selection.candidateRef) ?? missing();
+            const subject = latest(studio?.subjects.filter(row => row.subjectRef === candidate.subjectRef) ?? []) ?? missing();
+            if (!['scene', 'prop'].includes(subject.kind) || !coveredShots.some(row => row.visualSubjectRefs.includes(subject.subjectRef)) || studioReferenceChanged(studio, candidate, narrative)) invalid('参考只允许当前镜头的独立道具或无人场景基准图，请复核用途与版本。');
+            const asset = studio?.assets.find(row => row.assetRef === candidate.assetRef) ?? missing();
+            validateApiImage(asset); return { ...selection, assetRef: asset.assetRef, sha256: asset.sha256, mimeType: asset.mimeType };
+          });
+          validateApiVideoPlan(savedPlan, selectedPrompt);
+          if (sceneBlocks(narrative, selectedShot.sceneRef, selectedShot.blockRefs).fingerprint !== selectedShot.narrativeFingerprint || shotSpaceChanged(state, selectedShot, narrative)) invalid('镜头已变化，请先复核。');
+          if (savedPlan.pacing) { const errors = validateVideoPacing(savedPlan.pacing, savedPlan.generationDuration, pacingBlocks(state, narrative, savedPlan)); if (errors.length) invalid(errors.join(' ')); }
+          state.plans.push(savedPlan); return { ref: planRef, version };
+        }
         const selectedShot = shot(state, input.shotRef), selectedPrompt = prompt(state, input.promptRef), selectedWorkflow = workflow(state, input.workflowRef ?? (input.planRef ? plan(state, input.planRef).workflowRef : tx.globalWorkflows.read()?.defaultWorkflowRef) ?? invalid('请先选择作品工作流，或在设置页指定全局默认工作流。'));
         if (input.expectedWorkflowVersion !== undefined && selectedWorkflow.version !== input.expectedWorkflowVersion) invalid('工作流版本已变化，请重新读取后保存方案。');
         if (selectedPrompt.shotRef !== selectedShot.shotRef || selectedPrompt.shotVersion !== selectedShot.version) invalid('视频提示词与当前镜头版本不一致。');
@@ -844,14 +913,33 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       scope(input.scopeRef, ctx, 'write');
       const replay = replayWrite('video_job_submit', input, ctx); if (replay) return replay;
       await validatePlanFiles(input.scopeRef, input.planRef, input.expectedPlanVersion);
-      const server = await selectedServer(input.serverRef); const providerUrl = server.apiUrl.trim();
+      const server = await selectedServer(input.serverRef, plan(readState(input.scopeRef), input.planRef)); const providerUrl = server.apiUrl.trim();
       return write('video_job_submit', input, ctx, (state, narrative) => {
         const selectedPlan = executablePlan(state, narrative, input.planRef, input.expectedPlanVersion);
         const jobRef = system.newRef('video_job'), now = system.now();
         state.jobs.push({ jobRef, planRef: selectedPlan.planRef, planVersion: selectedPlan.version,
-          status: 'queued', providerUrl, serverRef: server.serverRef, serverName: server.name, serverMaxConcurrent: server.maxConcurrent, stage: '已提交，等待后台处理', createdAt: now, updatedAt: now,
+          status: 'queued', ...(selectedPlan.api ? { provider: 'autodl' as const } : {}), providerUrl, serverRef: server.serverRef, serverName: server.name, serverMaxConcurrent: server.maxConcurrent, stage: '已提交，等待后台处理', createdAt: now, updatedAt: now,
           statusHistory: [{ status: 'queued', enteredAt: now }] });
         return { ref: jobRef };
+      });
+    },
+    async videoJobReconcile(input: VideoJobReconcileInput, ctx: ExecutionContext): Promise<ProductionWriteOutput> {
+      if (!Value.Check(VideoJobReconcileInputSchema, input) || !input.note.trim()) invalid('请提供核对过的云端任务编号与说明。');
+      scope(input.scopeRef, ctx, 'write');
+      const replay = replayWrite('video_job_reconcile', input, ctx); if (replay) return replay;
+      const job = readState(input.scopeRef).jobs.find(row => row.jobRef === input.jobRef) ?? missing();
+      const check = (row: VideoJobRecord) => {
+        if (videoJobControlVersion(row, system.fingerprint) !== input.expectedJobVersion) throw new BusinessError({ code: 'REVISION_CONFLICT', message: '任务状态已变化，请刷新后再核对。', retryable: false });
+        if (row.provider !== 'autodl' || row.status !== 'reconciling' || row.providerPromptId || row.localClosure) invalid('只能为提交未确认且缺少云端编号的 API 任务恢复跟踪。');
+      };
+      check(job);
+      if (!ports.videoApi) invalid('视频 API 连接尚未配置。');
+      await ports.videoApi!.client.inspect(input.providerTaskId).catch(() => invalid('无法用当前 Token 核对这个云端任务，请检查编号与连接。'));
+      return controlJob('video_job_reconcile', input, ctx, row => { check(row);
+        row.providerPromptId = input.providerTaskId; row.status = 'running'; delete row.errorCode;
+        row.apiReconciliation = { linkedBy: ctx.clientId, linkedAt: system.now(), note: input.note.trim() };
+        row.stage = '已核对并关联云端任务，继续收回结果';
+        (row.statusHistory ??= []).push({ status: 'running', enteredAt: system.now() }); return true;
       });
     },
     videoJobCancel(input: VideoJobCancelInput, ctx: ExecutionContext): ProductionWriteOutput {
@@ -882,7 +970,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       const retryJob = persistence.read.production.read(input.scopeRef)?.jobs.find(job => job.jobRef === input.jobRef) ?? missing();
       if (retryJob.localClosure) invalid('这项任务仅结束了本地跟踪，云端结果未确认，不能直接重试；新生成须另行明确授权。');
       await validatePlanFiles(input.scopeRef, retryJob.planRef, retryJob.planVersion);
-      const server = await selectedServer(input.serverRef); const providerUrl = server.apiUrl.trim();
+      const server = await selectedServer(input.serverRef, plan(readState(input.scopeRef), retryJob.planRef)); const providerUrl = server.apiUrl.trim();
       return write('video_job_retry', input, ctx, (state, narrative) => {
         const prior = state.jobs.find(item => item.jobRef === input.jobRef) ?? missing();
         if (!['failed', 'cancelled'].includes(prior.status)) invalid('只有已失败或已取消的任务可以重试。');
@@ -890,7 +978,7 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
         executablePlan(state, narrative, prior.planRef, prior.planVersion);
         const jobRef = system.newRef('video_job'), now = system.now();
         state.jobs.push({ jobRef, retryOfJobRef: prior.jobRef, planRef: prior.planRef, planVersion: prior.planVersion,
-          status: 'queued', providerUrl, serverRef: server.serverRef, serverName: server.name, serverMaxConcurrent: server.maxConcurrent, stage: '已重新提交，等待后台处理', createdAt: now, updatedAt: now,
+          status: 'queued', ...(plan(state, prior.planRef).api ? { provider: 'autodl' as const } : {}), providerUrl, serverRef: server.serverRef, serverName: server.name, serverMaxConcurrent: server.maxConcurrent, stage: '已重新提交，等待后台处理', createdAt: now, updatedAt: now,
           statusHistory: [{ status: 'queued', enteredAt: now }] });
         return { ref: jobRef };
       });
@@ -944,7 +1032,14 @@ export function createProduction(ports: { outputArtifactFiles?: import('../../po
       return { asset, bytes: await files.read(asset.sha256) };
     },
     async advanceJob(scopeRef: string, jobRef: string) {
-      const queued = stateForJob(scopeRef, jobRef).job;
+      const state = readState(scopeRef), currentJob = state.jobs.find(row => row.jobRef === jobRef) ?? missing();
+      const currentPlan = state.plans.find(row => row.planRef === currentJob.planRef && row.version === currentJob.planVersion) ?? missing();
+      if (currentPlan.api) {
+        const currentPrompt = state.prompts.find(row => row.promptRef === currentPlan.promptRef && row.version === currentPlan.promptVersion) ?? missing();
+        await advanceApiVideoJob({ job: currentJob, plan: currentPlan, prompt: currentPrompt, ...(ports.videoApi ? { access: ports.videoApi } : {}), files: videoFiles, system, readImage: hash => imageFiles.read(hash),
+          claim: () => claimJob(scopeRef, jobRef), update: change => { updateJob(scopeRef, jobRef, change); } }); return;
+      }
+      const queued = currentJob;
       if (queued.status === 'queued' && queued.continuationDependency && !await continuationQueue.resolveJob(scopeRef, jobRef)) return;
       const { job, selectedPlan, selectedWorkflow, selectedPrompt, selectedShotPrompts } = stateForJob(scopeRef, jobRef);
       if (job.status === 'queued') {

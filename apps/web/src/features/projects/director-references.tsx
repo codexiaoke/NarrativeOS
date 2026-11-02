@@ -71,9 +71,10 @@ export function ReferenceHover({ image, children, thumbnail = false, compact = f
 
 export function BoundPrompt({ text, definitions = text, images }: { text: string; definitions?: string; images: DirectorImage[] }) {
   const subjects = subjectPictureAliases(definitions);
-  return <div className="director-prompt-text">{text.split(/(<(?:Picture|Subject) \d+>)/g).map((part, index) => {
+  return <div className="director-prompt-text">{text.split(/(<(?:Picture|Subject) \d+>|@(?:图像|图片|image)\s*\d+)/gi).map((part, index) => {
     const token = /^<(Picture|Subject) (\d+)>$/.exec(part);
-    const number = token ? token[1] === 'Picture' ? Number(token[2]) : subjects.get(Number(token[2])) : undefined;
+    const seedance = /^@(?:图像|图片|image)\s*(\d+)$/i.exec(part);
+    const number = seedance ? Number(seedance[1]) : token ? token[1] === 'Picture' ? Number(token[2]) : subjects.get(Number(token[2])) : undefined;
     const image = number === undefined ? undefined : images.find(image => image.pictureNumber === number);
     return image ? <ReferenceHover key={index} image={image}><span>{image.title}</span><small>{part}</small></ReferenceHover> : part;
   })}</div>;

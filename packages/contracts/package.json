@@ -25,6 +25,7 @@
     "./library/semantics": "./src/library/semantics.ts",
     "./tasks": "./src/tasks/index.ts",
     "./studio": "./src/studio/index.ts",
+    "./production/video-api": "./src/production/video-api.ts",
     "./production": "./src/production/index.ts",
     "./production/inspection": "./src/production/inspection.ts",
     "./production/director": "./src/production/director.ts",

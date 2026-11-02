@@ -1,3 +1,4 @@
+import { createAutoDLVideoClient } from '@narrativeos/adapters/autodl-video';
 import { createAutoDLClient } from '@narrativeos/adapters/autodl';
 import { loadGuidanceCatalog, loadRecommendedWorkflows, loadStyleCatalog, loadCraftCatalog } from '@narrativeos/adapters/files';
 import { BusinessError } from '@narrativeos/contracts/common';
@@ -18,7 +19,10 @@ export function bootstrap(options: { databasePath: string; migrationsDirectory: 
   const ontology = options.ontologyPath ? loadOntology(options.ontologyPath) : undefined;
   const persistence = createSqlitePersistence(options);
   const configuration = options.configPath ? createConfigurationStore(options.configPath) : undefined;
-  const application = createApplication({ persistence, system, guidanceCatalog: loadGuidanceCatalog(options.skillsDirectory ?? resolve('skills'), options.guidanceCatalogPath ?? resolve('integrations/guidance/catalog.json')), recycleFiles: createRecycleFiles({ media: join(dirname(options.databasePath), 'media'), video: join(dirname(options.databasePath), 'video'), references: join(dirname(options.databasePath), 'references'), films: join(dirname(options.databasePath), 'films') }), mediaFiles: createMediaFiles(join(dirname(options.databasePath), 'media')),
+  const videoApiConfig = async () => (configuration ? (await configuration.read()).config : options.config)?.videoApi?.autodl;
+  const videoApi = { client: createAutoDLVideoClient({ getToken: async () => (await videoApiConfig())?.token ?? '' }),
+    settings: async () => { const config = await videoApiConfig(); return { configured: !!config?.token, enabled: config?.enabled ?? false, maxConcurrent: config?.maxConcurrent ?? 1 }; } };
+  const application = createApplication({ persistence, system, videoApi, guidanceCatalog: loadGuidanceCatalog(options.skillsDirectory ?? resolve('skills'), options.guidanceCatalogPath ?? resolve('integrations/guidance/catalog.json')), recycleFiles: createRecycleFiles({ media: join(dirname(options.databasePath), 'media'), video: join(dirname(options.databasePath), 'video'), references: join(dirname(options.databasePath), 'references'), films: join(dirname(options.databasePath), 'films') }), mediaFiles: createMediaFiles(join(dirname(options.databasePath), 'media')),
     craftCatalog: loadCraftCatalog(options.craftDirectory ?? resolve('craft')),
     styleCatalog: loadStyleCatalog(options.styleDirectory ?? resolve('styles')),
     recommendedWorkflows: loadRecommendedWorkflows(options.recommendedWorkflowDirectory ?? resolve('integrations/autodl/recommended')),

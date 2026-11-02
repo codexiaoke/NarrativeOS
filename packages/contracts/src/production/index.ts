@@ -1,3 +1,4 @@
+import { VideoApiSelectionSchema } from './video-api.js';
 export { OutputPackManifestSchema, type OutputPackManifest } from './output-pack.js';
 import { Type, ReferenceSchema, IdempotencyKeySchema, type Static } from '../common/index.js';
 import { CreativeSourceSchema, ImageSourceSchema } from '../media/index.js';
@@ -128,6 +129,7 @@ export const VideoPromptRecordSchema = Type.Object({ promptRef: ReferenceSchema,
     guidelineRevision: Type.Optional(Type.String({ minLength: 1, maxLength: 160 })),
   }, { additionalProperties: false })), source: CreativeSourceSchema, createdAt: Type.String(),
 }, { additionalProperties: false });
+export type VideoPromptRecord = Static<typeof VideoPromptRecordSchema>;
 export const ReferenceSelectionSchema = Type.Object({ slotId: ReferenceSchema,
   source: Type.Union([Type.Literal('character'), Type.Literal('studio')]), candidateRef: ReferenceSchema,
 }, { additionalProperties: false });
@@ -146,8 +148,8 @@ const NativeTimelineEntrySchema = Type.Object({ shotRef: ReferenceSchema,
 }, { additionalProperties: false });
 export const VideoPlanRecordSchema = Type.Object({ planRef: ReferenceSchema, version: Type.Integer({ minimum: 1 }),
   shotRef: ReferenceSchema, shotVersion: Type.Integer({ minimum: 1 }), narrativeFingerprint: ReferenceSchema,
-  promptRef: ReferenceSchema, promptVersion: Type.Integer({ minimum: 1 }), workflowRef: ReferenceSchema,
-  workflowVersion: Type.Integer({ minimum: 1 }), references: Type.Array(ResolvedReferenceSchema, { maxItems: 32 }),
+  promptRef: ReferenceSchema, promptVersion: Type.Integer({ minimum: 1 }), workflowRef: Type.Optional(ReferenceSchema),
+  workflowVersion: Type.Optional(Type.Integer({ minimum: 1 })), api: Type.Optional(VideoApiSelectionSchema), references: Type.Array(ResolvedReferenceSchema, { maxItems: 32 }),
   mediaReferences: Type.Optional(Type.Array(ResolvedReferenceMediaSchema, { maxItems: 32 })),
   nativeTimeline: Type.Optional(Type.Array(Type.Object({ ...NativeTimelineEntrySchema.properties,
     shotVersion: Type.Integer({ minimum: 1 }), narrativeFingerprint: ReferenceSchema,
@@ -167,7 +169,10 @@ export const VideoFileRecordSchema = Type.Object({ assetRef: ReferenceSchema, sh
   mimeType: Type.Union([Type.Literal('video/mp4'), Type.Literal('video/webm')]), sizeBytes: Type.Integer({ minimum: 1 }), createdAt: Type.String(),
 }, { additionalProperties: false });
 export const VideoJobRecordSchema = Type.Object({ jobRef: ReferenceSchema, planRef: ReferenceSchema, planVersion: Type.Integer({ minimum: 1 }),
+  provider: Type.Optional(Type.Union([Type.Literal('comfyui'), Type.Literal('autodl')])),
+  remoteVideoUrl: Type.Optional(Type.String({ maxLength: 8192 })),
   status: VideoJobStatusSchema, providerUrl: Type.String(), providerPromptId: Type.Optional(ReferenceSchema),
+  apiReconciliation: Type.Optional(Type.Object({ linkedBy: ReferenceSchema, linkedAt: Type.String(), note: Type.String() }, { additionalProperties: false })),
   serverRef: Type.Optional(ReferenceSchema), serverName: Type.Optional(Type.String()),
   serverMaxConcurrent: Type.Optional(Type.Integer({ minimum: 1, maximum: 8 })),
   batchRef: Type.Optional(ReferenceSchema),
@@ -293,7 +298,7 @@ export const WorkflowRegisterInputSchema = Type.Object({ ...WriteBase, workflowR
   outputNodeId: NodeId, outputPackNodeId: Type.Optional(NodeId), source: CreativeSourceSchema,
 }, { additionalProperties: false });
 export const VideoPlanSaveInputSchema = Type.Object({ ...WriteBase, planRef: Type.Optional(ReferenceSchema), shotRef: ReferenceSchema,
-  promptRef: ReferenceSchema, workflowRef: Type.Optional(ReferenceSchema), expectedWorkflowVersion: Type.Optional(Type.Integer({ minimum: 1 })), references: Type.Array(ReferenceSelectionSchema, { maxItems: 32 }),
+  promptRef: ReferenceSchema, api: Type.Optional(VideoApiSelectionSchema), workflowRef: Type.Optional(ReferenceSchema), expectedWorkflowVersion: Type.Optional(Type.Integer({ minimum: 1 })), references: Type.Array(ReferenceSelectionSchema, { maxItems: 32 }),
   mediaReferences: Type.Optional(Type.Array(ReferenceMediaSelectionSchema, { maxItems: 32 })),
   nativeTimeline: Type.Optional(Type.Array(NativeTimelineEntrySchema, { minItems: 2, maxItems: 32 })),
   shotPrompts: Type.Optional(Type.Array(Type.Object({ slotId: ReferenceSchema, shotRef: ReferenceSchema,

@@ -13,7 +13,7 @@ export const TaskTimingSchema = Type.Object({ totalMs: Type.Number({ minimum: 0 
 }, { additionalProperties: false });
 export const VideoTaskSchema = Type.Object({ taskRef: ReferenceSchema, kind: Type.Literal('video'), projectRef: ReferenceSchema,
   projectName: Type.String(), scopeRef: ReferenceSchema, branchRef: ReferenceSchema, productionRevision: ReferenceSchema,
-  title: Type.String(), job: Type.Omit(VideoJobRecordSchema, ['providerUrl', 'remoteOutput', 'remotePack']), timing: TaskTimingSchema,
+  title: Type.String(), job: Type.Omit(VideoJobRecordSchema, ['providerUrl', 'remoteOutput', 'remotePack', 'remoteVideoUrl']), timing: TaskTimingSchema,
   batchName: Type.Optional(Type.String()),
   jobControlVersion: ReferenceSchema, canClose: Type.Boolean(),
   canRetry: Type.Boolean(), canCancel: Type.Boolean(), needsReview: Type.Boolean(), adopted: Type.Boolean(),
