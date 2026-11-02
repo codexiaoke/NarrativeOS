@@ -66,6 +66,7 @@
 | [中文剧本与小说的语言及文化语境](research/chinese-story-language-and-cultural-context-2026-10-15.md) | 中文原文细读、作者与主创自述、厨房戏具体诊断及外部技能取舍；研究不等于改稿已通过 |
 | [RH 剧场风格库对照调研](research/rh-style-library-2026-10-22.md) | 已登录页面的画面与导演风格库观察、现有能力缺口、中国语境候选及实施建议；尚未实施 |
 | [导演、分镜与 ComfyUI 导演台审查](research/comfyui-director-storyboard-audit-2026-10-22.md) | 四类社区实现、专业覆盖方法、示例作品分段设计、比较漏报复现与 MCP/网页共同改进提案；未开机或修改正式作品 |
+| [Seedance 导演、分镜与提示词技能调研](research/seedance-director-storyboard-skills-2026-11-02.md) | 官方2.0/2.5写法差异、GitHub与社区技能取舍、现有技能修改范围及原创成文对照；尚未修改技能或实片验收 |
 | [导演台与完整还包实施](evaluations/2026-10-22/director-implementation/README.md) | 完整分镜与准确提示输入、共享 MCP 比较、请求/上下文/新增时长、技能前后对照及正式 F2/G2 草稿；未开机生成 |
 
 [镜头拍法、生活素材与完整示例](39-craft-library.md)：12 项拍法、6 张原创生活素材、完整前期示例及 MCP/网页共用入口。
