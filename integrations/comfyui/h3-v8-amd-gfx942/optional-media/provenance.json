@@ -1,0 +1,10 @@
+{
+  "capturedAt": "2026-10-23",
+  "source": "User DSW server existing h3_optional_media extension and H3-20step-Realism-720p-BF16-API.json, installed 2026-09-29",
+  "modelSource": "V8 original INT8 seven-image guide v2",
+  "workflowSourceSha256": "0a1ff54e061b4520ab16ba84ffd9377705aa9c2224e3cdf733fd332d1b061cd7",
+  "files": {
+    "__init__.py": "092ba5aa9d7a045f925868b9dbdc4617f467b00f85c987156b09f813ce823557",
+    "web/optional_upload.js": "7d82409ccb4326220ba81c94473c900bd96a8d012324e5eccdbd6c5f68e65c57"
+  }
+}

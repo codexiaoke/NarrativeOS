@@ -1,0 +1,630 @@
+{
+  "119": {
+    "inputs": {
+      "vae_name": "minimax_h3_video_vae_fp16.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "加载VAE"
+    }
+  },
+  "120": {
+    "inputs": {
+      "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "加载VAE"
+    }
+  },
+  "121": {
+    "inputs": {
+      "samples": [
+        "1306",
+        0
+      ],
+      "vae": [
+        "120",
+        0
+      ]
+    },
+    "class_type": "VAEDecodeAudio",
+    "_meta": {
+      "title": "VAE解码（音频）"
+    }
+  },
+  "128": {
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "type": "minimax",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "加载CLIP"
+    }
+  },
+  "131": {
+    "inputs": {
+      "expression": "max(5, round(a * 24)) + (5 - (max(5, round(a * 24)) % 17)) % 17",
+      "values.a": [
+        "132",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "数学表达式"
+    }
+  },
+  "132": {
+    "inputs": {
+      "value": 10.125
+    },
+    "class_type": "FloatConstant",
+    "_meta": {
+      "title": "视频时长（秒）· 保留小数精度"
+    }
+  },
+  "136": {
+    "inputs": {
+      "prompt": [
+        "664",
+        0
+      ],
+      "width": [
+        "665",
+        0
+      ],
+      "height": [
+        "666",
+        0
+      ],
+      "length": [
+        "131",
+        1
+      ],
+      "ref_image_size": "max",
+      "clip": [
+        "128",
+        0
+      ],
+      "vae": [
+        "119",
+        0
+      ],
+      "audio_vae": [
+        "120",
+        0
+      ],
+      "ref_images.ref_image_0": [
+        "137",
+        0
+      ],
+      "ref_images.ref_image_1": [
+        "139",
+        0
+      ],
+      "ref_images.ref_image_2": [
+        "144",
+        0
+      ],
+      "ref_images.ref_image_3": [
+        "151",
+        0
+      ],
+      "ref_images.ref_image_4": [
+        "4004",
+        0
+      ],
+      "ref_images.ref_image_5": [
+        "4005",
+        0
+      ],
+      "ref_images.ref_image_6": [
+        "4006",
+        0
+      ],
+      "ref_videos.ref_video_0": [
+        "320",
+        0
+      ],
+      "ref_video_audios.ref_video_audio_0": [
+        "320",
+        1
+      ],
+      "ref_audios.ref_audio_0": [
+        "330",
+        0
+      ],
+      "ref_videos.ref_video_1": [
+        "321",
+        0
+      ],
+      "ref_video_audios.ref_video_audio_1": [
+        "321",
+        1
+      ],
+      "ref_audios.ref_audio_1": [
+        "331",
+        0
+      ],
+      "ref_videos.ref_video_2": [
+        "322",
+        0
+      ],
+      "ref_video_audios.ref_video_audio_2": [
+        "322",
+        1
+      ],
+      "ref_audios.ref_audio_2": [
+        "332",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3ReferenceToVideo",
+    "_meta": {
+      "title": "MiniMax H3 参考生成视频"
+    }
+  },
+  "137": {
+    "class_type": "H3OptionalImage",
+    "inputs": {
+      "image": ""
+    },
+    "_meta": {
+      "title": "参考图片 1 · 空则跳过"
+    }
+  },
+  "139": {
+    "class_type": "H3OptionalImage",
+    "inputs": {
+      "image": ""
+    },
+    "_meta": {
+      "title": "参考图片 2 · 空则跳过"
+    }
+  },
+  "142": {
+    "inputs": {
+      "seed": 731242627237534
+    },
+    "class_type": "easy seed",
+    "_meta": {
+      "title": "Click \"Manual Random Seed\" to start Gens!"
+    }
+  },
+  "144": {
+    "class_type": "H3OptionalImage",
+    "inputs": {
+      "image": ""
+    },
+    "_meta": {
+      "title": "参考图片 3 · 空则跳过"
+    }
+  },
+  "151": {
+    "class_type": "H3OptionalImage",
+    "inputs": {
+      "image": ""
+    },
+    "_meta": {
+      "title": "参考图片 4 · 空则跳过"
+    }
+  },
+  "620": {
+    "inputs": {
+      "unet_name": "minimax/minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "UNet加载器"
+    }
+  },
+  "664": {
+    "inputs": {
+      "prompt": ""
+    },
+    "class_type": "CR Prompt Text",
+    "_meta": {
+      "title": "⚙️ CR Prompt Text"
+    }
+  },
+  "665": {
+    "class_type": "PrimitiveInt",
+    "inputs": {
+      "value": 1376
+    },
+    "_meta": {
+      "title": "画面宽度 · 保留原 V8 1376"
+    }
+  },
+  "677": {
+    "inputs": {
+      "max_resolution": 1024,
+      "jpeg_quality": 80,
+      "suppress_default_preview": true,
+      "preview_frames": [
+        "131",
+        1
+      ],
+      "preview_fps": 12,
+      "tiny_vae": "taeh3.safetensors",
+      "model": [
+        "3870",
+        0
+      ]
+    },
+    "class_type": "ModelPreviewOverrideKJ",
+    "_meta": {
+      "title": "Model Preview Override"
+    }
+  },
+  "710": {
+    "inputs": {
+      "lora_name": "minimax/minimax_h3_turbo_v4_step600_ema_pruned_comfyui.safetensors",
+      "strength_model": 0.75,
+      "model": [
+        "748",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "LoRA加载器（仅模型）"
+    }
+  },
+  "725": {
+    "inputs": {
+      "sampler_name": "er_sde"
+    },
+    "class_type": "KSamplerSelect",
+    "_meta": {
+      "title": "K采样器选择"
+    }
+  },
+  "727": {
+    "inputs": {
+      "noise_seed": [
+        "142",
+        0
+      ]
+    },
+    "class_type": "RandomNoise",
+    "_meta": {
+      "title": "随机噪波"
+    }
+  },
+  "729": {
+    "inputs": {
+      "model": [
+        "677",
+        0
+      ],
+      "conditioning": [
+        "7001",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "基本引导器"
+    }
+  },
+  "730": {
+    "inputs": {
+      "noise": [
+        "727",
+        0
+      ],
+      "guider": [
+        "729",
+        0
+      ],
+      "sampler": [
+        "725",
+        0
+      ],
+      "sigmas": [
+        "3864",
+        0
+      ],
+      "latent_image": [
+        "7001",
+        1
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "自定义采样器（高级）"
+    }
+  },
+  "732": {
+    "inputs": {
+      "frame_rate": 24,
+      "loop_count": 0,
+      "filename_prefix": [
+        "4900",
+        2
+      ],
+      "format": "video/h264-mp4",
+      "pix_fmt": "yuv420p",
+      "crf": 16,
+      "save_metadata": false,
+      "trim_to_audio": false,
+      "pingpong": false,
+      "save_output": true,
+      "images": [
+        "4900",
+        0
+      ],
+      "audio": [
+        "4900",
+        1
+      ]
+    },
+    "class_type": "VHS_VideoCombine",
+    "_meta": {
+      "title": "Video Combine 🎥🅥🅗🅢"
+    }
+  },
+  "748": {
+    "class_type": "H3AiterDenseAttention",
+    "inputs": {
+      "model": [
+        "620",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "H3 AITER BF16 dense attention · AMD gfx942"
+    }
+  },
+  "1306": {
+    "inputs": {
+      "offload_model": true,
+      "offload_cache": true,
+      "anything": [
+        "730",
+        0
+      ]
+    },
+    "class_type": "VRAMCleanup",
+    "_meta": {
+      "title": "🎈VRAM-Cleanup"
+    }
+  },
+  "1307": {
+    "inputs": {
+      "samples": [
+        "1306",
+        0
+      ],
+      "vae": [
+        "119",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE解码"
+    }
+  },
+  "1314": {
+    "inputs": {
+      "clean_file_cache": true,
+      "clean_processes": true,
+      "clean_dlls": true,
+      "retry_times": 3,
+      "anything": [
+        "1307",
+        0
+      ]
+    },
+    "class_type": "RAMCleanup",
+    "_meta": {
+      "title": "🎈RAM-Cleanup"
+    }
+  },
+  "3862": {
+    "inputs": {
+      "lora_name": "minimax/MinimaxH3真实电影质感V0.1.safetensors",
+      "strength_model": 0.5,
+      "model": [
+        "710",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "LoRA加载器（仅模型）"
+    }
+  },
+  "3864": {
+    "inputs": {
+      "sigmas": "1, 0.988235, 0.972973, 0.952381, 0.923077, 0.878049, 0.8, 0.631579, 0.42, 0.18, 0"
+    },
+    "class_type": "ManualSigmas",
+    "_meta": {
+      "title": "自定义Sigmas"
+    }
+  },
+  "3870": {
+    "inputs": {
+      "reserved": 0.6,
+      "mode": "manual",
+      "seed": 0,
+      "auto_max_reserved": true,
+      "clean_gpu_before": true,
+      "anything": [
+        "3862",
+        0
+      ]
+    },
+    "class_type": "ReservedVRAMSetter",
+    "_meta": {
+      "title": "Set Reserved VRAM(GB) ⚙️"
+    }
+  },
+  "3877": {
+    "inputs": {
+      "offload_model": true,
+      "offload_cache": true
+    },
+    "class_type": "VRAMCleanup",
+    "_meta": {
+      "title": "🎈VRAM-Cleanup"
+    }
+  },
+  "4004": {
+    "class_type": "H3OptionalImage",
+    "inputs": {
+      "image": ""
+    },
+    "_meta": {
+      "title": "参考图片 5 · 空则跳过"
+    }
+  },
+  "4005": {
+    "class_type": "H3OptionalImage",
+    "inputs": {
+      "image": ""
+    },
+    "_meta": {
+      "title": "参考图片 6 · 空则跳过"
+    }
+  },
+  "4006": {
+    "class_type": "H3OptionalImage",
+    "inputs": {
+      "image": ""
+    },
+    "_meta": {
+      "title": "参考图片 7 · 空则跳过"
+    }
+  },
+  "4900": {
+    "class_type": "NarrativeOSOutputPack",
+    "inputs": {
+      "images": [
+        "1314",
+        0
+      ],
+      "audio": [
+        "121",
+        0
+      ],
+      "samples": [
+        "1306",
+        0
+      ],
+      "fps": 24,
+      "save_latent": true
+    }
+  },
+  "7000": {
+    "class_type": "NarrativeOSH3LatentLoader",
+    "inputs": {
+      "filename": "",
+      "sha256": ""
+    },
+    "_meta": {
+      "title": "NarrativeOS · 明确上段AV归档（空时旁路）"
+    }
+  },
+  "7001": {
+    "class_type": "NarrativeOSH3Continuation",
+    "inputs": {
+      "positive": [
+        "136",
+        0
+      ],
+      "source_latent": [
+        "7000",
+        0
+      ],
+      "target_latent": [
+        "136",
+        1
+      ],
+      "source_end_frames": 192,
+      "context_frames": 22,
+      "strategy": "guide",
+      "redraw_strength": 0,
+      "model": [
+        "677",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "NarrativeOS · 原生AV guide续接与运行报告"
+    }
+  },
+  "666": {
+    "class_type": "PrimitiveInt",
+    "inputs": {
+      "value": 768
+    },
+    "_meta": {
+      "title": "画面高度 · 保留原 V8 768"
+    }
+  },
+  "320": {
+    "class_type": "H3OptionalVideo",
+    "inputs": {
+      "file": "",
+      "include_audio": false
+    },
+    "_meta": {
+      "title": "视频入口 1 · 空/skip 跳过"
+    }
+  },
+  "321": {
+    "class_type": "H3OptionalVideo",
+    "inputs": {
+      "file": "",
+      "include_audio": false
+    },
+    "_meta": {
+      "title": "视频入口 2 · 空/skip 跳过"
+    }
+  },
+  "322": {
+    "class_type": "H3OptionalVideo",
+    "inputs": {
+      "file": "",
+      "include_audio": false
+    },
+    "_meta": {
+      "title": "视频入口 3 · 空/skip 跳过"
+    }
+  },
+  "330": {
+    "class_type": "H3OptionalAudio",
+    "inputs": {
+      "audio": ""
+    },
+    "_meta": {
+      "title": "独立音频入口 1 · 空/skip 跳过"
+    }
+  },
+  "331": {
+    "class_type": "H3OptionalAudio",
+    "inputs": {
+      "audio": ""
+    },
+    "_meta": {
+      "title": "独立音频入口 2 · 空/skip 跳过"
+    }
+  },
+  "332": {
+    "class_type": "H3OptionalAudio",
+    "inputs": {
+      "audio": ""
+    },
+    "_meta": {
+      "title": "独立音频入口 3 · 空/skip 跳过"
+    }
+  }
+}

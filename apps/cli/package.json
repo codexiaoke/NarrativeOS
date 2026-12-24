@@ -1,0 +1,1 @@
+{ "name": "@narrativeos/cli", "private": true, "type": "module", "version": "0.1.0", "dependencies": { "@narrativeos/contracts": "workspace:*", "@narrativeos/adapters": "workspace:*", "@modelcontextprotocol/sdk": "1.30.0" } }

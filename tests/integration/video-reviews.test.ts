@@ -1,0 +1,52 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createSqlitePersistence } from '@narrativeos/adapters/sqlite';
+import { createMediaFiles, createVideoFiles, loadOntology } from '@narrativeos/adapters/files';
+import { createApplication } from '@narrativeos/core/application';
+import { system } from '@narrativeos/adapters/system';
+import { BusinessError, Value } from '@narrativeos/contracts/common';
+import { ProductionStateSchema } from '@narrativeos/contracts/production';
+import type { MediaInspector } from '@narrativeos/core/ports';
+const ai = { kind: 'ai' as const, note: '隔离测试中的假定观察，非视频质量验收。' };
+const ctx = { clientId: 'test', permissions: ['read', 'write'] as const, allowedProjectRefs: null };
+const code = (wanted: string) => (error: unknown) => error instanceof BusinessError && error.detail.code === wanted;
+test('返修问题与准确方案/候选绑定，部分复查、依据校验、历史保留、权限及幂等', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'nos-video-review-')), options = { databasePath: join(root, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations') };
+  const db = createSqlitePersistence(options); t.after(() => { db.close(); rmSync(root, { recursive: true, force: true }); });
+  let lookupCalls = 0, inspectedSha = 'b'.repeat(64);
+  const inspector: MediaInspector = { async inspect() { throw new Error('not used'); }, async file() { return { mimeType: 'image/jpeg', bytes: Buffer.from('fixture') }; }, async lookup(ref) { lookupCalls++; return { inspectionRef: ref, sourceSha256: inspectedSha, processorVersion: '1', durationSeconds: 4, width: 100, height: 100, fps: 24, hasAudio: true, selection: { frameTimes: [1] }, artifacts: [] }; } };
+  const ports = { persistence: db, system, ontology: loadOntology(resolve('ontologies/filmmaking/versions/0.4.0/manifest.json')), mediaFiles: createMediaFiles(join(root, 'media')), videoFiles: createVideoFiles(join(root, 'video')), mediaInspector: inspector,
+    comfy: { async submit() { throw new Error('No generation authorized by review'); }, async inspect() { return { status: 'running' as const }; }, async reconcile() { return undefined; }, async collect() { throw new Error('unused'); } }, getComfyUrl: async () => '' };
+  const app = createApplication(ports), production = app.production!, project = app.projectCreate({ name: '关联验收', idempotencyKey: 'project' }, ctx), scopeRef = project.scope.scopeRef;
+  // Explicit persistence fixtures model already saved old/new plans; no provider is invoked.
+  const plan = { planRef: 'plan', version: 1, shotRef: 'shot', shotVersion: 1, narrativeFingerprint: 'fixture', promptRef: 'prompt', promptVersion: 1, workflowRef: 'workflow', workflowVersion: 1, references: [], generationDuration: 4, createdAt: system.now() };
+  const job = { jobRef: 'old', planRef: 'plan', planVersion: 1, status: 'succeeded' as const, providerUrl: 'https://test.invalid', stage: 'saved', createdAt: system.now(), updatedAt: system.now(), output: { assetRef: 'old-file', sha256: 'a'.repeat(64), mimeType: 'video/mp4' as const, sizeBytes: 100, createdAt: system.now() } };
+  db.transaction(tx => tx.production.save({ scopeRef, revision: 'fixture', shots: [], prompts: [], workflows: [], sequences: [], plans: [plan, { ...plan, version: 2, promptVersion: 2 }], jobs: [job, { ...job, jobRef: 'new', planVersion: 2, output: { ...job.output, assetRef: 'new-file', sha256: inspectedSha } }] }, 'production:empty'));
+  const state = () => db.read.production.read(scopeRef)!, base = () => ({ scopeRef, expectedProductionRevision: state().revision, idempotencyKey: system.newRef('op') });
+  const first = production.videoFeedbackSave({ ...base(), jobRef: 'old', dimension: 'action', atSeconds: 1, description: '剑没有落到手中', source: ai }, ctx);
+  const second = production.videoFeedbackSave({ ...base(), jobRef: 'old', dimension: 'dialogue', description: '说话对象错了', source: ai }, ctx);
+  assert.throws(() => production.videoRevisionSave({ ...base(), feedbackRefs: ['missing'], targetPlanRef: 'plan', expectedPlanVersion: 2, changes: '修动作', source: ai }, ctx), code('INVALID_INPUT'));
+  assert.throws(() => production.videoRevisionSave({ ...base(), feedbackRefs: [first.ref], targetPlanRef: 'plan', expectedPlanVersion: 1, changes: '旧版', source: ai }, ctx), code('REVISION_CONFLICT'));
+  const input = { ...base(), feedbackRefs: [first.ref, second.ref], targetPlanRef: 'plan', expectedPlanVersion: 2, changes: '明确接剑接触、松手结果及说话对象', source: ai }, revision = production.videoRevisionSave(input, ctx);
+  assert.deepEqual(production.videoRevisionSave(input, ctx), { ...revision, replayed: true });
+  const review = { ...base(), revisionRef: revision.ref, candidateJobRef: 'new', findings: [{ feedbackRef: first.ref, status: 'resolved' as const, observation: '假定在1秒处剑柄进入掌心，手指闭合。', atSeconds: 1 }], inspectionRef: 'f'.repeat(64), source: ai };
+  const before = structuredClone(state());
+  await assert.rejects(production.videoRevisionReviewSave({ ...review, candidateJobRef: 'old' }, ctx), code('INVALID_INPUT'));
+  await assert.rejects(production.videoRevisionReviewSave({ ...review, findings: [{ ...review.findings[0]!, feedbackRef: 'unrelated' }] }, ctx), code('INVALID_INPUT'));
+  await assert.rejects(production.videoRevisionReviewSave({ ...review, findings: [review.findings[0]!, review.findings[0]!] }, ctx), code('INVALID_INPUT'));
+  await assert.rejects(production.videoRevisionReviewSave({ ...review, findings: [{ ...review.findings[0]!, atSeconds: 4 }] }, ctx), code('INVALID_INPUT'));
+  inspectedSha = 'c'.repeat(64); await assert.rejects(production.videoRevisionReviewSave(review, ctx), code('INVALID_INPUT')); inspectedSha = 'b'.repeat(64);
+  assert.deepEqual(state(), before, '无效复查不能保存部分记录');
+  await assert.rejects(production.videoRevisionReviewSave(review, { ...ctx, allowedProjectRefs: [] }), code('FORBIDDEN'));
+  const saved = await production.videoRevisionReviewSave(review, ctx), lookups = lookupCalls;
+  assert.deepEqual(await production.videoRevisionReviewSave(review, ctx), { ...saved, replayed: true }); assert.equal(lookupCalls, lookups, '重试不依赖已清理缓存');
+  assert.equal(state().videoRevisionReviews?.[0]?.candidateSha256, 'b'.repeat(64)); assert.equal(state().videoRevisionReviews?.[0]?.findings.length, 1, '允许部分复查，不伪造其他问题已解决');
+  assert.equal(state().videoAdoptions?.length ?? 0, 0); assert.equal(state().videoFeedbacks?.length, 2);
+  await assert.rejects(production.videoRevisionReviewSave({ ...review, findings: [{ ...review.findings[0]!, status: 'persists' }] }, ctx), code('IDEMPOTENCY_CONFLICT'));
+  await production.videoRevisionReviewSave({ ...review, ...base(), findings: [{ feedbackRef: second.ref, status: 'persists', observation: '假定声音对象仍错。' }] }, ctx);
+  assert.equal(state().videoRevisionReviews?.length, 2); assert.ok(Value.Check(ProductionStateSchema, state()));
+  const reopened = createSqlitePersistence(options); try { assert.deepEqual(reopened.read.production.read(scopeRef), state()); } finally { reopened.close(); }
+});

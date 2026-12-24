@@ -1,0 +1,40 @@
+{
+  "copies": [
+    {
+      "from": "LICENSE",
+      "to": "LICENSE"
+    },
+    {
+      "from": "packaging/fonts",
+      "to": "resources/fonts"
+    },
+    {
+      "from": "ontologies",
+      "to": "resources/ontologies"
+    },
+    {
+      "from": "packages/adapters/src/sqlite/migrations",
+      "to": "resources/migrations"
+    },
+    {
+      "from": "apps/web/dist",
+      "to": "dist/web"
+    },
+    {
+      "from": "skills",
+      "to": "resources/skills"
+    },
+    {
+      "from": "integrations",
+      "to": "resources/integrations"
+    },
+    {
+      "from": "styles",
+      "to": "resources/styles"
+    },
+    {
+      "from": "craft",
+      "to": "resources/craft"
+    }
+  ]
+}

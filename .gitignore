@@ -1,0 +1,21 @@
+# Local archives and private evaluation records
+/docs/evaluations/
+/.legacy/
+
+# Dependencies, generated output and local state
+node_modules/
+dist/
+coverage/
+.cache/
+.codegraph/
+.narrativeos/
+*.log
+.DS_Store
+
+# Local credentials
+.env
+.env.*
+!.env.example
+
+# App configuration may contain provider credentials
+/config.json

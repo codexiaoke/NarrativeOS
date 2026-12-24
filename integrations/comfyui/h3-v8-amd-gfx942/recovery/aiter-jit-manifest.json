@@ -1,0 +1,600 @@
+{
+  "sourceDirectory": "/usr/local/lib/python3.12/dist-packages/aiter/jit",
+  "files": [
+    {
+      "name": "mha_varlen_fwd_bf16_nlogits_nbias_mask_lse_ndropout_skip_nqscale.so",
+      "bytes": 2755752,
+      "sha256": "0e32b9345868107163a24aae899abb8a511b490822e6980b987de21138d2c096"
+    },
+    {
+      "name": "mha_varlen_fwd_bf16_nlogits_nbias_mask_nlse_ndropout_nskip_nqscale.so",
+      "bytes": 3781104,
+      "sha256": "ca8396236694699b00166d55905c898038e8a4c41824a18568e703ad27368f44"
+    },
+    {
+      "name": "mha_varlen_fwd_bf16_nlogits_nbias_mask_nlse_ndropout_skip_nqscale.so",
+      "bytes": 2743552,
+      "sha256": "002659a2457f45f3316c6e82e69ad7186587c89b0c8c6760853869b139196aee"
+    },
+    {
+      "name": "mha_varlen_fwd_bf16_nlogits_nbias_nmask_lse_ndropout_nskip_nqscale.so",
+      "bytes": 3282176,
+      "sha256": "c762c22055d8fb87714f6199e08ce454898231cabf3df8c630b0e7e9579b33b1"
+    },
+    {
+      "name": "mha_varlen_fwd_bf16_nlogits_nbias_nmask_lse_ndropout_skip_nqscale.so",
+      "bytes": 2612576,
+      "sha256": "fc9f925e7cfebeef6dc45860aab917ffe6be4a500a53a15212f9ff3fd62fb373"
+    },
+    {
+      "name": "module_activation.so",
+      "bytes": 8285488,
+      "sha256": "137280e28543c9acb64f4fe72a921927631ef4b3e3b938be7a4471a69ba43694"
+    },
+    {
+      "name": "module_aiter_core.so",
+      "bytes": 661064,
+      "sha256": "25d10c4493adfedafa6ff8741f96950173d523399a0d14484a276a9ce143356d"
+    },
+    {
+      "name": "module_aiter_operator.so",
+      "bytes": 637360664,
+      "sha256": "8c90f33323c286e909c1901b6c63cc10281d68ffb3936f844a6906e642acddeb"
+    },
+    {
+      "name": "module_aiter_unary.so",
+      "bytes": 433392,
+      "sha256": "99097850e401cb397ef5c6241fb03171b78fba1878f8c6d75a93355960fce818"
+    },
+    {
+      "name": "module_attention.so",
+      "bytes": 716008,
+      "sha256": "ea8dbcc8a6b1106936d795e45474fe26dac860c3daa85f6b9f72e3e968b340a0"
+    },
+    {
+      "name": "module_attention_asm.so",
+      "bytes": 200760,
+      "sha256": "27b87c9bc1c8dcaaefdaf31ade73d6993be53c554caf29d9b3a4a84403d0fd82"
+    },
+    {
+      "name": "module_batched_gemm_a8w8.so",
+      "bytes": 40045960,
+      "sha256": "b0c6ed4579a33d82d50e4988809e74ed804ae1074569f3bae540439c3dec328e"
+    },
+    {
+      "name": "module_batched_gemm_bf16.so",
+      "bytes": 8585424,
+      "sha256": "38ec40544d78df56211129be4830d4170c696082202fcaee33fb04f3d5c82eae"
+    },
+    {
+      "name": "module_cache.so",
+      "bytes": 4240360,
+      "sha256": "c8186149056ed6fe483d50f222b59a6c28c3c940acd5357eaa3429866c7a5944"
+    },
+    {
+      "name": "module_causal_conv1d_fwd_split_qkv.so",
+      "bytes": 500408,
+      "sha256": "535c3d0223dc1088830ba247ddcd94f8c4d6f23ec1ba18a78eae0ba9d525188b"
+    },
+    {
+      "name": "module_causal_conv1d_update.so",
+      "bytes": 937360,
+      "sha256": "489685aed12c0d429bb5e4c66a2c5cc58357aa741650c6de91e72ccd99eb5d2d"
+    },
+    {
+      "name": "module_chunk_gdr_fwd_h.so",
+      "bytes": 23913416,
+      "sha256": "f6e8cd08d87edeb334f2e3a66f2753c0b14aa85bd492763091a5ea97697a6cd6"
+    },
+    {
+      "name": "module_custom.so",
+      "bytes": 1700416,
+      "sha256": "5eff70106105ca919db5d44c6578658edb7c371a48a4df55f5d38666f8faec0a"
+    },
+    {
+      "name": "module_custom_all_reduce.so",
+      "bytes": 6285488,
+      "sha256": "8e571c514e3c9f019e86c13664bb542d9229223a1639eac53f3ec7eb9ad32596"
+    },
+    {
+      "name": "module_custom_all_reduce_gfx1250.so",
+      "bytes": 1292800,
+      "sha256": "c06d58e98561bec952f8a598f58dc8785e5220077dfc4b6b08123f73b2d46164"
+    },
+    {
+      "name": "module_deepgemm.so",
+      "bytes": 5722696,
+      "sha256": "0af1ac82212857ef21b98565550e4f03b323e389c74dbcad93c0af266ca50f58"
+    },
+    {
+      "name": "module_deepgemm_opus.so",
+      "bytes": 4836440,
+      "sha256": "f3f9cea4d820a995a6f2f2c19deeed2d90961c8a58a7a897ade72826deb2a070"
+    },
+    {
+      "name": "module_dsv4_rotate_quant.so",
+      "bytes": 984368,
+      "sha256": "1ee447c4ac4bfc065f85848d904c70ca496777b72e7caf1c240d14b466d05e8f"
+    },
+    {
+      "name": "module_f4gemm_asm.so",
+      "bytes": 119792,
+      "sha256": "fe3187e9647008e0f3acea992d14b0f7cb061bc6dbc05a4cbd63454f2cbf05d1"
+    },
+    {
+      "name": "module_fmha_v3_fwd.so",
+      "bytes": 515424,
+      "sha256": "1730cd91c21c1bf006b4f7793bdedafafaeb671e2a6337de2b0b9148abfd53ca"
+    },
+    {
+      "name": "module_fmha_v3_varlen_fwd.so",
+      "bytes": 526488,
+      "sha256": "e29dcfc4ff3dd5981cc1b1e9e93b37d2641df95d89dac333ac9ebb1382b90235"
+    },
+    {
+      "name": "module_fused_ar_mhc.so",
+      "bytes": 10852528,
+      "sha256": "3246d4e64aefc91ef1381df501a7d85ba323034a8facb23789b5a00979cd6483"
+    },
+    {
+      "name": "module_fused_qk_norm_mrope_cache_quant_shuffle.so",
+      "bytes": 2894304,
+      "sha256": "015cd6204155f76ca5d06b508dd5fac290ef48cfb907005745436066404a2850"
+    },
+    {
+      "name": "module_fused_qk_norm_rope_cache_quant_shuffle.so",
+      "bytes": 32772168,
+      "sha256": "2bf12090e24c817bee63a06b618878bb2e8b0221e7444027c17d6ea2704625c6"
+    },
+    {
+      "name": "module_fused_qk_rmsnorm_group_quant.so",
+      "bytes": 20090504,
+      "sha256": "d47c9bcb4b472fc7cdf60a5f821c3f9756767baecfb2795d126eec2946a35bfc"
+    },
+    {
+      "name": "module_fused_qknorm_idxrqknorm.so",
+      "bytes": 1829024,
+      "sha256": "35d5b4d40b0dfb55a323e9bd65c7d0754b393232d29a6e2fd29e5d1021280f2d"
+    },
+    {
+      "name": "module_fused_split_gdr_update.so",
+      "bytes": 628816,
+      "sha256": "08b7870116dd07bc58b741b4c7aa988be525159919acb30ff42d3932522b71ed"
+    },
+    {
+      "name": "module_gated_rmsnorm_quant.so",
+      "bytes": 451448,
+      "sha256": "def3ef873c1849a5dae2b8eb716624db90e8db63fd5c4a524f6bd0c5623f81fb"
+    },
+    {
+      "name": "module_gemm_a16w16_asm.so",
+      "bytes": 123288,
+      "sha256": "572bffbfa02596b502d0b04e2a298c48786ac964d26492584200f07c109b73bf"
+    },
+    {
+      "name": "module_gemm_a4w4_asm.so",
+      "bytes": 114864,
+      "sha256": "6b4d57dd46cff345797f8b5b6c21de001c8bfabc8b8529e1f531fa1abac5ae0f"
+    },
+    {
+      "name": "module_gemm_a4w4_blockscale.so",
+      "bytes": 20435496,
+      "sha256": "0692ef9f7a86854da833a44528efbb62d37f96b9e1139fd42750e600c0bbf307"
+    },
+    {
+      "name": "module_gemm_a8w8.so",
+      "bytes": 334328448,
+      "sha256": "6a7c2483e8027c850a48ad9183d388082025cd432b3c59e62c66c50ed36c1852"
+    },
+    {
+      "name": "module_gemm_a8w8_asm.so",
+      "bytes": 100224,
+      "sha256": "67d784d9e240112daab88dc25987b336e6283e7ef67dae392e67854ace5b8c5c"
+    },
+    {
+      "name": "module_gemm_a8w8_blockscale.so",
+      "bytes": 90332088,
+      "sha256": "2f8b94454805ccddd71a0e3777eab8fa64a309264c654092a6fef83c6a73a493"
+    },
+    {
+      "name": "module_gemm_a8w8_blockscale_asm.so",
+      "bytes": 48640,
+      "sha256": "eeef99eb4d67b23f1754de37ed500cc3786c9b82fd28fd6a2c01f6244d5fa3e8"
+    },
+    {
+      "name": "module_gemm_a8w8_blockscale_bpreshuffle.so",
+      "bytes": 15201936,
+      "sha256": "073d4566d6e1c8f3633446680e271c3067a8e70ed5692907694f8855f675b61d"
+    },
+    {
+      "name": "module_gemm_a8w8_blockscale_bpreshuffle_asm.so",
+      "bytes": 102928,
+      "sha256": "64e2034c04231620eae717de59e73fe132559761344e2b29d18c6b936bd797ed"
+    },
+    {
+      "name": "module_gemm_a8w8_blockscale_bpreshuffle_cktile.so",
+      "bytes": 119450368,
+      "sha256": "f66f14d03eb7d8bd092ccf624685f2be43aabcf29996a234d388353515886fde"
+    },
+    {
+      "name": "module_gemm_a8w8_blockscale_cktile.so",
+      "bytes": 119454776,
+      "sha256": "9de4526aefbb135e960f355d8963f2e063c40674280b89777284cdb475c7ae7f"
+    },
+    {
+      "name": "module_gemm_a8w8_bpreshuffle.so",
+      "bytes": 38751920,
+      "sha256": "52be33c38e56694c08c28466ac14e3e37ea659e36167e294b7496cc335431179"
+    },
+    {
+      "name": "module_gemm_a8w8_bpreshuffle_cktile.so",
+      "bytes": 172247872,
+      "sha256": "d5f82a89cfc8f0eefb5967a388bb452e25cc185f7025e256a523a03495554e7d"
+    },
+    {
+      "name": "module_gemm_common.so",
+      "bytes": 15392,
+      "sha256": "500f2f14275144fe2734f0031660d24de1a0b11bbfbc51a148ff1957dfe78d85"
+    },
+    {
+      "name": "module_groupnorm.so",
+      "bytes": 427528,
+      "sha256": "66c283d4cdadccf2394d33e7013d525c35c694adbf1ff9b5660bac551b5cc0ba"
+    },
+    {
+      "name": "module_hipbsolgemm.so",
+      "bytes": 445856,
+      "sha256": "b73c9279b0563c2aa974537a3bd8397e7b44e1d3c38ce6b379a500ed884db746"
+    },
+    {
+      "name": "module_mhc.so",
+      "bytes": 5310248,
+      "sha256": "d8b4cfbb108d55c7a61e11aca606535c1e96bdc598153dfc70738c0773351993"
+    },
+    {
+      "name": "module_mla_asm.so",
+      "bytes": 218848,
+      "sha256": "4903ad551f7eb6b7f8245225e3e833571b06d87d49b51af304be4c3df544be45"
+    },
+    {
+      "name": "module_mla_metadata.so",
+      "bytes": 13610984,
+      "sha256": "8c2fe7157ea1122134977a3a1566f66788a9f60c93b28f938390e8532157bc02"
+    },
+    {
+      "name": "module_mla_reduce.so",
+      "bytes": 25732824,
+      "sha256": "ef4cf44ebf7d0334c511f51bc5272c4e594859a1389570558ee498cdce3d4f8a"
+    },
+    {
+      "name": "module_mla_v4_asm.so",
+      "bytes": 94768,
+      "sha256": "bca986f663b4320bcc4c38f5b35f7a38cd6251cee504fae0ebbf4c33068476e5"
+    },
+    {
+      "name": "module_moe_asm.so",
+      "bytes": 9332312,
+      "sha256": "a5c48830e2d1edece56decc06a8dd901f2a530df761d12668be1c7fc46a76662"
+    },
+    {
+      "name": "module_moe_ck2stages_b16_b16_preshuffle_on_b16_gelu_no_mulWeightStage1.so",
+      "bytes": 8159584,
+      "sha256": "c759068d94a2524e743d95ee388dc460c0dd996f6d5419f3a04a2fb4e537fa5d"
+    },
+    {
+      "name": "module_moe_ck2stages_b16_b16_preshuffle_on_b16_gelu_no_mulWeightStage2.so",
+      "bytes": 8089952,
+      "sha256": "4addcee0c9d955d5b480b1355eeb5d1333b7a8091e0ec88fa7711c3d97da56d8"
+    },
+    {
+      "name": "module_moe_ck2stages_b16_b16_preshuffle_on_b16_silu_no_mulWeightStage1.so",
+      "bytes": 7078224,
+      "sha256": "1841ac10e639367677ddfc42a964594793b7eb254d95abc14a601ef6b43a4de3"
+    },
+    {
+      "name": "module_moe_ck2stages_b16_b16_preshuffle_on_b16_silu_no_mulWeightStage2.so",
+      "bytes": 7094616,
+      "sha256": "514b3b4814bc29422324abffb355d9a8056c8d8f6e14ebc41aaff3242a6d26b7"
+    },
+    {
+      "name": "module_moe_ck2stages_f8_f8_preshuffle_on_b16_gelu_per_1x128_mulWeightStage1.so",
+      "bytes": 8211904,
+      "sha256": "05cda56f2f28ee75b008df92d2263d571b96e368222785713d223b90491a7197"
+    },
+    {
+      "name": "module_moe_ck2stages_f8_f8_preshuffle_on_b16_gelu_per_1x128_mulWeightStage2.so",
+      "bytes": 8203712,
+      "sha256": "45e9746e1ec5642090062956eac6568359ea0f70ef3db6d4143c1755d728d96b"
+    },
+    {
+      "name": "module_moe_ck2stages_f8_f8_preshuffle_on_b16_gelu_per_tensor_mulWeightStage1.so",
+      "bytes": 6323624,
+      "sha256": "730a56667253f79b3aa7aadc439bc066fc63719c88fbcca23479bc0bc1b6af51"
+    },
+    {
+      "name": "module_moe_ck2stages_f8_f8_preshuffle_on_b16_gelu_per_tensor_mulWeightStage2.so",
+      "bytes": 6225320,
+      "sha256": "64b2ff605e974a4b154e0edb370083b8fc4f1aabc222a42530dd72744f46c9e4"
+    },
+    {
+      "name": "module_moe_ck2stages_f8_f8_preshuffle_on_b16_gelu_per_token_mulWeightStage1.so",
+      "bytes": 6798760,
+      "sha256": "3b4238c2ec3c988f11f75a506555f11da25f08022cd491fcb0ef8fbf143c492a"
+    },
+    {
+      "name": "module_moe_ck2stages_f8_f8_preshuffle_on_b16_gelu_per_token_mulWeightStage2.so",
+      "bytes": 6712744,
+      "sha256": "37f6d8e7096c6e91114318641beba675558512511427f5be46827466296808c4"
+    },
+    {
+      "name": "module_moe_ck2stages_f8_f8_preshuffle_on_b16_silu_per_1x128_mulWeightStage1.so",
+      "bytes": 7929280,
+      "sha256": "2872b083d8e2636a42ec3d11f9ff65b0c185bda92375d4780276a72ac9f52137"
+    },
+    {
+      "name": "module_moe_ck2stages_f8_f8_preshuffle_on_b16_silu_per_1x128_mulWeightStage2.so",
+      "bytes": 7929280,
+      "sha256": "b51e28ae438f5a34840cf913ab31b54a868932712c43c00457cb00007dfb111c"
+    },
+    {
+      "name": "module_moe_ck2stages_f8_f8_preshuffle_on_b16_silu_per_1x128_mulWeightStage2_splitk.so",
+      "bytes": 7546352,
+      "sha256": "e34cbb090bca624692e991aa7787de7f1074724256d53669eddc4d6c1efe04bb"
+    },
+    {
+      "name": "module_moe_ck2stages_f8_f8_preshuffle_on_b16_silu_per_tensor_mulWeightStage1.so",
+      "bytes": 5340584,
+      "sha256": "af0afd2823cc30cf5bfcdccea05efe7f97f7b5c64f228953079e6bcf12f1294e"
+    },
+    {
+      "name": "module_moe_ck2stages_f8_f8_preshuffle_on_b16_silu_per_tensor_mulWeightStage2.so",
+      "bytes": 5291432,
+      "sha256": "49dd33e1256c87c8239cddc069db0c43c95980559c51cced4e400b449c61c22c"
+    },
+    {
+      "name": "module_moe_ck2stages_f8_f8_preshuffle_on_b16_silu_per_token_mulWeightStage1.so",
+      "bytes": 5729696,
+      "sha256": "96782f3e6a3158a65785d0179084909aac337136bb6a547612cbf9ff46aac92a"
+    },
+    {
+      "name": "module_moe_ck2stages_f8_f8_preshuffle_on_b16_silu_per_token_mulWeightStage2.so",
+      "bytes": 5709224,
+      "sha256": "7c16b7eddf9537d9c0e9d0ebf3953159a981c7bfdecb8bc82263435f9ff9133a"
+    },
+    {
+      "name": "module_moe_ck2stages_fp4x2_fp4x2_preshuffle_off_b16_silu_per_1x32_mulWeightStage2.so",
+      "bytes": 2098048,
+      "sha256": "954442a2c300de697eef1cd7baf3a68c7cc0349b32ba4c62ae6b2c8d4313607e"
+    },
+    {
+      "name": "module_moe_ck2stages_fp4x2_fp4x2_preshuffle_on_b16_silu_per_1x32_mulWeightStage2.so",
+      "bytes": 2740200,
+      "sha256": "9aa8b4b1ab2aec82b9d6802f95f314ed14e1f80cf0cd5ff2d312a4a1d593fed3"
+    },
+    {
+      "name": "module_moe_ck2stages_i8_i8_preshuffle_on_b16_silu_per_tensor_mulWeightStage2.so",
+      "bytes": 5305216,
+      "sha256": "b8d9b98858d59ea0d648cc0f76f718ead495307b3b869dded7b7f62cca57f51b"
+    },
+    {
+      "name": "module_moe_cktile2stages.so",
+      "bytes": 17836536,
+      "sha256": "0b1509b0bbceb1b763acab478928b9b028b34cf9869ac7d35db304726f3d4822"
+    },
+    {
+      "name": "module_moe_fmoe_asm.so",
+      "bytes": 1395512,
+      "sha256": "eb802e4888b1b9909dc9a9d3d3d62702e8d84d4b1706c54475995af99225bdc6"
+    },
+    {
+      "name": "module_moe_mxfp4_aux.so",
+      "bytes": 4916664,
+      "sha256": "25a4c38202c03173a043147ea807003418fbd671af651832954bbd1583a09912"
+    },
+    {
+      "name": "module_moe_opus.so",
+      "bytes": 1348336,
+      "sha256": "5912fdb9afeb90385e5872c16cef6c58a71b3166edd7a56470cd49f52eb20d6e"
+    },
+    {
+      "name": "module_moe_sorting.so",
+      "bytes": 1614416,
+      "sha256": "4b1c6d2f92372d144618f38fd02cd275e4283eb47267be5eeed3ac70b7e19652"
+    },
+    {
+      "name": "module_moe_sorting_opus.so",
+      "bytes": 1496568,
+      "sha256": "ddd36ab432bd45f3883f26edf35c0a5f09ff821452ad3024ff94095ff63d01c4"
+    },
+    {
+      "name": "module_moe_topk.so",
+      "bytes": 17079768,
+      "sha256": "233d2374e25f551c2e5b6196ccb3d326f732f7e4437000607e19e8c19612a8d2"
+    },
+    {
+      "name": "module_moe_topk_ck.so",
+      "bytes": 781016,
+      "sha256": "3c7d86caea0e6adf42d4d375a2dcb4cba54cfa61fde894355f5d1bba3c555b76"
+    },
+    {
+      "name": "module_moe_topksoftmax_asm.so",
+      "bytes": 115560,
+      "sha256": "04ae4e277fd8251c97295a192202d2fb40a7f33914a7f3f005e86dd0bf985ecb"
+    },
+    {
+      "name": "module_mxfp8fp4gemm_asm.so",
+      "bytes": 79624,
+      "sha256": "7d3f7c5dead2be6d5801d5955d90f3dfde94acc62da4fe59202a57531136e0fc"
+    },
+    {
+      "name": "module_norm.so",
+      "bytes": 68338368,
+      "sha256": "b162f5e9561ef038441f34872512da0f59b904258253670cec1a11d9183f4f92"
+    },
+    {
+      "name": "module_pa_decode_bf16_asm.so",
+      "bytes": 70088,
+      "sha256": "4e09ec2fc47a486aab0f76e9e19cc7837aff779dadef1a9efbdc709f32bca239"
+    },
+    {
+      "name": "module_pa_metadata.so",
+      "bytes": 13463352,
+      "sha256": "7d8f5c304a6c6d988bbf673822f5bcffcd087e6c09bcb631e34ef73ca62a5ae2"
+    },
+    {
+      "name": "module_pa_sparse_prefill_opus.so",
+      "bytes": 731456,
+      "sha256": "5cf1d2b578232c018ac57391dda317391443835e210b42e2be6e56f2d3b655ab"
+    },
+    {
+      "name": "module_pos_encoding.so",
+      "bytes": 613224,
+      "sha256": "9c47a93002eb0741aee2d9e6dd94111f7e2c0964c3ba02e8e2fb3017ea579620"
+    },
+    {
+      "name": "module_ps_metadata.so",
+      "bytes": 13443960,
+      "sha256": "f0ba3108132dca282768a815b277e8403ca5628b489720ffa3efa1d6a79f89aa"
+    },
+    {
+      "name": "module_quant.so",
+      "bytes": 6005768,
+      "sha256": "07c674cba9fb02d8a587b2354b070c65872664fa552e5dced88dfe81921a6b2a"
+    },
+    {
+      "name": "module_quick_all_reduce.so",
+      "bytes": 3973936,
+      "sha256": "f0f9ff93d522284253b2584d34f5c72ecb643801888ae5ff267dbe220e2e90da"
+    },
+    {
+      "name": "module_rmsnorm.so",
+      "bytes": 2432576,
+      "sha256": "c984cd0ccd392b7ba25dcfb8174f1597448f03da506333cef1e00c39c316692c"
+    },
+    {
+      "name": "module_rmsnorm_quant.so",
+      "bytes": 3740216,
+      "sha256": "3703d8bf14e4145b3d2b16703f4bc847931b39bbb3c88232a71a50ea84037695"
+    },
+    {
+      "name": "module_rocsolgemm.so",
+      "bytes": 322496,
+      "sha256": "042f7a9584bb6468da253f2c4187b49809ec724a459417bcc26c723775037653"
+    },
+    {
+      "name": "module_rope_1c_2d_bwd.so",
+      "bytes": 6191216,
+      "sha256": "04a689f1a691122ddf43e5507c6baf6a7743fc8dc8884471f8b670ccedce1f94"
+    },
+    {
+      "name": "module_rope_1c_2d_fwd.so",
+      "bytes": 6195312,
+      "sha256": "1e637ea74267b26845885f8d3cd4acf750eab635d69f1a6f8a57792e1886e4ec"
+    },
+    {
+      "name": "module_rope_1c_cached_bwd.so",
+      "bytes": 5137344,
+      "sha256": "d75d3617b60650c013fb0cbc00fe4834d8b221e0ef394fb13fd14ae15dcd68ac"
+    },
+    {
+      "name": "module_rope_1c_cached_fwd.so",
+      "bytes": 5137336,
+      "sha256": "b44fe0572e74bfabe47e4fea629c520005938b7aa61bac80b1adb314e63467e3"
+    },
+    {
+      "name": "module_rope_1c_cached_positions_fwd.so",
+      "bytes": 5648544,
+      "sha256": "499150b48a3d536ba833b2b2b4c888dc9fb8367104462fd9af7bf5ee399f6657"
+    },
+    {
+      "name": "module_rope_1c_cached_positions_offsets_fwd.so",
+      "bytes": 5844704,
+      "sha256": "b8b8b702506ced552da2a4d26961550e237e27d125dc90f1a153aa82653fd64c"
+    },
+    {
+      "name": "module_rope_1c_thd_bwd.so",
+      "bytes": 7668536,
+      "sha256": "95f01d654d607e4f79f224178aa16df97db853f61cc626ce3f89bf1ef3f04d8f"
+    },
+    {
+      "name": "module_rope_1c_thd_fwd.so",
+      "bytes": 7664440,
+      "sha256": "a6c9ff4943fe6460ff972d1a67cc9b10329b79d9b1dc5500d73f0105f42a6246"
+    },
+    {
+      "name": "module_rope_1c_uncached_bwd.so",
+      "bytes": 7626936,
+      "sha256": "287803584a9c56607e8d810d523904aa8c7440376797b9e7ba95106e15302671"
+    },
+    {
+      "name": "module_rope_1c_uncached_fwd.so",
+      "bytes": 7618744,
+      "sha256": "4538f59e7913b093f406383ab4fb69ddde2875cced75d3c73a0df72dc42ba534"
+    },
+    {
+      "name": "module_rope_2c_cached_bwd.so",
+      "bytes": 14453312,
+      "sha256": "14ea42d5d4a7313514fc5667b1e460053c794a8dcc5bcb79b808f5f3c1a0f070"
+    },
+    {
+      "name": "module_rope_2c_cached_fwd.so",
+      "bytes": 14449216,
+      "sha256": "edfbce94f4a21b5b72290fdd876655d9e67fdaaf89fc92799b89efa110d02157"
+    },
+    {
+      "name": "module_rope_2c_cached_positions_fwd.so",
+      "bytes": 15408472,
+      "sha256": "e0c97e701dc287d9cfd50a935e02eba3b6a805e270de028b1744a7e8f56a6a6a"
+    },
+    {
+      "name": "module_rope_2c_cached_positions_offsets_fwd.so",
+      "bytes": 15765520,
+      "sha256": "1c42a4ae7ae642570223c146abcc4634c8839a04abdc763a08ef4b9473ddd477"
+    },
+    {
+      "name": "module_rope_2c_uncached_bwd.so",
+      "bytes": 19402016,
+      "sha256": "cc8262e04036b64db46277a7b9cbe31f8fc94c3f066e94a9fdd30592c9f989bc"
+    },
+    {
+      "name": "module_rope_2c_uncached_fwd.so",
+      "bytes": 19348768,
+      "sha256": "6a016d920c04bcb4ee1a46f88e642dd30fcc337f7523d1177f8be4f7f6c85a0f"
+    },
+    {
+      "name": "module_sample.so",
+      "bytes": 718256,
+      "sha256": "d6a3ce9b234c2531f6204a237b8ae84516da57965307044667ad17262405a4d5"
+    },
+    {
+      "name": "module_smoothquant.so",
+      "bytes": 7384656,
+      "sha256": "8797e0de0cac1c1168f265325def4689e47cbf9c2403931bf2ad884bf57dd24f"
+    },
+    {
+      "name": "module_top_k_per_row.so",
+      "bytes": 1188272,
+      "sha256": "1cc68caa093e45f897cacc9de9814815af797b24f5fdb72d4f5ac7fd1b9a1409"
+    },
+    {
+      "name": "module_topk_plain.so",
+      "bytes": 12988032,
+      "sha256": "64e2f92e260d5942e97d21dbac742655ddecbd1b67d4560fc854d0a5e683a44c"
+    }
+  ],
+  "baseImageFiles": [
+    {
+      "path": "/usr/local/lib/python3.12/dist-packages/aiter/jit/core.py",
+      "sha256": "9dd781706ab18258bd95199c96329e6b12abcce1bbd6e975f62dd39fa976e979"
+    },
+    {
+      "path": "/usr/local/lib/python3.12/dist-packages/aiter/ops/mha.py",
+      "sha256": "45bb5f86a0227cb9ac49972319c8c024a20fbe6c81a1dab6b2f7d8e257064136"
+    },
+    {
+      "path": "/usr/local/lib/python3.12/dist-packages/aiter_meta/hsa/gfx942/fmha_v3_fwd/MI308/fwd_hd128_bf16_rtna.co",
+      "sha256": "58218bbed35620452a29bed7c342a2bf062aa9e16173d88e9dc91a793e597da8"
+    }
+  ],
+  "bytes": 2272596600
+}

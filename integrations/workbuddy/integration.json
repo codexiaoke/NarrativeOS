@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "client": "workbuddy",
+  "resourceVersion": "0.64.0",
+  "contractVersion": "0.27.0",
+  "skills": [
+    "narrativeos"
+  ],
+  "transport": "stdio",
+  "skillMetadata": {
+    "narrativeos": {
+      "display_name": "NarrativeOS 作品助手",
+      "description_en": "Work with NarrativeOS stories, scripts, shots, assets and recovery through one entry. Automatically read the appropriate professional guidance for each task; users do not need to name skills.",
+      "display_name_en": "NarrativeOS"
+    }
+  }
+}

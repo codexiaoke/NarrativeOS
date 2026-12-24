@@ -1,0 +1,15 @@
+{
+  "name": "@narrativeos/core",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "exports": {
+    "./application": "./src/application/create-application.ts",
+    "./ports": "./src/ports/index.ts",
+    "./production": "./src/domain/production/index.ts",
+    "./capabilities": "./src/application/capabilities/index.ts"
+  },
+  "dependencies": {
+    "@narrativeos/contracts": "workspace:*"
+  }
+}

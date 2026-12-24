@@ -1,0 +1,56 @@
+[
+  {
+    "assetKey": "mother",
+    "sha256": "201a6fa88489e6870abff71c779a19791de962147014565094575cad8d01c7cd",
+    "origin": "Codex image_gen 原创虚构资产",
+    "originalPrompt": "NarrativeOS 原创虚构中国生活资产，县城早餐铺店主罗秀兰，49岁中国女性，中等身材，真实普通人的面貌，自然眼袋和细纹，黑发夹少量白发低束，深蓝薄棉长袖上衣、深灰直筒裤、洗净的暗红围裙、黑色防滑布鞋。独立人物基准：同一个人在一张横图上并列正面、严格侧面、背面三个完整全身视图，头和鞋完整，等比例等高度，姿势自然手臂稍离身体，无手持道具，无脸部特写，没有第四个角度，没有文字。背景纯浅灰，写实摄影式自然肤质，柔和中性照明，清楚的衣物接缝，不美颜不时装大片。三视图中的服装发型和体型必须一致。",
+    "revisionPrompt": "编辑这张人物参考图，保留同一人物的脸部身份、年龄、发型、身材和服装颜色与造型，补全默认人物设定板版式：一张横向画布，左侧约三分之一为这个人的大幅正面脸部特写，头发、额头、耳部与下颌完整，清晰呈现五官和自然肤质；右侧约三分之二并列排列正面、严格侧面、背面三个完整全身视图，三个人物等高等比例，头顶到鞋底完整。四个视图身份装造完全一致，彼此不遮挡、不融合。左侧脸部特写必须明显比右侧全身中的脸大，不能省略。保持普通中国人的真实面貌，不美颜不年轻化。统一浅灰中性背景和柔和光线，不添加文字、标签、剧情场景或额外角度。鞋子保持类型与颜色，但去掉可辨认品牌标识。",
+    "originalSha256": "82344b5ae9f35a49efadc920062ac7f6c781f96e63b57c021b7134b141241136",
+    "review": "已审看：左侧是大幅正面脸部特写，右侧正、侧、背三个全身均含头顶和鞋底；服装与年龄一致。"
+  },
+  {
+    "assetKey": "daughter",
+    "sha256": "95ac9c26ced1398f8f68a39c4bb621f65337876ada27f33bb6de660d165a08c9",
+    "origin": "Codex image_gen 原创虚构资产",
+    "originalPrompt": "NarrativeOS 原创虚构中国生活资产，早餐铺店主的女儿罗冬，27岁中国女性，普通身材，圆脸略宽下颌、自然单眼皮、中等鼻梁，不是明星脸；黑发简单扎起，米白色长袖T恤、褪色蓝牛仔裤、浅灰运动鞋，腰系墨绿色短围裙，不戴耳机首饰。独立人物基准：同一人物并列正面、严格侧面、背面三个完整全身视图，头和鞋完整，同尺度同服装发型，手自然放下稍离身体，不持物，无大脸特写，无额外角度或文字。浅灰纯背景，普通生活摄影的自然肤质，柔和中性光，真实衣服质地，不美颜不广告式打光。",
+    "revisionPrompt": "编辑这张人物参考图，保留同一人物的脸部身份、年龄、发型、身材和服装颜色与造型，补全默认人物设定板版式：一张横向画布，左侧约三分之一为这个人的大幅正面脸部特写，头发、额头、耳部与下颌完整，清晰呈现五官和自然肤质；右侧约三分之二并列排列正面、严格侧面、背面三个完整全身视图，三个人物等高等比例，头顶到鞋底完整。四个视图身份装造完全一致，彼此不遮挡、不融合。左侧脸部特写必须明显比右侧全身中的脸大，不能省略。保持普通中国人的真实面貌，不美颜不年轻化。统一浅灰中性背景和柔和光线，不添加文字、标签、剧情场景或额外角度。鞋子保持类型与颜色，但去掉可辨认品牌标识。",
+    "originalSha256": "b10ac64a1ab0018c0d60cdc04d66bcce91f835a447561656eadffad6747c1bcf",
+    "review": "已审看：左脸特写与右侧三个完整全身视图齐全；鞋侧仍有图形标记，需要无标识服装的作品应先编辑。"
+  },
+  {
+    "assetKey": "shop",
+    "sha256": "151ec6a755a0747aecb59b9951a6ba915b451c4a071f19ef233ca9aff27339a2",
+    "origin": "Codex image_gen 原创虚构资产",
+    "originalPrompt": "原创中国生活制作资产：2020年代江淮地区虚构县城街边的小早餐铺，12平方米，保持清洁但物件有使用痕迹。朝南的店门在南墙，东墙不锈钢打包台及一叠牛皮纸袋和不锈钢蒸笼，北墙操作间帘门，西墙两张小方桌和塑料凳，白色墙砖到腰高，上方白墙，普通日光灯与清晨自然光混合。生成一张静态2×2四宫格，严格同一个地点四个不同空间视角：从门口向北；从北侧向门口；西侧看东侧打包台；东侧看西侧桌凳。四图空间、桌子数量、门窗位置、家具、材质必须一致。全部无人、无剪影、无照片人物、无手臂，物品静止，无蒸汽无连续动作。没有字幕图例标号或可读品牌文字。不做装饰咖啡馆，不破败，不古风，写实电影场景勘察质感，清楚自然。",
+    "revisionPrompt": "Edit this breakfast shop empty environment reference sheet. Preserve the first three panels exactly in identity, objects, daylight and realistic Chinese small shop atmosphere. Make ONLY the bottom-right panel a genuinely different, useful orthogonal fourth view: camera at the east service-counter side facing straight west toward the long white-tiled dining wall with two narrow wooden tables and the same beige stools, showing the entire west wall sideways across the shop width; front street entrance must be at LEFT edge of this panel and rear clear strip-curtain door at RIGHT edge. The counter itself is behind camera. Avoid again looking down the aisle from front to back. A static 2x2 spatial reference of the same single narrow shop, four distinct directional views, NO people, NO reflected people, NO text, NO storyboard or action sequence. Keep realistic proportions and consistency.",
+    "originalSha256": "7ac50a94417c244dbff67ba2b2605f72264ebdbb651cc41c2f59434dd30bf92d",
+    "review": "已审看：四格无人；入口向后、后向入口、操作台正面和餐桌墙反向视角齐全。不是连续分镜。"
+  },
+  {
+    "assetKey": "front",
+    "sha256": "ac1a30f24377f967e2b03b03f9d45e3bfa4722c864d01f8e4b60f29f72137ceb",
+    "origin": "Codex image_gen 原创虚构资产",
+    "originalPrompt": "原创中国生活制作资产：2020年代江淮地区虚构县城普通街巷清晨早餐铺门外空间。窄街一侧灰白墙砖小铺，卷帘门完全升起，门内可见东侧不锈钢打包台和西侧两张小方桌；门旁停一辆无品牌旧银色自行车，门外干燥水泥地，黄色塑料周转筐，墙边一把扫帚。没有招牌文字或品牌，无古镇旅游装饰，无霓虹无破败垃圾。静态2×2空间四宫格展示同一地点四个不同角度：对街正对门口；门左斜看门和沿街；门右斜看门和沿街；站在门口向街对面。建筑门窗自行车位置固定，严格空场景无人无手臂无剪影无人像广告，不是时间序列，无移动动作。四格同一自然清晨柔光，写实普通中国县城生活空间。",
+    "revisionPrompt": null,
+    "originalSha256": "ac1a30f24377f967e2b03b03f9d45e3bfa4722c864d01f8e4b60f29f72137ceb",
+    "review": "已审看：无人静态四宫格。门面可复用，但透视中的内部陈设与店内基准不完全一致，已明确作为独立地点。"
+  },
+  {
+    "assetKey": "notebook",
+    "sha256": "1794d3ce76897957e8e5f7cb94ba1c2087f621f7e0c285dd60e42bc477512f2c",
+    "origin": "Codex image_gen 原创虚构资产",
+    "originalPrompt": "原创独立道具资产，早餐铺使用的A5蓝灰色布面订餐记录本，封面边角略磨但干净，普通金属长尾夹夹在封底。单本道具摊开，浅米色横线纸，页面为空白没有文字数字二维码，几页有轻微压痕，无笔无手无桌面其他东西。完整呈现记录本和夹子，斜俯视三分之四视角，浅灰纯色背景，柔和写实产品记录光，真实纸张纤维。不是拼图，不是动作帧，不做怀旧古书，不夸张油污。",
+    "revisionPrompt": null,
+    "originalSha256": "1794d3ce76897957e8e5f7cb94ba1c2087f621f7e0c285dd60e42bc477512f2c",
+    "review": "已审看：独立物件、无手、无人物；纸页没有承担剧情的伪造可读账目。"
+  },
+  {
+    "assetKey": "carrier",
+    "sha256": "5923508da5af7ad638989e117c7685c013c239d6e43e82c7c6c1af14fe1787fe",
+    "origin": "Codex image_gen 原创虚构资产",
+    "originalPrompt": "原创独立中国生活道具资产，一只早餐铺给熟客提豆浆用的普通不锈钢保温提桶，约5升圆柱形，黑色塑料提手竖起，金属盖盖好，侧面一只小卡扣，正常使用的细微划痕但干净卫生，无商标文字。完整单物件包含提手底部，三分之四视角，浅灰纯背景，柔和中性摄影照明，真实不锈钢反射但不过曝。无人物无手无食物无其他物件，非拼图，非连续帧。",
+    "revisionPrompt": null,
+    "originalSha256": "5923508da5af7ad638989e117c7685c013c239d6e43e82c7c6c1af14fe1787fe",
+    "review": "已审看：独立闭盖容器，金属表面不过度镜面化；没有人物或服务场景。"
+  }
+]

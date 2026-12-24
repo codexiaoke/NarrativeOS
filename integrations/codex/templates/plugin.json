@@ -1,0 +1,24 @@
+{
+  "name": "narrativeos",
+  "version": "0.1.0",
+  "description": "长期 IP、连续剧共创、故事写作与分题材创作，用 NarrativeOS 保存作品、版本和关联。",
+  "author": {
+    "name": "NarrativeOS"
+  },
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "NarrativeOS",
+    "shortDescription": "故事共创、镜头与有声视频制作",
+    "longDescription": "按需使用项目与制作、长期 IP、小说改编、剧情研发及玄幻、复仇、家庭、权谋、情感、悬疑、喜剧和文艺技能。视频提示词包含 MiniMax H3 的参考、多镜头、原生声音与具体返修指导。创作由外部客户端 LLM 完成，本机软件保存版本、人物状态、伏笔、素材、剪辑和生成任务。 另提供视觉美术、声音表演和真实视频返修复查指导；素材描述与检索意图由外部客户端完成。 专业制作按场面导演、摄影与对焦、剪辑及剧本审读分工，汇合到正式分镜与作品版本；摄影意图不冒充模型硬控制。 声线与对白表演、声音设计与混音分别处理，保留原生声画及准确素材来源。",
+    "developerName": "NarrativeOS",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "我们继续 NarrativeOS 里的故事，先看看上次还有什么没决定。"
+    ]
+  }
+}

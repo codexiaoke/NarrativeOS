@@ -1,0 +1,128 @@
+{
+  "name": "H3 V8 七图 · 原生 AV guide 续接",
+  "promptPort": {
+    "nodeId": "664",
+    "inputName": "prompt"
+  },
+  "durationControl": {
+    "port": {
+      "nodeId": "132",
+      "inputName": "value"
+    },
+    "unit": "seconds",
+    "integer": false,
+    "minimum": 1,
+    "maximum": 14.375
+  },
+  "frameRatePort": {
+    "nodeId": "732",
+    "inputName": "frame_rate"
+  },
+  "imageSlots": [
+    {
+      "slotId": "reference_1",
+      "label": "参考图片 1",
+      "role": "other",
+      "optional": false,
+      "port": {
+        "nodeId": "137",
+        "inputName": "image"
+      }
+    },
+    {
+      "slotId": "reference_2",
+      "label": "参考图片 2",
+      "role": "other",
+      "optional": false,
+      "port": {
+        "nodeId": "139",
+        "inputName": "image"
+      }
+    },
+    {
+      "slotId": "reference_3",
+      "label": "参考图片 3",
+      "role": "other",
+      "optional": false,
+      "port": {
+        "nodeId": "144",
+        "inputName": "image"
+      }
+    },
+    {
+      "slotId": "reference_4",
+      "label": "参考图片 4",
+      "role": "other",
+      "optional": false,
+      "port": {
+        "nodeId": "151",
+        "inputName": "image"
+      }
+    },
+    {
+      "slotId": "reference_5",
+      "label": "参考图片 5",
+      "role": "other",
+      "optional": false,
+      "port": {
+        "nodeId": "4004",
+        "inputName": "image"
+      }
+    },
+    {
+      "slotId": "reference_6",
+      "label": "参考图片 6",
+      "role": "other",
+      "optional": false,
+      "port": {
+        "nodeId": "4005",
+        "inputName": "image"
+      }
+    },
+    {
+      "slotId": "reference_7",
+      "label": "参考图片 7",
+      "role": "other",
+      "optional": false,
+      "port": {
+        "nodeId": "4006",
+        "inputName": "image"
+      }
+    }
+  ],
+  "latentSlots": [
+    {
+      "slotId": "previous-av",
+      "label": "明确选择的上段AV采样归档",
+      "format": "narrativeos-h3-av-v1",
+      "optional": true,
+      "port": {
+        "nodeId": "7000",
+        "inputName": "filename"
+      },
+      "sha256Port": {
+        "nodeId": "7000",
+        "inputName": "sha256"
+      }
+    }
+  ],
+  "continuationControls": {
+    "strategy": "guide",
+    "unit": "frames",
+    "sourceEndPort": {
+      "nodeId": "7001",
+      "inputName": "source_end_frames"
+    },
+    "contextPort": {
+      "nodeId": "7001",
+      "inputName": "context_frames"
+    },
+    "strategyPort": {
+      "nodeId": "7001",
+      "inputName": "strategy"
+    },
+    "reportNodeId": "7001"
+  },
+  "outputNodeId": "732",
+  "outputPackNodeId": "4900"
+}
