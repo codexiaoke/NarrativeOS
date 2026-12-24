@@ -17,7 +17,7 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
   const path = join(root, 'config.json'); await ensureApplicationConfig(path);
   const configuration = createConfigurationStore(path), persistence = createSqlitePersistence({ databasePath: join(root, 'data.sqlite'), migrationsDirectory: resolve('packages/adapters/src/sqlite/migrations') });
   let current = 'stopped', now = Date.parse('2026-10-07T00:00:00Z'), empty = true, failQueue = false, failPower = false;
-  const powers: string[] = []; 
+  const powers: string[] = [];
   const provider: AutoDLClient = { async list() { return { instances: [], page: 1, totalPages: 0 }; }, async status(token) { assert.equal(token, 'private-test-token'); return current; }, async power(_token, _uuid, action) { powers.push(action); if (failPower) throw new Error('unknown response'); } };
   const comfy: ComfyClient = { async queueEmpty() { if (failQueue) throw new Error('offline'); return empty; }, async submit() { throw new Error('unused'); }, async inspect() { return { status: 'running' }; }, async reconcile() { return undefined; }, async collect() { throw new Error('unused'); } };
   const ports = { persistence, configuration, system: { ...system, now: () => new Date(now).toISOString() }, autodl: provider, comfy };

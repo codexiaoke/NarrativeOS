@@ -280,7 +280,7 @@ def start_instance(timeout):
                     time.sleep(2)
             report['comfyui'] = check_service()
             report['status'] = 'ready'
-            emit('Ready: ComfyUI API and V8 nodes verified. EasyTier address: http://192.0.2.20:8188')
+            emit('Ready: ComfyUI API and V8 nodes verified. Use the EasyTier address configured on this instance.')
             emit('Peer reachability must be checked from the connecting computer.')
         except Exception as exc:
             report.update(status='failed', error=str(exc))

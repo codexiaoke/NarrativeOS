@@ -1,4 +1,5 @@
-# Local legacy archive; committed history is retained in main ancestry.
+# Local archives and private evaluation records
+/docs/evaluations/
 /.legacy/
 
 # Dependencies, generated output and local state

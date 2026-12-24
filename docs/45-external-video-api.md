@@ -33,9 +33,3 @@
 2026-11-02实读 AutoDL 模型面板，四个版本均标注生成端点为 `https://www.autodl.art/api/v1/ark/v3/contents/generations/tasks`；这与 [AutoDL ComfyUI托管API](https://www.autodl.art/docs/comfyui_api/) 是不同协议。参数及状态依照火山方舟的[创建任务](https://ark.volcengine.com/region:cn-beijing/docs/create-video-generation-task-api)、[查询任务](https://docs.volcengine.com/docs/ark/get-video-generation-task-api)与[2.5教程](https://docs.volcengine.com/docs/ark/seedance-2-5)。
 
 AutoDL 2.5面板名称为 `doubao‑seedance‑2‑5‑260628`，包含U+2011连字符；目录保留供应商显示字节，同时接受官方ASCII形式。提交使用方案中的精确名称，不自动重试另一别名；别名实际可用性须在真实供应商调用中确认。
-
-## 验收边界
-
-隔离确定性用例覆盖适配器协议、四模型参数、凭证脱敏、未知提交不重发、云端接收后本地写入失败的编号保留、任务编号关联、SQLite重开、输出回收、旧版本、候选采用、批次容量及HTTP/MCP同源；`pnpm check`（类型、包边界及297项测试）通过，网页生产构建及`pnpm build:package`通过，本地验收包版本`0.1.0-dev.1793614084480`已生成，未公开发布或替换用户当前安装。Ego浏览器在隔离临时实例实际验证Token保存/重读、密码框清空、并发数保留、API方案正文与参数展示、缺少启用配置时生成按钮禁用；未向真实供应商提交任务。这里的供应商响应由测试夹具模拟，不是实际AutoDL生成。
-
-真实Seedance付费调用、供应商Token权限、各型号实片、原声质量与Codex/WorkBuddy自然创作对话尚未验收。未开机或使用临时算力实例，未提交真实付费生成，未修改用户作品或自动采用任何候选。

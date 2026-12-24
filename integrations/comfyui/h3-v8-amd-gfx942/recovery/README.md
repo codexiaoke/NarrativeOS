@@ -20,7 +20,7 @@ bash /mnt/workspace/comfy-deploy/comfy.sh logs
 bash /mnt/workspace/easyTier/easytier.sh status
 ```
 
-EasyTier 继续支持 `start`、`stop`、`restart`、`status`、`log`。默认地址为 `http://192.0.2.20:8188`；恢复脚本的本机接口检查不能代替连接电脑的组网检查。没有安装依赖根盘的 systemd 服务或登录钩子，也没有配置平台自动执行：实例开启后仍需运行上面的命令。
+EasyTier 继续支持 `start`、`stop`、`restart`、`status`、`log`。请使用当前实例的 EasyTier 地址和 ComfyUI 端口（默认 8188）；恢复脚本的本机接口检查不能代替连接电脑的组网检查。没有安装依赖根盘的 systemd 服务或登录钩子，也没有配置平台自动执行：实例开启后仍需运行上面的命令。
 
 ## 持久化与恢复范围
 
@@ -48,5 +48,3 @@ EasyTier 继续支持 `start`、`stop`、`restart`、`status`、`log`。默认�
 | `easytier.sh` | `/mnt/workspace/comfy-deploy/recovery/easytier.sh`；`/mnt/workspace/easyTier/easytier.sh` 链接到该受版本管理的文件。 |
 
 验收脚本在 `tests/acceptance/comfyui/instance-recovery-test.py` 和 `instance-recovery-gpu-smoke.py`。前者使用隔离临时目录，后者必须在真实 AMD GPU 上、加载 `runtime-env.sh` 后运行，并显式传入结果文件路径。
-
-2026-10-23 已通过根盘文件缺失的实际演练：移走 `/opt/easytier`、删除所建字体链接，禁用下载后从工作空间恢复；模型校验、节点接口、6 项真实 GPU 数值检查及本机 EasyTier 直连均通过。重复执行后两个服务的 PID 保持不变。没有重启整台云实例，也没有因此新增视频画质结论。详见 [恢复验收记录](../../../../docs/evaluations/2026-10-23/aliyun-v8-recovery/README.md)。

@@ -1,6 +1,6 @@
 # 12 MCP 工具规模与入参规范
 
-本文细化 [04 MCP 契约](04-mcp-and-clients.md)。统一注册和运行已实现；目标原则与当前实现证据分别查看下文及[14 实施记录](14-full-delivery-implementation.md)。业务职责见 [11](11-business-capabilities.md)，Jev 的判断状态及一期政策见 [07](07-configuration-and-jev.md)。
+本文细化 [04 MCP 契约](04-mcp-and-clients.md)。统一注册和运行已实现。业务职责见 [11](11-business-capabilities.md)，Jev 的判断状态及一期政策见 [07](07-configuration-and-jev.md)。
 
 2026-10-03 的正式安装提供58项工具，HTTP 与 MCP 共用能力目录、正式 Schema 与共享服务；工具数量按授权和固定配置过滤，不随聊天或搜索阶段改变。客户端资源0.4.0/契约0.2.0保留对象、断言和增量操作参考，并从正式 contracts 生成本轮分集、连续性、素材、声音、工作流、队列及导出输入文件。模型只按当前动作加载所需文件，服务端仍执行所有必需校验。
 

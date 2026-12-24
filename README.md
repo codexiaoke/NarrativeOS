@@ -6,9 +6,18 @@
 
 已实现分集、长作品上下文、跨集事实覆盖与连续性检查、关联影响和版本；统一素材检索、跨作品复用、角色声音身份；用户 API 图导入与输入映射、可选参考、多服务器、批量队列与统一任务；时间轴、字幕图文、真实音轨和后台 MP4 / OTIO 工程导出。网页支持素材与视频候选卡片浏览、采用状态标记和按分集组织视频制作。技能包含中文人物与对白、主动情境调研、图谱写作，以及人物和场景基准图规范。外部 AI 客户端负责创作，服务不暗中调用创作模型。
 
-确定性测试、网页实际操作、本机真实媒体渲染、协议安装和外部模型质量分别验收；工程格式解析不等于某款剪辑软件已实际导入。旧桌面工程保持忽略归档，详见[旧版归档与恢复](LEGACY.md)。
+## 从源码开始
 
-当前范围与证据见[完整功能实施记录](docs/14-full-delivery-implementation.md)，历史见[首轮实施记录](docs/13-first-delivery-implementation.md)。
+在 macOS 上准备 Node.js 24 和 pnpm 10.33.3，运行以下命令。
+
+```sh
+git clone https://github.com/codexiaoke/NarrativeOS.git
+cd NarrativeOS
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+本地开发服务使用独立数据目录。先创建作品，写下人物和第一场戏，试着修改一条人物设定，再查看版本与关联变化。视频生成需要单独配置渠道，提交前请核对用量和费用。
 
 ## 产品分工
 
@@ -39,11 +48,11 @@
 11. [创作与影像制作业务版图](docs/11-business-capabilities.md)
 12. [MCP 工具规模与入参规范](docs/12-mcp-tools-and-parameters.md)
 
-已确定的方向见[设计决策](docs/decisions.md)，客户端官方资料与待测边界见[调研依据](docs/research/mcp-client-evidence.md)。
+已确定的方向见[设计决策](docs/decisions.md)。
 
-## 安装最新版
+## 安装已发布的 npm 版本
 
-公开 npm 包为 `@codexiaoke/narrativeos`，使用 `latest` 获取最新版。在 macOS 安装 Node.js 24 后执行：
+npm 的 `latest` 指向已发布的版本，可能与本仓库的源码存在差异。在 macOS 安装 Node.js 24 后执行：
 
 ```sh
 npx --yes @codexiaoke/narrativeos@latest setup
@@ -96,18 +105,12 @@ npx --yes @codexiaoke/narrativeos@latest doctor
 
 使用自定义实例目录时，上述命令都追加相同的 `--root "/path/to/NarrativeOSService"`。详细说明见[安装与更新说明](packaging/npm/README.template.md)。
 
-## 开发约定
+## 本地检查与开发
 
-遵循 [AGENTS.md](AGENTS.md)。先验证真实客户端和核心数据闭环，再实现完整界面；每项独立修改完成后提交 Git，不跳过提交检查。
-
-## 源码开发
-
-使用 Node 24（`.nvmrc`）和 pnpm 10.33.3：
+安装依赖后，使用以下命令运行类型检查、包边界检查、网页构建和自动化测试。
 
 ```sh
-pnpm install
 pnpm check
-pnpm dev
 ```
 
 开发服务只监听本机，当前数据和连接凭证保存在忽略的 `.narrativeos/dev/`。HTTP 请求需要 Bearer 凭证；进程只输出凭证文件位置。当前网页提供配置、作品正文、来源与待定项核对，不能将开发入口视为已完成的一键安装。
@@ -128,7 +131,7 @@ pnpm dev:local --root "/path/to/NarrativeOSService"
 
 更新中断时使用 `upgrade --recover` 恢复；数据库备份位于产品目录 `data/backups/`。
 
-开发服务的 MCP 地址为 `http://127.0.0.1:43123/mcp`（端口以配置为准），使用同一连接凭证认证。完整能力配置提供87个有类型工具，列表由授权和固定能力配置决定。
+开发服务的 MCP 地址为 `http://127.0.0.1:43123/mcp`（端口以配置为准），使用同一连接凭证认证。工具列表由授权与连接配置决定。
 
 ## 本地发行验收
 
@@ -143,4 +146,10 @@ pnpm exec tsx scripts/verify-package.ts
 npx --yes --package /absolute/path/package.tgz narrativeos setup --package /absolute/path/package.tgz
 ```
 
-安装结果给出稳定 launcher 路径；使用 `node <launcher路径> open` 打开网页，`status` 查询，`stop` 停止，`start` 重新启动。当前仅验证 macOS arm64 / Node 24；Codex 插件和 WorkBuddy 连接器已有实际接入记录。逐项证据与限制见[实施记录](docs/13-first-delivery-implementation.md)。
+安装结果给出稳定 launcher 路径；使用 `node <launcher路径> open` 打开网页，`status` 查询，`stop` 停止，`start` 重新启动。当前仅验证 macOS arm64 / Node 24；Codex 插件和 WorkBuddy 连接器已有实际接入记录。
+
+## 许可证
+
+本仓库的项目源码采用 [MIT 许可证](LICENSE)。随附的 Noto Sans SC 字体保留 [SIL Open Font License](packaging/fonts/OFL.txt)。第三方软件和外部模型遵循各自的许可。
+
+内置示例素材和风格预览的来源分别见[素材说明](craft/asset-provenance.json)和[风格说明](styles/asset-provenance.json)。用户作品、服务凭证和本地数据库由用户管理。

@@ -76,7 +76,8 @@ const legacy = production.videoPlanSave({ ...base(), shotRef: shot.ref, promptRe
 const waiting = production.videoPlanSave({ ...base(), generationMode: 'latent_continuation', shotRef: shot.ref, promptRef: targetPrompt.ref, workflowRef: continuationWorkflow.ref, references: [], generationDuration: 107 / 24 }, ctx);
 db.close();
 const config = defaultApplicationConfig(); config.comfyui = { apiUrl: 'http://127.0.0.1:1' };
-const configPath = join(directory, 'config.json'), accountPath = join(directory, 'account.json'); await writeFile(configPath, JSON.stringify(config), { mode: 0o600 }); await createAccountStore(accountPath).create('local-test-only');
+const password = crypto.randomUUID();
+const configPath = join(directory, 'config.json'), accountPath = join(directory, 'account.json'); await writeFile(configPath, JSON.stringify(config), { mode: 0o600 }); await createAccountStore(accountPath).create(password);
 const server = bootstrap({ ...options, ontologyPath, configPath, accountPath, webDirectory: resolve('apps/web/dist'), instanceId: 'continuation-browser-fixture', credentials: [{ token: 'fixture-only', context: ctx }] });
 let loseNextPlanResponse = false;
 server.addHook('onSend', async (request, _reply, payload) => { if (loseNextPlanResponse && request.url === '/api/production/plan/save') { loseNextPlanResponse = false; return '{"unexpected":"isolated response-loss simulation"}'; } return payload; });
@@ -90,5 +91,5 @@ process.stdin.setEncoding('utf8'); process.stdin.on('data', async data => {
   }
 });
 const origin = await server.listen({ host: '127.0.0.1', port: 0 });
-console.log(JSON.stringify({ url: `${origin}/?page=production&project=${project.project.projectRef}`, directory, scopeRef, sourceJobRef: 'fixture-source-job', targetJobRef: 'fixture-target-job', legacyPlanRef: legacy.ref, waitingPlanRef: waiting.ref, syntheticOnly: true, password: 'local-test-only' }));
+console.log(JSON.stringify({ url: `${origin}/?page=production&project=${project.project.projectRef}`, directory, scopeRef, sourceJobRef: 'fixture-source-job', targetJobRef: 'fixture-target-job', legacyPlanRef: legacy.ref, waitingPlanRef: waiting.ref, syntheticOnly: true, password }));
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, async () => { await server.close(); await rm(directory, { recursive: true, force: true }); process.exit(0); });

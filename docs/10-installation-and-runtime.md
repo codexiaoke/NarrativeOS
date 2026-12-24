@@ -1,6 +1,6 @@
 # 10 一条命令安装与持久运行
 
-本文件定义完整目标行为。已实现本地私有验收包的 setup/start/stop/status/基础 doctor/open、管理员密码网页登录、macOS 默认实例登录启动项、显式 upgrade 与更新中断恢复、stdio 桥；完整实例备份恢复与作品迁移已经实现。公开包名使用 @codexiaoke/narrativeos，发布与实际注册表验收见29；尚未完成发布前不能将公开命令标为已可用。实际完成范围见 [13 实施记录](13-first-delivery-implementation.md)。开发者目录见 [09](09-directory-structure.md)。
+本文件定义完整目标行为。已实现本地私有验收包的 setup/start/stop/status/基础 doctor/open、管理员密码网页登录、macOS 默认实例登录启动项、显式 upgrade 与更新中断恢复、stdio 桥；完整实例备份恢复与作品迁移已经实现。公开包名使用 @codexiaoke/narrativeos，发布与实际注册表验收见29；尚未完成发布前不能将公开命令标为已可用。开发者目录见 [09](09-directory-structure.md)。
 
 ## 用户入口
 
@@ -162,4 +162,4 @@ M1 即开始使用本地 `npm pack` 产物验证发布内容和生命周期，�
 - 客户端：分别验证 Codex 与 WorkBuddy 的配置、调用、重连和卸载清理，不能只检查配置文件存在。
 - 卸载重装：默认保留作品，重新安装能重新连接相同数据；自启动能力按系统单独验收。
 
-详细业务验收见 [08](08-delivery-and-acceptance.md)。已完成的本地安装验收见 [13](13-first-delivery-implementation.md)；其余仍为目标要求，没有公开发布。
+详细业务验收见 [08](08-delivery-and-acceptance.md)。

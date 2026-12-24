@@ -1,6 +1,7 @@
 {
   "name": "narrativeos-workspace",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@10.33.3",
   "engines": {
@@ -11,7 +12,7 @@
     "dev:local": "pnpm build:web && tsx scripts/dev-local.ts",
     "typecheck": "tsc --noEmit && pnpm --filter @narrativeos/web typecheck",
     "check:boundaries": "tsx scripts/check-boundaries.ts",
-    "test": "tsx scripts/test.ts",
+    "test": "pnpm build:web && tsx scripts/test.ts",
     "check": "pnpm typecheck && pnpm check:boundaries && pnpm test",
     "build:web": "pnpm --filter @narrativeos/web build",
     "build:package": "pnpm build:web && tsx scripts/build-package.ts"

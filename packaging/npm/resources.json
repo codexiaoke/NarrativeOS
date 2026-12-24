@@ -1,6 +1,10 @@
 {
   "copies": [
     {
+      "from": "LICENSE",
+      "to": "LICENSE"
+    },
+    {
       "from": "packaging/fonts",
       "to": "resources/fonts"
     },

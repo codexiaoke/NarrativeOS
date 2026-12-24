@@ -40,15 +40,13 @@ Easy Use 使用 diffusers 0.40.0，以保留原 huggingface-hub 1.28.0。ROCm 7.
 
 ## 验证状态
 
-2026-10-23 后续性能排查发现，早先小尺寸 attention 检查不足以覆盖真实长序列：原 AITER 节点在 133,588 token 的交错 QKV 上输出有限但数值错误。因此，下述旧成片只证明执行和文件链路完成，不能证明 attention 数值或成片质量合格。现节点对大跨度张量连续打包，必要时按独立头和批次分块，保持全量 attention、原精度及模型/采样参数；已通过 82,079、133,588 token 和强制分头的真实 GPU 数值检查。详见 [优化与长序列修复](../../../docs/evaluations/2026-10-23/aliyun-v8-optimization/README.md)。
 
 2026-10-23 已完成 7 个模型的大小及 SHA256 校验，实际 `/object_info` 中本图无缺失节点。AITER 在真实 GPU 上完成 256/1024/4096 token、两种张量布局的 6 项数值检查：输出均有限，相对 FP32 PyTorch SDPA 的 L2 误差约 0.21%–0.23%，实际载入 MI308 内核。
 
-完整图已实际产出 243 帧 / 10.125 秒首段，并使用其真实 AV 归档完成 56 帧 / 2.333 秒原生 guide 续接。两次均通过完整视频解码、音轨/潜空间与文件哈希检查，结果已保存到本机。首段总耗时 1212.620 秒，短续接 341.249 秒。服务进程重启已验证；整台实例重启、NarrativeOS 后台直连、7 张同时输入和最终艺术质量没有因此推定通过。详见 [本次真实运行记录](../../../docs/evaluations/2026-10-23/aliyun-v8-amd/README.md)。
 
 ## 长序列 INT8 内核修复
 
-首轮完整测试 `redacted-reference-1` 失败，未产生成片。AITER 已实际处理 82,079 token 的 BF16 attention；错误发生在后续 MLP 的 Kitchen Triton INT8 线性层。其 82,079×28,672 输出有 2,353,369,088 个元素，原内核以 32 位整数乘步长导致越界。
+首轮完整测试失败，未产生成片。AITER 已实际处理 82,079 token 的 BF16 attention；错误发生在后续 MLP 的 Kitchen Triton INT8 线性层。其 82,079×28,672 输出有 2,353,369,088 个元素，原内核以 32 位整数乘步长导致越界。
 
 `kitchen-int8-int64-index.patch` 对两个 INT8 矩阵内核的行列偏移提前转 int64，不改变量化、权重、采样或矩阵数学。`ensure-kitchen-index-fix.py` 校验 0.2.35 和补丁前后文件 SHA256；已应用则只验证，未知源码拒绝覆盖，应用前保留备份。服务器启动已加入此校验。
 
@@ -58,10 +56,7 @@ Easy Use 使用 diffusers 0.40.0，以保留原 huggingface-hub 1.28.0。ROCm 7.
 
 日常使用在 ComfyUI 工作流列表打开 **`V8-AMD-7image-3video-3audio-AV-guide`**。图片、视频、独立音频各有独立分组；填入需要的素材，其余留空。独立生成时 AV 文件与 SHA256 留空；续接时明确指定同一份上段归档、SHA256、源段截止帧与上下文帧数。生成的原声、视频及 AV 潜空间继续由原输出链保存。
 
-`V8-AMD-gfx942-2ref-guide-example` 与 `V8-AMD-gfx942-AV-guide-example` 保留作为此前真实测试的两图示例。它们不代表完整通用图。完整图的来源对比、回读、空槽与真实混合输入测试见 [多模态补全验收](../../../docs/evaluations/2026-10-23/aliyun-v8-multimodal/README.md)。
 
 实例重新开启后执行 `bash /mnt/workspace/comfy-deploy/restore-instance.sh`，恢复 EasyTier、AITER 缓存和字体链接，再启动并检查 ComfyUI。EasyTier 程序现直接保存在工作空间，避免 `/opt` 清空后失效；原网络身份、模型和采样参数保留。日常仅启动 ComfyUI 仍可使用 `comfy.sh start`。范围、日志与部署方式见 [实例恢复说明](recovery/README.md)。完整实例重启未实测。
 
-DSW 网关会把 NarrativeOS 后台请求重定向到阿里云登录页；EasyTier 恢复后，使用 `http://192.0.2.20:8188` 直连。用户于 2026-10-23 明确选择已部署文件作为全局通用工作流后，已原样登记为 **V8 原INT8｜AMD通用｜7图3视频3音频｜AV潜空间续接** v1，并设为全局默认；默认服务器为 **阿里云 AMD｜V8 通用**，并发上限 1。
-
-登记来源记录保留用户本次选择、原 V8 来源及 Codex 按委托适配的事实，没有声称用户重新手工导出。新项与原 5090 工作流分别保存，历史版本和已生成视频不变。示例作品当时唯一待执行的 G2 返修方案另存 v5，完整保留提示词、六张参考图、14.375 秒请求、原 AV 来源及时间窗口，改用 AMD 工作流并迁移待执行任务。后续未显式选图的新方案使用全局默认；其他已完成方案仍保留实际执行时的旧版本。详见 [应用切换记录](../../../docs/evaluations/2026-10-23/aliyun-v8-global-switch/README.md)。
+在 NarrativeOS 的服务器设置中填写实例的实际网络地址。使用 EasyTier 时，请先确认开发机和算力实例可以互相访问。

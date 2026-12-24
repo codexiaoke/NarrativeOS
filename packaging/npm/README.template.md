@@ -97,4 +97,4 @@ npx --yes @codexiaoke/narrativeos@latest connect --client workbuddy --install
 npx --yes --package /absolute/path/release.tgz narrativeos setup --package /absolute/path/release.tgz
 ```
 
-发行包保留 UNLICENSED 版权设置。npm 可下载不代表授予开源许可。
+本版 NarrativeOS 采用 MIT 许可证，详见随包附带的 LICENSE。Noto Sans SC 的许可见 resources/fonts/OFL.txt。
